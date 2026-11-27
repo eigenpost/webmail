@@ -11,6 +11,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Node, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useMailColours } from '@/hooks/use-mail-colours'
 import { useMailTheme } from '@/hooks/use-mail-theme'
 import { buildMailDocument, mailAppearance, sanitizeMail } from '@/lib/sanitize-mail'
 import { cn } from '@/lib/utils'
@@ -54,14 +55,16 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
     observer.observe(scroller)
     return () => observer.disconnect()
   }, [open])
-  // In dark mode, an original that sets no colours takes the theme's.
+  // In dark mode, an original that sets no colours takes the theme's; one that does is recoloured.
   const mailTheme = useMailTheme()
-  const { srcDoc, dark } = useMemo(() => {
-    if (quote === null || quote.text !== undefined) return { srcDoc: '', dark: false }
+  const { srcDoc, dark, adapt } = useMemo(() => {
+    if (quote === null || quote.text !== undefined) return { srcDoc: '', dark: false, adapt: null }
     const { html } = sanitizeMail(quote.html, { allowRemote: quote.allowRemote, cidImages: quote.cidImages })
-    const { theme, ownDark, dark } = mailAppearance(html, mailTheme)
-    return { srcDoc: buildMailDocument(html, { remote: quote.allowRemote, theme, ownDark }), dark }
+    const { theme, ownDark, dark, adapt } = mailAppearance(html, mailTheme)
+    return { srcDoc: buildMailDocument(html, { remote: quote.allowRemote, theme, ownDark }), dark, adapt }
   }, [quote, mailTheme])
+  // Only while shown: the frame exists only then.
+  const coloured = useMailColours(frameRef, srcDoc, open ? adapt : null)
 
   useEffect(() => {
     const frame = frameRef.current
@@ -139,7 +142,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
           srcDoc={srcDoc}
           sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
           style={{ height: height > 0 ? `min(${height}px, ${cap !== null && cap > 0 ? `${cap}px` : '60vh'})` : '12rem' }}
-          className={cn('block w-full rounded-lg border-0', dark ? 'bg-background scheme-dark' : 'bg-white scheme-light')}
+          className={cn('block w-full rounded-lg border-0', dark ? 'bg-background scheme-dark' : 'bg-white scheme-light', !coloured && 'invisible')}
         />
       )}
     </NodeViewWrapper>

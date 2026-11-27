@@ -47,6 +47,9 @@ export interface MessageHeaderProps {
   onCollapse?: () => void
   /** A conversation card: the person's own messages are from `me`. */
   card?: boolean
+  /** Buttons on the sender's line, at its end. The details below get the full width under them,
+   * so an address isn't cut short beside a column of buttons. */
+  actions?: ReactNode
 }
 
 /** The name to show for an address: its display name, else the address itself. */
@@ -103,7 +106,7 @@ function DetailRow({
       <dt className="text-muted-foreground">{label}</dt>
       {/* One person a line: the name, then the address muted, cut to fit. A click on a name
           opens the person's card, with the address in full; a right-click, their menu. */}
-      <dd className="flex min-w-0 flex-col items-start text-foreground">
+      <dd className="flex min-w-0 flex-col items-start text-foreground pointer-coarse:gap-2.5">
         {addresses.map((address, index) => {
           const name = address.name.trim()
           const email = address.email.trim()
@@ -122,7 +125,7 @@ function DetailRow({
               trigger={
                 <button
                   type="button"
-                  className="-mx-1 flex max-w-full min-w-0 cursor-pointer items-baseline gap-1.5 rounded-md px-1 text-start outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center"
+                  className="relative -mx-1 flex max-w-full min-w-0 cursor-pointer items-baseline gap-1.5 rounded-md px-1 text-start outline-none after:absolute after:inset-0 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:after:-inset-y-3"
                 >
                   {line}
                 </button>
@@ -151,6 +154,7 @@ export function MessageHeader({
   card = false,
   personMenu = false,
   onWrite,
+  actions,
 }: MessageHeaderProps) {
   // Recipients expanded: the details start open.
   const recipientsExpanded = usePreference('recipientsExpanded')
@@ -283,6 +287,7 @@ export function MessageHeader({
                   <ChevronUpIcon />
                 </Button>
               )}
+              {actions}
             </>
           )}
         </div>
@@ -290,7 +295,9 @@ export function MessageHeader({
           <dl
             id={detailsId}
             className={cn(
-              'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs select-text',
+              // On touch a name's target reaches 12 px above and below its line without taking that space,
+              // so the lines keep the spacing of text; the wider gap keeps neighbouring targets apart.
+              'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs select-text pointer-coarse:gap-y-2.5',
               compact ? 'ms-10.5' : 'ms-13',
             )}
           >

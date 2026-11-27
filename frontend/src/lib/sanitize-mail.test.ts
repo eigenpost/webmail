@@ -704,16 +704,16 @@ describe('mailAppearance', () => {
   const plain = '<html><body><p>x</p></body></html>'
 
   it('lets mail with its own dark styles use them in dark mode', () => {
-    expect(mailAppearance(dark, app)).toEqual({ theme: null, ownDark: true, dark: true })
+    expect(mailAppearance(dark, app)).toEqual({ theme: null, ownDark: true, dark: true, adapt: null })
     expect(buildMailDocument(dark, { remote: false, ownDark: true })).toContain('color-scheme:light dark')
   })
-  it('keeps designed mail without dark styles on its white page', () => {
-    expect(mailAppearance(designed, app)).toEqual({ theme: null, ownDark: false, dark: false })
+  it('recolours designed mail without dark styles in its frame, leaving the document as sent', () => {
+    expect(mailAppearance(designed, app)).toEqual({ theme: null, ownDark: false, dark: true, adapt: app })
   })
   it('draws mail with no colours in the theme', () => {
-    expect(mailAppearance(plain, app)).toEqual({ theme: app, ownDark: false, dark: true })
+    expect(mailAppearance(plain, app)).toEqual({ theme: app, ownDark: false, dark: true, adapt: null })
   })
   it('stays light in light mode', () => {
-    expect(mailAppearance(dark, null)).toEqual({ theme: null, ownDark: false, dark: false })
+    expect(mailAppearance(dark, null)).toEqual({ theme: null, ownDark: false, dark: false, adapt: null })
   })
 })

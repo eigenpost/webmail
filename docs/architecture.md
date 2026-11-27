@@ -83,8 +83,11 @@ backend decodes while streaming. `parts/-` (the whole message) is only for "Down
 "View raw source" and drafts. HTML is safe in two layers: `lib/sanitize-mail.ts` moves every
 remote reference aside and removes anything executable, and the frame's CSP forbids remote loads
 until "Load images" (per message) or a trusted sender (`/api/v1/trusted-senders`, per user).
-Embedded images are `data:` URLs (the pane's sandboxed frame has an opaque origin; a conversation card's
-frame adds `allow-same-origin` to measure its height, and no mail frame ever gets `allow-scripts`). Attachments open in a
+Embedded images are `data:` URLs. Mail frames get `allow-same-origin` so the app can measure them, and never
+`allow-scripts`. Mail laid out at a fixed width (a 600 or 742 px table, often kept by a forward) reflows as in Gmail's app: the
+sanitizer turns a width of 320 px or more on a box into its `max-width`, and drops it on a cell. A `max-width` rule
+alone can't do it, since a table keeps the width it is given. Whatever is still wider than the frame is scaled down
+with CSS `zoom` as a last resort. Attachments open in a
 tab only for safe types; HTML, SVG and anything unknown are downloaded, never shown as Imapio.
 Text parts decode through `decodePartText` (`lib/mime.ts`), never a bare `TextDecoder` label:
 browsers read `iso-8859-1` as windows-1252.
@@ -172,7 +175,11 @@ take the members in the folder read (Sent copies stay), read and flag take all. 
 message view's pieces (`message-content.tsx`, `pane-toolbar.tsx`); a reply's trailing quote hides
 when its parent is a member (`lib/quoted-history.ts`). In dark mode, HTML whose only colours are a mail app's defaults
 (`setsColours`: black or grey text, white backgrounds, link colours) loses them and draws in the theme; mail with its own `prefers-color-scheme: dark` rules gets a dark frame and
-uses them; other designed mail keeps its white page. `make seed ONLY=022` adds
+uses them. Other designed mail is recoloured in its frame by `lib/mail-colours.ts`. It reads the browser's computed colours, so
+stylesheets, `bgcolor` and `<font color>` are all covered, maps each colour on its own as Gmail's app does, and checks every text
+colour for 4.5:1 contrast. The frame stays hidden until it is done; the document itself stays as sent, so printing keeps the sender's
+colours. Keeping designed mail on a white page, the earlier rule, looked broken on every Outlook and Gmail message that used one colour.
+`make seed ONLY=colours` adds Outlook, Gmail, newsletter and notice samples for checking it. `make seed ONLY=022` adds
 the test threads without reseeding everything.
 
 ## Everyday essentials (spec 023)

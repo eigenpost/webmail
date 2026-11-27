@@ -297,7 +297,44 @@ function hardenElement(node: Element) {
     node.setAttribute('style', sized ? capInlineMaxWidth(rewritten.css) : rewritten.css)
   }
 
+  if (!active.keepCid) loosenFixedWidth(node, tag)
   if (tag === 'img') blankBlockedImage(node)
+}
+
+/** Wider than this, a fixed width can't fit a phone, so it is treated as a limit. */
+const WIDE_PX = 320
+const WIDE_WIDTH = /(^|[;\s])width\s*:\s*([\d.]+)px\s*(!important)?\s*(?=;|$)/i
+const WIDE_MIN_WIDTH = /(^|[;\s])min-width\s*:\s*([\d.]+)px\s*(!important)?\s*(;|$)/gi
+const LAYOUT_TAGS = new Set(['table', 'div', 'center', 'section', 'article', 'header', 'footer', 'main', 'p'])
+
+/** Mail laid out at a fixed width (a 600 or 742 px table) reflows to a narrower frame, as
+ * Gmail's app does: on a box the width becomes its limit, on a cell it is dropped, and a wide
+ * `min-width` goes. No `max-width` alone can do it: a table keeps the width it is given.
+ * Narrower widths stay, so a 50 px gutter or a 140 px logo keeps its size. */
+function loosenFixedWidth(node: Element, tag: string) {
+  const cell = tag === 'td' || tag === 'th'
+  if (!cell && !LAYOUT_TAGS.has(tag)) return
+  let css = node.getAttribute('style') ?? ''
+  css = css.replace(WIDE_MIN_WIDTH, (match, lead: string, px: string, _important, end: string) =>
+    Number(px) >= WIDE_PX ? lead + end : match,
+  )
+  const inline = WIDE_WIDTH.exec(css)
+  let wide = inline !== null && Number(inline[2]) >= WIDE_PX ? Number(inline[2]) : null
+  if (wide !== null && inline !== null) css = css.replace(WIDE_WIDTH, inline[1] ?? '')
+  const attribute = node.getAttribute('width')
+  if (attribute !== null && /^\s*\d+(\.\d+)?\s*(px)?\s*$/i.test(attribute) && Number.parseFloat(attribute) >= WIDE_PX) {
+    node.removeAttribute('width')
+    // An inline width under the threshold is the one the browser would use; it stays.
+    if (inline === null) wide = Number.parseFloat(attribute)
+  }
+  if (wide !== null && !cell) {
+    const limit = /(^|[;\s])max-width\s*:/i.test(css) ? '' : `;max-width:${wide}px`
+    css = `${css.replace(/;\s*$/, '')};width:100%${limit}`.replace(/^;/, '')
+  }
+  if (css !== (node.getAttribute('style') ?? '')) {
+    if (css.trim() === '') node.removeAttribute('style')
+    else node.setAttribute('style', css)
+  }
 }
 
 /** A `max-width` in pixels stays the mail's limit but never exceeds the frame. */
@@ -524,8 +561,8 @@ function plainMailDocument(sanitizedHtml: string): Document | null {
 }
 
 /**
- * Whether sanitized mail sets a colour of its own. Mail that doesn't can follow the app's
- * theme; mail that does keeps its white page, so a sender's design is never recoloured.
+ * Whether sanitized mail sets a colour of its own. Mail that doesn't takes the app's theme
+ * as it is drawn; mail that does is recoloured colour by colour once it is in its frame.
  */
 export function setsColours(sanitizedHtml: string): boolean {
   return plainMailDocument(sanitizedHtml) === null
@@ -562,13 +599,16 @@ export interface MailAppearance {
   ownDark: boolean
   /** The frame is dark, which is what `prefers-color-scheme` inside it reports. */
   dark: boolean
+  /** Mail with colours of its own, in dark mode: the frame recolours it once loaded
+   * (`lib/mail-colours.ts`), keeping the document itself as sent for printing. */
+  adapt: MailTheme | null
 }
 
 export function mailAppearance(sanitizedHtml: string, appTheme: MailTheme | null): MailAppearance {
-  if (appTheme === null) return { theme: null, ownDark: false, dark: false }
-  if (hasDarkStyles(sanitizedHtml)) return { theme: null, ownDark: true, dark: true }
-  const theme = setsColours(sanitizedHtml) ? null : appTheme
-  return { theme, ownDark: false, dark: theme !== null }
+  if (appTheme === null) return { theme: null, ownDark: false, dark: false, adapt: null }
+  if (hasDarkStyles(sanitizedHtml)) return { theme: null, ownDark: true, dark: true, adapt: null }
+  if (setsColours(sanitizedHtml)) return { theme: null, ownDark: false, dark: true, adapt: appTheme }
+  return { theme: appTheme, ownDark: false, dark: true, adapt: null }
 }
 
 /** The frame's `srcdoc`: the CSP `<meta>` first in `<head>`, then the base style, and

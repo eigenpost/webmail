@@ -277,7 +277,7 @@ export function useMessageContent({
   const sanitized = useMemo(() => {
     if (htmlBody === null) return null
     const result = sanitizeMail(htmlBody.html, { allowRemote, cidImages: htmlBody.cidImages })
-    const { theme, ownDark, dark } = mailAppearance(result.html, mailTheme)
+    const { theme, ownDark, dark, adapt } = mailAppearance(result.html, mailTheme)
     return {
       blockedCount: result.blockedCount,
       html: result.html,
@@ -285,6 +285,7 @@ export function useMessageContent({
       ownDark,
       document: buildMailDocument(result.html, { remote: allowRemote, theme, ownDark }),
       dark,
+      adapt,
     }
   }, [htmlBody, allowRemote, mailTheme])
 

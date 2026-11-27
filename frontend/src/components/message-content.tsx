@@ -6,13 +6,14 @@
  * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
  * scripts, under a CSP that blocks remote loads until "Load images".
  */
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { DownloadIcon, ExternalLinkIcon, FileArchiveIcon, FileIcon, FileTextIcon, ImageIcon, XIcon } from 'lucide-react'
 import { ActionMenu } from '@/components/action-menu'
 import { UnavailableIf } from '@/components/unavailable'
 import { useT } from '@/i18n'
 import { formatBytes } from '@/lib/mime'
-import { buildMailDocument } from '@/lib/sanitize-mail'
+import { buildMailDocument, type MailTheme } from '@/lib/sanitize-mail'
+import { useMailColours } from '@/hooks/use-mail-colours'
 import { approxDecodedSize, attachmentName, viewableType } from '@/lib/message-parts'
 import { usePreference } from '@/hooks/use-preference'
 import type { MessageContent } from '@/hooks/use-message-content'
@@ -118,20 +119,63 @@ function attachmentIcon(mimeType: string, filename: string | null): typeof FileI
   return FileIcon
 }
 
-/** The message's HTML in a frame without scripts or same-origin: links (forced to
- * `target="_blank"`) open a normal tab through `allow-popups-to-escape-sandbox`. The
- * frame fills the reading column and scrolls inside. Its canvas is transparent: the mail's white sheet
- * ends where the mail ends. The frame's scheme matches its document's (light, or dark for
- * mail drawn in the theme's colours); a mismatch makes browsers paint an opaque canvas
- * behind the frame. */
-function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
+/** Mail built at a fixed width wider than the frame (a 600 or 742 pixel newsletter table, often
+ * kept by a forward) is scaled down to fit, as phone mail apps do: no CSS limit can shrink a table
+ * whose cells have pixel widths. The width is measured at full size each time, so a wider pane
+ * scales it back up. Below a quarter it would be unreadable, so it scrolls sideways instead.
+ * Calls `onFitted` after each fit, for a frame that follows its mail's height. */
+function useFitToWidth(frameRef: RefObject<HTMLIFrameElement | null>, srcDoc: string, onFitted?: (doc: Document) => void) {
+  useEffect(() => {
+    const frame = frameRef.current
+    if (!frame) return
+    let observer: ResizeObserver | undefined
+    const start = () => {
+      const doc = frame.contentDocument
+      const body = doc?.body
+      if (!doc || !body) return
+      const fit = () => {
+        body.style.removeProperty('zoom')
+        const available = doc.documentElement.clientWidth
+        const natural = doc.documentElement.scrollWidth
+        if (natural > available + 1 && available > 0) {
+          body.style.setProperty('zoom', String(Math.max(available / natural, 0.25)))
+        }
+        onFitted?.(doc)
+      }
+      fit()
+      observer?.disconnect()
+      if (typeof ResizeObserver === 'undefined') return
+      // The frame for a narrower or wider pane, the body for images that arrive late.
+      observer = new ResizeObserver(fit)
+      observer.observe(frame)
+      observer.observe(body)
+    }
+    frame.addEventListener('load', start)
+    return () => {
+      frame.removeEventListener('load', start)
+      observer?.disconnect()
+    }
+  }, [frameRef, srcDoc, onFitted])
+}
+
+/** The message's HTML in a frame without scripts: links (forced to `target="_blank"`) open a
+ * normal tab through `allow-popups-to-escape-sandbox`. It has the app's origin but nothing in it
+ * runs, so its width can be read to fit the mail. The frame fills the reading column and scrolls
+ * inside. Its canvas is transparent: the mail's white sheet ends where the mail ends. The frame's
+ * scheme matches its document's (light, or dark for mail drawn in the theme's colours); a mismatch
+ * makes browsers paint an opaque canvas behind the frame. */
+function MailFrame({ srcDoc, dark, adapt }: { srcDoc: string; dark: boolean; adapt: MailTheme | null }) {
   const t = useT()
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const ready = useMailColours(frameRef, srcDoc, adapt)
+  useFitToWidth(frameRef, srcDoc)
   return (
     <iframe
+      ref={frameRef}
       title={t('reading.content.frameTitle')}
       srcDoc={srcDoc}
-      sandbox="allow-popups allow-popups-to-escape-sandbox"
-      className={cn('h-full w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light')}
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      className={cn('h-full w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light', !ready && 'invisible')}
     />
   )
 }
@@ -140,41 +184,26 @@ function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
  * scrolls as one. Like compose's quote it has the app's origin but no scripts
  * (`allow-same-origin` without `allow-scripts`), so nothing in it runs and its height
  * can be read. */
-function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
+function FittedMailFrame({ srcDoc, dark, adapt }: { srcDoc: string; dark: boolean; adapt: MailTheme | null }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const ready = useMailColours(frameRef, srcDoc, adapt)
   const [height, setHeight] = useState(0)
   const t = useT()
-  useEffect(() => {
-    const frame = frameRef.current
-    if (!frame) return
-    let observer: ResizeObserver | undefined
-    const measure = () => {
-      const doc = frame.contentDocument
-      const body = doc?.body
-      if (!doc || !body) return
-      // The frame grows to fit the mail, so it never scrolls down itself: a few empty pixels past
-      // the mail's last line would otherwise show a second scrollbar inside the pane's. Important,
-      // to win over the frame's own rule that lets mail too wide scroll sideways, which it still does.
-      doc.documentElement.style.setProperty('overflow-y', 'hidden', 'important')
-      // The body and its own margins. Not the document's height, which never drops below the
-      // frame's, so a mail that gets shorter (a wider pane) would keep the empty space.
-      const fit = () => {
-        const style = doc.defaultView?.getComputedStyle(body)
-        const margins = style ? Number.parseFloat(style.marginTop) + Number.parseFloat(style.marginBottom) : 0
-        setHeight(Math.ceil(body.scrollHeight + (Number.isFinite(margins) ? margins : 0)))
-      }
-      fit()
-      observer?.disconnect()
-      if (typeof ResizeObserver === 'undefined') return
-      observer = new ResizeObserver(fit)
-      observer.observe(body)
-    }
-    frame.addEventListener('load', measure)
-    return () => {
-      frame.removeEventListener('load', measure)
-      observer?.disconnect()
-    }
-  }, [srcDoc])
+  const followHeight = useCallback((doc: Document) => {
+    const body = doc.body
+    // The frame grows to fit the mail, so it never scrolls down itself: a few empty pixels past
+    // the mail's last line would otherwise show a second scrollbar inside the pane's. Important,
+    // to win over the frame's own rule that lets mail too wide scroll sideways, which it still does.
+    doc.documentElement.style.setProperty('overflow-y', 'hidden', 'important')
+    // The body's drawn box and its own margins. Not the document's height, which never drops below
+    // the frame's, so a mail that gets shorter (a wider pane) would keep the empty space. A mail
+    // scaled to fit is measured by its drawn box, which is shorter than its laid-out height.
+    const style = doc.defaultView?.getComputedStyle(body)
+    const margins = style ? Number.parseFloat(style.marginTop) + Number.parseFloat(style.marginBottom) : 0
+    const drawn = body.style.getPropertyValue('zoom') === '' ? body.scrollHeight : body.getBoundingClientRect().height
+    setHeight(Math.ceil(drawn + (Number.isFinite(margins) ? margins : 0)))
+  }, [])
+  useFitToWidth(frameRef, srcDoc, followHeight)
   return (
     <iframe
       ref={frameRef}
@@ -182,7 +211,7 @@ function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
       srcDoc={srcDoc}
       sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
       style={{ height: height > 0 ? `${height}px` : '8rem' }}
-      className={cn('block w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light')}
+      className={cn('block w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light', !ready && 'invisible')}
     />
   )
 }
@@ -333,7 +362,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
             <div className={cn(state.body.kind === 'html' && sanitized !== null ? 'p-1' : 'p-3')}>
               {state.body.kind === 'html' && sanitized !== null && shownDocument !== null ? (
                 <>
-                  <FittedMailFrame srcDoc={shownDocument} dark={sanitized.dark} />
+                  <FittedMailFrame srcDoc={shownDocument} dark={sanitized.dark} adapt={sanitized.adapt} />
                   {htmlSplit !== null && (
                     <div className="px-2 pb-2">
                       <QuoteToggle shown={quoteShown} onToggle={() => setQuoteShown((shown) => !shown)} />
@@ -357,7 +386,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
           ) : (
             <div className={cn('flex-1', state.body.kind === 'html' && sanitized !== null ? 'min-h-0 p-1' : 'p-3')}>
               {state.body.kind === 'html' && sanitized !== null ? (
-                <MailFrame srcDoc={sanitized.document} dark={sanitized.dark} />
+                <MailFrame srcDoc={sanitized.document} dark={sanitized.dark} adapt={sanitized.adapt} />
               ) : state.body.kind === 'text' ? (
                 <PlainTextBody text={state.body.text} />
               ) : attachments.length > 0 ? null : (

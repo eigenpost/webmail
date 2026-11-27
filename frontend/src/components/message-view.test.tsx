@@ -469,7 +469,7 @@ describe('MessageView', () => {
 
       const iframe = await screen.findByTitle('Message content')
       expect(iframe.tagName).toBe('IFRAME')
-      expect(iframe.getAttribute('sandbox')).toBe('allow-popups allow-popups-to-escape-sandbox')
+      expect(iframe.getAttribute('sandbox')).toBe('allow-same-origin allow-popups allow-popups-to-escape-sandbox')
       expect(iframe).toHaveAttribute('srcdoc', expect.stringContaining('Hello'))
       // The HTML lives only as the iframe's own srcdoc string, isolated in its own
       // document — never as live elements in the outer page's DOM.
