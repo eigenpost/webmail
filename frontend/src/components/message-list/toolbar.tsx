@@ -154,6 +154,8 @@ export function SelectionBar({
 
   const touch = useTouch()
   const [moreOpen, setMoreOpen] = useState(false)
+  // The Move to button on touch: the same sheet, opened straight on the folder list.
+  const [moveOpen, setMoveOpen] = useState(false)
   // More's contents for the touch sheet, where Move to is a page of folders, not a submenu.
   const moreActions: MenuAction[] = folding.map((action) => ({
     id: action.key,
@@ -221,7 +223,25 @@ export function SelectionBar({
             <FolderInputIcon />
           </ToolbarIconButton>
         )}
-        {moveDestinations.length > 0 && offlineReason === undefined && (
+        {moveDestinations.length > 0 && offlineReason === undefined && touch && (
+          <>
+            <ToolbarIconButton
+              label={t('list.actions.moveTo')}
+              disabled={bulkPending}
+              onClick={() => setMoveOpen(true)}
+              className={SHOWN_WHEN_ROOMY}
+            >
+              <FolderInputIcon />
+            </ToolbarIconButton>
+            <ActionSheet
+              open={moveOpen}
+              onOpenChange={setMoveOpen}
+              groups={[moreActions.filter((action) => action.id === 'move')]}
+              startOn="move"
+            />
+          </>
+        )}
+        {moveDestinations.length > 0 && offlineReason === undefined && !touch && (
           <DropdownMenu>
             <Tooltip>
               <TooltipTrigger

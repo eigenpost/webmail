@@ -26,11 +26,15 @@ export function ActionSheet({
   onOpenChange,
   groups,
   title,
+  startOn,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   groups: MenuAction[][]
   title?: string
+  /** An action's id whose list to open on (a Move to button): Back then closes the sheet, since
+   * there is no first page the person came from. */
+  startOn?: string
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -43,15 +47,27 @@ export function ActionSheet({
         onContextMenu={(event) => event.stopPropagation()}
       >
         {/* Mounted only while open, so every opening starts on the first page with an empty search. */}
-        <Pages groups={groups} title={title} close={() => onOpenChange(false)} />
+        <Pages groups={groups} title={title} startOn={startOn} close={() => onOpenChange(false)} />
       </SheetContent>
     </Sheet>
   )
 }
 
-function Pages({ groups, title, close }: { groups: MenuAction[][]; title?: string; close: () => void }) {
+function Pages({
+  groups,
+  title,
+  startOn,
+  close,
+}: {
+  groups: MenuAction[][]
+  title?: string
+  startOn?: string
+  close: () => void
+}) {
   const t = useT()
-  const [picking, setPicking] = useState<MenuAction | null>(null)
+  const [picking, setPicking] = useState<MenuAction | null>(
+    () => groups.flat().find((action) => action.id === startOn && action.submenu !== undefined) ?? null,
+  )
   const [query, setQuery] = useState('')
   // Which row to focus after a page change: the first entry going in, the opening action coming back.
   const returnTo = useRef<string | null>(null)
@@ -88,6 +104,10 @@ function Pages({ groups, title, close }: { groups: MenuAction[][]; title?: strin
             className="size-11"
             aria-label={t('shell.paneToolbar.back')}
             onClick={() => {
+              if (startOn !== undefined) {
+                close()
+                return
+              }
               returnTo.current = picking.id
               setQuery('')
               setPicking(null)
