@@ -413,6 +413,7 @@ const ERROR_PHRASES: ReadonlyMap<string, TranslationKey> = new Map<string, Trans
   ['protected_folder', 'notices.errors.protected_folder'],
   ['reauth_required', 'notices.errors.reauth_required'],
   ['reset_unavailable', 'notices.errors.reset_unavailable'],
+  ['schedule_busy', 'notices.errors.schedule_busy'],
   ['send_rejected', 'notices.errors.send_rejected'],
   ['sieve_not_configured', 'notices.errors.sieve_not_configured'],
   ['smtp_not_configured', 'notices.errors.smtp_not_configured'],

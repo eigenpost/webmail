@@ -64,6 +64,7 @@ import type { ApiErrorCode, ConversationMember, Envelope, Folder, MessageRef, Sp
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
+import { ScheduledBar } from '@/components/scheduled-bar'
 import { useMessageContent } from '@/hooks/use-message-content'
 import type { MessageViewHandle } from '@/components/message-view'
 import { ActionItem, PaneToolbar, ToolbarIconButton } from '@/components/pane-toolbar'
@@ -1102,6 +1103,7 @@ export function ConversationView({
                       composeOnLoad={key === newestExpandedKey ? composeOnLoad : undefined}
                       onComposeStarted={onComposeStarted}
                       onOpenInWindow={onOpenInWindow && (() => onOpenInWindow(member))}
+                      onFoldersChanged={onFoldersChanged}
                     />
                   ) : (
                     <CollapsedCard
@@ -1215,6 +1217,7 @@ function ExpandedCard({
   composeOnLoad,
   onComposeStarted,
   onOpenInWindow,
+  onFoldersChanged,
 }: {
   /** The only message shown: no card, since the pane already frames it. */
   flat: boolean
@@ -1236,6 +1239,7 @@ function ExpandedCard({
   composeOnLoad?: ComposeMode
   onComposeStarted?: () => void
   onOpenInWindow?: () => void
+  onFoldersChanged?: () => void
 }) {
   const key = memberKey(member)
   const clock = useClock()
@@ -1263,22 +1267,26 @@ function ExpandedCard({
     onLoaded,
     onUidValidityChanged: reportUidValidity,
   })
+  // A member still waiting in Scheduled isn't received mail: its bar acts on it instead.
+  const isScheduled =
+    folderRole(member.folder, folders?.find((candidate) => candidate.name === member.folder)?.attributes ?? []) === 'scheduled'
   const loaded = content.loaded
+  const answerable = loaded && !isScheduled
 
   // R, A and F reach the newest expanded card through the conversation.
   useEffect(() => {
     register(key, {
       reply: () => {
-        if (loaded) void content.reply('reply')
-        return loaded
+        if (answerable) void content.reply('reply')
+        return answerable
       },
       replyAll: () => {
-        if (loaded) void content.reply('replyAll')
-        return loaded
+        if (answerable) void content.reply('replyAll')
+        return answerable
       },
       forward: () => {
-        if (loaded) void content.forward()
-        return loaded
+        if (answerable) void content.forward()
+        return answerable
       },
     })
   })
@@ -1289,8 +1297,8 @@ function ExpandedCard({
     else void content.reply(mode)
   })
   useEffect(() => {
-    if (composeOnLoad !== undefined && loaded) startCompose(composeOnLoad)
-  }, [composeOnLoad, loaded])
+    if (composeOnLoad !== undefined && answerable) startCompose(composeOnLoad)
+  }, [composeOnLoad, answerable])
 
   // The card answers another message of the conversation: its repeat of that message's
   // text (the trailing quote) folds away (research R5).
@@ -1303,18 +1311,22 @@ function ExpandedCard({
     unavailableReason: offlineReason,
   })
   // Phones keep Reply beside the header; Reply all and Forward move into More.
-  const replyActions: PaneAction[] = needingServer([
-    paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void content.reply('replyAll'), { disabled: !loaded }),
-    paneCommand('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void content.forward(), { disabled: !loaded }),
-  ], offlineReason)
+  const replyActions: PaneAction[] = isScheduled
+    ? []
+    : needingServer([
+        paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void content.reply('replyAll'), { disabled: !loaded }),
+        paneCommand('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void content.forward(), { disabled: !loaded }),
+      ], offlineReason)
   const menu: PaneAction[][] = ([
-    ...(compact ? [replyActions] : []),
-    [
-      paneCommand('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
-        disabled: !loaded,
-      }),
-      ...(copyAction ? [copyAction] : []),
-    ],
+    ...(compact && !isScheduled ? [replyActions] : []),
+    isScheduled
+      ? []
+      : [
+          paneCommand('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
+            disabled: !loaded,
+          }),
+          ...(copyAction ? [copyAction] : []),
+        ],
     [
       ...(onOpenInWindow
         ? [paneCommand('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, onOpenInWindow)]
@@ -1323,14 +1335,20 @@ function ExpandedCard({
       paneCommand('print', t('reading.actions.print'), <PrinterIcon />, content.print, { disabled: !loaded }),
       paneCommand('raw', t('reading.actions.viewSource'), <FileCodeIcon />, () => void content.viewRaw()),
     ],
-  ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
+  ] satisfies PaneAction[][])
+    .filter((group) => group.length > 0)
+    .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
   return (
     <article
       aria-label={[senderLabel(member, ownAddresses, t), cardDate(member.envelope.date, clock).label].filter(Boolean).join(', ')}
       className={cn('flex flex-col overflow-hidden', !flat && 'rounded-xl ring-1 ring-foreground/10')}
     >
-      <ActionMenu groups={paneMenuGroups(regroup([replyAction, ...replyActions, ...menu.slice(compact ? 1 : 0).flat()], MESSAGE_MENU_GROUPS))}>
+      <ActionMenu
+        groups={paneMenuGroups(
+          regroup([...(isScheduled ? [] : [replyAction]), ...replyActions, ...menu.slice(compact && !isScheduled ? 1 : 0).flat()], MESSAGE_MENU_GROUPS),
+        )}
+      >
       {/* Alone, the line under the sender, as in the message view; a card's border does
           that job when there are several. */}
       <div className={cn('flex items-start gap-2 p-3', flat && 'border-b pb-4')}>
@@ -1347,14 +1365,16 @@ function ExpandedCard({
           onCollapse={flat ? undefined : onCollapse}
         />
         <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5">
-          <ToolbarIconButton
-            label={t('reading.actions.reply')}
-            onClick={() => void content.reply('reply')}
-            disabled={!loaded}
-            unavailableReason={offlineReason}
-          >
-            <ReplyIcon className="rtl:-scale-x-100" />
-          </ToolbarIconButton>
+          {!isScheduled && (
+            <ToolbarIconButton
+              label={t('reading.actions.reply')}
+              onClick={() => void content.reply('reply')}
+              disabled={!loaded}
+              unavailableReason={offlineReason}
+            >
+              <ReplyIcon className="rtl:-scale-x-100" />
+            </ToolbarIconButton>
+          )}
           {!compact &&
             replyActions.map((action) =>
               action.kind === 'command' ? (
@@ -1394,6 +1414,18 @@ function ExpandedCard({
         </div>
       </div>
       </ActionMenu>
+      {isScheduled && (
+        <ScheduledBar
+          accountId={accountId}
+          folder={member.folder}
+          uid={member.uid}
+          uidValidity={member.uidValidity}
+          folders={folders}
+          onEdit={onReply}
+          onFoldersChanged={onFoldersChanged}
+          className="mx-3 mb-3 py-2"
+        />
+      )}
       <MessageBody content={content} frame="fit" foldQuote={foldQuote} />
     </article>
   )

@@ -37,6 +37,7 @@ import { ApiError, isUidValidityChanged, moveMessage, permanentlyDeleteMessage, 
 import { usePreference } from '@/hooks/use-preference'
 import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
+import { ScheduledBar } from '@/components/scheduled-bar'
 import { useMessageContent } from '@/hooks/use-message-content'
 import { PaneToolbar } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
@@ -336,11 +337,16 @@ export function MessageView({
     setConfirmDeleteOpen(false)
   }, [accountId, folder, uid, uidValidity])
 
+  // A message waiting in Scheduled isn't received mail: no answering, forwarding or filing it.
+  // Its bar takes it out of the schedule instead; Delete stays, and ends the schedule with it.
+  const isScheduled =
+    folder !== null && folderRole(folder, folders?.find((candidate) => candidate.name === folder)?.attributes ?? []) === 'scheduled'
+
   // Here, above the early returns, as hooks must be. `ready` is exactly the render that
   // shows the toolbar with Reply enabled, so the handlers below never run for a render
   // that returned early.
   useImperativeHandle(ref, () => {
-    const ready = state.status === 'done' && openKey !== null && !(gone && movingKey !== openKey)
+    const ready = state.status === 'done' && openKey !== null && !(gone && movingKey !== openKey) && !isScheduled
     // The toolbar's message group: shown once a message is open and no rows are ticked.
     const acts = openKey !== null && !(gone && movingKey !== openKey) && !listSelecting && !actionPending
     return {
@@ -357,7 +363,7 @@ export function MessageView({
         return ready
       },
       archive: () => {
-        if (acts) void handleArchiveToggle()
+        if (acts && !isScheduled) void handleArchiveToggle()
       },
       delete: () => {
         if (acts) requestDelete()
@@ -366,7 +372,7 @@ export function MessageView({
         if (acts && !folderIgnoresReadState(folder ?? '', folders)) void handleMarkUnread()
       },
       spam: () => {
-        if (acts) void handleSpam()
+        if (acts && !isScheduled) void handleSpam()
       },
     }
   })
@@ -687,7 +693,7 @@ export function MessageView({
   const command = paneCommand
 
   const moveAction: PaneAction | null =
-    moveDestinations.length > 0
+    moveDestinations.length > 0 && !isScheduled
       ? {
           kind: 'folders',
           id: 'move',
@@ -702,7 +708,7 @@ export function MessageView({
   // The toolbar, in groups, left to right. `fold` actions move into the top of
   // More as the header narrows, from the right end; Reply stays. While rows are ticked
   // in the list only the reply group shows, unfolded, since More is gone.
-  const replyGroup: PaneAction[] = [
+  const replyGroup: PaneAction[] = isScheduled ? [] : [
     command('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void content.reply('reply'), { disabled: !loaded, labelled: 'reply' }),
     command('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void content.reply('replyAll'), {
       disabled: !loaded,
@@ -713,7 +719,7 @@ export function MessageView({
   // Archive, Delete and Spam show once the account's folders are known; one it lacks is
   // made on first use.
   const messageGroup: PaneAction[] = [
-    !isViewingTrash && specialFolders
+    !isViewingTrash && !isScheduled && specialFolders
       ? command(
           'archive',
           isViewingArchive ? t('reading.actions.unarchive') : t('reading.actions.archive'),
@@ -743,7 +749,7 @@ export function MessageView({
       disabled: actionPending,
       fold: 'flag',
     }),
-    spamMove || notSpamNoInbox || (folders && spamFolder === null)
+    !isScheduled && (spamMove || notSpamNoInbox || (folders && spamFolder === null))
       ? command(
           'spam',
           isViewingSpam ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
@@ -759,14 +765,20 @@ export function MessageView({
   ].filter((action) => action !== null)
   const toolbarGroups: PaneAction[][] = (
     listSelecting ? [replyGroup.map((action) => ({ ...action, fold: undefined }))] : [replyGroup, messageGroup]
-  ).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
+  )
+    .filter((group) => group.length > 0)
+    .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
   // Always in More; Move to and Copy to first, side by side.
   const menuGroups: PaneAction[][] = ([
-    [moveAction, copyAction].filter((action) => action !== null),
+    [moveAction, isScheduled ? null : copyAction].filter((action) => action !== null),
     [
-      command('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
-        disabled: !loaded || uidValidity === undefined,
-      }),
+      ...(isScheduled
+        ? []
+        : [
+            command('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
+              disabled: !loaded || uidValidity === undefined,
+            }),
+          ]),
       ...(showsReadState
         ? [command('markUnread', t('reading.actions.markUnread'), <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending })]
         : []),
@@ -779,7 +791,9 @@ export function MessageView({
       command('print', t('reading.actions.print'), <PrinterIcon />, content.print, { disabled: !loaded }),
       command('raw', t('reading.actions.viewSource'), <FileCodeIcon />, () => void content.viewRaw()),
     ],
-  ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
+  ] satisfies PaneAction[][])
+    .filter((group) => group.length > 0)
+    .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -806,6 +820,19 @@ export function MessageView({
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <div className={READING_COLUMN}>
+          {isScheduled && (
+            <ScheduledBar
+              accountId={accountId}
+              folder={currentFolder}
+              uid={currentUid}
+              uidValidity={uidValidity}
+              folders={folders}
+              onEdit={onReply}
+              onLeft={() => onMessageMoved?.(currentFolder, currentUid)}
+              onFoldersChanged={onFoldersChanged}
+              className="mx-3 mt-3 py-2"
+            />
+          )}
           {/* Starts as far below the bar as the list's search does. */}
           <div className={cn('border-b px-3', compact ? 'pt-2 pb-2' : 'pb-3')}>
             <ActionMenu groups={listSelecting ? [] : paneMenuGroups(regroup([...toolbarGroups, ...menuGroups].flat(), MESSAGE_MENU_GROUPS))}>
