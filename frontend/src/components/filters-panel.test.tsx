@@ -1,4 +1,5 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FiltersPanel } from '@/components/filters-panel'
 import { ApiError } from '@/lib/api'
@@ -136,6 +137,77 @@ describe('FiltersPanel', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0])
 
       await waitFor(() => expect(filters.save).toHaveBeenCalledWith([gone, news]))
+    })
+
+    it('Move up saves the new order; the ends have nowhere to go', async () => {
+      const filters = filtersResult({ rules: [news, gone] })
+      mockedUseFilters.mockReturnValue(filters)
+
+      render(<FiltersPanel accountId="test" />)
+      const ups = screen.getAllByRole('button', { name: 'Move up' })
+      const downs = screen.getAllByRole('button', { name: 'Move down' })
+      expect(ups[0]).toBeDisabled()
+      expect(downs[1]).toBeDisabled()
+      fireEvent.click(ups[1])
+
+      await waitFor(() => expect(filters.save).toHaveBeenCalledWith([gone, news]))
+    })
+
+    it('Edit opens the form with the rule, and saving replaces it in place', async () => {
+      const filters = filtersResult({ rules: [news, gone] })
+      mockedUseFilters.mockReturnValue(filters)
+
+      render(<FiltersPanel accountId="test" />)
+      fireEvent.click(screen.getAllByRole('button', { name: 'Filter actions' })[1])
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+
+      const dialog = await screen.findByRole('dialog', { name: 'Edit filter' })
+      const name = within(dialog).getByRole('textbox', { name: 'Name' })
+      expect(name).toHaveValue('Old')
+      expect(within(dialog).getByRole('textbox', { name: 'Value' })).toHaveValue('x')
+      fireEvent.change(name, { target: { value: 'Older' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+      await waitFor(() => expect(filters.save).toHaveBeenCalledWith([news, { ...gone, name: 'Older' }]))
+    })
+
+    it('clicking a rule opens it for editing', async () => {
+      mockedUseFilters.mockReturnValue(filtersResult({ rules: [news] }))
+
+      render(<FiltersPanel accountId="test" />)
+      fireEvent.click(screen.getByText('When From contains “news@example.com”, move to News'))
+
+      const dialog = await screen.findByRole('dialog', { name: 'Edit filter' })
+      expect(within(dialog).getByRole('textbox', { name: 'Value' })).toHaveValue('news@example.com')
+    })
+
+    it('New filter saves the rule after the others', async () => {
+      const user = userEvent.setup()
+      const filters = filtersResult({ rules: [news] })
+      mockedUseFilters.mockReturnValue(filters)
+
+      render(<FiltersPanel accountId="test" />)
+      await user.click(screen.getByRole('button', { name: 'New filter' }))
+      const dialog = await screen.findByRole('dialog', { name: 'New filter' })
+      await user.type(within(dialog).getByRole('textbox', { name: 'Value' }), 'bob@example.org')
+      await user.click(within(dialog).getByRole('button', { name: 'Add action' }))
+      await user.click(within(dialog).getByRole('combobox', { name: 'Folder' }))
+      await user.click(await screen.findByRole('option', { name: 'News' }))
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+      await waitFor(() =>
+        expect(filters.save).toHaveBeenCalledWith([
+          news,
+          {
+            id: expect.any(String),
+            name: '',
+            on: true,
+            match: 'all',
+            conditions: [{ field: 'from', op: 'contains', value: 'bob@example.org' }],
+            actions: [{ type: 'move', folder: 'News' }],
+          },
+        ]),
+      )
     })
 
     it('Delete asks first, then saves the rules without it', async () => {
