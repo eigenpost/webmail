@@ -1,6 +1,8 @@
 /** The quick times compose offers for scheduling, as pure functions of `now`. Each works in the
  * browser's local time through the Date setters, so a daylight-saving change between now and then
- * still lands on 08:00 on the clock; the server only ever sees the resulting instant. */
+ * still lands on 08:00 on the clock; the server only ever sees the resulting instant. Also when a
+ * scheduled message reads as sending. */
+import type { ScheduledState } from '@/lib/api-types'
 
 /** Local hour a "morning" choice sends at. */
 const MORNING_HOUR = 8
@@ -33,4 +35,10 @@ export function isSchedulable(date: Date, now: Date): boolean {
   const latest = new Date(now)
   latest.setFullYear(latest.getFullYear() + 1)
   return date.getTime() - now.getTime() >= MIN_LEAD_MS && date.getTime() <= latest.getTime()
+}
+
+/** Whether a scheduled message reads as on its way: the sender has it, or its time has come and it
+ * still waits, since the server picks due messages up only every few seconds. */
+export function readsAsSending(state: ScheduledState, sendTimePassed: boolean): boolean {
+  return state === 'sending' || (state === 'waiting' && sendTimePassed)
 }

@@ -117,6 +117,8 @@ export interface MessageListBodyProps {
   selectRange: (fromKey: string, toKey: string) => void
   /** Messages in this folder (Sent, Drafts) show as read and have no "u". */
   ignoresReadState: (rowFolder: string) => boolean
+  /** Rows in this folder name the recipients instead of the sender. */
+  listsRecipients: (rowFolder: string) => boolean
   /** A row's action by key (Delete), the same as the global shortcuts'. */
   onRowAction: (message: MessageSummary, rowFolder: string, isSearchRow: boolean, action: RowAction) => void
   onToggleRead: (
@@ -177,6 +179,7 @@ export function MessageListBody({
   toggleSelected,
   selectRange,
   ignoresReadState,
+  listsRecipients,
   onRowAction,
   onToggleRead,
   onToggleFlag,
@@ -575,6 +578,7 @@ export function MessageListBody({
         onDragStart={(event) => onRowDragStart(event, message, rowFolder, isSearchRow, key)}
         onDragEnd={onRowDragEnd}
         schedule={scheduleOf?.(rowFolder, message.uid)}
+        showsRecipients={listsRecipients(rowFolder)}
         onSelectMessage={(selected, selectedFolder) => {
           // Opened from the list: the row is already where the user is looking.
           revealedKey.current = key

@@ -102,6 +102,13 @@ export function folderIgnoresReadState(name: string, folders: Folder[] | null | 
   return ignoresReadState(folderRole(name, folder?.attributes ?? []))
 }
 
+/** Whether the folder named `name` lists each message by who it goes to: Scheduled, whose messages
+ * the person wrote and tells apart by recipient. */
+export function folderListsRecipients(name: string, folders: Folder[] | null | undefined): boolean {
+  const folder = folders?.find((candidate) => candidate.name === name)
+  return folderRole(name, folder?.attributes ?? []) === 'scheduled'
+}
+
 /** Drafts, Scheduled, Trash and Spam always list one row per message (Scheduled's rows go by
  * send time, which a conversation has no one of); every other folder can list conversations. */
 export function folderGroupsConversations(name: string, folders: Folder[] | null | undefined): boolean {

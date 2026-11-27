@@ -27,7 +27,7 @@
  * (its `exists`, kept current by live events through the folder list), except during a
  * search.
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState, type DragEvent, type RefObject } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type DragEvent, type RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
   ApiError,
@@ -64,7 +64,7 @@ import { whileDragging } from '@/lib/drag-cancel'
 import { useT } from '@/i18n'
 import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
-import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
+import { folderDisplayName, folderIgnoresReadState, folderListsRecipients, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { hasFilters, searchOf, withSearch } from '@/lib/mail-route'
 import { openMessageWindow } from '@/lib/read-window'
 import { cancelPrefetch, prefetchFirstPage } from '@/lib/mail-cache/prefetch'
@@ -390,8 +390,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     refetch: refetchSearch,
   } = useMessageSearch(accountId, searchQuery, searchScope, folder, undefined, searchFilters)
 
-  // Each new set of search results is a fresh list: rows, selection and all.
-  useEffect(() => {
+  // Each new set of search results is a fresh list: rows, selection and all. Before paint, so
+  // the frame after results land never shows the empty "no match" state ahead of the rows.
+  useLayoutEffect(() => {
     const generation = resetSearch()
     searchDispatch({ type: 'pageLoaded', generation, rows: searchResultsData, hasMore: false })
   }, [searchResultsData, resetSearch])
@@ -2160,6 +2161,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         toggleSelected={toggleSelected}
         selectRange={selectRange}
         ignoresReadState={ignoresReadState}
+        listsRecipients={(rowFolder) => folderListsRecipients(rowFolder, folders)}
         onRowAction={runRowAction}
         selectionMenu={selectionMenu}
         moveDestinations={moveDestinations.map((candidate) => ({

@@ -18,16 +18,18 @@ import { Button } from '@/components/ui/button'
 import { Unavailable } from '@/components/unavailable'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useClock } from '@/hooks/use-clock'
+import { useTimePassed } from '@/hooks/use-time-passed'
 import { usePreference } from '@/hooks/use-preference'
 import { formatCompactTimestamp, formatSendTime } from '@/lib/format-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
-import type { MessageSummary, ScheduledItem } from '@/lib/api-types'
+import type { EnvelopeAddress, MessageSummary, ScheduledItem } from '@/lib/api-types'
 import { decodeEncodedWords } from '@/lib/mime'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import { dragsWith } from '@/lib/drag'
 import { useT, type Translate } from '@/i18n'
 import { formatMessages } from '@/lib/format-count'
+import { readsAsSending } from '@/lib/schedule-times'
 import type { ConversationInfo } from './list-state'
 import type { RowMenuAction } from './types'
 
@@ -90,6 +92,8 @@ export interface MessageRowProps {
   onDragEnd?: () => void
   /** Set in the Scheduled folder: the row shows when it goes out instead of its date. */
   schedule?: ScheduledItem
+  /** The row names who the message goes to rather than who it's from. */
+  showsRecipients?: boolean
 }
 
 const HOVER_ACTIONS: RowMenuAction['id'][] = ['read', 'archive', 'delete']
@@ -123,6 +127,7 @@ export function MessageRow({
   onDragStart,
   onDragEnd,
   schedule,
+  showsRecipients = false,
 }: MessageRowProps) {
   const t = useT()
   const [hovered, setHovered] = useState(false)
@@ -137,16 +142,23 @@ export function MessageRow({
   const isAnswered = flags.includes('\\answered')
   // Imapio sets `$Forwarded`; other clients use either keyword.
   const isForwarded = flags.includes('$forwarded') || flags.includes('forwarded')
-  const sender = message.envelope.from[0]
+  const recipients = showsRecipients && !conversation ? recipientsOf(message) : null
+  // Who the row is about, for its initials: the sender, or the first recipient.
+  const person = recipients ? recipients[0] : message.envelope.from[0]
   // No name (or a blank one) → the address.
   const from = conversation
     ? participantsLabel(conversation.participants, ownAddresses ?? [], t)
-    : (sender && (formatAddressName(sender).trim() || sender.email)) || t('list.row.unknownSender')
+    : recipients
+      ? recipients.map(addressLabel).join(', ') || t('list.row.noRecipients')
+      : (person && addressLabel(person)) || t('list.row.unknownSender')
   const notSent = schedule?.state === 'failed'
+  const sendTimePassed = useTimePassed(schedule?.sendAt)
   const dateLabel = notSent
     ? t('list.row.notSent')
     : schedule
-      ? formatSendTime(schedule.sendAt, new Date(), undefined, clock)
+      ? readsAsSending(schedule.state, sendTimePassed)
+        ? t('list.row.sending')
+        : formatSendTime(schedule.sendAt, new Date(), undefined, clock)
       : message.envelope.date
         ? formatCompactTimestamp(message.envelope.date, clock)
         : ''
@@ -262,10 +274,12 @@ export function MessageRow({
       message.uid,
       'shiftKey' in eventDetails.event && eventDetails.event.shiftKey === true,
     )
-  const checkboxLabel = t(
-    conversation && conversation.count > 1 ? 'list.row.selectConversation' : 'list.row.selectMessage',
-    { from, subject: subjectLabel },
-  )
+  const checkboxLabel = recipients
+    ? t('list.row.selectMessageTo', { to: from, subject: subjectLabel })
+    : t(conversation && conversation.count > 1 ? 'list.row.selectConversation' : 'list.row.selectMessage', {
+        from,
+        subject: subjectLabel,
+      })
 
   function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
     if (suppressClick.current) {
@@ -423,7 +437,7 @@ export function MessageRow({
                   selectionSize > 0 && !isSelected ? 'opacity-0' : 'pointer-fine:group-hover/avatar:opacity-0',
                 )}
               >
-                {formatInitials((sender && formatAddressName(sender).trim()) || from)}
+                {formatInitials((person && formatAddressName(person).trim()) || from)}
               </span>
             )}
           </CheckboxPrimitive.Root>
@@ -567,6 +581,16 @@ export function MessageRow({
 
 /** A conversation's people: first names, else addresses,
  * the person's own addresses as `me` and last. */
+/** An address as a row names it: its display name, or the address when the name is blank. */
+function addressLabel(address: EnvelopeAddress): string {
+  return formatAddressName(address).trim() || address.email
+}
+
+/** Who a message goes to: To, else Cc, for one that names only Cc recipients. */
+function recipientsOf(message: MessageSummary): EnvelopeAddress[] {
+  return message.envelope.to.length > 0 ? message.envelope.to : (message.envelope.cc ?? [])
+}
+
 function participantsLabel(
   participants: ConversationInfo['participants'],
   ownAddresses: string[],
