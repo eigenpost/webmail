@@ -49,6 +49,8 @@ import type {
   SavedDraftResponse,
   SessionResponse,
   SieveScript,
+  FiltersResponse,
+  Rule,
   Signature,
   PreferencesResponse,
   TrustedSender,
@@ -401,6 +403,7 @@ const ERROR_PHRASES: ReadonlyMap<string, TranslationKey> = new Map<string, Trans
   ['discovery_failed', 'notices.errors.discovery_failed'],
   ['domain_not_allowed', 'notices.errors.domain_not_allowed'],
   ['draft_gone', 'notices.errors.draft_gone'],
+  ['filter_action_unavailable', 'notices.errors.filter_action_unavailable'],
   ['invalid_address', 'notices.errors.invalid_address'],
   ['invalid_password', 'notices.errors.invalid_password'],
   ['link_invalid', 'notices.errors.link_invalid'],
@@ -1569,6 +1572,52 @@ export async function saveAutoReply(
     await throwApiError(response)
   }
   return (await response.json()) as AutoReply
+}
+
+function filtersUrl(accountId: string, baseUrl: string): string {
+  return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/filters`
+}
+
+/** GET /api/v1/accounts/{accountID}/filters: the rules, what the server offers, and which script runs. */
+export async function getFilters(
+  accountId: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+  signal?: AbortSignal,
+): Promise<FiltersResponse> {
+  const response = await authorizedFetch(filtersUrl(accountId, baseUrl), signal ? { signal } : {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as FiltersResponse
+}
+
+/** PUT /api/v1/accounts/{accountID}/filters: replaces every rule, in order; answers as `getFilters`. */
+export async function putFilters(
+  accountId: string,
+  rules: Rule[],
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<FiltersResponse> {
+  const response = await authorizedFetch(
+    filtersUrl(accountId, baseUrl),
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules }) },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as FiltersResponse
+}
+
+/** POST /api/v1/accounts/{accountID}/filters/activate: makes Imapio's script the one that runs. */
+export async function activateFilters(
+  accountId: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<FiltersResponse> {
+  const response = await authorizedFetch(`${filtersUrl(accountId, baseUrl)}/activate`, { method: 'POST' }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as FiltersResponse
 }
 
 function sieveScriptsUrl(accountId: string, baseUrl: string): string {
