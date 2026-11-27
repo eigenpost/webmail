@@ -274,7 +274,7 @@ export function ExpandedCard({
       >
       {/* Alone, the line under the sender, as in the message view; a card's border does
           that job when there are several. */}
-      <div className={cn('flex items-start gap-2 p-3', flat && 'border-b pb-4')}>
+      <div className={cn('p-3', flat && 'border-b pb-4')}>
         <MessageHeader
           personMenu
           onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
@@ -286,55 +286,58 @@ export function ExpandedCard({
           ownAddresses={ownAddresses}
           compact={compact}
           onCollapse={flat ? undefined : onCollapse}
-        />
-        <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5">
-          {!isScheduled && (
-            <ToolbarIconButton
-              label={t('reading.actions.reply')}
-              onClick={() => void content.reply('reply')}
-              disabled={!loaded}
-              unavailableReason={offlineReason}
-            >
-              <ReplyIcon className="rtl:-scale-x-100" />
-            </ToolbarIconButton>
-          )}
-          {!compact &&
-            replyActions.map((action) =>
-              action.kind === 'command' ? (
+          actions={
+            <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5 self-start">
+              {!isScheduled && (
                 <ToolbarIconButton
-                  key={action.id}
-                  label={action.label}
-                  onClick={action.onSelect}
-                  disabled={action.disabled}
-                  unavailableReason={action.unavailableReason}
+                  label={t('reading.actions.reply')}
+                  onClick={() => void content.reply('reply')}
+                  disabled={!loaded}
+                  unavailableReason={offlineReason}
                 >
-                  {action.icon}
+                  <ReplyIcon className="rtl:-scale-x-100" />
                 </ToolbarIconButton>
-              ) : null,
-            )}
-          <DropdownMenu>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} />} />
-                }
-              >
-                <MoreVerticalIcon />
-              </TooltipTrigger>
-              <TooltipContent>{t('reading.actions.more')}</TooltipContent>
-            </Tooltip>
-            <DropdownMenuContent align="end" className="w-auto">
-              {menu.map((group, index) => (
-                <Fragment key={group[0]?.id ?? index}>
-                  {index > 0 && <DropdownMenuSeparator />}
-                  {group.map((action) => (
-                    <ActionItem key={action.id} action={action} />
+              )}
+              {!compact &&
+                replyActions.map((action) =>
+                  action.kind === 'command' ? (
+                    <ToolbarIconButton
+                      key={action.id}
+                      label={action.label}
+                      onClick={action.onSelect}
+                      disabled={action.disabled}
+                      unavailableReason={action.unavailableReason}
+                    >
+                      {action.icon}
+                    </ToolbarIconButton>
+                  ) : null,
+                )}
+              <DropdownMenu>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} />} />
+                    }
+                  >
+                    <MoreVerticalIcon />
+                  </TooltipTrigger>
+                  <TooltipContent>{t('reading.actions.more')}</TooltipContent>
+                </Tooltip>
+                <DropdownMenuContent align="end" className="w-auto">
+                  {menu.map((group, index) => (
+                    <Fragment key={group[0]?.id ?? index}>
+                      {index > 0 && <DropdownMenuSeparator />}
+                      {group.map((action) => (
+                        <ActionItem key={action.id} action={action} />
+                      ))}
+                    </Fragment>
                   ))}
-                </Fragment>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          }
+        />
+
       </div>
       </ActionMenu>
       {isScheduled && (

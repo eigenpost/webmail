@@ -47,6 +47,9 @@ export interface MessageHeaderProps {
   onCollapse?: () => void
   /** A conversation card: the person's own messages are from `me`. */
   card?: boolean
+  /** Buttons on the sender's line, at its end. The details below get the full width under them,
+   * so an address isn't cut short beside a column of buttons. */
+  actions?: ReactNode
 }
 
 /** The name to show for an address: its display name, else the address itself. */
@@ -100,7 +103,8 @@ function DetailRow({
   if (addresses.length === 0) return null
   return (
     <>
-      <dt className="text-muted-foreground">{label}</dt>
+      {/* On touch a name is a 44 px target with its text centred; the label lines up with it. */}
+      <dt className="text-muted-foreground pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">{label}</dt>
       {/* One person a line: the name, then the address muted, cut to fit. A click on a name
           opens the person's card, with the address in full; a right-click, their menu. */}
       <dd className="flex min-w-0 flex-col items-start text-foreground">
@@ -151,6 +155,7 @@ export function MessageHeader({
   card = false,
   personMenu = false,
   onWrite,
+  actions,
 }: MessageHeaderProps) {
   // Recipients expanded: the details start open.
   const recipientsExpanded = usePreference('recipientsExpanded')
@@ -283,6 +288,7 @@ export function MessageHeader({
                   <ChevronUpIcon />
                 </Button>
               )}
+              {actions}
             </>
           )}
         </div>
