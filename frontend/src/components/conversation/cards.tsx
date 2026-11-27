@@ -287,7 +287,9 @@ export function ExpandedCard({
           onCollapse={flat ? undefined : onCollapse}
           actions={
             <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5 self-start">
-              {!isScheduled && (
+              {/* A phone's lone message already has Reply in the bottom bar; its More stays, for this
+                  message's own actions (download, print, source). */}
+              {!isScheduled && !(compact && flat) && (
                 <ToolbarIconButton
                   label={t('reading.actions.reply')}
                   onClick={() => void content.reply('reply')}

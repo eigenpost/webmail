@@ -169,7 +169,7 @@ export function AddressField({
     >
       <Combobox.Chips
         className={cn(
-          'flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 bg-transparent py-1 text-sm pointer-coarse:min-h-11',
+          'flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 bg-transparent py-1 text-sm pointer-coarse:min-h-11 pointer-coarse:py-0',
           className,
         )}
       >
@@ -208,7 +208,7 @@ export function AddressField({
           onPaste={handlePaste}
           onBlur={() => commitPending()}
           dir="auto"
-          className="h-6 min-w-24 flex-1 bg-transparent px-1 outline-none"
+          className="h-6 min-w-24 flex-1 bg-transparent px-1 outline-none pointer-coarse:h-11"
         />
       </Combobox.Chips>
       <Combobox.Portal>

@@ -29,7 +29,10 @@ const push = vi.hoisted(() => ({
   turnOff: vi.fn<() => Promise<void>>(),
 }))
 
-vi.mock('@/context/notify-context', () => ({ useNotify: () => notify }))
+vi.mock('@/context/notify-context', async () => ({
+  ...(await vi.importActual<typeof import('@/context/notify-context')>('@/context/notify-context')),
+  useNotify: () => notify,
+}))
 vi.mock('@/lib/push', () => ({
   usePushDevice: () => ({
     state: push.state,

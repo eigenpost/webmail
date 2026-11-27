@@ -838,7 +838,7 @@ export function ComposeView({
                     variant="ghost"
                     size="xs"
                     onClick={() => setShowCc(true)}
-                    className="text-muted-foreground hover:text-foreground"
+                    className="text-muted-foreground hover:text-foreground pointer-coarse:min-w-11"
                   >
                     {t('compose.cc')}
                   </Button>
@@ -849,7 +849,7 @@ export function ComposeView({
                     variant="ghost"
                     size="xs"
                     onClick={() => setShowBcc(true)}
-                    className="text-muted-foreground hover:text-foreground"
+                    className="text-muted-foreground hover:text-foreground pointer-coarse:min-w-11"
                   >
                     {t('compose.bcc')}
                   </Button>
