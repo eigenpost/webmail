@@ -36,8 +36,11 @@ import {
   FlagIcon,
   FlagOffIcon,
   FolderInputIcon,
+  ForwardIcon,
   MailIcon,
   MailOpenIcon,
+  ReplyAllIcon,
+  ReplyIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   Trash2Icon,
@@ -53,7 +56,7 @@ import {
 import type { ApiErrorCode, ConversationMember, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import type { MessageViewHandle } from '@/components/message-view'
-import { PaneToolbar } from '@/components/pane-toolbar'
+import { PaneBottomBar, PaneToolbar } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { LOCAL_MESSAGE_ACTIONS, paneCommand, type PaneAction } from '@/components/pane-action'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
@@ -854,7 +857,8 @@ export function ConversationView({
           ],
         ]
       : []),
-    ...(onOpenInWindow && anchor !== null
+    // A phone has no windows to open.
+    ...(onOpenInWindow && anchor !== null && !compact
       ? [
           [
             paneCommand('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, () =>
@@ -864,6 +868,29 @@ export function ConversationView({
         ]
       : []),
   ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
+
+  // On a phone the conversation's actions sit at the bottom, within the thumb's reach: Archive and
+  // Delete, Reply (to the newest open message) with Reply all and Forward in its own menu, and the
+  // rest in More. The top bar keeps Back, Previous and Next.
+  const noCard = newestExpandedKey === null
+  const bottomActions = conversationGroup.filter((action) => action.id === 'archive' || action.id === 'delete')
+  const [bottomReply, ...bottomReplyMenu] = needingServer(
+    [
+      paneCommand('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void newestExpanded()?.reply(), {
+        disabled: noCard,
+      }),
+      paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void newestExpanded()?.replyAll(), {
+        disabled: noCard,
+      }),
+      paneCommand('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void newestExpanded()?.forward(), {
+        disabled: noCard,
+      }),
+    ],
+    offlineReason,
+  )
+  const bottomMenu = [conversationGroup.filter((action) => !bottomActions.includes(action)), ...menuGroups].filter(
+    (group) => group.length > 0,
+  )
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -881,8 +908,8 @@ export function ConversationView({
           positionLabel={positionLabel}
           listSelecting={listSelecting}
           label={t('reading.actions.conversationActions')}
-          groups={listSelecting ? [] : [conversationGroup]}
-          menuGroups={listSelecting || menuGroups.length === 0 ? null : menuGroups}
+          groups={listSelecting || compact ? [] : [conversationGroup]}
+          menuGroups={listSelecting || compact || menuGroups.length === 0 ? null : menuGroups}
           onClose={onClose}
         />
       </div>
@@ -995,6 +1022,15 @@ export function ConversationView({
           </ol>
         )}
       </div>
+      {compact && (
+        <PaneBottomBar
+          label={t('reading.actions.conversationActions')}
+          actions={listSelecting ? [] : bottomActions}
+          reply={bottomReply}
+          replyMenu={bottomReplyMenu}
+          menuGroups={listSelecting || bottomMenu.length === 0 ? null : bottomMenu}
+        />
+      )}
 
       <ConfirmDeleteDialog
         open={confirmDeleteOpen}

@@ -12,9 +12,10 @@
  * `role="dialog"` with `aria-modal="false"`: the mail beside it stays usable.
  *
  * Below 1024 px (`mode: 'pane'`) the same element fills the content area, so compose
- * keeps its state when the width crosses the breakpoint.
+ * keeps its state when the width crosses the breakpoint. On a phone it rises from where it was
+ * opened and, on closing, a still copy of it shrinks back there.
  */
-import { useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { whileDragging } from '@/lib/drag-cancel'
 import { useTileMotion } from '@/hooks/use-tile-motion'
@@ -40,6 +41,9 @@ export interface ComposeWindowProps {
   mode: 'pane' | 'window'
   /** Below 1024 px only the compose in front shows; the others stay mounted, hidden. */
   hiddenInPane?: boolean
+  /** A phone's pane: it grows from the floating Compose button's corner (`button`) or from the
+   * bottom edge (`bottom`, a Reply in the message's bottom bar), and closes back there. */
+  rise?: 'button' | 'bottom'
   title: string
   status?: string
   /** Its tile in the pane, while open. */
@@ -87,9 +91,50 @@ const ARROWS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
 export const BAR_WIDTH = 240
 export const BAR_HEIGHT = 44
 
+/** Where a phone's compose grows from: the centre of the floating Compose button (1rem from the
+ * corner, 3.5rem across), or the middle of the bottom edge. */
+const RISE_ORIGIN = {
+  button: 'origin-[calc(100%-2.75rem)_calc(100%-2.75rem)] rtl:origin-[2.75rem_calc(100%-2.75rem)]',
+  bottom: 'origin-bottom',
+}
+
+/** What a closing compose shrinks to, as it grows from. */
+const CLOSED = { scale: '0.5', opacity: '0' }
+
+/** Plays the close of a phone's compose that has just left the page: a still, inert copy of it,
+ * taken while it was on screen, shrinks back to where it rose from and goes. The compose itself
+ * is gone at once, so nothing waits on this. */
+function playClose(copy: HTMLElement, rect: DOMRect, origin: string) {
+  copy.removeAttribute('id')
+  for (const element of copy.querySelectorAll('[id]')) element.removeAttribute('id')
+  copy.removeAttribute('data-compose')
+  copy.setAttribute('aria-hidden', 'true')
+  copy.inert = true
+  // Only the classes that draw it; its own motion and placement are set here.
+  copy.className = 'motion-fade flex flex-col overflow-hidden bg-background'
+  Object.assign(copy.style, {
+    position: 'fixed',
+    top: `${rect.top}px`,
+    left: `${rect.left}px`,
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+    margin: '0',
+    zIndex: '50',
+    pointerEvents: 'none',
+    transformOrigin: origin,
+    transition: 'scale var(--motion-base) var(--motion-ease), opacity var(--motion-base) var(--motion-ease)',
+  })
+  document.body.append(copy)
+  // The first frame is drawn where the compose was, so the change below transitions.
+  copy.getBoundingClientRect()
+  Object.assign(copy.style, CLOSED)
+  window.setTimeout(() => copy.remove(), 250)
+}
+
 export function ComposeWindow({
   mode,
   hiddenInPane = false,
+  rise,
   title,
   status,
   tile,
@@ -124,6 +169,30 @@ export function ComposeWindow({
   } | null>(null)
   const root = useRef<HTMLDivElement>(null)
   useTileMotion(root, mode === 'window' && !minimised ? tile : null, animate)
+
+  // Whether the close plays, as of the last render: the cleanup below runs after it.
+  const risesRef = useRef(false)
+  useEffect(() => {
+    risesRef.current = mode === 'pane' && rise !== undefined
+  })
+  useLayoutEffect(() => {
+    const node = root.current
+    return () => {
+      // Taken now, while the compose is still on the page; played only if it really left
+      // (a development remount puts it straight back) and no other compose took its place.
+      if (node === null || !risesRef.current || node.hidden || !node.isConnected) return
+      const rect = node.getBoundingClientRect()
+      // Not laid out (nothing on screen to shrink back).
+      if (rect.width === 0 || rect.height === 0) return
+      const origin = window.getComputedStyle(node).transformOrigin
+      const copy = node.cloneNode(true)
+      if (!(copy instanceof HTMLElement)) return
+      queueMicrotask(() => {
+        if (node.isConnected || document.querySelector('[data-compose]:not([hidden])') !== null) return
+        playClose(copy, rect, origin)
+      })
+    }
+  }, [])
 
   const titleBarProps: React.HTMLAttributes<HTMLDivElement> = {
     className: maximised ? 'select-none' : 'cursor-grab touch-none select-none active:cursor-grabbing',
@@ -286,7 +355,13 @@ export function ComposeWindow({
                 'absolute flex flex-col overflow-hidden rounded-lg border bg-background outline-none focus-within:border-ring',
                 ghost && 'pointer-events-none border-ring opacity-60 shadow-2xl',
               )
-            : 'absolute inset-0 flex flex-col bg-background'
+            : cn(
+                'absolute inset-0 flex flex-col bg-background',
+                // Grows in as it first shows; with less motion, only the fade is left.
+                rise !== undefined &&
+                  'motion-fade transition-[scale,opacity] duration-(--motion-slow) ease-motion starting:scale-50 starting:opacity-0',
+                rise !== undefined && RISE_ORIGIN[rise],
+              )
         }
       >
         {children(isWindow ? { titleBarProps, controls, windowActions } : undefined)}
