@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // writeJunkFolderError answers a spam action whose junk folder could not

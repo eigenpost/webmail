@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // integrationSieveConfig reads the IMAPIO_TEST_SIEVE_* env vars and

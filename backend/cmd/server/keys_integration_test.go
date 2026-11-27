@@ -22,11 +22,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/push"
-	"github.com/imapio/imapio/backend/internal/secrets"
-	"github.com/imapio/imapio/backend/internal/secrets/secretstest"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/push"
+	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

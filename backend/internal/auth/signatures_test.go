@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // newSignatureUser creates a user with a primary account in fs.

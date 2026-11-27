@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 // maxAutoconfigBody caps an autoconfig document. Real ones are a few KiB.

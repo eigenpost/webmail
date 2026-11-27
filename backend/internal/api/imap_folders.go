@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // maxCreateFolderNameLength mirrors internal/imap's maxFolderNameLength --

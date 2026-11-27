@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/i18n"
+	"github.com/imapio/webmail/backend/internal/i18n"
 )
 
 // recordingMailer keeps each message whole, so a test can read its language

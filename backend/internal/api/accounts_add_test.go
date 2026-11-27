@@ -15,13 +15,13 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/discovery"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/secrets"
-	"github.com/imapio/imapio/backend/internal/secrets/secretstest"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/discovery"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
 )
 
 // These tests run POST /api/v1/accounts against the real auth service (a

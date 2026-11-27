@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
 )
 
 // countingFolders is the contract's counting vector: Sent holds two

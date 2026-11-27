@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/conversation"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/conversation"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // The conversation index's limits.

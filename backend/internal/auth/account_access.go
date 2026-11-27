@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/mailadmin"
-	"github.com/imapio/imapio/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
 // ErrPasswordChangeUnsupported means the operator named no way to change passwords

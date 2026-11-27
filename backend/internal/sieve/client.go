@@ -17,7 +17,7 @@ import (
 
 	sasl "github.com/emersion/go-sasl"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // defaultPort is RFC 5804's registered ManageSieve port, used when

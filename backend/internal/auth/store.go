@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // User is one distinct logged-in identity.

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/conversation"
+	"github.com/imapio/webmail/backend/internal/conversation"
 )
 
 // Engine is the IMAP-facing capability this package exposes. Callers obtain an

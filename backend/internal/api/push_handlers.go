@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/push"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/push"
 )
 
 // PushDeviceStore is the part of push.Store the device routes use.

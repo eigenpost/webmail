@@ -8,9 +8,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/contacts"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/contacts"
 )
 
 // Where a person's contacts are kept, as the source route reports it.

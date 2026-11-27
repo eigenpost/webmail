@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/contacts"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/contacts"
 )
 
 // fakeBook is an address book in memory.

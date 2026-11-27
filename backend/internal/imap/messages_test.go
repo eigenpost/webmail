@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
 	"strings"
 	"testing"
 	"time"

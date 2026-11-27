@@ -23,11 +23,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/api"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
-	"github.com/imapio/imapio/backend/internal/live"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/api"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // provider is one real mail account, read from IMAPIO_PROVIDER_<NAME>_*

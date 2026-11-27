@@ -24,8 +24,8 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	imapengine "github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/auth"
+	imapengine "github.com/imapio/webmail/backend/internal/imap"
 )
 
 func TestConversations_Integration_Greenmail(t *testing.T) {

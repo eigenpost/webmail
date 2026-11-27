@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/auth"
 )
 
 type fakeInvites struct {

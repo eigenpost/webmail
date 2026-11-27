@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
 )
 
 // folderState is what a worker last read of one folder.

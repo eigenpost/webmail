@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/pquerna/otp/totp"
 )
 

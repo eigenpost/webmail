@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 
-	"github.com/imapio/imapio/backend/internal/api"
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/live"
-	"github.com/imapio/imapio/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/api"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
 // liveWatchResolver reads an account's current IMAP settings from the

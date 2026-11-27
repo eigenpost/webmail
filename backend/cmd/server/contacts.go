@@ -8,11 +8,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/imapio/imapio/backend/internal/api"
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/contacts"
-	"github.com/imapio/imapio/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/api"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/contacts"
+	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
 // accountReader is the part of the store contacts need: the person and their primary mailbox.

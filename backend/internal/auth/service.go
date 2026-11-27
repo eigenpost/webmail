@@ -6,12 +6,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/discovery"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/secrets"
-	"github.com/imapio/imapio/backend/internal/sieve"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/discovery"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // LoginRequest is what a person signs in with: an address and a

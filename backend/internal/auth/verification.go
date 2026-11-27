@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 // VerifyAction is what a verification is for. A grant works for one action only.

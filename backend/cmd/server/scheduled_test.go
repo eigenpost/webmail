@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 func TestScheduleAccounts(t *testing.T) {

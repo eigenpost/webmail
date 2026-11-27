@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/secrets"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

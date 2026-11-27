@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
-	"github.com/imapio/imapio/backend/internal/schedule"
-	"github.com/imapio/imapio/backend/internal/secrets"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/schedule"
+	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // scheduleAccounts reaches an account's servers for the scheduler, which

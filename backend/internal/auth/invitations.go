@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/i18n"
-	"github.com/imapio/imapio/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/i18n"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
 )
 
 var (

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // Account health: one state per account, reachable (the default) or unreachable.

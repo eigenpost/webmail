@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/live"
 )
 
 // LiveEvents opens live-update subscriptions (live.Hub).

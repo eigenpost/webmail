@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/api"
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/discovery"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/secrets"
-	"github.com/imapio/imapio/backend/internal/secrets/secretstest"
-	"github.com/imapio/imapio/backend/internal/sieve"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/api"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/discovery"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // directDial is the dial policy of a configuration that trusts every host.

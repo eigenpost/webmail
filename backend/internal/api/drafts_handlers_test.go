@@ -18,8 +18,8 @@ import (
 
 	"github.com/emersion/go-message/mail"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // fullDraftJSON is a draft request body exercising every DraftInput field.

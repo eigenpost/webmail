@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 // fakeClock is a settable clock, safe for concurrent reads.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // Watch opens a dedicated session for watching one folder for live updates.

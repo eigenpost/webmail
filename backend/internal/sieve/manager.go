@@ -3,7 +3,7 @@ package sieve
 import (
 	"context"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // Manager is the ManageSieve-facing capability this package exposes. Callers

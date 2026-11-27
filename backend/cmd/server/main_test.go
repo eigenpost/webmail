@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/api"
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/secrets/secretstest"
-	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/api"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
 // testTokens is an access-token signer with a fresh test-only key.

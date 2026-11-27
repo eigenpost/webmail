@@ -8,7 +8,7 @@ import (
 
 	goimap "github.com/emersion/go-imap/v2"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // Probes: a NOOP that tells whether an

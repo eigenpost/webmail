@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/auth"
 )
 
 // memTrustedSenders is an in-memory TrustedSenderStore with the Store

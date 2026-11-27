@@ -5,7 +5,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/imapio/imapio/backend/internal/proxyproto"
+	"github.com/imapio/webmail/backend/internal/proxyproto"
 )
 
 // WithClientAddress records each request's client, so a mail connection opened for it can name that

@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/auth"
 )
 
 // SignatureStore is the part of auth.Store the signature routes use. Every

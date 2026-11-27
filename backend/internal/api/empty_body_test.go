@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/imap/pool"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // TestSendMessage_EmptyBody: a message with no textBody/htmlBody sends when

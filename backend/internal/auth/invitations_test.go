@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
 )
 
 // fakeInviteServer is a mail server holding mailboxes, for invitations.

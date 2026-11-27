@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // checkSignInAddressStore is the Store contract for users.sign_in_address.

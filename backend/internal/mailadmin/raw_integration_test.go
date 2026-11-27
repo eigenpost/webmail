@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imapio/imapio/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
 )
 
 // callRaw sends a call the client never makes, to prove the server refuses it.

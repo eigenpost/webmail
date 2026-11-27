@@ -3,7 +3,7 @@ package smtp
 import (
 	"fmt"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // ErrReauthRequired, ErrUnavailable, and ErrUnsupported are re-exported

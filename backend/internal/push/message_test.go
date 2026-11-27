@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/live"
 )
 
 func arrived(count int, msgs ...live.ArrivedMessage) live.ArrivedData {

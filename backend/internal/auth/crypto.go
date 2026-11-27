@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/imapio/imapio/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
 // masterKeyEnvVar is the environment variable holding the base64-encoded

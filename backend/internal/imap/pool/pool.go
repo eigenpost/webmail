@@ -47,7 +47,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // ErrClosed is returned by Lease after the pool was shut down.

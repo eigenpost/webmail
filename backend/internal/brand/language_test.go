@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 // languageConfig has an address with a brand language (example.org, Arabic),

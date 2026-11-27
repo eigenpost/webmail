@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/i18n"
-	"github.com/imapio/imapio/backend/internal/push"
-	"github.com/imapio/imapio/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/i18n"
+	"github.com/imapio/webmail/backend/internal/push"
+	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
 // pushKeys reads the install's VAPID key pair, making it on the first start

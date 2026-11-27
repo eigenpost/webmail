@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // prober watches one account's mail server health while the account has at

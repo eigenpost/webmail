@@ -1,4 +1,4 @@
-module github.com/imapio/imapio/backend
+module github.com/imapio/webmail/backend
 
 go 1.25.4
 

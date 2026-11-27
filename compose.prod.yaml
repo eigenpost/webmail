@@ -40,7 +40,7 @@ services:
   backend:
     <<: *logging
     build: {context: ., dockerfile: docker/backend.Dockerfile}
-    image: imapio-backend
+    image: imapio-webmail
     env_file: .env.prod
     environment:
       IMAPIO_ADDR: ":8080"
@@ -65,7 +65,7 @@ services:
   # mounts it read-only), then restarts the backend.
   config:
     profiles: [tools]
-    image: imapio-backend
+    image: imapio-webmail
     environment:
       IMAPIO_CONFIG: /etc/imapio/imapio.yaml
     volumes:
@@ -76,7 +76,7 @@ services:
   # `make invite ... PROD=1` and friends: the operator's invitations, one-off, with the backend's settings.
   invite:
     profiles: [tools]
-    image: imapio-backend
+    image: imapio-webmail
     env_file: .env.prod
     environment:
       IMAPIO_CONFIG: /etc/imapio/imapio.yaml
@@ -91,7 +91,7 @@ services:
   # `make keys-init|keys-add|keys-rotate|keys-retire PROD=1`: the only one that may write the keys.
   keys:
     profiles: [tools]
-    image: imapio-backend
+    image: imapio-webmail
     env_file: .env.prod
     environment:
       IMAPIO_KEYSET_FILE: /etc/imapio-keys/keyset.json

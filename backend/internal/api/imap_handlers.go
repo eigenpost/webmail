@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // ImapResolver maps a request's {accountID} path value to the live

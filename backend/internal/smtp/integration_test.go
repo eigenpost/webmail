@@ -44,7 +44,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // integrationSMTPConfig reads the IMAPIO_TEST_SMTP_* env vars and returns

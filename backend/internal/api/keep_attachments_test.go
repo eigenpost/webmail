@@ -14,9 +14,9 @@ import (
 
 	"github.com/emersion/go-message"
 
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // planPDF is the attachment draft 812 carries as part 2.

@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/auth"
 )
 
 // maxPreferencesBodyBytes caps a PATCH /api/v1/preferences body: over it is 400

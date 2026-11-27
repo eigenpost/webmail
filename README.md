@@ -1,10 +1,11 @@
-# Imapio
+# Imapio Webmail
 
-An IMAP webmail client: Go backend, React + shadcn/ui frontend.
+The webmail of Imapio, a self-hosted mail solution: a browser inbox for the mail accounts people
+already have, on any IMAP server. Go backend, React + shadcn/ui frontend.
 
 ## Layout
 
-- `backend/` — Go module (`github.com/imapio/imapio/backend`). IMAP access via
+- `backend/` — Go module (`github.com/imapio/webmail/backend`). IMAP access via
   `go-imap`; exposes a typed REST API to the frontend.
 - `frontend/` — React + TypeScript, built with Vite, styled with Tailwind CSS and
   shadcn/ui.

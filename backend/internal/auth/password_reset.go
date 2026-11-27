@@ -8,8 +8,8 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
 )
 
 // ErrResetCodeRequired means the reset also needs a two-factor or recovery code.

@@ -11,7 +11,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 // installSetup is a config with a branded address that has an icon (mail.example.org), one with a

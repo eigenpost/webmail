@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/mailadmin"
-	"github.com/imapio/imapio/backend/internal/mailadmin/stalwarttest"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/mailadmin/stalwarttest"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // Pins what the client was written from, so a Stalwart upgrade that changes it fails here.
