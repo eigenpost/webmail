@@ -341,8 +341,18 @@ func (g generator) rule(r Rule) []string {
 		test = of + " (" + strings.Join(tests, ", ") + ")"
 	}
 	lines := []string{"if " + test + " {"}
+	// Flags go first, whatever order the person listed them in: addflag only
+	// marks the copies filed after it, so "move, then flag" would file the
+	// message unflagged.
 	for _, a := range r.Actions {
-		lines = append(lines, g.action(a)...)
+		if a.Type == ActionRead || a.Type == ActionFlag {
+			lines = append(lines, g.action(a)...)
+		}
+	}
+	for _, a := range r.Actions {
+		if a.Type != ActionRead && a.Type != ActionFlag {
+			lines = append(lines, g.action(a)...)
+		}
 	}
 	return append(lines, "}")
 }

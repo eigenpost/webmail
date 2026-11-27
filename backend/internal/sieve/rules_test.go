@@ -52,6 +52,13 @@ func TestRulesBlock_Vectors(t *testing.T) {
 		want []string
 	}{
 		{
+			// addflag only marks what is filed after it, so flags lead.
+			name: "move then flag: the flag comes first",
+			rule: one(FieldSubject, OpContains, "x", Action{Type: ActionMove, Folder: "News"}, Action{Type: ActionFlag}),
+			ext:  allExt,
+			want: []string{`if header :comparator "i;unicode-casemap" :contains "subject" "x" {`, `  addflag "\\Flagged";`, `  fileinto :create "News";`, `}`},
+		},
+		{
 			name: "from contains, move (mailbox offered)",
 			rule: one(FieldFrom, OpContains, "a@example.com", Action{Type: ActionMove, Folder: "News"}),
 			ext:  allExt,
