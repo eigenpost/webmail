@@ -18,9 +18,8 @@ type TrustedSenderStore interface {
 	RemoveTrustedSender(ctx context.Context, userID string, address string) error
 }
 
-// NewTrustedSendersHandlers serves the signed-in User's trusted senders
-// (specs/017-safe-html-mail/contracts/message-parts.md "Trusted senders"):
-// GET and POST /api/v1/trusted-senders and DELETE
+// NewTrustedSendersHandlers serves the signed-in User's trusted senders,
+// whose mail shows remote images: GET and POST /api/v1/trusted-senders and DELETE
 // /api/v1/trusted-senders/{address}. Mount it behind RequireAccessToken; the
 // User always comes from the request context, never from the request, so a
 // User only ever reads or changes their own list.

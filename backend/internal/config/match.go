@@ -12,8 +12,7 @@ import (
 var ErrInvalidAddress = errors.New("config: not an email address")
 
 // NormalizeAddress trims and lower-cases an address and checks it has exactly
-// one "@" with a non-empty local part and domain (specs/016 data-model.md
-// "Address normalisation"). It returns ErrInvalidAddress otherwise.
+// one "@" with a non-empty local part and domain. It returns ErrInvalidAddress otherwise.
 func NormalizeAddress(address string) (string, error) {
 	a := strings.ToLower(strings.TrimSpace(address))
 	local, domain, ok := strings.Cut(a, "@")
@@ -110,7 +109,7 @@ type AccessList struct {
 }
 
 // Allowed reports whether the address may pass. The address is normalised
-// first; a value that is not an address (a legacy IMAP username, R5) passes
+// first; a value that is not an address (a legacy IMAP username) passes
 // only when the allow list is empty or matches everything, and no block entry
 // matches everything.
 func (l AccessList) Allowed(address string) bool {

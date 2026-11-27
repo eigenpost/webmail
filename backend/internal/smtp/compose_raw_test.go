@@ -164,7 +164,7 @@ func (h *halfwayReader) Read(p []byte) (int, error) {
 }
 
 // TestCompose_AttachmentsOnly: a message with no body and one attachment
-// (a forward as attachment, specs/018 US4) is valid and composes as a
+// (a forward as attachment) is valid and composes as a
 // multipart/mixed of the attachment alone, the original byte-identical.
 func TestCompose_AttachmentsOnly(t *testing.T) {
 	original := forwardedOriginal("Bis später, Grüße.")

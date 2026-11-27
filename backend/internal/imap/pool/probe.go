@@ -180,7 +180,7 @@ func (p *Pool) probeFresh(ctx, probeCtx context.Context, sl *accountSlot, cfg im
 		if errors.As(err, &reauth) && probeCtx.Err() == nil {
 			// Rejected credentials say nothing about the server, but make
 			// every session of the account suspect, as for a lease
-			// (connectFor, FR-008).
+			// (connectFor).
 			idle := p.closeSlotsLocked(func(o *accountSlot) bool { return o.accountID == sl.accountID })
 			p.mu.Unlock()
 			p.closeAll(idle, "reauth")

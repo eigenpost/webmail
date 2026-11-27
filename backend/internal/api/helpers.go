@@ -177,7 +177,7 @@ func parseListLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
 
 // mailServerUnavailableMessage is the whole message of every 5xx other than
 // 500: the mail server's host, the DNS server and the dial error stay in the
-// server log (specs/016 US1.4: never reveal server details).
+// server log: the client is never told server details.
 const mailServerUnavailableMessage = "Mail server not responding."
 
 // publicServerError returns a 5xx body with its message replaced by the

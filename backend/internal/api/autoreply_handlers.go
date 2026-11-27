@@ -47,9 +47,9 @@ type autoReplyHandlers struct {
 }
 
 // NewAutoReplyHandlers serves GET and PUT
-// /api/v1/accounts/{accountID}/auto-reply (specs/023 contracts/essentials.md
-// §1). The auto-reply is a block Imapio owns in the account's active Sieve
-// script (research R2).
+// /api/v1/accounts/{accountID}/auto-reply. The auto-reply is a block Imapio
+// owns in the account's active Sieve script, so the rest of the script is
+// left as the user or another client wrote it.
 func NewAutoReplyHandlers(manager AutoReplyManager, resolve SieveConfigResolver, users UserReader, opts ...AutoReplyOption) http.Handler {
 	h := &autoReplyHandlers{manager: manager, resolve: resolve, users: users, now: time.Now}
 	for _, o := range opts {

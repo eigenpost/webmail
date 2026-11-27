@@ -125,7 +125,7 @@ func cutAtBudget(tail string, firstLen int) string {
 	return "ok" + strings.Repeat(" ", pad) + tail
 }
 
-// TestFetchPreviews_Parts is T013: previews read the text body (else the
+// TestFetchPreviews_Parts: previews read the text body (else the
 // HTML body) chosen from BODYSTRUCTURE, fetch only that part, and decode
 // its transfer encoding and charset.
 func TestFetchPreviews_Parts(t *testing.T) {
@@ -308,7 +308,7 @@ func TestListMessages_PreviewsFromParts(t *testing.T) {
 	}
 }
 
-// TestDecodeCharset covers the fallbacks of specs/017 research R1.
+// TestDecodeCharset covers decodeCharset's fallbacks.
 func TestDecodeCharset(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -399,8 +399,7 @@ func TestBuildSnippet(t *testing.T) {
 	}
 }
 
-// TestSnippet_QuotedHistory pins specs/022 contracts/conversations.md
-// "Snippets": a preview stops where the quoted history starts.
+// TestSnippet_QuotedHistory: a preview stops where the quoted history starts.
 func TestSnippet_QuotedHistory(t *testing.T) {
 	plain := func(text string) string {
 		return cutAttribution(collapseWhitespace(cutPlainQuote(text)))

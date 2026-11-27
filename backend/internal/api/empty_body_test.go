@@ -11,8 +11,8 @@ import (
 )
 
 // TestSendMessage_EmptyBody: a message with no textBody/htmlBody sends when
-// it has an attachment or an attachOriginal (a forward as attachment,
-// specs/018 US4), and is still 400 with neither.
+// it has an attachment or an attachOriginal (a forward as attachment),
+// and is still 400 with neither.
 func TestSendMessage_EmptyBody(t *testing.T) {
 	const send = "/api/v1/accounts/acct1/messages"
 	upload := base64.StdEncoding.EncodeToString([]byte("notes"))

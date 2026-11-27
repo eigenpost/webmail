@@ -44,7 +44,7 @@ func (m *listOnlyManager) ListScripts(ctx context.Context, cfg sieve.SieveConfig
 	return nil, nil
 }
 
-// TestSieveResolver_ConcurrentRequests is B14 against the production
+// TestSieveResolver_ConcurrentRequests is the concurrency check against the production
 // resolver: two Sieve requests on one account, both past the ownership
 // check before either resolves, both get the account's Sieve settings.
 func TestSieveResolver_ConcurrentRequests(t *testing.T) {
@@ -173,7 +173,7 @@ func (r *recordingCloser) CloseUser(ctx context.Context, userID string) error {
 
 // TestConnectionCloser_EndsWatchesBeforeSessions: logout, removal and a
 // credential update end the live watches before the pool closes the
-// sessions, and a hub failure still closes the pool (specs/011 B13).
+// sessions, and a hub failure still closes the pool.
 func TestConnectionCloser_EndsWatchesBeforeSessions(t *testing.T) {
 	var log []string
 	hubErr := errors.New("hub: timed out")

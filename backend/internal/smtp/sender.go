@@ -1,8 +1,6 @@
 // Package smtp is the Go SMTP send engine (replacement for the legacy PHP
 // MailSo\Smtp client), sibling to backend/internal/imap. See
-// contracts/smtp-engine.go.md for the authoritative interface contract and
-// data-model.md's "Amendment (2026-07-25): SMTP entities" for field-level
-// documentation of the types below.
+// contracts/smtp-engine.go.md for the authoritative interface contract.
 package smtp
 
 import (
@@ -17,19 +15,17 @@ import (
 )
 
 // Sender is the SMTP-facing capability this package exposes. Callers obtain
-// a Sender per authenticated account (research.md §9, §11); all methods
+// a Sender per authenticated account; all methods
 // respect ctx cancellation the same way internal/imap's Engine does
-// (research.md §3's pattern applies identically here — go-smtp's Client is
+// (the same pattern applies here — go-smtp's Client is
 // likewise not natively context-aware for in-flight commands).
 type Sender interface {
-	// Send composes msg into a MIME message (data-model.md
-	// "OutgoingMessage", research.md §10) and relays it via SMTP using cfg.
-	// Connects fresh (or reuses a short-lived connection — implementation
-	// detail, data-model.md "State transitions (SMTPConfig connection)"),
-	// authenticates, and issues MAIL FROM/RCPT TO/DATA.
+	// Send composes msg into a MIME message and relays it via SMTP using cfg.
+	// Connects fresh (or reuses a short-lived connection — an implementation
+	// detail), authenticates, and issues MAIL FROM/RCPT TO/DATA.
 	//
 	// Returns a SendResult on any outcome where the server engaged with the
-	// message (data-model.md "SendResult") — including a partial-rejection
+	// message — including a partial-rejection
 	// outcome, which is NOT an error. Returns an error
 	// (ErrReauthRequired / ErrUnavailable / ErrUnsupported / SendRejected)
 	// only when delivery could not proceed at all.
@@ -42,15 +38,15 @@ type Sender interface {
 }
 
 // SMTPConfig carries the connection/auth parameters for one account's
-// outgoing SMTP relay, structurally parallel to imap.SessionConfig
-// (research.md §11): same TLSMode enum, same credential shape, so the
+// outgoing SMTP relay, structurally parallel to imap.SessionConfig:
+// same TLSMode enum, same credential shape, so the
 // account-config resolver (cmd/server/main.go) can source both from one
 // consistent shape.
 type SMTPConfig struct {
 	AccountID string
 	Host      string
 	Port      int
-	TLSMode   imap.TLSMode // reused enum, see research.md §11
+	TLSMode   imap.TLSMode // reused enum, so one account config shape serves every protocol
 	Username  string
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
 	// TokenAuth sends Secret as a bearer token (OAUTHBEARER), for an API key.
@@ -106,7 +102,7 @@ type Attachment struct {
 
 	// Raw writes Content unencoded, labelled 7bit, or 8bit when it holds
 	// an octet over 127, instead of base64. It is for a message/rfc822
-	// attachment (a forwarded original, specs/018 research.md R5), which
+	// attachment (a forwarded original), which
 	// RFC 2046 §5.2.1 allows no other encoding, so the attachment decodes
 	// to the original's bytes. The one change made is go-message's: a line
 	// over SMTP's 998 octets is broken, as delivery requires.
@@ -116,7 +112,7 @@ type Attachment struct {
 	// once rather than through repeated regrowth.
 	Size int64
 	// ContentID, when set, makes this an inline part (a picture the HTML
-	// body references as cid:ContentID, specs/021 R4): it is written with
+	// body references as cid:ContentID): it is written with
 	// Content-Disposition inline and a Content-ID header inside a
 	// multipart/related around the body. Without an HTMLBody it is written
 	// as an ordinary attachment.
@@ -124,10 +120,9 @@ type Attachment struct {
 }
 
 // ErrInvalidMessage indicates msg failed OutgoingMessage's pre-flight
-// validation rules (data-model.md "OutgoingMessage" validation rules: non-
-// empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody
-// unless the message has an attachment)
-// before any SMTP connection was attempted (S016). The REST layer maps this
+// validation rules (non-empty From, at least one of To/Cc/Bcc, at least
+// one of TextBody/HTMLBody unless the message has an attachment)
+// before any SMTP connection was attempted. The REST layer maps this
 // to 400 invalid_request (contracts/rest-api.md Amendment), or to 413
 // payload_too_large when Err is ErrMessageTooLarge.
 type ErrInvalidMessage struct {
@@ -152,7 +147,7 @@ func (msg OutgoingMessage) Validate() error {
 	return msg.validate()
 }
 
-// validate checks msg against data-model.md's OutgoingMessage validation
+// validate checks msg against OutgoingMessage's validation
 // rules, returning a *ErrInvalidMessage describing every violated rule (not
 // just the first) when invalid, or nil when msg is valid.
 func (msg OutgoingMessage) validate() error {
@@ -166,8 +161,8 @@ func (msg OutgoingMessage) validate() error {
 	} else if _, err := parseRecipients(msg); err != nil {
 		reasons = append(reasons, err.Error())
 	}
-	// A message of attachments only (a forward as attachment, specs/018
-	// US4) is valid; one with neither body nor attachment is not.
+	// A message of attachments only (a forward as attachment) is valid;
+	// one with neither body nor attachment is not.
 	if msg.TextBody == "" && msg.HTMLBody == "" && len(msg.Attachments) == 0 {
 		reasons = append(reasons, "at least one of textBody/htmlBody is required")
 	}
@@ -203,8 +198,8 @@ func (e *InvalidRecipientError) Unwrap() error {
 	return e.Err
 }
 
-// SendResult is returned on a successful (possibly partial) send, per
-// research.md §12's per-recipient semantics.
+// SendResult is returned on a successful (possibly partial) send, with
+// each recipient's outcome.
 type SendResult struct {
 	// Accepted lists recipient addresses the server accepted (250 to RCPT
 	// TO, and the message body accepted via DATA).

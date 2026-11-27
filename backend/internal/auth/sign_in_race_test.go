@@ -12,7 +12,7 @@ import (
 // checkSignInRace signs addr in twice at once: both pass the "no such user"
 // lookup before either creates one, because the IMAP check holds each until
 // the other has arrived. Both must get in, as one User with one account
-// (specs/023 T016). It runs against the in-memory fake here and against
+// It runs against the in-memory fake here and against
 // PostgresStore in integration_test.go.
 func checkSignInRace(t *testing.T, svc *service, store Store, addr string) {
 	t.Helper()

@@ -2,7 +2,7 @@
 
 package api
 
-// Integration tests for spec 023's auto-reply against Dovecot and Pigeonhole
+// Integration tests for the auto-reply against Dovecot and Pigeonhole
 // (backend/compose.test.yaml): that the scripts Imapio writes compile on a
 // real server, that the block stays with the active script through the script
 // routes, and that a real vacation answers once per interval. They use their

@@ -24,8 +24,8 @@ import (
 // SieveConfig.Port is left as the zero value.
 const defaultPort = 4190
 
-// maxLiteralSize caps a server-supplied {n}/{n+} literal length (B1,
-// research R3). The claimed length is checked before anything is allocated,
+// maxLiteralSize caps a server-supplied {n}/{n+} literal length. The
+// claimed length is checked before anything is allocated,
 // so a hostile server cannot make the process allocate an arbitrary amount.
 // 1 MiB matches the sieve script PUT body cap.
 const maxLiteralSize = 1 << 20
@@ -359,7 +359,7 @@ func extensionsFromData(lines []string) Extensions {
 }
 
 // awaitConn runs fn(c) in a goroutine and blocks until either it completes
-// or ctx is done, per research.md §14 and mirroring
+// or ctx is done, mirroring
 // internal/imap/session.go's awaitLocked / internal/smtp/send.go's
 // awaitCancelable. On cancellation it closes c to unblock the in-flight
 // blocking call so the goroutine does not leak past this function
@@ -471,8 +471,8 @@ func dialTLS(ctx context.Context, cfg SieveConfig, addr string) (net.Conn, error
 	return tc, nil
 }
 
-// connect dials cfg's host, negotiates TLS per cfg.TLSMode (research.md
-// §16's shared TLSMode enum), reads the unsolicited capability greeting
+// connect dials cfg's host, negotiates TLS per cfg.TLSMode (the shared
+// TLSMode enum), reads the unsolicited capability greeting
 // (RFC 5804 §1.7), and authenticates via AUTHENTICATE when credentials are
 // present, honoring ctx cancellation throughout via awaitConn/awaitConnErr —
 // mirroring internal/imap/session.go's Connect and internal/smtp/send.go's

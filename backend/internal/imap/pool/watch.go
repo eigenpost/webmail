@@ -7,13 +7,13 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
-// Watch opens a dedicated session for watching one folder for live updates
-// (specs/010 research.md §10). It counts against the account's limit like a
+// Watch opens a dedicated session for watching one folder for live updates.
+// It counts against the account's limit like a
 // lease, but is never lent to requests and is set up for IDLE
 // notifications.
 //
-// An account has at most MaxWatches watching sessions (specs/011
-// research.md R7). The live hub ends a watch itself before it needs one
+// An account has at most MaxWatches watching sessions, so watches never
+// crowd out requests. The live hub ends a watch itself before it needs one
 // more; as a backstop, a Watch at the cap replaces the account's oldest
 // watch session, which is aborted at once and stops counting, so watches
 // can never take the places requests need. The replaced watch's next

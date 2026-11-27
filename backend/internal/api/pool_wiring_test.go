@@ -91,7 +91,7 @@ func TestPoolWiring_BodyErrorReturnsLease(t *testing.T) {
 	}
 }
 
-// TestPoolWiring_ConcurrentDraftReplaces is spec 009's concurrent-replace
+// TestPoolWiring_ConcurrentDraftReplaces is the drafts' concurrent-replace
 // test on real pooled sessions: several leases, one per request, still
 // serialize on the per-account draft lock.
 func TestPoolWiring_ConcurrentDraftReplaces(t *testing.T) {

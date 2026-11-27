@@ -182,7 +182,7 @@ func (s *captureSession) Data(r io.Reader) error {
 func (s *captureSession) Reset()        {}
 func (s *captureSession) Logout() error { return nil }
 
-// TestSendMessage_AttachOriginal covers specs/018 T004 on send, through
+// TestSendMessage_AttachOriginal covers forward as attachment on send, through
 // imaptest and a real SMTP exchange: the delivered message and its Sent
 // copy carry the original byte for byte, and a stale or missing original
 // stops the send before any SMTP command.

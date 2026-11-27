@@ -16,7 +16,7 @@ import (
 // PUT /api/v1/accounts/{accountID}/credentials and
 // PUT /api/v1/accounts/{accountID}/password. Every handler requires an
 // authenticated caller (UserFromContext, set by RequireAccessToken -- see
-// cmd/server/main.go's wiring, tasks.md T027/T033); userID scoping for all
+// cmd/server/main.go's wiring); userID scoping for all
 // four is enforced by auth.Service itself, not
 // re-derived here.
 func NewAccountsHandlers(service auth.Service, opts ...AccountsOption) http.Handler {
@@ -48,7 +48,7 @@ type accountsOptions struct {
 
 // WithAccountChanged calls fn with the account ID after an account is
 // removed or its credentials are updated, so caches keyed by account
-// (correspondents, specs/021) drop it.
+// (the correspondents cache) drop it.
 func WithAccountChanged(fn func(accountID string)) AccountsOption {
 	return func(o *accountsOptions) { o.changed = fn }
 }
@@ -83,9 +83,9 @@ type accountSummaryResponse struct {
 	IMAPUsername     string `json:"imapUsername"`
 	IsPrimary        bool   `json:"isPrimary"`
 	CredentialStatus string `json:"credentialStatus"`
-	// Address is the account's own email address (specs/018
-	// contracts/reply-forward.md "GET /api/v1/accounts addition"), omitted
-	// when unknown. Only GET /api/v1/accounts sets it.
+	// Address is the account's own email address, used to tell the
+	// user's own addresses from others' when replying; omitted when
+	// unknown. Only GET /api/v1/accounts sets it.
 	Address string `json:"address,omitempty"`
 	// NewSignatureID and ReplySignatureID are the account's default
 	// signatures, null for none.
@@ -105,8 +105,8 @@ func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
 }
 
 // handleSetSignatureDefaults serves PUT
-// /api/v1/accounts/{accountID}/signature-defaults (specs/021
-// contracts/compose-api.md "Signatures").
+// /api/v1/accounts/{accountID}/signature-defaults: which signature new
+// messages and replies start with.
 func handleSetSignatureDefaults(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
@@ -151,8 +151,8 @@ func handleSetSignatureDefaults(service auth.Service) http.HandlerFunc {
 	}
 }
 
-// accountAddress is the lower-cased email address of account a owned by user
-// (specs/018 contracts/reply-forward.md): the user's sign-in address for the
+// accountAddress is the lower-cased email address of account a owned by user:
+// the user's sign-in address for the
 // primary account, otherwise the IMAP username when it is an email address,
 // else "" (a server with "username: localpart" logs in as a bare local part).
 func accountAddress(user auth.User, a auth.AccountSummary) string {
@@ -362,8 +362,8 @@ func handleAddAccount(service auth.Service) http.HandlerFunc {
 }
 
 // addAccountRequestBody is POST /api/v1/accounts's request: either the
-// short shape {email, password} or the full {imap, smtp?, sieve?} shape
-// (specs/016 contracts/client-sign-in.md). The handler takes email present
+// short shape {email, password} or the full {imap, smtp?, sieve?} shape.
+// The handler takes email present
 // as the short shape and imap present as the full one; both, neither, or a
 // field of the other shape alongside is a 400 invalid_request.
 type addAccountRequestBody struct {
@@ -410,12 +410,12 @@ func writeAddAccountError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // handleUpdateCredentials implements PUT /api/v1/accounts/{accountID}/credentials
-// (contracts/auth-api.md, tasks.md T032): same request shape as
+// (contracts/auth-api.md): same request shape as
 // POST /api/v1/accounts, 204 No Content on success (CredentialStatus reset
 // to "ok"), 422 invalid_account on a failed live re-validation, 404
 // not_found for any other failure (account doesn't exist or isn't the
 // caller's -- same "don't confirm existence to a non-owner" rule
-// handleRemoveAccount already follows, research.md §9).
+// handleRemoveAccount already follows).
 func handleUpdateCredentials(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())

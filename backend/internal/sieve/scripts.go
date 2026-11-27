@@ -101,8 +101,7 @@ func (c *Client) GetScript(ctx context.Context, cfg SieveConfig, name string) (S
 	content := strings.Join(resp.Data, "")
 
 	// The active script name isn't reported by GETSCRIPT itself; determine
-	// it from LISTSCRIPTS so SieveScript.Active is populated per the
-	// contract's data-model.md "SieveScript" shape.
+	// it from LISTSCRIPTS so SieveScript.Active is populated.
 	active := false
 	listResp, listErr := runSimpleCommand(ctx, cn, "LISTSCRIPTS")
 	if listErr == nil && listResp.Status == "OK" {

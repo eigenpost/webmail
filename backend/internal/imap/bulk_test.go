@@ -225,8 +225,8 @@ func TestBulkSetFlags_SameFolderBatching(t *testing.T) {
 }
 
 // TestBulkSetFlags_MixedFolderGrouping proves a single BulkSetFlags call
-// spanning two folders (e.g. an all-folders search result selection,
-// research.md §8) applies the flag change correctly in both folders, with
+// spanning two folders (e.g. an all-folders search result selection)
+// applies the flag change correctly in both folders, with
 // per-target results in original request order.
 func TestBulkSetFlags_MixedFolderGrouping(t *testing.T) {
 	folders := []fakeFolder{
@@ -309,8 +309,8 @@ func TestBulkSetFlags_MixedFolderGrouping(t *testing.T) {
 // TestBulkSetFlags_PartialFailure proves a folder group's own SELECT
 // failure is recorded on that group's targets without preventing a
 // different, already-processed folder group's targets from getting real
-// (successful) per-target results -- FR-015 ("a target's own SELECT/STORE
-// failure does not abort processing of the remaining targets"). The fake
+// (successful) per-target results: a target's own SELECT/STORE
+// failure does not abort processing of the remaining targets. The fake
 // IMAP server harness's SELECT handler always succeeds (falls back to a
 // default folder rather than rejecting an unknown mailbox name), so this
 // test induces a SELECT failure directly: INBOX is pre-selected (a real,

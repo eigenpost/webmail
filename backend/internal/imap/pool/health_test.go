@@ -83,7 +83,7 @@ func TestLease_CancelledRequestDiscardsSession(t *testing.T) {
 	_ = l.Close(ctx)
 
 	if i, inUse, _ := p.Stats("acct-1"); i != 0 || inUse != 0 {
-		t.Fatalf("Stats() = idle %d, inUse %d after a cancelled request; want 0, 0 (FR-006)", i, inUse)
+		t.Fatalf("Stats() = idle %d, inUse %d after a cancelled request; want 0, 0", i, inUse)
 	}
 }
 
@@ -591,8 +591,8 @@ func TestHealth_UnwatchedAccountRetriesAfterRecheck(t *testing.T) {
 
 // TestHealth_ProbedAccountGetsNoTrial: an account probed within
 // ProbedRecently has a prober, which is its way back, so its requests keep
-// failing fast without dialing even past UnreachableRecheck (specs/013
-// FR-003). That holds for a probe that failed and for one that succeeded
+// failing fast without dialing even past UnreachableRecheck.
+// That holds for a probe that failed and for one that succeeded
 // just before a request found the server gone.
 func TestHealth_ProbedAccountGetsNoTrial(t *testing.T) {
 	for _, tc := range []struct {

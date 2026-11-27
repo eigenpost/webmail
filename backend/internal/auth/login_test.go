@@ -152,7 +152,7 @@ func newLoginService(t *testing.T, res *fakeResolver) (*service, *fakeStore, *re
 	return svc, fs, conn
 }
 
-// legacyUser stores a User created before spec 016: a primary account with
+// legacyUser stores a User created before sign-in by address: a primary account with
 // the given IMAP settings, optional SMTP, and no sign-in address unless addr
 // is set.
 func legacyUser(t *testing.T, svc *service, fs *fakeStore, imapHost, username, addr string, withSMTP bool) User {

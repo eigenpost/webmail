@@ -29,7 +29,7 @@ type Fetcher interface {
 	Fetch(ctx context.Context, url string) ([]byte, error)
 }
 
-// autoconfigURLs are the two places R3 looks, in order. No third-party
+// autoconfigURLs are the two places discovery looks for autoconfig, in order. No third-party
 // lookup (Mozilla ISPDB): it would tell a third party every client's domain.
 func autoconfigURLs(address, domain string) []string {
 	return []string{

@@ -200,7 +200,7 @@ func TestGetSession_SignInRefusedExpiresCookie(t *testing.T) {
 }
 
 // TestServerErrorBodiesNameNoServer: no 5xx body carries a mail host, a DNS
-// server or a dial error; the detail stays in the log (specs/016 US1.4).
+// server or a dial error; the detail stays in the log.
 func TestServerErrorBodiesNameNoServer(t *testing.T) {
 	dialErr := &imap.ErrUnavailable{Err: fmt.Errorf("dial tcp: lookup mail.example.com on 192.0.2.53:53: no such host")}
 

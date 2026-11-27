@@ -9,15 +9,13 @@ import (
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
-// NewDraftHandlers builds the http.Handler serving the draft endpoints from
-// specs/009-drafts-backend contracts/drafts-api.md. locks must be the same
-// AccountLocks instance passed to NewSmtpHandlers, so a send's draft
-// removal and a concurrent autosave of the same draft are ordered
-// (research.md §5, §11).
+// NewDraftHandlers builds the http.Handler serving the draft endpoints.
+// locks must be the same AccountLocks instance passed to NewSmtpHandlers,
+// so a send's draft removal and a concurrent autosave of the same draft
+// are ordered.
 //
 // Loading a draft has no endpoint here: it uses the existing whole-message
-// body-part route plus the \Draft flag already in message summaries
-// (research.md §6).
+// body-part route plus the \Draft flag already in message summaries.
 func NewDraftHandlers(resolve ImapResolver, locks *AccountLocks) http.Handler {
 	mux := http.NewServeMux()
 
@@ -28,7 +26,7 @@ func NewDraftHandlers(resolve ImapResolver, locks *AccountLocks) http.Handler {
 	return mux
 }
 
-// savedDraftResponse mirrors data-model.md's SavedDraft.
+// savedDraftResponse is a saved draft's identity, as the drafts contract gives it.
 type savedDraftResponse struct {
 	UID             uint32 `json:"uid"`
 	Folder          string `json:"folder"`

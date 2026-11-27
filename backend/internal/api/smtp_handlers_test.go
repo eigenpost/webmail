@@ -14,8 +14,8 @@ import (
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
-// This file assumes S017/S018 expose the send endpoint from
-// contracts/rest-api.md's "Amendment (2026-07-25): send endpoint" via:
+// The send endpoint from contracts/rest-api.md's "Amendment (2026-07-25):
+// send endpoint" is built with:
 //
 //	func NewSmtpHandlers(sender smtp.Sender, resolveConfig SmtpConfigResolver, resolveIMAP ImapResolver, locks *AccountLocks) http.Handler
 //
@@ -63,7 +63,7 @@ func (f *fakeSender) Capabilities(ctx context.Context, cfg smtp.SMTPConfig) (map
 }
 
 // fixedConfigResolver always resolves to the same smtp.SMTPConfig,
-// regardless of accountID, standing in for S019's real per-account resolver
+// regardless of accountID, standing in for the real per-account resolver
 // at this handler-test layer.
 func fixedConfigResolver(cfg smtp.SMTPConfig) SmtpConfigResolver {
 	return func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
@@ -210,7 +210,7 @@ func TestSendMessage_OK_PartialRejection(t *testing.T) {
 	if len(got.Accepted) != 1 || got.Accepted[0] != "good@example.com" {
 		t.Errorf("accepted = %v, want [good@example.com]", got.Accepted)
 	}
-	// specs/023 contracts/essentials.md §6: the recipient stays, the server's reason doesn't.
+	// The recipient stays, the server's reason doesn't.
 	if reason, ok := got.Rejected["bad@example.com"]; !ok || reason != msgMailRefused {
 		t.Errorf("rejected = %v, want {bad@example.com: %q}", got.Rejected, msgMailRefused)
 	}
@@ -372,12 +372,12 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 }
 
 // TestSendMessage_InvalidRequest_MissingFrom proves a request missing
-// required OutgoingMessage fields (data-model.md validation rules: non-empty
+// required OutgoingMessage fields (non-empty
 // From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody) maps
 // to 400 invalid_request before/without a successful send. The validation
-// failure itself is simulated here via smtp.ErrInvalidMessage (S016's
-// validation error type, returned by Sender.Send per data-model.md's
-// pre-flight validation note) — this test exercises the handler's mapping of
+// failure itself is simulated here via smtp.ErrInvalidMessage (the
+// validation error type Sender.Send returns before connecting) — this
+// test exercises the handler's mapping of
 // that error type, mirroring imap_handlers_test.go's error-mapping style.
 func TestSendMessage_InvalidRequest_MissingFrom(t *testing.T) {
 	// Deliberately omit "from", "to"/"cc"/"bcc", and both body fields.

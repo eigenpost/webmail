@@ -10,8 +10,7 @@ package sieve
 //
 // This file is guarded by the `integration` build tag (mirroring
 // backend/internal/smtp/integration_test.go's and
-// backend/internal/imap/integration_test.go's pattern; see quickstart.md
-// Sieve Amendment §9's `-tags integration` invocation) so it is excluded
+// backend/internal/imap/integration_test.go's pattern) so it is excluded
 // from the default `go test ./...` loop: running it requires a live Dovecot
 // Pigeonhole container reachable at IMAPIO_TEST_SIEVE_HOST/_PORT with
 // IMAPIO_TEST_SIEVE_USER/_PASS credentials, which is not available in every
@@ -30,8 +29,8 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
-// integrationSieveConfig reads the IMAPIO_TEST_SIEVE_* env vars documented
-// in quickstart.md Sieve Amendment §9 and returns a SieveConfig ready to
+// integrationSieveConfig reads the IMAPIO_TEST_SIEVE_* env vars and
+// returns a SieveConfig ready to
 // pass to Client methods. It skips the calling test (rather than failing)
 // when the required env vars aren't set, matching
 // backend/internal/smtp/integration_test.go's integrationSMTPConfig
@@ -69,7 +68,7 @@ func integrationSieveConfig(t *testing.T) SieveConfig {
 }
 
 // TestManager_Integration exercises the full upload/list/fetch/activate/
-// delete-after-deactivate flow (quickstart.md Sieve Amendment §9) against a
+// delete-after-deactivate flow against a
 // live Dovecot Pigeonhole server, proving the hand-rolled RFC 5804 client
 // interoperates with a real, standard-compliant server rather than
 // only the in-process fake.

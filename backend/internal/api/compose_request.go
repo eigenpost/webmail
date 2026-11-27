@@ -11,17 +11,16 @@ import (
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
-// maxComposeRequestBytes caps the JSON body of the send and draft endpoints
-// (specs/009-drafts-backend research.md §8): 35 MiB of JSON is roughly
+// maxComposeRequestBytes caps the JSON body of the send and draft endpoints:
+// 35 MiB of JSON is roughly
 // 25 MiB of base64-decoded attachments, in line with what mainstream
 // providers accept at SMTP. It is what makes holding one composed message in
 // memory (APPEND needs the literal's length up front) a bounded cost.
 const maxComposeRequestBytes = 35 << 20
 
 // composeRequestBody is the JSON shape shared by POST /messages and the
-// draft endpoints (contracts/rest-api.md send amendment; specs/009
-// contracts/drafts-api.md), so a compose form saves and sends one shape
-// (FR-001). DraftUID is only meaningful to POST /messages.
+// draft endpoints, so a compose form saves and sends one shape.
+// DraftUID is only meaningful to POST /messages.
 type composeRequestBody struct {
 	From        string                     `json:"from"`
 	To          []string                   `json:"to,omitempty"`
@@ -44,13 +43,13 @@ type composeRequestBody struct {
 	Origin *composeOrigin `json:"origin,omitempty"`
 
 	// AttachOriginal is a message to attach whole as message/rfc822
-	// (forward as attachment, specs/018 contracts/reply-forward.md).
+	// (forward as attachment).
 	// Accepted by send and drafts; checked by validateAttachOriginal.
 	AttachOriginal *composeAttachOriginal `json:"attachOriginal,omitempty"`
 
 	// KeepAttachments names parts of the draft being replaced (PUT) or
 	// sent (draftUid) to carry into the new message, streamed from IMAP
-	// (specs/021 contracts/compose-api.md). Checked by checkKept.
+	// so they are never sent through the browser. Checked by checkKept.
 	KeepAttachments []string `json:"keepAttachments,omitempty"`
 }
 
@@ -78,7 +77,7 @@ func validateAttachOriginal(a *composeAttachOriginal) string {
 	return ""
 }
 
-// Origin actions (specs/018 contracts/reply-forward.md "origin").
+// Origin actions: what the message being sent answers or forwards.
 const (
 	originActionReply   = "reply"
 	originActionForward = "forward"

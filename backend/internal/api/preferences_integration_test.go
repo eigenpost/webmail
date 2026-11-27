@@ -2,7 +2,7 @@
 
 package api
 
-// Integration test for spec 020 T002: the preferences routes over the real
+// Integration test for the preferences routes over the real
 // PostgresStore. Like internal/auth's integration suite it needs a migrated
 // PostgreSQL reachable via IMAPIO_TEST_DATABASE_URL and skips without it.
 

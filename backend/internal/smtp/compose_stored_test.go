@@ -34,7 +34,7 @@ func fullDraft() OutgoingMessage {
 	}
 }
 
-// TestComposeStored covers specs/009 research.md §7: stored copies keep Bcc
+// TestComposeStored: stored copies keep Bcc
 // and use the caller's Message-Id/Date; empty drafts compose.
 func TestComposeStored(t *testing.T) {
 	t.Run("writes Bcc and fixed Message-Id/Date", func(t *testing.T) {
@@ -125,7 +125,7 @@ func TestComposeStored_Golden(t *testing.T) {
 	}
 }
 
-// TestSend_DeliveredMessageHasNoBccButStoredCopyDoes covers SC-007 at the
+// TestSend_DeliveredMessageHasNoBccButStoredCopyDoes checks Bcc at the
 // wire: what the SMTP server receives never names Bcc recipients, while
 // the stored copy for the same Message-Id does.
 func TestSend_DeliveredMessageHasNoBccButStoredCopyDoes(t *testing.T) {

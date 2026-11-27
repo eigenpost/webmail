@@ -12,8 +12,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 )
 
-// FolderState is what a watcher knows about a folder between two deltas
-// (specs/010 research.md §10).
+// FolderState is what a watcher knows about a folder between two deltas.
 type FolderState struct {
 	UIDValidity uint32
 	// UIDs are the folder's messages, ascending.

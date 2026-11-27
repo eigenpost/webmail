@@ -46,7 +46,7 @@ type PushConfig struct {
 }
 
 // NewPushHandlers serves GET /api/v1/push/key and PUT and DELETE
-// /api/v1/push/devices (specs/038-web-push/contracts/push.md). Mount it behind
+// /api/v1/push/devices. Mount it behind
 // RequireAccessToken: the user always comes from the request context.
 func NewPushHandlers(cfg PushConfig) http.Handler {
 	if cfg.Origin == nil {

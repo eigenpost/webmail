@@ -11,7 +11,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
-// Config tunes a Pool (data-model.md "Pool", "Configuration").
+// Config tunes a Pool.
 type Config struct {
 	// Enabled is false when IMAPIO_IMAP_POOL=off: callers then keep the
 	// connection-per-request path and disable live events.
@@ -39,7 +39,7 @@ type Config struct {
 	// list every 10 s while the server is down, and for an unwatched
 	// account that trial is the only way back. An account probed within
 	// ProbedRecently gets no trial: its prober is how it recovers, and its
-	// requests keep failing fast (specs/013 FR-003, research.md R1).
+	// requests keep failing fast.
 	UnreachableRecheck time.Duration
 	// ProbedRecently is how long after a probe of an account ends the
 	// account counts as watched by a prober, which rules out trial leases
@@ -48,12 +48,11 @@ type Config struct {
 	// never gets one; once its prober stops, trials resume.
 	ProbedRecently time.Duration
 	// ProbeTimeout bounds one Probe, its connect included: a server that
-	// has not answered the probe's NOOP by then is not answering (specs/013
-	// research.md R2).
+	// has not answered the probe's NOOP by then is not answering.
 	ProbeTimeout time.Duration
 	// StallAfter is how long a command on a leased session may go without
 	// any progress before the pool probes its account on another
-	// connection (the early probe, specs/013 research.md R2).
+	// connection (the early probe).
 	StallAfter time.Duration
 
 	// StartLogin, if set, is called before every fresh connect+login the
@@ -71,7 +70,7 @@ type Config struct {
 	Logger *slog.Logger
 }
 
-// Default values (data-model.md "Configuration").
+// Default values.
 const (
 	DefaultPerAccount    = 4
 	DefaultMaxTotal      = 200
@@ -87,7 +86,7 @@ const (
 	// 10 s DefaultProbeTimeout plus a 5 s margin.
 	DefaultProbedRecently = 45 * time.Second
 	// DefaultProbeTimeout and DefaultStallAfter make the first request to
-	// a dead server fail within about 15 s (specs/013 SC-003).
+	// a dead server fail within about 15 s.
 	DefaultProbeTimeout = 10 * time.Second
 	DefaultStallAfter   = 5 * time.Second
 )

@@ -14,8 +14,7 @@ import (
 )
 
 // fakeSMTPServer is a minimal in-process SMTP server used by this package's
-// unit tests (research.md §8/§13: "an in-process fake SMTP server... for
-// the unit suite"), built on go-smtp's own server-side Server/Backend/
+// unit tests, built on go-smtp's own server-side Server/Backend/
 // Session types rather than a hand-rolled wire protocol (unlike the IMAP
 // package's fakeIMAPServer, which predates a usable server-side go-imap
 // helper for this purpose) — go-smtp's server package is a real, wire-

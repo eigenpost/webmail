@@ -31,8 +31,8 @@ type SieveSettingsStore interface {
 	SetMailAccountSieve(ctx context.Context, ownerUserID, accountID string, account MailAccount) error
 }
 
-// SieveFinder fills in the Sieve settings of accounts that have none
-// (specs/023 R1): at sign-in, when an account is added, and on its first
+// SieveFinder fills in the Sieve settings of accounts that have none:
+// at sign-in, when an account is added, and on its first
 // Sieve request. Each account is tried at most once per SieveRetryInterval.
 // Found settings store no username or secret of their own: they log in with
 // the account's current IMAP login, so a password update covers both. It is

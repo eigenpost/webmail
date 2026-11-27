@@ -40,7 +40,7 @@ func (b *barrier) wait(t *testing.T) {
 	}
 }
 
-// TestSieve_ConcurrentRequestsOnOneAccount is B14: two Sieve requests on
+// TestSieve_ConcurrentRequestsOnOneAccount: two Sieve requests on
 // the same account, both past the ownership check before either resolves
 // its Sieve settings, both succeed. The account travels in each request's
 // context; with the old shared put/pop hand-off the second request found

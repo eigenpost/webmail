@@ -24,8 +24,8 @@ type SignatureStore interface {
 }
 
 const (
-	// maxSignatureNameRunes and maxSignatureHTMLBytes bound one signature
-	// (specs/021 contracts/compose-api.md "Signatures").
+	// maxSignatureNameRunes and maxSignatureHTMLBytes bound one signature,
+	// as the contract states.
 	maxSignatureNameRunes = 64
 	maxSignatureHTMLBytes = 512 << 10
 	// maxSignatureRequestBytes caps a signature request body: the HTML
@@ -37,8 +37,8 @@ const (
 // would make Postgres fail the uuid cast.
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// NewSignaturesHandlers serves the signed-in User's signatures (specs/021
-// contracts/compose-api.md "Signatures"): GET and POST /api/v1/signatures,
+// NewSignaturesHandlers serves the signed-in User's signatures:
+// GET and POST /api/v1/signatures,
 // PUT and DELETE /api/v1/signatures/{id}. Mount it behind
 // RequireAccessToken; the User always comes from the request context.
 func NewSignaturesHandlers(store SignatureStore) http.Handler {

@@ -31,7 +31,7 @@ func createSignature(t *testing.T, fs *fakeStore, userID, name string) Signature
 }
 
 // TestSetAccountSignatureDefaults covers the service's ownership checks
-// (specs/021 contracts/compose-api.md "Signatures").
+// on signature defaults.
 func TestSetAccountSignatureDefaults(t *testing.T) {
 	ctx := context.Background()
 	svc, fs := newTestService(t, nil)

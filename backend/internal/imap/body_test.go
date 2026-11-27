@@ -8,27 +8,12 @@ import (
 )
 
 // TestFetchBodyPart_Streaming is a test for Session.FetchBodyPart against the
-// fake IMAP server harness, per tasks.md T011.
+// fake IMAP server harness.
 //
-// NOTE (2026-07-25): FetchBodyPart is not implemented yet — it lands in T016
-// (backend/internal/imap/body.go). Per tasks.md's TDD instruction ("Write
-// these first; they should fail until the corresponding implementation task
-// lands"), this file is written now against the contract
-// (contracts/engine.go.md: `FetchBodyPart(ctx context.Context, folder
-// string, uid uint32, partPath string) (io.ReadCloser, BodyPartMeta,
-// error)`) even though `(*Session).FetchBodyPart` does not exist yet.
-// Because Go compiles a package as a whole, this causes the entire
-// internal/imap package to fail to build/vet/test (not just this file)
-// until T016 lands — that is expected and is the intended "red" state of
-// this test, matching T009's folders_test.go and T010's messages_test.go
-// before T014/T015 landed respectively.
-//
-// This test reuses T010's fake_server_test.go harness unchanged: its
-// writeFetchResponse already streams a fakeMessage.Body as a multi-chunk
+// The harness's writeFetchResponse streams a fakeMessage.Body as a multi-chunk
 // IMAP literal (8-byte chunks, 1ms pause between chunks) whenever BODY[] /
 // BODY.PEEK[] is requested, which is exactly the streaming behavior needed
 // to prove FetchBodyPart does not fully buffer the part before returning.
-// No fake-server extension was needed for this task.
 func TestFetchBodyPart_Streaming(t *testing.T) {
 	// Body is long enough to span many 8-byte literal chunks (>40 chunks),
 	// giving the incremental-read assertion below plenty of margin against
@@ -152,14 +137,9 @@ func TestFetchBodyPart_Streaming(t *testing.T) {
 // (ErrReauthRequired, ErrUnavailable, ErrUnsupported) has no "not found"
 // member — none of the three cleanly fits "the UID is simply absent from
 // this folder" (it isn't an auth failure, a connectivity failure, or a
-// missing server capability). This mirrors the ambiguity flagged for the
-// REST layer around T013. Absent a dedicated ErrNotFound type in this
-// package, this test only asserts that FetchBodyPart returns a non-nil
-// error and a nil io.ReadCloser for an unknown UID; it deliberately does
-// NOT assert errors.As against any specific sentinel type, since none of
-// the existing ones is semantically correct and inventing one is outside
-// this test-only task's scope (T011 is TEST-FIRST; introducing a new
-// exported error type is an implementation-shape decision for T016).
+// missing server capability). This test only asserts that FetchBodyPart
+// returns a non-nil error and a nil io.ReadCloser for an unknown UID; it
+// deliberately does NOT assert errors.As against any specific sentinel type.
 func TestFetchBodyPart_NotFound(t *testing.T) {
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{
 		{
@@ -226,7 +206,7 @@ const longBody = "Subject: fake\r\n\r\n" +
 	"A body long enough that half of it is well past the first small read, " +
 	"so the reader is closed with most of the literal still on the wire.\r\n"
 
-// TestFetchBodyPart_EarlyCloseOnStalledServer covers B17: the server sends
+// TestFetchBodyPart_EarlyCloseOnStalledServer: the server sends
 // half the literal and stalls. Closing the reader early must return at once
 // (not drain the rest of the literal) and leave the session unusable, so
 // the pool discards it instead of handing out a connection mid-literal.

@@ -265,7 +265,7 @@ func TestDeleteDraftHandler(t *testing.T) {
 	}
 }
 
-// TestDraftRoundTrip covers User Story 3: a draft
+// TestDraftRoundTrip: a draft
 // saved through POST /drafts comes back through the existing whole-message
 // body-part route with every field intact, Bcc included.
 func TestDraftRoundTrip(t *testing.T) {

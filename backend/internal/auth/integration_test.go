@@ -2,11 +2,11 @@
 
 package auth
 
-// Integration test suite for tasks.md T047, exercising the real
+// Integration test suite exercising the real
 // postgres_store.go Store implementation (rather than fake_store_test.go's
 // in-memory fake) through the full login -> add-second-account -> switch ->
-// update-stale-credentials -> enable-2FA -> admin-disables-2FA flow
-// (quickstart.md §2), proving the schema/queries created by
+// update-stale-credentials -> enable-2FA -> admin-disables-2FA flow,
+// proving the schema/queries created by
 // backend/migrations/0001_account_management.up.sql actually work against a
 // real PostgreSQL database.
 //
@@ -14,7 +14,7 @@ package auth
 // backend/internal/imap/internal/smtp/internal/sieve's own
 // integration_test.go pattern) so it is excluded from the default
 // `go test ./...` loop: running it requires a live, migrated PostgreSQL
-// instance reachable via IMAPIO_TEST_DATABASE_URL (quickstart.md §2), which
+// instance reachable via IMAPIO_TEST_DATABASE_URL, which
 // is not available in every dev/CI environment. The suite skips cleanly
 // (via integrationStore's t.Skip) rather than failing when that env var is
 // unset, so `go test -tags integration ./...` is still safe to run without
@@ -46,7 +46,7 @@ import (
 	"github.com/pquerna/otp/totp"
 )
 
-// integrationStore reads IMAPIO_TEST_DATABASE_URL (quickstart.md §2) and
+// integrationStore reads IMAPIO_TEST_DATABASE_URL and
 // returns a *PostgresStore backed by a fresh connection pool, plus a
 // cleanup func. It skips the calling test (rather than failing) when the
 // env var is unset, matching the sibling packages' integration_test.go
@@ -122,7 +122,7 @@ func integrationExtractTOTPSecret(t *testing.T, provisioningURI string) string {
 
 // TestService_Integration exercises the full login -> add-second-account ->
 // switch -> update-stale-credentials -> enable-2FA ->
-// admin-disables-2FA-for-lockout-recovery flow (quickstart.md §2) against a
+// admin-disables-2FA-for-lockout-recovery flow against a
 // real PostgreSQL database, proving postgres_store.go's schema/queries
 // actually work end-to-end, not just the fake-store-backed unit suite.
 func TestService_Integration(t *testing.T) {
@@ -232,8 +232,7 @@ func TestService_Integration(t *testing.T) {
 	}
 
 	// --- Enable 2FA: enroll, verify (real TOTP code computed via
-	// pquerna/otp, not oathtool -- see this file's package comment and
-	// tasks.md T049's note), and confirm login now requires a second
+	// pquerna/otp, not oathtool), and confirm login now requires a second
 	// factor. ---
 	enrollment, err := svc.EnrollTwoFactor(ctx, user.ID, TwoFactorProof{Password: loginReq.Password})
 	if err != nil {
@@ -363,7 +362,8 @@ func TestService_Integration(t *testing.T) {
 }
 
 // TestService_Integration_UpdateCredentialsKeepsOmittedSecrets covers
-// review finding B10 against the real PostgresStore: an IMAP-only
+// TestServiceUpdateCredentials_OmittedProtocolsKeepStoredSecrets against
+// the real PostgresStore: an IMAP-only
 // credentials update must keep the stored SMTP and Sieve secrets (the
 // COALESCE in UpdateMailAccountCredentials), and an update that does send
 // SMTP must replace it.

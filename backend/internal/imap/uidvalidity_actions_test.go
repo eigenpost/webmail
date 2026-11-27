@@ -53,8 +53,7 @@ func assertUIDValidityChanged(t *testing.T, err error, folder string, want, got 
 
 // TestActions_StaleUIDValiditySendsNothing: every action carrying a
 // uidValidity that differs from the folder's fails with
-// ErrUIDValidityChanged before any STORE/MOVE/COPY/EXPUNGE (specs/012
-// contracts/message-identity.md).
+// ErrUIDValidityChanged before any STORE/MOVE/COPY/EXPUNGE.
 func TestActions_StaleUIDValiditySendsNothing(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -130,8 +129,8 @@ func TestActions_MatchingUIDValidityProceeds(t *testing.T) {
 
 // TestActions_StaleSelectionIsRechecked: a session that already has the
 // folder selected must not trust the UIDVALIDITY it recorded then; the
-// folder may have been deleted and recreated since (specs/012 research.md
-// R4 "Freshness"). An action carrying uidValidity reselects first.
+// folder may have been deleted and recreated since. An action carrying
+// uidValidity reselects first.
 func TestActions_StaleSelectionIsRechecked(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

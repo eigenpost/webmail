@@ -17,8 +17,8 @@ func WithClientAddress(trusted []netip.Prefix, next http.Handler) http.Handler {
 	})
 }
 
-// ClientIP returns the address a request came from, for the failure limits
-// (specs/016 R6). It is the connection's remote address, unless that address
+// ClientIP returns the address a request came from, for the failure limits.
+// It is the connection's remote address, unless that address
 // is inside one of the trusted proxy ranges: then X-Forwarded-For is read
 // from the right, skipping addresses that are themselves trusted proxies,
 // and the first untrusted one is the client. Each trusted proxy appends the

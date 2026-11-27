@@ -104,7 +104,7 @@ func TestManager_ScaleOneWatchPerAccount(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	accounts, total, most := watching()
 	idling, open := srv.IdlingConnections(), srv.OpenConnections()
-	t.Logf("SC-004: %d users, %d accounts: %d accounts watched, %d watching connections (at most %d per account), %d idling at the server, %d open in all",
+	t.Logf("%d users, %d accounts: %d accounts watched, %d watching connections (at most %d per account), %d idling at the server, %d open in all",
 		users, users, accounts, total, most, idling, open)
 	if accounts != users || total != users || most != 1 || idling != users {
 		t.Errorf("watching: %d accounts, %d connections, at most %d per account, %d idling; want %d, %d, 1, %d",

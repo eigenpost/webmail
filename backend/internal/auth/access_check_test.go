@@ -91,7 +91,7 @@ func TestLogin_SignInLists(t *testing.T) {
 	}
 }
 
-// TestLogin_RestrictedListsNeverResolveRefusedDomain is FR-007: with an
+// TestLogin_RestrictedListsNeverResolveRefusedDomain: with an
 // allow list, discovery only ever sees allowed addresses.
 func TestLogin_RestrictedListsNeverResolveRefusedDomain(t *testing.T) {
 	res := &fakeResolver{}

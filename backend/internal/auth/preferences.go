@@ -11,8 +11,8 @@ import (
 	"unicode/utf8"
 )
 
-// Preferences is one Imapio User's display choices (spec 020
-// data-model.md): field name -> JSON value. Known fields hold valid values
+// Preferences is one Imapio User's display choices: field name -> JSON
+// value. Known fields hold valid values
 // in their canonical encoding; any other field is kept as sent, so an older
 // app never erases a newer app's choice. A field is either present or
 // absent; there are no null values.
@@ -50,7 +50,7 @@ func (e *InvalidPreferenceError) Unwrap() error { return ErrInvalidPreferences }
 // canonical encoding.
 type preferenceRule func(raw json.RawMessage) (json.RawMessage, error)
 
-// preferenceRules are the known fields (data-model.md "Preferences").
+// preferenceRules are the known fields and what each accepts.
 var preferenceRules = map[string]preferenceRule{
 	"theme":        oneOf("light", "dark", "system"),
 	"density":      oneOf("comfortable", "compact"),

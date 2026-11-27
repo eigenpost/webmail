@@ -17,7 +17,7 @@ import (
 // a message, so X's UIDs restart under a new UIDVALIDITY. A flag change on
 // connection 1 carrying the old UIDVALIDITY must fail with
 // ErrUIDValidityChanged and change nothing, even though connection 1 still
-// has X selected from before (specs/012 research.md R4 "Freshness").
+// has X selected from before.
 func TestEngine_Integration_RecreatedFolderRefusesStaleUIDValidity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

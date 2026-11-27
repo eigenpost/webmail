@@ -50,7 +50,7 @@ type AccessTokenClaims struct {
 	ExpiresAt       time.Time
 	// SignIn is the User's SignInSubject when the token was minted, so
 	// every request can be checked against the sign-in lists without a
-	// database query (spec 016, research R5). It is the last field of the
+	// database query. It is the last field of the
 	// payload, so it may contain the separator.
 	SignIn string
 }

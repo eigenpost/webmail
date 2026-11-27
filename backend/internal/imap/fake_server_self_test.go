@@ -86,8 +86,7 @@ func TestFakeServer_RejectLogin(t *testing.T) {
 
 // TestFakeServer_HangCommand proves the hang-command mode never responds to
 // the configured command, and that Close() unblocks the connection so the
-// test doesn't hang the suite. This is the shape T008's cancellation test
-// will rely on.
+// test doesn't hang the suite. The cancellation tests rely on this.
 func TestFakeServer_HangCommand(t *testing.T) {
 	srv := newFakeIMAPServer(t, withHangCommand("FETCH"))
 

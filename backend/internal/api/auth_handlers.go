@@ -71,9 +71,8 @@ func writeTooManyAttempts(w http.ResponseWriter, e *auth.ErrTooManyAttempts) {
 	})
 }
 
-// loginRequestBody is POST /api/v1/auth/login's request
-// (specs/016 contracts/client-sign-in.md): an address and a password,
-// nothing else.
+// loginRequestBody is POST /api/v1/auth/login's request: an address and a
+// password, nothing else; the servers are never taken from the client.
 type loginRequestBody struct {
 	Email    string `json:"email"`
 	Password string `json:"password"` // never logged
@@ -168,9 +167,9 @@ func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool, trus
 			return
 		}
 		if err != nil {
-			// Deliberately generic (FR-015 applies to the second factor too,
-			// contracts/auth-api.md): invalid/expired pendingLoginToken and
-			// wrong/missing code both surface identically.
+			// Deliberately generic, as for the password: an invalid or
+			// expired pendingLoginToken and a wrong or missing code surface
+			// identically, so a guesser learns nothing.
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
 				"error":   "invalid_credentials",
 				"message": "invalid credentials",

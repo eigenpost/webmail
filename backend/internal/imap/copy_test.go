@@ -65,7 +65,7 @@ func TestCopy_UIDPLUS(t *testing.T) {
 
 // TestCopy_NoUIDPLUS proves Session.Copy still succeeds, but with ok == false
 // (newUID not guessed), when the connected server does not advertise UIDPLUS
-// (contracts/engine.go.md, research.md §6).
+// (contracts/engine.go.md).
 func TestCopy_NoUIDPLUS(t *testing.T) {
 	folders := []fakeFolder{
 		{

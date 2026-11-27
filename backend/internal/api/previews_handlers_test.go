@@ -161,7 +161,7 @@ func TestFetchPreviewsHandler_ParallelOverPool(t *testing.T) {
 	}
 }
 
-// TestFetchPreviewsHandler_Charset is specs/017 T013 end to end: a
+// TestFetchPreviewsHandler_Charset is preview charset decoding end to end: a
 // windows-1252 quoted-printable body comes back as UTF-8 text, without
 // U+FFFD.
 func TestFetchPreviewsHandler_Charset(t *testing.T) {

@@ -95,7 +95,7 @@ func TestDialPolicy(t *testing.T) {
 	}
 }
 
-// Only a host the config marks gets the header (specs/025 US2): others keep the plain dialer, and
+// Only a host the config marks gets the header: others keep the plain dialer, and
 // the guarded dialer is never wrapped.
 func TestDialPolicyProxyProtocol(t *testing.T) {
 	cfg, err := config.Parse([]byte(`

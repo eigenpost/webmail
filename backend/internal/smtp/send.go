@@ -24,13 +24,12 @@ import (
 const clientHelloName = "localhost"
 
 // Client is the concrete Sender implementation backed by go-smtp's client
-// mode. It is stateless between calls: per data-model.md's
-// "State transitions (SMTPConfig connection)", SMTP has no long-lived
+// mode. It is stateless between calls: SMTP has no long-lived
 // selected-mailbox-equivalent state (unlike IMAP's SELECT), so connecting
 // fresh per Send/Capabilities call is the simplest correct implementation
 // and is explicitly permitted by the contract.
 type Client struct {
-	// Logger receives structured connect/send/reject log events (S020),
+	// Logger receives structured connect/send/reject log events,
 	// mirroring internal/imap.Session's Logger field: optional, falling back
 	// to slog.Default() via the logger() helper below. Log calls in this
 	// package MUST NOT log cfg.Secret/cfg.Username, message content, or full
@@ -49,8 +48,8 @@ func (c *Client) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// Send implements Sender: validates msg (S016), connects, composes msg via
-// composeMIME (S013), and issues MAIL FROM/RCPT TO/DATA (S014), honoring ctx
+// Send implements Sender: validates msg, connects, composes msg via
+// composeMIME, and issues MAIL FROM/RCPT TO/DATA, honoring ctx
 // cancellation throughout via awaitCancelable exactly like connect() does.
 func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) (SendResult, error) {
 	if err := msg.validate(); err != nil {
@@ -65,7 +64,7 @@ func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) 
 
 	// The whole message is composed before connecting, so invalid input
 	// never reaches the server and no goroutine is left behind by an early
-	// return (specs/011 research.md R2: B6, B7).
+	// return.
 	body, recipients, err := composeMIME(msg)
 	if err != nil {
 		c.logger().Info("smtp: send: compose failed", "accountID", cfg.AccountID, "error", err)
@@ -146,7 +145,7 @@ func (c *Client) deliver(ctx context.Context, cfg SMTPConfig, from string, rcpts
 	return accepted, rejected, nil
 }
 
-// Capabilities implements Sender by delegating to capabilities() (S015),
+// Capabilities implements Sender by delegating to capabilities(),
 // which connects fresh and reports the ESMTP extension set observed in the
 // EHLO response.
 func (c *Client) Capabilities(ctx context.Context, cfg SMTPConfig) (map[string]bool, error) {
@@ -165,8 +164,7 @@ func (c *Client) Capabilities(ctx context.Context, cfg SMTPConfig) (map[string]b
 var handshakeTimeout = 15 * time.Second
 
 // connect dials cfg's host, negotiates TLS per cfg.TLSMode, issues EHLO, and
-// authenticates via go-sasl, all within ctx and handshakeTimeout
-// (data-model.md "State transitions (SMTPConfig connection)").
+// authenticates via go-sasl, all within ctx and handshakeTimeout.
 func connect(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -283,8 +281,8 @@ func handshakeError(ctx context.Context, step string, err error) error {
 
 // sendData issues DATA and writes body. On any error after DATA is
 // accepted, the connection is closed without the terminating ".", so the
-// server discards the partial message instead of delivering it truncated
-// (B6): go-smtp's DataCommand.Close always ends DATA, so it is only called
+// server discards the partial message instead of delivering it truncated:
+// go-smtp's DataCommand.Close always ends DATA, so it is only called
 // once the whole body is written.
 func sendData(ctx context.Context, conn *gosmtp.Client, body io.Reader) error {
 	return awaitCancelable(ctx, conn, func(cl *gosmtp.Client) error {
@@ -310,8 +308,8 @@ func closeClient(client *gosmtp.Client) {
 }
 
 // awaitCancelable runs fn(client) in a goroutine and blocks until either it
-// completes or ctx is done, per research.md §9 "Alternatives" and the
-// Sender contract's cancellation requirement — mirroring
+// completes or ctx is done, per the Sender contract's cancellation
+// requirement — mirroring
 // internal/imap/session.go's awaitLocked. On cancellation it closes client
 // to unblock the in-flight blocking call so the goroutine does not leak
 // past this function returning; the caller is responsible for treating the

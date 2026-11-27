@@ -31,7 +31,7 @@ func connectPlain(t *testing.T, srv *fakeIMAPServer) (*Session, context.Context)
 
 // TestOnStall_FiresOnceOnSilentCommand: a command the server never answers
 // reports one stall after the stall interval, long before the command
-// timeout (specs/013 research.md R2, early probe).
+// timeout, so the pool can probe the server early.
 func TestOnStall_FiresOnceOnSilentCommand(t *testing.T) {
 	srv := newFakeIMAPServer(t, withHangCommand("LIST"))
 	defer srv.Close()

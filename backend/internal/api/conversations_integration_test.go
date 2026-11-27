@@ -2,7 +2,7 @@
 
 package api
 
-// Integration test for specs/022 T016: the conversation routes against
+// Integration test for the conversation routes against
 // Greenmail (backend/compose.test.yaml), whose HEADER.FIELDS answers
 // nothing and whose ENVELOPE lacks In-Reply-To, so this also covers the
 // whole-header fallback on the real server. Like internal/imap's suite it

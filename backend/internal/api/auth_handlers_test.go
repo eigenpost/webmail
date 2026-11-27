@@ -425,8 +425,8 @@ func TestHandleLogin_IMAPUnavailable(t *testing.T) {
 	}
 }
 
-// TestHandleLogin_RejectsOtherFields: the body is {email, password} only
-// (specs/016 contracts/client-sign-in.md); the removed server fields, or any
+// TestHandleLogin_RejectsOtherFields: the body is {email, password} only;
+// the removed server fields, or any
 // other field, are a malformed request and never reach the service.
 func TestHandleLogin_RejectsOtherFields(t *testing.T) {
 	tests := []struct {

@@ -209,7 +209,7 @@ func TestLease_ClosedLeaseRejectsCalls(t *testing.T) {
 	}
 }
 
-// TestLease_Burst is SC-005: 30 concurrent requests for one account all
+// TestLease_Burst: 30 concurrent requests for one account all
 // succeed on at most PerAccount connections.
 func TestLease_Burst(t *testing.T) {
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{inbox(imaptest.Message{UID: 1, Subject: "s", Body: "b"})}))
@@ -471,7 +471,7 @@ func TestWarm_OpensIdleSessionsInBackground(t *testing.T) {
 // TestWatch_CapLeavesRoomForLeases: four folders opened in quick succession
 // (each watch still inside the hub's grace period, so none is released)
 // hold at most MaxWatches watching sessions, the oldest replaced first, and
-// a request still gets a session at once (specs/011 B5, research.md R7).
+// a request still gets a session at once.
 func TestWatch_CapLeavesRoomForLeases(t *testing.T) {
 	srv := newServer(t)
 	p := newTestPool(t, Config{PerAccount: 4})

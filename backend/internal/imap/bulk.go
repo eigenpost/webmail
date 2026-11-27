@@ -88,8 +88,8 @@ func groupUIDValidity(targets []BulkTarget, idxs []int) uint32 {
 
 // selectGroup selects folder for one bulk folder group and checks every
 // target's UIDVALIDITY against it. Any stale target fails the whole group,
-// so nothing in that folder is touched (specs/012 contracts/
-// message-identity.md). op names the calling method for messages.
+// so nothing in that folder is touched. op names the calling method for
+// messages.
 func (s *Session) selectGroup(ctx context.Context, op, folder string, targets []BulkTarget, idxs []int) error {
 	selectErr, staleErr := s.selectForAction(ctx, folder, groupUIDValidity(targets, idxs))
 	if selectErr != nil {
@@ -111,7 +111,7 @@ func (s *Session) selectGroup(ctx context.Context, op, folder string, targets []
 
 // setResultsErr sets err on every result at the given original indices, the
 // shared "this whole folder group failed" fan-out used by BulkSetFlags and
-// BulkMove below (FR-015: a target's own SELECT/STORE/MOVE failure does not
+// BulkMove below (a target's own SELECT/STORE/MOVE failure does not
 // abort processing of the remaining targets -- it's just reported per-item).
 func setResultsErr(results []BulkResult, indices []int, err error) {
 	for _, idx := range indices {
@@ -120,8 +120,8 @@ func setResultsErr(results []BulkResult, indices []int, err error) {
 }
 
 // BulkSetFlags applies the same add/remove flag change as SetFlags to every
-// target. Implements Engine.BulkSetFlags (contracts/search-folder-engine.go.md,
-// research.md §8): targets are grouped by folder (groupByFolder) so this
+// target. Implements Engine.BulkSetFlags (contracts/search-folder-engine.go.md):
+// targets are grouped by folder (groupByFolder) so this
 // issues one SELECT + one batched STORE per distinct folder in targets,
 // rather than one STORE round trip per message. A folder group's own
 // SELECT/STORE failure is recorded on every target in that group without
@@ -175,11 +175,11 @@ func (s *Session) BulkSetFlags(ctx context.Context, targets []BulkTarget, add, r
 }
 
 // BulkMove moves every target to destFolder. Implements Engine.BulkMove
-// (contracts/search-folder-engine.go.md, research.md §8): targets are
+// (contracts/search-folder-engine.go.md): targets are
 // grouped by source folder (groupByFolder), so this issues one SELECT + one
 // batched moveUIDs per distinct source folder in targets (the same
-// MOVE / checked-COPY / ErrUnsupported branching as Move, specs/011
-// research.md R1), rather than one round trip per message. A folder
+// MOVE / checked-COPY / ErrUnsupported branching as Move), rather than one
+// round trip per message. A folder
 // group's own SELECT/MOVE failure is recorded on every target in that group
 // without aborting the remaining groups.
 //
@@ -243,8 +243,8 @@ func (s *Session) BulkMove(ctx context.Context, targets []BulkTarget, destFolder
 }
 
 // BulkDelete moves every target to the account's resolved Trash folder --
-// the existing move-to-Trash delete semantics (FR-011's "every other
-// folder's delete still just moves to Trash"), NOT PermanentDelete/
+// the existing move-to-Trash delete semantics (only Trash is ever
+// deleted for good), NOT PermanentDelete/
 // DeleteAll's hard-delete path. Implements Engine.BulkDelete
 // as a thin wrapper
 // around BulkMove, resolving Trash once via ResolveSpecialFolder (same
@@ -343,7 +343,7 @@ func allIndices(n int) []int {
 // destUIDsFromMoveData builds a map from source UID to destination UID out
 // of a *imapclient.MoveData's SourceUIDs/DestUIDs (populated only when the
 // server returned a COPYUID response code, i.e. only when it supports
-// UIDPLUS -- research.md §8, contracts/search-folder-engine.go.md's
+// UIDPLUS -- contracts/search-folder-engine.go.md's
 // "NewUID/NewUIDKnown populated ... when available"). Returns a nil (empty)
 // map whenever that data isn't present/usable, so callers naturally get
 // NewUIDKnown == false per target rather than a guessed value -- same

@@ -19,8 +19,7 @@ import (
 // certificate for host), reads the greeting and the EHLO reply, and closes
 // the connection. It never authenticates or sends mail. ctx bounds the whole
 // probe; when it ends the connection is closed, which unblocks any read in
-// progress. Server discovery passes a dialer that refuses private addresses
-// (specs/016 R3).
+// progress. Server discovery passes a dialer that refuses private addresses.
 func Probe(ctx context.Context, dial imap.DialFunc, host string, port int, mode imap.TLSMode) error {
 	switch mode {
 	case imap.TLSModeTLS, imap.TLSModeStartTLS, imap.TLSModeNone:

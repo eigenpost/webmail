@@ -57,9 +57,8 @@ func bigUnknown(size int) string {
 	return `{"n":"` + strings.Repeat("x", size-8) + `"}`
 }
 
-// preferenceVectors are the test vectors of
-// specs/020-settings-preferences/contracts/preferences.md (all but the
-// 8 KiB request body one, which is the handler's), plus edge cases.
+// preferenceVectors are the preferences contract's test vectors (all but
+// the 8 KiB request body one, which is the handler's), plus edge cases.
 var preferenceVectors = []struct {
 	name   string
 	stored string // document before; "" means {}

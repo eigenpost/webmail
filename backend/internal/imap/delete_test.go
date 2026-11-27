@@ -18,7 +18,7 @@ import (
 // Trash internally, flags the target UID \Deleted, and removes exactly that
 // message via UID EXPUNGE when the server advertises UIDPLUS -- leaving
 // every other message (in Trash or elsewhere) untouched (contracts/
-// engine.go.md, research.md §7).
+// engine.go.md).
 func TestPermanentDelete_UIDExpunge(t *testing.T) {
 	folders := []fakeFolder{
 		{
@@ -127,7 +127,7 @@ func TestPermanentDelete_TrashUnresolved_ErrUnsupported(t *testing.T) {
 	}
 }
 
-// TestDeleteAll_MovesBelowUIDNextToTrash is specs/023 T011's smoke check:
+// TestDeleteAll_MovesBelowUIDNextToTrash is delete all's smoke check:
 // outside Trash, every UID below uidNext moves to Trash and a later one
 // stays.
 func TestDeleteAll_MovesBelowUIDNextToTrash(t *testing.T) {
@@ -170,7 +170,7 @@ func TestDeleteAll_MovesBelowUIDNextToTrash(t *testing.T) {
 	}
 }
 
-// TestDeleteAll covers specs/023 contracts/essentials.md §3: only UIDs below
+// TestDeleteAll covers delete all: only UIDs below
 // uidNext are touched, Trash, Junk and accounts without Trash delete for
 // good, anything else moves to Trash, and the folder is never fetched.
 func TestDeleteAll(t *testing.T) {

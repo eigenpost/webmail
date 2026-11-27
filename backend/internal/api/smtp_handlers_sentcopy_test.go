@@ -33,8 +33,7 @@ func sendHandler(sender *fakeSender, resolve ImapResolver) http.Handler {
 	return NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig), resolve, NewAccountLocks())
 }
 
-// TestSendMessage_SentCopy covers User Story 5 (FR-016–FR-019, tasks.md
-// T038).
+// TestSendMessage_SentCopy covers saving the Sent copy after delivery.
 func TestSendMessage_SentCopy(t *testing.T) {
 	t.Run("saved: copy has Bcc and the delivered Message-Id", func(t *testing.T) {
 		sender := acceptingSender()
@@ -84,7 +83,7 @@ func TestSendMessage_SentCopy(t *testing.T) {
 		if rec.Code != http.StatusOK || got["sentCopy"] != "failed" {
 			t.Fatalf("status %d body %v, want 200 sentCopy=failed", rec.Code, got)
 		}
-		// specs/023 contracts/essentials.md §6: the server's text stays in the log.
+		// The server's text stays in the log; the client gets a fixed message.
 		if reason, _ := got["sentCopyError"].(string); reason != msgSentNotSaved {
 			t.Fatalf("sentCopyError = %q, want %q", reason, msgSentNotSaved)
 		}
@@ -114,8 +113,7 @@ func TestSendMessage_SentCopy(t *testing.T) {
 	})
 }
 
-// TestSendMessage_DraftRemoval covers User Story 4's send path (FR-012,
-// FR-013, tasks.md T032).
+// TestSendMessage_DraftRemoval covers removing the resumed draft after a send.
 func TestSendMessage_DraftRemoval(t *testing.T) {
 	const withDraft = `{"from":"me@example.com","to":["to@example.com"],"textBody":"Hello","draftUid":813}`
 

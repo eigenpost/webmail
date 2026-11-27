@@ -42,7 +42,7 @@ func within(t *testing.T, limit time.Duration, fn func() error) (time.Duration, 
 	}
 }
 
-// TestSession_CommandTimeout_WarmSession covers FR-006 on an established
+// TestSession_CommandTimeout_WarmSession covers the command timeout on an established
 // session: a server that keeps the connection open but stops answering
 // (a paused container) must fail the command with ErrUnavailable within
 // the command timeout, not hang until the caller gives up, and the session
@@ -118,7 +118,7 @@ func TestSession_CommandTimeout_WarmSession(t *testing.T) {
 				t.Fatal("Usable() = true after a command timed out; the pool would reuse a dead connection")
 			}
 			if !s.ConnectionFailed() {
-				t.Fatal("ConnectionFailed() = false after the server stopped answering (specs/013)")
+				t.Fatal("ConnectionFailed() = false after the server stopped answering")
 			}
 		})
 	}

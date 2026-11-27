@@ -22,7 +22,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap/pool"
 )
 
-// Handler tests for specs/022 contracts/conversations.md over imaptest.
+// Handler tests for the conversation routes over imaptest.
 // Ids use example.org in place of the contract's <a@x> and the like.
 
 var convBase = time.Date(2026, 10, 20, 8, 0, 0, 0, time.UTC)

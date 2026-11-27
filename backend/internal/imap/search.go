@@ -33,8 +33,8 @@ func (s *Session) Search(ctx context.Context, folder string, q SearchQuery) ([]S
 // searchAllFolders searches every selectable folder in searchFolderLess
 // order, newest UID first within each, sequentially on this Session's one
 // connection. q.Window.Limit caps the total, and q.After
-// resumes after the previous page's last result (specs/011 research.md R4,
-// B18): because the folder order is fixed by name, a cursor whose folder
+// resumes after the previous page's last result: because the folder order
+// is fixed by name, a cursor whose folder
 // has since been deleted still resumes at the right place. A listed folder
 // the server refuses to SELECT is skipped with a warning instead of
 // failing the whole search; any other failure is returned.
@@ -239,7 +239,7 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 
 // applySearchWindow applies q's Before/Limit cursor to matched -- a UID list
 // already ordered newest (highest UID) first -- before any FETCH is issued
-// (research.md §3). Mirrors ListMessages' own Before/Limit filtering
+// so only one page is ever fetched. Mirrors ListMessages' own Before/Limit filtering
 // (messages.go), just applied to a UID list instead of already-fetched
 // MessageSummary values.
 func applySearchWindow(matched []uint32, window FetchWindow) []uint32 {
@@ -261,8 +261,8 @@ func applySearchWindow(matched []uint32, window FetchWindow) []uint32 {
 }
 
 // searchCriteriaFor builds the imap.SearchCriteria OR-tree over Subject/From
-// headers and Body for keyword kw (research.md §1, FR-001's "subject,
-// sender, and body" scope). imap.SearchCriteria.Or is [][2]SearchCriteria --
+// headers and Body for keyword kw (a keyword matches the subject, the
+// sender or the body). imap.SearchCriteria.Or is [][2]SearchCriteria --
 // exactly two branches per entry -- and, per the type's own doc comment,
 // multiple Or entries in that slice are additional top-level criteria
 // (ANDed together, same as any other repeated SearchCriteria field), not a
@@ -270,12 +270,9 @@ func applySearchWindow(matched []uint32, window FetchWindow) []uint32 {
 // therefore has to be a nested tree -- Subject OR (From OR Body) -- built
 // from two of the library's two-term Or pairs, one nested inside the other,
 // rather than two Or pairs placed side by side in the same slice (which
-// would AND them: research.md §1's own code illustration renders this as a
-// flat two-entry Or slice, but that renders as (Subject OR From) AND (From
-// OR Body) once encoded onto the wire -- never matching a keyword that only
-// appears in the body, contradicting FR-001 and this file's own tests, so
-// this implementation nests instead, matching the surrounding prose's
-// explicit "small nested tree" description).
+// would AND them: a flat two-entry Or slice renders as (Subject OR From)
+// AND (From OR Body) once encoded onto the wire -- never matching a keyword
+// that only appears in the body, so this implementation nests instead).
 func searchCriteriaFor(kw string) *imap.SearchCriteria {
 	return &imap.SearchCriteria{
 		Or: [][2]imap.SearchCriteria{

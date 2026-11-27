@@ -162,8 +162,7 @@ func draftsHolding(t *testing.T, srv *imaptest.Server, want ...uint32) {
 }
 
 // TestReplaceDraft_KeepAttachments covers the PUT /drafts/{uid}
-// keepAttachments vectors of specs/021 contracts/compose-api.md against
-// imaptest.
+// keepAttachments vectors of the compose contract against imaptest.
 func TestReplaceDraft_KeepAttachments(t *testing.T) {
 	t.Run("kept part 2 is copied with the same bytes and listed", func(t *testing.T) {
 		srv := keepServer(t)

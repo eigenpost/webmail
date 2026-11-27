@@ -10,8 +10,9 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
-// inboxPoller keeps one account's inbox counts current for its watches
-// (FR-013): a STATUS INBOX on a normal pooled session every inboxEvery
+// inboxPoller keeps one account's inbox counts current for its watches,
+// so the inbox's unread count stays right while another folder is open:
+// a STATUS INBOX on a normal pooled session every inboxEvery
 // while a folder other than the inbox is watched, and right away when the
 // inbox watch saw a change. It sends "inbox" only when the counts change.
 // It polls with the current settings of one of its watches, so a restarted

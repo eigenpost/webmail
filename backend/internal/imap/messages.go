@@ -17,7 +17,7 @@ import (
 // trip on every call (SELECT/EXAMINE as needed, then FETCH) and never caches
 // results across calls.
 //
-// research.md §20 (2026-08-08 revision): this used to FETCH every message in
+// History (2026-08-08): this used to FETCH every message in
 // the folder ("1:*") on every call and apply window client-side afterward --
 // fine against a small test mailbox, but against a real account with years
 // of accumulated mail (confirmed live: a multi-minute hang against a real
@@ -31,7 +31,7 @@ import (
 // per-message data only for the resulting handful of UIDs.
 //
 // Without SORT (Gmail: its CAPABILITY has no SORT, confirmed live
-// 2026-10-11 by specs/009's provider tests), messages are listed newest
+// 2026-10-11 by the provider tests), messages are listed newest
 // *arrival* first instead -- UID descending, the order the server received
 // them, which is also the order Gmail's own web UI uses. The enumeration is
 // one UID SEARCH (UIDs only) and the cursor is window.Before alone, so a
@@ -521,8 +521,8 @@ func listMessagesFetchOptions() *imap.FetchOptions {
 
 // selectFolder ensures folder is the currently SELECTed mailbox on this
 // session's connection, issuing a SELECT command only when it differs from
-// Session.selectedFolder (connection-scoped SELECT state per data-model.md's
-// Session doc), to avoid redundant re-selects. It returns the *imap.SelectData
+// Session.selectedFolder (connection-scoped SELECT state), to avoid
+// redundant re-selects. It returns the *imap.SelectData
 // from a freshly-issued SELECT, or nil if the folder was already selected (no
 // fresh round trip was needed).
 func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.SelectData, error) {
@@ -607,7 +607,7 @@ func (s *Session) checkUIDValidity(want uint32) error {
 // uidValidity always issues a fresh SELECT, even when folder is already
 // selected: the UIDVALIDITY recorded with an older SELECT may predate the
 // folder being deleted and recreated by another client, and would then
-// pass the check (specs/012 research.md R4 "Freshness"). Pooled sessions
+// pass the check. Pooled sessions
 // are reset on every lease, so this costs no extra round trip there.
 //
 // A SELECT failure is returned as selectFolder returns it; a mismatch as

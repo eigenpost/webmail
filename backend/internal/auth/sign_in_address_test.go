@@ -8,8 +8,8 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
-// checkSignInAddressStore is the Store contract for users.sign_in_address
-// (spec 016, research R4). It runs against the in-memory fake here and
+// checkSignInAddressStore is the Store contract for users.sign_in_address.
+// It runs against the in-memory fake here and
 // against PostgresStore in integration_test.go, so the fake can't drift
 // from the unique index. suffix keeps addresses unique across runs on a
 // database that keeps rows.

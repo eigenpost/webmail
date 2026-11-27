@@ -267,7 +267,7 @@ func TestEvents_TokenExpiry(t *testing.T) {
 	}
 }
 
-// TestEvents_OtherUsersAccount is FR-019: user B can't open a stream on
+// TestEvents_OtherUsersAccount: user B can't open a stream on
 // user A's account, and no watch starts.
 func TestEvents_OtherUsersAccount(t *testing.T) {
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))

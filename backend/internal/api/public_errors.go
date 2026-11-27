@@ -10,8 +10,8 @@ import (
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
-// Messages for errors the mail server caused (specs/023 contracts/essentials.md
-// §6). The server's own text and Go's dial errors can name its host or
+// Messages for errors the mail server caused. The server's own text and
+// Go's dial errors can name its host or
 // address, so a response carries one of these and the error goes to the log.
 const (
 	msgMailUnavailable = "Mail server did not respond"

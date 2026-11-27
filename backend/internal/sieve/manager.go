@@ -9,15 +9,15 @@ import (
 // Manager is the ManageSieve-facing capability this package exposes. Callers
 // obtain a Manager per authenticated account; all methods
 // respect ctx cancellation the same way internal/imap.Engine and
-// internal/smtp.Sender do (research.md §14 — the hand-rolled client applies
-// the identical blocking-call-in-goroutine, select-on-ctx.Done() pattern from
-// Research §3, since ManageSieve, like SMTP, has no native context support).
+// internal/smtp.Sender do (the hand-rolled client applies the identical
+// blocking-call-in-goroutine, select-on-ctx.Done() pattern, since
+// ManageSieve, like SMTP, has no native context support).
 //
 // See contracts/sieve-engine.go.md for the authoritative interface contract
 // this type must match exactly.
 type Manager interface {
 	// ListScripts returns every script name and its active flag for the
-	// account (data-model.md "ScriptSummary"), without fetching content.
+	// account, without fetching content.
 	ListScripts(ctx context.Context, cfg SieveConfig) ([]ScriptSummary, error)
 
 	// GetScript fetches one script's full content by name.
@@ -56,7 +56,7 @@ type SieveConfig struct {
 	AccountID string
 	Host      string
 	Port      int
-	TLSMode   imap.TLSMode // reused enum, see research.md §16
+	TLSMode   imap.TLSMode // reused enum, so one account config shape serves every protocol
 	Username  string
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
@@ -66,8 +66,8 @@ type SieveConfig struct {
 	Dial imap.DialFunc
 }
 
-// SieveScript is a named script as stored on the server (research.md §15 —
-// opaque content, no client-side parsing).
+// SieveScript is a named script as stored on the server (opaque content, no
+// client-side parsing).
 type SieveScript struct {
 	Name    string
 	Content string

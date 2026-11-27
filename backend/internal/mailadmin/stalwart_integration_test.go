@@ -98,7 +98,7 @@ func TestInvitationKey_Stalwart(t *testing.T) {
 		t.Fatalf("create again: %v", err)
 	}
 
-	// SC-006: never a password change or an administrator.
+	// An invitation key can never change a password or make an administrator.
 	if _, _, args, err := callRaw(ctx, server.JMAPURL, invites, "x:Account/set", map[string]any{
 		"create": map[string]any{"a": map[string]any{"@type": "User", "name": "evil" + name, "domainId": domainID, "roles": map[string]string{"@type": "Admin"},
 			"credentials": map[string]any{"0": map[string]string{"@type": "Password", "secret": "Evil-password-1"}}}},

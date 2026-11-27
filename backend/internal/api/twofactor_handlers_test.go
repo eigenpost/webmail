@@ -254,7 +254,7 @@ func TestHandleRegenerateRecoveryCodes_Unauthenticated(t *testing.T) {
 }
 
 // --- POST /api/v1/auth/login/2fa (registered in auth_handlers.go, tested
-// here alongside the rest of the 2FA surface per tasks.md T035) ---
+// here alongside the rest of the 2FA surface) ---
 
 func TestHandleCompleteTwoFactorLogin_OK_SetsSessionCookie(t *testing.T) {
 	svc := &fakeAuthService{
@@ -304,7 +304,7 @@ func TestHandleCompleteTwoFactorLogin_OK_SetsSessionCookie(t *testing.T) {
 func TestHandleCompleteTwoFactorLogin_InvalidCredentials_401(t *testing.T) {
 	svc := &fakeAuthService{
 		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string, _ netip.Addr) (auth.LoginResult, error) {
-			return auth.LoginResult{}, errors.New("boom") // handler must not distinguish the reason (FR-015)
+			return auth.LoginResult{}, errors.New("boom") // handler must not distinguish the reason
 		},
 	}
 	handler := NewAuthHandlers(svc, true)

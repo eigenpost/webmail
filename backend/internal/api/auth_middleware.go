@@ -159,7 +159,7 @@ type AccountLookup func(ctx context.Context, ownerUserID string, accountID strin
 // RequireAccountOwnership is HTTP middleware rejecting a request with 404
 // not_found if the authenticated User (set by a preceding
 // RequireAccessToken) doesn't own the {accountID} path value --
-// research.md §9's deliberate choice of 404 over 403, so a mismatched
+// deliberately 404 rather than 403, so a mismatched
 // accountID never confirms to a non-owner whether that account exists at
 // all. lookup is supplied by the caller (cmd/server/main.go) and performs
 // an owner-scoped Store lookup; this middleware has no Store access

@@ -14,7 +14,7 @@ import (
 
 // DialFunc opens a network connection, like net.Dialer.DialContext. Probe
 // takes one so the caller decides which addresses may be reached (server
-// discovery passes a dialer that refuses private addresses, specs/016 R3).
+// discovery passes a dialer that refuses private addresses).
 type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
 
 // Probe checks that an IMAP server answers at host:port with mode: it

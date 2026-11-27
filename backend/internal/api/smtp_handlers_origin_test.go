@@ -41,7 +41,7 @@ func markingEngine(permanent []string, setErr error) (*fakeEngine, *int) {
 	return engine, &calls
 }
 
-// TestSendMessage_Origin covers specs/018 tasks.md T003: the original of a
+// TestSendMessage_Origin: the original of a
 // reply or forward is marked after delivery, best effort.
 func TestSendMessage_Origin(t *testing.T) {
 	const send = "/api/v1/accounts/acct1/messages"
@@ -197,8 +197,8 @@ func TestSendMessage_Origin(t *testing.T) {
 	}
 }
 
-// TestDrafts_RejectOrigin: origin is send only (specs/018
-// contracts/reply-forward.md); a draft carrying it is refused before any
+// TestDrafts_RejectOrigin: origin is send only; a draft carrying it is
+// refused before any
 // IMAP work.
 func TestDrafts_RejectOrigin(t *testing.T) {
 	body := sendWithOrigin("reply")

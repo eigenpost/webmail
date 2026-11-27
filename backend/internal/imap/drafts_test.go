@@ -10,8 +10,8 @@ func inboxFolder() fakeFolder {
 	return fakeFolder{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1}
 }
 
-// TestResolveSpecialFolder_DraftsAndSent covers the Drafts/Sent kinds added
-// for specs/009: SPECIAL-USE first, then names.
+// TestResolveSpecialFolder_DraftsAndSent covers the Drafts/Sent kinds:
+// SPECIAL-USE first, then names.
 func TestResolveSpecialFolder_DraftsAndSent(t *testing.T) {
 	tests := []struct {
 		name    string
