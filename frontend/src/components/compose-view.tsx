@@ -198,8 +198,9 @@ export interface ComposeViewProps {
 
 /** What App can ask of the open compose. */
 export interface ComposeHandle {
-  /** Saves unsaved changes to Drafts now; resolves false when that failed. */
-  flush: () => Promise<boolean>
+  /** Saves unsaved changes to Drafts now; resolves false when that failed. `untouched` saves what it
+   * was opened with too, even with no edit since. */
+  flush: (options?: { untouched?: boolean }) => Promise<boolean>
   /** The UID of the draft this compose last saved, if any. */
   draftUid: () => number | undefined
   /** Every UID its draft has had, the latest included. */
@@ -751,7 +752,10 @@ export function ComposeView({
   }
 
   useImperativeHandle(ref, () => ({
-    flush: autosave.flush,
+    flush: (options) => {
+      if (options?.untouched) autosave.changed()
+      return autosave.flush()
+    },
     draftUid: autosave.draftUid,
     draftUids: autosave.draftUids,
     draftAccount: autosave.draftAccount,

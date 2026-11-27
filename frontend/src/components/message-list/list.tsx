@@ -87,6 +87,8 @@ export interface MessageListBodyProps {
   loading: boolean
   /** The last page request failed; loaded rows stay. */
   error: Error | null
+  /** The rows are the local cache's, not yet the server's. */
+  fromCache?: boolean
   /** Requests the next page; ignored while one is in flight. */
   onLoadMore: () => void
   /** Repeats the failed page request. */
@@ -151,6 +153,7 @@ export function MessageListBody({
   hasMore,
   loading,
   error,
+  fromCache = false,
   onLoadMore,
   onRetry,
   hasActiveSearch,
@@ -603,7 +606,9 @@ export function MessageListBody({
       )
     }
   } else if (listRows.length === 0) {
-    if (error && offlineReason !== undefined && loadFailureCode(error) === 'imap_unavailable') {
+    // Offline, a folder the cache kept as empty is just empty.
+    const keptEmpty = fromCache && offlineReason !== undefined
+    if (error && !keptEmpty && offlineReason !== undefined && loadFailureCode(error) === 'imap_unavailable') {
       // Offline with nothing kept for this folder: a state, not an error.
       body = (
         <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground" role="status">
@@ -611,13 +616,13 @@ export function MessageListBody({
           {t('reading.message.notAvailableOffline')}
         </div>
       )
-    } else if (error) {
+    } else if (error && !keptEmpty) {
       body = (
         <div className="p-3 text-sm text-destructive" role="alert">
           {describeLoadError(error)}
         </div>
       )
-    } else if (loading) {
+    } else if (loading && !keptEmpty) {
       body = (
         <div className="flex flex-col gap-1 p-2" role="status">
           <span className="sr-only">{t('list.body.loadingMessages')}</span>

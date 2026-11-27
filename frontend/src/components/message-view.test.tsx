@@ -4,6 +4,7 @@ import { act, createRef, type ComponentProps, type ReactElement, type ReactNode 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import { PreferencesContext } from '@/context/preferences-context'
+import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import type { Preferences } from '@/lib/preferences'
 import { installMatchMedia } from '@/test-utils/match-media'
 import { NotifyProvider } from '@/components/notice-host'
@@ -270,6 +271,39 @@ describe('MessageView', () => {
     render(<MessageView accountId="test" folder={null} uid={42} />)
 
     expect(screen.getByText(/no message selected/i)).toBeInTheDocument()
+  })
+
+  describe('offline', () => {
+    const offline: AppConnectionValue = {
+      offline: true,
+      imapioDown: false,
+      mailDown: false,
+      setImapioDown: () => {},
+      setMailDown: () => {},
+    }
+    function renderOffline(ui: ReactElement) {
+      return render(<AppConnectionContext value={offline}>{ui}</AppConnectionContext>)
+    }
+
+    it('keeps the server actions visible, disabled as Offline', async () => {
+      serve(textMessage('Body.', { subject: 'Hi' }))
+      renderOffline(<MessageView accountId="test" folder="INBOX" uid={42} specialFolders={bothSpecialFolders} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      const archive = screen.getByRole('button', { name: 'Archive' })
+      expect(archive).toHaveAttribute('aria-disabled', 'true')
+      expect(archive).toHaveAttribute('aria-description', 'Offline')
+      fireEvent.click(archive)
+      expect(mockedMoveMessage).not.toHaveBeenCalled()
+    })
+
+    it('shows "Not available offline" for a message not kept on this device', async () => {
+      vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+      renderOffline(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await screen.findByText('Not available offline')).toBeInTheDocument()
+      expect(screen.queryByText(/^Server unreachable$/)).not.toBeInTheDocument()
+    })
   })
 
   describe('opening (017)', () => {
