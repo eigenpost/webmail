@@ -213,7 +213,7 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
         </span>
         <ChevronDownIcon
           aria-hidden
-          className={cn('size-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-180')}
+          className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-(--motion-fast) ease-motion', expanded && 'rotate-180')}
         />
       </button>
 

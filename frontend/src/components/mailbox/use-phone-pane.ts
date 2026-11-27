@@ -93,12 +93,15 @@ export function usePhonePane({
         !listShown && '-translate-x-6 rtl:translate-x-6 opacity-60',
       ]
     : []
+  // The message leaves the page the moment Back is taken, so what the pane would draw while it
+  // slides out is the wide layout's "No message selected". Its content is hidden instead and the
+  // pane goes as a plain sheet, uncovering the list.
   const mainClass = phone
     ? [
         'motion-fade bg-background',
         sliding && (mainShown ? SHOWING : HIDING),
         sliding && (mainShown ? 'duration-(--motion-slow)' : 'duration-(--motion-base)'),
-        !mainShown && 'pointer-events-none translate-x-1/4 rtl:-translate-x-1/4 opacity-0',
+        !mainShown && 'pointer-events-none translate-x-1/4 rtl:-translate-x-1/4 opacity-0 *:invisible',
       ]
     : []
 

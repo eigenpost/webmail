@@ -230,10 +230,14 @@ function NoticeHost({
           if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
         }}
       >
+        {/* The notice's own layout drops the action to a second line in a narrow container. Here
+            its row is always the wide one: on a phone the message stays one line with Undo at its
+            end, and long text wraps before it. A finger's 44 px button sets the height there, so
+            the padding around it shrinks. */}
         <Notice
           tone={tone}
           onClose={() => onClose(id)}
-          className="border"
+          className="border pointer-coarse:py-0.5 [&>div]:flex [&>div>div:first-child]:flex-1 [&_[data-slot=notice-action]]:shrink-0"
           action={
             action && (
               <Button
