@@ -60,9 +60,11 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { ActionSheet } from '@/components/ui/action-sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
+import { useTouch } from '@/hooks/use-touch'
 import { usePreference } from '@/hooks/use-preference'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
@@ -195,8 +197,10 @@ export function MessageListBody({
   // Offline, rows can still be opened and ticked, but nothing that asks the server runs.
   const offlineReason = useOfflineReason()
   const filterLikeThis = useFilterLikeThis()
-  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; actions: RowMenuAction[] } | null>(null)
+  // `closed` keeps a closing sheet's actions drawn while it slides away, rather than an empty sheet.
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; actions: RowMenuAction[]; closed?: boolean } | null>(null)
   const layoutMode = useLayoutMode()
+  const touch = useTouch()
   // The row drawn as open: J/K's held highlight, else the open message.
   const shownOpenKey = highlightKey ?? selectedKey
   // The Delete key follows the single-key shortcuts setting, and what a
@@ -746,65 +750,86 @@ export function MessageListBody({
         <div className={cn(layoutMode === 'phone' && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>{body}</div>
       </div>
     </div>
-      <DropdownMenu
-        open={rowMenu !== null}
-        onOpenChange={(open) => {
-          if (!open) setRowMenu(null)
-        }}
-      >
-        {/* A trigger where the pointer was, never seen or reached: Base UI links a submenu to its
-            menu through the menu's trigger, and without one Move to opened as a sibling menu,
-            which closed this one the moment the pointer reached it. */}
-        <DropdownMenuTrigger
-          // An anchor, not a control: it's never shown or reached, so it isn't a button.
-          nativeButton={false}
-          render={
-            <span
-              aria-hidden="true"
-              tabIndex={-1}
-              className="pointer-events-none fixed size-0"
-              style={rowMenu ? { left: rowMenu.x, top: rowMenu.y } : undefined}
-            />
-          }
+      {touch ? (
+        <ActionSheet
+          open={rowMenu !== null && rowMenu.closed !== true}
+          onOpenChange={(open) => {
+            if (!open) setRowMenu((menu) => menu && { ...menu, closed: true })
+          }}
+          groups={rowMenu ? groupedByGroup(rowMenu.actions) : []}
         />
-        <DropdownMenuContent
-          anchor={rowMenu ? { getBoundingClientRect: () => new DOMRect(rowMenu.x, rowMenu.y, 0, 0) } : undefined}
-          sideOffset={0}
-          className="w-auto min-w-44"
+      ) : (
+        <DropdownMenu
+          open={rowMenu !== null && rowMenu.closed !== true}
+          onOpenChange={(open) => {
+            if (!open) setRowMenu(null)
+          }}
         >
-          {rowMenu?.actions.map((action, index, all) => (
-            <Fragment key={action.id}>
-              {index > 0 && all[index - 1].group !== action.group && <DropdownMenuSeparator />}
-              {action.unavailableReason !== undefined ? (
-                <UnavailableMenuItem reason={action.unavailableReason} icon={action.icon}>
-                  {action.label}
-                </UnavailableMenuItem>
-              ) : action.submenu ? (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
+          {/* A trigger where the pointer was, never seen or reached: Base UI links a submenu to its
+              menu through the menu's trigger, and without one Move to opened as a sibling menu,
+              which closed this one the moment the pointer reached it. */}
+          <DropdownMenuTrigger
+            // An anchor, not a control: it's never shown or reached, so it isn't a button.
+            nativeButton={false}
+            render={
+              <span
+                aria-hidden="true"
+                tabIndex={-1}
+                className="pointer-events-none fixed size-0"
+                style={rowMenu ? { left: rowMenu.x, top: rowMenu.y } : undefined}
+              />
+            }
+          />
+          <DropdownMenuContent
+            anchor={rowMenu ? { getBoundingClientRect: () => new DOMRect(rowMenu.x, rowMenu.y, 0, 0) } : undefined}
+            sideOffset={0}
+            className="w-auto min-w-44"
+          >
+            {rowMenu?.actions.map((action, index, all) => (
+              <Fragment key={action.id}>
+                {index > 0 && all[index - 1].group !== action.group && <DropdownMenuSeparator />}
+                {action.unavailableReason !== undefined ? (
+                  <UnavailableMenuItem reason={action.unavailableReason} icon={action.icon}>
+                    {action.label}
+                  </UnavailableMenuItem>
+                ) : action.submenu ? (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      {action.icon}
+                      {action.label}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="max-h-80 max-w-72">
+                      {action.submenu.map((entry) => (
+                        <DropdownMenuItem key={entry.id} title={entry.id} onClick={entry.run}>
+                          <span className="truncate">{entry.label}</span>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                ) : (
+                  <DropdownMenuItem variant={action.destructive ? 'destructive' : 'default'} onClick={action.run}>
                     {action.icon}
                     {action.label}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="max-h-80 max-w-72">
-                    {action.submenu.map((entry) => (
-                      <DropdownMenuItem key={entry.id} title={entry.id} onClick={entry.run}>
-                        <span className="truncate">{entry.label}</span>
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              ) : (
-                <DropdownMenuItem variant={action.destructive ? 'destructive' : 'default'} onClick={action.run}>
-                  {action.icon}
-                  {action.label}
-                </DropdownMenuItem>
-              )}
-            </Fragment>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+                  </DropdownMenuItem>
+                )}
+              </Fragment>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </>
   )
+}
+
+/** The row menu's flat list, split where its group changes: the sheet draws a separator
+ * between groups as the dropdown does. */
+function groupedByGroup(actions: RowMenuAction[]): RowMenuAction[][] {
+  const groups: RowMenuAction[][] = []
+  actions.forEach((action, index) => {
+    if (index === 0 || actions[index - 1].group !== action.group) groups.push([action])
+    else groups[groups.length - 1].push(action)
+  })
+  return groups
 }
 
 function describeLoadError(error: Error): string {

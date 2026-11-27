@@ -1,6 +1,6 @@
 /** The list header: the folder name and search, or, while rows are ticked, the selection
  * bar with the bulk actions in its place. */
-import type { ReactNode, Ref } from 'react'
+import { useState, type ReactNode, type Ref } from 'react'
 import {
   ArchiveIcon,
   CheckCheckIcon,
@@ -18,7 +18,9 @@ import {
   Undo2Icon,
   XIcon,
 } from 'lucide-react'
+import type { MenuAction } from '@/components/action-menu'
 import type { Folder, SearchFilters, SearchScope, SpecialFolders } from '@/lib/api-types'
+import { ActionSheet } from '@/components/ui/action-sheet'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -35,6 +37,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useOfflineReason } from '@/context/connection-context'
+import { useTouch } from '@/hooks/use-touch'
 import { useT } from '@/i18n'
 import { formatCount, formatMessages } from '@/lib/format-count'
 import { hasFilters } from '@/lib/mail-route'
@@ -147,6 +150,33 @@ export function SelectionBar({
 
   function moveTo(value: string) {
     requestBulkAction('move', value)
+  }
+
+  const touch = useTouch()
+  const [moreOpen, setMoreOpen] = useState(false)
+  // More's contents for the touch sheet, where Move to is a page of folders, not a submenu.
+  const moreActions: MenuAction[] = folding.map((action) => ({
+    id: action.key,
+    label: action.label,
+    icon: action.icon,
+    run: action.run,
+    disabled: bulkPending,
+    unavailableReason: action.unavailableReason,
+  }))
+  if (moveDestinations.length > 0) {
+    moreActions.push({
+      id: 'move',
+      label: t('list.actions.moveTo'),
+      icon: <FolderInputIcon />,
+      run: () => undefined,
+      disabled: bulkPending,
+      unavailableReason: offlineReason,
+      submenu: moveDestinations.map((candidate) => ({
+        id: candidate.name,
+        label: displayFolderName(candidate.name, folders),
+        run: () => moveTo(candidate.name),
+      })),
+    })
   }
 
   return (
@@ -268,66 +298,75 @@ export function SelectionBar({
             </ToolbarIconButton>
           )
         )}
-        <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t('list.actions.more')}
-                      className={HIDDEN_WHEN_ROOMY}
-                    />
-                  }
-                />
-              }
-            >
+        {touch ? (
+          <>
+            <ToolbarIconButton label={t('list.actions.more')} onClick={() => setMoreOpen(true)} className={HIDDEN_WHEN_ROOMY}>
               <MoreVerticalIcon />
-            </TooltipTrigger>
-            <TooltipContent>{t('list.actions.more')}</TooltipContent>
-          </Tooltip>
-          <DropdownMenuContent align="end" className="w-auto">
-            {folding.map((action) =>
-              action.unavailableReason !== undefined ? (
-                <UnavailableMenuItem key={action.key} reason={action.unavailableReason} icon={action.icon}>
-                  {action.label}
-                </UnavailableMenuItem>
-              ) : (
-                <DropdownMenuItem key={action.key} disabled={bulkPending} onClick={action.run}>
-                  {action.icon}
-                  {action.label}
-                </DropdownMenuItem>
-              ),
-            )}
-            {moveDestinations.length > 0 && offlineReason !== undefined && (
-              <UnavailableMenuItem reason={offlineReason} icon={<FolderInputIcon />}>
-                {t('list.actions.moveTo')}
-              </UnavailableMenuItem>
-            )}
-            {moveDestinations.length > 0 && offlineReason === undefined && (
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger disabled={bulkPending}>
-                  <FolderInputIcon />
+            </ToolbarIconButton>
+            <ActionSheet open={moreOpen} onOpenChange={setMoreOpen} groups={[moreActions]} />
+          </>
+        ) : (
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t('list.actions.more')}
+                        className={HIDDEN_WHEN_ROOMY}
+                      />
+                    }
+                  />
+                }
+              >
+                <MoreVerticalIcon />
+              </TooltipTrigger>
+              <TooltipContent>{t('list.actions.more')}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="w-auto">
+              {folding.map((action) =>
+                action.unavailableReason !== undefined ? (
+                  <UnavailableMenuItem key={action.key} reason={action.unavailableReason} icon={action.icon}>
+                    {action.label}
+                  </UnavailableMenuItem>
+                ) : (
+                  <DropdownMenuItem key={action.key} disabled={bulkPending} onClick={action.run}>
+                    {action.icon}
+                    {action.label}
+                  </DropdownMenuItem>
+                ),
+              )}
+              {moveDestinations.length > 0 && offlineReason !== undefined && (
+                <UnavailableMenuItem reason={offlineReason} icon={<FolderInputIcon />}>
                   {t('list.actions.moveTo')}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  {moveDestinations.map((candidate) => (
-                    <DropdownMenuItem
-                      key={candidate.name}
-                      title={candidate.name}
-                      onClick={() => moveTo(candidate.name)}
-                    >
-                      <span className="truncate">{displayFolderName(candidate.name, folders)}</span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+                </UnavailableMenuItem>
+              )}
+              {moveDestinations.length > 0 && offlineReason === undefined && (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger disabled={bulkPending}>
+                    <FolderInputIcon />
+                    {t('list.actions.moveTo')}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {moveDestinations.map((candidate) => (
+                      <DropdownMenuItem
+                        key={candidate.name}
+                        title={candidate.name}
+                        onClick={() => moveTo(candidate.name)}
+                      >
+                        <span className="truncate">{displayFolderName(candidate.name, folders)}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     </>
   )
