@@ -26,6 +26,7 @@
   "shell.navUser.addAccount": "Add another account…",
   "shell.navUser.settings": "Settings",
   "shell.navUser.shortcuts": "Keyboard shortcuts",
+  "shell.navUser.installApp": "Install app",
   "shell.navUser.signingOut": "Signing out…",
   "shell.navUser.signOut": "Sign out",
   "shell.personMenu.newMessage": "New message",
