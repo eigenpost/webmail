@@ -30,5 +30,8 @@
   "notices.errors.uid_validity_changed": "フォルダが変更されました。再読み込みしてください",
   "notices.errors.verification_required": "続けるには、もう一度確認してください。",
   "notices.errors.wrong_address": "このメールボックスは、それ自身のアドレスでログインします。",
-  "notices.unavailable.noInbox": "このアカウントには受信トレイがありません"
+  "notices.unavailable.noInbox": "このアカウントには受信トレイがありません",
+  "notices.unavailable.offline": "オフライン",
+  "notices.update.available": "アップデートがあります",
+  "notices.update.reload": "再読み込み"
 }

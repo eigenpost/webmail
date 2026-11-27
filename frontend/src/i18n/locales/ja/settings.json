@@ -99,6 +99,7 @@
   "settings.reading.offline.description": "メールをこのデバイスに保存して、より速く開きます。ログアウトすると削除されます。",
   "settings.reading.offline.keep": "このデバイスにメールを保存",
   "settings.reading.offline.empty": "空にする",
+  "settings.reading.mailLinks.open": "メールリンクを {{brand}} で開く",
   "settings.actions.confirmDelete.label": "削除前に確認",
   "settings.actions.confirmDelete.description": "メッセージをゴミ箱に移動する前に確認します。複数とは21件以上です。",
   "settings.actions.confirmDelete.always": "常に確認",

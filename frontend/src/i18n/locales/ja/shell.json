@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "オンラインに戻りました",
   "shell.connectionBanner.offline": "オフラインです",
+  "shell.connectionBanner.offlineUpdated": "オフラインです · 更新 {{time}}",
   "shell.connectionBanner.serverDown": "サーバーが応答しません",
   "shell.notificationOffer.allowHere": "ここで通知を許可",
   "shell.notificationOffer.offer": "新着メールを通知で受け取る",
@@ -25,6 +26,7 @@
   "shell.navUser.addAccount": "別のアカウントを追加…",
   "shell.navUser.settings": "設定",
   "shell.navUser.shortcuts": "キーボードショートカット",
+  "shell.navUser.installApp": "アプリをインストール",
   "shell.navUser.signingOut": "ログアウト中…",
   "shell.navUser.signOut": "ログアウト",
   "shell.personMenu.newMessage": "新規メッセージ",

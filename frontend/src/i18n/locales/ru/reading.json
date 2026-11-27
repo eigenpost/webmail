@@ -20,6 +20,7 @@
   "reading.message.noneSelected": "Сообщение не выбрано",
   "reading.message.loading": "Загрузка сообщения…",
   "reading.message.serverUnreachable": "Сервер недоступен",
+  "reading.message.notAvailableOffline": "Недоступно офлайн",
   "reading.message.passwordChanged": "Пароль изменён",
   "reading.message.notFound": "Сообщение не найдено",
   "reading.message.loadFailed": "Не удалось загрузить это сообщение.",

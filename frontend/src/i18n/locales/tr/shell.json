@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "Yeniden çevrim içi",
   "shell.connectionBanner.offline": "Çevrim dışısınız",
+  "shell.connectionBanner.offlineUpdated": "Çevrim dışısınız · Güncelleme: {{time}}",
   "shell.connectionBanner.serverDown": "Sunucu yanıt vermiyor",
   "shell.notificationOffer.allowHere": "Burada bildirimlere izin ver",
   "shell.notificationOffer.offer": "Yeni postalardan haberdar olun",
@@ -26,6 +27,7 @@
   "shell.navUser.addAccount": "Başka hesap ekle…",
   "shell.navUser.settings": "Ayarlar",
   "shell.navUser.shortcuts": "Klavye kısayolları",
+  "shell.navUser.installApp": "Uygulamayı yükle",
   "shell.navUser.signingOut": "Oturum kapatılıyor…",
   "shell.navUser.signOut": "Oturumu kapat",
   "shell.personMenu.newMessage": "Yeni ileti",

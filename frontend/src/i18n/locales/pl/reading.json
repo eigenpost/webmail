@@ -20,6 +20,7 @@
   "reading.message.noneSelected": "Nie wybrano wiadomości",
   "reading.message.loading": "Wczytywanie wiadomości…",
   "reading.message.serverUnreachable": "Serwer jest nieosiągalny",
+  "reading.message.notAvailableOffline": "Niedostępne offline",
   "reading.message.passwordChanged": "Hasło zostało zmienione",
   "reading.message.notFound": "Nie znaleziono wiadomości",
   "reading.message.loadFailed": "Coś poszło nie tak podczas wczytywania tej wiadomości.",

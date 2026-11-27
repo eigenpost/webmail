@@ -100,6 +100,7 @@
   "settings.reading.offline.description": "Daha hızlı açılması için bu cihazda tutulan posta. Oturumu kapattığınızda silinir.",
   "settings.reading.offline.keep": "Postayı bu cihazda tut",
   "settings.reading.offline.empty": "Boşalt",
+  "settings.reading.mailLinks.open": "Posta bağlantılarını {{brand}} ile aç",
   "settings.actions.confirmDelete.label": "Silmeden önce onayla",
   "settings.actions.confirmDelete.description": "İletileri çöp kutusuna taşımadan önce sor. Birden çok ileti: 20'den fazla.",
   "settings.actions.confirmDelete.always": "Her zaman",

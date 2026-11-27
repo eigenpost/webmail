@@ -20,6 +20,7 @@
   "reading.message.noneSelected": "Ningún mensaje seleccionado",
   "reading.message.loading": "Cargando mensaje…",
   "reading.message.serverUnreachable": "Servidor inaccesible",
+  "reading.message.notAvailableOffline": "No disponible sin conexión",
   "reading.message.passwordChanged": "Contraseña cambiada",
   "reading.message.notFound": "Mensaje no encontrado",
   "reading.message.loadFailed": "Algo salió mal al cargar este mensaje.",

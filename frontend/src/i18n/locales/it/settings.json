@@ -101,6 +101,7 @@
   "settings.reading.offline.description": "Posta conservata su questo dispositivo per aprirla più velocemente. Viene rimossa quando esci.",
   "settings.reading.offline.keep": "Conserva la posta su questo dispositivo",
   "settings.reading.offline.empty": "Svuota",
+  "settings.reading.mailLinks.open": "Apri i link e-mail con {{brand}}",
   "settings.actions.confirmDelete.label": "Conferma prima di eliminare",
   "settings.actions.confirmDelete.description": "Chiedi prima di spostare i messaggi nel Cestino. Più messaggi: oltre 20.",
   "settings.actions.confirmDelete.always": "Sempre",

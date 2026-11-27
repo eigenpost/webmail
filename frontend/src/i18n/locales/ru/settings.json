@@ -102,6 +102,7 @@
   "settings.reading.offline.description": "Почта, сохранённая на этом устройстве для более быстрого открытия. Удаляется при выходе.",
   "settings.reading.offline.keep": "Хранить почту на этом устройстве",
   "settings.reading.offline.empty": "Очистить",
+  "settings.reading.mailLinks.open": "Открывать ссылки на почту в {{brand}}",
   "settings.actions.confirmDelete.label": "Подтверждать удаление",
   "settings.actions.confirmDelete.description": "Спрашивать перед перемещением сообщений в корзину. Несколько сообщений — больше 20.",
   "settings.actions.confirmDelete.always": "Всегда",

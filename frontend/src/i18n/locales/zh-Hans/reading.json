@@ -20,6 +20,7 @@
   "reading.message.noneSelected": "未选择邮件",
   "reading.message.loading": "正在加载邮件…",
   "reading.message.serverUnreachable": "无法连接服务器",
+  "reading.message.notAvailableOffline": "离线时不可用",
   "reading.message.passwordChanged": "密码已更改",
   "reading.message.notFound": "未找到邮件",
   "reading.message.loadFailed": "加载此邮件时出错。",

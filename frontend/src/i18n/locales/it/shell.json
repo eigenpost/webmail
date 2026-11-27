@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "Di nuovo online",
   "shell.connectionBanner.offline": "Sei offline",
+  "shell.connectionBanner.offlineUpdated": "Sei offline · Aggiornato {{time}}",
   "shell.connectionBanner.serverDown": "Il server non risponde",
   "shell.notificationOffer.allowHere": "Consenti le notifiche qui",
   "shell.notificationOffer.offer": "Ricevi notifiche per la nuova posta",
@@ -27,6 +28,7 @@
   "shell.navUser.addAccount": "Aggiungi un altro account…",
   "shell.navUser.settings": "Impostazioni",
   "shell.navUser.shortcuts": "Scorciatoie da tastiera",
+  "shell.navUser.installApp": "Installa app",
   "shell.navUser.signingOut": "Uscita in corso…",
   "shell.navUser.signOut": "Esci",
   "shell.personMenu.newMessage": "Nuovo messaggio",

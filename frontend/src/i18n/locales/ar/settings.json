@@ -104,6 +104,7 @@
   "settings.reading.offline.description": "بريد محفوظ على هذا الجهاز ليُفتح أسرع. يُزال عند تسجيل الخروج.",
   "settings.reading.offline.keep": "حفظ البريد على هذا الجهاز",
   "settings.reading.offline.empty": "إفراغ",
+  "settings.reading.mailLinks.open": "فتح روابط البريد باستخدام {{brand}}",
   "settings.actions.confirmDelete.label": "التأكيد قبل الحذف",
   "settings.actions.confirmDelete.description": "السؤال قبل نقل الرسائل إلى سلة المهملات. عدة رسائل: أكثر من 20.",
   "settings.actions.confirmDelete.always": "دائمًا",

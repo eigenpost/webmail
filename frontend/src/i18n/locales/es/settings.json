@@ -101,6 +101,7 @@
   "settings.reading.offline.description": "Correo guardado en este dispositivo para que abra más rápido. Se elimina al cerrar sesión.",
   "settings.reading.offline.keep": "Guardar correo en este dispositivo",
   "settings.reading.offline.empty": "Vaciar",
+  "settings.reading.mailLinks.open": "Abrir enlaces de correo con {{brand}}",
   "settings.actions.confirmDelete.label": "Confirmar antes de eliminar",
   "settings.actions.confirmDelete.description": "Pregunta antes de mover mensajes a la papelera. Varios mensajes: más de 20.",
   "settings.actions.confirmDelete.always": "Siempre",

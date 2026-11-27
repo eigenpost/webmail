@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "عاد الاتصال",
   "shell.connectionBanner.offline": "لا يوجد اتصال بالإنترنت",
+  "shell.connectionBanner.offlineUpdated": "لا يوجد اتصال بالإنترنت · آخر تحديث {{time}}",
   "shell.connectionBanner.serverDown": "الخادم لا يستجيب",
   "shell.notificationOffer.allowHere": "السماح بالإشعارات هنا",
   "shell.notificationOffer.offer": "تلقّي إشعارات بالبريد الجديد",
@@ -30,6 +31,7 @@
   "shell.navUser.addAccount": "إضافة حساب آخر…",
   "shell.navUser.settings": "الإعدادات",
   "shell.navUser.shortcuts": "اختصارات لوحة المفاتيح",
+  "shell.navUser.installApp": "تثبيت التطبيق",
   "shell.navUser.signingOut": "جارٍ تسجيل الخروج…",
   "shell.navUser.signOut": "تسجيل الخروج",
   "shell.personMenu.newMessage": "رسالة جديدة",

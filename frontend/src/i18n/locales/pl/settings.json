@@ -102,6 +102,7 @@
   "settings.reading.offline.description": "Poczta przechowywana na tym urządzeniu, aby otwierała się szybciej. Usuwana po wylogowaniu.",
   "settings.reading.offline.keep": "Przechowuj pocztę na tym urządzeniu",
   "settings.reading.offline.empty": "Wyczyść",
+  "settings.reading.mailLinks.open": "Otwieraj linki do poczty w {{brand}}",
   "settings.actions.confirmDelete.label": "Potwierdzaj przed usunięciem",
   "settings.actions.confirmDelete.description": "Pytaj przed przeniesieniem wiadomości do kosza. Kilka wiadomości: więcej niż 20.",
   "settings.actions.confirmDelete.always": "Zawsze",

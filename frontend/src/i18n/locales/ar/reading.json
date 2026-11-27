@@ -20,6 +20,7 @@
   "reading.message.noneSelected": "لم يتم تحديد رسالة",
   "reading.message.loading": "جارٍ تحميل الرسالة…",
   "reading.message.serverUnreachable": "تعذّر الوصول إلى الخادم",
+  "reading.message.notAvailableOffline": "غير متاحة بدون اتصال",
   "reading.message.passwordChanged": "تم تغيير كلمة المرور",
   "reading.message.notFound": "الرسالة غير موجودة",
   "reading.message.loadFailed": "حدث خطأ أثناء تحميل هذه الرسالة.",
