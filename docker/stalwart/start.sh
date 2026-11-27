@@ -39,7 +39,14 @@ admin="admin@$STALWART_DOMAIN:$secret"
 call "$admin" '["x:NetworkListener/set",{"create":{"a":{"name":"imap","bind":{"[::]:143":true},"protocol":"imap","useTls":false}}},"c1"]' >/dev/null
 call "$admin" '["x:NetworkListener/set",{"create":{"a":{"name":"submission","bind":{"[::]:587":true},"protocol":"smtp","useTls":false}}},"c1"]' >/dev/null
 call "$admin" '["x:Imap/set",{"update":{"singleton":{"allowPlainTextAuth":true}}},"c1"]' >/dev/null
+# Submission offers passwords only over TLS by default; here it has none, so allow them on any port but 25.
+call "$admin" '["x:MtaStageAuth/set",{"update":{"singleton":{"saslMechanisms":{"match":{"0":{"if":"local_port != 25","then":"[plain, login, oauthbearer, xoauth2]"}},"else":"false"}}}},"c1"]' >/dev/null
 domain=$(call "$admin" '["x:Domain/query",{},"c1"]' | sed -n 's/.*"ids":\["\([^"]*\)".*/\1/p')
+# Dev only: mail for other domains goes to a local server (host:port) instead of the internet.
+if [ -n "${STALWART_DEV_RELAY:-}" ]; then
+  call "$admin" "[\"x:MtaRoute/set\",{\"create\":{\"r\":{\"@type\":\"Relay\",\"name\":\"dev-relay\",\"address\":\"${STALWART_DEV_RELAY%%:*}\",\"port\":${STALWART_DEV_RELAY##*:}}}},\"c1\"]" >/dev/null
+  call "$admin" '["x:MtaOutboundStrategy/set",{"update":{"singleton":{"route":{"match":{"0":{"if":"is_local_domain(rcpt_domain)","then":"'"'"'local'"'"'"}},"else":"'"'"'dev-relay'"'"'"}}}},"c1"]' >/dev/null
+fi
 if [ -n "${STALWART_DEV_USER:-}" ]; then
   name=${STALWART_DEV_USER%%:*}
   password=${STALWART_DEV_USER#*:}
