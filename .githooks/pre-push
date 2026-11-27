@@ -2,5 +2,6 @@
 # Both suites before every push, because there is no CI yet. `make hooks` turns this on.
 # `git push --no-verify` skips it, for a push that changes no code.
 set -e
+make check-refs
 make test
 make test-integration
