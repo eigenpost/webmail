@@ -458,3 +458,36 @@ Traps:
   old worker or another address's manifest.
 - The worker's update check also runs when a tab comes back into view, at most once an hour, because an
   installed app can stay open for days.
+
+## Web Push (spec 038)
+
+New-mail notifications with Imapio closed (`specs/038-web-push/contracts/push.md`).
+
+- **Watching.** The push manager (`internal/push/manager.go`) holds a notification stream of its own from
+  `Hub.Notifications` for every user with a push device. That keeps 033's notifier, and so its watching,
+  running with every tab closed. Its `arrived` events become pushes and its `counts` give the badge. The
+  folders, own addresses, `\Seen` and burst rules are the notifier's, unchanged.
+- **Resuming.** A notifier started with `NotifyChoices.Resume` reads what arrived since the saved
+  UIDNEXT, at most the newest 200, so a restart loses nothing. The progress hook saves each folder's
+  position (`push_folder_state`) at most once a minute, for watched users only.
+- **Delivery.** It's by hand: RFC 8291 `aes128gcm` (checked against the RFC's vector) and RFC 8292 VAPID,
+  with one key pair per install in `push_keys`, encrypted by the master key. It only POSTs to known push
+  services (`endpoint.go`). A 404 or 410 deletes the device.
+- **Devices.** A device belongs to the session that subscribed it (`push_devices.session_id` → `sessions.token_hash`,
+  cascading), so every way a session ends removes it.
+- **The text.** It's built on the server in the person's language and `notifyDetail`. The worker has no
+  translations.
+- **The worker** (`sw/sw.ts`, pure rules in `sw/push-decision.ts`) shows nothing when a window is in front,
+  except on Apple, where every push must show. A tap hands the message to the app through IndexedDB
+  (`lib/push-target.ts`), never the address.
+- **One notification per message.** A device with push on gets system notifications only from push; the
+  page keeps banners and the tab count.
+- **A refused password.** It sends one "Sign in again" push (`push_reauth_notices`), cleared when the account
+  works again.
+
+Traps:
+
+- The worker can't call the API (the bearer token lives in the page). After `pushsubscriptionchange`, the
+  next app start's `syncPushDevice` sends the new subscription.
+- iOS allows push only in the installed app, and permission only from a tap.
+- `push: false` in the operator file turns everything off; devices stay in the table, unused.

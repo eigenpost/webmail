@@ -94,6 +94,7 @@ mail server like any other) and the site's address for the links in it:
 
 ```yaml
 webmail: "https://mail.example.com"   # the default address for links
+push: true                           # Web Push for new mail; false stops the always-on Inbox watching
 systemMail:
   from: "Mail <no-reply@example.com>"
   host: "mail.example.com"
