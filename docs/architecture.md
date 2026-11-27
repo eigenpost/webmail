@@ -550,3 +550,26 @@ Settings → Filters edits rules, not Sieve (`specs/040-filters/contracts/filter
 Trap: the raw `PUT …/sieve/scripts/imapio` would still replace the whole script, rules and auto-reply
 included. The UI no longer calls it for any script.
 
+## Mail list filters (spec 041)
+
+The Filter button beside search narrows the list (`specs/041-mail-list-filters/contracts/filters.md`).
+
+- **One search.** Filters are more criteria on the same `UID SEARCH` as the search words
+  (`SearchQuery.Filters`, ANDed in `matchCriteria`). Paging, the all-folders cursor and the result rows
+  don't change, and filters alone count as a search.
+- **When the server refuses some.** After a BAD, each filter is tried alone. The refused ones are dropped
+  and come back as `skipped`, and the list says some filters couldn't be applied.
+- **Attachments are approximate.** The filter is `HEADER Content-Type "multipart/mixed"`, or
+  `$HasAttachment` where the folder lists that keyword. So mail with only an inline image usually doesn't
+  count, and mail with an attachment nobody sees might.
+- **In the address.** Filters live in the address next to `q` (`unread`, `flagged`, `att`, `from`, `to`,
+  `since`, `until`, `larger`), so reload, Back and links keep them, and leaving the folder clears them.
+  Date presets are stored as days, so a link means the same days later.
+
+Traps:
+
+- Greenmail matches FROM, TO and CC only against a whole address, so `from=alice` finds nothing in dev.
+  Real servers match any part.
+- `until` is inclusive: it's sent as `BEFORE` the next day. Dates are pinned to their calendar day in UTC,
+  because go-imap writes the value's own time zone.
+
