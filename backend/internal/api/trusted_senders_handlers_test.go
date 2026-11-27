@@ -60,11 +60,11 @@ func (m *memTrustedSenders) RemoveTrustedSender(ctx context.Context, userID, add
 
 // trustedSendersServer mounts the routes as cmd/server/main.go does,
 // behind RequireAccessToken, and returns a request helper for a token.
-func trustedSendersServer(t *testing.T, store TrustedSenderStore, check AccessCheck) (*auth.Encryptor, func(token, method, path, body string) *httptest.ResponseRecorder) {
+func trustedSendersServer(t *testing.T, store TrustedSenderStore, check AccessCheck) (*auth.TokenSigner, func(token, method, path, body string) *httptest.ResponseRecorder) {
 	t.Helper()
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	h := RequireAccessToken(enc, check)(NewTrustedSendersHandlers(store))
 	mux := http.NewServeMux()

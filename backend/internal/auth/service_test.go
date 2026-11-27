@@ -13,6 +13,7 @@ import (
 
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/secrets/secretstest"
 	"github.com/imapio/imapio/backend/internal/sieve"
 	"github.com/imapio/imapio/backend/internal/smtp"
 	"github.com/pquerna/otp/totp"
@@ -25,15 +26,12 @@ import (
 func newTestService(t *testing.T, connect imapConnectFunc) (*service, *fakeStore) {
 	t.Helper()
 
-	enc, err := NewEncryptor(testKey(t))
-	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
-	}
 	fs := newFakeStore()
 
 	return &service{
 		store:           fs,
-		encryptor:       enc,
+		keys:            secretstest.Keyring(t),
+		tokens:          testTokens(t),
 		sessionDuration: time.Hour,
 		now:             time.Now,
 		connectIMAP:     connect,
@@ -81,7 +79,7 @@ func TestServiceLogin_NewUserCreatedOnFirstLogin(t *testing.T) {
 	if !primary.IsPrimary {
 		t.Fatalf("expected the newly created Mail Account to be IsPrimary")
 	}
-	if got := decryptSecret(t, svc, primary.IMAPSecretEncrypted); got != req.Password {
+	if got := decryptSecret(t, svc, primary.IMAPSecretEncrypted, IMAPSecretColumn.AD(primary.ID)); got != req.Password {
 		t.Fatalf("stored secret decrypts to %q, want %q", got, req.Password)
 	}
 	if string(primary.IMAPSecretEncrypted) == req.Password {
@@ -473,7 +471,7 @@ func TestServiceAddAccount_ValidatesLiveBeforeSaving(t *testing.T) {
 		if stored.SMTPHost == nil || *stored.SMTPHost != cfg.SMTP.Host {
 			t.Fatalf("stored SMTP host = %+v, want %q", stored.SMTPHost, cfg.SMTP.Host)
 		}
-		decrypted, err := svc.encryptor.Decrypt(stored.SMTPSecretEncrypted)
+		decrypted, err := svc.keys.Open(stored.SMTPSecretEncrypted, SMTPSecretColumn.AD(stored.ID))
 		if err != nil {
 			t.Fatalf("Decrypt stored SMTP secret: %v", err)
 		}
@@ -572,7 +570,7 @@ func TestServiceUpdateCredentials_SuccessResetsCredentialStatusToOK(t *testing.T
 		t.Fatalf("stored.CredentialStatus = %q, want %q", stored.CredentialStatus, CredentialStatusOK)
 	}
 
-	decrypted, err := svc.encryptor.Decrypt(stored.IMAPSecretEncrypted)
+	decrypted, err := svc.keys.Open(stored.IMAPSecretEncrypted, IMAPSecretColumn.AD(stored.ID))
 	if err != nil {
 		t.Fatalf("Decrypt stored IMAP secret: %v", err)
 	}
@@ -654,10 +652,10 @@ func fullAccountConfig() AccountConfig {
 	return cfg
 }
 
-// decryptSecret decrypts one stored secret, failing the test on error.
-func decryptSecret(t *testing.T, svc *service, encrypted []byte) string {
+// decryptSecret opens one stored secret, failing the test on error.
+func decryptSecret(t *testing.T, svc *service, encrypted, ad []byte) string {
 	t.Helper()
-	plain, err := svc.encryptor.Decrypt(encrypted)
+	plain, err := svc.keys.Open(encrypted, ad)
 	if err != nil {
 		t.Fatalf("Decrypt: %v", err)
 	}
@@ -705,19 +703,19 @@ func TestServiceUpdateCredentials_OmittedProtocolsKeepStoredSecrets(t *testing.T
 	if err != nil {
 		t.Fatalf("GetMailAccount: %v", err)
 	}
-	if got := decryptSecret(t, svc, stored.IMAPSecretEncrypted); got != "new-hunter4" {
+	if got := decryptSecret(t, svc, stored.IMAPSecretEncrypted, IMAPSecretColumn.AD(stored.ID)); got != "new-hunter4" {
 		t.Errorf("IMAP secret = %q, want %q", got, "new-hunter4")
 	}
 	if stored.SMTPSecretEncrypted == nil {
 		t.Fatalf("SMTP secret was wiped by an IMAP-only update")
 	}
-	if got := decryptSecret(t, svc, stored.SMTPSecretEncrypted); got != "smtp-hunter3" {
+	if got := decryptSecret(t, svc, stored.SMTPSecretEncrypted, SMTPSecretColumn.AD(stored.ID)); got != "smtp-hunter3" {
 		t.Errorf("SMTP secret = %q, want the original %q", got, "smtp-hunter3")
 	}
 	if stored.SieveSecretEncrypted == nil {
 		t.Fatalf("Sieve secret was wiped by an IMAP-only update")
 	}
-	if got := decryptSecret(t, svc, stored.SieveSecretEncrypted); got != "sieve-hunter3" {
+	if got := decryptSecret(t, svc, stored.SieveSecretEncrypted, SieveSecretColumn.AD(stored.ID)); got != "sieve-hunter3" {
 		t.Errorf("Sieve secret = %q, want the original %q", got, "sieve-hunter3")
 	}
 }
@@ -805,10 +803,10 @@ func TestServiceUpdateCredentials_ChecksStoredConnectionDetails(t *testing.T) {
 		t.Errorf("stored IMAP host/username = %q/%q, want unchanged %q/%q",
 			stored.IMAPHost, stored.IMAPUsername, original.IMAP.Host, original.IMAP.Username)
 	}
-	if got := decryptSecret(t, svc, stored.SMTPSecretEncrypted); got != "new-smtp" {
+	if got := decryptSecret(t, svc, stored.SMTPSecretEncrypted, SMTPSecretColumn.AD(stored.ID)); got != "new-smtp" {
 		t.Errorf("SMTP secret = %q, want %q", got, "new-smtp")
 	}
-	if got := decryptSecret(t, svc, stored.SieveSecretEncrypted); got != "new-sieve" {
+	if got := decryptSecret(t, svc, stored.SieveSecretEncrypted, SieveSecretColumn.AD(stored.ID)); got != "new-sieve" {
 		t.Errorf("Sieve secret = %q, want %q", got, "new-sieve")
 	}
 }

@@ -46,7 +46,7 @@ func (b *barrier) wait(t *testing.T) {
 // context; with the old shared put/pop hand-off the second request found
 // nothing and got a 502.
 func TestSieve_ConcurrentRequestsOnOneAccount(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSieve_ConcurrentRequestsOnOneAccount(t *testing.T) {
 // TestSieve_OtherUsersAccount_404 keeps the ownership answer unchanged:
 // another user's account is 404 not_found and no resolver runs.
 func TestSieve_OtherUsersAccount_404(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
 	}

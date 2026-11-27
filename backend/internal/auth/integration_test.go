@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/secrets/secretstest"
 	"github.com/imapio/imapio/backend/internal/sieve"
 	"github.com/imapio/imapio/backend/internal/smtp"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -82,14 +83,10 @@ func integrationStore(t *testing.T) *PostgresStore {
 func integrationService(t *testing.T, store *PostgresStore, connectIMAP imapConnectFunc) *service {
 	t.Helper()
 
-	enc, err := NewEncryptor(testKey(t))
-	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
-	}
-
 	return &service{
 		store:           store,
-		encryptor:       enc,
+		keys:            secretstest.Keyring(t),
+		tokens:          testTokens(t),
 		sessionDuration: time.Hour,
 		now:             time.Now,
 		connectIMAP:     connectIMAP,
@@ -330,7 +327,7 @@ func TestService_Integration(t *testing.T) {
 		t.Fatalf("Login (after admin-disable-2FA) returned an empty AccessToken -- want the two-tier auth design's bearer token minted alongside every successful login")
 	}
 
-	claims, err := svc.encryptor.VerifyAccessToken(finalLogin.AccessToken, time.Now())
+	claims, err := svc.tokens.VerifyAccessToken(finalLogin.AccessToken, time.Now())
 	if err != nil {
 		t.Fatalf("VerifyAccessToken(finalLogin.AccessToken) error = %v, want nil", err)
 	}
@@ -345,7 +342,7 @@ func TestService_Integration(t *testing.T) {
 	if mintedExpiresAt.Before(time.Now()) {
 		t.Fatalf("MintAccessToken() expiresAt = %v, want a time in the future", mintedExpiresAt)
 	}
-	roundTripClaims, err := svc.encryptor.VerifyAccessToken(mintedToken, time.Now())
+	roundTripClaims, err := svc.tokens.VerifyAccessToken(mintedToken, time.Now())
 	if err != nil {
 		t.Fatalf("VerifyAccessToken(MintAccessToken's own token) error = %v, want nil", err)
 	}
@@ -353,14 +350,14 @@ func TestService_Integration(t *testing.T) {
 		t.Fatalf("VerifyAccessToken(MintAccessToken's token) claims.UserID = %q, want %q", roundTripClaims.UserID, user.ID)
 	}
 
-	expiredToken, err := svc.encryptor.MintAccessToken(AccessTokenClaims{
+	expiredToken, err := svc.tokens.MintAccessToken(AccessTokenClaims{
 		UserID:    user.ID,
 		ExpiresAt: time.Now().Add(-time.Minute),
 	})
 	if err != nil {
 		t.Fatalf("MintAccessToken (expired claims) error = %v, want nil", err)
 	}
-	if _, err := svc.encryptor.VerifyAccessToken(expiredToken, time.Now()); !errors.Is(err, ErrAccessTokenExpired) {
+	if _, err := svc.tokens.VerifyAccessToken(expiredToken, time.Now()); !errors.Is(err, ErrAccessTokenExpired) {
 		t.Fatalf("VerifyAccessToken(expired token) error = %v, want ErrAccessTokenExpired", err)
 	}
 }
@@ -401,12 +398,12 @@ func TestService_Integration_UpdateCredentialsKeepsOmittedSecrets(t *testing.T) 
 		t.Fatalf("AddAccount error = %v, want nil", err)
 	}
 
-	decrypt := func(label string, encrypted []byte) string {
+	decrypt := func(label string, encrypted, ad []byte) string {
 		t.Helper()
 		if encrypted == nil {
 			t.Fatalf("%s secret is NULL, want it kept", label)
 		}
-		plain, err := svc.encryptor.Decrypt(encrypted)
+		plain, err := svc.keys.Open(encrypted, ad)
 		if err != nil {
 			t.Fatalf("Decrypt %s secret: %v", label, err)
 		}
@@ -422,9 +419,9 @@ func TestService_Integration_UpdateCredentialsKeepsOmittedSecrets(t *testing.T) 
 		t.Fatalf("GetMailAccount error = %v, want nil", err)
 	}
 	for _, c := range []struct{ label, got, want string }{
-		{"IMAP", decrypt("IMAP", stored.IMAPSecretEncrypted), "imappass2"},
-		{"SMTP", decrypt("SMTP", stored.SMTPSecretEncrypted), "smtppass"},
-		{"Sieve", decrypt("Sieve", stored.SieveSecretEncrypted), "sievepass"},
+		{"IMAP", decrypt("IMAP", stored.IMAPSecretEncrypted, IMAPSecretColumn.AD(stored.ID)), "imappass2"},
+		{"SMTP", decrypt("SMTP", stored.SMTPSecretEncrypted, SMTPSecretColumn.AD(stored.ID)), "smtppass"},
+		{"Sieve", decrypt("Sieve", stored.SieveSecretEncrypted, SieveSecretColumn.AD(stored.ID)), "sievepass"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s secret after IMAP-only update = %q, want %q", c.label, c.got, c.want)
@@ -442,10 +439,10 @@ func TestService_Integration_UpdateCredentialsKeepsOmittedSecrets(t *testing.T) 
 	if err != nil {
 		t.Fatalf("GetMailAccount error = %v, want nil", err)
 	}
-	if got := decrypt("SMTP", stored.SMTPSecretEncrypted); got != "smtppass2" {
+	if got := decrypt("SMTP", stored.SMTPSecretEncrypted, SMTPSecretColumn.AD(stored.ID)); got != "smtppass2" {
 		t.Errorf("SMTP secret after SMTP update = %q, want %q", got, "smtppass2")
 	}
-	if got := decrypt("Sieve", stored.SieveSecretEncrypted); got != "sievepass" {
+	if got := decrypt("Sieve", stored.SieveSecretEncrypted, SieveSecretColumn.AD(stored.ID)); got != "sievepass" {
 		t.Errorf("Sieve secret after SMTP update = %q, want %q", got, "sievepass")
 	}
 	if stored.SMTPHost == nil || *stored.SMTPHost != "integration-test-2.example.com" {

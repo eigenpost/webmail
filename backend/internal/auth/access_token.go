@@ -17,16 +17,15 @@ import (
 const AccessTokenTTL = 10 * time.Minute
 
 // accessTokenHMACInfo is the domain-separation string used to derive a
-// dedicated HMAC subkey from the master key, so this access-token signing
-// use is cryptographically distinct from crypto.go's AES-256-GCM use of the
-// same master key (both are HMAC-SHA256(masterKey, accessTokenHMACInfo)
-// derivations -- standard HKDF-like domain separation via a fixed label,
-// not a second independently-managed secret).
+// dedicated HMAC subkey from the master key, so signing access tokens never
+// uses the master key itself, which also sealed stored secrets before the
+// keyset existed (HMAC-SHA256(masterKey, accessTokenHMACInfo): domain
+// separation by a fixed label, not a second independently-managed secret).
 const accessTokenHMACInfo = "imapio-access-token-v1"
 
 // accessTokenSubkey derives the HMAC signing key for access tokens from
-// masterKey, domain-separated from crypto.go's AES-256-GCM use of the same
-// key via accessTokenHMACInfo.
+// masterKey, domain-separated from any other use of the same key via
+// accessTokenHMACInfo.
 func accessTokenSubkey(masterKey []byte) []byte {
 	return hmacSHA256(masterKey, []byte(accessTokenHMACInfo))
 }
@@ -66,10 +65,10 @@ func encodeAccessTokenPayload(claims AccessTokenClaims) []byte {
 // MintAccessToken signs claims into an opaque, self-verifying bearer token:
 // base64url(payload) + "." + base64url(HMAC-SHA256(subkey, payload)). Never
 // logs the token, the master key, or the payload.
-func (e *Encryptor) MintAccessToken(claims AccessTokenClaims) (string, error) {
+func (e *TokenSigner) MintAccessToken(claims AccessTokenClaims) (string, error) {
 	payload := encodeAccessTokenPayload(claims)
 
-	signature := hmacSHA256(accessTokenSubkey(e.key), payload)
+	signature := hmacSHA256(e.subkey, payload)
 
 	return base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(signature), nil
 }
@@ -82,7 +81,7 @@ func (e *Encryptor) MintAccessToken(claims AccessTokenClaims) (string, error) {
 // in the past relative to now. Both map to the same externally-visible 401,
 // but are kept distinguishable in Go code per this package's existing
 // errors.go taxonomy style.
-func (e *Encryptor) VerifyAccessToken(token string, now time.Time) (AccessTokenClaims, error) {
+func (e *TokenSigner) VerifyAccessToken(token string, now time.Time) (AccessTokenClaims, error) {
 	parts := strings.SplitN(token, ".", 2)
 	if len(parts) != 2 {
 		return AccessTokenClaims{}, ErrInvalidAccessToken
@@ -97,7 +96,7 @@ func (e *Encryptor) VerifyAccessToken(token string, now time.Time) (AccessTokenC
 		return AccessTokenClaims{}, ErrInvalidAccessToken
 	}
 
-	expectedSignature := hmacSHA256(accessTokenSubkey(e.key), payload)
+	expectedSignature := hmacSHA256(e.subkey, payload)
 
 	if len(signature) != len(expectedSignature) || subtle.ConstantTimeCompare(signature, expectedSignature) != 1 {
 		return AccessTokenClaims{}, ErrInvalidAccessToken

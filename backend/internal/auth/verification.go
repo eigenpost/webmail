@@ -256,7 +256,7 @@ func (s *service) Verify(ctx context.Context, userID string, req VerifyRequest) 
 		if err := s.requirePassword(ctx, userID, proof); err != nil {
 			return "", err
 		}
-		if g.password, err = s.encryptor.Encrypt([]byte(req.Secret)); err != nil {
+		if g.password, err = s.keys.Seal([]byte(req.Secret), grantAD(userID)); err != nil {
 			return "", fmt.Errorf("auth: verify: %w", err)
 		}
 	case MethodAuthenticator:

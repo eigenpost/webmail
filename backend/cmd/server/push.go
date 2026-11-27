@@ -9,12 +9,13 @@ import (
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/i18n"
 	"github.com/imapio/imapio/backend/internal/push"
+	"github.com/imapio/imapio/backend/internal/secrets"
 )
 
 // pushKeys reads the install's VAPID key pair, making it on the first start
 // that needs one.
-func pushKeys(ctx context.Context, store *push.Store, encryptor *auth.Encryptor) (*push.Keys, error) {
-	pub, priv, err := store.GetOrCreateKeys(ctx, encryptor, func() ([]byte, []byte, error) {
+func pushKeys(ctx context.Context, store *push.Store, keyring *secrets.Keyring) (*push.Keys, error) {
+	pub, priv, err := store.GetOrCreateKeys(ctx, keyring, func() ([]byte, []byte, error) {
 		k, err := push.GenerateKeys()
 		if err != nil {
 			return nil, nil, err

@@ -269,7 +269,7 @@ func TestMintAccessToken_CarriesSignInSubject(t *testing.T) {
 		if err != nil {
 			t.Fatalf("MintAccessToken: %v", err)
 		}
-		claims, err := svc.encryptor.VerifyAccessToken(token, time.Now())
+		claims, err := svc.tokens.VerifyAccessToken(token, time.Now())
 		if err != nil {
 			t.Fatalf("VerifyAccessToken: %v", err)
 		}
@@ -280,9 +280,9 @@ func TestMintAccessToken_CarriesSignInSubject(t *testing.T) {
 }
 
 func TestAccessToken_SignInClaimRoundTripsAndOldFormatRefused(t *testing.T) {
-	enc, err := NewEncryptor(testKey(t))
+	enc, err := NewTokenSigner(testKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	exp := time.Now().Add(time.Minute)
 	token, err := enc.MintAccessToken(AccessTokenClaims{UserID: "u1", ExpiresAt: exp, SignIn: "a|b@example.com"})
@@ -300,7 +300,7 @@ func TestAccessToken_SignInClaimRoundTripsAndOldFormatRefused(t *testing.T) {
 	// A correctly signed token in the format before the SignIn claim.
 	payload := []byte("u1|false|" + strconv.FormatInt(exp.Unix(), 10))
 	old := base64.RawURLEncoding.EncodeToString(payload) + "." +
-		base64.RawURLEncoding.EncodeToString(hmacSHA256(accessTokenSubkey(enc.key), payload))
+		base64.RawURLEncoding.EncodeToString(hmacSHA256(enc.subkey, payload))
 	if _, err := enc.VerifyAccessToken(old, time.Now()); !errors.Is(err, ErrInvalidAccessToken) {
 		t.Fatalf("old-format token error = %v, want ErrInvalidAccessToken", err)
 	}

@@ -20,6 +20,8 @@ import (
 	"github.com/imapio/imapio/backend/internal/discovery"
 	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/imapio/imapio/backend/internal/imap/imaptest"
+	"github.com/imapio/imapio/backend/internal/secrets"
+	"github.com/imapio/imapio/backend/internal/secrets/secretstest"
 )
 
 // These tests run POST /api/v1/accounts against the real auth service (a
@@ -39,7 +41,9 @@ type memAccountStore struct {
 func (m *memAccountStore) InsertMailAccount(ctx context.Context, a auth.MailAccount) (auth.MailAccount, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	a.ID = fmt.Sprintf("acct%d", len(m.accounts)+1)
+	if a.ID == "" {
+		a.ID = fmt.Sprintf("acct%d", len(m.accounts)+1)
+	}
 	m.accounts = append(m.accounts, a)
 	return a, nil
 }
@@ -172,7 +176,8 @@ type addAccountRig struct {
 	resolver *stubResolver
 	dial     *countingPolicy
 	lists    *switchLists
-	enc      *auth.Encryptor
+	enc      *auth.TokenSigner
+	keys     *secrets.Keyring
 	imapSrv  *imaptest.Server
 	imapHost string
 	imapPort int
@@ -190,9 +195,9 @@ func newAddAccountRig(t *testing.T) *addAccountRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	rig := &addAccountRig{
 		store: &memAccountStore{},
@@ -208,7 +213,8 @@ func newAddAccountRig(t *testing.T) *addAccountRig {
 		imapHost: host,
 		imapPort: port,
 	}
-	svc := auth.NewService(rig.store, enc,
+	rig.keys = secretstest.Keyring(t)
+	svc := auth.NewService(rig.store, rig.keys, enc,
 		auth.WithServerResolver(rig.resolver),
 		auth.WithDialPolicy(rig.dial.policy),
 		auth.WithAddAccountLists(rig.lists),
@@ -273,8 +279,11 @@ func TestAddAccountByAddress_StoresIMAPAndSMTP(t *testing.T) {
 	if a.SMTPHost == nil || *a.SMTPHost != "smtp.example.com" || *a.SMTPPort != 465 || *a.SMTPTLSMode != imap.TLSModeTLS || *a.SMTPUsername != "alice" {
 		t.Fatalf("stored SMTP = %v %v %v %v, want smtp.example.com:465 tls alice", a.SMTPHost, a.SMTPPort, a.SMTPTLSMode, a.SMTPUsername)
 	}
-	for name, secret := range map[string][]byte{"IMAP": a.IMAPSecretEncrypted, "SMTP": a.SMTPSecretEncrypted} {
-		plain, err := rig.enc.Decrypt(secret)
+	for name, secret := range map[string]struct{ sealed, ad []byte }{
+		"IMAP": {a.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(a.ID)},
+		"SMTP": {a.SMTPSecretEncrypted, auth.SMTPSecretColumn.AD(a.ID)},
+	} {
+		plain, err := rig.keys.Open(secret.sealed, secret.ad)
 		if err != nil || string(plain) != "hunter3" {
 			t.Errorf("%s secret = %q, %v; want the password", name, plain, err)
 		}

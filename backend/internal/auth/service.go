@@ -14,6 +14,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/discovery"
 	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/secrets"
 	"github.com/imapio/imapio/backend/internal/sieve"
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
@@ -395,8 +396,10 @@ const pendingLoginTTL = 5 * time.Minute
 
 // service is the concrete Service implementation.
 type service struct {
-	store     Store
-	encryptor *Encryptor
+	store Store
+	// keys seals and opens the stored secrets; tokens signs access tokens.
+	keys   *secrets.Keyring
+	tokens *TokenSigner
 
 	// sessionDuration is how long a newly-issued Session remains valid
 	// (data-model.md leaves the concrete duration to tasks.md).
@@ -610,12 +613,13 @@ func WithConnectionCloser(c ConnectionCloser) ServiceOption {
 	return func(s *service) { s.closer = c }
 }
 
-// NewService constructs a Service backed by store, encrypting/decrypting
-// stored secrets with encryptor.
-func NewService(store Store, encryptor *Encryptor, opts ...ServiceOption) Service {
+// NewService constructs a Service backed by store, sealing and opening
+// stored secrets with keys and signing access tokens with tokens.
+func NewService(store Store, keys *secrets.Keyring, tokens *TokenSigner, opts ...ServiceOption) Service {
 	s := &service{
 		store:             store,
-		encryptor:         encryptor,
+		keys:              keys,
+		tokens:            tokens,
 		sessionDuration:   DefaultSessionDuration,
 		now:               time.Now,
 		connectIMAP:       defaultIMAPConnect,
@@ -899,13 +903,22 @@ func (s *service) configuredOnly(addr string) (discovery.Result, error) {
 // existing one's changed servers and its sign-in address.
 func (s *service) recordSignIn(ctx context.Context, addr string, t signIn, password string) (User, error) {
 	account := MailAccount{
+		ID:           t.primary.ID,
 		IMAPHost:     t.imap.host,
 		IMAPPort:     t.imap.port,
 		IMAPTLSMode:  t.imap.tls,
 		IMAPUsername: t.imap.username,
 	}
+	if !t.exists {
+		// The secrets name their row, so a new account's id is chosen first.
+		id, err := NewRowID()
+		if err != nil {
+			return User{}, err
+		}
+		account.ID = id
+	}
 	if t.smtp != nil {
-		secret, err := s.encryptor.Encrypt([]byte(password))
+		secret, err := s.keys.Seal([]byte(password), SMTPSecretColumn.AD(account.ID))
 		if err != nil {
 			return User{}, fmt.Errorf("encrypt smtp secret: %w", err)
 		}
@@ -916,7 +929,7 @@ func (s *service) recordSignIn(ctx context.Context, addr string, t signIn, passw
 
 	user := t.user
 	if !t.exists {
-		secret, err := s.encryptor.Encrypt([]byte(password))
+		secret, err := s.keys.Seal([]byte(password), IMAPSecretColumn.AD(account.ID))
 		if err != nil {
 			return User{}, fmt.Errorf("encrypt secret: %w", err)
 		}
@@ -976,7 +989,7 @@ func (s *service) mintAccessToken(user User) (token string, expiresAt time.Time,
 		ExpiresAt:       expiresAt,
 		SignIn:          user.SignInSubject(),
 	}
-	token, err = s.encryptor.MintAccessToken(claims)
+	token, err = s.tokens.MintAccessToken(claims)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -1142,7 +1155,7 @@ func (s *service) consumePendingLogin(token string) {
 // TOTP code for userID's active credential, or an unused recovery code
 // (which it consumes on match -- single-use per data-model.md).
 func (s *service) verifyTOTPOrRecoveryCode(ctx context.Context, userID string, cred TwoFactorCredential, code string) bool {
-	secret, err := s.encryptor.Decrypt(cred.TOTPSecretEncrypted)
+	secret, err := s.keys.Open(cred.TOTPSecretEncrypted, TOTPSecretColumn.AD(userID))
 	if err == nil && VerifyTOTPCode(string(secret), code) {
 		return true
 	}
@@ -1414,7 +1427,13 @@ func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConf
 		return AccountSummary{}, &ErrInvalidAccount{Err: err}
 	}
 
+	// The secrets name their row, so the account's id is chosen first.
+	accountID, err := NewRowID()
+	if err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
+	}
 	account := MailAccount{
+		ID:               accountID,
 		OwnerUserID:      userID,
 		IMAPHost:         cfg.IMAP.Host,
 		IMAPPort:         cfg.IMAP.Port,
@@ -1423,7 +1442,7 @@ func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConf
 		CredentialStatus: CredentialStatusOK,
 	}
 
-	imapSecretEncrypted, err := s.encryptor.Encrypt([]byte(cfg.IMAP.Secret))
+	imapSecretEncrypted, err := s.keys.Seal([]byte(cfg.IMAP.Secret), IMAPSecretColumn.AD(accountID))
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: add account: encrypt imap secret: %w", err)
 	}
@@ -1444,7 +1463,7 @@ func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConf
 			}
 		}
 
-		smtpSecretEncrypted, err := s.encryptor.Encrypt([]byte(cfg.SMTP.Secret))
+		smtpSecretEncrypted, err := s.keys.Seal([]byte(cfg.SMTP.Secret), SMTPSecretColumn.AD(accountID))
 		if err != nil {
 			return AccountSummary{}, fmt.Errorf("auth: add account: encrypt smtp secret: %w", err)
 		}
@@ -1470,7 +1489,7 @@ func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConf
 			return AccountSummary{}, &ErrInvalidAccount{Err: err}
 		}
 
-		sieveSecretEncrypted, err := s.encryptor.Encrypt([]byte(cfg.Sieve.Secret))
+		sieveSecretEncrypted, err := s.keys.Seal([]byte(cfg.Sieve.Secret), SieveSecretColumn.AD(accountID))
 		if err != nil {
 			return AccountSummary{}, fmt.Errorf("auth: add account: encrypt sieve secret: %w", err)
 		}
@@ -1564,7 +1583,7 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 		CredentialStatus: CredentialStatusOK,
 	}
 
-	imapSecretEncrypted, err := s.encryptor.Encrypt([]byte(cfg.IMAP.Secret))
+	imapSecretEncrypted, err := s.keys.Seal([]byte(cfg.IMAP.Secret), IMAPSecretColumn.AD(accountID))
 	if err != nil {
 		return fmt.Errorf("auth: update credentials: encrypt imap secret: %w", err)
 	}
@@ -1586,7 +1605,7 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 			return &ErrInvalidAccount{Err: err}
 		}
 
-		smtpSecretEncrypted, err := s.encryptor.Encrypt([]byte(cfg.SMTP.Secret))
+		smtpSecretEncrypted, err := s.keys.Seal([]byte(cfg.SMTP.Secret), SMTPSecretColumn.AD(accountID))
 		if err != nil {
 			return fmt.Errorf("auth: update credentials: encrypt smtp secret: %w", err)
 		}
@@ -1609,7 +1628,7 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 			return &ErrInvalidAccount{Err: err}
 		}
 
-		sieveSecretEncrypted, err := s.encryptor.Encrypt([]byte(cfg.Sieve.Secret))
+		sieveSecretEncrypted, err := s.keys.Seal([]byte(cfg.Sieve.Secret), SieveSecretColumn.AD(accountID))
 		if err != nil {
 			return fmt.Errorf("auth: update credentials: encrypt sieve secret: %w", err)
 		}
@@ -1685,7 +1704,7 @@ func (s *service) ChangeMailPassword(ctx context.Context, userID string, account
 // Kept-open connections still hold the old password, so they are closed
 // after any write; they reconnect with the new one on the next request.
 func (s *service) refreshPassword(ctx context.Context, userID string, account MailAccount, imapUsername, password string, smtpStored bool) error {
-	current, err := s.encryptor.Decrypt(account.IMAPSecretEncrypted)
+	current, err := s.keys.Open(account.IMAPSecretEncrypted, IMAPSecretColumn.AD(account.ID))
 	if err != nil {
 		// Unreadable (say, under an earlier key): the accepted password
 		// replaces it.
@@ -1703,16 +1722,16 @@ func (s *service) refreshPassword(ctx context.Context, userID string, account Ma
 	}
 
 	update := MailAccount{CredentialStatus: CredentialStatusOK}
-	if update.IMAPSecretEncrypted, err = s.encryptor.Encrypt([]byte(password)); err != nil {
+	if update.IMAPSecretEncrypted, err = s.keys.Seal([]byte(password), IMAPSecretColumn.AD(account.ID)); err != nil {
 		return fmt.Errorf("encrypt imap secret: %w", err)
 	}
 	if !smtpStored && account.SMTPUsername != nil && *account.SMTPUsername == imapUsername {
-		if update.SMTPSecretEncrypted, err = s.encryptor.Encrypt([]byte(password)); err != nil {
+		if update.SMTPSecretEncrypted, err = s.keys.Seal([]byte(password), SMTPSecretColumn.AD(account.ID)); err != nil {
 			return fmt.Errorf("encrypt smtp secret: %w", err)
 		}
 	}
 	if account.SieveUsername != nil && *account.SieveUsername == imapUsername {
-		if update.SieveSecretEncrypted, err = s.encryptor.Encrypt([]byte(password)); err != nil {
+		if update.SieveSecretEncrypted, err = s.keys.Seal([]byte(password), SieveSecretColumn.AD(account.ID)); err != nil {
 			return fmt.Errorf("encrypt sieve secret: %w", err)
 		}
 	}
@@ -1859,7 +1878,7 @@ func (s *service) EnrollTwoFactor(ctx context.Context, userID string, proof TwoF
 		return TwoFactorEnrollment{}, fmt.Errorf("auth: enroll two-factor: %w", err)
 	}
 
-	pendingSecretEncrypted, err := s.encryptor.Encrypt([]byte(secret))
+	pendingSecretEncrypted, err := s.keys.Seal([]byte(secret), PendingTOTPSecretColumn.AD(userID))
 	if err != nil {
 		return TwoFactorEnrollment{}, fmt.Errorf("auth: enroll two-factor: encrypt secret: %w", err)
 	}
@@ -1893,7 +1912,7 @@ func (s *service) VerifyTwoFactor(ctx context.Context, userID string, code strin
 		return nil, ErrInvalidCode
 	}
 
-	pendingSecret, err := s.encryptor.Decrypt(cred.PendingSecretEncrypted)
+	pendingSecret, err := s.keys.Open(cred.PendingSecretEncrypted, PendingTOTPSecretColumn.AD(userID))
 	if err != nil {
 		return nil, fmt.Errorf("auth: verify two-factor: decrypt pending secret: %w", err)
 	}
@@ -1915,9 +1934,14 @@ func (s *service) VerifyTwoFactor(ctx context.Context, userID string, code strin
 		return nil, fmt.Errorf("auth: verify two-factor: %w", err)
 	}
 
+	// Sealed again, not copied: the sealed value names its column.
+	active, err := s.keys.Seal(pendingSecret, TOTPSecretColumn.AD(userID))
+	if err != nil {
+		return nil, fmt.Errorf("auth: verify two-factor: encrypt secret: %w", err)
+	}
 	if err := s.store.UpsertTwoFactorCredential(ctx, TwoFactorCredential{
 		UserID:                 userID,
-		TOTPSecretEncrypted:    cred.PendingSecretEncrypted,
+		TOTPSecretEncrypted:    active,
 		PendingSecretEncrypted: nil,
 	}); err != nil {
 		return nil, fmt.Errorf("auth: verify two-factor: %w", err)

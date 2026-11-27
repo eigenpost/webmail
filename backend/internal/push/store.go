@@ -5,10 +5,17 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/secrets"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// PrivateKeyColumn is where the sealed VAPID private key lives. The table
+// holds one row, id 1.
+var PrivateKeyColumn = secrets.Column{Table: "push_keys", Name: "private_key_encrypted", IDColumn: "id"}
+
+// keysRowID is the one row of push_keys.
+const keysRowID = "1"
 
 // Store keeps push's own state in Postgres.
 type Store struct {
@@ -24,8 +31,8 @@ func NewStore(pool *pgxpool.Pool) *Store {
 // the first time. Several servers may start at once on an empty table: each
 // inserts only if no row exists and then reads the row back, so all of them
 // end up with the same pair, and the losers' fresh pairs are thrown away.
-func (s *Store) GetOrCreateKeys(ctx context.Context, encryptor *auth.Encryptor, generate func() (pub, priv []byte, err error)) (pub, priv []byte, err error) {
-	pub, priv, found, err := s.loadKeys(ctx, encryptor)
+func (s *Store) GetOrCreateKeys(ctx context.Context, keys *secrets.Keyring, generate func() (pub, priv []byte, err error)) (pub, priv []byte, err error) {
+	pub, priv, found, err := s.loadKeys(ctx, keys)
 	if err != nil || found {
 		return pub, priv, err
 	}
@@ -33,7 +40,7 @@ func (s *Store) GetOrCreateKeys(ctx context.Context, encryptor *auth.Encryptor, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("push: generate keys: %w", err)
 	}
-	sealed, err := encryptor.Encrypt(newPriv)
+	sealed, err := keys.Seal(newPriv, PrivateKeyColumn.AD(keysRowID))
 	if err != nil {
 		return nil, nil, fmt.Errorf("push: encrypt private key: %w", err)
 	}
@@ -42,7 +49,7 @@ func (s *Store) GetOrCreateKeys(ctx context.Context, encryptor *auth.Encryptor, 
 		ON CONFLICT (id) DO NOTHING`, newPub, sealed); err != nil {
 		return nil, nil, fmt.Errorf("push: store keys: %w", err)
 	}
-	pub, priv, found, err = s.loadKeys(ctx, encryptor)
+	pub, priv, found, err = s.loadKeys(ctx, keys)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -52,7 +59,7 @@ func (s *Store) GetOrCreateKeys(ctx context.Context, encryptor *auth.Encryptor, 
 	return pub, priv, nil
 }
 
-func (s *Store) loadKeys(ctx context.Context, encryptor *auth.Encryptor) (pub, priv []byte, found bool, err error) {
+func (s *Store) loadKeys(ctx context.Context, keys *secrets.Keyring) (pub, priv []byte, found bool, err error) {
 	var sealed []byte
 	err = s.pool.QueryRow(ctx, `SELECT public_key, private_key_encrypted FROM push_keys WHERE id = 1`).Scan(&pub, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -61,7 +68,7 @@ func (s *Store) loadKeys(ctx context.Context, encryptor *auth.Encryptor) (pub, p
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("push: load keys: %w", err)
 	}
-	priv, err = encryptor.Decrypt(sealed)
+	priv, err = keys.Open(sealed, PrivateKeyColumn.AD(keysRowID))
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("push: decrypt private key: %w", err)
 	}

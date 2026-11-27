@@ -18,8 +18,12 @@ services:
     environment:
       IMAPIO_ADDR: ":8080"
       IMAPIO_DATABASE_URL: postgres://imapio:imapio@postgres:5432/imapio?sslmode=disable
-      # Throwaway dev key; it encrypts only this stack's disposable data.
+      # Throwaway dev key; it signs access tokens and, in the keyset, opens this stack's disposable
+      # data sealed before the keyset existed.
       IMAPIO_MASTER_KEY: n5GnWrxpKgbQa+8Yr4ji9sCI3LucCFTRj2IibUNGvOU=
+      # The dev keyset, made from the key above on the first start (command below). It lives in
+      # the gitignored .dev/ folder and holds only throwaway keys.
+      IMAPIO_KEYSET_FILE: /run/imapio-keys/keyset.json
       IMAPIO_COOKIE_SECURE: "false"
       # Access lists and mail servers (spec 016); read at start.
       IMAPIO_CONFIG: /src/imapio.dev.yaml
@@ -33,13 +37,19 @@ services:
     volumes:
       - .:/src
       - ../.dev/stalwart:/run/stalwart:ro
+      - ../.dev/keys:/run/imapio-keys
       - go-mod:/go/pkg/mod
       - go-build:/root/.cache/go-build
       - air-tmp:/src/tmp
     ports:
       - "8080:8080"
     networks: [imapio]
-    command: ["air", "-c", ".air.toml"]
+    command:
+      - sh
+      - -c
+      - |
+        [ -f "$$IMAPIO_KEYSET_FILE" ] || go run ./cmd/server keys init --out "$$IMAPIO_KEYSET_FILE"
+        exec air -c .air.toml
 
 networks:
   imapio:

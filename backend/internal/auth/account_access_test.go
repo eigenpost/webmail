@@ -101,7 +101,7 @@ func (f *changeFixture) storedPassword(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := f.svc.encryptor.Decrypt(account.IMAPSecretEncrypted)
+	plain, err := f.svc.keys.Open(account.IMAPSecretEncrypted, IMAPSecretColumn.AD(account.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestChangePassword_SMTPSecretFollowsOnlyIfItWasTheSamePassword(t *testing.T
 	ctx := context.Background()
 	f := newChangeFixture(t)
 	user, _ := f.store.GetUserByID(ctx, f.userID)
-	separate, err := f.svc.encryptor.Encrypt([]byte("separate-smtp-secret"))
+	separate, err := f.svc.keys.Seal([]byte("separate-smtp-secret"), SMTPSecretColumn.AD(user.PrimaryAccountID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestChangePassword_SMTPSecretFollowsOnlyIfItWasTheSamePassword(t *testing.T
 		t.Fatal(err)
 	}
 	account, _ := f.store.GetMailAccount(ctx, f.userID, user.PrimaryAccountID)
-	plain, err := f.svc.encryptor.Decrypt(account.SMTPSecretEncrypted)
+	plain, err := f.svc.keys.Open(account.SMTPSecretEncrypted, SMTPSecretColumn.AD(account.ID))
 	if err != nil {
 		t.Fatal(err)
 	}

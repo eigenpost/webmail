@@ -147,7 +147,7 @@ func (s *service) resetTarget(ctx context.Context, user User) (MailAccount, stri
 	if account.CredentialStatus != CredentialStatusOK {
 		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the stored password is out of date"))
 	}
-	stored, err := s.encryptor.Decrypt(account.IMAPSecretEncrypted)
+	stored, err := s.keys.Open(account.IMAPSecretEncrypted, IMAPSecretColumn.AD(account.ID))
 	if err != nil {
 		return MailAccount{}, "", fmt.Errorf("auth: reset: decrypt: %w", err)
 	}

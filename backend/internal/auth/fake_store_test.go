@@ -217,7 +217,10 @@ func (f *fakeStore) createUser(ctx context.Context, account MailAccount, signInA
 	}
 
 	userID := fakeID()
-	accountID := fakeID()
+	accountID := account.ID
+	if accountID == "" {
+		accountID = fakeID()
+	}
 
 	account.ID = accountID
 	account.OwnerUserID = userID
@@ -361,7 +364,9 @@ func (f *fakeStore) InsertMailAccount(ctx context.Context, account MailAccount) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	account.ID = fakeID()
+	if account.ID == "" {
+		account.ID = fakeID()
+	}
 	account.IsPrimary = false
 	if account.CredentialStatus == "" {
 		account.CredentialStatus = CredentialStatusOK

@@ -65,10 +65,14 @@ func (s *PostgresStore) createUser(ctx context.Context, account MailAccount, sig
 
 	account.OwnerUserID = userID
 	account.IsPrimary = true
+	rowID, err := accountRowID(account)
+	if err != nil {
+		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create primary mail account: %w", err)
+	}
 
 	var accountID string
 	if err := tx.QueryRow(ctx, insertMailAccountSQL,
-		account.OwnerUserID, account.IsPrimary,
+		rowID, account.OwnerUserID, account.IsPrimary,
 		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, account.IMAPSecretEncrypted,
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
@@ -254,13 +258,23 @@ func (s *PostgresStore) GetMailAccount(ctx context.Context, ownerUserID string, 
 
 const insertMailAccountSQL = `
 	INSERT INTO mail_accounts (
-		owner_user_id, is_primary,
+		id, owner_user_id, is_primary,
 		imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 		smtp_tls_mode, smtp_host, smtp_port, smtp_username, smtp_secret_encrypted,
 		sieve_tls_mode, sieve_host, sieve_port, sieve_username, sieve_secret_encrypted,
 		credential_status
-	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 	RETURNING id`
+
+// accountRowID is the id a new account row gets: the one its secrets were
+// sealed for, else a new one. It's never left to the database's default,
+// because a sealed secret names its row.
+func accountRowID(account MailAccount) (string, error) {
+	if account.ID != "" {
+		return account.ID, nil
+	}
+	return NewRowID()
+}
 
 func nullableTLSMode(mode *imap.TLSMode) *string {
 	if mode == nil {
@@ -278,9 +292,13 @@ func credentialStatusOrDefault(status string) string {
 }
 
 func (s *PostgresStore) InsertMailAccount(ctx context.Context, account MailAccount) (MailAccount, error) {
+	rowID, err := accountRowID(account)
+	if err != nil {
+		return MailAccount{}, fmt.Errorf("auth: postgres: insert mail account: %w", err)
+	}
 	var accountID string
-	err := s.pool.QueryRow(ctx, insertMailAccountSQL,
-		account.OwnerUserID, false,
+	err = s.pool.QueryRow(ctx, insertMailAccountSQL,
+		rowID, account.OwnerUserID, false,
 		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, account.IMAPSecretEncrypted,
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,

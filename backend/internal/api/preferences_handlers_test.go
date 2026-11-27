@@ -86,11 +86,11 @@ func (failingPreferences) PatchPreferences(ctx context.Context, userID string, p
 
 // preferencesServer mounts the routes as cmd/server/main.go does, behind
 // RequireAccessToken, and returns a request helper for a token.
-func preferencesServer(t *testing.T, store PreferencesStore) (*auth.Encryptor, func(token, method, body string) *httptest.ResponseRecorder) {
+func preferencesServer(t *testing.T, store PreferencesStore) (*auth.TokenSigner, func(token, method, body string) *httptest.ResponseRecorder) {
 	t.Helper()
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	h := RequireAccessToken(enc, AccessCheck{})(NewPreferencesHandlers(store))
 	mux := http.NewServeMux()

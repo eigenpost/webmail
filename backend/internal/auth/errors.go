@@ -113,15 +113,15 @@ var ErrInvalidCode = fmt.Errorf("auth: invalid two-factor code")
 // there is nothing to regenerate, mirroring "doesn't exist" semantics.
 var ErrTwoFactorNotEnabled = fmt.Errorf("auth: two-factor authentication is not enabled")
 
-// ErrInvalidAccessToken is returned by Encryptor.VerifyAccessToken when
+// ErrInvalidAccessToken is returned by TokenSigner.VerifyAccessToken when
 // token is malformed, its signature doesn't verify, or it wasn't signed by
-// this Encryptor's key. Deliberately generic (mirrors ErrInvalidCredentials'
+// this TokenSigner's key. Deliberately generic (mirrors ErrInvalidCredentials'
 // "don't help an attacker narrow down the failure reason" convention) --
 // both this and ErrAccessTokenExpired map to the same 401 at the handler
 // layer, but are kept distinguishable in Go code.
 var ErrInvalidAccessToken = fmt.Errorf("auth: invalid access token")
 
-// ErrAccessTokenExpired is returned by Encryptor.VerifyAccessToken when
+// ErrAccessTokenExpired is returned by TokenSigner.VerifyAccessToken when
 // token's signature verifies correctly but its embedded ExpiresAt is in the
 // past.
 var ErrAccessTokenExpired = fmt.Errorf("auth: access token expired")

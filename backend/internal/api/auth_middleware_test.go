@@ -12,7 +12,7 @@ import (
 )
 
 // middlewareTestKey returns a fresh, random 32-byte AES-256 master key --
-// only used here to construct a real *auth.Encryptor for RequireAccessToken
+// only used here to construct a real *auth.TokenSigner for RequireAccessToken
 // (mirroring crypto_test.go's testKey, which lives in package auth and so
 // isn't reachable from this package's tests).
 func middlewareTestKey(t *testing.T) []byte {
@@ -91,9 +91,9 @@ func TestRequireAccountOwnership_NoUserInContext_Unauthenticated(t *testing.T) {
 }
 
 func TestRequireAccessToken_MissingHeader(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	handler := RequireAccessToken(enc, AccessCheck{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("inner handler must not be called without a valid access token")
@@ -109,9 +109,9 @@ func TestRequireAccessToken_MissingHeader(t *testing.T) {
 }
 
 func TestRequireAccessToken_MalformedHeader(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	handler := RequireAccessToken(enc, AccessCheck{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("inner handler must not be called with a malformed Authorization header")
@@ -128,9 +128,9 @@ func TestRequireAccessToken_MalformedHeader(t *testing.T) {
 }
 
 func TestRequireAccessToken_ExpiredToken(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{
 		UserID:    "user-1",
@@ -155,9 +155,9 @@ func TestRequireAccessToken_ExpiredToken(t *testing.T) {
 }
 
 func TestRequireAccessToken_ValidTokenAttachesUser(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{
 		UserID:          "user-1",
@@ -194,9 +194,9 @@ func TestRequireAccessToken_ValidTokenAttachesUser(t *testing.T) {
 // RequireAccessToken-wrapped route -- proving the session cookie alone no
 // longer authorizes resource endpoints under the new two-tier auth design.
 func TestRequireAccessToken_SessionCookieAloneIsNotEnough(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 
 	handler := RequireAccessToken(enc, AccessCheck{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -221,9 +221,9 @@ func TestRequireAccessToken_SessionCookieAloneIsNotEnough(t *testing.T) {
 // regression test above: a request with a valid Authorization: Bearer
 // header but no cookie at all must succeed.
 func TestRequireAccessToken_BearerTokenAloneIsSufficient(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{
 		UserID:    "user-1",

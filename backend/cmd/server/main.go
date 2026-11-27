@@ -24,6 +24,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/live"
 	"github.com/imapio/imapio/backend/internal/push"
 	"github.com/imapio/imapio/backend/internal/schedule"
+	"github.com/imapio/imapio/backend/internal/secrets"
 	"github.com/imapio/imapio/backend/internal/sieve"
 	"github.com/imapio/imapio/backend/internal/smtp"
 	"github.com/imapio/imapio/backend/internal/web"
@@ -36,12 +37,24 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "config" {
 		os.Exit(config.RunCommand(os.Args[2:], os.Stdout, os.Stderr, os.Getenv("IMAPIO_CONFIG")))
 	}
+	// `server keys ...` manages the keyset for stored secrets, and exits.
+	if len(os.Args) > 1 && os.Args[1] == "keys" {
+		os.Exit(runKeysCommand(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	// `imapio invite ...` runs on the server, for the operator, and exits.
 	if len(os.Args) > 1 && isInviteCommand(os.Args[1]) {
 		os.Exit(runInviteCommand(os.Args[1:], os.Stdout, os.Stderr))
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+
+	// The keyset seals every stored secret. Without it nothing stored can be
+	// read or written, so the server doesn't start.
+	keyring, err := secrets.FromEnv()
+	if err != nil {
+		logger.Error("could not load the keyset (IMAPIO_KEYSET_FILE)", "error", err)
+		os.Exit(1)
+	}
 
 	// --- Operator configuration ---
 	//
@@ -153,12 +166,12 @@ func main() {
 
 	// sieveFinder fills in missing Sieve settings at sign-in, add-account
 	// and an account's first Sieve request.
-	dbPool, authService, store, encryptor, sieveFinder, ok := setupAuth(logger, resolver, authOpts...)
+	dbPool, authService, store, tokens, sieveFinder, ok := setupAuth(logger, keyring, resolver, authOpts...)
 	healthDB = dbPool
 	if ok {
 		// dbPool is closed explicitly at the end of main, after the HTTP
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
-		statuses.store, statuses.encryptor = store, encryptor
+		statuses.store, statuses.keyring = store, keyring
 
 		// A user's notification stream reads their choices again after
 		// they change their preferences or accounts; hub is set below,
@@ -198,14 +211,14 @@ func main() {
 		// request body, not a session cookie, and
 		// is registered inside NewAuthHandlers alongside login/logout/
 		// session instead.
-		twoFactorHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewTwoFactorHandlers(authService, operatorConfig.TrustedProxies()...))
+		twoFactorHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewTwoFactorHandlers(authService, operatorConfig.TrustedProxies()...))
 		mux.Handle("POST /api/v1/auth/2fa/enroll", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/verify", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/disable", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/recovery-codes/regenerate", twoFactorHandler)
 
 		// Changing a password is the caller's own, like two-factor above.
-		accountAccessHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAccountAccessHandlers(authService, operatorConfig.TrustedProxies()...))
+		accountAccessHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewAccountAccessHandlers(authService, operatorConfig.TrustedProxies()...))
 		mux.Handle("GET /api/v1/auth/password", accountAccessHandler)
 		mux.Handle("POST /api/v1/auth/password", accountAccessHandler)
 		mux.Handle("GET /api/v1/auth/verify", accountAccessHandler)
@@ -247,7 +260,7 @@ func main() {
 			correspondentsCache.Forget(accountID)
 			conversationIndexes.Forget(accountID)
 		}
-		accountsHandler := api.RequireAccessToken(encryptor, accessCheck)(choicesChanged(api.NewAccountsHandlers(authService, api.WithAccountChanged(accountChanged))))
+		accountsHandler := api.RequireAccessToken(tokens, accessCheck)(choicesChanged(api.NewAccountsHandlers(authService, api.WithAccountChanged(accountChanged))))
 		mux.Handle("GET /api/v1/accounts", accountsHandler)
 		mux.Handle("POST /api/v1/accounts", accountsHandler)
 		mux.Handle("DELETE /api/v1/accounts/{accountID}", accountsHandler)
@@ -265,10 +278,10 @@ func main() {
 		// so no separate "require administrator" middleware exists --
 		// admin_handlers.go's own error mapping is the only enforcement
 		// point needed at this layer.
-		adminHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAdminHandlers(authService))
+		adminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewAdminHandlers(authService))
 		mux.Handle("POST /api/v1/admin/users/{userID}/2fa/disable", adminHandler)
 		mux.Handle("GET /api/v1/admin/recovery-actions", adminHandler)
-		invitationsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewInvitationHandlers(authService, operatorConfig.InvitationDomains))
+		invitationsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewInvitationHandlers(authService, operatorConfig.InvitationDomains))
 		mux.Handle("GET /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations/{id}/resend", invitationsHandler)
@@ -278,7 +291,7 @@ func main() {
 		//
 		// Per signed-in User, not per mail account, so RequireAccessToken
 		// alone: the Store methods are scoped to the token's User.
-		trustedSendersHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewTrustedSendersHandlers(store))
+		trustedSendersHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewTrustedSendersHandlers(store))
 		mux.Handle("GET /api/v1/trusted-senders", trustedSendersHandler)
 		mux.Handle("POST /api/v1/trusted-senders", trustedSendersHandler)
 		mux.Handle("DELETE /api/v1/trusted-senders/{address}", trustedSendersHandler)
@@ -286,7 +299,7 @@ func main() {
 		// --- Contacts ---
 		//
 		// Per signed-in User, like trusted senders: the address book is the person's own.
-		contactsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewContactsHandlers(contactsSource(operatorConfig, store, encryptor, dbPool)))
+		contactsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewContactsHandlers(contactsSource(operatorConfig, store, keyring, dbPool)))
 		for _, route := range []string{
 			"GET /api/v1/contacts/source", "GET /api/v1/contacts", "POST /api/v1/contacts",
 			"PUT /api/v1/contacts/{id}", "DELETE /api/v1/contacts/{id}",
@@ -299,7 +312,7 @@ func main() {
 		//
 		// Per signed-in User like trusted senders: RequireAccessToken alone,
 		// the Store methods are scoped to the token's User.
-		signaturesHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewSignaturesHandlers(store))
+		signaturesHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewSignaturesHandlers(store))
 		mux.Handle("GET /api/v1/signatures", signaturesHandler)
 		mux.Handle("POST /api/v1/signatures", signaturesHandler)
 		mux.Handle("PUT /api/v1/signatures/{id}", signaturesHandler)
@@ -309,7 +322,7 @@ func main() {
 		//
 		// Per signed-in User like trusted senders: RequireAccessToken alone,
 		// the Store methods are scoped to the token's User.
-		preferencesHandler := api.RequireAccessToken(encryptor, accessCheck)(choicesChanged(api.NewPreferencesHandlers(store)))
+		preferencesHandler := api.RequireAccessToken(tokens, accessCheck)(choicesChanged(api.NewPreferencesHandlers(store)))
 		mux.Handle("GET /api/v1/preferences", preferencesHandler)
 		mux.Handle("PATCH /api/v1/preferences", preferencesHandler)
 
@@ -347,7 +360,7 @@ func main() {
 		checkOwnership := api.AccountLookup(store.GetMailAccount)
 
 		requireAuth := func(h http.Handler) http.Handler {
-			return api.RequireAccessToken(encryptor, accessCheck)(api.RequireAccountOwnership(checkOwnership)(h))
+			return api.RequireAccessToken(tokens, accessCheck)(api.RequireAccountOwnership(checkOwnership)(h))
 		}
 
 		// resolveIMAPConfig returns the caller's account and its IMAP
@@ -368,7 +381,7 @@ func main() {
 					return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, err
 				}
 			}
-			cfg, err := imapSessionConfig(encryptor, dialFor, account)
+			cfg, err := imapSessionConfig(keyring, dialFor, account)
 			if err != nil {
 				return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, err
 			}
@@ -444,7 +457,7 @@ func main() {
 			logger.Info("push notifications off: they need the IMAP connection pool")
 		default:
 			keysCtx, keysCancel := context.WithTimeout(context.Background(), 10*time.Second)
-			keys, err := pushKeys(keysCtx, pushStore, encryptor)
+			keys, err := pushKeys(keysCtx, pushStore, keyring)
 			keysCancel()
 			if err != nil {
 				logger.Warn("push notifications off: reading the push keys failed", "error", err)
@@ -454,7 +467,7 @@ func main() {
 			pushConfig.Enabled, pushConfig.PublicKey, pushConfig.Watcher = true, keys.PublicKeyString(), pushManager
 			statuses.push = pushManager
 		}
-		pushHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewPushHandlers(pushConfig))
+		pushHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewPushHandlers(pushConfig))
 		mux.Handle("GET /api/v1/push/key", pushHandler)
 		mux.Handle("PUT /api/v1/push/devices", pushHandler)
 		mux.Handle("DELETE /api/v1/push/devices", pushHandler)
@@ -471,12 +484,12 @@ func main() {
 			// A notifier started for push resumes where the last one stood,
 			// and reports where it stands as it goes.
 			var resumeFor func(userID string) map[string]map[string]live.FolderPosition
-			hubOpts := []live.HubOption{live.WithResolver(liveWatchResolver(store.GetMailAccount, encryptor, dialFor))}
+			hubOpts := []live.HubOption{live.WithResolver(liveWatchResolver(store.GetMailAccount, keyring, dialFor))}
 			if pushManager != nil {
 				resumeFor = pushManager.ResumeFor
 				hubOpts = append(hubOpts, live.WithNotifyProgress(pushManager.Progress))
 			}
-			hubOpts = append(hubOpts, live.WithNotifySource(notifySource(authService, store, encryptor, dialFor, resumeFor)))
+			hubOpts = append(hubOpts, live.WithNotifySource(notifySource(authService, store, keyring, dialFor, resumeFor)))
 			hub = live.NewHub(liveCfg, imapPool, logger, hubOpts...)
 			liveEvents = hub
 			closer.hub = hub
@@ -499,7 +512,7 @@ func main() {
 		if hub != nil {
 			notificationEvents = hub
 		}
-		mux.Handle("GET /api/v1/notifications/events", api.RequireAccessToken(encryptor, accessCheck)(api.NewNotificationsHandler(notificationEvents)))
+		mux.Handle("GET /api/v1/notifications/events", api.RequireAccessToken(tokens, accessCheck)(api.NewNotificationsHandler(notificationEvents)))
 
 		// specs/009-drafts-backend: one AccountLocks shared by the draft
 		// endpoints and the send endpoint's draft removal, so a send and a
@@ -519,7 +532,7 @@ func main() {
 		mux.Handle("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", conversationsHandler)
 		mux.Handle("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/conversation", conversationsHandler)
 
-		resolveSMTPConfig := smtpConfigResolver(encryptor, dialFor)
+		resolveSMTPConfig := smtpConfigResolver(keyring, dialFor)
 		sender := &smtp.Client{Logger: logger}
 		mux.Handle("POST /api/v1/accounts/{accountID}/messages", requireAuth(api.NewSmtpHandlers(sender, resolveSMTPConfig, resolveIMAPEngine, draftLocks)))
 
@@ -534,7 +547,7 @@ func main() {
 				notifier = pushManager
 			}
 			scheduleStore := schedule.NewStore(dbPool)
-			accounts := scheduleAccounts{getAccount: store.GetMailAccount, encryptor: encryptor, dialFor: dialFor, pool: imapPool}
+			accounts := scheduleAccounts{getAccount: store.GetMailAccount, keyring: keyring, dialFor: dialFor, pool: imapPool}
 			scheduler = schedule.New(scheduleStore, accounts, sender, notifier, logger)
 			scheduler.Start(context.Background())
 			scheduledHandler := requireAuth(api.NewScheduledHandlers(scheduleStore, scheduler, resolveSMTPConfig, resolveIMAPEngine, draftLocks))
@@ -546,7 +559,7 @@ func main() {
 			logger.Info("scheduled send off: it needs the IMAP connection pool")
 		}
 
-		resolveSieveConfig := sieveConfigResolver(encryptor, dialFor, sieveSources{
+		resolveSieveConfig := sieveConfigResolver(keyring, dialFor, sieveSources{
 			operator: operatorConfig,
 			finder:   sieveFinder,
 			user:     store.GetUserByID,
@@ -679,8 +692,8 @@ func main() {
 }
 
 // setupAuth opens the pgx connection pool (IMAPIO_DATABASE_URL) and
-// constructs the auth.Service (IMAPIO_MASTER_KEY, via crypto.go's
-// NewEncryptorFromEnv), per tasks.md T022. Missing/invalid configuration is
+// constructs the auth.Service, sealing secrets with keyring and signing
+// access tokens with a key from IMAPIO_MASTER_KEY. Missing/invalid configuration is
 // logged as a warning, not fatal -- mirroring this project's existing
 // degrade-gracefully convention for the IMAP/SMTP/Sieve account wiring this
 // supersedes: the process keeps running and /healthz keeps working, only
@@ -697,19 +710,19 @@ func secureCookies() bool {
 	return os.Getenv("IMAPIO_COOKIE_SECURE") != "false"
 }
 
-func setupAuth(logger *slog.Logger, locateSieve auth.SieveLocator, opts ...auth.ServiceOption) (pool *pgxpool.Pool, service auth.Service, store auth.Store, encryptor *auth.Encryptor, sieveFinder *auth.SieveFinder, ok bool) {
+func setupAuth(logger *slog.Logger, keyring *secrets.Keyring, locateSieve auth.SieveLocator, opts ...auth.ServiceOption) (pool *pgxpool.Pool, service auth.Service, store auth.Store, tokens *auth.TokenSigner, sieveFinder *auth.SieveFinder, ok bool) {
 	dbURL := os.Getenv("IMAPIO_DATABASE_URL")
 	if dbURL == "" {
 		logger.Warn("IMAPIO_DATABASE_URL not set; auth/account/IMAP/SMTP/Sieve routes will not be mounted")
 		return nil, nil, nil, nil, nil, false
 	}
 
-	encryptor, err := auth.NewEncryptorFromEnv()
+	tokens, err := auth.NewTokenSignerFromEnv()
 	if err != nil {
 		// Never log the raw IMAPIO_MASTER_KEY value or err's underlying
-		// detail beyond auth.NewEncryptorFromEnv's own already-safe
-		// message (it never includes the key/plaintext itself).
-		logger.Warn("could not construct secret encryptor from IMAPIO_MASTER_KEY; auth/account/IMAP/SMTP/Sieve routes will not be mounted", "error", err)
+		// detail beyond auth.NewTokenSignerFromEnv's own already-safe
+		// message (it never includes the key itself).
+		logger.Warn("could not derive the access-token key from IMAPIO_MASTER_KEY; auth/account/IMAP/SMTP/Sieve routes will not be mounted", "error", err)
 		return nil, nil, nil, nil, nil, false
 	}
 
@@ -728,10 +741,10 @@ func setupAuth(logger *slog.Logger, locateSieve auth.SieveLocator, opts ...auth.
 
 	pgStore := auth.NewPostgresStore(pool)
 	finder := auth.NewSieveFinder(pgStore, locateSieve)
-	svc := auth.NewService(pgStore, encryptor, append(opts, auth.WithSieveFinder(finder))...)
+	svc := auth.NewService(pgStore, keyring, tokens, append(opts, auth.WithSieveFinder(finder))...)
 
 	logger.Info("connected to auth database")
-	return pool, svc, pgStore, encryptor, finder, true
+	return pool, svc, pgStore, tokens, finder, true
 }
 
 // requestAccount returns the Mail Account RequireAccountOwnership resolved
@@ -776,8 +789,8 @@ func (c *connectionCloser) close(do func(auth.ConnectionCloser) error) error {
 
 // imapSessionConfig builds account's IMAP session settings, dialling as
 // dialFor decides for the host.
-func imapSessionConfig(encryptor *auth.Encryptor, dialFor auth.DialPolicy, account auth.MailAccount) (imap.SessionConfig, error) {
-	secret, err := encryptor.Decrypt(account.IMAPSecretEncrypted)
+func imapSessionConfig(keyring *secrets.Keyring, dialFor auth.DialPolicy, account auth.MailAccount) (imap.SessionConfig, error) {
+	secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
 	if err != nil {
 		return imap.SessionConfig{}, err
 	}
@@ -795,13 +808,13 @@ func imapSessionConfig(encryptor *auth.Encryptor, dialFor auth.DialPolicy, accou
 // liveWatchResolver reads an account's current IMAP settings from the
 // store for a restarting live watch, which has no request to read them
 // from.
-func liveWatchResolver(lookup func(ctx context.Context, userID, accountID string) (auth.MailAccount, error), encryptor *auth.Encryptor, dialFor auth.DialPolicy) live.Resolver {
+func liveWatchResolver(lookup func(ctx context.Context, userID, accountID string) (auth.MailAccount, error), keyring *secrets.Keyring, dialFor auth.DialPolicy) live.Resolver {
 	return func(ctx context.Context, userID, accountID string) (imap.SessionConfig, error) {
 		account, err := lookup(ctx, userID, accountID)
 		if err != nil {
 			return imap.SessionConfig{}, err
 		}
-		return imapSessionConfig(encryptor, dialFor, account)
+		return imapSessionConfig(keyring, dialFor, account)
 	}
 }
 
@@ -810,7 +823,7 @@ func liveWatchResolver(lookup func(ctx context.Context, userID, accountID string
 // notified folders, and the person's own addresses. resume, when set, says
 // where a user's notifier should resume (push keeps that for the people it
 // watches); nil starts every notifier fresh.
-func notifySource(service auth.Service, store auth.Store, encryptor *auth.Encryptor, dialFor auth.DialPolicy, resume func(userID string) map[string]map[string]live.FolderPosition) live.NotifySource {
+func notifySource(service auth.Service, store auth.Store, keyring *secrets.Keyring, dialFor auth.DialPolicy, resume func(userID string) map[string]map[string]live.FolderPosition) live.NotifySource {
 	return func(ctx context.Context, userID string) (live.NotifyChoices, error) {
 		prefs, _, err := store.GetPreferences(ctx, userID)
 		if err != nil {
@@ -841,7 +854,7 @@ func notifySource(service auth.Service, store auth.Store, encryptor *auth.Encryp
 			if err != nil {
 				return live.NotifyChoices{}, err
 			}
-			cfg, err := imapSessionConfig(encryptor, dialFor, account)
+			cfg, err := imapSessionConfig(keyring, dialFor, account)
 			if err != nil {
 				return live.NotifyChoices{}, err
 			}
@@ -868,23 +881,23 @@ func errAccountNotResolved(accountID string) error {
 // smtpConfigResolver builds the send endpoint's SMTP settings from the
 // account the ownership middleware put in the request context. An account
 // without them is config.ErrSMTPNotConfigured (409 smtp_not_configured).
-func smtpConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy) api.SmtpConfigResolver {
+func smtpConfigResolver(keyring *secrets.Keyring, dialFor auth.DialPolicy) api.SmtpConfigResolver {
 	return func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
 		account, ok := requestAccount(ctx, accountID)
 		if !ok {
 			return smtp.SMTPConfig{}, errAccountNotResolved(accountID)
 		}
-		return smtpConfigFor(encryptor, dialFor, account)
+		return smtpConfigFor(keyring, dialFor, account)
 	}
 }
 
 // smtpConfigFor is account's outgoing server settings with its secret
 // decrypted; config.ErrSMTPNotConfigured when it has none.
-func smtpConfigFor(encryptor *auth.Encryptor, dialFor auth.DialPolicy, account auth.MailAccount) (smtp.SMTPConfig, error) {
+func smtpConfigFor(keyring *secrets.Keyring, dialFor auth.DialPolicy, account auth.MailAccount) (smtp.SMTPConfig, error) {
 	if account.SMTPHost == nil || account.SMTPUsername == nil || account.SMTPSecretEncrypted == nil {
 		return smtp.SMTPConfig{}, fmt.Errorf("account %q: %w", account.ID, config.ErrSMTPNotConfigured)
 	}
-	secret, err := encryptor.Decrypt(account.SMTPSecretEncrypted)
+	secret, err := keyring.Open(account.SMTPSecretEncrypted, auth.SMTPSecretColumn.AD(account.ID))
 	if err != nil {
 		return smtp.SMTPConfig{}, err
 	}
@@ -943,7 +956,7 @@ func (src sieveSources) address(ctx context.Context, account auth.MailAccount) (
 // now (src.finder, at most once an hour per account). With none,
 // config.ErrSieveNotConfigured (404 sieve_not_configured). The configured
 // and found servers log in with the IMAP username and password.
-func sieveConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy, src sieveSources) api.SieveConfigResolver {
+func sieveConfigResolver(keyring *secrets.Keyring, dialFor auth.DialPolicy, src sieveSources) api.SieveConfigResolver {
 	return func(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
 		account, ok := requestAccount(ctx, accountID)
 		if !ok {
@@ -960,7 +973,7 @@ func sieveConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy, src
 		if src.operator != nil {
 			_, domain, _ := strings.Cut(address, "@")
 			if s, ok := src.operator.ServerFor(domain); ok && !s.IsDefault && s.Sieve != nil {
-				secret, err := encryptor.Decrypt(account.IMAPSecretEncrypted)
+				secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
 				if err != nil {
 					return sieve.SieveConfig{}, err
 				}
@@ -982,8 +995,8 @@ func sieveConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy, src
 			}
 			account = found
 		}
-		username, encrypted := auth.SieveLogin(account)
-		secret, err := encryptor.Decrypt(encrypted)
+		username, encrypted, ad := auth.SieveLogin(account)
+		secret, err := keyring.Open(encrypted, ad)
 		if err != nil {
 			return sieve.SieveConfig{}, err
 		}
@@ -1026,10 +1039,10 @@ var errStoredPasswordRefused = &imap.ErrReauthRequired{Err: errors.New("the mail
 // the status is logged and never masks the login's own result.
 type credentialStatuses struct {
 	logger *slog.Logger
-	// store and encryptor are set before the server starts; nil store
+	// store and keyring are set before the server starts; nil store
 	// means no database, and nothing is recorded or refused.
-	store     auth.Store
-	encryptor *auth.Encryptor
+	store   auth.Store
+	keyring *secrets.Keyring
 	// push, when set before the server starts, hears of a stored password
 	// the server refused and of one that works again, so a person's devices
 	// are told to sign in again once.
@@ -1191,10 +1204,10 @@ func (c *credentialStatuses) address(ctx context.Context, userID string, cfg ima
 
 // isStored reports whether secret is account's stored IMAP password.
 func (c *credentialStatuses) isStored(account auth.MailAccount, secret string) bool {
-	if c.encryptor == nil {
+	if c.keyring == nil {
 		return true
 	}
-	stored, err := c.encryptor.Decrypt(account.IMAPSecretEncrypted)
+	stored, err := c.keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
 	if err != nil {
 		c.logger.Warn("failed to read the stored IMAP password after a refused login", "accountId", account.ID, "error", err)
 		return false

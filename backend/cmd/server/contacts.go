@@ -12,6 +12,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/auth"
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/contacts"
+	"github.com/imapio/imapio/backend/internal/secrets"
 )
 
 // accountReader is the part of the store contacts need: the person and their primary mailbox.
@@ -22,7 +23,7 @@ type accountReader interface {
 
 // contactsSource opens a person's address book: their primary mailbox's server's, when the operator
 // named one for its domain, else the one Imapio keeps.
-func contactsSource(cfg *config.Config, accounts accountReader, encryptor *auth.Encryptor, pool *pgxpool.Pool) api.ContactsSource {
+func contactsSource(cfg *config.Config, accounts accountReader, keyring *secrets.Keyring, pool *pgxpool.Pool) api.ContactsSource {
 	return func(ctx context.Context, caller auth.User) (contacts.Book, string, error) {
 		// A request carries only the person's id; their addresses are in the store.
 		user, err := accounts.GetUserByID(ctx, caller.ID)
@@ -38,7 +39,7 @@ func contactsSource(cfg *config.Config, accounts accountReader, encryptor *auth.
 		if err != nil {
 			return nil, api.ContactsOnServer, fmt.Errorf("contacts: primary account: %w", err)
 		}
-		secret, err := encryptor.Decrypt(account.IMAPSecretEncrypted)
+		secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
 		if err != nil {
 			return nil, api.ContactsOnServer, fmt.Errorf("contacts: credentials: %w", err)
 		}

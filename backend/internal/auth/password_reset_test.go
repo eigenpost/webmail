@@ -137,7 +137,7 @@ func TestReset_NothingSent(t *testing.T) {
 		{"the mail server refuses the stored password", func(t *testing.T, f *resetFixture) {
 			ctx := context.Background()
 			user, _ := f.store.GetUserByID(ctx, f.userID)
-			stale, err := f.svc.encryptor.Encrypt([]byte("changed-elsewhere"))
+			stale, err := f.svc.keys.Seal([]byte("changed-elsewhere"), IMAPSecretColumn.AD(user.PrimaryAccountID))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -224,7 +224,7 @@ func TestReset_NeedsTheSecondFactor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	encrypted, err := f.svc.encryptor.Encrypt([]byte(secret))
+	encrypted, err := f.svc.keys.Seal([]byte(secret), TOTPSecretColumn.AD(f.userID))
 	if err != nil {
 		t.Fatal(err)
 	}

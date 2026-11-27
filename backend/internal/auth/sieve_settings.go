@@ -59,13 +59,14 @@ func HasSieve(a MailAccount) bool {
 	return a.SieveHost != nil
 }
 
-// SieveLogin returns the username and encrypted secret account's Sieve server
-// takes: its own when both are stored, else the IMAP login.
-func SieveLogin(a MailAccount) (string, []byte) {
+// SieveLogin returns the username and sealed secret account's Sieve server
+// takes, with the associated data that opens it: its own when both are
+// stored, else the IMAP login.
+func SieveLogin(a MailAccount) (username string, sealed, ad []byte) {
 	if a.SieveUsername != nil && a.SieveSecretEncrypted != nil {
-		return *a.SieveUsername, a.SieveSecretEncrypted
+		return *a.SieveUsername, a.SieveSecretEncrypted, SieveSecretColumn.AD(a.ID)
 	}
-	return a.IMAPUsername, a.IMAPSecretEncrypted
+	return a.IMAPUsername, a.IMAPSecretEncrypted, IMAPSecretColumn.AD(a.ID)
 }
 
 // Fill returns account with Sieve settings and true: as stored, or found

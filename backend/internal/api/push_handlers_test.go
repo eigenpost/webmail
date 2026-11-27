@@ -78,7 +78,7 @@ func (w *recordingWatcher) Drop(userID string) {
 type pushEnv struct {
 	devices *memPushDevices
 	watcher *recordingWatcher
-	enc     *auth.Encryptor
+	enc     *auth.TokenSigner
 	// sessions maps a session cookie's token to its user.
 	sessions map[string]string
 	handler  http.Handler
@@ -86,7 +86,7 @@ type pushEnv struct {
 
 func newPushEnv(t *testing.T, enabled bool) *pushEnv {
 	t.Helper()
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
 	}

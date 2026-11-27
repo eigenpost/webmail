@@ -56,7 +56,7 @@ func expiresSessionCookie(rec *httptest.ResponseRecorder) bool {
 	return false
 }
 
-func accessTokenFor(t *testing.T, enc *auth.Encryptor, userID, signIn string) string {
+func accessTokenFor(t *testing.T, enc *auth.TokenSigner, userID, signIn string) string {
 	t.Helper()
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: userID, ExpiresAt: time.Now().Add(auth.AccessTokenTTL), SignIn: signIn})
 	if err != nil {
@@ -87,9 +87,9 @@ func TestRequireAccessToken_SignInLists(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			enc, err := auth.NewEncryptor(middlewareTestKey(t))
+			enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 			if err != nil {
-				t.Fatalf("NewEncryptor: %v", err)
+				t.Fatalf("NewTokenSigner: %v", err)
 			}
 			ended := &endedSessions{}
 			check := AccessCheck{Lists: parseLists(t, tt.lists), Service: ended.service()}
@@ -142,9 +142,9 @@ func assertRefused(t *testing.T, rec *httptest.ResponseRecorder, reached bool) {
 // restart stays valid for its 10 minutes, but the new start's lists refuse
 // its User at once.
 func TestRequireAccessToken_RemovedAfterRestart(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	token := accessTokenFor(t, enc, "user-1", "alice@example.com")
 	serve := func(lists string, ended *endedSessions) (*httptest.ResponseRecorder, bool) {
