@@ -751,6 +751,8 @@ export function MessageListBody({
             menu through the menu's trigger, and without one Move to opened as a sibling menu,
             which closed this one the moment the pointer reached it. */}
         <DropdownMenuTrigger
+          // An anchor, not a control: it's never shown or reached, so it isn't a button.
+          nativeButton={false}
           render={
             <span
               aria-hidden="true"
