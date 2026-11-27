@@ -491,3 +491,29 @@ Traps:
   next app start's `syncPushDevice` sends the new subscription.
 - iOS allows push only in the installed app, and permission only from a tap.
 - `push: false` in the operator file turns everything off; devices stay in the table, unused.
+
+## Filters (spec 040)
+
+Settings → Filters edits rules, not Sieve (`specs/040-filters/contracts/filters.md`).
+
+- **Where rules live.** They're one marked block in the account's `imapio` script, after the auto-reply
+  block: `# imapio:rules {"v":1,"rules":[…]}`, then the generated Sieve, then `# imapio:rules end`.
+- **Reading back.** Rules are read only from that header's JSON, so they round-trip exactly and hand-written
+  Sieve is never parsed.
+- **Splicing** (`internal/sieve/script.go`) keeps every byte outside the rules block and the marked first
+  line, `require […]; # imapio:require`, which holds only what the rules need. The auto-reply's own
+  `require` stays inside its block, unchanged. Markers count only outside strings, bracket comments and
+  `text:` literals.
+- **Generation** (`rules.go`) follows the contract's vectors.
+  - Off rules sit inside `if false { … }`.
+  - Delete is `fileinto` to the resolved Trash.
+  - `:comparator "i;unicode-casemap"` is used only when the server offers it; otherwise the default case
+    folding applies, so a server never rejects the script for it.
+- **Scripts written elsewhere** can be viewed, made active or deleted, never edited. The script list marks
+  Imapio's own with `imapio: true`.
+- **Filter mail like this** opens the rule dialog over the mail screen with the sender filled in. It
+  rereads the rules when it opens, so it never overwrites changes made in Settings.
+
+Trap: the raw `PUT …/sieve/scripts/imapio` would still replace the whole script, rules and auto-reply
+included. The UI no longer calls it for any script.
+
