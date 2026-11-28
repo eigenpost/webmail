@@ -44,6 +44,7 @@
   "list.body.loadMoreFailed": "続きを読み込めませんでした",
   "list.body.retry": "再試行",
   "list.body.messages": "メッセージ",
+  "list.newMail": "新着メール",
   "list.bulkActions.deleteLoaded_other": "読み込み済みの{{count}}件のメッセージを削除しますか?",
   "list.bulkActions.deleteCount_other": "{{count}}件のメッセージを削除しますか?",
   "list.bulkActions.moveCount_other": "{{count}}件のメッセージを{{folder}}に移動しますか?",

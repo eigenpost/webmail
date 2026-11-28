@@ -44,6 +44,7 @@
   "list.body.loadMoreFailed": "无法加载更多",
   "list.body.retry": "重试",
   "list.body.messages": "邮件",
+  "list.newMail": "新邮件",
   "list.bulkActions.deleteLoaded_other": "删除已加载的 {{count}} 封邮件？",
   "list.bulkActions.deleteCount_other": "删除 {{count}} 封邮件？",
   "list.bulkActions.moveCount_other": "将 {{count}} 封邮件移至{{folder}}？",

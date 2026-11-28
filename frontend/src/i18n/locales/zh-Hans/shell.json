@@ -40,6 +40,7 @@
   "shell.folderList.empty": "没有文件夹",
   "shell.folderList.label": "文件夹",
   "shell.folderList.openInNewTab": "在新标签页中打开",
+  "shell.folderList.moreActions": "{{folder}} 的更多操作",
   "shell.folderList.drafts_other": "{{folder}}，{{count}} 份草稿",
   "shell.folderList.unread_other": "{{folder}}，{{count}} 封未读",
   "shell.folderDialogs.markAllRead": "全部标为已读",

@@ -1,5 +1,5 @@
 // The conversation pane's cards: one line while collapsed, the whole message when expanded.
-import { Fragment, useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import {
   CopyIcon,
   DownloadIcon,
@@ -18,7 +18,7 @@ import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
 import { ScheduledBar } from '@/components/scheduled-bar'
 import { useMessageContent } from '@/hooks/use-message-content'
-import { ActionItem, ToolbarIconButton } from '@/components/pane-toolbar'
+import { PaneMenu, ToolbarIconButton } from '@/components/pane-toolbar'
 import {
   LOCAL_MESSAGE_ACTIONS,
   MESSAGE_MENU_GROUPS,
@@ -33,8 +33,6 @@ import { useFilterLikeThisAction } from '@/components/filter-like-this-action'
 import { useCopyTo } from '@/hooks/use-copy-to'
 import type { ComposeMode } from '@/components/message-list/types'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { NotifyInput } from '@/context/notify-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT, type Translate } from '@/i18n'
@@ -139,6 +137,7 @@ export function ExpandedCard({
   onComposeStarted,
   onOpenInWindow,
   onFoldersChanged,
+  conversationActions,
 }: {
   /** The only message shown: no card, since the pane already frames it. */
   flat: boolean
@@ -161,6 +160,8 @@ export function ExpandedCard({
   onComposeStarted?: () => void
   onOpenInWindow?: () => void
   onFoldersChanged?: () => void
+  /** On a phone, the conversation's actions with no place in the bottom bar (Flag, Spam). */
+  conversationActions?: PaneAction[]
 }) {
   const key = memberKey(member)
   const clock = useClock()
@@ -239,19 +240,24 @@ export function ExpandedCard({
         paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void content.reply('replyAll'), { disabled: !loaded }),
         paneCommand('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void content.forward(), { disabled: !loaded }),
       ], offlineReason)
+  const forwardAttachment = paneCommand('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
+    disabled: !loaded,
+  })
   const menu: PaneAction[][] = ([
-    ...(compact && !isScheduled ? [replyActions] : []),
-    isScheduled
-      ? []
+    // A phone gathers the replies first, then the filing actions, the conversation's own among them.
+    ...(compact
+      ? [
+          isScheduled ? [] : [...replyActions, forwardAttachment],
+          [...(copyAction && !isScheduled ? [copyAction] : []), ...(conversationActions ?? []), ...(filterLikeAction && !isScheduled ? [filterLikeAction] : [])],
+        ]
       : [
-          paneCommand('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
-            disabled: !loaded,
-          }),
-          ...(copyAction ? [copyAction] : []),
-          ...(filterLikeAction ? [filterLikeAction] : []),
-        ],
+          isScheduled
+            ? []
+            : [forwardAttachment, ...(copyAction ? [copyAction] : []), ...(filterLikeAction ? [filterLikeAction] : [])],
+        ]),
     [
-      ...(onOpenInWindow
+      // A phone has no windows to open.
+      ...(onOpenInWindow && !compact
         ? [paneCommand('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, onOpenInWindow)]
         : []),
       paneCommand('download', t('reading.actions.download'), <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
@@ -312,28 +318,15 @@ export function ExpandedCard({
                     </ToolbarIconButton>
                   ) : null,
                 )}
-              <DropdownMenu>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} />} />
-                    }
-                  >
+              <PaneMenu
+                label={t('reading.actions.more')}
+                groups={menu}
+                trigger={(props) => (
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} {...props}>
                     <MoreVerticalIcon />
-                  </TooltipTrigger>
-                  <TooltipContent>{t('reading.actions.more')}</TooltipContent>
-                </Tooltip>
-                <DropdownMenuContent align="end" className="w-auto">
-                  {menu.map((group, index) => (
-                    <Fragment key={group[0]?.id ?? index}>
-                      {index > 0 && <DropdownMenuSeparator />}
-                      {group.map((action) => (
-                        <ActionItem key={action.id} action={action} />
-                      ))}
-                    </Fragment>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                  </Button>
+                )}
+              />
             </div>
           }
         />

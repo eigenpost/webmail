@@ -89,7 +89,7 @@ export function SendButton({ formId, busy, disabled, scheduleUnavailable, onSche
                     aria-label={t('compose.schedule.menu')}
                     disabled={disabled}
                     // A hairline in the button's own colour keeps the two halves apart.
-                    className="rounded-s-none rounded-e-full border-s-primary-foreground/25 px-2 pointer-coarse:h-11"
+                    className="rounded-s-none rounded-e-full border-s-primary-foreground/25 px-2 pointer-coarse:h-11 pointer-coarse:min-w-11"
                   />
                 }
               />

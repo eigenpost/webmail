@@ -22,16 +22,16 @@ describe('folderMenuGroups', () => {
     expect(items(folder('Receipts'))).toEqual([
       ['New subfolder…', false],
       ['Rename…', false],
-      ['Delete all…', false],
+      ['Delete all…', true],
       ['Delete folder…', true],
     ])
     expect(items(folder('INBOX'))).toEqual([
       ['New subfolder…', false],
-      ['Delete all…', false],
+      ['Delete all…', true],
     ])
   })
 
-  it('empties Trash and Spam, red because it cannot be undone', () => {
+  it('empties Trash and Spam, in red', () => {
     expect(items(folder('Trash', ['\\Trash']))).toEqual([
       ['New subfolder…', false],
       ['Empty Trash…', true],

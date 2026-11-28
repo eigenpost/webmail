@@ -270,7 +270,14 @@ function App() {
                       <Route path="/confirm-recovery" element={<ConfirmRecoveryScreen />} />
                       <Route path="/invite" element={<AcceptInvitationScreen />} />
                       <Route path="/mail" element={<Navigate to="/" replace />} />
-                      <Route path="/settings" element={<Navigate to="/settings/appearance" replace />} />
+                      <Route
+                        path="/settings"
+                        element={
+                          <ProtectedRoute>
+                            <SettingsView />
+                          </ProtectedRoute>
+                        }
+                      />
                       <Route
                         path="/settings/:section"
                         element={
@@ -337,6 +344,8 @@ function App() {
                           </ProtectedRoute>
                         }
                       />
+                      {/* Any other address goes to the mail, through its sign-in check, rather than a blank page. */}
+                      <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                   </ShortcutsProvider>
                 </UserTrustedSenders>

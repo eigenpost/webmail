@@ -17,8 +17,12 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
   return (
     <SheetPrimitive.Backdrop
       data-slot="sheet-overlay"
+      // Base UI leaves out the backdrop of a popup opened inside another one (a folder's actions
+      // from the phone sidebar), and iOS sends no tap to a page with nothing tappable under the
+      // finger, so that popup could not be closed. Its own backdrop, marked tappable, closes it.
+      forceRender
       className={cn(
-        "fixed inset-0 z-50 bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-backdrop-filter:backdrop-blur-xs",
+        "fixed inset-0 pointer-coarse:cursor-pointer z-50 bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-backdrop-filter:backdrop-blur-xs",
         className
       )}
       {...props}

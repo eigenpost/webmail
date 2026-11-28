@@ -218,7 +218,7 @@ export function MessageHeader({
       {hasDetails && (
         <ChevronDownIcon
           aria-hidden
-          className={cn('size-3.5 shrink-0 transition-transform', expanded && 'rotate-180')}
+          className={cn('size-3.5 shrink-0 transition-transform duration-(--motion-fast) ease-motion', expanded && 'rotate-180')}
         />
       )}
     </span>

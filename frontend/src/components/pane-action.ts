@@ -25,6 +25,8 @@ export type PaneAction = {
   /** A toolbar action that folds into More below its width; absent on Reply (never
    * folds) and on actions that live in More. */
   fold?: FoldSlot
+  /** The text under the icon in a phone's bottom bar, where the label would be cut off. */
+  short?: string
   /** Shows the label beside the icon when the header has room (Reply, Archive, Delete). */
   labelled?: LabelRoom
 } & (

@@ -243,6 +243,17 @@ function stubWindowOpen() {
   return { tab, open }
 }
 
+// A desktop viewport unless a test sets its own: a phone moves the message's actions to a bar
+// at the bottom.
+let desktopViewport: ReturnType<typeof installMatchMedia> | null = null
+beforeEach(() => {
+  desktopViewport = installMatchMedia(1280)
+})
+afterEach(() => {
+  desktopViewport?.restore()
+  desktopViewport = null
+})
+
 describe('MessageView', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn())

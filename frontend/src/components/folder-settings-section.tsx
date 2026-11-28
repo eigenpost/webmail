@@ -10,8 +10,8 @@
  * These controls were first put into the icon-only sidebar rail (`folder-list.tsx`) via a hover-revealed
  * per-folder context menu — that placement was rejected as too confusing for a rail
  * meant only for folder *selection*, and `folder-list.tsx` has been reverted back to
- * read-only. Management lives here instead: folder names as readable text, actions as
- * always-visible buttons, not hidden behind hover, on the app's default shadcn tokens
+ * read-only. Management lives here instead: folder names as readable text, each row's
+ * actions behind an always-visible menu button, not hidden behind hover, on the app's default shadcn tokens
  * (DESIGN.md) with the same visual density as the Accounts section beside it.
  *
  * The account is picked here: the shown mailbox's account, else the primary,
@@ -38,9 +38,9 @@
  * control. `useFolderActions.createFolder`'s `parent` argument still accepts a nested
  * parent, so a parent picker can be added here later without any hook/API change.
  *
- * Every folder, system ones included, shows its message count and offers "Delete all…"
- * ("Empty…" in Trash and Spam), disabled while it holds no messages; it opens
- * `DeleteAllDialog`.
+ * Every folder, system ones included, shows its message count, and its menu offers the
+ * same actions as its right-click: "Delete all…" ("Empty…" in Trash and Spam) among them,
+ * disabled while it holds no messages; it opens `DeleteAllDialog`.
  *
  * Rows show `folderDisplayName` ("INBOX" → "Inbox"); the server name stays the key, the
  * row's `title` and the rename field's starting value, since rename takes a server name.
@@ -50,10 +50,21 @@
  * reply then says `subscriptionKnown: false` and no toggles are shown, since every one
  * would wrongly read "off".
  */
-import { cn } from '@/lib/utils'
-import { useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { MoreHorizontalIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { ActionMenu } from '@/components/action-menu'
+import { ActionMenu, type MenuAction } from '@/components/action-menu'
+import { ActionSheet } from '@/components/ui/action-sheet'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { folderLabel, folderMenuGroups, isSystemFolder, useFolderDialogs } from '@/components/folder-dialogs'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -66,22 +77,17 @@ import { useFolders } from '@/hooks/use-folders'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
-import { folderEmpties } from '@/lib/folder-role'
 import { formatMessages } from '@/lib/format-count'
 import type { AccountListItem } from '@/lib/api-types'
+import { useTouch } from '@/hooks/use-touch'
 import { useT } from '@/i18n'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment
  * for the known gap on servers that never report it. */
 const SUBSCRIBED_ATTRIBUTE = '\\Subscribed'
 
-
-/** Inbox, Sent, Drafts, Trash, Junk and Archive; see this file's top comment. */
 /** Rows each account's list had when last shown, for the skeleton. */
 const lastFolderCount = new Map<string, number>()
-/** Quiet until the row is pointed at or focused; always there on touch. */
-const ROW_ACTIONS =
-  'flex shrink-0 items-center gap-1 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover/folder:opacity-100 pointer-fine:group-focus-within/folder:opacity-100'
 
 const DEFAULT_SKELETON_ROWS = 6
 
@@ -206,31 +212,14 @@ export function FolderSettingsSection() {
                 const nameId = `${formId}-folder-${index}`
                 const subscribedLabelId = `${switchId}-label`
                 const label = folderLabel(folder)
-                const empties = folderEmpties(folder, specialFolders)
-                const deleteAllButton = (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => dialogs.deleteAll(folder.name)}
-                    disabled={rowPending || folder.exists === 0}
-                    aria-label={
-                      empties
-                        ? t('settings.folders.emptyNamed', { folder: label })
-                        : t('settings.folders.deleteAllNamed', { folder: label })
-                    }
-                    // One width for both labels, so the counts line up down the list. Red only
-                    // for Empty, which can't be undone.
-                    className={cn('min-w-28', empties && 'hover:text-destructive')}
-                  >
-                    {empties ? t('settings.folders.emptyEllipsis', { folder: label }) : t('settings.folders.deleteAll')}
-                  </Button>
-                )
+                const groups = folderMenuGroups(folder, specialFolders, dialogs, rowPending, {
+                  markAllRead: (target) => void markAllRead(target),
+                })
 
                 return (
-                  <ActionMenu key={folder.name} groups={folderMenuGroups(folder, specialFolders, dialogs, rowPending, { markAllRead: (target) => void markAllRead(target) })}>
+                  <ActionMenu key={folder.name} groups={groups}>
                   <li
-                    className="group/folder grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-1.5 text-sm transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/40 sm:flex"
+                    className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-1.5 text-sm transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/40 sm:flex"
                   >
                     <div className="flex min-w-0 flex-col sm:contents">
                       <span id={nameId} className="min-w-0 truncate sm:flex-1" title={folder.name}>
@@ -260,36 +249,7 @@ export function FolderSettingsSection() {
                       </div>
                     )}
 
-                    {systemFolder ? (
-                      <div className={ROW_ACTIONS}>{deleteAllButton}</div>
-                    ) : (
-                      // Named per row: "Rename"/"Delete" alone would repeat down the list. Three of them
-                      // take a line of their own on a phone, so the name and count keep theirs.
-                      <div className={cn(ROW_ACTIONS, 'max-sm:col-span-2 max-sm:justify-end')}>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => dialogs.rename(folder)}
-                          disabled={rowPending}
-                          aria-label={t('settings.folders.renameNamed', { folder: label })}
-                        >
-                          {t('settings.folders.rename')}
-                        </Button>
-                        {deleteAllButton}
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => dialogs.remove(folder.name)}
-                          disabled={rowPending}
-                          aria-label={t('settings.folders.deleteFolderNamed', { folder: label })}
-                          className="hover:text-destructive"
-                        >
-                          {t('settings.folders.deleteFolder')}
-                        </Button>
-                      </div>
-                    )}
+                    <FolderRowMenu label={label} groups={groups} />
                   </li>
                   </ActionMenu>
                 )
@@ -307,5 +267,78 @@ export function FolderSettingsSection() {
 
       {dialogs.dialogs}
     </div>
+  )
+}
+
+/** A row's actions behind one button, so Delete all never stands alone as the row's only
+ * visible control: a sheet for a finger, a dropdown for a mouse. */
+function FolderRowMenu({ label, groups }: { label: string; groups: MenuAction[][] }) {
+  const t = useT()
+  const touch = useTouch()
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const shown = groups.filter((group) => group.length > 0)
+  const name = t('shell.folderList.moreActions', { folder: label })
+  if (touch) {
+    return (
+      <>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={name}
+          aria-haspopup="dialog"
+          className="shrink-0 text-muted-foreground"
+          onClick={() => setSheetOpen(true)}
+        >
+          <MoreHorizontalIcon />
+        </Button>
+        <ActionSheet open={sheetOpen} onOpenChange={setSheetOpen} groups={shown} title={label} />
+      </>
+    )
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button type="button" variant="ghost" size="icon" aria-label={name} className="shrink-0 text-muted-foreground">
+            <MoreHorizontalIcon />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-auto">
+        {shown.map((group, index) => (
+          <Fragment key={group[0].id}>
+            {index > 0 && <DropdownMenuSeparator />}
+            {group.map((action) =>
+              action.submenu ? (
+                <DropdownMenuSub key={action.id}>
+                  <DropdownMenuSubTrigger disabled={action.disabled}>
+                    {action.icon}
+                    {action.label}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="max-h-80">
+                    {action.submenu.map((entry) => (
+                      <DropdownMenuItem key={entry.id} onClick={entry.run}>
+                        {entry.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              ) : (
+                <DropdownMenuItem
+                  key={action.id}
+                  disabled={action.disabled}
+                  variant={action.destructive ? 'destructive' : 'default'}
+                  onClick={action.run}
+                >
+                  {action.icon}
+                  {action.label}
+                </DropdownMenuItem>
+              ),
+            )}
+          </Fragment>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

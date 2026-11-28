@@ -7,7 +7,7 @@
  * toolbar is portalled into the compose footer (`toolbarHost`) so it stays put while the
  * message scrolls.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, Extension, Node, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
@@ -31,6 +31,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Toggle } from '@/components/ui/toggle'
@@ -38,6 +39,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { isAllowedLink } from '@/lib/compose-link'
 import { SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { useT } from '@/i18n'
+import { cn } from '@/lib/utils'
 import { LinkDialog } from './link-dialog'
 import { QuotedOriginalNode } from './quoted-original'
 
@@ -350,8 +352,59 @@ interface ToolbarProps {
   onPicture?: () => void
 }
 
-/** Bold, italic and underline always; lists, quote, link and clear fold into More when
- * the compose is narrow (its own width, `@container`). */
+/** How many of the toolbar's buttons fit beside the footer's other controls: all of them;
+ * bold, italic, underline (and picture) with the rest under More; or only More. */
+type Room = 'all' | 'some' | 'none'
+
+/** The extra buttons that fold into More: lists, quote, link and clear. */
+const FOLDING = 5
+
+/**
+ * The room the toolbar has in the footer it is portalled into, measured rather than guessed
+ * from the width alone: the controls beside it differ by screen (Attach, Signature, Discard
+ * in compose; Save under a signature) and a finger's 44 px buttons need far more space than
+ * a mouse's, so a fixed breakpoint lets the buttons slide under their neighbours. `null`
+ * until there is a layout to measure (and always in jsdom); the CSS breakpoint applies then.
+ */
+function useToolbarRoom(toolbarRef: React.RefObject<HTMLDivElement | null>, alwaysShown: number): Room | null {
+  const [room, setRoom] = useState<Room | null>(null)
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current
+    const host = toolbar?.parentElement
+    const bar = host?.parentElement
+    if (!toolbar || !host || !bar) return
+    const measure = () => {
+      const button = visibleButtons(toolbar)[0]
+      const size = button?.offsetWidth ?? 0
+      if (bar.clientWidth === 0 || size === 0) {
+        setRoom(null)
+        return
+      }
+      const barStyle = getComputedStyle(bar)
+      const barGap = parseFloat(barStyle.columnGap) || 0
+      let free = bar.clientWidth - (parseFloat(barStyle.paddingLeft) || 0) - (parseFloat(barStyle.paddingRight) || 0)
+      for (const child of Array.from(bar.children)) {
+        if (child === host || !(child instanceof HTMLElement) || child.getClientRects().length === 0) continue
+        free -= child.offsetWidth + barGap
+      }
+      const gap = parseFloat(getComputedStyle(toolbar).columnGap) || 0
+      const fits = (buttons: number) => buttons * size + (buttons - 1) * gap <= free
+      setRoom(fits(alwaysShown + FOLDING) ? 'all' : fits(alwaysShown + 1) ? 'some' : 'none')
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    // A neighbour that grows (Signature appearing in the Attach group) takes room too.
+    for (const child of Array.from(bar.children)) if (child !== host) observer.observe(child)
+    return () => observer.disconnect()
+  }, [toolbarRef, alwaysShown])
+  return room
+}
+
+/** Bold, italic and underline when there is room for them beside the footer's other
+ * controls; lists, quote, link and clear when there is room for those too. Whatever
+ * doesn't fit is under More. */
 function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
   const t = useT()
   // The modifier as the platform names it: the Mac's symbol, else the language's word for Ctrl.
@@ -373,6 +426,12 @@ function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
   const run = (fn: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => fn(editor.chain().focus()).run()
   const disabled = !state.editable
   const toolbarRef = useRef<HTMLDivElement>(null)
+  const room = useToolbarRoom(toolbarRef, onPicture ? 4 : 3)
+  // Before a measurement, the compose's own width decides (`@container`), as it would for a mouse.
+  const baseClass = room === 'none' ? 'hidden' : 'flex items-center gap-0.5'
+  const foldingClass =
+    room === null ? 'hidden items-center gap-0.5 @sm:flex' : room === 'all' ? 'flex items-center gap-0.5' : 'hidden'
+  const moreClass = room === null ? '@sm:hidden' : room === 'all' ? 'hidden' : undefined
   // One Tab stop for the whole toolbar; arrows, Home and End move between its buttons
   // (WAI-ARIA toolbar). Which buttons show depends on the compose's width, so the stop is
   // re-placed whenever the toolbar resizes.
@@ -423,21 +482,23 @@ function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
       onKeyDown={handleToolbarKeyDown}
       className="flex items-center gap-0.5"
     >
-      <ToolbarToggle label={t('compose.format.bold')} keys={`${mod}B`} pressed={state.bold} disabled={disabled} onPressedChange={() => run((c) => c.toggleBold())}>
-        <BoldIcon />
-      </ToolbarToggle>
-      <ToolbarToggle label={t('compose.format.italic')} keys={`${mod}I`} pressed={state.italic} disabled={disabled} onPressedChange={() => run((c) => c.toggleItalic())}>
-        <ItalicIcon />
-      </ToolbarToggle>
-      <ToolbarToggle label={t('compose.format.underline')} keys={`${mod}U`} pressed={state.underline} disabled={disabled} onPressedChange={() => run((c) => c.toggleUnderline())}>
-        <UnderlineIcon />
-      </ToolbarToggle>
-      {onPicture && (
-        <ToolbarToggle label={t('compose.format.picture')} pressed={false} disabled={disabled} onPressedChange={onPicture}>
-          <ImageIcon />
+      <div className={baseClass}>
+        <ToolbarToggle label={t('compose.format.bold')} keys={`${mod}B`} pressed={state.bold} disabled={disabled} onPressedChange={() => run((c) => c.toggleBold())}>
+          <BoldIcon />
         </ToolbarToggle>
-      )}
-      <div className="hidden items-center gap-0.5 @sm:flex">
+        <ToolbarToggle label={t('compose.format.italic')} keys={`${mod}I`} pressed={state.italic} disabled={disabled} onPressedChange={() => run((c) => c.toggleItalic())}>
+          <ItalicIcon />
+        </ToolbarToggle>
+        <ToolbarToggle label={t('compose.format.underline')} keys={`${mod}U`} pressed={state.underline} disabled={disabled} onPressedChange={() => run((c) => c.toggleUnderline())}>
+          <UnderlineIcon />
+        </ToolbarToggle>
+        {onPicture && (
+          <ToolbarToggle label={t('compose.format.picture')} pressed={false} disabled={disabled} onPressedChange={onPicture}>
+            <ImageIcon />
+          </ToolbarToggle>
+        )}
+      </div>
+      <div className={foldingClass}>
         <ToolbarToggle label={t('compose.format.bulletedList')} keys={`${mod}${shift}8`} pressed={state.bulletList} disabled={disabled} onPressedChange={() => run((c) => c.toggleBulletList())}>
           <ListIcon />
         </ToolbarToggle>
@@ -456,11 +517,30 @@ function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('compose.format.more')} disabled={disabled} className="text-muted-foreground @sm:hidden" />}
+          render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('compose.format.more')} disabled={disabled} className={cn('text-muted-foreground', moreClass)} />}
         >
           <MoreHorizontalIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
+          {room === 'none' && (
+            <>
+              <DropdownMenuItem onClick={() => run((c) => c.toggleBold())}>
+                <BoldIcon /> {t('compose.format.bold')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => run((c) => c.toggleItalic())}>
+                <ItalicIcon /> {t('compose.format.italic')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => run((c) => c.toggleUnderline())}>
+                <UnderlineIcon /> {t('compose.format.underline')}
+              </DropdownMenuItem>
+              {onPicture && (
+                <DropdownMenuItem onClick={onPicture}>
+                  <ImageIcon /> {t('compose.format.picture')}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem onClick={() => run((c) => c.toggleBulletList())}>
             <ListIcon /> {t('compose.format.bulletedList')}
           </DropdownMenuItem>

@@ -73,6 +73,31 @@ async function expectBottomMessage(role: 'status' | 'alert', tone: string, text:
 }
 const mockedUseSession = vi.mocked(useSession)
 
+/** Opens a folder row's actions menu. */
+async function openRowMenu(folder: string) {
+  fireEvent.click(screen.getByRole('button', { name: `More actions for ${folder}` }))
+  return screen.findByRole('menu')
+}
+
+/** Runs one of a folder row's menu items. */
+async function pick(folder: string, item: string) {
+  const menu = await openRowMenu(folder)
+  fireEvent.click(within(menu).getByRole('menuitem', { name: item }))
+}
+
+/** A folder row's menu items, then closes the menu. */
+async function rowMenuItems(folder: string) {
+  const menu = await openRowMenu(folder)
+  const items = within(menu).getAllByRole('menuitem')
+  fireEvent.keyDown(menu, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+  return items
+}
+
+function names(items: HTMLElement[]) {
+  return items.map((item) => item.textContent)
+}
+
 function makeFoldersResult(overrides: Partial<UseFoldersResult>): UseFoldersResult {
   return {
     data: [],
@@ -167,13 +192,13 @@ describe('FolderSettingsSection', () => {
       return refetch
     }
 
-    it('names each row\'s button: "Empty…" in Trash and Spam, "Delete all…" elsewhere', () => {
+    it('names each row\'s item: "Empty…" in Trash and Spam, "Delete all…" elsewhere', async () => {
       renderRows()
 
-      expect(screen.getByRole('button', { name: 'Delete all in Inbox' })).toHaveTextContent('Delete all…')
-      expect(screen.getByRole('button', { name: 'Empty Trash' })).toHaveTextContent('Empty Trash…')
-      expect(screen.getByRole('button', { name: 'Empty Spam' })).toHaveTextContent('Empty Spam…')
-      expect(screen.getByRole('button', { name: 'Delete all in Receipts' })).toHaveTextContent('Delete all…')
+      expect(names(await rowMenuItems('Inbox'))).toContain('Delete all…')
+      expect(names(await rowMenuItems('Trash'))).toContain('Empty Trash…')
+      expect(names(await rowMenuItems('Spam'))).toContain('Empty Spam…')
+      expect(names(await rowMenuItems('Receipts'))).toContain('Delete all…')
     })
 
     it('every row shows its count; one reads "1 message", thousands are grouped', () => {
@@ -195,37 +220,39 @@ describe('FolderSettingsSection', () => {
       expect(screen.queryByText('System folder')).not.toBeInTheDocument()
     })
 
-    it('orders a row Rename…, Delete all…, Delete folder…', () => {
+    it('puts Delete all… and Delete folder… last in a row\'s menu, behind one button', async () => {
       renderRows()
 
       const row = screen.getByText('Receipts').closest('li')!
-      expect(within(row).getAllByRole('button').map((button) => button.textContent)).toEqual(['Rename…', 'Delete all…', 'Delete folder…'])
-      expect(within(row).getByRole('button', { name: 'Delete folder Receipts' })).toHaveTextContent('Delete folder…')
+      expect(within(row).getAllByRole('button')).toHaveLength(1)
+      expect(names(await rowMenuItems('Receipts')).slice(-2)).toEqual(['Delete all…', 'Delete folder…'])
     })
 
     it('after a delete, focus lands on New folder…: the row\'s button may be disabled by then', async () => {
       vi.mocked(deleteAll).mockResolvedValueOnce({ count: 7, result: 'moved' })
       renderRows()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete all in Receipts' }))
+      await pick('Receipts', 'Delete all…')
       fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete all' }))
 
       await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       await waitFor(() => expect(screen.getByRole('button', { name: 'New folder…' })).toHaveFocus())
     })
 
-    it('is disabled at 0 messages', () => {
+    it('is disabled at 0 messages', async () => {
       renderRows()
 
-      expect(screen.getByRole('button', { name: 'Delete all in Empty one' })).toBeDisabled()
-      expect(screen.getByRole('button', { name: 'Delete all in Receipts' })).toBeEnabled()
+      const empty = (await rowMenuItems('Empty one')).find((item) => item.textContent === 'Delete all…')
+      expect(empty).toHaveAttribute('aria-disabled', 'true')
+      const full = (await rowMenuItems('Receipts')).find((item) => item.textContent === 'Delete all…')
+      expect(full).not.toHaveAttribute('aria-disabled', 'true')
     })
 
     it('confirms, runs on that row\'s snapshot, and refetches the folders', async () => {
       vi.mocked(deleteAll).mockResolvedValueOnce({ count: 7, result: 'moved' })
       const refetch = renderRows()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete all in Receipts' }))
+      await pick('Receipts', 'Delete all…')
       const dialog = await screen.findByRole('alertdialog', { name: 'Delete all in Receipts?' })
       expect(dialog).toHaveAccessibleDescription('7 messages will move to Trash.')
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete all' }))
@@ -239,7 +266,7 @@ describe('FolderSettingsSection', () => {
     it('Empty on Spam: the permanent wording', async () => {
       renderRows()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Empty Spam' }))
+      await pick('Spam', 'Empty Spam…')
 
       const dialog = await screen.findByRole('alertdialog', { name: 'Empty Spam?' })
       expect(dialog).toHaveAccessibleDescription('2 messages will be deleted permanently.')
@@ -428,8 +455,7 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
 
       render(<FolderSettingsSection />)
-      const receiptsRow = screen.getByText('Receipts').closest('li')!
-      fireEvent.click(within(receiptsRow).getByRole('button', { name: 'Rename Receipts' }))
+      await pick('Receipts', 'Rename…')
 
       const input = await screen.findByLabelText('New name')
       expect(input).toHaveValue('Receipts')
@@ -445,8 +471,7 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
       render(<FolderSettingsSection />)
-      const receiptsRow = screen.getByText('Receipts').closest('li')!
-      fireEvent.click(within(receiptsRow).getByRole('button', { name: 'Rename Receipts' }))
+      await pick('Receipts', 'Rename…')
 
       const input = await screen.findByLabelText('New name')
       fireEvent.change(input, { target: { value: 'Sent' } })
@@ -456,18 +481,18 @@ describe('FolderSettingsSection', () => {
       expect(document.querySelector('[data-slot="notice"]')).toBeNull()
     })
 
-    it('offers no Rename or Delete for INBOX and Sent', () => {
+    it('offers no Rename or Delete for INBOX and Sent', async () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
       render(<FolderSettingsSection />)
       for (const name of ['Inbox', 'Sent']) {
-        const row = screen.getByText(name).closest('li')!
-        expect(within(row).queryByRole('button', { name: `Rename ${name}` })).not.toBeInTheDocument()
-        expect(within(row).queryByRole('button', { name: `Delete folder ${name}` })).not.toBeInTheDocument()
+        const items = names(await rowMenuItems(name))
+        expect(items).not.toContain('Rename…')
+        expect(items).not.toContain('Delete folder…')
       }
     })
 
-    it('treats the special-use Trash folder as a system folder', () => {
+    it('treats the special-use Trash folder as a system folder', async () => {
       const foldersWithTrash: Folder[] = [
         ...folders,
         { name: 'Deleted Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
@@ -477,9 +502,8 @@ describe('FolderSettingsSection', () => {
       )
 
       render(<FolderSettingsSection />)
-      const trashRow = screen.getByText('Trash').closest('li')!
 
-      expect(within(trashRow).queryByRole('button', { name: 'Delete folder Trash' })).not.toBeInTheDocument()
+      expect(names(await rowMenuItems('Trash'))).not.toContain('Delete folder…')
     })
 
     // Every special-use folder, by attribute or by name, is a system folder.
@@ -508,22 +532,23 @@ describe('FolderSettingsSection', () => {
           { name: 'Receipts', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
         ],
       ],
-    ])('marks Inbox, Sent, Drafts, Trash, Junk and Archive as system folders (%s)', (_, data) => {
+    ])('marks Inbox, Sent, Drafts, Trash, Junk and Archive as system folders (%s)', async (_, data) => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data }))
 
       render(<FolderSettingsSection />)
 
       for (const name of ['Inbox', 'Sent', 'Drafts', 'Trash', 'Spam', 'Archive']) {
-        const row = screen.getByText(name).closest('li')!
-        expect(within(row).queryByRole('button', { name: `Rename ${name}` })).not.toBeInTheDocument()
-        expect(within(row).queryByRole('button', { name: `Delete folder ${name}` })).not.toBeInTheDocument()
+        const items = names(await rowMenuItems(name))
+        expect(items).not.toContain('Rename…')
+        expect(items).not.toContain('Delete folder…')
       }
-      const own = screen.getByText('Receipts').closest('li')!
-      expect(within(own).getByRole('button', { name: 'Rename Receipts' })).toBeEnabled()
-      expect(within(own).getByRole('button', { name: 'Delete folder Receipts' })).toBeEnabled()
+      const own = await rowMenuItems('Receipts')
+      for (const name of ['Rename…', 'Delete folder…']) {
+        expect(own.find((item) => item.textContent === name)).not.toHaveAttribute('aria-disabled', 'true')
+      }
     })
 
-    it("treats the account's archive folder as a system folder whatever its name", () => {
+    it("treats the account's archive folder as a system folder whatever its name", async () => {
       const data: Folder[] = [
         ...folders,
         { name: 'Kept', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
@@ -531,9 +556,8 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data, specialFolders: { trash: null, archive: 'Kept' } }))
 
       render(<FolderSettingsSection />)
-      const row = screen.getByText('Kept').closest('li')!
 
-      expect(within(row).queryByRole('button', { name: 'Rename Kept' })).not.toBeInTheDocument()
+      expect(names(await rowMenuItems('Kept'))).not.toContain('Rename…')
     })
   })
 
@@ -542,8 +566,7 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
       render(<FolderSettingsSection />)
-      const receiptsRow = screen.getByText('Receipts').closest('li')!
-      fireEvent.click(within(receiptsRow).getByRole('button', { name: 'Delete folder Receipts' }))
+      await pick('Receipts', 'Delete folder…')
 
       expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -558,8 +581,7 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
 
       render(<FolderSettingsSection />)
-      const receiptsRow = screen.getByText('Receipts').closest('li')!
-      fireEvent.click(within(receiptsRow).getByRole('button', { name: 'Delete folder Receipts' }))
+      await pick('Receipts', 'Delete folder…')
 
       await screen.findByRole('alertdialog')
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -574,8 +596,7 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
       render(<FolderSettingsSection />)
-      const receiptsRow = screen.getByText('Receipts').closest('li')!
-      fireEvent.click(within(receiptsRow).getByRole('button', { name: 'Delete folder Receipts' }))
+      await pick('Receipts', 'Delete folder…')
 
       await screen.findByRole('alertdialog')
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -646,7 +667,7 @@ describe('FolderSettingsSection account picker and subscriptions', () => {
     expect(await screen.findByRole('option', { name: 'carol@example.net' })).toBeInTheDocument()
   })
 
-  it('shows no subscription switches when the server does not report subscriptions', () => {
+  it('shows no subscription switches when the server does not report subscriptions', async () => {
     mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, subscriptionKnown: false }))
 
     render(<FolderSettingsSection />)
@@ -654,7 +675,7 @@ describe('FolderSettingsSection account picker and subscriptions', () => {
     expect(screen.getByText('Receipts')).toBeInTheDocument()
     expect(screen.queryAllByRole('switch')).toHaveLength(0)
     expect(screen.queryByText('Subscribed')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Rename Receipts' })).toBeInTheDocument()
+    expect(names(await rowMenuItems('Receipts'))).toContain('Rename…')
   })
 
   it('names each switch after its folder when subscriptions are known', () => {
@@ -704,6 +725,6 @@ describe('FolderSettingsSection account picker and subscriptions', () => {
     expect(screen.getByText('Inbox')).toHaveAttribute('title', 'INBOX')
     expect(screen.getByText('2026')).toHaveAttribute('title', 'Projects/2026')
     expect(screen.getByText('Sent')).toHaveAttribute('title', 'Gesendet')
-    expect(screen.getByRole('button', { name: 'Rename 2026' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'More actions for 2026' })).toBeInTheDocument()
   })
 })

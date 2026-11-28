@@ -19,6 +19,8 @@
 }
 
 @theme inline {
+    /* `ease-motion`: the app's one curve (see --motion-ease). */
+    --ease-motion: var(--motion-ease);
     --font-heading: var(--font-sans);
     /* Geist covers Latin, Greek and Cyrillic; Chinese, Japanese and Korean fall through to the system's
        own UI font for that script. Arabic has its own font below. */
@@ -67,6 +69,12 @@
 }
 
 :root {
+    /* Motion: three lengths and one ease-out curve, so every movement in the app has the
+       same feel. Short ones for feedback (a swipe, an icon), long ones for whole panes. */
+    --motion-fast: 120ms;
+    --motion-base: 200ms;
+    --motion-slow: 280ms;
+    --motion-ease: cubic-bezier(0.2, 0, 0, 1);
     /* Height of the connection banner while shown (connection-banner.tsx sets it). */
     --app-top-offset: 0px;
     /* Every pane's top bar on the mail screen: one height, so the lines under the bars run
@@ -252,7 +260,11 @@
       overflow-wrap: anywhere;
       }
     }
-  /* Less motion: no transitions or animations anywhere. */
+  /* Less motion: no transitions or animations anywhere, so things that move or grow simply
+     appear in their end state. A fade is not movement and keeps loading and opening readable,
+     so an element marked `motion-fade` keeps its opacity transition, at most 150 ms, and drops
+     every other property from it. It is opt-in because a blanket opacity rule would also fade
+     elements that were never meant to animate. */
   html {
     @variant reduced-motion {
       &, *, *::before, *::after {
@@ -260,6 +272,10 @@
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
+      }
+      & .motion-fade {
+        transition-property: opacity !important;
+        transition-duration: min(var(--tw-duration, 150ms), 150ms) !important;
       }
     }
   }

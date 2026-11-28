@@ -42,6 +42,7 @@
   "shell.folderList.empty": "Aucun dossier",
   "shell.folderList.label": "Dossiers",
   "shell.folderList.openInNewTab": "Ouvrir dans un nouvel onglet",
+  "shell.folderList.moreActions": "Plus d’actions pour {{folder}}",
   "shell.folderList.drafts_one": "{{folder}}, {{count}} brouillon",
   "shell.folderList.drafts_many": "{{folder}}, {{count}} de brouillons",
   "shell.folderList.drafts_other": "{{folder}}, {{count}} brouillons",

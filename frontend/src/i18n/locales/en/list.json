@@ -82,6 +82,7 @@
   "list.body.loadMoreFailed": "Couldn't load more",
   "list.body.retry": "Retry",
   "list.body.messages": "Messages",
+  "list.newMail": "New mail",
   "list.bulkActions.deleteLoaded_one": "Delete the {{count}} loaded message?",
   "list.bulkActions.deleteLoaded_other": "Delete the {{count}} loaded messages?",
   "list.bulkActions.deleteCount_one": "Delete {{count}} message?",

@@ -28,6 +28,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Unavailable } from '@/components/unavailable'
 import { ResizeHandle } from '@/components/ui/resize-handle'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
+import { useTouch } from '@/hooks/use-touch'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { useConnection, useMailConnection, useOfflineReason } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
@@ -73,6 +74,7 @@ import {
   type HistoryEntry,
 } from '@/components/mailbox/helpers'
 import { MessageSlot } from '@/components/mailbox/message-slot'
+import { usePhonePane } from '@/components/mailbox/use-phone-pane'
 import { usePaneWidths } from '@/components/mailbox/pane-widths'
 import { SidebarResizeHandle } from '@/components/mailbox/sidebar-resize-handle'
 import { MAX_COMPOSE, TILE_GAP, type ComposeSession, type ComposeSummary, type MessageTile, type TileOwner } from '@/components/mailbox/tiles'
@@ -241,6 +243,9 @@ function MailboxView({
     }
   }, [selectedKey])
   const messageListRef = useRef<MessageListHandle>(null)
+  // The list's and the reading pane's own elements, for focus as one replaces the other.
+  const listSectionRef = useRef<HTMLElement>(null)
+  const mainElementRef = useRef<HTMLElement | null>(null)
   const messageViewRef = useRef<MessageViewHandle>(null)
   // Rows are ticked in the list: the reading pane keeps only navigation and the reply
   // group. The selection itself stays in the list's reducer.
@@ -295,6 +300,7 @@ function MailboxView({
   // browser's back pop it; opening compose pushes `{ pane: 'compose' }` on the same URL,
   // so Back closes compose, once an edited draft is saved.
   const layoutMode = useLayoutMode()
+  const touch = useTouch()
   const singlePane = useSinglePane()
 
   const { preferences, setPreference } = usePreferences()
@@ -1230,6 +1236,13 @@ function MailboxView({
     rowDrag,
     rowTarget,
   })
+  const setMain = useCallback(
+    (element: HTMLElement | null) => {
+      mainElementRef.current = element
+      setMainElement(element)
+    },
+    [setMainElement],
+  )
 
   /** A row dropped on the reading area at (`clientX`, `clientY`): it opens as a tile
    * there, or as the open message when none is open. */
@@ -1502,7 +1515,16 @@ function MailboxView({
   // The list's Menu (phones); the message view has Back instead.
   const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label={t('shell.mailbox.menu')} /> : undefined
   // Phones have no rail: Compose floats over the list pane.
-  const floatingCompose = layoutMode === 'phone' && pane === 'list'
+  // Not while rows are selected: their actions fill a bar along the bottom, which it would cover.
+  const floatingCompose = layoutMode === 'phone' && pane === 'list' && !listSelecting
+  const phonePane = usePhonePane({
+    phone: layoutMode === 'phone',
+    pane,
+    openRowKey,
+    mainRef: mainElementRef,
+    listRef: listSectionRef,
+    focusList: () => messageListRef.current?.focusList(),
+  })
 
   // The reading pane's reply group is reachable while its toolbar is on screen.
   const messageShown = selectedMessage !== null && mainShown && !composeFillsPane
@@ -1581,24 +1603,41 @@ function MailboxView({
         <SidebarInset
           className={cn(
             'min-w-0',
+            // Selected rows' actions are a bar along the bottom on touch: notices sit above it. Before the
+            // composing rule, so compose's own value wins.
+            touch && listSelecting && '[--notice-bottom:calc(3.5rem+env(safe-area-inset-bottom))]',
             singlePane && composing && '[--notice-bottom:4.5rem]',
             floatingCompose && '[--notice-bottom:calc(4rem+env(safe-area-inset-bottom))]',
+            // A phone's open message has its actions in a bar along the bottom: notices sit above it.
+            layoutMode === 'phone' && pane === 'message' && '[--notice-bottom:calc(3.5rem+env(safe-area-inset-bottom))]',
           )}
         >
+          {/* Says the message just opened on a phone, where it replaces the list. A bare live
+              region, not a status: the notices own that role. */}
+          <div aria-live="polite" aria-atomic="true" className="sr-only">
+            {phonePane.announcement}
+          </div>
           {/* Below 1024 px the list and the pane share one cell and the one not shown
               is made invisible and inert, not unmounted or `display: none`: the list
               keeps its live state and its scroll offset for Back. */}
           <div
             ref={widths.mailRef}
-            className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', singlePane && 'grid-cols-1')}
+            className={cn(
+              'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]',
+              singlePane && 'grid-cols-1',
+              // The message's slide starts beside the screen, not past its edge.
+              layoutMode === 'phone' && 'overflow-clip',
+            )}
             style={singlePane ? undefined : { gridTemplateColumns: `${widths.list.value}px minmax(0, 1fr)` }}
           >
             <section
+              ref={listSectionRef}
               inert={!listShown}
               className={cn(
                 'relative flex min-h-0 min-w-0 flex-col',
                 singlePane ? 'col-start-1 row-start-1' : 'border-e',
                 !listShown && 'invisible',
+                phonePane.listClass,
               )}
             >
               <div className="min-h-0 flex-1">
@@ -1659,13 +1698,14 @@ function MailboxView({
               )}
             </section>
             <main
-              ref={setMainElement}
+              ref={setMain}
               inert={!mainShown}
               className={cn(
                 // Positions the tiles on desktop and the full-pane compose below 1024 px.
                 'relative flex min-h-0 min-w-0 flex-col',
                 singlePane && 'col-start-1 row-start-1',
                 !mainShown && 'invisible',
+                phonePane.mainClass,
               )}
             >
               {slots.map((entry) =>
@@ -1870,6 +1910,7 @@ function MailboxView({
                     key={session.id}
                     mode={singlePane ? 'pane' : 'window'}
                     hiddenInPane={singlePane && session.id !== frontCompose?.id}
+                    rise={layoutMode === 'phone' ? phonePane.composeFrom : undefined}
                     title={title}
                     status={summary?.status}
                     tile={onScreen(carry?.id === session.id ? ghostRect : tileOf(session.id))}

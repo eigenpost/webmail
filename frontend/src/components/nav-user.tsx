@@ -20,12 +20,27 @@
  * Fetches its own account list (`useAccounts`) rather than receiving one via props —
  * the rest of the sidebar only needs the *active* account's id, but this menu
  * specifically needs every configured account to list them as switch targets.
+ *
+ * On touch the same entries expand in place above the user row instead: a dropdown with a
+ * submenu is fiddly with a finger and covers the sidebar it came from, while a region in the
+ * footer keeps every account one tap away at full width.
  */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowLeftRightIcon, ChevronRightIcon, DownloadIcon, KeyboardIcon, SettingsIcon, UserPlusIcon } from 'lucide-react'
+import {
+  ArrowLeftRightIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  ChevronsUpDownIcon,
+  DownloadIcon,
+  KeyboardIcon,
+  LogOutIcon,
+  SettingsIcon,
+  UserPlusIcon,
+} from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,6 +51,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Separator } from '@/components/ui/separator'
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -45,6 +61,7 @@ import {
 import { useAccountSwitch, useTabAccount } from '@/context/account-switch-context'
 import { useShowShortcuts } from '@/context/shortcuts-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
+import { useTouch } from '@/hooks/use-touch'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'
@@ -54,7 +71,7 @@ import { accountAddress } from '@/lib/account-address'
 import { cn } from '@/lib/utils'
 import { logout } from '@/lib/api'
 import { signOutDevice } from '@/lib/push'
-import { LogOutIcon } from 'lucide-react'
+import type { AccountListItem } from '@/lib/api-types'
 
 /** Cosmetic-only display label derived from an email's local-part — not a real name
  * field (Imapio's `User` has none). "alice.smith@example.com" -> "Alice Smith". */
@@ -67,8 +84,9 @@ function nameFromEmail(email: string): string {
 
 export function NavUser() {
   const t = useT()
-  const { isMobile } = useSidebar()
+  const { isMobile, setOpen, setOpenMobile } = useSidebar()
   const iconOnly = useIconRail()
+  const touch = useTouch()
   const { session, activeAccountId, setUnauthenticated } = useSession()
   const { requestAccountSwitch } = useAccountSwitch()
   const { data: accounts, refetch } = useAccounts()
@@ -80,6 +98,7 @@ export function NavUser() {
 
   const [signingOut, setSigningOut] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
 
   const activeAccount = accounts?.find((account) => account.id === activeAccountId) ?? null
   const otherAccounts = accounts?.filter((account) => account.id !== activeAccountId) ?? []
@@ -106,6 +125,107 @@ export function NavUser() {
       setUnauthenticated()
       setSigningOut(false)
     }
+  }
+
+  const addAccountDialog = (
+    <AddAccountDialog
+      open={addOpen}
+      onOpenChange={setAddOpen}
+      onAdded={(account) => {
+        refetch()
+        requestAccountSwitch(account.id)
+      }}
+    />
+  )
+
+  if (touch) {
+    // The collapsed rail is too narrow for names, so opening the region widens the sidebar
+    // first; the region stays shut while the rail is collapsed.
+    const open = expanded && !iconOnly
+    // Every entry leaves the region behind: it collapses, and on a phone the sidebar sheet
+    // closes so the chosen screen shows.
+    const leave = (action: () => void) => () => {
+      setExpanded(false)
+      setOpenMobile(false)
+      action()
+    }
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <Collapsible
+            open={open}
+            onOpenChange={(next) => {
+              if (next && iconOnly) setOpen(true)
+              setExpanded(next)
+            }}
+            className="flex flex-col"
+          >
+            <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-(--motion-base) ease-motion data-ending-style:h-0 data-starting-style:h-0">
+              <div className="flex max-h-[50dvh] flex-col gap-1 overflow-y-auto overscroll-contain pb-2">
+                {/* The other accounts only: the row below already names the one this is. */}
+                {otherAccounts.length > 0 && (
+                  <ul className="flex flex-col gap-1">
+                    {otherAccounts.map((account) => (
+                      <TouchAccountRow
+                        key={account.id}
+                        account={account}
+                        current={false}
+                        needsUpdateLabel={t('shell.navUser.needsUpdate')}
+                        onSelect={leave(() => requestAccountSwitch(account.id))}
+                      />
+                    ))}
+                  </ul>
+                )}
+                <SidebarMenuButton className="h-11" onClick={leave(() => setAddOpen(true))}>
+                  <UserPlusIcon />
+                  <span>{t('shell.navUser.addAccount')}</span>
+                </SidebarMenuButton>
+                <SidebarMenuButton className="h-11" onClick={leave(() => navigate('/settings'))}>
+                  <SettingsIcon />
+                  <span>{t('shell.navUser.settings')}</span>
+                </SidebarMenuButton>
+                {canInstall && (
+                  <SidebarMenuButton className="h-11" onClick={leave(install)}>
+                    <DownloadIcon />
+                    <span>{t('shell.navUser.installApp')}</span>
+                  </SidebarMenuButton>
+                )}
+                <Separator className="my-1" />
+                <SidebarMenuButton className="h-11" onClick={handleSignOut} disabled={signingOut}>
+                  <LogOutIcon className="rtl:-scale-x-100" />
+                  <span>{signingOut ? t('shell.navUser.signingOut') : t('shell.navUser.signOut')}</span>
+                </SidebarMenuButton>
+              </div>
+            </CollapsibleContent>
+            <CollapsibleTrigger
+              render={
+                <SidebarMenuButton
+                  aria-label={activeName}
+                  className={cn(
+                    RAIL_BUTTON,
+                    'px-0.5 data-panel-open:bg-sidebar-accent data-panel-open:text-sidebar-accent-foreground pointer-coarse:h-14',
+                  )}
+                />
+              }
+            >
+              <Avatar>
+                <AvatarFallback>{formatInitials(activeName)}</AvatarFallback>
+              </Avatar>
+              {/* Name and address, like the desktop menu's card: the row says whose mail this is. */}
+              {!iconOnly && (
+                <span className="grid min-w-0 flex-1 text-start leading-tight">
+                  <span className="truncate font-medium">{activeName}</span>
+                  <span className="truncate text-xs text-muted-foreground">{activeEmail}</span>
+                </span>
+              )}
+              {/* Up and down: it opens in place above the row and closes back into it. */}
+              {!iconOnly && <ChevronsUpDownIcon className="me-1.5 shrink-0 text-muted-foreground" />}
+            </CollapsibleTrigger>
+          </Collapsible>
+        </SidebarMenuItem>
+        {addAccountDialog}
+      </SidebarMenu>
+    )
   }
 
   return (
@@ -222,14 +342,47 @@ export function NavUser() {
         </DropdownMenu>
       </SidebarMenuItem>
 
-      <AddAccountDialog
-        open={addOpen}
-        onOpenChange={setAddOpen}
-        onAdded={(account) => {
-          refetch()
-          requestAccountSwitch(account.id)
-        }}
-      />
+      {addAccountDialog}
     </SidebarMenu>
+  )
+}
+
+/** One account in the touch region: a full-width 56 px row. The current account is marked
+ * and opens its settings; any other switches to it. */
+function TouchAccountRow({
+  account,
+  current,
+  needsUpdateLabel,
+  onSelect,
+}: {
+  account: AccountListItem
+  current: boolean
+  needsUpdateLabel: string
+  onSelect: () => void
+}) {
+  const email = accountAddress(account)
+  const name = nameFromEmail(email)
+  return (
+    <li>
+      <SidebarMenuButton
+        aria-current={current ? 'true' : undefined}
+        onClick={onSelect}
+        className="h-14 gap-2.5 px-2"
+      >
+        <Avatar>
+          <AvatarFallback>{formatInitials(name)}</AvatarFallback>
+        </Avatar>
+        <div className="grid min-w-0 flex-1 gap-0.5 text-start">
+          <span className="truncate text-sm font-semibold">{name}</span>
+          <span className="truncate text-xs text-muted-foreground">{email}</span>
+        </div>
+        {account.credentialStatus === 'needs_update' && (
+          <span className="shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-xs whitespace-nowrap text-amber-700 dark:text-amber-400">
+            {needsUpdateLabel}
+          </span>
+        )}
+        {current && <CheckIcon className="text-foreground" />}
+      </SidebarMenuButton>
+    </li>
   )
 }

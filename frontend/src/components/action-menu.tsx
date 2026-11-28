@@ -4,7 +4,7 @@
  * itself: inside a trigger the browser's own menu never opens, so a text field or the mail's
  * content must stay outside it. The innermost menu wins.
  */
-import { Fragment, type ReactElement, type ReactNode } from 'react'
+import { Fragment, useState, type ReactElement, type ReactNode } from 'react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -13,7 +13,9 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import { UnavailableMenuItem } from '@/components/unavailable'
+import { ActionSheet } from '@/components/ui/action-sheet'
 import { DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@/components/ui/dropdown-menu'
+import { useTouch } from '@/hooks/use-touch'
 
 export interface MenuAction {
   id: string
@@ -31,9 +33,29 @@ export interface MenuAction {
 /** Groups split by separators. Fewer than two actions, or none that can run now and none
  * with a reason to read: no menu, and the browser's opens. */
 export function ActionMenu({ groups, children }: { groups: MenuAction[][]; children: ReactElement }) {
+  const touch = useTouch()
+  const [sheetOpen, setSheetOpen] = useState(false)
   const shown = groups.filter((group) => group.length > 0)
   const all = shown.flat()
   if (all.length < 2 || all.every((action) => action.disabled && action.unavailableReason === undefined)) return children
+  if (touch) {
+    // The context menu stays shut and only reports that it was asked for: its trigger already
+    // tells a long press from a scroll and catches the context-menu key, and the sheet then
+    // opens in its place, with no submenu a finger would have to hold open.
+    return (
+      <>
+        <ContextMenu
+          open={false}
+          onOpenChange={(open) => {
+            if (open) setSheetOpen(true)
+          }}
+        >
+          <ContextMenuTrigger render={children} />
+        </ContextMenu>
+        <ActionSheet open={sheetOpen} onOpenChange={setSheetOpen} groups={shown} />
+      </>
+    )
+  }
   return (
     <ContextMenu>
       <ContextMenuTrigger render={children} />

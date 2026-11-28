@@ -41,6 +41,7 @@
   "shell.folderList.empty": "No folders",
   "shell.folderList.label": "Folders",
   "shell.folderList.openInNewTab": "Open in new tab",
+  "shell.folderList.moreActions": "More actions for {{folder}}",
   "shell.folderList.drafts_one": "{{folder}}, {{count}} draft",
   "shell.folderList.drafts_other": "{{folder}}, {{count}} drafts",
   "shell.folderList.unread_one": "{{folder}}, {{count}} unread",

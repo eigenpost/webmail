@@ -98,7 +98,7 @@ export function FilterPanel({ filters, onChange, unavailableReason, handleRef }:
         {/* No tooltip: a touch screen has no hover to show it. */}
         {button(openPanel)}
         <Sheet open={open} onOpenChange={changeOpen}>
-          <SheetContent side="bottom" className="max-h-[85svh] gap-0 overflow-y-auto">
+          <SheetContent side="bottom" className="motion-fade max-h-[85svh] gap-0 overflow-y-auto">
             <SheetHeader className="pb-0">
               <SheetTitle>{t('list.filters.title')}</SheetTitle>
             </SheetHeader>

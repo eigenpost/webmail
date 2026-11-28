@@ -50,6 +50,7 @@
   "list.body.loadMoreFailed": "Не удалось загрузить ещё",
   "list.body.retry": "Повторить",
   "list.body.messages": "Сообщения",
+  "list.newMail": "Новые письма",
   "list.bulkActions.deleteLoaded_one": "Удалить загруженные сообщения ({{count}})?",
   "list.bulkActions.deleteLoaded_few": "Удалить загруженные сообщения ({{count}})?",
   "list.bulkActions.deleteLoaded_many": "Удалить загруженные сообщения ({{count}})?",

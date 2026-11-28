@@ -32,6 +32,7 @@ import {
   ShieldCheckIcon,
   Trash2Icon,
   Undo2Icon,
+  MoreVerticalIcon,
 } from 'lucide-react'
 import { ApiError, isUidValidityChanged, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
 import { usePreference } from '@/hooks/use-preference'
@@ -39,7 +40,7 @@ import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
 import { ScheduledBar } from '@/components/scheduled-bar'
 import { useMessageContent } from '@/hooks/use-message-content'
-import { PaneToolbar } from '@/components/pane-toolbar'
+import { PaneBottomBar, PaneMenu, PaneToolbar } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { FOLDS, LOCAL_MESSAGE_ACTIONS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
 import { ActionMenu } from '@/components/action-menu'
@@ -427,7 +428,9 @@ export function MessageView({
 
   if (uid === null || folder === null) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
+      // A phone never shows an empty reading pane: this only ever flashed behind the list while the
+      // message slid away on Back.
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground max-md:hidden">
         <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
         <p className="text-sm">{t('reading.message.noneSelected')}</p>
       </div>
@@ -785,7 +788,8 @@ export function MessageView({
         : []),
     ],
     [
-      ...(onOpenInWindow
+      // A phone has no windows to open.
+      ...(onOpenInWindow && !compact
         ? [command('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, onOpenInWindow)]
         : []),
       command('download', t('reading.actions.download'), <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
@@ -796,6 +800,21 @@ export function MessageView({
     .filter((group) => group.length > 0)
     .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
+  // On a phone the bottom bar holds what is done to message after message (Archive or Restore,
+  // Delete, Unread, Move) ; Reply sits on the header with everything else
+  // in its menu beside it.
+  const allActions = [...toolbarGroups.flat(), ...menuGroups.flat()]
+  const pick = (ids: string[]) => ids.flatMap((id) => allActions.filter((action) => action.id === id))
+  const bottomActions = pick(['archive', 'restore', 'delete', 'markUnread', 'move']).map((action) =>
+    action.id === 'markUnread' ? { ...action, short: t('list.row.unread') } : action,
+  )
+  const headerReply = allActions.find((action) => action.id === 'reply')
+  const headerMenu = [
+    pick(['replyAll', 'forward', 'forwardAttachment']),
+    pick(['copy', 'flag', 'spam', 'filterLike']),
+    pick(['download', 'print', 'raw']),
+  ].filter((group) => group.length > 0)
+
   return (
     <div className="flex h-full min-w-0 flex-col">
       {/* The pane bar, which stays put while the message scrolls. Also the container the
@@ -805,6 +824,7 @@ export function MessageView({
           onBack={showBack ? onBack : undefined}
           backLabel={backLabel}
           showNavigation={showNavigation}
+          navigationAtEnd={compact}
           onPrevious={onPrevious}
           onNext={onNext}
           hasPrevious={hasPrevious}
@@ -812,10 +832,10 @@ export function MessageView({
           positionLabel={positionLabel}
           listSelecting={listSelecting}
           label={t('reading.actions.messageActions')}
-          groups={toolbarGroups}
+          groups={compact ? [] : toolbarGroups}
           // Before More: the line shows while the whole reply group does.
-          menuGroups={listSelecting ? null : menuGroups}
-          moreDivider={FOLDS.forward}
+          menuGroups={listSelecting || compact ? null : menuGroups}
+          moreDivider={compact ? undefined : FOLDS.forward}
           onClose={onClose}
         />
       </div>
@@ -849,6 +869,35 @@ export function MessageView({
                 date={content.rawDate}
                 ownAddresses={ownAddresses}
                 compact={compact}
+                actions={
+                  compact && !listSelecting ? (
+                    <div className="flex shrink-0 items-center gap-0.5 self-start">
+                      {headerReply?.kind === 'command' && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={headerReply.label}
+                          disabled={headerReply.disabled}
+                          onClick={headerReply.onSelect}
+                        >
+                          {headerReply.icon}
+                        </Button>
+                      )}
+                      {headerMenu.length > 0 && (
+                        <PaneMenu
+                          label={t('reading.actions.more')}
+                          groups={headerMenu}
+                          trigger={(props) => (
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} {...props}>
+                              <MoreVerticalIcon />
+                            </Button>
+                          )}
+                        />
+                      )}
+                    </div>
+                  ) : undefined
+                }
               />
               </div>
             </ActionMenu>
@@ -857,6 +906,12 @@ export function MessageView({
           <MessageBody content={content} />
         </div>
       </div>
+      {compact && (
+        <PaneBottomBar
+          label={t('reading.actions.messageActions')}
+          actions={listSelecting ? [] : bottomActions}
+        />
+      )}
 
 
       <ConfirmDeleteDialog

@@ -43,6 +43,7 @@
   "shell.folderList.empty": "Brak folderów",
   "shell.folderList.label": "Foldery",
   "shell.folderList.openInNewTab": "Otwórz w nowej karcie",
+  "shell.folderList.moreActions": "Więcej działań dla folderu {{folder}}",
   "shell.folderList.drafts_one": "{{folder}}, {{count}} wersja robocza",
   "shell.folderList.drafts_few": "{{folder}}, {{count}} wersje robocze",
   "shell.folderList.drafts_many": "{{folder}}, {{count}} wersji roboczych",

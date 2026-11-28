@@ -42,6 +42,7 @@
   "shell.folderList.empty": "Nenhuma pasta",
   "shell.folderList.label": "Pastas",
   "shell.folderList.openInNewTab": "Abrir em nova guia",
+  "shell.folderList.moreActions": "Mais ações para {{folder}}",
   "shell.folderList.drafts_one": "{{folder}}, {{count}} rascunho",
   "shell.folderList.drafts_many": "{{folder}}, {{count}} de rascunhos",
   "shell.folderList.drafts_other": "{{folder}}, {{count}} rascunhos",

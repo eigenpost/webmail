@@ -96,8 +96,9 @@ export interface FolderMenuExtras {
 }
 
 /** A folder's right-click items: Mark all as read; New subfolder…, Rename…, Move to;
- * Move up and down; Hide or Show; Delete all… or Empty Trash…, Delete folder…. A folder
- * the server made can't be renamed, moved, hidden or deleted. */
+ * Move up and down; Hide or Show; Delete all… or Empty Trash…, Delete folder…. The ones
+ * that remove mail or the folder come last, in their own group, so they never sit next to
+ * an everyday action. A folder the server made can't be renamed, moved, hidden or deleted. */
 export function folderMenuGroups(
   folder: Folder,
   specialFolders: SpecialFolders | null,
@@ -174,8 +175,8 @@ export function folderMenuGroups(
         icon: <Trash2Icon />,
         run: () => dialogs.deleteAll(folder.name),
         disabled: pending || folder.exists === 0,
-        // Emptying Trash or Spam can't be undone; Delete all moves to Trash, with Undo.
-        destructive: empties,
+        // Red like Delete folder even where Undo can bring the mail back: it clears a whole folder.
+        destructive: true,
       },
       ...(own
         ? [

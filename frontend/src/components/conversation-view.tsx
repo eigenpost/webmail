@@ -53,7 +53,7 @@ import {
 import type { ApiErrorCode, ConversationMember, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import type { MessageViewHandle } from '@/components/message-view'
-import { PaneToolbar } from '@/components/pane-toolbar'
+import { PaneBottomBar, PaneToolbar } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { LOCAL_MESSAGE_ACTIONS, paneCommand, type PaneAction } from '@/components/pane-action'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
@@ -776,7 +776,9 @@ export function ConversationView({
 
   if (anchor === null) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
+      // A phone never shows an empty reading pane: this only ever flashed behind the list while the
+      // message slid away on Back.
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground max-md:hidden">
         <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
         <p className="text-sm">{t('reading.message.noneSelected')}</p>
       </div>
@@ -854,7 +856,8 @@ export function ConversationView({
           ],
         ]
       : []),
-    ...(onOpenInWindow && anchor !== null
+    // A phone has no windows to open.
+    ...(onOpenInWindow && anchor !== null && !compact
       ? [
           [
             paneCommand('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, () =>
@@ -865,6 +868,19 @@ export function ConversationView({
       : []),
   ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
+  // On a phone the bottom bar holds what is done to conversation after conversation (Archive,
+  // Delete, Read or Unread, Move) ; Flag and Spam go in each message's
+  // own menu, beside its Reply.
+  const menuActions = menuGroups.flat()
+  const unreadShort = (action: PaneAction): PaneAction =>
+    action.id === 'markUnread' ? { ...action, short: t('list.row.unread') } : action
+  const bottomActions = [
+    ...conversationGroup.filter((action) => action.id === 'archive' || action.id === 'delete'),
+    ...menuActions.filter((action) => action.id === 'markRead' || action.id === 'markUnread').map(unreadShort),
+    ...menuActions.filter((action) => action.id === 'move'),
+  ]
+  const cardConversationActions = compact ? conversationGroup.filter((action) => action.id === 'flag' || action.id === 'spam') : undefined
+
   return (
     <div className="flex h-full min-w-0 flex-col">
       {/* The pane bar. Also the container the toolbar folds by: the pane's own width, not
@@ -874,6 +890,7 @@ export function ConversationView({
           onBack={onBack !== undefined && (singlePane || backLabel !== undefined) ? onBack : undefined}
           backLabel={backLabel}
           showNavigation={showNavigation}
+          navigationAtEnd={compact}
           onPrevious={onPrevious}
           onNext={onNext}
           hasPrevious={hasPrevious}
@@ -881,8 +898,8 @@ export function ConversationView({
           positionLabel={positionLabel}
           listSelecting={listSelecting}
           label={t('reading.actions.conversationActions')}
-          groups={listSelecting ? [] : [conversationGroup]}
-          menuGroups={listSelecting || menuGroups.length === 0 ? null : menuGroups}
+          groups={listSelecting || compact ? [] : [conversationGroup]}
+          menuGroups={listSelecting || compact || menuGroups.length === 0 ? null : menuGroups}
           onClose={onClose}
         />
       </div>
@@ -980,6 +997,7 @@ export function ConversationView({
                       onComposeStarted={onComposeStarted}
                       onOpenInWindow={onOpenInWindow && (() => onOpenInWindow(member))}
                       onFoldersChanged={onFoldersChanged}
+                      conversationActions={cardConversationActions}
                     />
                   ) : (
                     <CollapsedCard
@@ -995,6 +1013,12 @@ export function ConversationView({
           </ol>
         )}
       </div>
+      {compact && (
+        <PaneBottomBar
+          label={t('reading.actions.conversationActions')}
+          actions={listSelecting ? [] : bottomActions}
+        />
+      )}
 
       <ConfirmDeleteDialog
         open={confirmDeleteOpen}

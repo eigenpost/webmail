@@ -10,9 +10,12 @@ import {
   type MouseEventHandler,
   type ReactElement,
   type ReactNode,
+  useContext,
 } from 'react'
 import { ContextMenuItem } from '@/components/ui/context-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { NotifyContext } from '@/context/notify-context'
+import { useTouch } from '@/hooks/use-touch'
 import { cn } from '@/lib/utils'
 
 interface ControlProps {
@@ -30,6 +33,10 @@ interface ControlProps {
  */
 export function Unavailable({ reason, children }: { reason: string; children: ReactElement<ControlProps> }) {
   const ownKeyDown = children.props.onKeyDown
+  const touch = useTouch()
+  // A finger has no hover, so the tooltip never shows; the tap reports the reason instead.
+  // Read without the throwing hook: some screens render this outside the notice provider.
+  const notify = useContext(NotifyContext)
   const control = cloneElement(children, {
     'aria-disabled': true,
     'aria-description': reason,
@@ -43,6 +50,7 @@ export function Unavailable({ reason, children }: { reason: string; children: Re
     onClick: (event: MouseEvent) => {
       event.preventDefault()
       event.stopPropagation()
+      if (touch) notify?.({ tone: 'neutral', text: reason })
     },
     onKeyDown: (event: KeyboardEvent) => {
       if (event.key === 'Enter' || event.key === ' ') {

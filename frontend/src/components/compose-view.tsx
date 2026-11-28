@@ -92,7 +92,17 @@ import {
   withQuote,
 } from '@/components/compose/compose-helpers'
 
-const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
+const loadRichEditor = () => import('@/components/compose/rich-editor')
+const RichEditor = lazy(loadRichEditor)
+// Fetched once the mailbox is idle, so the first compose opens with its toolbar instead of drawing the
+// footer without it while the editor's code arrives. A failure here is only logged: compose loads it
+// again when opened, and shows the error then.
+if (typeof window !== 'undefined') {
+  const preload = () =>
+    void loadRichEditor().catch((error: unknown) => console.warn('Could not preload the compose editor', error))
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(preload)
+  else setTimeout(preload, 2000)
+}
 
 /** Reply/Reply-All/Forward pre-fill seed —
  * `message-view.tsx` builds this from the open message's envelope/decoded text
@@ -838,7 +848,7 @@ export function ComposeView({
                     variant="ghost"
                     size="xs"
                     onClick={() => setShowCc(true)}
-                    className="text-muted-foreground hover:text-foreground"
+                    className="text-muted-foreground hover:text-foreground pointer-coarse:min-w-11"
                   >
                     {t('compose.cc')}
                   </Button>
@@ -849,7 +859,7 @@ export function ComposeView({
                     variant="ghost"
                     size="xs"
                     onClick={() => setShowBcc(true)}
-                    className="text-muted-foreground hover:text-foreground"
+                    className="text-muted-foreground hover:text-foreground pointer-coarse:min-w-11"
                   >
                     {t('compose.bcc')}
                   </Button>
@@ -1051,7 +1061,7 @@ export function ComposeView({
       {/* Bottom toolbar: attachment and other message-actions, kept separate from the
           header's send/discard so it reads as a mail client's compose toolbar. */}
       {!fullySent && (
-        <div className="@container flex items-center gap-1 border-t bg-muted/20 p-2">
+        <div className="@container flex items-center gap-1 border-t bg-muted/20 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {rich && <div ref={setToolbarHost} className="flex min-w-0 items-center" />}
           <div className="flex items-center gap-0.5 rounded-full border bg-background p-0.5">
             <Button

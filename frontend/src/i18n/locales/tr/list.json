@@ -46,6 +46,7 @@
   "list.body.loadMoreFailed": "Daha fazlası yüklenemedi",
   "list.body.retry": "Yeniden dene",
   "list.body.messages": "İletiler",
+  "list.newMail": "Yeni posta",
   "list.bulkActions.deleteLoaded_one": "Yüklenen {{count}} ileti silinsin mi?",
   "list.bulkActions.deleteLoaded_other": "Yüklenen {{count}} ileti silinsin mi?",
   "list.bulkActions.deleteCount_one": "{{count}} ileti silinsin mi?",

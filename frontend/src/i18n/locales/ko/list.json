@@ -44,6 +44,7 @@
   "list.body.loadMoreFailed": "더 불러오지 못했습니다",
   "list.body.retry": "다시 시도",
   "list.body.messages": "메시지",
+  "list.newMail": "새 메일",
   "list.bulkActions.deleteLoaded_other": "불러온 메시지 {{count}}개를 삭제할까요?",
   "list.bulkActions.deleteCount_other": "메시지 {{count}}개를 삭제할까요?",
   "list.bulkActions.moveCount_other": "메시지 {{count}}개를 {{folder}}(으)로 이동할까요?",
