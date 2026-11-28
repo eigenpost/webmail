@@ -29,13 +29,13 @@ import { FOLDS, paneCommand, paneMenuGroups, type LabelRoom, type PaneAction } f
 const LABELLED: Record<LabelRoom, { button: string; text: string }> = {
   reply: {
     button:
-      'not-pointer-coarse:@min-[45rem]:w-auto not-pointer-coarse:@min-[45rem]:gap-1.5 not-pointer-coarse:@min-[45rem]:px-2.5 pointer-coarse:@min-[57rem]:w-auto pointer-coarse:@min-[57rem]:gap-1.5 pointer-coarse:@min-[57rem]:px-3',
-    text: 'hidden not-pointer-coarse:@min-[45rem]:inline pointer-coarse:@min-[57rem]:inline',
+      'not-pointer-coarse:@min-[47rem]:w-auto not-pointer-coarse:@min-[47rem]:gap-1.5 not-pointer-coarse:@min-[47rem]:px-2.5 pointer-coarse:@min-[61rem]:w-auto pointer-coarse:@min-[61rem]:gap-1.5 pointer-coarse:@min-[61rem]:px-3',
+    text: 'hidden not-pointer-coarse:@min-[47rem]:inline pointer-coarse:@min-[61rem]:inline',
   },
   actions: {
     button:
-      'not-pointer-coarse:@min-[56rem]:w-auto not-pointer-coarse:@min-[56rem]:gap-1.5 not-pointer-coarse:@min-[56rem]:px-2.5 pointer-coarse:@min-[68rem]:w-auto pointer-coarse:@min-[68rem]:gap-1.5 pointer-coarse:@min-[68rem]:px-3',
-    text: 'hidden not-pointer-coarse:@min-[56rem]:inline pointer-coarse:@min-[68rem]:inline',
+      'not-pointer-coarse:@min-[59rem]:w-auto not-pointer-coarse:@min-[59rem]:gap-1.5 not-pointer-coarse:@min-[59rem]:px-2.5 pointer-coarse:@min-[72rem]:w-auto pointer-coarse:@min-[72rem]:gap-1.5 pointer-coarse:@min-[72rem]:px-3',
+    text: 'hidden not-pointer-coarse:@min-[59rem]:inline pointer-coarse:@min-[72rem]:inline',
   },
 }
 

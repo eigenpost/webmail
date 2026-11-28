@@ -38,6 +38,7 @@ import {
   FolderInputIcon,
   MailIcon,
   MailOpenIcon,
+  ReplyIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   Trash2Icon,
@@ -810,6 +811,11 @@ export function ConversationView({
     specialFolders
       ? paneCommand('delete', t('reading.actions.delete'), <Trash2Icon />, requestDelete, { disabled, fold: 'delete', labelled: 'actions' })
       : null,
+    showsReadState
+      ? anyUnread
+        ? paneCommand('markRead', t('reading.actions.markRead'), <MailOpenIcon />, () => setRead(true), { disabled, fold: 'unread' })
+        : paneCommand('markUnread', t('reading.actions.markUnread'), <MailIcon />, () => setRead(false), { disabled, fold: 'unread' })
+      : null,
     paneCommand(
       'flag',
       anyFlagged ? t('reading.actions.unflag') : t('reading.actions.flag'),
@@ -847,15 +853,6 @@ export function ConversationView({
           ],
         ]
       : []),
-    ...(showsReadState
-      ? [
-          [
-            anyUnread
-              ? paneCommand('markRead', t('reading.actions.markRead'), <MailOpenIcon />, () => setRead(true), { disabled })
-              : paneCommand('markUnread', t('reading.actions.markUnread'), <MailIcon />, () => setRead(false), { disabled }),
-          ],
-        ]
-      : []),
     // A phone has no windows to open.
     ...(onOpenInWindow && anchor !== null && !compact
       ? [
@@ -868,18 +865,25 @@ export function ConversationView({
       : []),
   ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
-  // On a phone the bottom bar holds what is done to conversation after conversation (Archive,
-  // Delete, Read or Unread, Move) ; Flag and Spam go in each message's
-  // own menu, beside its Reply.
-  const menuActions = menuGroups.flat()
-  const unreadShort = (action: PaneAction): PaneAction =>
-    action.id === 'markUnread' ? { ...action, short: t('list.row.unread') } : action
+  // On a phone the bottom bar holds what is done to conversation after conversation, in the
+  // thumb's reach: Archive, Read or Unread, Reply (to the newest open message) and More. Delete
+  // waits in More, where a stray tap can't reach it, with Move, Flag and Spam.
+  const conversationActions = [...conversationGroup, ...menuGroups.flat()]
+  const pick = (ids: string[]) => ids.flatMap((id) => conversationActions.filter((action) => action.id === id))
+  const [bottomReply] = needingServer(
+    [
+      paneCommand('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void newestExpanded()?.reply(), {
+        disabled: newestExpandedKey === null,
+      }),
+    ],
+    offlineReason,
+  )
   const bottomActions = [
-    ...conversationGroup.filter((action) => action.id === 'archive' || action.id === 'delete'),
-    ...menuActions.filter((action) => action.id === 'markRead' || action.id === 'markUnread').map(unreadShort),
-    ...menuActions.filter((action) => action.id === 'move'),
+    ...pick(['archive', 'markRead']),
+    ...pick(['markUnread']).map((action) => ({ ...action, short: t('list.row.unread') })),
+    bottomReply,
   ]
-  const cardConversationActions = compact ? conversationGroup.filter((action) => action.id === 'flag' || action.id === 'spam') : undefined
+  const bottomMenu = [pick(['delete', 'move', 'flag', 'spam'])].filter((group) => group.length > 0)
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -997,7 +1001,6 @@ export function ConversationView({
                       onComposeStarted={onComposeStarted}
                       onOpenInWindow={onOpenInWindow && (() => onOpenInWindow(member))}
                       onFoldersChanged={onFoldersChanged}
-                      conversationActions={cardConversationActions}
                     />
                   ) : (
                     <CollapsedCard
@@ -1017,6 +1020,7 @@ export function ConversationView({
         <PaneBottomBar
           label={t('reading.actions.conversationActions')}
           actions={listSelecting ? [] : bottomActions}
+          menuGroups={listSelecting || bottomMenu.length === 0 ? null : bottomMenu}
         />
       )}
 

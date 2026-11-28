@@ -1009,7 +1009,7 @@ describe('MessageView', () => {
       expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
       await screen.findByRole('menuitem', { name: 'Forward as attachment' })
-      expect(screen.queryByRole('menuitem', { name: 'Mark as unread' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Mark as unread' })).not.toBeInTheDocument()
     })
 
     it('offers Archive when specialFolders.archive is null: its first use makes the folder', async () => {
@@ -1066,7 +1066,7 @@ describe('MessageView', () => {
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
       const unarchive = screen.getByRole('button', { name: 'Unarchive' })
-      expect(within(unarchive).getByText('Unarchive')).toHaveClass('hidden', 'not-pointer-coarse:@min-[56rem]:inline')
+      expect(within(unarchive).getByText('Unarchive')).toHaveClass('hidden', 'not-pointer-coarse:@min-[59rem]:inline')
       fireEvent.click(unarchive)
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 42, 'INBOX', 7))
@@ -1167,8 +1167,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Mark as unread' }))
 
       await waitFor(() =>
         expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 42, [], ['\\Seen'], 7),
@@ -1230,8 +1229,7 @@ describe('MessageView', () => {
       render(<MessageView accountId="test" folder="INBOX" uid={42} specialFolders={bothSpecialFolders} />)
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Mark as unread' }))
 
       await waitFor(() => expect(screen.getByText(/password changed/i)).toBeInTheDocument())
     })
@@ -1491,8 +1489,7 @@ describe('MessageView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
       await waitFor(() => expect(bottomMessage('alert')).toHaveTextContent(/^Message not found/))
 
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Mark as unread' }))
       await waitFor(() =>
         expect(bottomMessage('alert')).toHaveTextContent(/^Something went wrong performing that action$/),
       )
@@ -2112,8 +2109,7 @@ describe('MessageView toolbar by pane width', () => {
   it('narrow: Mark unread in More sends the same flags as the button', async () => {
     mockedSetMessageFlags.mockResolvedValue(undefined)
     const wide = await renderView()
-    fireEvent.click(screen.getByRole('button', { name: 'More' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark as unread' }))
     await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledTimes(1))
     const fromButton = mockedSetMessageFlags.mock.calls[0]
     wide.unmount()
@@ -2428,10 +2424,10 @@ describe('MessageView one toolbar', () => {
   }
 
   // The account here has no Spam folder: Report spam still shows (its first use makes one), and
-  // folds like the rest. Only its fold uses 58rem; 45rem would hide Reply's label class too.
+  // folds like the rest. No fold width is also a label's, so hiding one hides no label.
   it('reads Reply, Reply all, Forward | Archive, Delete, Flag, Report spam | More', async () => {
     await renderView()
-    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Flag', 'Report spam', 'More'])
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Mark as unread', 'Flag', 'Report spam', 'More'])
   })
 
   it('keeps the rest in More, in its own order', async () => {
@@ -2440,7 +2436,6 @@ describe('MessageView one toolbar', () => {
       'Move to',
       'Copy to',
       'Forward as attachment',
-      'Mark as unread',
       'Download',
       'Print',
       'View source',
@@ -2448,28 +2443,29 @@ describe('MessageView one toolbar', () => {
   })
 
   it('folds from the right: Flag goes to the top of More, above Move', async () => {
-    foldAt('58rem', '41rem')
+    foldAt('45rem', '49rem')
     await renderView()
-    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'More'])
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Mark as unread', 'More'])
     expect((await moreItems()).slice(0, 3)).toEqual(['Flag', 'Report spam', 'Move to'])
   })
 
-  it('a narrower pane folds Delete and Flag together, in reading order', async () => {
-    foldAt('58rem', '41rem', '37rem')
+  it('a narrower pane folds Delete, Unread and Flag together, in reading order', async () => {
+    foldAt('49rem', '45rem', '41rem', '37rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'More'])
-    expect((await moreItems()).slice(0, 4)).toEqual(['Delete', 'Flag', 'Report spam', 'Move to'])
+    expect((await moreItems()).slice(0, 5)).toEqual(['Delete', 'Mark as unread', 'Flag', 'Report spam', 'Move to'])
   })
 
   it('every action but Reply and More folds in the narrowest pane', async () => {
-    foldAt('18rem', '16rem', '21rem', '19rem', '33rem', '37rem', '48rem', '41rem', '53rem', '58rem')
+    foldAt('18rem', '16rem', '21rem', '19rem', '33rem', '37rem', '48rem', '41rem', '53rem', '45rem', '58rem', '49rem', '63rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'More'])
-    expect((await moreItems()).slice(0, 8)).toEqual([
+    expect((await moreItems()).slice(0, 9)).toEqual([
       'Reply all',
       'Forward',
       'Archive',
       'Delete',
+      'Mark as unread',
       'Flag',
       'Report spam',
       'Move to',
@@ -2534,7 +2530,7 @@ describe('MessageView review follow-up', () => {
     )
 
   describe('toolbar', () => {
-    it('reads Reply · Reply all · Forward | Archive · Delete · Flag · Report spam | More, in three groups', async () => {
+    it('reads Reply · Reply all · Forward | Archive · Delete · Unread · Flag · Report spam | More, in three groups', async () => {
       await renderView()
       expect(toolbarSequence()).toEqual([
         'Reply',
@@ -2543,6 +2539,7 @@ describe('MessageView review follow-up', () => {
         '|',
         'Archive',
         'Delete',
+        'Mark as unread',
         'Flag',
         'Report spam',
         '|',
@@ -2561,16 +2558,16 @@ describe('MessageView review follow-up', () => {
     it('labels Reply when the toolbar’s container has room, then Archive and Delete; the others stay icons', async () => {
       await renderView()
       const reply = within(toolbar()).getByRole('button', { name: 'Reply' })
-      expect(reply).toHaveClass('not-pointer-coarse:@min-[45rem]:w-auto', 'pointer-coarse:@min-[57rem]:w-auto')
+      expect(reply).toHaveClass('not-pointer-coarse:@min-[47rem]:w-auto', 'pointer-coarse:@min-[61rem]:w-auto')
       const label = within(reply).getByText('Reply')
-      expect(label).toHaveClass('hidden', 'not-pointer-coarse:@min-[45rem]:inline', 'pointer-coarse:@min-[57rem]:inline')
+      expect(label).toHaveClass('hidden', 'not-pointer-coarse:@min-[47rem]:inline', 'pointer-coarse:@min-[61rem]:inline')
       for (const name of ['Archive', 'Delete']) {
         const button = within(toolbar()).getByRole('button', { name })
-        expect(button).toHaveClass('not-pointer-coarse:@min-[56rem]:w-auto', 'pointer-coarse:@min-[68rem]:w-auto')
+        expect(button).toHaveClass('not-pointer-coarse:@min-[59rem]:w-auto', 'pointer-coarse:@min-[72rem]:w-auto')
         expect(within(button).getByText(name)).toHaveClass(
           'hidden',
-          'not-pointer-coarse:@min-[56rem]:inline',
-          'pointer-coarse:@min-[68rem]:inline',
+          'not-pointer-coarse:@min-[59rem]:inline',
+          'pointer-coarse:@min-[72rem]:inline',
         )
       }
       for (const name of ['Reply all', 'Forward', 'Flag']) {
@@ -2613,6 +2610,7 @@ describe('MessageView review follow-up', () => {
         '|',
         'Archive',
         'Delete',
+        'Mark as unread',
         'Flag',
         'Report spam',
         '|',

@@ -681,3 +681,63 @@ describe('ConversationView Spam / Not spam', () => {
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
   })
 })
+
+describe('ConversationView bars', () => {
+  /** The toolbar's visible buttons, by accessible name. */
+  const names = (toolbar: HTMLElement) =>
+    within(toolbar)
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '')
+
+  it('puts Unread beside Delete in the top bar on a wide screen', async () => {
+    serve(thread())
+    renderView()
+    await screen.findByText('Body 3')
+    const bar = screen.getByRole('toolbar', { name: 'Conversation actions' })
+    // A member is unread, so the conversation offers Mark as read.
+    expect(names(bar)).toEqual(['Archive', 'Delete', 'Mark as read', 'Flag', 'Report spam', 'More'])
+  })
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      media.restore()
+      media = installMatchMedia(390)
+    })
+
+    const bottomBar = () =>
+      screen
+        .getAllByRole('toolbar', { name: 'Conversation actions' })
+        .find((toolbar) => within(toolbar).queryByRole('button', { name: 'Archive' }) !== null) as HTMLElement
+
+    it("keeps Archive, Unread, Reply and More in the thumb's reach, and Delete in More", async () => {
+      serve([member(1, 1), member(3, 3)])
+      const onReply = vi.fn()
+      renderView({ onReply })
+      await screen.findByText('Body 3')
+      expect(names(bottomBar())).toEqual(['Archive', 'Mark as unread', 'Reply', 'More'])
+      expect(within(bottomBar()).getByRole('button', { name: 'Mark as unread' })).toHaveTextContent(/^Unread$/)
+
+      fireEvent.click(within(bottomBar()).getByRole('button', { name: 'Reply' }))
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+      expect(onReply.mock.calls[0][0]).toMatchObject({ origin: { uid: 3, action: 'reply' } })
+
+      fireEvent.click(within(bottomBar()).getByRole('button', { name: 'More' }))
+      const menu = await screen.findByRole('menu')
+      expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Delete', 'Move to', 'Flag', 'Report spam'])
+    })
+
+    it('in a thread each message keeps its own Reply; a lone one leaves it to the bar', async () => {
+      serve([member(1, 1), member(3, 3)])
+      const { unmount } = renderView()
+      await screen.findByText('Body 3')
+      expect(within(document.querySelector('ol') as HTMLElement).getAllByRole('button', { name: 'Reply' })).toHaveLength(1)
+      unmount()
+
+      serve([member(3, 3)])
+      renderView()
+      await screen.findByText('Body 3')
+      expect(screen.getAllByRole('button', { name: 'Reply' })).toHaveLength(1)
+      expect(bottomBar().contains(screen.getByRole('button', { name: 'Reply' }))).toBe(true)
+    })
+  })
+})
