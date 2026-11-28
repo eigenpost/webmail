@@ -25,6 +25,13 @@ RUN go mod download
 COPY backend/ ./
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/imapio ./cmd/server
 
+# The database migrations of this same version, run by the stack's `migrate` service before the
+# backend starts: `--target migrate`, published next to the webmail image. It stays above the last
+# stage: a build without --target makes the last stage, which must be the webmail.
+FROM migrate/migrate:v4.20.1 AS migrate
+COPY backend/migrations /migrations
+ENTRYPOINT ["sh", "-c", "migrate -path /migrations -database \"$IMAPIO_DATABASE_URL\" up"]
+
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/imapio /imapio
 COPY --from=web /app/frontend/dist /web
@@ -32,9 +39,3 @@ ENV IMAPIO_WEB_DIR=/web
 USER nonroot
 EXPOSE 8080
 ENTRYPOINT ["/imapio"]
-
-# The database migrations of this same version, run by the stack's `migrate` service before the
-# backend starts: `--target migrate`, published next to the webmail image.
-FROM migrate/migrate:v4.20.1 AS migrate
-COPY backend/migrations /migrations
-ENTRYPOINT ["sh", "-c", "migrate -path /migrations -database \"$IMAPIO_DATABASE_URL\" up"]

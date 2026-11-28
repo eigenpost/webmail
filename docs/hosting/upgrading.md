@@ -28,7 +28,7 @@ across the upgrade keeps working, and asks for a reload when it needs a file the
 Migrations only move forward, and an older `migrate` image refuses a database a newer one has changed,
 so the stack won't start on the old version alone. Go back with the dump from step 1:
 
-1. Set `IMAPIO_VERSION=0.4.0` in `.env.prod`, and put back that release's `compose.prod.yaml` if you
+1. Set `IMAPIO_VERSION` back to the release you came from in `.env.prod`, and put back that release's `compose.prod.yaml` if you
    replaced it.
 2. [Restore](backup.md#restore) the dump. Restoring drops the database first, which also removes what
    the newer migrations added.
