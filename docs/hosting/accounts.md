@@ -1,0 +1,171 @@
+# Accounts
+
+## Who may sign in
+
+`signin.allow` and `signin.block` in `config/imapio.yaml` decide it ([patterns](configuration.md#address-patterns)).
+Edit the file and restart, or use the `config` tool, which edits the file and leaves the restart to you:
+
+```sh
+imapio run --rm config show                                  # the lists and server domains
+imapio run --rm config domain-add example.com                # add a domain to signin.allow
+imapio run --rm config domain-remove example.com
+imapio run --rm config allow  signin '*.example.net'         # or addAccount
+imapio run --rm config block  signin bob@example.com
+imapio run --rm config unlist signin bob@example.com         # remove from allow and block
+imapio restart backend
+```
+
+From a checkout, with Docker, `make domain-add DOMAIN=example.com PROD=1` and friends (`allow`, `block`, `unlist` with
+`LIST=` and `ENTRY=`, `access`) do both steps. An invalid file stops the backend, and the log names
+the line.
+
+## Administrators
+
+`IMAPIO_BOOTSTRAP_ADMIN_EMAIL` makes one address an administrator at start, once it has signed in
+([Install](install.md#6-first-sign-in)). Administrators sign in at every webmail address and send
+invitations from Settings → Invitations.
+
+## Changing passwords
+
+Stalwart only, so far. Add the mail server to the domain's `servers` entry and restart:
+
+```yaml
+servers:
+  - domains: ["example.com"]
+    # imap, smtp ...
+    manage:
+      type: stalwart
+      url: "https://mail.example.com/jmap/"
+```
+
+People then change their mailbox password in Settings. Imapio needs no key for it: it acts as the
+person, with the password they just typed. The backend must reach that address from its container. Use
+`https`, since passwords travel to it. Other mail apps need the new password, and Stalwart signs out the
+account's OAuth apps.
+
+Never give Imapio a key with Stalwart's `sysAccountUpdate` permission: any credential holding it can
+take over the administrator account.
+
+## Forgot password
+
+Needs the above, plus a mailbox for Imapio's own mail (say `no-reply@example.com`, created on the mail
+server like any other) and the address for the links in it:
+
+```yaml
+webmail: "https://webmail.example.com"
+systemMail:
+  from: "Mail <no-reply@example.com>"
+  host: "mail.example.com"
+  port: 465
+  tls: "tls"
+  username: "no-reply@example.com"
+  auth: token
+```
+
+Give that mailbox an API key, put it in `.env.prod` as `IMAPIO_SYSTEM_MAIL_SECRET` and restart. With
+Stalwart, create the account first and add the key as a second step; it needs no password. For a mail
+server without token sign-in, leave out `auth` and use its password or an app password.
+
+The sign-in page then offers "Forgot password?", and Settings → Security asks for a recovery address
+outside the mailbox. A reset reuses the password Imapio already holds, sealed, not an admin key, so it
+works only for someone who has signed in here since their password last changed. Administrators, of
+Imapio or of the mail server, can't be reset this way. Check the first reset mail lands in an outside
+inbox and not in spam.
+
+## Invitations
+
+An invitation names a new mailbox and the person's current email, where it is sent. The mailbox is
+created when they open the link and choose a password, and that email becomes its recovery address.
+It needs "Forgot password?" above, and a key that can create mailboxes and nothing else.
+
+### Preparing Stalwart
+
+The repository's `scripts/setup-stalwart.sh` (download it from the release tag like the other files)
+creates both accounts Imapio uses (the system mailbox and a limited account for
+invitations) with an API key each, checks the invitation key is limited as it must be, and writes the
+keys to `.env.prod`. The domain must exist on the server already. It needs `bash` and `curl`:
+
+```sh
+scripts/setup-stalwart.sh --domain example.com --url https://mail.example.com/jmap/ \
+  --admin admin@example.com --env-file .env.prod --allow-ip 203.0.113.7
+```
+
+It asks for the administrator's password and doesn't keep it (`STALWART_ADMIN_PASSWORD` supplies it
+for an unattended run). `--allow-ip` limits the invitation key to the address Stalwart sees Imapio
+connect from. Safe to run again. It ends by printing the settings to add to `config/imapio.yaml`.
+
+By hand instead:
+
+1. In Stalwart, create an account for Imapio alone, say `mail-invites`, with the **User** role, no
+   password, and these permissions added and no others: `sysAccountCreate`, `sysAccountQuery`,
+   `sysDomainGet`, `sysDomainQuery`. Never `sysAccountUpdate`.
+2. Give it an API key through Stalwart's API (`x:ApiKey/set` with its `accountId`): its account form
+   refuses keys. Leave the key's permissions inherited, since narrowing them stops it creating, and
+   limit it to the address Stalwart sees Imapio connect from.
+
+Then, either way:
+
+3. Put the key in `.env.prod` as `IMAPIO_MAIL_ADMIN_KEY`, or in a file named by
+   `IMAPIO_MAIL_ADMIN_KEY_FILE`.
+4. Add `invitations: true` to the domain's `manage` and restart.
+
+Before each mailbox it creates, Imapio checks the key can't change other accounts, and refuses with a
+log line if it can.
+
+### Sending them
+
+From the machine, for any domain you allow, which is how a new domain gets its first mailbox:
+
+```sh
+imapio run --rm invite invite info@example.org alice@example.net   # new mailbox, their current email
+imapio run --rm invite invites                                     # list, with ids
+imapio run --rm invite invite-resend <id>
+imapio run --rm invite invite-cancel <id>
+```
+
+From a checkout, with Docker: `make invite ADDRESS=... EMAIL=... PROD=1`, `make invites PROD=1`,
+`make invite-resend ID=... PROD=1`, `make invite-cancel ID=... PROD=1`.
+
+Or as an administrator, in Settings → Invitations: pick the domain, type the user name. The inviting
+administrator gets an email when it's accepted; the command's invitations send none.
+
+## A webmail address per domain
+
+One Imapio can serve each client domain at its own address. Point that name's DNS at the machine, have
+the proxy serve it and pass the original `Host` on (Caddy does by default), and name it on the domain's
+`servers` entry:
+
+```yaml
+servers:
+  - domains: ["example.org"]
+    # imap, smtp, manage ...
+    webmail: "https://webmail.example.org"
+    brand:
+      name: "Example Co"
+      logo: "brands/example.svg"       # in config/brands/
+      icon: "brands/example-app.png"
+      accent: "#0a66c2"
+      radius: "0.375rem"
+      language: "de"
+      surfaces:
+        background: "#030303"
+```
+
+With `webmail`, the domain's people sign in only there; at other addresses they're told where to go,
+before any password is checked. Imapio's administrators sign in at every address. Reset, confirmation
+and invitation links for the domain use its address. Without `webmail`, the domain signs in anywhere and
+its links use the top-level `webmail`. Adding further mailboxes once signed in isn't limited by it.
+
+A brand shows on the sign-in page at its address, in the app for people on its domains, and as the
+sender name on Imapio's mail about them. [Every brand key](configuration.md#serversbrand).
+
+## Contacts on the mail server
+
+A domain whose mail server keeps address books (CardDAV) can say so, and contacts then live there, so
+phones see the same ones. Without it, Imapio keeps each person's contacts in its database:
+
+```yaml
+servers:
+  - domains: ["example.org"]
+    contacts: {type: carddav, url: "https://mail.example.org/dav/card/"}
+```
