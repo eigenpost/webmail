@@ -3,7 +3,7 @@ import { choose } from './choose'
 
 describe('choose', () => {
   // The backend picks system mail's language by the same table, so these rows must stay as written
-  // in the contract on both sides.
+  // in docs/api/preferences.md#test-vectors-language-choice on both sides.
   it.each<[number, string | null, string | null, string[], string]>([
     [1, 'de', 'ar', ['fr'], 'de'],
     [2, null, 'ar', ['de-DE'], 'ar'],

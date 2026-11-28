@@ -11,7 +11,7 @@
  * An expanded card is one message as the single-message pane shows it (`message-content.tsx`):
  * its header, body and attachments, with Reply, Reply all, Forward and More of its own. A
  * card replying to another member hides its trailing quote behind `•••`. The
- * toolbar acts on the conversation (contracts/conversations.md "Actions"): Archive, Delete
+ * toolbar acts on the conversation (docs/api/conversations.md#actions): Archive, Delete
  * and Move take the members in the folder read; read state and flags take them all.
  *
  * A message doesn't wait for its conversation: the row's envelope is enough

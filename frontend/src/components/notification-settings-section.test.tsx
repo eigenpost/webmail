@@ -1,4 +1,4 @@
-/** Settings → Notifications (contracts/notifications.md §2). */
+/** Settings → Notifications (docs/api/preferences.md#notifications). */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'

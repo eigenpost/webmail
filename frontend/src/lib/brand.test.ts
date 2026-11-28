@@ -47,7 +47,7 @@ describe('brand choice: address brand x person brand', () => {
   const person: Brand = { name: 'Person Co', light: null, dark: null }
   const earlier: Brand = { name: 'Earlier Co', light: null, dark: null }
 
-  // One row per line of the contract's brand table. "No one signed in" is the sign-out call;
+  // One row per line of docs/api/pages-and-branding.md#test-vectors-brand-choice. "No one signed in" is the sign-out call;
   // at an address without a brand the page load reads the stored copy, which /brand.js covers.
   const rows: {
     row: string

@@ -13,7 +13,7 @@
  * "Locate a specific person": the only recovery endpoint this feature's
  * contract defines (`POST /api/v1/admin/users/{userID}/2fa/disable`) takes a `userID`
  * path parameter directly — there is no search-by-name/email endpoint in this feature's
- * contract (contracts/auth-api.md, contracts/frontend-api.md's Admin section).
+ * contract (docs/api/accounts.md#administrators).
  * "Locating" a locked-out person is therefore, in practice, entering (or pasting, e.g.
  * from a support ticket) that person's known `userID` here before disabling their
  * two-factor authentication.

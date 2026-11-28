@@ -525,7 +525,8 @@ describe('buildMailDocument', () => {
   })
 })
 
-describe('setsColours (contract test vectors)', () => {
+// These cases pin which mail counts as setting its own colours.
+describe('setsColours', () => {
   const coloured = (html: string) => setsColours(sanitizeMail(html).html)
 
   it.each([
@@ -678,7 +679,7 @@ describe("a mail's own max-width in the frame", () => {
   })
 })
 
-// The contract's outgoing quote vectors. `restoreRemote` was not
+// The outgoing quote vectors (docs/api/compose-and-drafts.md#test-vectors-outgoing-quote). `restoreRemote` was not
 // built: `quoteForSending` sanitizes again with remote and `cid:` references kept.
 describe('quoteForSending (contract vectors)', () => {
   it.each([

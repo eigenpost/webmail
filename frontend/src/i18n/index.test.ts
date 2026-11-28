@@ -112,7 +112,8 @@ describe('setLanguage', () => {
 })
 
 describe('plural forms', () => {
-  // The backend picks the same categories for system mail; these are the contract's vectors.
+  // The backend picks the same categories for system mail; these are its vectors
+  // (docs/api/preferences.md#test-vectors-plural-forms).
   const VECTORS: [codes: string[], n: number, category: string][] = [
     [['en', 'de', 'es', 'it'], 1, 'one'],
     [['en', 'de', 'es', 'it'], 0, 'other'],

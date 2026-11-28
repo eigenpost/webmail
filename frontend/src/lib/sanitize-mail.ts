@@ -640,8 +640,8 @@ export function buildMailDocument(
 }
 
 /**
- * A quoted original as it goes into a sent reply or forward (the contract's outgoing
- * quote vectors pin it): sanitized like any mail, but with remote
+ * A quoted original as it goes into a sent reply or forward (the outgoing quote vectors in
+ * docs/api/compose-and-drafts.md#test-vectors-outgoing-quote pin it): sanitized like any mail, but with remote
  * and `cid:` references kept, so the recipient sees what the sender sent, and only the
  * body's content: `<head>`, `<style>` and `<link>` are dropped so the original's CSS
  * can't restyle the reply around it. Inline `style` attributes stay.

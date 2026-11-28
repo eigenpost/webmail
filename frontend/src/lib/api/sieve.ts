@@ -141,7 +141,7 @@ export async function getScript(
  * PUT /api/v1/accounts/{accountID}/sieve/scripts/{name}
  *
  * Sends `content` as the raw request body with `Content-Type: application/sieve` — not
- * JSON-wrapped, per contracts/rest-api.md's Sieve Amendment. Resolves on `204 No
+ * JSON-wrapped, per docs/api/filters-and-auto-reply.md#write-a-script. Resolves on `204 No
  * Content`; throws `ApiError` (`script_rejected` on `422`, among others) otherwise.
  */
 export async function putScript(

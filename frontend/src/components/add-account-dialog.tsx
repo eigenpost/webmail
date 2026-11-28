@@ -6,7 +6,7 @@
  * as the username unless one is given. The panel stays mounted while collapsed, so typed
  * values are kept and sent whether it is open or not.
  *
- * Errors stay inline (an open dialog, CLAUDE.md "Telling the user something"):
+ * Errors stay inline (an open dialog, docs/architecture.md "Telling the user something"):
  * 422 `discovery_failed` opens Advanced; 403 `account_not_allowed`; 422 `invalid_account`
  * keeps the server's message. The dialog never closes on an error.
  *

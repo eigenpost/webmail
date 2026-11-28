@@ -1,7 +1,7 @@
 /**
  * Which language to show: the person's choice, then the address's brand, then the browser, then
  * English. The backend picks the language of system mail by the same rule, so both sides must agree
- * on every case in the contract's table.
+ * on every case in docs/api/preferences.md#test-vectors-language-choice.
  */
 import { isShipped, languages, SOURCE_LANGUAGE } from './languages'
 

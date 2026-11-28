@@ -474,8 +474,8 @@ function MailboxView({
 
   // Conversations: the list groups replies when the setting is on and the
   // folder is not Drafts, Trash or Spam; the pane then opens a message with its
-  // conversation. Search lists messages, but a result opens its conversation too (spec
-  // edge case), judged by the result's own folder.
+  // conversation. Search lists messages, but a result opens its conversation too,
+  // judged by the result's own folder.
   const conversationsOn = usePreference('conversations')
   useWarmFolders(accountId, folders, conversationsOn)
   const listGroups =conversationsOn && folderGroupsConversations(selectedFolder, folders)

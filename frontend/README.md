@@ -2,21 +2,20 @@
 
 Mailbox-viewing UI for User Story 1 (live folder/message viewing), compose-and-send
 UI for User Story 2, and Sieve filter management UI for User Story 3, consuming the
-Go backend's REST contract documented in
-[`specs/002-existing-mailso-protocol-core/contracts/rest-api.md`](../specs/002-existing-mailso-protocol-core/contracts/rest-api.md) —
-that document is the source of truth for every endpoint this app calls
+Go backend's REST API documented in
+[`docs/api/`](../docs/api/README.md) —
+that documentation is the source of truth for every endpoint this app calls
 (`src/lib/api.ts`), including the send-endpoint amendment `sendMessage` wraps and the
 Sieve Amendment `listScripts`/`getScript`/`putScript`/`deleteScript`/`activateScript` wrap.
 
 Real mailbox login, multi-account management, credential recovery, two-factor
-authentication, and administrator recovery are implemented per
-[`specs/004-account-management-frontend`](../specs/004-account-management-frontend) —
-see that spec's `contracts/frontend-api.md` for the auth/account/2FA/admin endpoints
-`src/lib/api.ts` wraps.
+authentication, and administrator recovery are implemented against
+[`docs/api/accounts.md`](../docs/api/accounts.md), which covers the auth/account/2FA/admin
+endpoints `src/lib/api.ts` wraps.
 
 Set `VITE_API_BASE_URL` (see `.env.development`) to the backend's base URL; defaults to
-`http://localhost:8080` for local development against `cmd/server` (see the backend's
-`quickstart.md` for how to start a backend + test IMAP server to point this at).
+`http://localhost:8080` for local development against `cmd/server` (`make up` in the repository
+root starts a backend and a test mail server; see the root README).
 
 ## React + TypeScript + Vite
 

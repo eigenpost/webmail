@@ -165,7 +165,7 @@ export const LARGE_BULK_ACTION_THRESHOLD = 20
  * the normal accumulated list and a search view together) can hold colliding uids
  * that only differ by which folder they actually live in. Scoped to whatever is
  * currently rendered (loaded/paginated-in), never "every message in the folder"
- * (spec.md's Edge Cases) — see `visibleTargets` in `message-list.tsx` for what
+ * — see `visibleTargets` in `message-list.tsx` for what
  * "select all visible" actually iterates. */
 export type MessageSelection = Map<string, BulkTarget>
 

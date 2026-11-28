@@ -221,7 +221,7 @@ export function replyRecipients(
 }
 
 // ---------------------------------------------------------------------------
-// Subjects (contract vectors)
+// Subjects (docs/api/compose-and-drafts.md#test-vectors-reply-and-forward)
 
 // A prefix: the word, an optional bracketed counter ("Re[2]"), the colon.
 const prefix = (words: string) => new RegExp(`^(?:${words})\\s*(?:\\[\\d+\\])?\\s*:`, 'i')
@@ -296,7 +296,7 @@ export function forwardHeaderBlock(original: ReplyOriginal): string {
 }
 
 // ---------------------------------------------------------------------------
-// Thread headers (contract References vectors)
+// Thread headers (References vectors in docs/api/compose-and-drafts.md#test-vectors-reply-and-forward)
 
 const messageIdPattern = /<[^<>\s@]+@[^<>\s]+>/g
 const MAX_REFERENCES = 11

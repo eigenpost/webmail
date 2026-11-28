@@ -1,5 +1,5 @@
 // A file, not inline in index.html, because the page's CSP allows only scripts from Imapio
-// (specs/024). Keep the keys in sync with LOCAL_KEY and LEGACY_THEME_KEY in
+// (docs/api/pages-and-branding.md#page-security-policy). Keep the keys in sync with LOCAL_KEY and LEGACY_THEME_KEY in
 // src/lib/preferences.ts. Runs before paint so theme, density, text size, contrast
 // and motion never flash. The copy's pending change wins over its prefs (null =
 // removed); the old key is read only until the app moves it into the copy.

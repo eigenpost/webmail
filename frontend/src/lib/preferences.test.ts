@@ -37,7 +37,7 @@ function patched(stored: Preferences, patch: PreferencesPatch): Preferences {
   return applyPatch(stored, patch)
 }
 
-describe('contract test vectors (contracts/preferences.md)', () => {
+describe('contract test vectors (docs/api/preferences.md#test-vectors-preferences)', () => {
   it('{"theme":"dark"} on {} stores the theme', () => {
     expect(patched({}, { theme: 'dark' })).toEqual({ theme: 'dark' })
   })
@@ -313,7 +313,7 @@ describe('attributes on <html>', () => {
   })
 })
 
-// The folder order rows from the contract.
+// The folder order rows (docs/api/preferences.md#test-vectors-folder-order).
 describe('folder order (contract vectors)', () => {
   it.each([
     [['Work', 'Bills'], true],
@@ -336,7 +336,7 @@ describe('folder order (contract vectors)', () => {
   })
 })
 
-// The notification preference rows from the contract.
+// The notification preference rows (docs/api/preferences.md#notifications).
 describe('notification preferences (contract vectors)', () => {
   it('absent: off, no sound, system on, no banner, full detail, the Inbox', () => {
     expect(preferenceOf({}, 'notifications')).toBe(false)

@@ -127,7 +127,7 @@ export function clearJunkKeyword(accountId: string, targets: BulkTarget[]): void
     .catch((err: unknown) => console.warn('Removing $Junk after Undo failed', err))
 }
 
-/** The bottom message after a move (contracts/notices.md "Message list"). */
+/** The bottom message after a move: what it says for each kind of move. */
 export function describeUndo(undo: PendingUndo | PendingBulkUndo): string {
   if (undo.type === 'single') return describeMove(undo.kind, undo.destFolder)
   if (undo.kind === 'bulk_spam') return describeMove('spam', undo.destFolder)

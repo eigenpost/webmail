@@ -167,8 +167,7 @@ export interface CopyMessageResponse {
 
 /**
  * Mirrors the folder contract's `POST .../messages/bulk` request/response shapes
- * (`006-search-and-folder-management-frontend`'s `contracts/frontend-api.md`, User
- * Story 5). One entry of a `BulkActionRequest`'s `targets` array — a message address
+ * (docs/api/messages.md#bulk-actions). One entry of a `BulkActionRequest`'s `targets` array — a message address
  * spanning both `folder` and `uid` since bulk targets (especially from an all-folders
  * search) can live in different folders, unlike the single-message endpoints which take
  * `folder` as a separate path segment.
@@ -303,7 +302,7 @@ export interface ApiErrorBody {
   signInAt?: string
 }
 
-/** Mirrors `contracts/rest-api.md`'s send-endpoint amendment request shape. */
+/** Mirrors the send request shape (docs/api/compose-and-drafts.md#send). */
 export interface SendMessageAttachment {
   filename: string
   mimeType: string
@@ -393,7 +392,7 @@ export interface SendMessageResponse {
 /** The drafts contract's `sentCopy` values. */
 export type SentCopyOutcome = 'saved' | 'server' | 'failed'
 
-/** Mirrors `contracts/rest-api.md`'s Sieve Amendment `GET .../sieve/scripts` list entries. */
+/** Mirrors the `GET .../sieve/scripts` list entries (docs/api/filters-and-auto-reply.md#list-scripts). */
 export interface ScriptSummary {
   name: string
   active: boolean
@@ -401,7 +400,7 @@ export interface ScriptSummary {
   imapio?: boolean
 }
 
-/** Mirrors `contracts/rest-api.md`'s Sieve Amendment `GET .../sieve/scripts/{name}` response. */
+/** Mirrors the `GET .../sieve/scripts/{name}` response (docs/api/filters-and-auto-reply.md#read-a-script). */
 export interface SieveScript {
   name: string
   content: string
