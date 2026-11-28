@@ -40,7 +40,7 @@ for x86 and ARM.
 
 ```sh
 mkdir -p /opt/imapio && cd /opt/imapio
-base=https://raw.githubusercontent.com/imapio/webmail/v0.4.0
+base=https://raw.githubusercontent.com/imapio/webmail/v0.4.1
 curl -fsSLO "$base/compose.prod.yaml"
 curl -fsSLO "$base/.env.prod.example"
 curl -fsSLO "$base/backend/imapio.example.yaml"
