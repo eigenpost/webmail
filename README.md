@@ -69,6 +69,15 @@ make seed    # sample folders and mail
 Open http://localhost:8080. `make test` and `make test-integration` run the test suites;
 [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 
+## What's next
+
+- **AI assistants, on your own server**: an MCP server, so Claude, ChatGPT and other assistants can search,
+  read and summarise your mail and draft replies, while you stay the one who sends.
+- **Google and Microsoft accounts**: sign in with Google and Microsoft, including Outlook and Microsoft 365,
+  and more mail servers tested.
+- **A live demo** to try it without installing anything.
+- **The rest of Imapio**: the mail server, one sign-in across the products, and an admin panel.
+
 ## Security
 
 Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
