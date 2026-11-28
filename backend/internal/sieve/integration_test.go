@@ -44,7 +44,7 @@ func integrationSieveConfig(t *testing.T) SieveConfig {
 	pass := os.Getenv("IMAPIO_TEST_SIEVE_PASS")
 
 	if host == "" || portStr == "" || user == "" || pass == "" {
-		t.Skip("set IMAPIO_TEST_SIEVE_HOST/_PORT/_USER/_PASS to run integration tests against a real ManageSieve server (see quickstart.md Sieve Amendment §9)")
+		t.Skip("set IMAPIO_TEST_SIEVE_HOST/_PORT/_USER/_PASS to run integration tests against a real ManageSieve server (make test-integration sets them, see compose.test.yaml)")
 	}
 
 	port, err := strconv.Atoi(portStr)

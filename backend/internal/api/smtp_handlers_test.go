@@ -14,8 +14,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
-// The send endpoint from contracts/rest-api.md's "Amendment (2026-07-25):
-// send endpoint" is built with:
+// The send endpoint from docs/api/compose-and-drafts.md#send is built with:
 //
 //	func NewSmtpHandlers(sender smtp.Sender, resolveConfig SmtpConfigResolver, resolveIMAP ImapResolver, locks *AccountLocks) http.Handler
 //
@@ -78,7 +77,7 @@ var testAccountSMTPConfig = smtp.SMTPConfig{
 }
 
 // sendMessageRequest / sendMessageAttachment mirror the JSON request shape
-// documented in contracts/rest-api.md's send-endpoint amendment.
+// documented in docs/api/compose-and-drafts.md#send.
 type sendMessageRequest struct {
 	From        string                      `json:"from"`
 	To          []string                    `json:"to,omitempty"`
@@ -174,7 +173,7 @@ func TestSendMessage_OK_FullAccept(t *testing.T) {
 }
 
 func TestSendMessage_OK_PartialRejection(t *testing.T) {
-	// contracts/rest-api.md: 200 OK even for a partial per-recipient
+	// 200 OK even for a partial per-recipient
 	// rejection — not an HTTP-level failure.
 	reqBody, err := json.Marshal(sendMessageRequest{
 		From:     "me@example.com",

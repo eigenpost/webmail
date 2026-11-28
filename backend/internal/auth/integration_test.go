@@ -56,7 +56,7 @@ func integrationStore(t *testing.T) *PostgresStore {
 
 	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to run integration tests against a real PostgreSQL database (see quickstart.md §2); migrations must already be applied")
+		t.Skip("set IMAPIO_TEST_DATABASE_URL to run integration tests against a real PostgreSQL database (make test-integration sets it, see compose.test.yaml); migrations must already be applied")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

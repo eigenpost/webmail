@@ -237,7 +237,7 @@ func main() {
 		// already scoped/owner-checked internally
 		// (RemoveAccount's own store.GetMailAccount(ctx, userID, accountID)
 		// call is the ownership check for DELETE). Registered as precise,
-		// non-subtree patterns (matching contracts/rest-api.md's existing
+		// non-subtree patterns (matching the existing
 		// coexistence pattern for "POST .../messages" and ".../sieve/"
 		// alongside the broader "/api/v1/accounts/" IMAP subtree below):
 		// "GET|POST /api/v1/accounts" (no trailing slash) only matches that
@@ -246,8 +246,8 @@ func main() {
 		// registers one level deeper, so none of these collide.
 		// PUT .../credentials needs no
 		// RequireAccountOwnership wrapping either -- Service.
-		// UpdateCredentials is itself scoped to (userID, accountID)
-		// (contracts/auth-engine.go.md), exactly like AddAccount/
+		// UpdateCredentials is itself scoped to (userID, accountID),
+		// exactly like AddAccount/
 		// RemoveAccount above.
 		correspondentsCache := api.NewCorrespondentsCache()
 		conversationIndexes := api.NewConversationIndexes()
@@ -268,8 +268,7 @@ func main() {
 		// Both admin endpoints need only RequireAccessToken, same reasoning
 		// as the account-management routes above: auth.Service.
 		// AdminDisableTwoFactor/ListRecoveryActions themselves re-verify the
-		// caller's administrator role (contracts/auth-engine.go.md,
-		// ErrNotAdministrator) rather than trusting anything derived here,
+		// caller's administrator role (ErrNotAdministrator) rather than trusting anything derived here,
 		// so no separate "require administrator" middleware exists --
 		// admin_handlers.go's own error mapping is the only enforcement
 		// point needed at this layer.

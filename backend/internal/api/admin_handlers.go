@@ -9,13 +9,13 @@ import (
 )
 
 // NewAdminHandlers builds an http.Handler serving the administrator-only
-// account-recovery endpoints from contracts/auth-api.md:
+// account-recovery endpoints from docs/api/accounts.md#administrators:
 // POST /api/v1/admin/users/{userID}/2fa/disable and
 // GET /api/v1/admin/recovery-actions. Every handler here
 // requires an authenticated caller (UserFromContext, set by RequireAccessToken
 // -- see cmd/server/main.go's wiring); whether that caller
 // is actually an administrator is re-verified inside auth.Service itself
-// (contracts/auth-engine.go.md, ErrNotAdministrator), never trusted from
+// (ErrNotAdministrator), never trusted from
 // the request here -- this handler layer only maps that sentinel to the
 // documented 403 administrator_required response.
 func NewAdminHandlers(service auth.Service) http.Handler {
@@ -46,9 +46,8 @@ func handleAdminDisableTwoFactor(service auth.Service) http.HandlerFunc {
 				})
 				return
 			}
-			// Any other failure means targetUserID doesn't exist
-			// (contracts/auth-api.md: "404 Not Found -- {userID} doesn't
-			// exist").
+			// Any other failure means targetUserID doesn't exist,
+			// which the contract answers with 404 Not Found.
 			writeJSON(w, http.StatusNotFound, map[string]any{
 				"error":   "not_found",
 				"message": "user not found",
@@ -60,7 +59,7 @@ func handleAdminDisableTwoFactor(service auth.Service) http.HandlerFunc {
 	}
 }
 
-// recoveryActionResponse mirrors one entry of contracts/auth-api.md's
+// recoveryActionResponse mirrors one entry of the
 // GET /api/v1/admin/recovery-actions "actions" list shape.
 type recoveryActionResponse struct {
 	ID                  string    `json:"id"`

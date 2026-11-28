@@ -12,8 +12,7 @@ import (
 )
 
 // deactivateAllName is the reserved URL-safe literal name
-// (contracts/rest-api.md Sieve Amendment's `POST .../{name}/activate`
-// endpoint) standing in for RFC 5804's SETACTIVE "" deactivate-all form, so
+// (docs/api/filters-and-auto-reply.md#activate-a-script) standing in for RFC 5804's SETACTIVE "" deactivate-all form, so
 // the activate endpoint shape stays a plain `POST .../{name}/activate` for
 // both "activate this script" and "deactivate Sieve entirely" instead of
 // branching on a query parameter.
@@ -25,16 +24,15 @@ const deactivateAllName = "-"
 type SieveConfigResolver func(ctx context.Context, accountID string) (sieve.SieveConfig, error)
 
 // NewSieveHandlers builds an http.Handler serving the five Sieve filter
-// management endpoints from contracts/rest-api.md's "Amendment
-// (2026-07-26): Sieve filter management endpoints", backed by the given
+// management endpoints from docs/api/filters-and-auto-reply.md#sieve-scripts,
+// backed by the given
 // Manager. resolveConfig maps the {accountID} path value to the
 // sieve.SieveConfig the Manager should use, mirroring how NewSmtpHandlers
 // takes a resolveConfig closure (cmd/server/main.go wires the per-account
 // resolver over the auth store). Every handler resolves
 // SieveConfig first and maps a config.ErrSieveNotConfigured result to 404
-// sieve_not_configured before any Manager/ManageSieve call is attempted, per
-// the amendment's intro and contracts/sieve-engine.go.md's "Not-configured
-// is not an error type on this interface" note.
+// sieve_not_configured before any Manager/ManageSieve call is attempted:
+// not being configured is not an error type on the Manager interface.
 func NewSieveHandlers(manager sieve.Manager, resolveConfig SieveConfigResolver) http.Handler {
 	mux := http.NewServeMux()
 
@@ -48,7 +46,7 @@ func NewSieveHandlers(manager sieve.Manager, resolveConfig SieveConfigResolver) 
 }
 
 // scriptSummaryResponse / scriptResponse mirror the JSON shapes documented
-// in contracts/rest-api.md's Sieve Amendment.
+// in docs/api/filters-and-auto-reply.md#list-scripts and #read-a-script.
 type scriptSummaryResponse struct {
 	Name   string `json:"name"`
 	Active bool   `json:"active"`
@@ -96,7 +94,7 @@ func handleGetScript(manager sieve.Manager, resolveConfig SieveConfigResolver) h
 		script, err := manager.GetScript(r.Context(), cfg, name)
 		if err != nil {
 			// GetScript's only per-name failure mode is "no such script" on
-			// the server, which contracts/rest-api.md's GET endpoint
+			// the server, which the GET endpoint
 			// documents as 404 not_found rather than 422 script_rejected.
 			writeSieveError(w, r, err, true)
 			return
@@ -261,8 +259,8 @@ func activateWithAutoReply(ctx context.Context, manager sieve.Manager, cfg sieve
 }
 
 // resolveSieveConfig resolves {accountID} to a sieve.SieveConfig, writing
-// the shared 404 sieve_not_configured response (contracts/rest-api.md Sieve
-// Amendment intro) when the account has none, before any Manager call is
+// the shared 404 sieve_not_configured response
+// (docs/api/filters-and-auto-reply.md#sieve-scripts) when the account has none, before any Manager call is
 // attempted. Returns a non-nil error (already written to w) when resolution
 // failed, signaling the caller to stop handling the request.
 func resolveSieveConfig(w http.ResponseWriter, r *http.Request, resolveConfig SieveConfigResolver) (sieve.SieveConfig, error) {

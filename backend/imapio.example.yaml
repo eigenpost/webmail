@@ -1,4 +1,4 @@
-# Imapio operator configuration (specs/016-client-sign-in).
+# Imapio operator configuration: docs/hosting/configuration.md#operator-file-configimapioyaml
 #
 # Point IMAPIO_CONFIG at a copy of this file. It is read once at start-up:
 # edits apply on restart, and an invalid file stops the server with the error.
@@ -40,7 +40,8 @@ servers:
     username: "email"        # log in with the full address, or "localpart"
     # Tell these hosts each connection's client address (PROXY protocol), so the mail server limits
     # and bans that client instead of every Imapio user. The server must trust Imapio's network for
-    # it, and then refuses connections without it: docs/deploy.md has the order. Default false.
+    # it, and then refuses connections without it: the order is in
+    # docs/hosting/network.md#the-clients-address-at-the-mail-server. Default false.
     # proxyProtocol: true
     # This domain's own webmail address, which its links use. With it, its people sign in only there
     # (signIn: own); signIn: any lets them sign in at any address. Without it, as the default below.
@@ -54,7 +55,7 @@ servers:
     # manage:
     #   type: stalwart
     #   url: "https://mail.example.com/jmap/"
-    #   invitations: true   # needs systemMail and IMAPIO_MAIL_ADMIN_KEY: docs/deploy.md
+    #   invitations: true   # needs systemMail and IMAPIO_MAIL_ADMIN_KEY: docs/hosting/accounts.md#invitations
 
 # Used when no servers entry matches (optional). Without it, unmatched
 # domains are discovered automatically. Logs in with the full address.

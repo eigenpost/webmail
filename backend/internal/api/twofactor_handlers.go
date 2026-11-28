@@ -10,7 +10,8 @@ import (
 )
 
 // NewTwoFactorHandlers builds an http.Handler serving the caller's own
-// two-factor-authentication endpoints from contracts/auth-api.md:
+// two-factor-authentication endpoints from
+// docs/api/accounts.md#two-factor-authentication:
 // POST /api/v1/auth/2fa/enroll, /verify, /disable, and
 // /recovery-codes/regenerate. Every handler here requires an authenticated
 // caller (UserFromContext, set by RequireAccessToken -- see
@@ -91,7 +92,7 @@ func handleEnrollTwoFactor(service auth.Service, trustProxy []netip.Prefix) http
 	}
 }
 
-// twoFactorCodeRequestBody mirrors contracts/auth-api.md's
+// twoFactorCodeRequestBody mirrors the
 // POST /api/v1/auth/2fa/verify (and POST /api/v1/auth/login/2fa's "code"
 // field, defined separately in auth_handlers.go alongside
 // pendingLoginToken) request shape.

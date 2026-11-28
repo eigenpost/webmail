@@ -1,6 +1,6 @@
 -- 0004_user_preferences.up.sql
 --
--- Spec 020 (settings and preferences), data-model.md: one JSON document of
+-- One JSON document of
 -- display choices per Imapio User, not per mail account. Known fields are
 -- validated by the backend before they are written; unknown fields are kept
 -- as sent. The backend keeps the document at most 4 KiB.

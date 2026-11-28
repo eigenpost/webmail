@@ -31,11 +31,9 @@ type User struct {
 	// TwoFactorEnabled is a computed, not-persisted convenience field: true
 	// when this User has an active (not merely pending) Two-Factor
 	// Credential. It is populated by Service.CurrentUser (and left false by
-	// Store methods, which have no notion of it) so contracts/auth-api.md's
+	// Store methods, which have no notion of it) so the
 	// GET /api/v1/auth/session response can report it without a second
-	// round trip at the handler layer -- an intentional, additive extension
-	// beyond contracts/auth-engine.go.md's minimal User shape, not a
-	// deviation from any documented field list.
+	// round trip at the handler layer.
 	TwoFactorEnabled bool
 }
 

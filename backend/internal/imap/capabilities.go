@@ -117,8 +117,7 @@ func (s *Session) condstoreAvailable(ctx context.Context) bool {
 //     get the command rejected rather than gracefully ignored.
 //
 // NOTE on scope: nothing in the current public Engine contract
-// (contracts/engine.go.md's ListMessages(ctx, folder, window)
-// ([]MessageSummary, error)) or FetchWindow exposes a caller-facing "only
+// (ListMessages(ctx, folder, window) ([]MessageSummary, error)) or FetchWindow exposes a caller-facing "only
 // messages changed since X" input, so there is no ChangedSince value for
 // ListMessages to supply to imap.FetchOptions today. Enabling CondStore on
 // SELECT is the full extent of what's meaningfully actionable at this layer

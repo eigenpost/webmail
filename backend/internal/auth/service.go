@@ -41,8 +41,7 @@ type LoginResult struct {
 }
 
 // AccountSummary is the caller-facing view of a Mail Account -- never
-// includes any Secret field (contracts/auth-engine.go.md's behavioral
-// contract).
+// includes any Secret field.
 type AccountSummary struct {
 	ID               string
 	IMAPUsername     string
@@ -108,9 +107,8 @@ type TwoFactorEnrollment struct {
 	ProvisioningURI string // otpauth:// URI for QR-code rendering
 }
 
-// Service is the account-management capability internal/api consumes
-// (contracts/auth-engine.go.md). All methods respect ctx cancellation
-// (Constitution Principle I).
+// Service is the account-management capability internal/api consumes.
+// All methods respect ctx cancellation.
 type Service interface {
 	// Login signs a person in by address and password, in this order: the
 	// address is normalised (an invalid
@@ -250,9 +248,9 @@ type Service interface {
 	// two-tier auth design's second tier (access_token.go). Called by Login/
 	// CompleteTwoFactorLogin on every successful login, and by
 	// GET /api/v1/auth/session on every call (its "silent refresh" dual
-	// role, contracts/auth-api.md). Does no I/O, but still respects ctx
+	// role, docs/api/accounts.md#session). Does no I/O, but still respects ctx
 	// cancellation like every other Service method, for interface
-	// consistency (Constitution Principle I).
+	// consistency.
 	MintAccessToken(ctx context.Context, user User) (token string, expiresAt time.Time, err error)
 
 	// PasswordChangeSupported reports whether the person's mail server has a way

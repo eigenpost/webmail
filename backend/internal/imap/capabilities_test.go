@@ -100,7 +100,7 @@ func hasCapabilityFold(caps map[string]bool, name string) bool {
 // extension produces a different *internal* fetch path (baseline FETCH
 // instead of CONDSTORE CHANGEDSINCE) rather than an error surfaced to the
 // caller. The assertion is limited to "no error, correct results", since
-// contracts/engine.go.md does not expose which internal fetch strategy was
+// the Engine interface does not expose which internal fetch strategy was
 // used.
 func TestListMessages_CondstoreAbsent_DegradesWithoutError(t *testing.T) {
 	messages := []fakeMessage{

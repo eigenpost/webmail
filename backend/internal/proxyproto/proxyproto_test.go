@@ -13,7 +13,7 @@ import (
 
 const sig = "0d0a0d0a000d0a515549540a"
 
-// The proxy-header contract's test vectors.
+// The vectors in docs/api/server-config.md#test-vectors-proxy-header.
 func TestHeaderVectors(t *testing.T) {
 	dest4 := netip.MustParseAddrPort("192.0.2.1:993")
 	tests := []struct {

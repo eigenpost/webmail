@@ -131,7 +131,7 @@ func TestFetchBodyPart_Streaming(t *testing.T) {
 // TestFetchBodyPart_NotFound covers the case where the requested UID does
 // not exist in the selected folder.
 //
-// Ambiguity note (Engine-layer error taxonomy): contracts/rest-api.md
+// Ambiguity note (Engine-layer error taxonomy): docs/api/messages.md#parts
 // documents "404 Not Found if uid/partPath doesn't resolve to an existing
 // part" as REST-layer behavior, but errors.go's current sentinel taxonomy
 // (ErrReauthRequired, ErrUnavailable, ErrUnsupported) has no "not found"

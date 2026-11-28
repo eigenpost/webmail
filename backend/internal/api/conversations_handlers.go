@@ -33,7 +33,7 @@ const (
 )
 
 // ConversationIndexes keeps one index per account and folder. It is
-// disposable (constitution: caches are rebuildable): nothing in it is
+// disposable (a cache is always rebuildable): nothing in it is
 // persisted, and every request checks it against the server first.
 type ConversationIndexes struct {
 	now func() time.Time

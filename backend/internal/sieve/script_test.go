@@ -73,7 +73,7 @@ func TestInsertRules_SampleScripts(t *testing.T) {
 	}
 }
 
-// TestInsertRules_Layout is the contract's script layout: the require line
+// TestInsertRules_Layout is docs/api/filters-and-auto-reply.md#script-layout: the require line
 // first, the auto-reply, then the rules, then the rest.
 func TestInsertRules_Layout(t *testing.T) {
 	autoReply := mustBlock(t, AutoReply{On: true, Subject: "Away", Body: "Back.", Days: 7}, "")

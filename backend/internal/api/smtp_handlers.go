@@ -19,7 +19,7 @@ import (
 type SmtpConfigResolver func(ctx context.Context, accountID string) (smtp.SMTPConfig, error)
 
 // NewSmtpHandlers builds an http.Handler serving the send endpoint from
-// contracts/rest-api.md's "Amendment (2026-07-25): send endpoint", backed by
+// docs/api/compose-and-drafts.md#send, backed by
 // the given Sender. resolveConfig maps the {accountID} path value to the
 // smtp.SMTPConfig Sender.Send should use, mirroring how NewImapHandlers
 // takes a live Engine (cmd/server/main.go wires a real per-account
@@ -27,7 +27,7 @@ type SmtpConfigResolver func(ctx context.Context, accountID string) (smtp.SMTPCo
 //
 // resolveIMAP and locks serve the steps after a
 // successful send: saving a copy to Sent and removing a resumed draft
-// (contracts/drafts-api.md). locks must be the instance NewDraftHandlers
+// (docs/api/compose-and-drafts.md#send). locks must be the instance NewDraftHandlers
 // uses.
 func NewSmtpHandlers(sender smtp.Sender, resolveConfig SmtpConfigResolver, resolveIMAP ImapResolver, locks *AccountLocks) http.Handler {
 	mux := http.NewServeMux()
@@ -38,7 +38,7 @@ func NewSmtpHandlers(sender smtp.Sender, resolveConfig SmtpConfigResolver, resol
 }
 
 // Sent-copy outcomes reported as sendMessageResponseBody.SentCopy
-// (contracts/drafts-api.md).
+// (docs/api/compose-and-drafts.md#send).
 const (
 	sentCopySaved  = "saved"
 	sentCopyServer = "server"

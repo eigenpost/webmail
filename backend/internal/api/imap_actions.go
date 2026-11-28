@@ -58,7 +58,7 @@ func handleMoveMessage(resolve ImapResolver) http.HandlerFunc {
 				return
 			}
 
-			// contracts/rest-api.md: 200 (not 204) -- the body carries the moved
+			// docs/api/messages.md#move: 200 (not 204) -- the body carries the moved
 			// message's new UID in destFolder, since IMAP UIDs are only unique
 			// within one mailbox. null when the server didn't report one
 			// (no UIDPLUS) -- never a guessed/stale value.
@@ -86,7 +86,7 @@ func destUIDResponse(dest imap.DestUID) map[string]any {
 
 // handleCopyMessage implements
 // POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/copy
-// (contracts/search-folder-api.md). Mirrors handleMoveMessage's
+// (docs/api/messages.md#copy). Mirrors handleMoveMessage's
 // response shape exactly, except the original message is left in place in
 // {folder} (Engine.Copy, unlike Engine.Move).
 func handleCopyMessage(resolve ImapResolver) http.HandlerFunc {
@@ -110,7 +110,7 @@ func handleCopyMessage(resolve ImapResolver) http.HandlerFunc {
 				return
 			}
 
-			// contracts/search-folder-api.md: 200 (not 204) -- the body carries
+			// 200 (not 204) -- the body carries
 			// the copied message's new UID in destFolder, null when the server
 			// didn't report one (no UIDPLUS) -- never a guessed/stale value,
 			// same contract as the existing move endpoint.
@@ -121,7 +121,7 @@ func handleCopyMessage(resolve ImapResolver) http.HandlerFunc {
 
 // handlePermanentDelete implements
 // POST /api/v1/accounts/{accountID}/trash/messages/{uid}/permanent-delete
-// (contracts/search-folder-api.md). {uid} is the message's UID
+// (docs/api/messages.md#delete-forever). {uid} is the message's UID
 // *within Trash* -- Engine.PermanentDelete takes no folder argument and
 // always resolves Trash internally, so this endpoint's path
 // itself makes that scoping visible rather than accepting an arbitrary
@@ -346,7 +346,7 @@ func handleFlagsUIDs(resolve ImapResolver) http.HandlerFunc {
 const maxBulkTargets = 500
 
 // bulkActionRequest mirrors the request body shape documented in
-// contracts/search-folder-api.md's POST .../messages/bulk endpoint. add/
+// docs/api/messages.md#bulk-actions. add/
 // remove are only meaningful for action == "set_flags"; destFolder is only
 // meaningful for action == "move" (action == "delete" always targets the
 // account's resolved Trash folder, same as the existing move-to-Trash
@@ -368,7 +368,7 @@ type bulkTargetRequest struct {
 }
 
 // handleBulkAction implements POST /api/v1/accounts/{accountID}/messages/bulk
-// (contracts/search-folder-api.md). Dispatches on the
+// (docs/api/messages.md#bulk-actions). Dispatches on the
 // request body's "action" field to Engine.BulkSetFlags/BulkMove/BulkDelete
 // (or BulkSpam for "spam"/"not_spam";
 // "spam" without a junk folder is 422 no_junk_folder) and maps each per-target imap.BulkResult to the contract's "results"
@@ -442,7 +442,7 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 			}
 			spamAction := body.Action == "spam" || body.Action == "not_spam"
 
-			// contracts/search-folder-api.md: "newUid" is present for both
+			// "newUid" is present for both
 			// action == "move" and action == "delete" results -- BulkDelete is
 			// implemented as a move to the resolved Trash folder (Engine.BulkDelete),
 			// so the engine already populates NewUID/NewUIDKnown for delete the same

@@ -1,6 +1,6 @@
 // Package smtp is the Go SMTP send engine (replacement for the legacy PHP
-// MailSo\Smtp client), sibling to backend/internal/imap. See
-// contracts/smtp-engine.go.md for the authoritative interface contract.
+// MailSo\Smtp client), sibling to backend/internal/imap. The Sender
+// interface below is its contract with the REST layer.
 package smtp
 
 import (
@@ -123,7 +123,7 @@ type Attachment struct {
 // validation rules (non-empty From, at least one of To/Cc/Bcc, at least
 // one of TextBody/HTMLBody unless the message has an attachment)
 // before any SMTP connection was attempted. The REST layer maps this
-// to 400 invalid_request (contracts/rest-api.md Amendment), or to 413
+// to 400 invalid_request (docs/api/compose-and-drafts.md#send), or to 413
 // payload_too_large when Err is ErrMessageTooLarge.
 type ErrInvalidMessage struct {
 	Reason string

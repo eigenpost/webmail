@@ -17,7 +17,7 @@ import (
 )
 
 // NewAuthHandlers builds an http.Handler serving the login/logout/session
-// endpoints from contracts/auth-api.md, backed by the given auth.Service.
+// endpoints from docs/api/accounts.md#signing-in, backed by the given auth.Service.
 // secureCookies controls the session cookie's Secure attribute -- pass true
 // in any real deployment; false is only for local development over plain
 // HTTP, where a Secure cookie would otherwise be silently discarded by the
@@ -108,7 +108,7 @@ func writeLoginOutcome(w http.ResponseWriter, result auth.LoginResult, err error
 		case errors.As(err, &tooMany):
 			writeTooManyAttempts(w, tooMany)
 		case errors.As(err, &twoFactor):
-			// Still 200 OK per contracts/auth-api.md -- this is a
+			// Still 200 OK (docs/api/accounts.md#sign-in) -- this is a
 			// normal, expected step of the login flow, not an error.
 			writeJSON(w, http.StatusOK, map[string]any{
 				"status":            "two_factor_required",
@@ -140,7 +140,7 @@ func writeLoginOutcome(w http.ResponseWriter, result auth.LoginResult, err error
 	})
 }
 
-// completeTwoFactorLoginRequestBody mirrors contracts/auth-api.md's
+// completeTwoFactorLoginRequestBody mirrors the
 // POST /api/v1/auth/login/2fa request shape.
 type completeTwoFactorLoginRequestBody struct {
 	PendingLoginToken string `json:"pendingLoginToken"`
@@ -148,7 +148,7 @@ type completeTwoFactorLoginRequestBody struct {
 }
 
 // handleCompleteTwoFactorLogin implements POST /api/v1/auth/login/2fa
-// (contracts/auth-api.md): completes a login that returned
+// (docs/api/accounts.md#second-factor): completes a login that returned
 // two_factor_required. Deliberately does NOT sit behind any session check --
 // it authenticates via the pendingLoginToken carried in the request body
 // instead of a session cookie, exactly like

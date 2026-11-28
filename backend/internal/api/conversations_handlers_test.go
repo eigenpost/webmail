@@ -52,7 +52,7 @@ func convMsg(uid uint32, minutes int, from, subject, id, inReplyTo, refs string,
 	}
 }
 
-// vectorFolders is the contract's vectors in one mailbox:
+// vectorFolders is docs/api/conversations.md#test-vectors-conversations in one mailbox:
 // INBOX: A <a> (seen); B In-Reply-To <a> (2 h later); D and E "Invoice";
 // F and G References <gone>; H In-Reply-To itself.
 // Sent: C References <a> <b> (1 h after A); K, a Sent-only message.

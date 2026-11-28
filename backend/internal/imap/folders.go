@@ -14,14 +14,12 @@ import (
 // client-side (minimal validation only; deeper naming rules are left to
 // the server). 255 matches the maximum
 // mailbox-name length this project's API layer also enforces before ever
-// calling CreateFolder (contracts/search-folder-api.md's 400 bad_request
-// case) -- kept here too so CreateFolder is safe to call directly without
+// calling CreateFolder (its 400 bad_request case) -- kept here too so CreateFolder is safe to call directly without
 // depending on that handler-layer check.
 const maxFolderNameLength = 255
 
-// ListFolders returns the full folder list for the connected account. Per
-// contracts/engine.go.md, this issues a live LIST (and, for selectable
-// folders, a follow-up STATUS) round trip to the server on every call; it
+// ListFolders returns the full folder list for the connected account. It
+// issues a live LIST (and, for selectable folders, a follow-up STATUS) round trip to the server on every call; it
 // never serves a cached result.
 //
 // It issues one LIST command to discover the folder hierarchy (names,
@@ -318,8 +316,8 @@ func (s *Session) parentDelimiter(ctx context.Context, parent string) (string, e
 	return "/", nil
 }
 
-// RenameFolder renames folder to newName. Implements Engine.RenameFolder
-// (contracts/search-folder-engine.go.md): returns ErrProtectedFolder without
+// RenameFolder renames folder to newName. Implements Engine.RenameFolder:
+// returns ErrProtectedFolder without
 // issuing any IMAP command when IsProtectedFolder(folder's current Folder
 // value) is true.
 func (s *Session) RenameFolder(ctx context.Context, folder, newName string) error {
@@ -350,8 +348,7 @@ func (s *Session) RenameFolder(ctx context.Context, folder, newName string) erro
 	return nil
 }
 
-// DeleteFolder deletes folder. Implements Engine.DeleteFolder
-// (contracts/search-folder-engine.go.md): same ErrProtectedFolder guard as
+// DeleteFolder deletes folder. Implements Engine.DeleteFolder: same ErrProtectedFolder guard as
 // RenameFolder. Deleting a folder that still contains messages or
 // has subfolders is permitted at this layer -- warning before deleting
 // is the frontend's confirmation, not
@@ -386,7 +383,7 @@ func (s *Session) DeleteFolder(ctx context.Context, folder string) error {
 
 // isFolderProtected resolves folder's current Folder value via one live
 // LIST (no counts) and reports IsProtectedFolder(f) -- RenameFolder/
-// DeleteFolder's shared guard (contracts/search-folder-engine.go.md).
+// DeleteFolder's shared guard.
 // Folder-name matching is case-insensitive, matching
 // IsProtectedFolder's own INBOX/name-fallback comparisons. If folder isn't
 // present in the current listing (e.g. it was deleted concurrently, or the

@@ -32,7 +32,7 @@ func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 			return
 		}
 
-		// "-" or empty denotes the whole body per contracts/rest-api.md; the
+		// "-" or empty denotes the whole body (docs/api/messages.md#whole-message); the
 		// Engine's convention is an empty string.
 		if partPath == "-" {
 			partPath = ""

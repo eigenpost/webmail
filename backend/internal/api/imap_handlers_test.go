@@ -39,8 +39,7 @@ type addressJSON struct {
 //	func NewImapHandlers(resolve ImapResolver) http.Handler
 //
 // returning a single http.Handler (expected to be built on an http.ServeMux
-// using Go 1.22+ method+wildcard patterns) that serves all three routes from
-// contracts/rest-api.md:
+// using Go 1.22+ method+wildcard patterns) that serves all three routes:
 //
 //	GET /api/v1/accounts/{accountID}/folders
 //	GET /api/v1/accounts/{accountID}/folders/{folder}/messages
@@ -76,7 +75,7 @@ type fakeEngine struct {
 	ResolveSpecialFolderFunc func(kind imap.SpecialFolder) (string, error)
 	MoveFunc                 func(folder string, uid uint32, destFolder string) (imap.DestUID, error)
 
-	// Search and folder management (contracts/search-folder-engine.go.md).
+	// Search and folder management.
 	// Tests set the *Func field they need; an unset field panics on call,
 	// same convention as above.
 	SearchFunc func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error)
@@ -436,7 +435,7 @@ func (f *fakeEngine) BulkSpam(ctx context.Context, targets []imap.BulkTarget, sp
 // NO [NONEXISTENT] (404 not_found).
 var errMailboxNotFound = &imap.ErrNotFound{Folder: "NoSuchFolder", Err: errors.New("NO [NONEXISTENT] mailbox does not exist")}
 
-// apiErrorBody mirrors the shared error body shape from contracts/rest-api.md.
+// apiErrorBody mirrors the shared error body shape (docs/api/errors.md).
 type apiErrorBody struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
@@ -854,7 +853,7 @@ func TestFetchBodyPart_OK_WholeMessage(t *testing.T) {
 		t.Errorf("Content-Length = %q, want %q", cl, strconv.Itoa(len(rawMessage)))
 	}
 	if cd := rec.Header().Get("Content-Disposition"); cd != "" {
-		t.Errorf("Content-Disposition = %q, want empty (deliberately unset per contracts/rest-api-amendment.md)", cd)
+		t.Errorf("Content-Disposition = %q, want empty (deliberately unset, docs/api/messages.md#whole-message)", cd)
 	}
 	if got := rec.Body.String(); got != rawMessage {
 		t.Errorf("body = %q, want %q", got, rawMessage)
@@ -938,8 +937,8 @@ func TestErrorMapping(t *testing.T) {
 }
 
 func TestErrorMapping_NotFoundOnMessagesEndpoint(t *testing.T) {
-	// contracts/rest-api.md: "plus 404 Not Found if folder doesn't exist" on
-	// the ListMessages endpoint specifically.
+	// 404 Not Found if the folder doesn't exist, on the ListMessages
+	// endpoint specifically.
 	engine := &fakeEngine{
 		ListMessagesFunc: func(folder string, window imap.FetchWindow) ([]imap.MessageSummary, error) {
 			return nil, errMailboxNotFound
@@ -993,8 +992,8 @@ func TestImapResolverError_MapsThroughWriteImapError(t *testing.T) {
 }
 
 func TestListFolders_SpecialFoldersBothNull(t *testing.T) {
-	// contracts/rest-api.md: "null when neither SPECIAL-USE nor
-	// name-fallback resolves a candidate" -- both kinds unresolved.
+	// null when neither SPECIAL-USE nor name-fallback resolves a
+	// candidate -- both kinds unresolved.
 	engine := &fakeEngine{
 		ListFoldersFunc: func() ([]imap.Folder, error) {
 			return []imap.Folder{{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}}}, nil
@@ -1082,7 +1081,7 @@ func TestSetFlags_MarkUnread_RemoveSeen(t *testing.T) {
 }
 
 func TestSetFlags_NotFound(t *testing.T) {
-	// contracts/rest-api.md: "404 Not Found if folder/uid doesn't resolve".
+	// 404 Not Found if folder/uid doesn't resolve.
 	engine := &fakeEngine{
 		SetFlagsFunc: func(folder string, uid uint32, add, remove []string) error {
 			return errMailboxNotFound
@@ -1158,7 +1157,7 @@ func TestMoveMessage_OK_ReturnsNewUID(t *testing.T) {
 }
 
 func TestMoveMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
-	// contracts/rest-api.md: newUid is null (not a guessed/stale value) when
+	// newUid is null (not a guessed/stale value) when
 	// the server doesn't support UIDPLUS, i.e. Engine.Move's ok == false.
 	engine := &fakeEngine{
 		MoveFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
@@ -1187,9 +1186,9 @@ func TestMoveMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
 }
 
 func TestMoveMessage_DestFolderNotFound(t *testing.T) {
-	// contracts/rest-api.md: "404 Not Found if folder/uid/destFolder doesn't
-	// resolve", and contracts/engine.go.md: a nonexistent destFolder returns
-	// a plain wrapped (non-sentinel) error from Engine.Move.
+	// 404 Not Found if folder/uid/destFolder doesn't resolve; a
+	// nonexistent destFolder comes back from Engine.Move as a plain wrapped
+	// (non-sentinel) error.
 	engine := &fakeEngine{
 		MoveFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
 			return imap.DestUID{}, errMailboxNotFound
@@ -1238,7 +1237,7 @@ func TestSearch_MissingFolder_FolderScope_BadRequest(t *testing.T) {
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
-	// scope omitted -- defaults to "folder" per contracts/search-folder-api.md,
+	// scope omitted -- defaults to "folder",
 	// so a missing folder must still be rejected.
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?q=invoice", nil)
 	rec := httptest.NewRecorder()
@@ -1560,7 +1559,7 @@ func TestCreateFolder_OversizedName_BadRequest(t *testing.T) {
 }
 
 func TestCreateFolder_ServerRejectsName_ConflictNotNotFound(t *testing.T) {
-	// contracts/search-folder-api.md: a plain (non-sentinel) error from
+	// A plain (non-sentinel) error from
 	// Engine.CreateFolder -- e.g. "already exists" -- maps to 409 conflict,
 	// not writeImapError's 500 internal_error default.
 	engine := &fakeEngine{
@@ -1636,7 +1635,7 @@ func TestRenameFolder_NestedFolderPath_WildcardCapturesSlash(t *testing.T) {
 }
 
 func TestRenameFolder_ProtectedFolder_Conflict(t *testing.T) {
-	// contracts/search-folder-api.md: 409 conflict with "error":
+	// 409 conflict with "error":
 	// "protected_folder" when {folder} is a system/special-use folder.
 	engine := &fakeEngine{
 		RenameFolderFunc: func(folder, newName string) error {
@@ -1728,7 +1727,7 @@ func TestDeleteFolder_NestedFolderPath_WildcardCapturesSlash(t *testing.T) {
 }
 
 func TestDeleteFolder_ProtectedFolder_Conflict(t *testing.T) {
-	// contracts/search-folder-api.md: 409 conflict with "error":
+	// 409 conflict with "error":
 	// "protected_folder" when {folder} is a system/special-use folder.
 	engine := &fakeEngine{
 		DeleteFolderFunc: func(folder string) error {
@@ -1848,7 +1847,7 @@ func TestMoveMessage_InvalidUID_BadRequest(t *testing.T) {
 	}
 }
 
-// Copy, permanent delete and empty trash (contracts/search-folder-api.md).
+// Copy, permanent delete and empty trash.
 
 func TestCopyMessage_OK_ReturnsNewUID(t *testing.T) {
 	engine := &fakeEngine{
@@ -1887,7 +1886,7 @@ func TestCopyMessage_OK_ReturnsNewUID(t *testing.T) {
 }
 
 func TestCopyMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
-	// contracts/search-folder-api.md: newUid is null (not a guessed/stale
+	// newUid is null (not a guessed/stale
 	// value) when the server doesn't support UIDPLUS, i.e. Engine.Copy's
 	// ok == false -- same contract as the existing move endpoint.
 	engine := &fakeEngine{
@@ -1989,8 +1988,8 @@ func TestPermanentDelete_InvalidUID_BadRequest(t *testing.T) {
 }
 
 func TestPermanentDelete_TrashUnresolved_MapsThroughWriteImapError(t *testing.T) {
-	// contracts/search-folder-api.md: "404 unsupported_extension if Trash
-	// cannot be resolved for this account" (mirrors ResolveSpecialFolder's
+	// 404 unsupported_extension if Trash cannot be resolved for this
+	// account (mirrors ResolveSpecialFolder's
 	// existing contract).
 	engine := &fakeEngine{
 		PermanentDeleteFunc: func(uid uint32) error {
@@ -2015,7 +2014,7 @@ func TestPermanentDelete_TrashUnresolved_MapsThroughWriteImapError(t *testing.T)
 	}
 }
 
-// bulkResultBody mirrors one entry of contracts/search-folder-api.md's
+// bulkResultBody mirrors one entry of the
 // POST .../messages/bulk "results" array shape.
 type bulkResultBody struct {
 	Folder string  `json:"folder"`
@@ -2180,9 +2179,9 @@ func TestBulkAction_Delete_OK_MovesToTrash(t *testing.T) {
 }
 
 func TestBulkAction_PerTargetError_StillReturns200(t *testing.T) {
-	// contracts/search-folder-api.md: "A 200 OK is returned even when every
-	// individual target failed -- the per-item error field is how failure is
-	// represented, not the HTTP status".
+	// A 200 OK is returned even when every individual target failed --
+	// the per-item error field is how failure is represented, not the HTTP
+	// status.
 	engine := &fakeEngine{
 		BulkSetFlagsFunc: func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
 			return []imap.BulkResult{
@@ -2934,7 +2933,8 @@ func uidList(from, n int) string {
 	return strings.Join(parts, ",")
 }
 
-// TestListMessages_ByUIDs: the contract's `uids` test vectors
+// TestListMessages_ByUIDs: the `uids` rows of
+// docs/api/messages.md#test-vectors-message-identity
 // plus the validation edges,
 // through the handler against the fake IMAP server.
 func TestListMessages_ByUIDs(t *testing.T) {
@@ -3175,7 +3175,8 @@ type destUIDJSON struct {
 	UIDValidity *uint32 `json:"uidValidity"`
 }
 
-// TestMessageIdentityVectors_MoveCopy: move (the contract's row) and copy
+// TestMessageIdentityVectors_MoveCopy: move (the row in
+// docs/api/messages.md#test-vectors-message-identity) and copy
 // return the destination's uidValidity next to newUid; a stale source
 // value is 409 with nothing sent.
 func TestMessageIdentityVectors_MoveCopy(t *testing.T) {

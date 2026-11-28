@@ -120,7 +120,7 @@ func setResultsErr(results []BulkResult, indices []int, err error) {
 }
 
 // BulkSetFlags applies the same add/remove flag change as SetFlags to every
-// target. Implements Engine.BulkSetFlags (contracts/search-folder-engine.go.md):
+// target. Implements Engine.BulkSetFlags:
 // targets are grouped by folder (groupByFolder) so this
 // issues one SELECT + one batched STORE per distinct folder in targets,
 // rather than one STORE round trip per message. A folder group's own
@@ -174,9 +174,8 @@ func (s *Session) BulkSetFlags(ctx context.Context, targets []BulkTarget, add, r
 	return results
 }
 
-// BulkMove moves every target to destFolder. Implements Engine.BulkMove
-// (contracts/search-folder-engine.go.md): targets are
-// grouped by source folder (groupByFolder), so this issues one SELECT + one
+// BulkMove moves every target to destFolder. Implements Engine.BulkMove:
+// targets are grouped by source folder (groupByFolder), so this issues one SELECT + one
 // batched moveUIDs per distinct source folder in targets (the same
 // MOVE / checked-COPY / ErrUnsupported branching as Move), rather than one
 // round trip per message. A folder
@@ -343,8 +342,7 @@ func allIndices(n int) []int {
 // destUIDsFromMoveData builds a map from source UID to destination UID out
 // of a *imapclient.MoveData's SourceUIDs/DestUIDs (populated only when the
 // server returned a COPYUID response code, i.e. only when it supports
-// UIDPLUS -- contracts/search-folder-engine.go.md's
-// "NewUID/NewUIDKnown populated ... when available"). Returns a nil (empty)
+// UIDPLUS, the only case NewUID/NewUIDKnown are populated). Returns a nil (empty)
 // map whenever that data isn't present/usable, so callers naturally get
 // NewUIDKnown == false per target rather than a guessed value -- same
 // "caller must not guess" contract as the single-message

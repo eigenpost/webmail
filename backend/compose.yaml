@@ -25,7 +25,7 @@ services:
       # the gitignored .dev/ folder and holds only throwaway keys.
       IMAPIO_KEYSET_FILE: /run/imapio-keys/keyset.json
       IMAPIO_COOKIE_SECURE: "false"
-      # Access lists and mail servers (spec 016); read at start.
+      # Access lists and mail servers; read at start.
       IMAPIO_CONFIG: /src/imapio.dev.yaml
       # The page and its modules come from Vite, through this server (internal/web/devproxy.go).
       IMAPIO_DEV_FRONTEND: http://frontend:5173

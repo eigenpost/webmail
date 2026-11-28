@@ -1,6 +1,7 @@
 // Package web serves the built frontend from the backend itself, so production is one app on one
-// port and HTTPS comes from whatever proxy the server already runs (docs/deploy.md). The page
-// policy is the cache contract's; the cache rules let an update reach a browser on its
+// port and HTTPS comes from whatever proxy the server already runs
+// (docs/hosting/network.md#behind-your-own-proxy). The page policy is
+// docs/api/pages-and-branding.md#page-security-policy; the cache rules let an update reach a browser on its
 // next load while build output, whose names carry a content hash, is kept for a year.
 package web
 

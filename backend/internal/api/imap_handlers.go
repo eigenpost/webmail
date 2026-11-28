@@ -20,7 +20,7 @@ import (
 type ImapResolver func(ctx context.Context, accountID string) (imap.Engine, error)
 
 // NewImapHandlers builds an http.Handler serving the mail REST endpoints
-// from contracts/rest-api.md, backed by resolve. Per-
+// from docs/api/, backed by resolve. Per-
 // account Engine resolution (accountID -> live Session/Engine) is now a
 // per-request concern (cmd/server/main.go) rather than one
 // Engine fixed at construction time -- see ImapResolver's doc comment.
@@ -40,7 +40,7 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/move", handleMoveMessage(resolve))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/search", handleSearch(resolve))
 
-	// Folder management (contracts/search-folder-api.md). PATCH/DELETE use the
+	// Folder management. PATCH/DELETE use the
 	// Go 1.22+ "{folder...}" wildcard suffix, since {folder} is the final
 	// path segment for those two routes and a folder name may itself
 	// contain the hierarchy delimiter (e.g. "Archive/2024") -- the same
@@ -57,7 +57,7 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/subscribe", handleSubscribeFolder(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/unsubscribe", handleUnsubscribeFolder(resolve))
 
-	// Copy and permanent delete (contracts/search-folder-api.md). The trash
+	// Copy and permanent delete. The trash
 	// route is deliberately not nested under .../folders/{folder}/... -- Trash
 	// is always resolved internally by Engine.PermanentDelete, never a
 	// caller-supplied folder, so nothing outside Trash is ever expunged.
@@ -71,7 +71,7 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/flags-uids", handleFlagsUIDs(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/special-folders/{role}", handleEnsureSpecialFolder(resolve))
 
-	// Bulk actions (contracts/search-folder-api.md). A single account-level
+	// Bulk actions. A single account-level
 	// endpoint (not nested under one folder) since targets may span multiple
 	// folders (all-folders search results).
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/messages/bulk", handleBulkAction(resolve))
@@ -80,4 +80,5 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 }
 
 // folderResponse / messageResponse mirror the JSON shapes documented in
-// contracts/rest-api.md.
+// docs/api/folders-and-search.md#list-folders and
+// docs/api/messages.md#list-messages.
