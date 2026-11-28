@@ -52,7 +52,7 @@ if [ -n "${STALWART_DEV_USER:-}" ]; then
   password=${STALWART_DEV_USER#*:}
   call "$admin" "[\"x:Account/set\",{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"$name\",\"domainId\":\"$domain\",\"credentials\":{\"0\":{\"@type\":\"Password\",\"secret\":\"$password\"}}}}},\"c1\"]" >/dev/null
 fi
-# The limited account invitations create mailboxes with, as docs/deploy.md describes, and its key.
+# The limited account invitations create mailboxes with, as docs/hosting/accounts.md describes, and its key.
 if [ -n "${STALWART_MAIL_ADMIN_KEY_FILE:-}" ]; then
   permissions='{"@type":"Merge","enabledPermissions":{"sysAccountCreate":true,"sysAccountQuery":true,"sysDomainGet":true,"sysDomainQuery":true},"disabledPermissions":{}}'
   inviter_password=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')

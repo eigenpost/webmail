@@ -54,7 +54,7 @@ seed:
 new-mail:
 	$(MAKE) seed ONLY=023 NEW=1
 
-# --- Access lists (spec 016): edit the operator config, then restart the backend ---
+# --- Access lists: edit the operator config, then restart the backend ---
 # make domain-add DOMAIN=example.com     make allow LIST=signin ENTRY='*.example.net'
 # make domain-remove DOMAIN=example.com  make block LIST=signin ENTRY=bob@example.com
 # make access                            make unlist LIST=signin ENTRY=bob@example.com
@@ -118,7 +118,7 @@ invite-resend invite-cancel:
 	$(call need,ID,the id from make invites)
 	$(INVITE_CMD) $@ '$(ID)'
 
-# --- Keys that seal stored passwords (docs/deploy.md, Keys). PROD=1 for production ---
+# --- Keys that seal stored passwords (docs/hosting/keys.md). PROD=1 for production ---
 # make keys-init    make keys-add    make keys-rotate    make keys-retire ID=...
 
 keys-init:
