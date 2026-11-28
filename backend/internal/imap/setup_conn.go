@@ -111,7 +111,11 @@ func (c *setupConn) Write(p []byte) (int, error) {
 	c.noteIOErr(err)
 	if n > 0 {
 		c.progress()
-		if rerr := c.renew(); rerr != nil && err == nil {
+		// The server may answer the moment the command is out, and an answer go-imap cannot
+		// decode makes it close the socket before the deadline is renewed here. The write itself
+		// went through, so a socket already closed is left for the read loop to explain;
+		// reporting it here would pass an unreadable answer off as a dropped connection.
+		if rerr := c.renew(); rerr != nil && err == nil && !errors.Is(rerr, net.ErrClosed) {
 			err = rerr
 		}
 	}
