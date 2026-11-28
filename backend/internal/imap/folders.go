@@ -11,17 +11,15 @@ import (
 )
 
 // maxFolderNameLength is the "sensible length" cap CreateFolder enforces
-// client-side (research.md §4, Clarifications: "minimal validation only ...
-// deeper naming rules are left to the server"). 255 matches the maximum
+// client-side (minimal validation only; deeper naming rules are left to
+// the server). 255 matches the maximum
 // mailbox-name length this project's API layer also enforces before ever
-// calling CreateFolder (contracts/search-folder-api.md's 400 bad_request
-// case) -- kept here too so CreateFolder is safe to call directly without
+// calling CreateFolder (its 400 bad_request case) -- kept here too so CreateFolder is safe to call directly without
 // depending on that handler-layer check.
 const maxFolderNameLength = 255
 
-// ListFolders returns the full folder list for the connected account. Per
-// contracts/engine.go.md, this issues a live LIST (and, for selectable
-// folders, a follow-up STATUS) round trip to the server on every call; it
+// ListFolders returns the full folder list for the connected account. It
+// issues a live LIST (and, for selectable folders, a follow-up STATUS) round trip to the server on every call; it
 // never serves a cached result.
 //
 // It issues one LIST command to discover the folder hierarchy (names,
@@ -35,8 +33,7 @@ const maxFolderNameLength = 255
 //
 // subscriptionKnown reports whether the LIST asked for subscription state
 // (RETURN (SUBSCRIBED), only sent to LIST-EXTENDED/IMAP4rev2 servers). When
-// false, no folder carries "\Subscribed" and its absence means nothing
-// (specs/020 contracts/preferences.md, "Folders reply").
+// false, no folder carries "\Subscribed" and its absence means nothing.
 func (s *Session) ListFolders(ctx context.Context) (folders []Folder, subscriptionKnown bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
@@ -112,13 +109,13 @@ func (s *Session) ListFolders(ctx context.Context) (folders []Folder, subscripti
 // \Subscribed and SPECIAL-USE roles where the server supports asking for
 // them), plus MESSAGES/UNSEEN/UIDVALIDITY/UIDNEXT when withStatus is set and the
 // server supports LIST-STATUS. Resolving a special folder needs no counts,
-// so it passes withStatus=false and costs one round trip (specs/009: draft
+// so it passes withStatus=false and costs one round trip (draft
 // autosave resolves Drafts on every save). subscribed reports whether
 // RETURN (SUBSCRIBED) was requested, i.e. whether "\Subscribed" in the
 // result is meaningful.
 func (s *Session) listMailboxes(ctx context.Context, withStatus bool) (listData []*imap.ListData, subscribed bool, err error) {
-	// ReturnSubscribed (RFC 5258 LIST-EXTENDED "RETURN (SUBSCRIBED)",
-	// research.md §4) surfaces "\Subscribed" in each ListData.Attrs alongside
+	// ReturnSubscribed (RFC 5258 LIST-EXTENDED "RETURN (SUBSCRIBED)")
+	// surfaces "\Subscribed" in each ListData.Attrs alongside
 	// the attributes already collected below, so Folder.Attributes carries
 	// subscription state without a second LSUB round trip -- but per
 	// Client.List's own doc comment, any non-nil *imap.ListOptions requires
@@ -136,7 +133,7 @@ func (s *Session) listMailboxes(ctx context.Context, withStatus bool) (listData 
 	// also requested (RFC 6154 §2). Gmail does exactly that: with only
 	// RETURN (SUBSCRIBED), "[Gmail]/Drafts", "[Gmail]/Sent Mail" and
 	// "[Gmail]/Trash" come back with no role attribute, so
-	// ResolveSpecialFolder found none of them (confirmed live, specs/009
+	// ResolveSpecialFolder found none of them (confirmed live by the
 	// provider tests, 2026-10-11).
 	var listOptions *imap.ListOptions
 	if s.listExtendedAvailable(ctx) {
@@ -170,7 +167,7 @@ func (s *Session) listMailboxes(ctx context.Context, withStatus bool) (listData 
 
 // listFolderNames is one LIST mapped to Folders without counts: for
 // callers that only need names, delimiters and attributes, so a server
-// without LIST-STATUS isn't sent a STATUS per folder (specs/011 B22).
+// without LIST-STATUS isn't sent a STATUS per folder.
 func (s *Session) listFolderNames(ctx context.Context) ([]Folder, error) {
 	listData, _, err := s.listMailboxes(ctx, false)
 	if err != nil {
@@ -182,6 +179,44 @@ func (s *Session) listFolderNames(ctx context.Context) ([]Folder, error) {
 		folders = append(folders, f)
 	}
 	return folders, nil
+}
+
+// SilentFolders names, from one LIST, the folders whose new mail never
+// notifies: Sent, Drafts, Trash and Junk by ResolveSpecialFolder's rules, and
+// the folders that only show mail kept in other folders (\All, \Flagged,
+// \Important; Gmail's All mail, Starred and Important), which would count
+// every arrival twice.
+func (s *Session) SilentFolders(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	folders, err := s.listFolderNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("imap: silent folders: %w", err)
+	}
+	var out []string
+	for _, kind := range []SpecialFolder{SpecialFolderSent, SpecialFolderDrafts, SpecialFolderTrash, SpecialFolderJunk} {
+		if name, err := SpecialFolderIn(folders, kind); err == nil {
+			out = append(out, name)
+		}
+	}
+	for _, f := range folders {
+		if isCollectionFolder(f.Attributes) {
+			out = append(out, f.Name)
+		}
+	}
+	return out, nil
+}
+
+// isCollectionFolder reports a folder that only shows mail kept elsewhere.
+func isCollectionFolder(attrs []string) bool {
+	for _, a := range attrs {
+		switch strings.ToLower(a) {
+		case `\all`, `\flagged`, `\important`:
+			return true
+		}
+	}
+	return false
 }
 
 // folderFromListData maps one LIST response entry onto a Folder (without
@@ -214,11 +249,11 @@ func applyStatus(f *Folder, st *imap.StatusData) {
 }
 
 // CreateFolder creates a new mailbox, optionally nested under parent.
-// Implements Engine.CreateFolder (contracts/search-folder-engine.go.md).
-// Validation is deliberately minimal (non-empty name, sensible length,
-// research.md §4/Clarifications) -- deeper naming rules are left to the
+// Implements Engine.CreateFolder.
+// Validation is deliberately minimal (non-empty name, sensible length)
+// -- deeper naming rules are left to the
 // server; a rejection surfaces as a plain wrapped error (no sentinel type),
-// which the API layer maps to 409 conflict (contracts/search-folder-api.md).
+// which the API layer maps to 409 conflict.
 func (s *Session) CreateFolder(ctx context.Context, parent, name string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -260,10 +295,10 @@ func (s *Session) CreateFolder(ctx context.Context, parent, name string) error {
 // live LIST (no counts) -- this package models multiple delimiter
 // conventions per folder (e.g. "/" vs ".", see folders_test.go's
 // "Archive.2024" fixture), so a fixed delimiter cannot be assumed when
-// nesting a new folder under an existing one (research.md §4). Falls back
+// nesting a new folder under an existing one. Falls back
 // to "/" when parent isn't found in the current listing, rather than
 // failing CreateFolder outright -- consistent with this method's
-// "minimal validation, defer to server" contract (Clarifications): the
+// "minimal validation, defer to server" contract: the
 // server itself will reject a resulting mailbox name it can't create.
 func (s *Session) parentDelimiter(ctx context.Context, parent string) (string, error) {
 	folders, err := s.listFolderNames(ctx)
@@ -281,10 +316,10 @@ func (s *Session) parentDelimiter(ctx context.Context, parent string) (string, e
 	return "/", nil
 }
 
-// RenameFolder renames folder to newName. Implements Engine.RenameFolder
-// (contracts/search-folder-engine.go.md): returns ErrProtectedFolder without
+// RenameFolder renames folder to newName. Implements Engine.RenameFolder:
+// returns ErrProtectedFolder without
 // issuing any IMAP command when IsProtectedFolder(folder's current Folder
-// value) is true (FR-008).
+// value) is true.
 func (s *Session) RenameFolder(ctx context.Context, folder, newName string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -313,11 +348,10 @@ func (s *Session) RenameFolder(ctx context.Context, folder, newName string) erro
 	return nil
 }
 
-// DeleteFolder deletes folder. Implements Engine.DeleteFolder
-// (contracts/search-folder-engine.go.md): same ErrProtectedFolder guard as
-// RenameFolder (FR-008). Deleting a folder that still contains messages or
-// has subfolders is permitted at this layer -- FR-017's warn-before-delete
-// requirement is a frontend confirmation-copy concern (research.md §9), not
+// DeleteFolder deletes folder. Implements Engine.DeleteFolder: same ErrProtectedFolder guard as
+// RenameFolder. Deleting a folder that still contains messages or
+// has subfolders is permitted at this layer -- warning before deleting
+// is the frontend's confirmation, not
 // an engine-level restriction.
 func (s *Session) DeleteFolder(ctx context.Context, folder string) error {
 	if err := ctx.Err(); err != nil {
@@ -349,8 +383,8 @@ func (s *Session) DeleteFolder(ctx context.Context, folder string) error {
 
 // isFolderProtected resolves folder's current Folder value via one live
 // LIST (no counts) and reports IsProtectedFolder(f) -- RenameFolder/
-// DeleteFolder's shared guard (contracts/search-folder-engine.go.md,
-// data-model.md). Folder-name matching is case-insensitive, matching
+// DeleteFolder's shared guard.
+// Folder-name matching is case-insensitive, matching
 // IsProtectedFolder's own INBOX/name-fallback comparisons. If folder isn't
 // present in the current listing (e.g. it was deleted concurrently, or the
 // caller's view is stale), this still checks the given name alone against
@@ -371,7 +405,7 @@ func (s *Session) isFolderProtected(ctx context.Context, folder string) (bool, e
 }
 
 // SubscribeFolder marks folder as subscribed. Implements
-// Engine.SubscribeFolder (contracts/search-folder-engine.go.md, FR-009).
+// Engine.SubscribeFolder.
 func (s *Session) SubscribeFolder(ctx context.Context, folder string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -393,7 +427,7 @@ func (s *Session) SubscribeFolder(ctx context.Context, folder string) error {
 }
 
 // UnsubscribeFolder marks folder as unsubscribed. Implements
-// Engine.UnsubscribeFolder (contracts/search-folder-engine.go.md, FR-009).
+// Engine.UnsubscribeFolder.
 func (s *Session) UnsubscribeFolder(ctx context.Context, folder string) error {
 	if err := ctx.Err(); err != nil {
 		return err

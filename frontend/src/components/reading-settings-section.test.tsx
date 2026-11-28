@@ -1,4 +1,4 @@
-/** Settings → Reading (specs/020 R11; contracts/ui.md "Settings copy"). */
+/** Settings → Reading. */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ReadingSettingsSection } from '@/components/reading-settings-section'
@@ -7,7 +7,7 @@ import type { Preferences } from '@/lib/preferences'
 import { brand } from '@/lib/brand'
 
 function renderSection(preferences: Preferences = {}) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
   render(
     <PreferencesContext value={value}>
       <ReadingSettingsSection />
@@ -87,7 +87,7 @@ describe('ReadingSettingsSection', () => {
     expect(value.setPreference).toHaveBeenCalledWith('startFolder', 'last')
   })
 
-  it('turns conversations off and on (specs/022)', () => {
+  it('turns conversations off and on', () => {
     const value = renderSection({ conversations: false })
     const group = within(screen.getByRole('group', { name: 'Conversations' }))
     expect(group.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true')
@@ -102,7 +102,7 @@ describe('ReadingSettingsSection', () => {
     expect(value.setPreference).toHaveBeenCalledWith('conversations', false)
   })
 
-  describe('Mark as read (specs/023 contracts/ui.md)', () => {
+  describe('Mark as read', () => {
     const toggle = () => screen.getByRole('switch', { name: 'Mark as read automatically' })
     const seconds = () => screen.getByLabelText('After')
 

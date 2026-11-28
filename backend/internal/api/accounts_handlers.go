@@ -3,18 +3,21 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // NewAccountsHandlers builds an http.Handler serving the account-management
-// endpoints from contracts/auth-api.md: GET/POST /api/v1/accounts,
-// DELETE /api/v1/accounts/{accountID}, and
-// PUT /api/v1/accounts/{accountID}/credentials. Every handler requires an
+// endpoints from docs/api/accounts.md#mail-accounts: GET/POST /api/v1/accounts,
+// DELETE /api/v1/accounts/{accountID},
+// PUT /api/v1/accounts/{accountID}/credentials and
+// PUT /api/v1/accounts/{accountID}/password. Every handler requires an
 // authenticated caller (UserFromContext, set by RequireAccessToken -- see
-// cmd/server/main.go's wiring, tasks.md T027/T033); userID scoping for all
-// four is enforced by auth.Service itself (research.md §7), not
+// cmd/server/main.go's wiring); userID scoping for all
+// four is enforced by auth.Service itself, not
 // re-derived here.
 func NewAccountsHandlers(service auth.Service, opts ...AccountsOption) http.Handler {
 	var o accountsOptions
@@ -30,6 +33,7 @@ func NewAccountsHandlers(service auth.Service, opts ...AccountsOption) http.Hand
 	mux.HandleFunc("POST /api/v1/accounts", handleAddAccount(service))
 	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}", afterSuccess(handleRemoveAccount(service), o.changed))
 	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/credentials", afterSuccess(handleUpdateCredentials(service), o.changed))
+	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/password", afterSuccess(handleChangeMailPassword(service), o.changed))
 	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/signature-defaults", handleSetSignatureDefaults(service))
 
 	return mux
@@ -44,7 +48,7 @@ type accountsOptions struct {
 
 // WithAccountChanged calls fn with the account ID after an account is
 // removed or its credentials are updated, so caches keyed by account
-// (correspondents, specs/021) drop it.
+// (the correspondents cache) drop it.
 func WithAccountChanged(fn func(accountID string)) AccountsOption {
 	return func(o *accountsOptions) { o.changed = fn }
 }
@@ -71,20 +75,20 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
-// accountSummaryResponse mirrors one entry of contracts/auth-api.md's
-// GET /api/v1/accounts list shape (also used standalone as
+// accountSummaryResponse mirrors one entry of the
+// GET /api/v1/accounts list shape (docs/api/accounts.md#list-accounts) (also used standalone as
 // POST /api/v1/accounts's 201 Created body).
 type accountSummaryResponse struct {
 	ID               string `json:"id"`
 	IMAPUsername     string `json:"imapUsername"`
 	IsPrimary        bool   `json:"isPrimary"`
 	CredentialStatus string `json:"credentialStatus"`
-	// Address is the account's own email address (specs/018
-	// contracts/reply-forward.md "GET /api/v1/accounts addition"), omitted
-	// when unknown. Only GET /api/v1/accounts sets it.
+	// Address is the account's own email address, used to tell the
+	// user's own addresses from others' when replying; omitted when
+	// unknown. Only GET /api/v1/accounts sets it.
 	Address string `json:"address,omitempty"`
 	// NewSignatureID and ReplySignatureID are the account's default
-	// signatures, null for none (specs/021 contracts/compose-api.md).
+	// signatures, null for none.
 	NewSignatureID   *string `json:"newSignatureId"`
 	ReplySignatureID *string `json:"replySignatureId"`
 }
@@ -101,8 +105,8 @@ func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
 }
 
 // handleSetSignatureDefaults serves PUT
-// /api/v1/accounts/{accountID}/signature-defaults (specs/021
-// contracts/compose-api.md "Signatures").
+// /api/v1/accounts/{accountID}/signature-defaults: which signature new
+// messages and replies start with.
 func handleSetSignatureDefaults(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
@@ -147,8 +151,8 @@ func handleSetSignatureDefaults(service auth.Service) http.HandlerFunc {
 	}
 }
 
-// accountAddress is the lower-cased email address of account a owned by user
-// (specs/018 contracts/reply-forward.md): the user's sign-in address for the
+// accountAddress is the lower-cased email address of account a owned by user:
+// the user's sign-in address for the
 // primary account, otherwise the IMAP username when it is an email address,
 // else "" (a server with "username: localpart" logs in as a bare local part).
 func accountAddress(user auth.User, a auth.AccountSummary) string {
@@ -161,6 +165,21 @@ func accountAddress(user auth.User, a auth.AccountSummary) string {
 		return addr
 	}
 	return ""
+}
+
+// OwnAddresses is the person's own addresses, lower-cased: every account's
+// address, else its IMAP username when that has an "@". user's sign-in
+// address names the primary account.
+func OwnAddresses(user auth.User, accounts []auth.AccountSummary) map[string]bool {
+	own := map[string]bool{}
+	for _, a := range accounts {
+		if addr := accountAddress(user, a); addr != "" {
+			own[addr] = true
+		} else if strings.Contains(a.IMAPUsername, "@") {
+			own[strings.ToLower(a.IMAPUsername)] = true
+		}
+	}
+	return own
 }
 
 func hasPrimary(accounts []auth.AccountSummary) bool {
@@ -211,7 +230,7 @@ func handleListAccounts(service auth.Service) http.HandlerFunc {
 	}
 }
 
-// connectionConfigRequestBody mirrors one of contracts/auth-api.md's
+// connectionConfigRequestBody mirrors one of the
 // POST /api/v1/accounts request's "imap"/"smtp"/"sieve" sub-objects.
 type connectionConfigRequestBody struct {
 	Host     string `json:"host"`
@@ -221,8 +240,8 @@ type connectionConfigRequestBody struct {
 	Secret   string `json:"secret"` // never logged
 }
 
-// accountConfigRequestBody mirrors contracts/auth-api.md's
-// POST /api/v1/accounts request shape: IMAP required, SMTP/Sieve optional
+// accountConfigRequestBody mirrors the
+// POST /api/v1/accounts request shape (docs/api/accounts.md#add-an-account): IMAP required, SMTP/Sieve optional
 // (nil/omitted if not configured for this account).
 type accountConfigRequestBody struct {
 	IMAP  connectionConfigRequestBody  `json:"imap"`
@@ -234,7 +253,7 @@ type accountConfigRequestBody struct {
 // accountConfigRequestBody from r's body into an auth.AccountConfig, shared
 // by handleAddAccount and handleUpdateCredentials since
 // PUT /api/v1/accounts/{accountID}/credentials uses "the same request shape
-// as POST /api/v1/accounts" (contracts/auth-api.md). On failure it writes
+// as POST /api/v1/accounts". On failure it writes
 // the 400 invalid_request (or, for an oversized body, 413
 // payload_too_large) response itself and returns ok=false so the caller can
 // simply return.
@@ -343,8 +362,8 @@ func handleAddAccount(service auth.Service) http.HandlerFunc {
 }
 
 // addAccountRequestBody is POST /api/v1/accounts's request: either the
-// short shape {email, password} or the full {imap, smtp?, sieve?} shape
-// (specs/016 contracts/client-sign-in.md). The handler takes email present
+// short shape {email, password} or the full {imap, smtp?, sieve?} shape.
+// The handler takes email present
 // as the short shape and imap present as the full one; both, neither, or a
 // field of the other shape alongside is a 400 invalid_request.
 type addAccountRequestBody struct {
@@ -391,12 +410,12 @@ func writeAddAccountError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // handleUpdateCredentials implements PUT /api/v1/accounts/{accountID}/credentials
-// (contracts/auth-api.md, tasks.md T032): same request shape as
+// (docs/api/accounts.md#update-connection-settings): same request shape as
 // POST /api/v1/accounts, 204 No Content on success (CredentialStatus reset
 // to "ok"), 422 invalid_account on a failed live re-validation, 404
 // not_found for any other failure (account doesn't exist or isn't the
 // caller's -- same "don't confirm existence to a non-owner" rule
-// handleRemoveAccount already follows, research.md §9).
+// handleRemoveAccount already follows).
 func handleUpdateCredentials(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
@@ -430,6 +449,48 @@ func handleUpdateCredentials(service auth.Service) http.HandlerFunc {
 	}
 }
 
+// handleChangeMailPassword serves PUT /api/v1/accounts/{accountID}/password:
+// the account's new mailbox password, after it was changed outside
+// Imapio. The password is never logged or echoed.
+func handleChangeMailPassword(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+
+		var body struct {
+			Password string `json:"password"`
+		}
+		if !decodeJSON(w, r, &body, invalidRequestBody) {
+			return
+		}
+		if body.Password == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "password is required"})
+			return
+		}
+
+		err := service.ChangeMailPassword(r.Context(), user.ID, r.PathValue("accountID"), body.Password)
+		var unavailable *imap.ErrUnavailable
+		var tooMany *auth.ErrTooManyAttempts
+		switch {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.As(err, &tooMany):
+			writeTooManyAttempts(w, tooMany)
+		case errors.Is(err, auth.ErrInvalidCredentials):
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_credentials", "message": "The mail server refused the password"})
+		case errors.As(err, &unavailable):
+			writeMailError(w, r, http.StatusBadGateway, "imap_unavailable", msgMailUnavailable, err)
+		case errors.Is(err, auth.ErrMailAccountNotFound):
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "account not found"})
+		default:
+			writeInternalError(w, r, err)
+		}
+	}
+}
+
 func handleRemoveAccount(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
@@ -450,7 +511,7 @@ func handleRemoveAccount(service auth.Service) http.HandlerFunc {
 				return
 			}
 			// Not the caller's account, or doesn't exist -- same 404 for
-			// both (research.md §9), so a mismatched accountID never
+			// both, so a mismatched accountID never
 			// confirms existence to a non-owner.
 			writeJSON(w, http.StatusNotFound, map[string]any{
 				"error":   "not_found",

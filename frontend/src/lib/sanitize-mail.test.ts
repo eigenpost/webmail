@@ -3,6 +3,7 @@ import {
   buildCsp,
   buildMailDocument,
   findCidReferences,
+  mailAppearance,
   normalizeCid,
   quoteForSending,
   sanitizeMail,
@@ -524,12 +525,13 @@ describe('buildMailDocument', () => {
   })
 })
 
-describe('setsColours (specs/022 contracts/ui.md test vectors)', () => {
+// These cases pin which mail counts as setting its own colours.
+describe('setsColours', () => {
   const coloured = (html: string) => setsColours(sanitizeMail(html).html)
 
   it.each([
-    ['<p style="color:#333">Hi</p>'],
-    ['<table bgcolor="#fff"><tr><td>Hi</td></tr></table>'],
+    ['<p style="color:#c00">Hi</p>'],
+    ['<table bgcolor="#eee"><tr><td>Hi</td></tr></table>'],
     ['<style>p{background:#eee}</style><p>Hi</p>'],
   ])('%s is coloured: it keeps its white page', (html) => {
     expect(coloured(html)).toBe(true)
@@ -543,7 +545,7 @@ describe('setsColours (specs/022 contracts/ui.md test vectors)', () => {
     ['a background-color style', '<div style="background-color: #fafafa">Hi</div>'],
     ['a <font color>', '<font color="red">Hi</font>'],
     ['a <body bgcolor>', '<body bgcolor="#000000"><p>Hi</p></body>'],
-    ['a <style> color rule', '<style>.x { color: #222 }</style><p class="x">Hi</p>'],
+    ['a <style> color rule', '<style>.x { color: #c00 }</style><p class="x">Hi</p>'],
     ['a <style> background-color rule', '<style>body{background-color:#000}</style><p>Hi</p>'],
   ])('%s is coloured', (_name, html) => {
     expect(coloured(html)).toBe(true)
@@ -559,7 +561,7 @@ describe('setsColours (specs/022 contracts/ui.md test vectors)', () => {
   })
 })
 
-describe('buildMailDocument with a theme (specs/022 R6)', () => {
+describe('buildMailDocument with a theme', () => {
   const theme = { background: 'oklch(0.145 0 0)', foreground: 'oklch(0.985 0 0)' }
 
   it("draws uncoloured mail in the theme's background, text and link colours", () => {
@@ -589,7 +591,7 @@ describe('buildMailDocument with a theme (specs/022 R6)', () => {
   })
 })
 
-describe('frame base style (spec 019 R3/R4)', () => {
+describe('frame base style', () => {
   /** The base `<style>` right after the CSP `<meta>`, as its rules (`selector{body}`). */
   function baseRules(): { selector: string; body: string }[] {
     const style = parse(buildMailDocument('<p>x</p>', { remote: false })).head.children[1]
@@ -631,7 +633,7 @@ describe('frame base style (spec 019 R3/R4)', () => {
   })
 })
 
-describe("a mail's own max-width in the frame (specs/023)", () => {
+describe("a mail's own max-width in the frame", () => {
   const FRAME = 'calc(100vw - 16px)'
   const styleOf = (html: string, selector: string) => parse(sanitizeMail(html).html).querySelector(selector)?.getAttribute('style')
 
@@ -677,8 +679,8 @@ describe("a mail's own max-width in the frame (specs/023)", () => {
   })
 })
 
-// specs/021-rich-compose/contracts/ui.md "Outgoing quote vectors". `restoreRemote` was not
-// built: `quoteForSending` sanitizes again with remote and `cid:` references kept (R3).
+// The outgoing quote vectors (docs/api/compose-and-drafts.md#test-vectors-outgoing-quote). `restoreRemote` was not
+// built: `quoteForSending` sanitizes again with remote and `cid:` references kept.
 describe('quoteForSending (contract vectors)', () => {
   it.each([
     ['<html><head><style>p{color:red}</style></head><body><p>Hi</p></body></html>', '<p>Hi</p>'],
@@ -693,5 +695,26 @@ describe('quoteForSending (contract vectors)', () => {
   it('still removes anything executable', () => {
     const out = quoteForSending('<p onclick="x()">Hi</p><script>alert(1)</script>')
     expect(out).toBe('<p>Hi</p>')
+  })
+})
+
+describe('mailAppearance', () => {
+  const app = { background: 'black', foreground: 'white' }
+  const dark = '<html><head><style>@media (prefers-color-scheme: dark){p{color:white!important}}</style></head><body><p style="color:black">x</p></body></html>'
+  const designed = '<html><body><p style="color:#c00">x</p></body></html>'
+  const plain = '<html><body><p>x</p></body></html>'
+
+  it('lets mail with its own dark styles use them in dark mode', () => {
+    expect(mailAppearance(dark, app)).toEqual({ theme: null, ownDark: true, dark: true, adapt: null })
+    expect(buildMailDocument(dark, { remote: false, ownDark: true })).toContain('color-scheme:light dark')
+  })
+  it('recolours designed mail without dark styles in its frame, leaving the document as sent', () => {
+    expect(mailAppearance(designed, app)).toEqual({ theme: null, ownDark: false, dark: true, adapt: app })
+  })
+  it('draws mail with no colours in the theme', () => {
+    expect(mailAppearance(plain, app)).toEqual({ theme: app, ownDark: false, dark: true, adapt: null })
+  })
+  it('stays light in light mode', () => {
+    expect(mailAppearance(dark, null)).toEqual({ theme: null, ownDark: false, dark: false, adapt: null })
   })
 })

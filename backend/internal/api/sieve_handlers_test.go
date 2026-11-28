@@ -8,9 +8,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
 // fakeManager is a test double implementing sieve.Manager. Each *Func field,
@@ -77,7 +77,7 @@ func (f *fakeManager) Capabilities(ctx context.Context, cfg sieve.SieveConfig) (
 }
 
 // noActiveScript is a ListScriptsFunc for PUT and activate, which read the
-// active script first to keep the auto-reply block (specs/023 R2).
+// active script first to keep the auto-reply block.
 func noActiveScript(sieve.SieveConfig) ([]sieve.ScriptSummary, error) { return nil, nil }
 
 var testAccountSieveConfig = sieve.SieveConfig{
@@ -311,8 +311,8 @@ func TestActivateScript_NoContent(t *testing.T) {
 }
 
 // TestActivateScript_Deactivate proves the reserved "-" name maps to
-// SETACTIVE "" (deactivate-all), per contracts/rest-api.md's activate
-// endpoint doc.
+// SETACTIVE "" (deactivate-all), per
+// docs/api/filters-and-auto-reply.md#activate-a-script.
 func TestActivateScript_Deactivate(t *testing.T) {
 	manager := &fakeManager{
 		SetActiveFunc: func(cfg sieve.SieveConfig, name string) error {

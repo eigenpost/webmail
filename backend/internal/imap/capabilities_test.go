@@ -8,13 +8,11 @@ import (
 )
 
 // TestSession_Capabilities_ReflectsServerAdvertisement proves the
-// Capabilities() caching layer (T005) accurately reports whichever
+// Capabilities() caching layer accurately reports whichever
 // capability set the connected server advertised via CAPABILITY, including
 // CONDSTORE when present and its absence when not, since this is exactly
-// what T017's capability-gated fetch branching (research.md §6) will read
-// from. This part of the file is fully testable today: Session.Connect and
-// Session.Capabilities already exist (T005), and fake_server_test.go's new
-// withCapabilities option (added alongside this test) lets a test configure
+// what the capability-gated fetch branching reads
+// from. The harness's withCapabilities option lets a test configure
 // a server that advertises CONDSTORE without disturbing any existing test
 // that doesn't supply the option (they keep observing the harness's
 // original default set, which does NOT include CONDSTORE).
@@ -94,31 +92,16 @@ func hasCapabilityFold(caps map[string]bool, name string) bool {
 	return false
 }
 
-// TestListMessages_CondstoreAbsent_DegradesWithoutError proves the spec's
-// edge case ("a mail server that doesn't support a given IMAP extension ...
-// must degrade gracefully rather than failing outright", spec.md Edge
-// Cases; research.md §6: "branch on capability presence and fall back to
-// the baseline IMAP4rev1 equivalent rather than failing the request") for
-// the CONDSTORE-absent case: against a fake server that does NOT advertise
-// CONDSTORE (fake_server_test.go's default CAPABILITY response, unchanged
-// by this task), ListMessages must still succeed with correct results,
-// proving the missing extension produces a different *internal* fetch path
-// (T017: baseline FETCH instead of CONDSTORE CHANGEDSINCE) rather than an
-// error surfaced to the caller.
-//
-// NOTE (2026-07-25): Session.ListMessages does not exist yet (T015), and the
-// capability-gated branching itself does not exist yet (T017,
-// backend/internal/imap/capabilities.go, called from messages.go). Per
-// tasks.md's TDD instruction ("Write these first; they should fail until
-// the corresponding implementation task lands"), this test is written now
-// against the contract (contracts/engine.go.md's ListMessages signature)
-// even though it cannot compile until T015/T017 land — matching the already
-// -committed T010/T011 test files' red state. Once T015/T017 land, this
-// test's assertion is intentionally limited to "no error, correct results
-// against a CONDSTORE-less server" (contracts/engine.go.md does not expose
-// which internal fetch strategy was used — see this file's package doc
-// comment / the task report for why that's the correct scope for this
-// black-box test).
+// TestListMessages_CondstoreAbsent_DegradesWithoutError: a mail server
+// that doesn't support an IMAP extension must be served by the baseline
+// IMAP4rev1 equivalent rather than failing. Against a fake server that does
+// NOT advertise CONDSTORE (the harness's default CAPABILITY response),
+// ListMessages must still succeed with correct results: the missing
+// extension produces a different *internal* fetch path (baseline FETCH
+// instead of CONDSTORE CHANGEDSINCE) rather than an error surfaced to the
+// caller. The assertion is limited to "no error, correct results", since
+// the Engine interface does not expose which internal fetch strategy was
+// used.
 func TestListMessages_CondstoreAbsent_DegradesWithoutError(t *testing.T) {
 	messages := []fakeMessage{
 		{UID: 2, Subject: "newer", Body: "newer-body", Flags: []string{`\Seen`}},
@@ -175,15 +158,11 @@ func TestListMessages_CondstoreAbsent_DegradesWithoutError(t *testing.T) {
 // also succeed with correct results. Combined with the absent-case test
 // above, this shows the public API contract (ListMessages(ctx, folder,
 // window) ([]MessageSummary, error)) behaves identically from the caller's
-// perspective regardless of which internal fetch path T017 selects — the
+// perspective regardless of which internal fetch path is selected — the
 // degradation is meant to be invisible to callers except as a possible
-// performance difference (research.md §6's "CHANGEDSINCE fetches" are a
-// server-side optimization, not a behavior change), so this black-box test
-// cannot and should not assert which path was taken; see this task's report
-// for the corresponding finding about FetchWindow's shape.
-//
-// NOTE: same red-until-T015/T017 caveat as
-// TestListMessages_CondstoreAbsent_DegradesWithoutError above.
+// performance difference (CHANGEDSINCE fetches are a server-side
+// optimization, not a behavior change), so this black-box test
+// cannot and should not assert which path was taken.
 func TestListMessages_CondstorePresent_NoError(t *testing.T) {
 	messages := []fakeMessage{
 		{UID: 2, Subject: "newer", Body: "newer-body", Flags: []string{`\Seen`}},

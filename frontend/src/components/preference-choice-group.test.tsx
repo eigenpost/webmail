@@ -1,4 +1,4 @@
-/** `PreferenceChoiceGroup` (specs/020 R7, R11, R14): one preference as pressed toggle buttons. */
+/** `PreferenceChoiceGroup`: one preference as pressed toggle buttons. */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChoiceGroup, PreferenceChoiceGroup } from '@/components/preference-choice-group'
@@ -7,7 +7,7 @@ import { ON_OFF } from '@/lib/preference-choices'
 import type { Preferences } from '@/lib/preferences'
 
 function renderGroup(preferences: Preferences, ui: React.ReactNode) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
   render(<PreferencesContext value={value}>{ui}</PreferencesContext>)
   return value
 }
@@ -75,7 +75,7 @@ describe('PreferenceChoiceGroup', () => {
   })
 })
 
-describe('ChoiceGroup (R14)', () => {
+describe('ChoiceGroup', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })

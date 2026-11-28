@@ -589,3 +589,17 @@ func TestFakeServer_StructureLikeARealServer(t *testing.T) {
 		t.Fatalf("flags after BODY[HEADER] = %v, want \\Seen", flags)
 	}
 }
+
+func TestServerVerdict(t *testing.T) {
+	stalwart := "Delivered-To: alice@example.org\r\nReceived: from outside.example.net\r\n by mail.example.org\r\n" +
+		"Authentication-Results: mail.example.org; spf=fail\r\n dmarc=fail header.from=example.net\r\n" +
+		"Authentication-Results: mail.example.org; dmarc=pass header.from=example.net\r\nFrom: bob@example.net\r\n\r\n"
+	if got := serverVerdict([]byte(stalwart)); got != "mail.example.org; spf=fail dmarc=fail header.from=example.net" {
+		t.Errorf("forged pass below the server's own: got %q", got)
+	}
+	internal := "Delivered-To: alice@example.org\r\nFrom: alice@example.org\r\n" +
+		"Authentication-Results: mail.example.org; dmarc=pass header.from=example.net\r\n\r\n"
+	if got := serverVerdict([]byte(internal)); got != "" {
+		t.Errorf("no Received above it: got %q", got)
+	}
+}

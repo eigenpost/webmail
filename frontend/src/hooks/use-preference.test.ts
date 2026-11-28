@@ -1,4 +1,4 @@
-/** `usePreference` (specs/020 R11): one preference, or its default outside the provider. */
+/** `usePreference`: one preference, or its default outside the provider. */
 import { renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,7 @@ import { usePreference } from '@/hooks/use-preference'
 import type { Preferences } from '@/lib/preferences'
 
 function withPreferences(preferences: Preferences) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
   return ({ children }: { children: ReactNode }) => createElement(PreferencesContext, { value }, children)
 }
 

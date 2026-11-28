@@ -1,4 +1,4 @@
-# Production stack (spec 016, T014; docs/deploy.md). Secrets come from .env.prod and the
+# Production stack (docs/hosting/). Secrets come from .env.prod and the
 # access lists from config/imapio.yaml, both next to this file and never committed.
 # The config is mounted as a folder: `imapio config` replaces the file by renaming, which a
 # single-file mount can't take.
@@ -7,7 +7,13 @@
 # COMPOSE_PROFILES below only from the shell or --env-file, never from env_file.
 # The backend serves the app on IMAPIO_PUBLISH (default 127.0.0.1:8090) for the server's own
 # proxy. On a server without one, COMPOSE_PROFILES=caddy adds Caddy on 80/443 for HTTPS.
+# The webmail runs the published images, IMAPIO_VERSION of ghcr.io/imapio/webmail and its
+# migrations, ghcr.io/imapio/webmail-migrate (latest if unset); IMAPIO_IMAGE names others, such as
+# ones built here (IMAPIO_IMAGE and IMAPIO_IMAGE-migrate).
 name: imapio-prod
+
+x-image: &image
+  image: ${IMAPIO_IMAGE:-ghcr.io/imapio/webmail}:${IMAPIO_VERSION:-latest}
 
 # Docker keeps logs forever by default, which fills a small server's disk.
 x-logging: &logging
@@ -28,25 +34,24 @@ services:
       retries: 30
     restart: unless-stopped
 
+  # The migrations of the same version as the webmail, in their own image.
   migrate:
-    image: migrate/migrate:v4.20.1
+    image: ${IMAPIO_IMAGE:-ghcr.io/imapio/webmail}-migrate:${IMAPIO_VERSION:-latest}
     env_file: .env.prod
-    volumes:
-      - ./backend/migrations:/migrations:ro
-    entrypoint: ["sh", "-c", "migrate -path /migrations -database \"$$IMAPIO_DATABASE_URL\" up"]
     depends_on:
       postgres: {condition: service_healthy}
 
   backend:
-    <<: *logging
-    build: {context: ., dockerfile: docker/backend.Dockerfile}
-    image: imapio-backend
+    <<: [*logging, *image]
     env_file: .env.prod
     environment:
       IMAPIO_ADDR: ":8080"
       IMAPIO_CONFIG: /etc/imapio/imapio.yaml
+      IMAPIO_KEYSET_FILE: /etc/imapio-keys/keyset.json
     volumes:
       - ./config:/etc/imapio:ro
+      # The keys that seal stored passwords (`make keys-init PROD=1`); back them up with the database.
+      - ./keys:/etc/imapio-keys:ro
     # Loopback by default: Docker-published ports skip the host firewall.
     ports:
       - "${IMAPIO_PUBLISH:-127.0.0.1:8090}:8080"
@@ -62,13 +67,39 @@ services:
   # mounts it read-only), then restarts the backend.
   config:
     profiles: [tools]
-    image: imapio-backend
+    <<: *image
     environment:
       IMAPIO_CONFIG: /etc/imapio/imapio.yaml
     volumes:
       - ./config:/etc/imapio
     entrypoint: ["/imapio", "config"]
     user: "0:0"
+
+  # `make invite ... PROD=1` and friends: the operator's invitations, one-off, with the backend's settings.
+  invite:
+    profiles: [tools]
+    <<: *image
+    env_file: .env.prod
+    environment:
+      IMAPIO_CONFIG: /etc/imapio/imapio.yaml
+      IMAPIO_KEYSET_FILE: /etc/imapio-keys/keyset.json
+    volumes:
+      - ./config:/etc/imapio:ro
+      - ./keys:/etc/imapio-keys:ro
+    extra_hosts:
+      - "${IMAPIO_LOCAL_MAIL_HOST:-mail.invalid}:host-gateway"
+    entrypoint: ["/imapio"]
+
+  # `make keys-init|keys-add|keys-rotate|keys-retire PROD=1`: the only one that may write the keys.
+  keys:
+    profiles: [tools]
+    <<: *image
+    env_file: .env.prod
+    environment:
+      IMAPIO_KEYSET_FILE: /etc/imapio-keys/keyset.json
+    volumes:
+      - ./keys:/etc/imapio-keys
+    entrypoint: ["/imapio", "keys"]
 
   # Only on a server with no proxy of its own: gets the certificate and forwards to the backend.
   caddy:
@@ -87,7 +118,7 @@ services:
     depends_on: [backend]
     restart: unless-stopped
 
-# A fixed subnet, so a mail server can trust it for the client address (specs/025).
+# A fixed subnet, so a mail server can trust it for the client address.
 networks:
   default:
     ipam:

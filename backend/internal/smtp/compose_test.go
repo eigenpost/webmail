@@ -9,12 +9,11 @@ import (
 	"github.com/emersion/go-message/mail"
 )
 
-// This file assumes S013 implements MIME composition as:
+// MIME composition is:
 //
 //	func composeMIME(msg OutgoingMessage) (io.Reader, []string, error)
 //
-// in backend/internal/smtp/compose.go, per research.md §10 and data-model.md's
-// OutgoingMessage/Bcc notes:
+// in backend/internal/smtp/compose.go:
 //   - the returned io.Reader is the fully composed RFC 5322 message (headers +
 //     body, streamed via go-message/mail.Writer, no full in-memory buffering
 //     of attachment content);
@@ -24,7 +23,7 @@ import (
 //     wire-format headers.
 //
 // Both TextBody and HTMLBody present -> multipart/alternative; only one
-// present -> a single (non-multipart) text part, per S009's task description.
+// present -> a single (non-multipart) text part.
 
 func mustParseTopLevel(t *testing.T, r io.Reader) (*message.Entity, []byte) {
 	t.Helper()
@@ -200,8 +199,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 
 // TestComposeMIME_AttachmentContentIsStreamed asserts that Attachment.Content
 // is read incrementally (multiple Read calls) rather than being fully
-// buffered by composeMIME in one large read, per data-model.md's Attachment
-// notes and research.md §10.
+// buffered by composeMIME in one large read.
 func TestComposeMIME_AttachmentContentIsStreamed(t *testing.T) {
 	const attachmentSize = 8 * 1024 // several KB
 	payload := strings.Repeat("A", attachmentSize)
@@ -243,7 +241,7 @@ func TestComposeMIME_AttachmentContentIsStreamed(t *testing.T) {
 // Bcc addresses never appear in the composed wire-format headers (so
 // recipients can't see each other's Bcc), but every Bcc address still ends
 // up in the full envelope-recipient list composeMIME returns, since the
-// caller needs it for RCPT TO (data-model.md OutgoingMessage notes).
+// caller needs it for RCPT TO.
 func TestComposeMIME_BccExcludedFromHeadersButPresentInRecipients(t *testing.T) {
 	msg := OutgoingMessage{
 		From:     "sender@example.com",
@@ -300,7 +298,7 @@ func TestComposeMIME_BccExcludedFromHeadersButPresentInRecipients(t *testing.T) 
 
 // TestComposeMIME_ValidationErrorsAreNotThisPackagesConcernHere is a
 // documentation-only guard: composeMIME is not responsible for
-// From/recipient/body validation (that's S016's OutgoingMessage validation,
+// From/recipient/body validation (that's OutgoingMessage.validate,
 // invoked by Send before composeMIME is ever called) — composing an
 // otherwise-odd-but-not-invalid message (e.g. no Subject) should not itself
 // error.

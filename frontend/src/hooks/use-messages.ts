@@ -4,7 +4,7 @@
  * request is made — the hook simply reports an idle, non-loading, empty state.
  *
  * Rows are requested without preview text (`deferPreviews`), so they show as soon as
- * the server has the envelopes (specs/010 research.md §9). Rows come back with
+ * the server has the envelopes. Rows come back with
  * `previewPending`; the caller fills them in with `fetchAllPreviews`. That is
  * deliberately not done here: this hook drops a request
  * when the window changes (the next page), and a page's previews must still land
@@ -29,7 +29,7 @@ export interface MessagesRequest {
 
 export interface UseMessagesResult {
   data: MessageSummary[] | null
-  /** The folder's UIDVALIDITY reported with `data` (specs/012); `null` without data. */
+  /** The folder's UIDVALIDITY reported with `data`; `null` without data. */
   uidValidity: number | null
   error: ApiError | Error | null
   /** The request `data`/`error` came from; `null` when neither is set. On a switch,

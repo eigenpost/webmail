@@ -1,6 +1,5 @@
 /**
- * The one bottom message (spec 014 FR-001..FR-004, contracts/notices.md "API",
- * data-model.md "Notice slot"). `NotifyProvider` (components/notice-host.tsx) holds the
+ * The one bottom message. `NotifyProvider` (components/notice-host.tsx) holds the
  * slot; components report a result with `useNotify()`.
  */
 import { createContext, useContext } from 'react'
@@ -18,6 +17,8 @@ export interface NotifyInput {
   action?: NoticeAction
   /** ms before a success/neutral message hides. Default 5000. Ignored for danger/warning. */
   duration?: number
+  /** Stays until closed or acted on, whatever its tone: an offer the person decides on in their own time. */
+  persistent?: boolean
   /** When the action behind this message began (ms since epoch). Default now. */
   startedAt?: number
   /** Runs `action` as soon as the message shows: Z was pressed while the move it
@@ -36,6 +37,8 @@ export interface NoticeSlotMessage {
   text: string
   action?: NoticeAction
   duration: number
+  /** Never hides by itself. */
+  persistent: boolean
   startedAt: number
 }
 
@@ -69,7 +72,7 @@ export interface UndoableMove {
   done: () => void
 }
 
-/** The Z shortcut (spec 020 R13, R14): undoes the latest move, waiting for its reply if
+/** The Z shortcut: undoes the latest move, waiting for its reply if
  * it is still in flight, else runs the shown message's Undo. */
 export interface UndoKey {
   /** Marks the latest move in flight for Undo, else runs the shown message's action

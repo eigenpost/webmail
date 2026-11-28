@@ -284,7 +284,7 @@ describe('useFolders retry while the server is unreachable', () => {
   })
 })
 
-describe('useFolders subscriptionKnown (specs/020 contracts/preferences.md)', () => {
+describe('useFolders subscriptionKnown', () => {
   beforeEach(() => {
     vi.mocked(listFolders).mockReset()
   })

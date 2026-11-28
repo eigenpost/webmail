@@ -3,7 +3,7 @@ import { PreferencesContext } from '@/context/preferences-context'
 import { DEFAULT_PREFERENCES, preferenceOf, type PreferenceField } from '@/lib/preferences'
 
 /**
- * One preference's value (spec 020 R11), or its default outside a `PreferencesProvider`,
+ * One preference's value, or its default outside a `PreferencesProvider`,
  * so components rendered alone keep today's behaviour.
  */
 export function usePreference<K extends PreferenceField>(field: K): ReturnType<typeof preferenceOf<K>> {

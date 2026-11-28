@@ -18,7 +18,7 @@ type EnvelopeAddresses struct {
 
 // RecentEnvelopes returns the addresses of the newest limit messages in
 // folder (highest UIDs), newest first. Only ENVELOPE is fetched -- no
-// bodies, previews or structure -- so address suggestions (specs/021 R8)
+// bodies, previews or structure -- so address suggestions
 // cost one SEARCH and one FETCH per folder.
 func (s *Session) RecentEnvelopes(ctx context.Context, folder string, limit int) ([]EnvelopeAddresses, error) {
 	if err := ctx.Err(); err != nil {

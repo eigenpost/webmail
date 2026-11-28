@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/conversation"
+	"github.com/imapio/webmail/backend/internal/conversation"
 )
 
 // Engine is the IMAP-facing capability this package exposes. Callers obtain an
@@ -26,7 +26,7 @@ type Engine interface {
 	// ListFolders returns the full folder list for the connected account,
 	// and whether the server was asked for subscription state (LIST RETURN
 	// (SUBSCRIBED)); when false, "\Subscribed" is never present and its
-	// absence does not mean "not subscribed" (specs/020).
+	// absence does not mean "not subscribed".
 	ListFolders(ctx context.Context) ([]Folder, bool, error)
 
 	// ListMessages returns message summaries for the given folder, most
@@ -37,31 +37,30 @@ type Engine interface {
 
 	// FetchMessagesByUID returns the summaries of exactly uids (1 to
 	// MaxFetchUIDs) in ListMessages' order, omitting UIDs that don't exist,
-	// and the folder's UIDVALIDITY (specs/012 research.md R3).
+	// and the folder's UIDVALIDITY.
 	FetchMessagesByUID(ctx context.Context, folder string, uids []uint32, deferPreviews bool) ([]MessageSummary, uint32, error)
 
 	// FetchBodyPart streams a single MIME part, its transfer encoding
 	// removed (or the whole message as stored when partPath is "" or "-"),
-	// of one message, never setting \Seen (specs/017 research.md R2). The
+	// of one message, never setting \Seen. The
 	// returned io.ReadCloser streams directly from the IMAP literal per
 	// Research §4; callers MUST Close it. An unknown or container part path
 	// is ErrNotFound; a non-zero uidValidity is checked like SetFlags'.
 	FetchBodyPart(ctx context.Context, folder string, uid, uidValidity uint32, partPath string) (io.ReadCloser, BodyPartMeta, error)
 
 	// FetchStructure returns one message's decoded headers and MIME parts
-	// with each part's role and the text/HTML bodies to show (specs/017
-	// contracts/message-parts.md, structure.go). Never sets \Seen. A
+	// with each part's role and the text/HTML bodies to show
+	// (structure.go). Never sets \Seen. A
 	// non-zero uidValidity is checked like SetFlags'; a missing UID is
 	// ErrNotFound.
 	FetchStructure(ctx context.Context, folder string, uid, uidValidity uint32) (MessageStructure, error)
 
 	// RecentEnvelopes returns the ENVELOPE addresses of the newest limit
-	// messages in folder, newest first (specs/021 address suggestions).
+	// messages in folder, newest first, for address suggestions.
 	RecentEnvelopes(ctx context.Context, folder string, limit int) ([]EnvelopeAddresses, error)
 
 	// MailboxState, FolderUIDs, ConversationEntries, MessageFlags and
-	// SpecialFolders feed the conversation index (specs/022 research.md
-	// R2); see conversations.go.
+	// SpecialFolders feed the conversation index; see conversations.go.
 	MailboxState(ctx context.Context, folder string) (MailboxState, error)
 	FolderUIDs(ctx context.Context, folder string, uidValidity uint32) ([]uint32, error)
 	ConversationEntries(ctx context.Context, folder string, uidValidity uint32, uids []uint32) ([]conversation.Entry, error)
@@ -76,15 +75,15 @@ type Engine interface {
 	// to mark read, `remove: ["\Seen"]` to mark unread). Either slice may be
 	// empty but not both. A non-zero uidValidity is the folder's UIDVALIDITY
 	// the caller read uid under: when the folder now reports another one,
-	// nothing is sent and ErrUIDValidityChanged is returned (specs/012
-	// research.md R4). 0 skips the check. The same parameter on Move, Copy
+	// nothing is sent and ErrUIDValidityChanged is returned, since the UID
+	// may now name another message. 0 skips the check. The same parameter on Move, Copy
 	// and PermanentDelete (Trash's), and BulkTarget.UIDValidity, work alike.
 	SetFlags(ctx context.Context, folder string, uid, uidValidity uint32, add, remove []string) error
 
 	// PermanentFlags returns folder's PERMANENTFLAGS from a fresh SELECT:
 	// the flags a STORE there keeps, with `\*` when new keywords can be
 	// created (RFC 9051 §7.1). Empty when the server sent none or an empty
-	// list. Use FlagPermitted to test one flag (specs/018 research.md R2).
+	// list. Use FlagPermitted to test one flag.
 	PermanentFlags(ctx context.Context, folder string) ([]string, error)
 
 	// ResolveSpecialFolder finds the real folder name for a well-known
@@ -104,7 +103,7 @@ type Engine interface {
 	// the server supports it (RFC 6851), otherwise a checked UID COPY, then
 	// UID STORE \Deleted and UID EXPUNGE of exactly that UID (RFC 4315). A
 	// server with neither MOVE nor UIDPLUS gets ErrUnsupported before
-	// anything is copied (specs/011 research.md R1). destFolder is a
+	// anything is copied. destFolder is a
 	// real folder name (typically the result of ResolveSpecialFolder), not a
 	// symbolic role -- this keeps Move general enough to reuse for a future
 	// "move to any folder" feature. If folder or destFolder doesn't exist,
@@ -120,137 +119,181 @@ type Engine interface {
 	Move(ctx context.Context, folder string, uid, uidValidity uint32, destFolder string) (DestUID, error)
 
 	// Search returns messages matching q, using the same MessageSummary
-	// shape as ListMessages (FR-003). folder is the base folder for
+	// shape as ListMessages. folder is the base folder for
 	// q.Scope == SearchScopeFolder; for SearchScopeAllFolders, folder is
-	// ignored (every selectable folder is searched) -- research.md §1-§3.
+	// ignored (every selectable folder is searched).
 	// Windowing (q.Window) is applied to the cheap UID-search result before
-	// the expensive envelope FETCH, not after (research.md §3).
-	Search(ctx context.Context, folder string, q SearchQuery) ([]SearchResult, error)
+	// the expensive envelope FETCH, not after. skipped lists the filters
+	// the server refused: they were dropped, and the results match the
+	// rest of q.
+	Search(ctx context.Context, folder string, q SearchQuery) (results []SearchResult, skipped []SearchFilter, err error)
 
 	// CreateFolder creates a new mailbox, optionally nested under parent
 	// (empty parent = top-level). Minimal validation only (non-empty name,
-	// sensible length) -- deeper naming rules are left to the server
-	// (research.md §4, Clarifications); a server rejection surfaces as a
+	// sensible length) -- deeper naming rules are left to the server,
+	// which knows its own; a server rejection surfaces as a
 	// plain wrapped error, mapped to 400/409 by the API layer per the
 	// server's response.
 	CreateFolder(ctx context.Context, parent, name string) error
 
 	// RenameFolder renames folder to newName. Returns ErrProtectedFolder
 	// without issuing any IMAP command if IsProtectedFolder(folder's
-	// current Folder value) is true (FR-008, data-model.md).
+	// current Folder value) is true.
 	RenameFolder(ctx context.Context, folder, newName string) error
 
 	// DeleteFolder deletes folder. Returns ErrProtectedFolder without
-	// issuing any IMAP command if IsProtectedFolder is true (FR-008).
+	// issuing any IMAP command if IsProtectedFolder is true.
 	// Deleting a folder that still contains messages or has subfolders is
-	// permitted at this layer -- the warn-before-delete requirement (FR-017)
-	// is a frontend confirmation-copy concern (research.md §9), not an
+	// permitted at this layer -- the warn-before-delete requirement
+	// is a frontend confirmation-copy concern, not an
 	// engine-level restriction.
 	DeleteFolder(ctx context.Context, folder string) error
 
 	// SubscribeFolder marks folder as subscribed (shown in the default
-	// folder list, FR-009).
+	// folder list).
 	SubscribeFolder(ctx context.Context, folder string) error
 
 	// UnsubscribeFolder marks folder as unsubscribed (hidden from the
-	// default folder list, FR-009).
+	// default folder list).
 	UnsubscribeFolder(ctx context.Context, folder string) error
 
 	// Copy copies one message into destFolder, leaving the original in
-	// folder untouched (FR-010). Same return contract as Move: the DestUID
+	// folder untouched. Same return contract as Move: the DestUID
 	// carries the COPYUID-reported new UID when the server supports UIDPLUS;
-	// Known is false (and the UID must not be guessed) otherwise
-	// (research.md §6).
+	// Known is false (and the UID must not be guessed) otherwise.
 	Copy(ctx context.Context, folder string, uid, uidValidity uint32, destFolder string) (DestUID, error)
 
 	// PermanentDelete permanently removes one message that is already in
-	// the account's Trash folder (FR-011, Clarifications). Takes no folder
+	// the account's Trash folder. Takes no folder
 	// argument -- Trash is resolved internally via ResolveSpecialFolder, so
-	// this method cannot be used to hard-delete from any other folder
-	// (data-model.md). Returns ErrUnsupported if Trash cannot be resolved
+	// this method cannot be used to hard-delete from any other folder.
+	// Returns ErrUnsupported if Trash cannot be resolved
 	// (mirrors ResolveSpecialFolder's own contract). uidValidity is Trash's,
 	// checked like SetFlags'.
 	PermanentDelete(ctx context.Context, uid, uidValidity uint32) error
 
 	// DeleteAll removes every message of folder whose UID is below uidNext,
-	// the folder's UIDNEXT when the person confirmed (specs/023
-	// contracts/essentials.md §3): permanently in Trash or Junk or when
+	// the folder's UIDNEXT when the person confirmed (so later mail is
+	// kept): permanently in Trash or Junk or when
 	// the account has no Trash, else by one UID MOVE to Trash. uidValidity
 	// is checked like SetFlags'. The folder is never listed or fetched.
 	DeleteAll(ctx context.Context, folder string, uidValidity, uidNext uint32) (DeleteAllResult, error)
 
 	// MoveUIDs moves the messages uids of folder to destFolder with one UID
-	// MOVE: Undo of DeleteAll (specs/023 contracts/essentials.md §3).
+	// MOVE: Undo of DeleteAll.
 	// uidValidity is checked like SetFlags'; UIDs no longer in folder are
 	// skipped by the server.
 	MoveUIDs(ctx context.Context, folder string, uidValidity uint32, uids []UIDRange, destFolder string) error
 
+	// MarkAllRead marks read every unread message of folder whose UID is
+	// below uidNext, the folder's UIDNEXT when the person asked. uidValidity
+	// is checked like SetFlags'. The result's UIDs are what Undo restores.
+	MarkAllRead(ctx context.Context, folder string, uidValidity, uidNext uint32) (MarkAllReadResult, error)
+
+	// SetFlagsUIDs adds and removes flags on uids of folder: Undo of
+	// MarkAllRead. uidValidity is checked like SetFlags'.
+	SetFlagsUIDs(ctx context.Context, folder string, uidValidity uint32, uids []UIDRange, add, remove []string) error
+
 	// BulkSetFlags applies the same add/remove flag change as SetFlags to
-	// every target, grouped by folder to minimize SELECT round trips
-	// (research.md §8). One BulkResult per target, in the same order as
+	// every target, grouped by folder to minimize SELECT round trips.
+	// One BulkResult per target, in the same order as
 	// targets; a target's own SELECT/STORE failure does not abort
-	// processing of the remaining targets (FR-015).
+	// processing of the remaining targets.
 	BulkSetFlags(ctx context.Context, targets []BulkTarget, add, remove []string) []BulkResult
 
-	// BulkMove moves every target to destFolder, grouped by source folder
-	// (research.md §8). Each successful BulkResult carries the same
+	// BulkMove moves every target to destFolder, grouped by source folder.
+	// Each successful BulkResult carries the same
 	// NewUID/NewUIDKnown contract as the single-message Move method.
 	BulkMove(ctx context.Context, targets []BulkTarget, destFolder string) []BulkResult
 
 	// BulkDelete moves every target to the account's Trash folder (the
-	// existing move-to-Trash delete semantics, FR-011's "every other
-	// folder's delete still just moves to Trash" -- this is NOT
+	// existing move-to-Trash delete semantics: only Trash is ever deleted
+	// for good -- this is NOT
 	// PermanentDelete/DeleteAll's hard-delete path). Grouped by source
-	// folder (research.md §8).
+	// folder.
 	BulkDelete(ctx context.Context, targets []BulkTarget) []BulkResult
+
+	// BulkPermanentDelete removes targets for good. Each must be in Trash;
+	// one elsewhere fails with ErrNotInTrash.
+	BulkPermanentDelete(ctx context.Context, targets []BulkTarget) []BulkResult
 
 	// BulkSpam stores the spam keywords where the source folder's
 	// PERMANENTFLAGS allow them (spam: +$Junk -$NotJunk; not spam: the
 	// reverse), then moves every target to destFolder (the junk-role
 	// folder or INBOX), grouped by source folder. Results are BulkMove's;
-	// a target already in destFolder fails ErrAlreadyThere (specs/023
-	// contracts/essentials.md §2).
+	// a target already in destFolder fails ErrAlreadyThere.
 	BulkSpam(ctx context.Context, targets []BulkTarget, spam bool, destFolder string) []BulkResult
 
 	// EnsureSpecialFolder resolves kind like ResolveSpecialFolder and, for
 	// SpecialFolderDrafts/SpecialFolderSent only, creates a top-level
-	// "Drafts"/"Sent" folder when none resolves (specs/009 research.md §10).
+	// "Drafts"/"Sent" folder when none resolves.
 	// Trash/Archive are never created: their resolve error is returned as-is.
 	EnsureSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error)
 
 	// SaveDraft APPENDs raw (a complete RFC 5322 message) to the Drafts
 	// folder with \Draft \Seen and returns the folder and the new UID --
 	// from APPENDUID, else a Message-ID search for messageID; ErrUIDUnknown
-	// if neither yields exactly one UID (specs/009 research.md §2-§3).
+	// if neither yields exactly one UID.
 	SaveDraft(ctx context.Context, raw []byte, messageID string) (folder string, uid uint32, err error)
 
 	// ReplaceDraft replaces draft oldUID with raw. Returns ErrDraftGone,
 	// having appended nothing, when oldUID is missing from Drafts or lacks
 	// \Draft. Otherwise APPENDs raw, then permanently removes oldUID;
 	// oldRemoved is false (with err nil) when that removal failed, e.g. on
-	// a server without UIDPLUS (specs/009 research.md §4, FR-008).
+	// a server without UIDPLUS.
 	ReplaceDraft(ctx context.Context, oldUID uint32, raw []byte, messageID string) (folder string, newUID uint32, oldRemoved bool, err error)
 
 	// DeleteDraft permanently removes uid from the Drafts folder -- never
 	// any other folder, and never via Trash. Without UIDPLUS it leaves the
 	// message \Deleted and returns ErrUnsupported{Capability: "UIDPLUS"}
-	// rather than issuing a mailbox-wide EXPUNGE (FR-011).
+	// rather than issuing a mailbox-wide EXPUNGE.
 	DeleteDraft(ctx context.Context, uid uint32) error
 
 	// SaveSentCopy APPENDs raw to the Sent folder (created if missing) with
-	// \Seen (FR-016, FR-018).
+	// \Seen.
 	SaveSentCopy(ctx context.Context, raw []byte) error
 
 	// FetchPreviews returns the preview text of each existing message in
 	// uids (at most MaxPreviewUIDs), keyed by UID -- the second half of a
-	// list fetched with FetchWindow.DeferPreviews (specs/010 research.md §9).
+	// list fetched with FetchWindow.DeferPreviews.
 	FetchPreviews(ctx context.Context, folder string, uids []uint32) (map[uint32]string, error)
 
 	// ServerFilesSentMail reports whether the provider stores mail
 	// submitted over SMTP in Sent by itself -- Gmail (X-GM-EXT-1) or a known
 	// Microsoft 365 / Outlook.com host -- so SaveSentCopy must be skipped to
-	// avoid duplicates (FR-017, research.md §9).
+	// avoid duplicates.
 	ServerFilesSentMail(ctx context.Context) (bool, error)
+
+	// FetchRaw returns one whole message as stored, read into memory (at
+	// most MaxRawMessageBytes), never setting \Seen: for a message Imapio
+	// stored to send later. A non-zero uidValidity is checked like
+	// SetFlags'; a missing UID is ErrNotFound.
+	FetchRaw(ctx context.Context, folder string, uid, uidValidity uint32) ([]byte, error)
+
+	// FindFolder returns the server's name for the top-level folder name,
+	// matched case-insensitively; ErrNotFound when there is none.
+	FindFolder(ctx context.Context, name string) (string, error)
+
+	// EnsureFolder is FindFolder, creating the top-level folder when it is
+	// missing.
+	EnsureFolder(ctx context.Context, name string) (string, error)
+
+	// AppendTo APPENDs raw to folder with flags and returns folder's
+	// UIDVALIDITY and the new UID: from APPENDUID, else a search for raw's
+	// Message-ID; ErrUIDUnknown when neither yields exactly one UID.
+	AppendTo(ctx context.Context, folder string, flags []string, raw []byte) (uidValidity, uid uint32, err error)
+
+	// MoveToDrafts moves one message to Drafts (created if missing), adding
+	// \Draft, and returns its UID there: from COPYUID, else a search for its
+	// Message-ID; ErrUIDUnknown when neither finds it. uidValidity is
+	// checked like SetFlags'; a missing UID is ErrNotFound.
+	MoveToDrafts(ctx context.Context, folder string, uid, uidValidity uint32) (uint32, error)
+
+	// DeleteUID permanently removes one message from folder, never through
+	// Trash. uidValidity is checked like SetFlags'; a missing UID is
+	// ErrNotFound. Without UIDPLUS the message is left \Deleted and
+	// ErrUnsupported is returned.
+	DeleteUID(ctx context.Context, folder string, uid, uidValidity uint32) error
 }
 
 // SearchScope selects how far a Search call looks.
@@ -263,20 +306,64 @@ const (
 	SearchScopeAllFolders SearchScope = "all_folders"
 )
 
-// SearchQuery (data-model.md).
+// SearchQuery is what a Search looks for: the messages matching Keyword
+// (subject, sender or body) and every filter in Filters. Either may be
+// empty, but not both.
 type SearchQuery struct {
 	Keyword string
+	Filters SearchFilters
 	Scope   SearchScope
 	// Window: with SearchScopeFolder, Before (a UID) and Limit page the one
 	// folder. With SearchScopeAllFolders only Limit is used, and it caps the
-	// total across every folder; After is that scope's cursor instead
-	// (specs/011 research.md R4).
+	// total across every folder; After is that scope's cursor instead,
+	// since a UID means nothing across folders.
 	Window FetchWindow
 	// After, for SearchScopeAllFolders, is the last result of the previous
 	// page: results resume after it (lower UIDs in After.Folder, then the
 	// folders that follow it in search order). Nil starts from the top.
 	After *SearchCursor
 }
+
+// SearchFilters narrow a search; each one set must match. The zero value
+// filters nothing.
+type SearchFilters struct {
+	Unread  bool
+	Flagged bool
+	// Attachments is approximate: there is no standard attachment search,
+	// so it matches multipart/mixed mail, plus mail carrying the
+	// $HasAttachment keyword where the folder lists it.
+	Attachments bool
+	// From matches the From header; To matches To or Cc.
+	From string
+	To   string
+	// Since and Until are whole days, both inclusive, by the date the
+	// server received the message; only their year, month and day count.
+	// Zero leaves that end open.
+	Since time.Time
+	Until time.Time
+	// LargerBytes keeps messages larger than this many bytes; zero is unset.
+	LargerBytes int64
+}
+
+// IsZero reports whether f filters nothing.
+func (f SearchFilters) IsZero() bool {
+	return f == SearchFilters{}
+}
+
+// SearchFilter names one of SearchFilters' filters, for reporting which
+// ones a server refused. The names are the API's query parameter names.
+type SearchFilter string
+
+const (
+	SearchFilterUnread      SearchFilter = "unread"
+	SearchFilterFlagged     SearchFilter = "flagged"
+	SearchFilterAttachments SearchFilter = "attachments"
+	SearchFilterFrom        SearchFilter = "from"
+	SearchFilterTo          SearchFilter = "to"
+	SearchFilterSince       SearchFilter = "since"
+	SearchFilterUntil       SearchFilter = "until"
+	SearchFilterLarger      SearchFilter = "larger"
+)
 
 // SearchCursor is a position in an all-folders search: a folder and a UID
 // in it (the API's "folder:uid" cursor). UID is non-zero.
@@ -285,28 +372,27 @@ type SearchCursor struct {
 	UID    uint32
 }
 
-// SearchResult (data-model.md) -- one match, tagged with the folder it was
+// SearchResult -- one match, tagged with the folder it was
 // found in (always the request's folder for SearchScopeFolder).
 type SearchResult struct {
 	Folder string
 	// UIDValidity is Folder's UIDVALIDITY from the SELECT the result was
-	// found under (specs/012).
+	// found under.
 	UIDValidity uint32
 	Message     MessageSummary // reused unchanged from engine.go
 }
 
-// BulkTarget (data-model.md) -- one (folder, uid) pair for a bulk method.
+// BulkTarget -- one (folder, uid) pair for a bulk method.
 // UIDValidity, when non-zero, is the folder's UIDVALIDITY the caller read
 // UID under; a folder whose UIDVALIDITY differs fails every target of that
-// folder with ErrUIDValidityChanged and nothing is sent for them (specs/012
-// research.md R4).
+// folder with ErrUIDValidityChanged and nothing is sent for them.
 type BulkTarget struct {
 	Folder      string
 	UID         uint32
 	UIDValidity uint32
 }
 
-// BulkResult (data-model.md) -- one outcome per BulkTarget, same order as
+// BulkResult -- one outcome per BulkTarget, same order as
 // the request. Err is nil on success. NewUID/NewUIDKnown/NewUIDValidity are
 // only meaningful for BulkMove results; NewUIDValidity is the destination's
 // UIDVALIDITY from COPYUID, set when NewUIDKnown is.
@@ -329,6 +415,14 @@ type DeleteAllResult struct {
 	Moved *MovedUIDs
 }
 
+// MarkAllReadResult is what MarkAllRead did: Count messages marked read,
+// and UIDs, the ranges it marked; nil when Count is 0 or the ranges pass
+// MaxUIDRanges.
+type MarkAllReadResult struct {
+	Count uint32
+	UIDs  []UIDRange
+}
+
 // MovedUIDs is a set of messages in Folder, as UID ranges.
 type MovedUIDs struct {
 	Folder      string
@@ -341,7 +435,7 @@ type UIDRange struct {
 	First, Last uint32
 }
 
-// DeleteAllResult.Result values (specs/023 contracts/essentials.md §3).
+// DeleteAllResult.Result values.
 const (
 	DeleteAllMoved   = "moved"
 	DeleteAllDeleted = "deleted"
@@ -358,16 +452,15 @@ type DestUID struct {
 }
 
 // protectedFolderAttrs are the SPECIAL-USE imap.MailboxAttr values
-// (data-model.md, research.md §5) that make a folder protected regardless
+// that make a folder protected regardless
 // of its name.
 var protectedFolderAttrs = []string{
 	`\Sent`, `\Drafts`, `\Trash`, `\Junk`, `\Archive`, `\All`, `\Important`,
 }
 
 // protectedFolderNameFallback is the case-insensitive name-fallback list
-// (research.md §5: "reuses the exact resolution precedence already
-// established and documented for Trash/Archive... extended with the
-// equivalent conventional names for Sent/Drafts/Junk") consulted when a
+// (the same precedence as for Trash/Archive, extended with the
+// conventional names for Sent/Drafts/Junk) consulted when a
 // folder carries no SPECIAL-USE attribute at all -- the common case for
 // this project's own dev/test IMAP server (backend/scripts/
 // seed-dev-folders.py creates plain "Trash"/"Archive" etc. via raw IMAP
@@ -382,14 +475,14 @@ var protectedFolderNameFallback = []string{
 }
 
 // IsProtectedFolder reports whether f is a system/special-use folder that
-// RenameFolder/DeleteFolder must refuse to act on (FR-008, data-model.md,
-// research.md §5). Pure function, no IMAP round trip -- callers already
+// RenameFolder/DeleteFolder must refuse to act on. Pure function, no IMAP
+// round trip -- callers already
 // have a Folder value from a prior ListFolders call.
 //
 // Returns true when f.Name case-insensitively equals "INBOX" (the one name
 // IMAP itself reserves, RFC 3501 §5.1), or f.Attributes contains any of
-// \Sent/\Drafts/\Trash/\Junk/\Archive/\All/\Important, or -- per research.md
-// §5's explicit no-SPECIAL-USE-server rationale -- f.Name case-insensitively
+// \Sent/\Drafts/\Trash/\Junk/\Archive/\All/\Important, or -- for servers
+// without SPECIAL-USE -- f.Name case-insensitively
 // matches the short name-fallback list (Trash, Deleted Items, Archive, All
 // Mail, Sent, Sent Items, Drafts, Junk, Spam).
 func IsProtectedFolder(f Folder) bool {
@@ -424,19 +517,18 @@ const (
 	SpecialFolderTrash SpecialFolder = "trash"
 	// SpecialFolderArchive identifies the mailbox role used for archiving.
 	SpecialFolderArchive SpecialFolder = "archive"
-	// SpecialFolderDrafts identifies the mailbox role drafts are saved to
-	// (specs/009-drafts-backend).
+	// SpecialFolderDrafts identifies the mailbox role drafts are saved to.
 	SpecialFolderDrafts SpecialFolder = "drafts"
 	// SpecialFolderSent identifies the mailbox role copies of sent mail are
-	// saved to (specs/009-drafts-backend FR-016).
+	// saved to.
 	SpecialFolderSent SpecialFolder = "sent"
 	// SpecialFolderJunk identifies the spam folder, which the conversation
-	// list never groups (specs/022 contracts/conversations.md).
+	// list never groups.
 	SpecialFolderJunk SpecialFolder = "junk"
 )
 
 // TLSMode selects the transport security mode used when connecting to an IMAP
-// server. Per data-model.md: None is only permitted for explicit local/dev
+// server. None is only permitted for explicit local/dev
 // testing, never selectable in production account config.
 type TLSMode string
 
@@ -462,7 +554,7 @@ type SessionConfig struct {
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
-	// host the operator's configuration doesn't name (specs/016 R3). TLS
+	// host the operator's configuration doesn't name. TLS
 	// still verifies the certificate for Host, never the address dialled.
 	Dial DialFunc
 }
@@ -492,7 +584,7 @@ type FetchWindow struct {
 	BeforeDate *time.Time // date cursor; nil = start from newest
 	// DeferPreviews leaves the preview text out (Snippet empty,
 	// PreviewPending set), so rows come back faster; the caller fetches the
-	// previews with FetchPreviews (specs/010 research.md §9).
+	// previews with FetchPreviews.
 	DeferPreviews bool
 }
 
@@ -516,7 +608,7 @@ type Folder struct {
 	// Unseen is the unseen count, when requested.
 	Unseen uint32
 	// UIDNext is the folder's UIDNEXT from STATUS; 0 when the server
-	// didn't answer it (specs/023 contracts/essentials.md §4).
+	// didn't answer it.
 	UIDNext uint32
 }
 

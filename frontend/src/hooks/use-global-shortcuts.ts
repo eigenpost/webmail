@@ -1,11 +1,13 @@
 import { useEffect, useEffectEvent } from 'react'
 import { usePreference } from '@/hooks/use-preference'
 
-/** The mail screens' keyboard shortcuts (spec 020 R13). An action left undefined is
+/** The mail screens' keyboard shortcuts. An action left undefined is
  * unavailable, and its key does nothing (`onReply` etc. without an open message). */
 export interface GlobalShortcutHandlers {
   /** `c` */
   onCompose?: () => void
+  /** Shift + `c`: a new message in a window of its own */
+  onComposeInNewWindow?: () => void
   /** `r` */
   onReply?: () => void
   /** `a` */
@@ -20,12 +22,14 @@ export interface GlobalShortcutHandlers {
   onToggleRead?: () => void
   /** `x`: tick the open message's row (else the focused row) */
   onToggleSelect?: () => void
-  /** `!`: Spam (Not spam in Spam) for the open message, else the focused row (specs/023) */
+  /** `!`: Spam (Not spam in Spam) for the open message, else the focused row */
   onSpam?: () => void
   /** `z`: the bottom message's Undo */
   onUndo?: () => void
   /** `/` (Shift allowed where the layout needs it) */
   onFocusSearch?: () => void
+  /** Shift + `F` */
+  onOpenFilters?: () => void
   /** Shift + `/` */
   onShowShortcuts?: () => void
   /** `j`: the next message. `held` while the key repeats. */
@@ -40,7 +44,7 @@ export interface GlobalShortcutHandlers {
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'
 // Only overlays that are open: one animating closed (`data-closed`, `data-ending-style`)
 // or kept mounted while hidden no longer takes keys.
-// A desktop compose window (`aria-modal="false"`, specs/021) is not one: the mail behind
+// A desktop compose window (`aria-modal="false"`) is not one: the mail behind
 // it keeps its keys.
 const OPEN_OVERLAY = ['dialog', 'alertdialog', 'menu', 'listbox']
   .map((role) => `[role="${role}"]:not([aria-modal="false"]):not([data-closed]):not([data-ending-style]):not([hidden])`)
@@ -66,7 +70,7 @@ function ignored(event: KeyboardEvent, overlayOpen: boolean): boolean {
 }
 
 /** Listens on the document while mounted; mount it only on the mail screens. Single
- * keys do nothing while the shortcuts preference is off (spec 020 R11); Escape still
+ * keys do nothing while the shortcuts preference is off; Escape still
  * closes. */
 export function useGlobalShortcuts(handlers: GlobalShortcutHandlers) {
   const enabled = usePreference('shortcuts')
@@ -100,7 +104,7 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers) {
     // Shift + `/` by physical key, so it works on any layout; `?` covers layouts where it
     // sits elsewhere.
     const showShortcuts = (event.code === 'Slash' && event.shiftKey) || event.key === '?'
-    const action = showShortcuts ? handlers.onShowShortcuts : letterAction(handlers, event.key)
+    const action = showShortcuts ? handlers.onShowShortcuts : letterAction(handlers, event.key, event.shiftKey)
     if (!action) return
     // `/` would otherwise be typed into the field it focuses (or start Find in Firefox).
     event.preventDefault()
@@ -120,16 +124,22 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers) {
 /** What the overlay check saw for each key press, taken in the capture phase. */
 const overlayOpenAtKeyDown = new WeakMap<KeyboardEvent, boolean>()
 
-function letterAction(handlers: GlobalShortcutHandlers, key: string): (() => void) | undefined {
+function letterAction(handlers: GlobalShortcutHandlers, key: string, shift: boolean): (() => void) | undefined {
   switch (key) {
     case 'c':
       return handlers.onCompose
+    case 'C':
+      // Caps Lock alone makes `C` too; only Shift asks for the window.
+      return shift ? handlers.onComposeInNewWindow : undefined
     case 'r':
       return handlers.onReply
     case 'a':
       return handlers.onReplyAll
     case 'f':
       return handlers.onForward
+    case 'F':
+      // Caps Lock alone makes `F` too; only Shift opens the filters.
+      return shift ? handlers.onOpenFilters : undefined
     case 'e':
       return handlers.onArchive
     case '#':

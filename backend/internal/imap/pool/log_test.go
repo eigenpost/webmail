@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
 )
 
 // logRecord is one captured log line.
@@ -76,7 +76,7 @@ func describe(recs []logRecord) string {
 	return b.String()
 }
 
-// TestHealthLog_OneLineEachWayAndQuietWhileUnreachable (specs/013 T008):
+// TestHealthLog_OneLineEachWayAndQuietWhileUnreachable:
 // going unreachable logs one Warn and recovering one Info, both with the
 // account and host; while unreachable, gated leases and failed probes add
 // nothing above Debug.

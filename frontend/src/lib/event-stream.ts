@@ -1,5 +1,5 @@
 /**
- * Live-update stream for one open folder (specs/010 contracts/live-events.md).
+ * Live-update stream for one open folder.
  *
  * The backend sends Server-Sent Events, but the browser's `EventSource` can't send the
  * `Authorization: Bearer` header every other call uses, so the stream is read with
@@ -8,7 +8,7 @@
  * (so missed events are replayed), refreshes the token when the server says it
  * expired, reconnects at once when the browser comes back online or `reconnectLiveNow`
  * is called, and pauses while the tab has been hidden for a while. It also reports
- * whether Imapio answers (spec 013): a failed connect or 40 s without a byte is down,
+ * whether Imapio answers: a failed connect or 40 s without a byte is down,
  * any byte is up.
  */
 import {
@@ -91,9 +91,15 @@ export interface OpenEventStreamOptions {
 
 /** Opens one stream on `folder`. Returns a function that closes it. */
 export function openEventStream(accountId: string, folder: string, options: OpenEventStreamOptions): () => void {
+  const path = `/api/v1/accounts/${encodeURIComponent(accountId)}/events?folder=${encodeURIComponent(folder)}`
+  return openEventStreamAt(path, options)
+}
+
+/** Opens one stream on the API path `path` (with its query). Returns a function that closes it. */
+export function openEventStreamAt(path: string, options: OpenEventStreamOptions): () => void {
   const controller = new AbortController()
   const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL
-  const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/events?folder=${encodeURIComponent(folder)}`
+  const url = `${baseUrl}${path}`
   const headers: Record<string, string> = { Accept: 'text/event-stream' }
   if (options.lastEventId) headers['Last-Event-ID'] = options.lastEventId
 
@@ -140,7 +146,7 @@ export interface LiveFolderConnectionOptions {
 }
 
 /** Reconnect delays: 1, 2, 4, 8 s, then 10 s (the server restarts watches within
- * 10 s too, so a recovery stays within SC-010's 30 s). */
+ * 10 s too, so a recovery stays within 30 s). */
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 10000]
 /** A tab hidden this long stops streaming until it is shown again. */
 export const HIDDEN_PAUSE_MS = 5 * 60 * 1000
@@ -152,7 +158,7 @@ export const STREAM_SILENCE_MS = 40_000
 const liveConnections = new Set<() => void>()
 
 /**
- * Catch-up after an outage (spec 013): every live connection waiting out its backoff
+ * Catch-up after an outage: every live connection waiting out its backoff
  * reconnects now, with `Last-Event-ID`. An open stream or a connect in flight is left
  * alone.
  */

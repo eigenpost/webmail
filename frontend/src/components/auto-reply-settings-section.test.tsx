@@ -1,4 +1,4 @@
-/** Settings → Auto-reply (specs/023 contracts/ui.md, contracts/essentials.md §1). */
+/** Settings → Auto-reply. */
 import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
@@ -62,6 +62,7 @@ beforeEach(() => {
     setTwoFactorPending: vi.fn(),
     setUnauthenticated: vi.fn(),
     setActiveAccountId: vi.fn(),
+    adoptAccounts: vi.fn(),
     setTwoFactorEnabled: vi.fn(),
   })
 })
@@ -263,7 +264,7 @@ describe('AutoReplySettingsSection', () => {
     mockedGet.mockResolvedValueOnce({ available: false })
     render(<AutoReplySettingsSection />)
 
-    expect(await screen.findByText('Not available for this account.')).toBeInTheDocument()
+    expect(await screen.findByText("This server doesn't offer auto-reply.")).toBeInTheDocument()
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()

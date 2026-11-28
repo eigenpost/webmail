@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// The vectors are specs/022 contracts/conversations.md's "Test vectors",
+// The vectors are the conversation contract's "Test vectors",
 // with example.org ids for the contract's <a@x> and the like.
 
 var base = time.Date(2026, 10, 20, 8, 0, 0, 0, time.UTC)

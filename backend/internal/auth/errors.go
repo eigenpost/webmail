@@ -8,7 +8,7 @@ import (
 // ErrInvalidCredentials is returned by Login/AddAccount/UpdateCredentials
 // when a live connect attempt fails for a credentials reason (bad username
 // or bad password) rather than an infrastructure reason. Deliberately
-// generic across "bad username" and "bad password" (FR-015) -- callers must
+// generic across "bad username" and "bad password" -- callers must
 // not attempt to distinguish the two from this error alone.
 var ErrInvalidCredentials = fmt.Errorf("auth: invalid credentials")
 
@@ -27,23 +27,24 @@ func (e *ErrTwoFactorRequired) Error() string {
 }
 
 // ErrPrimaryAccountImmutable is returned by RemoveAccount when accountID is
-// the caller's primary Mail Account (FR-008). Unconditional -- there is no
+// the caller's primary Mail Account. Unconditional -- there is no
 // force/override path.
 var ErrPrimaryAccountImmutable = fmt.Errorf("auth: primary mail account cannot be removed")
 
 // ErrMailAccountNotFound means the account doesn't exist or isn't the
-// caller's (the API answers 404 for both, research.md §9).
+// caller's (the API answers 404 for both, so a non-owner never learns
+// whether it exists).
 var ErrMailAccountNotFound = fmt.Errorf("auth: mail account not found")
 
 // ErrSignatureNotFound means the signature doesn't exist or isn't the
-// caller's (specs/021 contracts/compose-api.md).
+// caller's.
 var ErrSignatureNotFound = fmt.Errorf("auth: signature not found")
 
 // ErrTooManySignatures means the User already has MaxSignatures.
 var ErrTooManySignatures = fmt.Errorf("auth: at most %d signatures", MaxSignatures)
 
 // SignatureFieldError names the request field holding a signature id that
-// isn't one of the caller's (specs/021 contracts/compose-api.md).
+// isn't one of the caller's.
 type SignatureFieldError struct {
 	Field string
 }
@@ -56,28 +57,27 @@ func (e *SignatureFieldError) Unwrap() error { return ErrSignatureNotFound }
 
 // ErrNotAdministrator is returned by AdminDisableTwoFactor/
 // ListRecoveryActions when the calling User does not have the
-// administrator role (FR-019).
+// administrator role.
 var ErrNotAdministrator = fmt.Errorf("auth: caller is not an administrator")
 
 // ErrUnauthenticated is returned by CurrentUser (and, by extension, any
 // caller resolving a session) when token does not map to a live, unexpired
-// Session row (data-model.md "Session" validation rules). Missing and
+// Session row. Missing and
 // expired sessions are treated identically -- both simply "not logged in".
 var ErrUnauthenticated = fmt.Errorf("auth: unauthenticated")
 
 // ErrSignInRefused is CurrentUser's answer for a live Session whose User the
-// sign-in lists no longer allow (specs/016 R5); the User's Sessions are
+// sign-in lists no longer allow; the User's Sessions are
 // already deleted. It wraps ErrUnauthenticated, so callers that only know
 // "not logged in" treat it the same.
 var ErrSignInRefused = fmt.Errorf("%w: refused by the sign-in lists", ErrUnauthenticated)
 
-// ErrInvalidAccount is returned by AddAccount/UpdateCredentials (tasks.md
-// T025/T030) when cfg's live pre-flight connectivity check fails for any of
-// its configured protocols (IMAP required, SMTP/Sieve optional) -- FR-016,
-// mirroring internal/smtp.ErrInvalidMessage's "a struct type wrapping the
-// specific validation failure" shape (tasks.md T023's "ErrInvalidMessage-
-// style pre-flight" note) and mapping to contracts/auth-api.md's 422
-// invalid_account response at the handler layer.
+// ErrInvalidAccount is returned by AddAccount/UpdateCredentials when cfg's
+// live pre-flight connectivity check fails for any of its configured
+// protocols (IMAP required, SMTP/Sieve optional), mirroring
+// internal/smtp.ErrInvalidMessage's "a struct type wrapping the specific
+// validation failure" shape and mapping to the 422
+// invalid_account response (docs/api/accounts.md#add-an-account) at the handler layer.
 type ErrInvalidAccount struct {
 	// Err is the underlying live-check failure -- typically an
 	// *imap.ErrUnavailable/*imap.ErrReauthRequired, or the smtp/sieve
@@ -98,30 +98,28 @@ func (e *ErrInvalidAccount) Unwrap() error {
 // ErrInvalidCode is returned by VerifyTwoFactor (a wrong code from the
 // authenticator app during enrollment, or no enrollment currently pending)
 // and by CompleteTwoFactorLogin's handler-level mapping of a wrong/missing
-// TOTP or recovery code (contracts/auth-api.md's 422 invalid_code response
-// for POST /api/v1/auth/2fa/verify; CompleteTwoFactorLogin itself returns
-// the shared ErrInvalidCredentials for its own wrong-code case, per
-// contracts/auth-api.md's "same generic code as the first step" note for
-// POST /api/v1/auth/login/2fa).
+// TOTP or recovery code (the 422 invalid_code response for
+// POST /api/v1/auth/2fa/verify; CompleteTwoFactorLogin itself returns the
+// shared ErrInvalidCredentials for its own wrong-code case, the same generic
+// code as the first step, docs/api/accounts.md#second-factor).
 var ErrInvalidCode = fmt.Errorf("auth: invalid two-factor code")
 
 // ErrTwoFactorNotEnabled is returned by RegenerateRecoveryCodes when userID
 // has no active Two-Factor Credential to regenerate recovery codes for.
-// Not part of contracts/auth-engine.go.md's explicit error list; mapped at
-// the handler layer to the existing 404 not_found code (research.md §9's
-// "reuse existing codes rather than invent a new one" precedent) since
-// there is nothing to regenerate, mirroring "doesn't exist" semantics.
+// Mapped at the handler layer to the existing 404 not_found code
+// (reusing an existing code rather than inventing a new one) since there
+// is nothing to regenerate, mirroring "doesn't exist" semantics.
 var ErrTwoFactorNotEnabled = fmt.Errorf("auth: two-factor authentication is not enabled")
 
-// ErrInvalidAccessToken is returned by Encryptor.VerifyAccessToken when
+// ErrInvalidAccessToken is returned by TokenSigner.VerifyAccessToken when
 // token is malformed, its signature doesn't verify, or it wasn't signed by
-// this Encryptor's key. Deliberately generic (mirrors ErrInvalidCredentials'
+// this TokenSigner's key. Deliberately generic (mirrors ErrInvalidCredentials'
 // "don't help an attacker narrow down the failure reason" convention) --
 // both this and ErrAccessTokenExpired map to the same 401 at the handler
 // layer, but are kept distinguishable in Go code.
 var ErrInvalidAccessToken = fmt.Errorf("auth: invalid access token")
 
-// ErrAccessTokenExpired is returned by Encryptor.VerifyAccessToken when
+// ErrAccessTokenExpired is returned by TokenSigner.VerifyAccessToken when
 // token's signature verifies correctly but its embedded ExpiresAt is in the
 // past.
 var ErrAccessTokenExpired = fmt.Errorf("auth: access token expired")
@@ -132,13 +130,23 @@ var ErrAccessTokenExpired = fmt.Errorf("auth: access token expired")
 var ErrUserNotFound = fmt.Errorf("auth: user not found")
 
 // ErrSignInAddressTaken is wrapped by Store.SetSignInAddress when another
-// User already has the address (spec 016's unique users.sign_in_address).
+// User already has the address (users.sign_in_address is unique).
 var ErrSignInAddressTaken = fmt.Errorf("auth: sign-in address already belongs to another user")
 
+// ErrWrongAddress means the address's domain signs in only at SignInAt, and
+// this request came to another address. It's decided before any password is
+// checked, from the domain and whether the address is an administrator's,
+// so it never says whether a password is right.
+type ErrWrongAddress struct {
+	SignInAt string
+}
+
+func (e *ErrWrongAddress) Error() string { return "auth: this address signs in at " + e.SignInAt }
+
 // ErrTooManyAttempts is returned by Login and CompleteTwoFactorLogin when
-// the address or the client IP has reached its failure limit (specs/016
-// R6). Nothing was looked up or dialled. From CompleteTwoFactorLogin it also
-// means the pending sign-in was cancelled.
+// the address or the client IP has reached its failure limit. Nothing was
+// looked up or dialled. From CompleteTwoFactorLogin it also means the
+// pending sign-in was cancelled.
 type ErrTooManyAttempts struct {
 	// RetryAfter is how long until the oldest counted failure leaves the
 	// window and an attempt is accepted again.
@@ -150,10 +158,10 @@ func (e *ErrTooManyAttempts) Error() string {
 }
 
 // ErrAccountNotAllowed is returned by AddAccount and AddAccountByAddress
-// when the add-account lists refuse the mailbox (specs/016). Nothing was
+// when the add-account lists refuse the mailbox. Nothing was
 // looked up or dialled.
 var ErrAccountNotAllowed = fmt.Errorf("auth: the add-account lists do not allow the mailbox")
 
 // ErrDiscoveryFailed is returned by AddAccountByAddress when no servers were
-// found for the address (specs/016 R3): the client asks for them instead.
+// found for the address: the client asks for them instead.
 var ErrDiscoveryFailed = fmt.Errorf("auth: no mail servers found for the address")

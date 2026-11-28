@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 // DefaultLimiterMaxKeys bounds how many keys one Limiter tracks. Past it the
@@ -13,7 +13,7 @@ import (
 // costs a bounded amount of memory.
 const DefaultLimiterMaxKeys = 10000
 
-// Limiter counts failures per key in a sliding window (specs/016 R6): a key
+// Limiter counts failures per key in a sliding window: a key
 // with Attempts failures inside the last Window is refused until the oldest
 // of them leaves the window. Keys are opaque strings (an address and a
 // client IP are two keys); a request is refused when any of its keys is.

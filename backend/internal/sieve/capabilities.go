@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // Capabilities implements Manager by connecting fresh and returning the
@@ -14,7 +14,7 @@ import (
 // mechanism list, SIEVE extension list, IMPLEMENTATION, etc.), mirroring
 // internal/imap.Engine.Capabilities / internal/smtp.Sender.Capabilities for
 // API-layer diagnostics and for detecting "no ManageSieve support at all"
-// (research.md §17) before any script operation is attempted. connect()
+// before any script operation is attempted. connect()
 // already parses and returns this same map from the greeting (and, when
 // STARTTLS applies, the post-STARTTLS re-read per RFC 5804 §2.2), so this
 // method has no additional protocol work beyond connecting and closing.
@@ -32,7 +32,7 @@ func (c *Client) Capabilities(ctx context.Context, cfg SieveConfig) (map[string]
 
 // Extensions connects fresh and returns the server's SIEVE capability: the
 // Sieve extensions it supports, so callers can check e.g. "vacation",
-// "date" and "relational" (specs/023 R2). A server that advertises no SIEVE
+// "date" and "relational". A server that advertises no SIEVE
 // capability gives an empty list.
 func (c *Client) Extensions(ctx context.Context, cfg SieveConfig) (Extensions, error) {
 	cn, _, ext, err := connectWithExtensions(ctx, cfg)
@@ -46,7 +46,7 @@ func (c *Client) Extensions(ctx context.Context, cfg SieveConfig) (Extensions, e
 
 // Probe checks that a ManageSieve server answers at host:port: it connects
 // through dial, completes TLS or STARTTLS per mode, reads the greeting and
-// closes, without logging in. Discovery uses it (specs/023 R1); dial is the
+// closes, without logging in. Discovery uses it; dial is the
 // guarded dialer there.
 func Probe(ctx context.Context, dial imap.DialFunc, host string, port int, mode imap.TLSMode) error {
 	cn, _, err := connect(ctx, SieveConfig{Host: host, Port: port, TLSMode: mode, Dial: dial})

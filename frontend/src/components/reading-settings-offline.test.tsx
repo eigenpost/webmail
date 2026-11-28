@@ -1,4 +1,4 @@
-/** Settings → Reading → Offline storage (specs/024 contracts/cache.md "UI"). */
+/** Settings → Reading → Offline storage. */
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,7 +20,7 @@ import { cacheSize, emptyCache } from '@/lib/mail-cache/store'
 
 function renderSection() {
   render(
-    <PreferencesContext value={{ preferences: {}, setPreference: vi.fn(), resetLayout: vi.fn() }}>
+    <PreferencesContext value={{ preferences: {}, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
       <ReadingSettingsSection />
     </PreferencesContext>,
   )
@@ -71,6 +71,18 @@ describe('Offline storage', () => {
     await user.click(keepSwitch())
     expect(setKeepsMail).toHaveBeenLastCalledWith(true)
     expect(await screen.findByRole('button', { name: 'Empty' })).toBeInTheDocument()
+  })
+
+  it('turning it off removes the offline sign-in record', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem(
+      'imapio-offline-session',
+      JSON.stringify({ userId: 'u1', isAdministrator: false, twoFactorEnabled: false, lastAnswerAt: '2026-11-20T10:00:00.000Z' }),
+    )
+    renderSection()
+    await screen.findByText(/KB$/)
+    await user.click(keepSwitch())
+    expect(localStorage.getItem('imapio-offline-session')).toBeNull()
   })
 
   it('opens off on a device that turned it off', () => {

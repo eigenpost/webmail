@@ -9,15 +9,17 @@ export interface MessageListProps {
   /** The open message's row key (`rowKey(folder, uid)`), or `null`. */
   selectedKey: string | null
   /** The row opened: its `folder` is the one the message lives in (a search result's
-   * own, else the open folder, 012 US1), with that folder's `uidValidity`. */
+   * own, else the open folder), with that folder's `uidValidity`. */
   onSelectMessage: (row: ListRow) => void
-  /** The row a held J/K has reached (spec 020 R13): drawn as the open row and kept in
+  /** Reply, Reply all or Forward from a row's menu: the row has just been opened, and
+   * compose starts once its message has loaded. */
+  onComposeFrom?: (row: ListRow, mode: ComposeMode) => void
+  /** The row a held J/K has reached: drawn as the open row and kept in
    * view until it opens. */
   highlightKey?: string | null
   specialFolders?: SpecialFolders | null
-  /** The full account-wide folder list (User Story 5's bulk "Move" destination picker,
-   * research.md §8's same "pass the already-fetched list down, don't re-fetch" pattern
-   * `copy-to-folder-dialog.tsx` uses) — `null`/`undefined`/empty is treated as "no
+  /** The full account-wide folder list for the Move to pickers, passed down rather than
+   * fetched again — `null`/`undefined`/empty is treated as "no
    * destinations available yet," which hides the bulk Move control entirely rather
    * than rendering a broken/empty picker. */
   folders?: Folder[] | null
@@ -44,17 +46,22 @@ export interface MessageListProps {
   onReadStateChanged?: (folder: string, uid: number, read: boolean) => void
   /** Live updates have been disconnected for a while: say the list may be stale. */
   liveReconnecting?: boolean
-  /** Shown first in the header (the phone's menu button, spec 015). */
+  /** Shown first in the header (the phone's menu button). */
   menuButton?: ReactNode
+  /** Banners about this folder or account, shown under the list's bar. */
+  notices?: ReactNode
   /** The number of ticked rows in the list shown, whenever it changes: the reading
-   * pane drops the actions the selection bar owns (019 R12). */
+   * pane drops the actions the selection bar owns. */
   onSelectionSizeChanged?: (size: number) => void
-  /** List the folder as conversations (specs/022): the setting is on and the folder is
+  /** List the folder as conversations: the setting is on and the folder is
    * not Drafts, Trash or Spam. Search results stay per message. */
   conversations?: boolean
   /** Every connected mailbox's address, lower-cased: shown as `me` among a
    * conversation's participants. */
   ownAddresses?: string[]
+  /** A single row's drag began (its row) or ended (`null`), so the reading area can offer
+   * to open it beside what is there. A drag of the ticked rows reports nothing. */
+  onRowDrag?: (row: ListRow | null) => void
 }
 
 /** Imperative escape hatch so `App.tsx` can keep this component's own accumulated
@@ -75,6 +82,13 @@ export interface MessageListHandle {
   /** Mirrors the reading pane's Flag/Unflag after it succeeds: adds and removes
    * `folder:uid`'s flags in both lists. */
   setFlags: (folder: string, uid: number, add: string[], remove: string[]) => void
+  /** Mark all as read on `folder`, open or not: the sidebar's folder menu uses it, so the
+   * rows shown follow. */
+  markAllRead: (folder: Folder) => void
+  /** A message drag is over `folder` in the sidebar: whether a drop there would act. */
+  canDropOn: (folder: Folder) => boolean
+  /** The drag dropped on `folder`: runs that folder's own action on what was dragged. */
+  dropOn: (folder: string) => void
   /** An action outside the list (the reading pane) was refused with
    * `uid_validity_changed`: reload the folder's list (once per call), or with
    * `folder`, only if the list shows that folder; and the search results if shown. */
@@ -92,18 +106,20 @@ export interface MessageListHandle {
     opened?: MessageSummary,
   ) => void
   /** Reloads the folder from its first page if that page failed and no rows are
-   * shown (the mail server came back, spec 013); otherwise does nothing. */
+   * shown (the mail server came back); otherwise does nothing. */
   reloadIfFailed: () => void
-  /** Focuses the search field (the `/` shortcut, spec 020 R6); nothing while no folder
+  /** Focuses the search field (the `/` shortcut); nothing while no folder
    * is shown. */
   focusSearch: () => void
+  /** Opens the filters (Shift + F); nothing while no folder is shown or offline. */
+  openFilters: () => void
   /** After what had focus went away: Search mail, or on touch the list itself, so the on-screen
    * keyboard stays down. */
   focusAfterRemoval: () => void
   /** Focuses the open row, else the last focused one, else the first; false when the
    * list shows no rows. */
   focusList: () => boolean
-  /** The E # U X shortcuts (spec 020 R13) on `target`'s row, else the row that has
+  /** The E # U X shortcuts on `target`'s row, else the row that has
    * focus, through the row's own handlers (confirm delete and Undo apply). False when
    * there is no such row shown. */
   rowAction: (action: RowAction, target?: { folder: string; uid: number }) => boolean
@@ -113,7 +129,7 @@ export interface MessageListHandle {
   /** The reading pane changed the read or flag state of the conversation with these
    * member keys: its row follows. */
   conversationChanged: (memberKeys: string[], state: { unread?: boolean; flagged?: boolean }) => void
-  /** Applies live changes from `useLiveFolder` (specs/010) to the accumulated list,
+  /** Applies live changes from `useLiveFolder` to the accumulated list,
    * keeping the scroll position (the browser's scroll anchoring holds the visible rows
    * in place when rows are inserted above them) and the selection. */
   applyLive: LiveListActions
@@ -149,24 +165,52 @@ export const LARGE_BULK_ACTION_THRESHOLD = 20
  * the normal accumulated list and a search view together) can hold colliding uids
  * that only differ by which folder they actually live in. Scoped to whatever is
  * currently rendered (loaded/paginated-in), never "every message in the folder"
- * (spec.md's Edge Cases) — see `visibleTargets` in `message-list.tsx` for what
+ * — see `visibleTargets` in `message-list.tsx` for what
  * "select all visible" actually iterates. */
 export type MessageSelection = Map<string, BulkTarget>
 
-/** User Story 5's five bulk actions — each maps to one `BulkActionRequest` shape
+/** The five bulk actions — each maps to one `BulkActionRequest` shape
  * (`buildBulkRequest` in `helpers.ts`). `mark_read`/`mark_unread` and `flag`/`unflag`
  * are two pairs of `set_flags` requests rather than a single context-dependent toggle
  * (like the per-row Mark read/unread button uses) because a multi-message selection
  * can contain a mix of read and unread (or flagged/unflagged) messages with no single
  * "opposite" to toggle to. */
-export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | 'move' | 'delete' | 'spam' | 'not_spam'
+export type BulkActionKind =
+  | 'mark_read'
+  | 'mark_unread'
+  | 'flag'
+  | 'unflag'
+  | 'move'
+  | 'delete'
+  | 'permanent_delete'
+  | 'spam'
+  | 'not_spam'
 
-/** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (or
- * restores in Trash), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
-export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam'
+/** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (for
+ * good in Trash, after asking), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
+export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam' | 'restore' | 'openWindow' | ComposeMode
+
+/** Reply, Reply all or Forward started from a row: the message opens, then compose. */
+export type ComposeMode = 'reply' | 'replyAll' | 'forward'
+
+/** One thing a row's right-click menu or hover buttons can do. */
+export interface RowMenuAction {
+  id: 'openWindow' | 'reply' | 'replyAll' | 'forward' | 'read' | 'flag' | 'move' | 'archive' | 'restore' | 'spam' | 'filterLike' | 'select' | 'delete'
+  label: string
+  /** Items with the same group sit together; a separator falls between groups. */
+  group: number
+  /** Move to: a folder to pick instead of `run`. */
+  submenu?: { id: string; label: string; run: () => void }[]
+  /** The same icon as the action's toolbar button; the hover buttons show it alone. */
+  icon: ReactNode
+  run: () => void
+  destructive?: boolean
+  /** Shown disabled with this reason, for an action the account can't do here. */
+  unavailableReason?: string
+}
 
 /** The kind of a single-message move, which drives the bottom message's wording.
- * `spam` and `not_spam` go through the bulk route's actions of that name (specs/023). */
+ * `spam` and `not_spam` go through the bulk route's actions of that name. */
 export type MoveKind = 'archived' | 'unarchived' | 'deleted' | 'moved' | 'spam' | 'not_spam'
 
 export interface PendingUndo {
@@ -215,7 +259,7 @@ export interface BulkUndoItem {
   inSearch: boolean
 }
 
-/** Undo state for a bulk move/delete (User Story 5) — a plural sibling of
+/** Undo state for a bulk move/delete — a plural sibling of
  * `PendingUndo` rather than a shared shape, since a bulk action can move messages that
  * span multiple source folders and multiple locally-rendered lists at once, none of
  * which the single-message case ever has to handle. */

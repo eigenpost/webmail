@@ -390,7 +390,7 @@ describe('api.ts', () => {
     })
   })
 
-  // specs/012 contracts/message-identity.md: actions carry the folder's uidValidity.
+  // Actions carry the folder's uidValidity.
   describe('uidValidity on message actions', () => {
     function sentBody(): unknown {
       const init = vi.mocked(fetch).mock.calls[0][1]
@@ -665,6 +665,50 @@ describe('api.ts', () => {
       )
     })
 
+    it('sends each filter as its contract parameter, and no q when there are no words', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
+
+      await searchMessages(
+        'acct-1',
+        {
+          q: '',
+          scope: 'folder',
+          filters: {
+            unread: true,
+            flagged: true,
+            attachments: true,
+            from: 'alice',
+            to: 'bob@example.com',
+            since: '2026-11-20',
+            until: '2026-11-27',
+            largerMb: 5,
+          },
+        },
+        BASE_URL,
+      )
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/search?unread=1&flagged=1&attachments=1&from=alice&to=bob%40example.com&since=2026-11-20&until=2026-11-27&larger=5&scope=folder`,
+        {},
+      )
+    })
+
+    it('sends only the filters that are on', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
+
+      await searchMessages('acct-1', { q: 'invoice', filters: { unread: false, from: '', largerMb: 0, flagged: true } }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/search?q=invoice&flagged=1`, {})
+    })
+
+    it('passes skipped through', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results, skipped: ['attachments'] }))
+
+      const result = await searchMessages('acct-1', { q: '', filters: { attachments: true } }, BASE_URL)
+
+      expect(result).toEqual({ results, skipped: ['attachments'] })
+    })
+
     it('resolves with an empty results array on a 200 with no matches', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
 
@@ -706,7 +750,7 @@ describe('api.ts', () => {
   })
 
   describe('bulkMessageAction', () => {
-    it('exports BULK_ACTION_MAX_TARGETS matching the backend cap (specs/005 FR-018)', () => {
+    it('exports BULK_ACTION_MAX_TARGETS matching the backend cap', () => {
       expect(BULK_ACTION_MAX_TARGETS).toBe(500)
     })
 
@@ -965,7 +1009,7 @@ describe('api.ts', () => {
       expect(decodedBytes).toEqual(Array.from(attachmentBytes))
     })
 
-    it('sends the reply/forward fields of specs/018; a draft of the same leaves out origin', async () => {
+    it('sends the reply/forward fields; a draft of the same leaves out origin', async () => {
       const ref = { folder: 'INBOX', uid: 42, uidValidity: 7 }
       const message = {
         from: 'alice@example.com',
@@ -1595,7 +1639,7 @@ describe('api.ts', () => {
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/enroll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: 'testpass' }),
+        body: JSON.stringify({ grant: 'testpass' }),
       })
       expect(result).toEqual({ provisioningUri })
     })
@@ -1637,7 +1681,7 @@ describe('api.ts', () => {
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/disable`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: '123456' }),
+        body: JSON.stringify({ grant: '123456' }),
       })
     })
   })
@@ -1652,7 +1696,7 @@ describe('api.ts', () => {
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/recovery-codes/regenerate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: '123456' }),
+        body: JSON.stringify({ grant: '123456' }),
       })
       expect(result).toEqual({ recoveryCodes })
     })
@@ -1733,7 +1777,7 @@ describe('api.ts', () => {
     })
   })
 
-  describe('trusted senders (017)', () => {
+  describe('trusted senders', () => {
     it('listTrustedSenders GETs and unwraps the senders', async () => {
       const senders = [{ address: 'alice@example.com', createdAt: '2026-01-01T00:00:00Z' }]
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { senders }))
@@ -1922,7 +1966,7 @@ describe('api.ts', () => {
       expect(getAccessToken()).toBe('valid-token')
     })
 
-    describe('single-flight refresh (F8)', () => {
+    describe('single-flight refresh', () => {
       const sessionUrl = `${BASE_URL}/api/v1/auth/session`
       const freshSession = {
         userId: 'user-1',
@@ -2040,7 +2084,7 @@ describe('api.ts', () => {
     })
   })
 
-  describe('connection reporter (013)', () => {
+  describe('connection reporter', () => {
     let reporter: ReturnType<typeof vi.fn<(report: ConnectionReport) => void>>
 
     beforeEach(() => {
@@ -2123,9 +2167,17 @@ describe('api.ts', () => {
       await vi.waitFor(() => expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-1', kind: 'unavailable' }))
     })
 
-    it('ignores reauth_required, other 502s and other errors', async () => {
+    it('reports a 409 reauth_required as refused', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(409, { error: 'reauth_required', message: 'x' }))
+
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(ApiError)
+
+      await vi.waitFor(() => expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-1', kind: 'refused' }))
+    })
+
+    it('ignores other 409s, other 502s and other errors', async () => {
       vi.mocked(fetch)
-        .mockResolvedValueOnce(jsonResponse(409, { error: 'reauth_required', message: 'x' }))
+        .mockResolvedValueOnce(jsonResponse(409, { error: 'uid_validity_changed', message: 'x' }))
         .mockResolvedValueOnce(jsonResponse(502, { error: 'internal_error', message: 'x' }))
         .mockResolvedValueOnce(new Response('Bad Gateway', { status: 502 }))
         .mockResolvedValueOnce(jsonResponse(404, { error: 'not_found', message: 'x' }))
@@ -2157,7 +2209,7 @@ describe('api.ts', () => {
     })
   })
 
-  describe('Imapio reporter (013)', () => {
+  describe('Imapio reporter', () => {
     let reporter: ReturnType<typeof vi.fn<(down: boolean) => void>>
     let onLine: ReturnType<typeof vi.spyOn>
 
@@ -2224,7 +2276,7 @@ describe('api.ts', () => {
       URL.revokeObjectURL = originalRevoke
     })
 
-    it('revokes the object URL only after a delay, not right after the click (F20)', async () => {
+    it('revokes the object URL only after a delay, not right after the click', async () => {
       vi.useFakeTimers()
       const createObjectURL = vi.fn(() => 'blob:http://localhost/one')
       const revokeObjectURL = vi.fn()

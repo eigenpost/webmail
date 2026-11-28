@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
 )
 
 func listEngine() *fakeEngine {
@@ -97,7 +97,7 @@ func TestFetchPreviewsHandler_Validation(t *testing.T) {
 			t.Errorf("%s: status = %d, want 400", name, rec.Code)
 		}
 	}
-	// Over the cap is 413 batch_too_large (specs/011 contracts/error-codes.md).
+	// Over the cap is 413 batch_too_large.
 	if rec, out := postPreviews(t, h, uidsJSON(imap.MaxPreviewUIDs+1)); rec.Code != http.StatusRequestEntityTooLarge || out["error"] != "batch_too_large" {
 		t.Errorf("too many: %d %v, want 413 batch_too_large", rec.Code, out)
 	}
@@ -161,7 +161,7 @@ func TestFetchPreviewsHandler_ParallelOverPool(t *testing.T) {
 	}
 }
 
-// TestFetchPreviewsHandler_Charset is specs/017 T013 end to end: a
+// TestFetchPreviewsHandler_Charset is preview charset decoding end to end: a
 // windows-1252 quoted-printable body comes back as UTF-8 text, without
 // U+FFFD.
 func TestFetchPreviewsHandler_Charset(t *testing.T) {

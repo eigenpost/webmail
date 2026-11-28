@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Threading headers on send and drafts (specs/018 contracts/reply-forward.md).
+// Threading headers on send and drafts.
 
 const (
 	// maxReferencesInput caps how many references a request may carry

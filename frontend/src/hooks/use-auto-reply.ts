@@ -1,9 +1,10 @@
 /**
- * One account's auto-reply (specs/023 US1), fetched when the account changes; `refetch()`
+ * One account's auto-reply, fetched when the account changes; `refetch()`
  * after a change made elsewhere. The data carries the account it was read for, so a
  * switch of account never shows the previous account's state.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { useOffline } from '@/context/connection-context'
 import { getAutoReply } from '@/lib/api'
 import type { AutoReply } from '@/lib/api-types'
 
@@ -26,8 +27,10 @@ export function useAutoReply(accountId: string): UseAutoReplyResult {
   const refetch = useCallback(() => setVersion((v) => v + 1), [])
   const setData = useCallback((value: AutoReply) => setState({ for: accountId, data: value, error: null }), [accountId])
 
+  // Offline there's nothing to ask; coming back loads it again.
+  const offline = useOffline()
   useEffect(() => {
-    if (!accountId) return
+    if (!accountId || offline) return
     const controller = new AbortController()
     getAutoReply(accountId, undefined, controller.signal)
       .then((value) => setState({ for: accountId, data: value, error: null }))
@@ -36,7 +39,7 @@ export function useAutoReply(accountId: string): UseAutoReplyResult {
         setState({ for: accountId, data: null, error: err instanceof Error ? err : new Error(String(err)) })
       })
     return () => controller.abort()
-  }, [accountId, version])
+  }, [accountId, version, offline])
 
   const current = state.for === accountId
   return { data: current ? state.data : null, error: current ? state.error : null, refetch, setData }

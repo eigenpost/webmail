@@ -1,9 +1,9 @@
 package auth
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"regexp"
 	"testing"
 )
 
@@ -16,121 +16,100 @@ func testKey(t *testing.T) []byte {
 	return key
 }
 
-func TestEncryptorRoundTrip(t *testing.T) {
-	tests := []struct {
-		name      string
-		plaintext []byte
-	}{
-		{"typical secret", []byte("s3cr3t-p@ssw0rd")},
-		{"empty plaintext", []byte("")},
-		{"long plaintext", bytes.Repeat([]byte("x"), 4096)},
-	}
-
-	key := testKey(t)
-	enc, err := NewEncryptor(key)
+// testTokens is a token signer with a fresh test-only key.
+func testTokens(t *testing.T) *TokenSigner {
+	t.Helper()
+	tokens, err := NewTokenSigner(testKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
+	return tokens
+}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			ciphertext, err := enc.Encrypt(tc.plaintext)
-			if err != nil {
-				t.Fatalf("Encrypt: %v", err)
-			}
-			if bytes.Contains(ciphertext, tc.plaintext) && len(tc.plaintext) > 0 {
-				t.Fatalf("ciphertext must not contain the plaintext verbatim")
-			}
-
-			decrypted, err := enc.Decrypt(ciphertext)
-			if err != nil {
-				t.Fatalf("Decrypt: %v", err)
-			}
-			if !bytes.Equal(decrypted, tc.plaintext) {
-				t.Fatalf("round trip mismatch: got %q, want %q", decrypted, tc.plaintext)
-			}
-		})
+func TestNewTokenSignerRejectsWrongKeyLength(t *testing.T) {
+	if _, err := NewTokenSigner([]byte("too-short")); err == nil {
+		t.Fatalf("NewTokenSigner with short key: got nil error, want failure")
 	}
 }
 
-func TestEncryptorWrongKeyFails(t *testing.T) {
-	enc1, err := NewEncryptor(testKey(t))
-	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
-	}
-	enc2, err := NewEncryptor(testKey(t))
-	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
-	}
-
-	ciphertext, err := enc1.Encrypt([]byte("hunter2"))
-	if err != nil {
-		t.Fatalf("Encrypt: %v", err)
-	}
-
-	if _, err := enc2.Decrypt(ciphertext); err == nil {
-		t.Fatalf("Decrypt with wrong key: got nil error, want failure")
-	}
-}
-
-func TestEncryptorRejectsMalformedCiphertext(t *testing.T) {
-	enc, err := NewEncryptor(testKey(t))
-	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
-	}
-
-	if _, err := enc.Decrypt([]byte("short")); err == nil {
-		t.Fatalf("Decrypt with too-short ciphertext: got nil error, want failure")
-	}
-}
-
-func TestNewEncryptorRejectsWrongKeyLength(t *testing.T) {
-	if _, err := NewEncryptor([]byte("too-short")); err == nil {
-		t.Fatalf("NewEncryptor with short key: got nil error, want failure")
-	}
-}
-
-func TestNewEncryptorFromEnv(t *testing.T) {
+func TestMasterKeyFromEnv(t *testing.T) {
 	t.Run("missing env var", func(t *testing.T) {
 		t.Setenv(masterKeyEnvVar, "")
-		if _, err := NewEncryptorFromEnv(); err == nil {
-			t.Fatalf("NewEncryptorFromEnv with unset key: got nil error, want failure")
+		if _, err := MasterKeyFromEnv(); err == nil {
+			t.Fatalf("MasterKeyFromEnv with unset key: got nil error, want failure")
+		}
+		if _, err := NewTokenSignerFromEnv(); err == nil {
+			t.Fatalf("NewTokenSignerFromEnv with unset key: got nil error, want failure")
 		}
 	})
 
 	t.Run("valid base64 key", func(t *testing.T) {
 		key := testKey(t)
 		t.Setenv(masterKeyEnvVar, base64.StdEncoding.EncodeToString(key))
-
-		enc, err := NewEncryptorFromEnv()
+		got, err := MasterKeyFromEnv()
 		if err != nil {
-			t.Fatalf("NewEncryptorFromEnv: %v", err)
+			t.Fatalf("MasterKeyFromEnv: %v", err)
 		}
-
-		ciphertext, err := enc.Encrypt([]byte("payload"))
-		if err != nil {
-			t.Fatalf("Encrypt: %v", err)
+		if string(got) != string(key) {
+			t.Fatal("MasterKeyFromEnv returned another key")
 		}
-		plaintext, err := enc.Decrypt(ciphertext)
-		if err != nil {
-			t.Fatalf("Decrypt: %v", err)
-		}
-		if string(plaintext) != "payload" {
-			t.Fatalf("got %q, want %q", plaintext, "payload")
+		if _, err := NewTokenSignerFromEnv(); err != nil {
+			t.Fatalf("NewTokenSignerFromEnv: %v", err)
 		}
 	})
 
 	t.Run("invalid base64", func(t *testing.T) {
 		t.Setenv(masterKeyEnvVar, "not-valid-base64!!")
-		if _, err := NewEncryptorFromEnv(); err == nil {
-			t.Fatalf("NewEncryptorFromEnv with invalid base64: got nil error, want failure")
+		if _, err := MasterKeyFromEnv(); err == nil {
+			t.Fatalf("MasterKeyFromEnv with invalid base64: got nil error, want failure")
 		}
 	})
 
 	t.Run("wrong decoded length", func(t *testing.T) {
 		t.Setenv(masterKeyEnvVar, base64.StdEncoding.EncodeToString([]byte("too-short-key")))
-		if _, err := NewEncryptorFromEnv(); err == nil {
-			t.Fatalf("NewEncryptorFromEnv with wrong-length key: got nil error, want failure")
+		if _, err := MasterKeyFromEnv(); err == nil {
+			t.Fatalf("MasterKeyFromEnv with wrong-length key: got nil error, want failure")
 		}
 	})
+}
+
+// The associated data is part of the stored format: changing it would make
+// every stored secret unreadable, so it is pinned here as the contract
+// spells it.
+func TestSealedColumnAssociatedData(t *testing.T) {
+	for _, tc := range []struct {
+		got, want string
+	}{
+		{string(IMAPSecretColumn.AD("A")), "mail_accounts.imap_secret_encrypted:A"},
+		{string(SMTPSecretColumn.AD("A")), "mail_accounts.smtp_secret_encrypted:A"},
+		{string(SieveSecretColumn.AD("A")), "mail_accounts.sieve_secret_encrypted:A"},
+		{string(TOTPSecretColumn.AD("U")), "two_factor_credentials.totp_secret_encrypted:U"},
+		{string(PendingTOTPSecretColumn.AD("U")), "two_factor_credentials.pending_secret_encrypted:U"},
+		{string(grantAD("U")), "grant:U"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("AD = %q, want %q", tc.got, tc.want)
+		}
+	}
+	if n := len(SealedColumns()); n != 5 {
+		t.Fatalf("SealedColumns() has %d columns, want 5", n)
+	}
+}
+
+func TestNewRowID(t *testing.T) {
+	v4 := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	seen := map[string]bool{}
+	for range 100 {
+		id, err := NewRowID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !v4.MatchString(id) {
+			t.Fatalf("NewRowID() = %q, not a version 4 UUID", id)
+		}
+		if seen[id] {
+			t.Fatalf("NewRowID() repeated %q", id)
+		}
+		seen[id] = true
+	}
 }

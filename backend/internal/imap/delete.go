@@ -9,17 +9,16 @@ import (
 )
 
 // PermanentDelete permanently removes one message that is already in the
-// account's Trash folder. Implements Engine.PermanentDelete
-// (contracts/engine.go.md, research.md §7, Clarifications: permanent delete
-// is only available for messages already in Trash -- every other folder's
-// delete still just moves to Trash, via the existing Move method). Trash is
+// account's Trash folder. Implements Engine.PermanentDelete: permanent
+// delete is only available for messages already in Trash -- every other
+// folder's delete still just moves to Trash, via the existing Move method. Trash is
 // resolved internally via ResolveSpecialFolder -- this method takes no
 // folder argument, so it cannot be used to hard-delete from any other
 // folder. Returns ErrUnsupported if Trash cannot be resolved (mirrors
 // ResolveSpecialFolder's own contract), and ErrUnsupported{"UIDPLUS"} on a
 // server without UIDPLUS: the message is then left flagged \Deleted but not
 // expunged, since a plain EXPUNGE would also remove anything else flagged
-// \Deleted in Trash (hardDeleteUIDPlusOnly, specs/011 research.md R1).
+// \Deleted in Trash (hardDeleteUIDPlusOnly).
 func (s *Session) PermanentDelete(ctx context.Context, uid, uidValidity uint32) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -42,8 +41,7 @@ func (s *Session) PermanentDelete(ctx context.Context, uid, uidValidity uint32) 
 }
 
 // DeleteAll removes every message of folder whose UID is below uidNext.
-// Implements Engine.DeleteAll (specs/023 research.md R4, contracts/
-// essentials.md §3):
+// Implements Engine.DeleteAll:
 //
 //  1. one LIST resolves Trash and Junk;
 //  2. a fresh SELECT checks uidValidity (ErrUIDValidityChanged, nothing
@@ -145,7 +143,7 @@ func movedUIDsFromMoveData(folder string, data *imapclient.MoveData) *MovedUIDs 
 }
 
 // MoveUIDs moves uids of folder to destFolder with one UID MOVE.
-// Implements Engine.MoveUIDs (specs/023 contracts/essentials.md §3).
+// Implements Engine.MoveUIDs.
 func (s *Session) MoveUIDs(ctx context.Context, folder string, uidValidity uint32, uids []UIDRange, destFolder string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -213,7 +211,7 @@ func (s *Session) countUIDs(ctx context.Context, folder string, uidSet imap.UIDS
 }
 
 // selectTrash resolves the account's Trash folder (ResolveSpecialFolder) and
-// SELECTs it, PermanentDelete's first step (research.md §7). op names the
+// SELECTs it, PermanentDelete's first step. op names the
 // calling operation for error-wrapping context. A non-zero uidValidity is
 // checked against Trash's (selectForAction).
 func (s *Session) selectTrash(ctx context.Context, op string, uidValidity uint32) (string, error) {
@@ -238,18 +236,18 @@ func (s *Session) selectTrash(ctx context.Context, op string, uidValidity uint32
 
 // hardDeleteUIDPlusOnly flags uidSet \Deleted in the currently selected
 // folder and, only when the server advertises UIDPLUS, removes exactly those
-// UIDs with UID EXPUNGE (specs/009-drafts-backend research.md §4). It never
+// UIDs with UID EXPUNGE. It never
 // falls back to a plain EXPUNGE, which would also remove every message
 // another client flagged \Deleted in the same folder; this is the only
-// hard-delete path (Drafts, Trash, and the move fallback; specs/011
-// research.md R1). Without UIDPLUS the messages are left flagged
+// hard-delete path (Drafts, Trash, and the move fallback). Without UIDPLUS
+// the messages are left flagged
 // \Deleted (most clients hide them; the next EXPUNGE by any client removes
 // them) and ErrUnsupported{Capability: "UIDPLUS"} is returned.
 func (s *Session) hardDeleteUIDPlusOnly(ctx context.Context, folder string, uidSet imap.UIDSet) error {
 	// STORE and UID EXPUNGE must not be pipelined: RFC 3501 §5.5 lets a
 	// server run commands sent without waiting concurrently, and Stalwart
 	// then expunged before the \Deleted flag landed, leaving the message
-	// (specs/010 T038, seen 2026-10-11).
+	// (seen 2026-10-11).
 	if err := s.storeFlags(ctx, uidSet, imap.StoreFlagsAdd, []string{string(imap.FlagDeleted)}); err != nil {
 		return fmt.Errorf("store %s flag: %w", imap.FlagDeleted, err)
 	}

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 const bulkPath = "/api/v1/accounts/acct1/messages/bulk"
@@ -20,7 +20,7 @@ func doImap(t *testing.T, engine *fakeEngine, method, path, body string) (int, s
 	return rec.Code, strings.TrimSpace(rec.Body.String())
 }
 
-// TestBulkSpamAction is contracts/essentials.md §2 at the route: the
+// TestBulkSpamAction is docs/api/messages.md#bulk-actions' spam action at the route: the
 // destination it resolves, and the result items' shape.
 func TestBulkSpamAction(t *testing.T) {
 	const oneTarget = `"targets":[{"folder":"INBOX","uid":1,"uidValidity":1}]`

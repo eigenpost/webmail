@@ -1,0 +1,16 @@
+{
+  "common.language.name": "한국어",
+  "common.loading": "불러오는 중…",
+  "common.noAccounts": "계정 없음",
+  "common.cancel": "취소",
+  "common.save": "저장",
+  "common.close": "닫기",
+  "common.delete": "삭제",
+  "common.messages_other": "메시지 {{count}}개",
+  "common.date.today": "오늘 {{time}}",
+  "common.date.yesterday": "어제 {{time}}",
+  "common.date.weekdayTime": "{{weekday}} {{time}}",
+  "common.accountsLoadFailed": "계정을 불러오지 못했습니다. {{message}}",
+  "common.toggleSidebar": "사이드바 표시 또는 숨기기",
+  "common.date.tomorrow": "내일 {{time}}"
+}

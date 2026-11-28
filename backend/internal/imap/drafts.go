@@ -11,19 +11,32 @@ import (
 )
 
 // createdSpecialFolderNames is the top-level folder EnsureSpecialFolder
-// creates for a role that doesn't resolve (specs/009-drafts-backend
-// research.md §10). Trash/Archive are deliberately absent: they are never
-// created implicitly.
+// creates for a role that doesn't resolve: saving a draft or sending needs
+// Drafts or Sent, and archiving, deleting or reporting spam on an account
+// without that folder makes it, as mail apps do.
 var createdSpecialFolderNames = map[SpecialFolder]string{
-	SpecialFolderDrafts: "Drafts",
-	SpecialFolderSent:   "Sent",
+	SpecialFolderDrafts:  "Drafts",
+	SpecialFolderSent:    "Sent",
+	SpecialFolderArchive: "Archive",
+	SpecialFolderTrash:   "Trash",
+	SpecialFolderJunk:    "Junk",
 }
 
-// draftFlags are the flags every stored draft carries (FR-002).
+// specialUseAttrs marks a created folder for other mail apps where the server
+// takes it (CREATE-SPECIAL-USE, RFC 6154); the name alone is recognized here.
+var specialUseAttrs = map[SpecialFolder]imap.MailboxAttr{
+	SpecialFolderDrafts:  imap.MailboxAttrDrafts,
+	SpecialFolderSent:    imap.MailboxAttrSent,
+	SpecialFolderArchive: imap.MailboxAttrArchive,
+	SpecialFolderTrash:   imap.MailboxAttrTrash,
+	SpecialFolderJunk:    imap.MailboxAttrJunk,
+}
+
+// draftFlags are the flags every stored draft carries.
 var draftFlags = []imap.Flag{imap.FlagDraft, imap.FlagSeen}
 
-// EnsureSpecialFolder resolves kind and, for Drafts/Sent only, creates the
-// folder when it doesn't resolve. Implements Engine.EnsureSpecialFolder.
+// EnsureSpecialFolder resolves kind and creates the folder when it doesn't
+// resolve. Implements Engine.EnsureSpecialFolder.
 func (s *Session) EnsureSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error) {
 	if name, ok := s.cachedSpecialFolder(kind); ok {
 		return name, nil
@@ -40,12 +53,33 @@ func (s *Session) EnsureSpecialFolder(ctx context.Context, kind SpecialFolder) (
 		return "", err
 	}
 
-	if err := s.CreateFolder(ctx, "", name); err != nil {
+	if err := s.createSpecialFolder(ctx, name, specialUseAttrs[kind]); err != nil {
 		return "", fmt.Errorf("imap: ensure special folder %q: %w", kind, err)
 	}
 	s.logger().Info("imap: created missing special folder", "accountID", s.AccountID, "kind", string(kind), "folder", name)
 	s.cacheSpecialFolder(kind, name)
 	return name, nil
+}
+
+// createSpecialFolder creates the top-level folder name, marked with attr when
+// the server has CREATE-SPECIAL-USE, else a plain CREATE.
+func (s *Session) createSpecialFolder(ctx context.Context, name string, attr imap.MailboxAttr) error {
+	caps, err := s.Capabilities(ctx)
+	if err != nil {
+		return err
+	}
+	if attr == "" || !hasCapability(caps, "CREATE-SPECIAL-USE") {
+		return s.CreateFolder(ctx, "", name)
+	}
+	if err := s.runCommand(ctx, func(c *imapclient.Client) error {
+		return c.Create(name, &imap.CreateOptions{SpecialUse: []imap.MailboxAttr{attr}}).Wait()
+	}); err != nil {
+		if !isCtxErr(err) {
+			s.logger().Error("imap: create special folder: CREATE failed", "accountID", s.AccountID, "mailbox", name, "error", err)
+		}
+		return fmt.Errorf("imap: create folder %q: %w", name, err)
+	}
+	return nil
 }
 
 // cachedSpecialFolder returns the name EnsureSpecialFolder found for kind
@@ -88,8 +122,8 @@ func (s *Session) SaveDraft(ctx context.Context, raw []byte, messageID string) (
 	return folder, uid, nil
 }
 
-// ReplaceDraft replaces draft oldUID with raw: check, append, then remove
-// (specs/009-drafts-backend research.md §4). The check comes first so a
+// ReplaceDraft replaces draft oldUID with raw: check, append, then remove.
+// The check comes first so a
 // stale UID never appends a duplicate; the append comes before the removal
 // so a failed save never destroys the previous copy. Implements
 // Engine.ReplaceDraft.
@@ -114,8 +148,8 @@ func (s *Session) ReplaceDraft(ctx context.Context, oldUID uint32, raw []byte, m
 	//
 	// The new version is saved, so a removal failure (including ctx
 	// cancellation) is reported as oldRemoved=false, never as an error that
-	// would make the caller think the save itself failed (FR-008).
-	if err := s.removeDraft(ctx, folder, oldUID, oldFlags); err != nil {
+	// would make the caller think the save itself failed.
+	if err := s.removeMessage(ctx, folder, oldUID, oldFlags); err != nil {
 		s.logger().Warn("imap: replace draft: new version saved but previous copy not removed", "accountID", s.AccountID, "folder", folder, "oldUID", oldUID, "newUID", newUID, "error", err)
 		return folder, newUID, false, nil
 	}
@@ -140,7 +174,7 @@ func (s *Session) DeleteDraft(ctx context.Context, uid uint32) error {
 		return fmt.Errorf("imap: delete draft: %w", &ErrNotFound{Folder: folder, UID: uid})
 	}
 
-	if err := s.removeDraft(ctx, folder, uid, flags); err != nil {
+	if err := s.removeMessage(ctx, folder, uid, flags); err != nil {
 		return fmt.Errorf("imap: delete draft: uid %d in %q: %w", uid, folder, err)
 	}
 
@@ -177,7 +211,7 @@ func (s *Session) selectDrafts(ctx context.Context, op string) (string, error) {
 }
 
 // requireDraft returns ErrDraftGone unless uid exists in the selected folder
-// and carries \Draft (FR-007).
+// and carries \Draft.
 func (s *Session) requireDraft(ctx context.Context, folder string, uid uint32) ([]imap.Flag, error) {
 	exists, flags, err := s.uidFlags(ctx, folder, uid)
 	if err != nil {
@@ -199,12 +233,11 @@ func hasFlag(flags []imap.Flag, want imap.Flag) bool {
 	return false
 }
 
-// removeDraft permanently removes draft uid, whose current flags are flags,
-// from the selected Drafts folder. A starred draft is unstarred first:
-// Gmail leaves a \Flagged draft in Drafts after UID EXPUNGE while reporting
-// success (seen 2026-10-11), and the star means nothing on a message about
-// to be deleted.
-func (s *Session) removeDraft(ctx context.Context, folder string, uid uint32, flags []imap.Flag) error {
+// removeMessage permanently removes uid, whose current flags are flags, from
+// the selected folder. A starred message is unstarred first: Gmail leaves a
+// \Flagged draft in Drafts after UID EXPUNGE while reporting success (seen
+// 2026-10-11), and the star means nothing on a message about to be deleted.
+func (s *Session) removeMessage(ctx context.Context, folder string, uid uint32, flags []imap.Flag) error {
 	var uidSet imap.UIDSet
 	uidSet.AddNum(imap.UID(uid))
 	if hasFlag(flags, imap.FlagFlagged) {

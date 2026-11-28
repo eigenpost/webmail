@@ -31,7 +31,7 @@ const folders: Folder[] = [
   f('Projects', 3),
 ]
 
-// What the sidebar shows for `folders` ("Bulk" is \Junk, so it shows as Spam, specs/023).
+// What the sidebar shows for `folders` ("Bulk" is \Junk, so it shows as Spam).
 const shownNames = ['Inbox', 'Archive', 'Spam', 'Trash', 'Sent', 'Drafts', 'Projects']
 
 // Mirrors App.tsx: the provider's initial state comes from the cookie, and on phones
@@ -142,7 +142,7 @@ describe('AppSidebar', () => {
     }
     expect(screen.getByRole('button', { name: 'Inbox, 5 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Projects, 3 unread' })).toBeInTheDocument()
-    // Drafts shows how many there are, not unread (spec 021, owner).
+    // Drafts shows how many there are, not unread.
     expect(list.getByText('10')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Drafts, 10 drafts' })).toBeInTheDocument()
   })
@@ -261,7 +261,7 @@ describe('AppSidebar', () => {
     expect(folderList().getByText('Inbox')).toBeInTheDocument()
   })
 
-  describe('collapses at once (spec 019 R16)', () => {
+  describe('collapses at once', () => {
     /** A Tailwind transition of layout: `transition-all` or a property list naming one. */
     const LAYOUT_TRANSITION = /transition-(?:all|\[[^\]]*\b(?:width|height|left|right|margin|padding)\b[^\]]*\])/
 

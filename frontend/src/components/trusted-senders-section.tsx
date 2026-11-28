@@ -1,15 +1,21 @@
 /**
- * Settings → Trusted senders (spec 017 FR-008): the addresses whose mail loads remote
+ * Settings → Trusted senders: the addresses whose mail loads remote
  * content at once, each with Remove. The list comes from `TrustedSendersProvider`.
  */
 import { useState } from 'react'
+import { CopyIcon, XIcon } from 'lucide-react'
+import { ActionMenu } from '@/components/action-menu'
 import { Button } from '@/components/ui/button'
+import { useCopyText } from '@/hooks/use-copy-text'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useTrustedSenders } from '@/context/trusted-senders-context'
+import { useT } from '@/i18n'
 
 export function TrustedSendersSection() {
+  const t = useT()
   const { state, reload, untrust } = useTrustedSenders()
   const [removing, setRemoving] = useState<string | null>(null)
+  const copyAddress = useCopyText()
   const [removeError, setRemoveError] = useState<string | null>(null)
 
   async function handleRemove(address: string) {
@@ -19,7 +25,7 @@ export function TrustedSendersSection() {
       await untrust(address)
     } catch (err) {
       console.warn('Removing trusted sender failed', err)
-      setRemoveError(`Couldn't remove ${address}`)
+      setRemoveError(t('settings.trustedSenders.removeFailed', { address }))
     } finally {
       setRemoving(null)
     }
@@ -28,15 +34,15 @@ export function TrustedSendersSection() {
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-col gap-0.5">
-        <h2 className="text-lg font-semibold">Trusted senders</h2>
+        <h2 className="text-lg font-semibold">{t('settings.section.trustedSenders')}</h2>
         <p className="text-xs text-muted-foreground">
-          Senders whose remote images always load. Add one from a message&apos;s &quot;Remote images hidden&quot; bar.
+          {t('settings.trustedSenders.description')}
         </p>
       </header>
 
       {state.status === 'loading' && (
         <div className="flex max-w-lg flex-col gap-1" role="status">
-          <span className="sr-only">Loading trusted senders…</span>
+          <span className="sr-only">{t('settings.trustedSenders.loading')}</span>
           {Array.from({ length: 2 }).map((_, i) => (
             <Skeleton key={i} className="h-11 rounded-lg" />
           ))}
@@ -48,9 +54,9 @@ export function TrustedSendersSection() {
           role="alert"
           className="flex max-w-lg items-center gap-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive"
         >
-          <span className="flex-1">Couldn't load trusted senders</span>
+          <span className="flex-1">{t('settings.trustedSenders.loadFailed')}</span>
           <Button type="button" variant="outline" size="sm" onClick={reload}>
-            Retry
+            {t('settings.shared.retry')}
           </Button>
         </div>
       )}
@@ -64,21 +70,37 @@ export function TrustedSendersSection() {
       {state.status === 'ready' && (
         <ul className="flex max-w-lg flex-col gap-1">
           {state.senders.map((sender) => (
-            <li key={sender.address} className="flex items-center gap-1.5 rounded-lg border p-3 text-sm">
+            <ActionMenu
+              key={sender.address}
+              groups={[
+                [{ id: 'copy', label: t('settings.shared.copyAddress'), icon: <CopyIcon />, run: () => void copyAddress(sender.address) }],
+                [
+                  {
+                    id: 'remove',
+                    label: t('settings.trustedSenders.remove'),
+                    icon: <XIcon />,
+                    disabled: removing === sender.address,
+                    run: () => void handleRemove(sender.address),
+                  },
+                ],
+              ]}
+            >
+            <li className="flex items-center gap-1.5 rounded-lg border p-3 text-sm">
               <span className="min-w-0 flex-1 break-all">{sender.address}</span>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label={`Remove ${sender.address}`}
+                aria-label={t('settings.trustedSenders.removeNamed', { address: sender.address })}
                 disabled={removing === sender.address}
                 onClick={() => void handleRemove(sender.address)}
               >
-                Remove
+                {t('settings.trustedSenders.remove')}
               </Button>
             </li>
+            </ActionMenu>
           ))}
-          {state.senders.length === 0 && <li className="text-sm text-muted-foreground">No trusted senders.</li>}
+          {state.senders.length === 0 && <li className="text-sm text-muted-foreground">{t('settings.trustedSenders.none')}</li>}
         </ul>
       )}
     </div>

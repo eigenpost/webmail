@@ -37,6 +37,24 @@ services:
       retries: 30
 
   # No volume: every run starts empty and applies the migrations on first start.
+  # A real Stalwart, for what fakes can't prove about its account management. Writes its
+  # administrator's password where the tests can read it.
+  stalwart:
+    image: stalwartlabs/stalwart:v0.16.14
+    user: "0"
+    entrypoint: ["/start.sh"]
+    # A new server every start: the image keeps its data in volumes that would outlive the container.
+    tmpfs: [/var/lib/stalwart, /etc/stalwart]
+    environment:
+      STALWART_ADMIN_FILE: /shared/admin-secret
+    volumes:
+      - ../docker/stalwart/start.sh:/start.sh:ro
+      - stalwart-shared:/shared
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /shared/admin-secret && curl -s -o /dev/null http://127.0.0.1:8080/healthz/live"]
+      interval: 2s
+      retries: 60
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -50,6 +68,11 @@ services:
       - ./migrations/0004_user_preferences.up.sql:/docker-entrypoint-initdb.d/0004.sql:ro
       - ./migrations/0005_signatures.up.sql:/docker-entrypoint-initdb.d/0005.sql:ro
       - ./migrations/0006_session_token_hash.up.sql:/docker-entrypoint-initdb.d/0006.sql:ro
+      - ./migrations/0007_account_access.up.sql:/docker-entrypoint-initdb.d/0007.sql:ro
+      - ./migrations/0008_password_changed_at.up.sql:/docker-entrypoint-initdb.d/0008.sql:ro
+      - ./migrations/0009_contacts.up.sql:/docker-entrypoint-initdb.d/0009.sql:ro
+      - ./migrations/0010_push.up.sql:/docker-entrypoint-initdb.d/0010.sql:ro
+      - ./migrations/0011_scheduled_sends.up.sql:/docker-entrypoint-initdb.d/0011.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
       interval: 2s
@@ -64,7 +87,10 @@ services:
       - .:/src
       - go-mod:/go/pkg/mod
       - go-build:/root/.cache/go-build
+      - stalwart-shared:/stalwart-shared:ro
     environment:
+      IMAPIO_TEST_STALWART_HOST: stalwart
+      IMAPIO_TEST_STALWART_ADMIN_FILE: /stalwart-shared/admin-secret
       IMAPIO_TEST_IMAP_HOST: greenmail
       IMAPIO_TEST_IMAP_PORT: "3143"
       IMAPIO_TEST_IMAP_USER: test
@@ -89,8 +115,11 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      stalwart:
+        condition: service_healthy
 
 volumes:
+  stalwart-shared:
   # Shared Go caches, created by make.
   go-mod:
     name: imapio-go-mod

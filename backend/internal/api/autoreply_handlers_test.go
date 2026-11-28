@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
 // memSieve is a ManageSieve server in memory: scripts by name, one active.
@@ -154,7 +154,7 @@ func autoReplyBlock(t *testing.T, a sieve.AutoReply) string {
 
 var awayOn = sieve.AutoReply{On: true, Subject: "Away", Body: "Back on the 13th.", Days: 7}
 
-// TestGetAutoReply is contracts/essentials.md §1's GET.
+// TestGetAutoReply is docs/api/filters-and-auto-reply.md#read-the-auto-reply.
 func TestGetAutoReply(t *testing.T) {
 	onBlock := func(start, end string) func(*testing.T) string {
 		return func(t *testing.T) string {
@@ -619,7 +619,7 @@ func TestPutAutoReply_NoUser(t *testing.T) {
 	}
 }
 
-// TestScriptRoutes_Block is contracts/essentials.md's "Script routes": the
+// TestScriptRoutes_Block is docs/api/filters-and-auto-reply.md#test-vectors-script-routes: the
 // Filters panel never sees the block, and it follows the active script.
 func TestScriptRoutes_Block(t *testing.T) {
 	block := autoReplyBlock(t, awayOn)

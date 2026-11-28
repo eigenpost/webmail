@@ -43,8 +43,8 @@ type snippetSource struct {
 }
 
 // snippetSourceFor picks the part bs's preview is read from, using the
-// same bodies the structure route shows (chooseBodies via classifyParts,
-// specs/017 T002): the text body when there is one, else the HTML body.
+// same bodies the structure route shows (chooseBodies via classifyParts):
+// the text body when there is one, else the HTML body.
 // ok is false when the message has neither (only attachments, say).
 func snippetSourceFor(bs imap.BodyStructure) (src snippetSource, ok bool) {
 	parts, text, htmlPath := classifyParts(bs)
@@ -104,8 +104,7 @@ func buildSnippet(raw []byte, src snippetSource) string {
 	return truncateSnippet(cutAttribution(collapseWhitespace(text)))
 }
 
-// The quoted history a reply carries starts at these (specs/022
-// contracts/conversations.md "Snippets"): a preview shows the message's own
+// The quoted history a reply carries starts at these: a preview shows the message's own
 // words, not the conversation before it. The frontend's
 // lib/quoted-history.ts uses the same rules for cards.
 var (
@@ -205,7 +204,7 @@ func decodeQuotedPrintablePrefix(raw []byte, truncated bool) []byte {
 }
 
 // decodeCharset converts data from the part's charset to UTF-8, the way
-// the reading pane decodes it (specs/017 research R1): labels are looked
+// the reading pane decodes it: labels are looked
 // up as browsers do (WHATWG, so iso-8859-1 reads as windows-1252), then by
 // their IANA MIME name; an unknown label reads as UTF-8; a missing one (or
 // us-ascii, often declared for 8-bit text) reads as UTF-8 when the bytes
@@ -336,15 +335,21 @@ func collapseWhitespace(s string) string {
 	return strings.TrimSpace(whitespacePattern.ReplaceAllString(s, " "))
 }
 
+// snippetWordBackoff is how far truncateSnippet backs off to end on a whole
+// word. A long word or link past it is cut instead: backing off further would
+// leave a preview of one or two words ("See…") where the link was the point.
+const snippetWordBackoff = 20
+
 // truncateSnippet caps s to snippetRuneBudget runes, backing off to the
-// last word boundary so the preview doesn't end mid-word.
+// last word boundary so the preview doesn't end mid-word, unless that word is
+// longer than snippetWordBackoff.
 func truncateSnippet(s string) string {
 	runes := []rune(s)
 	if len(runes) <= snippetRuneBudget {
 		return s
 	}
 	truncated := runes[:snippetRuneBudget]
-	for i := len(truncated) - 1; i > 0; i-- {
+	for i := len(truncated) - 1; i > 0 && i >= snippetRuneBudget-snippetWordBackoff; i-- {
 		if truncated[i] == ' ' {
 			truncated = truncated[:i]
 			break

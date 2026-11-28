@@ -27,6 +27,8 @@
 //	go run ./cmd/seed     # from the host, against localhost:3143
 //	go run ./cmd/seed -only=023        # 023: Bulk (5,000) and 3 in Junk
 //	go run ./cmd/seed -only=023 -new   # 023: one new INBOX message
+//	go run ./cmd/seed -only=031        # 031: long senders, subjects, words and links
+//	go run ./cmd/seed -only=035        # 035: Arabic and mixed-direction mail
 //
 // Env vars (all optional, defaults match mail/compose.yaml's greenmail
 // service):
@@ -35,6 +37,10 @@
 //	IMAPIO_SEED_IMAP_PORT (default: 3143)
 //	IMAPIO_SEED_IMAP_USER (default: test)
 //	IMAPIO_SEED_IMAP_PASS (default: testpass)
+//	IMAPIO_SEED_ADDRESS   (default: test@example.com, the mailbox owner in the messages)
+//
+// On a server that marks its folders (SPECIAL-USE), mail meant for Sent, Trash, Junk and
+// the rest goes to the folder marked for it, "Sent Items" say, rather than a second one.
 package main
 
 import (
@@ -47,6 +53,7 @@ import (
 	"mime/quotedprintable"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +62,31 @@ import (
 )
 
 var defaultFolders = []string{"Sent", "Drafts", "Trash", "Junk", "Archive"}
+
+// defaultFolderUse is the SPECIAL-USE mark for each default folder.
+var defaultFolderUse = map[string]imap.MailboxAttr{
+	"Sent":    imap.MailboxAttrSent,
+	"Drafts":  imap.MailboxAttrDrafts,
+	"Trash":   imap.MailboxAttrTrash,
+	"Junk":    imap.MailboxAttrJunk,
+	"Archive": imap.MailboxAttrArchive,
+}
+
+// seedFolder maps a default folder to the server's own folder for that use, where it
+// has one; folderName looks it up.
+var seedFolder = map[string]string{}
+
+func folderName(folder string) string {
+	if name, ok := seedFolder[folder]; ok {
+		return name
+	}
+	return folder
+}
+
+// seedOwner is the mailbox owner's address the messages use (IMAPIO_SEED_ADDRESS).
+const defaultOwner = "test@example.com"
+
+var seedOwner = defaultOwner
 
 func main() {
 	force := flag.Bool("force", false, "seed messages into a folder even if it already has some")
@@ -69,6 +101,7 @@ func main() {
 	port := getenv("IMAPIO_SEED_IMAP_PORT", "3143")
 	user := getenv("IMAPIO_SEED_IMAP_USER", "test")
 	pass := getenv("IMAPIO_SEED_IMAP_PASS", "testpass")
+	seedOwner = getenv("IMAPIO_SEED_ADDRESS", defaultOwner)
 
 	addr := host + ":" + port
 	c, err := imapclient.DialInsecure(addr, nil)
@@ -108,8 +141,29 @@ func getenv(key, fallback string) string {
 }
 
 func ensureFolders(c *imapclient.Client, folders []string) {
+	// The server's own folders by use: mail goes there instead of into a second Trash.
+	listed, err := c.List("", "*", &imap.ListOptions{ReturnSpecialUse: true}).Collect()
+	if err != nil {
+		log.Printf("LIST: %v (creating the default folders)", err)
+	}
+	for _, folder := range folders {
+		use, ok := defaultFolderUse[folder]
+		if !ok {
+			continue
+		}
+		for _, data := range listed {
+			if slices.Contains(data.Attrs, use) {
+				seedFolder[folder] = data.Mailbox
+				break
+			}
+		}
+	}
 	var created, skipped []string
 	for _, folder := range folders {
+		if name, ok := seedFolder[folder]; ok {
+			skipped = append(skipped, name)
+			continue
+		}
 		if err := c.Create(folder, nil).Wait(); err != nil {
 			// Greenmail returns NO for an already-existing mailbox — the
 			// common, expected case on a re-run, not a real failure.
@@ -326,6 +380,7 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 	}
 
 	for folder, msgs := range byFolder {
+		folder = folderName(folder)
 		if !force {
 			status, err := c.Status(folder, &imap.StatusOptions{NumMessages: true}).Wait()
 			if err != nil {
@@ -345,10 +400,10 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 // seedOnly appends the messages a later spec added to an already-seeded mailbox, so its
 // test mail can be added without reseeding (and duplicating) everything else.
 func seedOnly(c *imapclient.Client, spec string) {
-	sets := map[string]func(time.Time) []seededMessage{"022": messages022}
+	sets := map[string]func(time.Time) []seededMessage{"022": messages022, "031": messages031, "035": messages035, "colours": messagesColours}
 	set, ok := sets[spec]
 	if !ok {
-		log.Fatalf("-only %q: no such message set (have: 022, 023)", spec)
+		log.Fatalf("-only %q: no such message set (have: 022, 023, 031, 035, colours)", spec)
 	}
 	msgs := set(time.Now())
 	for _, m := range msgs {
@@ -358,16 +413,21 @@ func seedOnly(c *imapclient.Client, spec string) {
 }
 
 func appendMessage(c *imapclient.Client, m seededMessage) {
+	folder := folderName(m.folder)
+	raw := m.raw
+	if seedOwner != defaultOwner {
+		raw = bytes.ReplaceAll(raw, []byte(defaultOwner), []byte(seedOwner))
+	}
 	options := &imap.AppendOptions{Flags: m.flags}
-	cmd := c.Append(m.folder, int64(len(m.raw)), options)
-	if _, err := cmd.Write(m.raw); err != nil {
-		log.Fatalf("APPEND to %s: write: %v", m.folder, err)
+	cmd := c.Append(folder, int64(len(raw)), options)
+	if _, err := cmd.Write(raw); err != nil {
+		log.Fatalf("APPEND to %s: write: %v", folder, err)
 	}
 	if err := cmd.Close(); err != nil {
-		log.Fatalf("APPEND to %s: close: %v", m.folder, err)
+		log.Fatalf("APPEND to %s: close: %v", folder, err)
 	}
 	if _, err := cmd.Wait(); err != nil {
-		log.Fatalf("APPEND to %s: %v", m.folder, err)
+		log.Fatalf("APPEND to %s: %v", folder, err)
 	}
 }
 
@@ -521,8 +581,8 @@ func msgRoadmapQuestion(now time.Time) []byte {
 	)
 }
 
-// msgDraftBudget is an unfinished draft (specs/009-drafts-backend
-// quickstart scenario 5), shaped like the drafts Imapio itself stores: a
+// msgDraftBudget is an unfinished draft, shaped like the drafts Imapio
+// itself stores: a
 // Bcc header and a Message-Id, flagged \Draft \Seen by the caller.
 func msgDraftBudget(now time.Time) []byte {
 	return []byte(

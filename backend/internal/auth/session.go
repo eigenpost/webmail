@@ -8,21 +8,19 @@ import (
 	"time"
 )
 
-// SessionCookieName is the name of the cookie carrying a Session's Token
-// (research.md §4).
+// SessionCookieName is the name of the cookie carrying a Session's Token.
 const SessionCookieName = "imapio_session"
 
-// DefaultSessionDuration is this package's chosen concrete session expiry
-// default (data-model.md leaves the exact duration to tasks.md).
+// DefaultSessionDuration is how long a Session lasts by default.
 const DefaultSessionDuration = 30 * 24 * time.Hour
 
 // sessionTokenBytes is chosen so the resulting base64-encoded token carries
-// at least 128 bits of entropy (research.md §4); 32 raw bytes = 256 bits,
+// at least 128 bits of entropy; 32 raw bytes = 256 bits,
 // comfortably over the minimum.
 const sessionTokenBytes = 32
 
 // GenerateSessionToken returns a new cryptographically random, URL-safe
-// session token (crypto/rand, >=128 bits -- research.md §4). Never logged
+// session token (crypto/rand, >=128 bits, so it can't be guessed). Never logged
 // by any caller in this package.
 func GenerateSessionToken() (string, error) {
 	buf := make([]byte, sessionTokenBytes)
@@ -32,8 +30,9 @@ func GenerateSessionToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// NewSessionCookie builds the HttpOnly/SameSite=Strict cookie (research.md
-// §4) carrying token, expiring at expiresAt. secure controls the cookie's
+// NewSessionCookie builds the HttpOnly/SameSite=Strict cookie (out of
+// scripts' reach and never sent cross-site) carrying token, expiring at
+// expiresAt. secure controls the cookie's
 // Secure attribute -- callers MUST pass true in any real deployment
 // (the browser refuses to store a Secure cookie set over a plain HTTP
 // response), and MAY pass false only for local development over plain

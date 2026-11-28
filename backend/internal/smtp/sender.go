@@ -1,8 +1,6 @@
 // Package smtp is the Go SMTP send engine (replacement for the legacy PHP
-// MailSo\Smtp client), sibling to backend/internal/imap. See
-// contracts/smtp-engine.go.md for the authoritative interface contract and
-// data-model.md's "Amendment (2026-07-25): SMTP entities" for field-level
-// documentation of the types below.
+// MailSo\Smtp client), sibling to backend/internal/imap. The Sender
+// interface below is its contract with the REST layer.
 package smtp
 
 import (
@@ -11,24 +9,24 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/emersion/go-message/mail"
+
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // Sender is the SMTP-facing capability this package exposes. Callers obtain
-// a Sender per authenticated account (research.md §9, §11); all methods
+// a Sender per authenticated account; all methods
 // respect ctx cancellation the same way internal/imap's Engine does
-// (research.md §3's pattern applies identically here — go-smtp's Client is
+// (the same pattern applies here — go-smtp's Client is
 // likewise not natively context-aware for in-flight commands).
 type Sender interface {
-	// Send composes msg into a MIME message (data-model.md
-	// "OutgoingMessage", research.md §10) and relays it via SMTP using cfg.
-	// Connects fresh (or reuses a short-lived connection — implementation
-	// detail, data-model.md "State transitions (SMTPConfig connection)"),
-	// authenticates, and issues MAIL FROM/RCPT TO/DATA.
+	// Send composes msg into a MIME message and relays it via SMTP using cfg.
+	// Connects fresh (or reuses a short-lived connection — an implementation
+	// detail), authenticates, and issues MAIL FROM/RCPT TO/DATA.
 	//
 	// Returns a SendResult on any outcome where the server engaged with the
-	// message (data-model.md "SendResult") — including a partial-rejection
-	// outcome, which is NOT an error (research.md §12). Returns an error
+	// message — including a partial-rejection
+	// outcome, which is NOT an error. Returns an error
 	// (ErrReauthRequired / ErrUnavailable / ErrUnsupported / SendRejected)
 	// only when delivery could not proceed at all.
 	Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) (SendResult, error)
@@ -40,28 +38,35 @@ type Sender interface {
 }
 
 // SMTPConfig carries the connection/auth parameters for one account's
-// outgoing SMTP relay, structurally parallel to imap.SessionConfig
-// (research.md §11): same TLSMode enum, same credential shape, so the
+// outgoing SMTP relay, structurally parallel to imap.SessionConfig:
+// same TLSMode enum, same credential shape, so the
 // account-config resolver (cmd/server/main.go) can source both from one
 // consistent shape.
 type SMTPConfig struct {
 	AccountID string
 	Host      string
 	Port      int
-	TLSMode   imap.TLSMode // reused enum, see research.md §11
+	TLSMode   imap.TLSMode // reused enum, so one account config shape serves every protocol
 	Username  string
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
+	// TokenAuth sends Secret as a bearer token (OAUTHBEARER), for an API key.
+	TokenAuth bool
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
-	// host the operator's configuration doesn't name (specs/016 R3). TLS
+	// host the operator's configuration doesn't name. TLS
 	// still verifies the certificate for Host, never the address dialled.
 	Dial imap.DialFunc
 }
 
 // OutgoingMessage is the caller-supplied message to send, before MIME
-// composition (research.md §10).
+// composition.
 type OutgoingMessage struct {
-	From        string
+	From string
+	// FromName is the display name in the From header, optional. From stays the
+	// bare address, because it is also the envelope sender.
+	FromName string
+	// To, Cc and Bcc each hold one address per entry, bare or with a
+	// display name (ParseRecipient).
 	To, Cc, Bcc []string
 	Subject     string
 	TextBody    string
@@ -72,13 +77,13 @@ type OutgoingMessage struct {
 	// brackets). When empty, Send generates one. Either way the composed
 	// header and SendResult.MessageID report the same value. Callers set it
 	// (with Date) when they also store a copy via ComposeStored, so the
-	// delivered message and its Sent copy match (specs/009 research.md §7).
+	// delivered message and its Sent copy match.
 	MessageID string
 	// Date optionally fixes the Date header; the zero value means "now".
 	Date time.Time
 
 	// InReplyTo and References are the threading headers of a reply or
-	// forward (specs/018 contracts/reply-forward.md), each a message-id
+	// forward, each a message-id
 	// with its angle brackets, written as given and omitted when empty.
 	// The API layer validates and trims them; the header writer refuses
 	// CR/LF in any value, so they cannot inject another header.
@@ -97,7 +102,7 @@ type Attachment struct {
 
 	// Raw writes Content unencoded, labelled 7bit, or 8bit when it holds
 	// an octet over 127, instead of base64. It is for a message/rfc822
-	// attachment (a forwarded original, specs/018 research.md R5), which
+	// attachment (a forwarded original), which
 	// RFC 2046 §5.2.1 allows no other encoding, so the attachment decodes
 	// to the original's bytes. The one change made is go-message's: a line
 	// over SMTP's 998 octets is broken, as delivery requires.
@@ -107,7 +112,7 @@ type Attachment struct {
 	// once rather than through repeated regrowth.
 	Size int64
 	// ContentID, when set, makes this an inline part (a picture the HTML
-	// body references as cid:ContentID, specs/021 R4): it is written with
+	// body references as cid:ContentID): it is written with
 	// Content-Disposition inline and a Content-ID header inside a
 	// multipart/related around the body. Without an HTMLBody it is written
 	// as an ordinary attachment.
@@ -115,11 +120,10 @@ type Attachment struct {
 }
 
 // ErrInvalidMessage indicates msg failed OutgoingMessage's pre-flight
-// validation rules (data-model.md "OutgoingMessage" validation rules: non-
-// empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody
-// unless the message has an attachment)
-// before any SMTP connection was attempted (S016). The REST layer maps this
-// to 400 invalid_request (contracts/rest-api.md Amendment), or to 413
+// validation rules (non-empty From, at least one of To/Cc/Bcc, at least
+// one of TextBody/HTMLBody unless the message has an attachment)
+// before any SMTP connection was attempted. The REST layer maps this
+// to 400 invalid_request (docs/api/compose-and-drafts.md#send), or to 413
 // payload_too_large when Err is ErrMessageTooLarge.
 type ErrInvalidMessage struct {
 	Reason string
@@ -137,7 +141,13 @@ func (e *ErrInvalidMessage) Unwrap() error {
 	return e.Err
 }
 
-// validate checks msg against data-model.md's OutgoingMessage validation
+// Validate checks msg as Send does before connecting, for a message
+// composed now and sent later: the same *ErrInvalidMessage.
+func (msg OutgoingMessage) Validate() error {
+	return msg.validate()
+}
+
+// validate checks msg against OutgoingMessage's validation
 // rules, returning a *ErrInvalidMessage describing every violated rule (not
 // just the first) when invalid, or nil when msg is valid.
 func (msg OutgoingMessage) validate() error {
@@ -148,9 +158,11 @@ func (msg OutgoingMessage) validate() error {
 	}
 	if len(msg.To) == 0 && len(msg.Cc) == 0 && len(msg.Bcc) == 0 {
 		reasons = append(reasons, "at least one of to/cc/bcc is required")
+	} else if _, err := parseRecipients(msg); err != nil {
+		reasons = append(reasons, err.Error())
 	}
-	// A message of attachments only (a forward as attachment, specs/018
-	// US4) is valid; one with neither body nor attachment is not.
+	// A message of attachments only (a forward as attachment) is valid;
+	// one with neither body nor attachment is not.
 	if msg.TextBody == "" && msg.HTMLBody == "" && len(msg.Attachments) == 0 {
 		reasons = append(reasons, "at least one of textBody/htmlBody is required")
 	}
@@ -161,8 +173,33 @@ func (msg OutgoingMessage) validate() error {
 	return &ErrInvalidMessage{Reason: strings.Join(reasons, "; ")}
 }
 
-// SendResult is returned on a successful (possibly partial) send, per
-// research.md §12's per-recipient semantics.
+// ParseRecipient parses one To, Cc or Bcc entry of an OutgoingMessage: a
+// bare address ("alice@example.com") or one with a display name
+// ("Alice <alice@example.com>", "\"Alice\" <alice@example.com>"). Anything
+// else, a list or a group included, is an error: an entry taken as a bare
+// address without parsing turns a display name into a mangled address
+// that grows with every save of a draft.
+func ParseRecipient(s string) (*mail.Address, error) {
+	return mail.ParseAddress(s)
+}
+
+// InvalidRecipientError is an OutgoingMessage recipient ParseRecipient
+// refuses. Field names it as the request does, e.g. "cc[1]".
+type InvalidRecipientError struct {
+	Field string
+	Err   error
+}
+
+func (e *InvalidRecipientError) Error() string {
+	return e.Field + " is not a valid address"
+}
+
+func (e *InvalidRecipientError) Unwrap() error {
+	return e.Err
+}
+
+// SendResult is returned on a successful (possibly partial) send, with
+// each recipient's outcome.
 type SendResult struct {
 	// Accepted lists recipient addresses the server accepted (250 to RCPT
 	// TO, and the message body accepted via DATA).

@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // keptSource is the attachments a draft keeps from the version it replaces
-// (specs/021 contracts/compose-api.md "keepAttachments", research.md R5):
+// (the request's "keepAttachments"):
 // each named part of that draft is streamed from IMAP into the new message,
 // so the browser uploads an attachment once and never downloads it to
 // reopen a draft.
@@ -118,6 +118,25 @@ func (x *composeExtras) check(ctx context.Context, engine imap.Engine, req compo
 		x.kept = kept
 	}
 	return nil
+}
+
+// attach checks req's extras on engine (keepAttachments from the draft
+// being sent, draftUid) and adds them to msg. On failure it writes the
+// error (409/404/400) and returns false. The caller releases x once msg is
+// composed.
+func (x *composeExtras) attach(w http.ResponseWriter, r *http.Request, engine imap.Engine, req composeRequestBody, msg *smtp.OutgoingMessage) bool {
+	var keepFrom uint32
+	if req.DraftUID != nil {
+		keepFrom = *req.DraftUID
+	}
+	if err := x.check(r.Context(), engine, req, keepFrom); err != nil {
+		if !writeKeptPathError(w, err) {
+			writeDraftError(w, r, err)
+		}
+		return false
+	}
+	x.add(r.Context(), msg)
+	return true
 }
 
 // needsEngine reports whether req names anything streamed from IMAP.

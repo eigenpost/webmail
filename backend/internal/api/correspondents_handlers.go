@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
-// Correspondent sources and limits (specs/021 contracts/compose-api.md).
+// Correspondent sources and limits.
 const (
 	correspondentsPerFolder = 500
 	maxCorrespondents       = 1000
@@ -29,7 +29,7 @@ type correspondent struct {
 }
 
 // CorrespondentsCache keeps each account's computed list for
-// correspondentsTTL. It is disposable (constitution: caches are
+// correspondentsTTL. It is disposable (a cache is always
 // rebuildable): nothing in it is persisted. Forget drops an account's
 // entry when the account changes or is removed.
 type CorrespondentsCache struct {
@@ -74,7 +74,7 @@ func (c *CorrespondentsCache) Forget(accountID string) {
 }
 
 // NewCorrespondentsHandlers serves GET /api/v1/accounts/{accountID}/
-// correspondents (specs/021 research.md R8).
+// correspondents.
 func NewCorrespondentsHandlers(service auth.Service, resolve ImapResolver, cache *CorrespondentsCache) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/correspondents", handleCorrespondents(service, resolve, cache))
@@ -114,14 +114,7 @@ func handleCorrespondents(service auth.Service, resolve ImapResolver, cache *Cor
 			}
 			user.SignInAddress = stored.SignInAddress
 		}
-		own := map[string]bool{}
-		for _, a := range accounts {
-			if addr := accountAddress(user, a); addr != "" {
-				own[addr] = true
-			} else if strings.Contains(a.IMAPUsername, "@") {
-				own[strings.ToLower(a.IMAPUsername)] = true
-			}
-		}
+		own := OwnAddresses(user, accounts)
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			var sent []imap.EnvelopeAddresses

@@ -1,5 +1,4 @@
-/** The message list with conversations on (specs/022 contracts/ui.md "List",
- * contracts/conversations.md "Actions"). */
+/** The message list with conversations on: the rows, and actions on their members. */
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
@@ -191,7 +190,7 @@ describe('MessageList with conversations', () => {
     // Back under its members' new UIDs: the row is keyed by its latest member's.
     fireEvent.click(planCheckbox())
     mockedBulk.mockResolvedValueOnce({ results: [] })
-    fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
     await waitFor(() => expect(mockedBulk).toHaveBeenCalledTimes(3))
     expect(mockedBulk.mock.calls[2][1].targets).toEqual([ref('INBOX', 40), ref('Sent', 4, 3), ref('INBOX', 41)])
   })
@@ -246,7 +245,7 @@ describe('MessageList with conversations', () => {
     await screen.findByText('Re: Plan')
 
     fireEvent.click(planCheckbox())
-    fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
 
     await waitFor(() => expect(within(planRow()).queryByRole('img', { name: 'Unread' })).not.toBeInTheDocument())
     expect(mockedBulk).toHaveBeenCalledWith('test', {
@@ -290,7 +289,7 @@ describe('MessageList with conversations', () => {
 
     fireEvent.click(planCheckbox())
 
-    expect(screen.getByRole('button', { name: 'Mark unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mark as unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Unflag' })).toBeInTheDocument()
   })
 
@@ -315,7 +314,7 @@ describe('MessageList with conversations', () => {
     expect(screen.getByText('3 messages moved')).toBeInTheDocument()
   })
 
-  describe('Spam (specs/023)', () => {
+  describe('Spam', () => {
     const withSpam: Folder[] = [
       ...folders,
       { name: 'Bulk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
@@ -344,7 +343,7 @@ describe('MessageList with conversations', () => {
       await screen.findByText('Re: Plan')
 
       fireEvent.click(planCheckbox())
-      fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Report spam' }))
 
       await screen.findByText('Marked as spam')
       expect(mockedBulk).toHaveBeenCalledWith('test', { action: 'spam', targets: [ref('INBOX', 25), ref('INBOX', 30)] })

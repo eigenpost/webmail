@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
 )
 
 // sessionConfig points at srv for accountID.
@@ -209,7 +209,7 @@ func TestLease_ClosedLeaseRejectsCalls(t *testing.T) {
 	}
 }
 
-// TestLease_Burst is SC-005: 30 concurrent requests for one account all
+// TestLease_Burst: 30 concurrent requests for one account all
 // succeed on at most PerAccount connections.
 func TestLease_Burst(t *testing.T) {
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{inbox(imaptest.Message{UID: 1, Subject: "s", Body: "b"})}))
@@ -352,10 +352,12 @@ func TestLease_ConnectBackoff(t *testing.T) {
 
 	var logins []error
 	var mu sync.Mutex
-	p.cfg.OnLogin = func(_, _ string, err error) {
-		mu.Lock()
-		defer mu.Unlock()
-		logins = append(logins, err)
+	p.cfg.StartLogin = func(string, imap.SessionConfig) (func(error), error) {
+		return func(err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			logins = append(logins, err)
+		}, nil
 	}
 
 	srv.SetRefuseConnections(true)
@@ -375,7 +377,7 @@ func TestLease_ConnectBackoff(t *testing.T) {
 
 	srv.SetRefuseConnections(false)
 	clock.Add(int64(1100 * time.Millisecond)) // past the first, 1 s backoff
-	// The refused connect also marked the account unreachable (specs/013),
+	// The refused connect also marked the account unreachable,
 	// so leases keep failing at once past the backoff...
 	if _, err := p.Lease(ctx, "user-1", cfg); !errors.Is(err, ErrNotAnswering) {
 		t.Fatalf("Lease() past the backoff while unreachable = %v, want ErrNotAnswering", err)
@@ -390,7 +392,7 @@ func TestLease_ConnectBackoff(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(logins) != 2 || logins[1] != nil {
-		t.Fatalf("OnLogin calls = %v, want a failure then a success", logins)
+		t.Fatalf("login results = %v, want a failure then a success", logins)
 	}
 }
 
@@ -401,7 +403,9 @@ func TestLease_ReauthFailureReportsAndClosesAccount(t *testing.T) {
 	ctx := testCtx(t)
 
 	var loginErrs []error
-	p.cfg.OnLogin = func(_, _ string, err error) { loginErrs = append(loginErrs, err) }
+	p.cfg.StartLogin = func(string, imap.SessionConfig) (func(error), error) {
+		return func(err error) { loginErrs = append(loginErrs, err) }, nil
+	}
 
 	l := mustLease(t, ctx, p, sessionConfig(t, good, "acct-1"))
 	_ = l.Close(ctx)
@@ -419,7 +423,7 @@ func TestLease_ReauthFailureReportsAndClosesAccount(t *testing.T) {
 		t.Fatalf("Stats() = idle %d, inUse %d after a reauth failure; want 0, 0", idle, inUse)
 	}
 	if len(loginErrs) != 2 || loginErrs[0] != nil || !errors.As(loginErrs[1], &reauth) {
-		t.Fatalf("OnLogin calls = %v, want a success then ErrReauthRequired", loginErrs)
+		t.Fatalf("login results = %v, want a success then ErrReauthRequired", loginErrs)
 	}
 }
 
@@ -467,7 +471,7 @@ func TestWarm_OpensIdleSessionsInBackground(t *testing.T) {
 // TestWatch_CapLeavesRoomForLeases: four folders opened in quick succession
 // (each watch still inside the hub's grace period, so none is released)
 // hold at most MaxWatches watching sessions, the oldest replaced first, and
-// a request still gets a session at once (specs/011 B5, research.md R7).
+// a request still gets a session at once.
 func TestWatch_CapLeavesRoomForLeases(t *testing.T) {
 	srv := newServer(t)
 	p := newTestPool(t, Config{PerAccount: 4})

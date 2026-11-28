@@ -48,7 +48,7 @@ func rawAttachment(t *testing.T, composed []byte) (mail.AttachmentHeader, []byte
 
 // TestComposeStored_RawAttachment: a Raw message/rfc822 attachment is
 // written as is (no base64), labelled 7bit or 8bit by its content, and
-// decodes to the original's bytes (specs/018 T004).
+// decodes to the original's bytes.
 func TestComposeStored_RawAttachment(t *testing.T) {
 	tests := []struct {
 		name, original, wantEncoding string
@@ -122,7 +122,7 @@ func TestComposeStored_RawAttachmentWritesThrough(t *testing.T) {
 
 	half := &halfwayReader{r: strings.NewReader(original), at: len(original) / 2, out: out}
 	msg.Attachments[0].Content = half
-	if err := writeMessage(out, buildHeader(msg, true), msg); err != nil {
+	if err := writeMessage(out, buildHeader(msg, recipientLists{}, true), msg); err != nil {
 		t.Fatalf("writeMessage() error = %v", err)
 	}
 	if !half.checked {
@@ -164,7 +164,7 @@ func (h *halfwayReader) Read(p []byte) (int, error) {
 }
 
 // TestCompose_AttachmentsOnly: a message with no body and one attachment
-// (a forward as attachment, specs/018 US4) is valid and composes as a
+// (a forward as attachment) is valid and composes as a
 // multipart/mixed of the attachment alone, the original byte-identical.
 func TestCompose_AttachmentsOnly(t *testing.T) {
 	original := forwardedOriginal("Bis später, Grüße.")

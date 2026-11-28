@@ -5,19 +5,17 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
-// NewDraftHandlers builds the http.Handler serving the draft endpoints from
-// specs/009-drafts-backend contracts/drafts-api.md. locks must be the same
-// AccountLocks instance passed to NewSmtpHandlers, so a send's draft
-// removal and a concurrent autosave of the same draft are ordered
-// (research.md §5, §11).
+// NewDraftHandlers builds the http.Handler serving the draft endpoints.
+// locks must be the same AccountLocks instance passed to NewSmtpHandlers,
+// so a send's draft removal and a concurrent autosave of the same draft
+// are ordered.
 //
 // Loading a draft has no endpoint here: it uses the existing whole-message
-// body-part route plus the \Draft flag already in message summaries
-// (research.md §6).
+// body-part route plus the \Draft flag already in message summaries.
 func NewDraftHandlers(resolve ImapResolver, locks *AccountLocks) http.Handler {
 	mux := http.NewServeMux()
 
@@ -28,13 +26,13 @@ func NewDraftHandlers(resolve ImapResolver, locks *AccountLocks) http.Handler {
 	return mux
 }
 
-// savedDraftResponse mirrors data-model.md's SavedDraft.
+// savedDraftResponse is a saved draft's identity, as the drafts contract gives it.
 type savedDraftResponse struct {
 	UID             uint32 `json:"uid"`
 	Folder          string `json:"folder"`
 	PreviousRemoved *bool  `json:"previousRemoved,omitempty"`
 	// Attachments lists the saved draft's attachment and inline parts for
-	// the next save's keepAttachments (specs/021).
+	// the next save's keepAttachments.
 	Attachments []draftAttachment `json:"attachments"`
 }
 
@@ -81,7 +79,7 @@ func handleReplaceDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerF
 			}
 			// Held from ReplaceDraft's "is oldUID still a draft?" check until
 			// oldUID is removed, so two tabs replacing the same draft run one
-			// after the other and the second gets draft_gone (FR-007, SC-004).
+			// after the other and the second gets draft_gone.
 			unlock := locks.Lock(accountID)
 			folder, newUID, oldRemoved, err := engine.ReplaceDraft(r.Context(), oldUID, raw, messageID)
 			unlock()
@@ -144,28 +142,35 @@ func composeDraft(w http.ResponseWriter, r *http.Request, engine imap.Engine, re
 	defer extras.release()
 	extras.add(r.Context(), &msg)
 
-	messageID = smtp.GenerateMessageID()
+	messageID = smtp.GenerateMessageID(msg.From)
 	raw, err := smtp.ComposeStored(msg, messageID, time.Now())
 	if err != nil {
-		if extras.err() != nil {
-			writeDraftError(w, r, extras.err())
-			return "", nil, false
-		}
-		if errors.Is(err, smtp.ErrMessageTooLarge) {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
-				"error":   "payload_too_large",
-				"message": "could not compose draft: " + err.Error(),
-			})
-			return "", nil, false
-		}
-		// The other input-dependent failure is invalid attachment base64.
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error":   "invalid_request",
-			"message": "could not compose draft: " + err.Error(),
-		})
+		writeComposeError(w, r, &extras, "draft", err)
 		return "", nil, false
 	}
 	return messageID, raw, true
+}
+
+// writeComposeError answers a failed smtp.ComposeStored of what ("draft",
+// "message"): the IMAP failure behind a streamed part, 413 past the size
+// limit, else 400.
+func writeComposeError(w http.ResponseWriter, r *http.Request, extras *composeExtras, what string, err error) {
+	if extras.err() != nil {
+		writeDraftError(w, r, extras.err())
+		return
+	}
+	if errors.Is(err, smtp.ErrMessageTooLarge) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+			"error":   "payload_too_large",
+			"message": "could not compose " + what + ": " + err.Error(),
+		})
+		return
+	}
+	// The other input-dependent failure is invalid attachment base64.
+	writeJSON(w, http.StatusBadRequest, map[string]any{
+		"error":   "invalid_request",
+		"message": "could not compose " + what + ": " + err.Error(),
+	})
 }
 
 // parseDraftUID is parseUID that also rejects 0, which is never a stored
@@ -185,7 +190,7 @@ func parseDraftUID(w http.ResponseWriter, r *http.Request) (uint32, bool) {
 	return uid, true
 }
 
-// writeDraftError adds the draft-specific errors (contracts/drafts-api.md)
+// writeDraftError adds the draft-specific errors
 // in front of writeImapError's shared mapping.
 func writeDraftError(w http.ResponseWriter, r *http.Request, err error) {
 	var gone *imap.ErrDraftGone

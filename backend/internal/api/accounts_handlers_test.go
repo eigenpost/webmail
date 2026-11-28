@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 func TestHandleListAccounts_OK(t *testing.T) {
@@ -537,9 +537,9 @@ func TestHandleListAccounts_Address(t *testing.T) {
 // RequireAccessToken, whose context User carries only the token's claims, so
 // the primary account's address must come from the stored User.
 func TestHandleListAccounts_AddressThroughAccessToken(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	signIn := "test@example.com"
 	svc := &fakeAuthService{

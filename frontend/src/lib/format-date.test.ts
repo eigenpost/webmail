@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { formatCompactTimestamp, formatFullDate, formatMessageDate } from '@/lib/format-date'
+import { formatCompactTimestamp, formatFullDate, formatMessageDate, formatSendTime } from '@/lib/format-date'
 
 // A fixed "now" (local time) so today/this-year/prior-year buckets are deterministic
 // regardless of the machine running the suite.
@@ -61,7 +61,8 @@ const plain = (text: string) => text.replace(/\s/g, ' ')
 const at = (year: number, month: number, day: number, hour: number, minute: number) =>
   new Date(year, month - 1, day, hour, minute).toISOString()
 
-describe('formatMessageDate (contract vectors, specs/019 contracts/ui.md)', () => {
+// These cases pin how a message's date shows.
+describe('formatMessageDate', () => {
   const now = new Date(2026, 9, 22, 15, 0)
 
   it.each<[string, string]>([
@@ -143,5 +144,60 @@ describe('Clock', () => {
       expect(formatCompactTimestamp(at(2026, 1, 15, 9, 2), '24h')).not.toMatch(/\d:\d/)
       expect(formatCompactTimestamp(at(2026, 1, 15, 9, 2), '12h')).not.toMatch(/\d:\d/)
     })
+  })
+})
+
+describe('formatSendTime', () => {
+  // Thursday 22 October 2026, 15:00 local.
+  const now = new Date(2026, 9, 22, 15, 0)
+
+  it.each<[string, string, string]>([
+    ['later today', at(2026, 10, 22, 18, 30), 'Today 18:30'],
+    ['tomorrow', at(2026, 10, 23, 8, 0), 'Tomorrow 08:00'],
+    ['two days on', at(2026, 10, 24, 9, 5), 'Sat 09:05'],
+    ['six days on', at(2026, 10, 28, 8, 0), 'Wed 08:00'],
+  ])('%s: %s → %s', (_, date, label) => {
+    expect(formatSendTime(date, now, 'en-GB', '24h')).toBe(label)
+  })
+
+  it('gives the date and time from a week on, with no year this year', () => {
+    const label = formatSendTime(at(2026, 10, 29, 8, 0), now, 'en-GB', '24h')
+    expect(label).toMatch(/^29 Oct,? 08:00$/)
+    expect(label).not.toMatch(/2026/)
+  })
+
+  it('gives the year when it is another one', () => {
+    expect(formatSendTime(at(2027, 1, 5, 8, 0), now, 'en-GB', '24h')).toMatch(/^5 Jan 2027,? 08:00$/)
+  })
+
+  it('counts calendar days, not 24-hour spans', () => {
+    const lateEvening = new Date(2026, 9, 22, 23, 55)
+    expect(formatSendTime(at(2026, 10, 23, 0, 5), lateEvening, 'en-GB', '24h')).toBe('Tomorrow 00:05')
+    const earlyMorning = new Date(2026, 9, 22, 0, 5)
+    expect(formatSendTime(at(2026, 10, 23, 23, 55), earlyMorning, 'en-GB', '24h')).toBe('Tomorrow 23:55')
+  })
+
+  it('prints a time already past with its date, never as a weekday ahead', () => {
+    expect(formatSendTime(at(2026, 10, 21, 8, 0), now, 'en-GB', '24h')).toMatch(/^21 Oct,? 08:00$/)
+  })
+
+  it('follows the clock: 12h does not pad the hour, 24h does', () => {
+    const tomorrow = at(2026, 10, 23, 8, 0)
+    expect(plain(formatSendTime(tomorrow, now, 'en-GB', '12h'))).toBe('Tomorrow 8:00 am')
+    expect(plain(formatSendTime(tomorrow, now, 'en-US', '12h'))).toBe('Tomorrow 8:00 AM')
+    expect(formatSendTime(tomorrow, now, 'en-US', '24h')).toBe('Tomorrow 08:00')
+    expect(plain(formatSendTime(at(2026, 10, 22, 18, 30), now, 'en-GB', '12h'))).toBe('Today 6:30 pm')
+    expect(plain(formatSendTime(at(2026, 10, 26, 20, 0), now, 'en-US', '12h'))).toBe('Mon 8:00 PM')
+    expect(plain(formatSendTime(at(2027, 1, 5, 20, 0), now, 'en-US', '12h'))).toMatch(/^Jan 5, 2027,? 8:00 PM$/)
+  })
+
+  it('follows the locale with no clock', () => {
+    const tomorrow = at(2026, 10, 23, 8, 0)
+    expect(formatSendTime(tomorrow, now, 'en-GB')).toBe('Tomorrow 08:00')
+    expect(plain(formatSendTime(tomorrow, now, 'en-US'))).toBe('Tomorrow 8:00 AM')
+  })
+
+  it('returns unparseable input unchanged', () => {
+    expect(formatSendTime('not a date', now, 'en-GB', '24h')).toBe('not a date')
   })
 })

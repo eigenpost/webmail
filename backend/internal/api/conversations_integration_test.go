@@ -2,7 +2,7 @@
 
 package api
 
-// Integration test for specs/022 T016: the conversation routes against
+// Integration test for the conversation routes against
 // Greenmail (backend/compose.test.yaml), whose HEADER.FIELDS answers
 // nothing and whose ENVELOPE lacks In-Reply-To, so this also covers the
 // whole-header fallback on the real server. Like internal/imap's suite it
@@ -24,8 +24,8 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	imapengine "github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/auth"
+	imapengine "github.com/imapio/webmail/backend/internal/imap"
 )
 
 func TestConversations_Integration_Greenmail(t *testing.T) {

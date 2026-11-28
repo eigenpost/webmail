@@ -1,6 +1,9 @@
 package imap
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // ErrReauthRequired indicates the IMAP server rejected an in-session operation
 // with a NO/BAD response that signals the current credentials are no longer
@@ -51,8 +54,8 @@ func (e *ErrUnsupported) Error() string {
 }
 
 // ErrProtectedFolder indicates a RenameFolder/DeleteFolder call targeted a
-// system/special-use folder (FR-008). The API layer maps this to 409
-// conflict (contracts/search-folder-api.md).
+// system/special-use folder. The API layer maps this to 409
+// conflict.
 type ErrProtectedFolder struct {
 	// Folder is the protected mailbox name that was targeted.
 	Folder string
@@ -65,7 +68,7 @@ func (e *ErrProtectedFolder) Error() string {
 // ErrDraftGone indicates a ReplaceDraft call targeted a draft UID that no
 // longer exists in the Drafts folder, or no longer carries \Draft --
 // typically because another tab already replaced, discarded, or sent it
-// (specs/009-drafts-backend research.md §4, FR-007). Nothing was appended.
+// Nothing was appended.
 // The API layer maps this to 409 draft_gone.
 type ErrDraftGone struct {
 	// UID is the stale draft UID the caller targeted.
@@ -78,8 +81,8 @@ func (e *ErrDraftGone) Error() string {
 
 // ErrUIDUnknown indicates an APPEND succeeded but the new message's UID
 // could not be determined: the server returned no APPENDUID (no UIDPLUS)
-// and the Message-ID search fallback did not find exactly one match
-// (specs/009-drafts-backend research.md §3). Callers must not guess a UID.
+// and the Message-ID search fallback did not find exactly one match.
+// Callers must not guess a UID.
 type ErrUIDUnknown struct {
 	// Folder is the mailbox the message was appended to.
 	Folder string
@@ -104,7 +107,7 @@ func (e *ErrUIDUnknown) Unwrap() error {
 // not exist: a SELECT the server answered NO (NONEXISTENT), a COPY/MOVE
 // whose destination the server reports missing (TRYCREATE/NONEXISTENT), or
 // a UID with no message behind it. The API layer maps this to 404
-// not_found (specs/011 contracts/error-codes.md); every other server NO is
+// not_found; every other server NO is
 // an unexpected reply, not a not-found.
 type ErrNotFound struct {
 	// Folder is the mailbox that is missing, or that the missing message
@@ -144,8 +147,8 @@ func (e *ErrNotFound) Unwrap() error {
 
 // ErrUIDValidityChanged indicates an action carried the UIDVALIDITY its
 // UIDs were read under and the selected folder now reports another one:
-// the UIDs may name different messages, so nothing was sent to the server
-// (specs/012 research.md R4). The API layer maps this to 409
+// the UIDs may name different messages, so nothing was sent to the server.
+// The API layer maps this to 409
 // uid_validity_changed.
 type ErrUIDValidityChanged struct {
 	// Folder is the mailbox the action targeted.
@@ -161,8 +164,8 @@ func (e *ErrUIDValidityChanged) Error() string {
 }
 
 // ErrAlreadyThere fails one bulk target that is already in the folder the
-// action moves it to, e.g. Spam on a message in the junk folder (specs/023
-// contracts/essentials.md §2). Nothing is sent for it. The API layer
+// action moves it to, e.g. Spam on a message in the junk folder.
+// Nothing is sent for it. The API layer
 // renders it as the target's error "already_there".
 type ErrAlreadyThere struct {
 	// Folder is the destination the target is already in.
@@ -171,4 +174,44 @@ type ErrAlreadyThere struct {
 
 func (e *ErrAlreadyThere) Error() string {
 	return fmt.Sprintf("imap: message is already in %q", e.Folder)
+}
+
+// ErrNotInTrash fails one permanent-delete target outside the account's
+// Trash, or every target when the account has no Trash: only mail already
+// in Trash is deleted for good. The API layer renders it as the target's
+// error "not_in_trash".
+type ErrNotInTrash struct {
+	// Folder is the target's folder.
+	Folder string
+}
+
+func (e *ErrNotInTrash) Error() string {
+	return fmt.Sprintf("imap: %q is not Trash", e.Folder)
+}
+
+// ErrMalformedResponse indicates the server answered but go-imap could not
+// decode the answer, e.g. an ENVELOPE with an address it cannot parse. The
+// server is there and answering; the connection is dropped all the same,
+// because the client lost its place in the response stream. It is kept
+// apart from a connection failure so one unreadable message never makes
+// the whole account look unreachable.
+type ErrMalformedResponse struct {
+	// Err is go-imap's decoding error.
+	Err error
+}
+
+func (e *ErrMalformedResponse) Error() string {
+	return fmt.Sprintf("imap: unreadable response from server: %v", e.Err)
+}
+
+// Unwrap allows errors.Is/errors.As to reach go-imap's decoding error.
+func (e *ErrMalformedResponse) Unwrap() error {
+	return e.Err
+}
+
+// IsMalformedResponse reports whether err is, or wraps, an
+// *ErrMalformedResponse.
+func IsMalformedResponse(err error) bool {
+	var malformed *ErrMalformedResponse
+	return errors.As(err, &malformed)
 }

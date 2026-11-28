@@ -11,12 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // NewAuthHandlers builds an http.Handler serving the login/logout/session
-// endpoints from contracts/auth-api.md, backed by the given auth.Service.
+// endpoints from docs/api/accounts.md#signing-in, backed by the given auth.Service.
 // secureCookies controls the session cookie's Secure attribute -- pass true
 // in any real deployment; false is only for local development over plain
 // HTTP, where a Secure cookie would otherwise be silently discarded by the
@@ -31,7 +32,7 @@ func NewAuthHandlers(service auth.Service, secureCookies bool, opts ...AuthHandl
 	mux.HandleFunc("POST /api/v1/auth/login", handleLogin(service, secureCookies, o.trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/login/2fa", handleCompleteTwoFactorLogin(service, secureCookies, o.trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/logout", handleLogout(service, secureCookies))
-	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service, secureCookies))
+	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service, secureCookies, o.brandFor))
 
 	return mux
 }
@@ -41,6 +42,12 @@ type AuthHandlerOption func(*authHandlerOptions)
 
 type authHandlerOptions struct {
 	trustProxy []netip.Prefix
+	brandFor   func(domain string) *config.Brand
+}
+
+// WithBrands gives the session response each mail domain's brand.
+func WithBrands(brandFor func(domain string) *config.Brand) AuthHandlerOption {
+	return func(o *authHandlerOptions) { o.brandFor = brandFor }
 }
 
 // WithTrustedProxies sets the proxy ranges whose X-Forwarded-For header
@@ -51,7 +58,7 @@ func WithTrustedProxies(p []netip.Prefix) AuthHandlerOption {
 }
 
 // writeTooManyAttempts writes 429 too_many_attempts with Retry-After in
-// whole seconds, rounded up (specs/016 contracts/client-sign-in.md).
+// whole seconds, rounded up.
 func writeTooManyAttempts(w http.ResponseWriter, e *auth.ErrTooManyAttempts) {
 	seconds := int64(math.Ceil(e.RetryAfter.Seconds()))
 	if seconds < 1 {
@@ -64,9 +71,8 @@ func writeTooManyAttempts(w http.ResponseWriter, e *auth.ErrTooManyAttempts) {
 	})
 }
 
-// loginRequestBody is POST /api/v1/auth/login's request
-// (specs/016 contracts/client-sign-in.md): an address and a password,
-// nothing else.
+// loginRequestBody is POST /api/v1/auth/login's request: an address and a
+// password, nothing else; the servers are never taken from the client.
 type loginRequestBody struct {
 	Email    string `json:"email"`
 	Password string `json:"password"` // never logged
@@ -81,49 +87,60 @@ func handleLogin(service auth.Service, secureCookies bool, trustProxy []netip.Pr
 			return
 		}
 
-		result, err := service.Login(r.Context(), auth.LoginRequest{Email: req.Email, Password: req.Password, ClientIP: ClientIP(r, trustProxy)})
-		if err != nil {
-			var twoFactor *auth.ErrTwoFactorRequired
-			var unavailable *imap.ErrUnavailable
-			var tooMany *auth.ErrTooManyAttempts
-			switch {
-			case errors.As(err, &tooMany):
-				writeTooManyAttempts(w, tooMany)
-			case errors.As(err, &twoFactor):
-				// Still 200 OK per contracts/auth-api.md -- this is a
-				// normal, expected step of the login flow, not an error.
-				writeJSON(w, http.StatusOK, map[string]any{
-					"status":            "two_factor_required",
-					"pendingLoginToken": twoFactor.PendingLoginToken,
-				})
-			case errors.As(err, &unavailable):
-				writeJSON(w, http.StatusBadGateway, map[string]any{
-					"error":   "imap_unavailable",
-					"message": err.Error(),
-				})
-			default:
-				// Deliberately generic (FR-015): errors.Is(err,
-				// auth.ErrInvalidCredentials) and any other non-
-				// infrastructure failure both surface identically.
-				writeJSON(w, http.StatusUnauthorized, map[string]any{
-					"error":   "invalid_credentials",
-					"message": "invalid credentials",
-				})
-			}
-			return
-		}
-
-		http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt, secureCookies))
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":               "ok",
-			"userId":               result.Session.UserID,
-			"accessToken":          result.AccessToken,
-			"accessTokenExpiresAt": result.AccessTokenExpiresAt.Format(time.RFC3339),
-		})
+		result, err := service.Login(r.Context(), auth.LoginRequest{Email: req.Email, Password: req.Password, ClientIP: ClientIP(r, trustProxy), Host: r.Host})
+		writeLoginOutcome(w, result, err, secureCookies)
 	}
 }
 
-// completeTwoFactorLoginRequestBody mirrors contracts/auth-api.md's
+// writeLoginOutcome answers a sign-in: the session cookie and access token, or
+// why not. Accepting an invitation signs in the same way.
+func writeLoginOutcome(w http.ResponseWriter, result auth.LoginResult, err error, secureCookies bool) {
+	if err != nil {
+		var twoFactor *auth.ErrTwoFactorRequired
+		var unavailable *imap.ErrUnavailable
+		var tooMany *auth.ErrTooManyAttempts
+		var wrongAddress *auth.ErrWrongAddress
+		switch {
+		case errors.As(err, &wrongAddress):
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error": "wrong_address", "message": "This mailbox signs in at its own address.", "signInAt": wrongAddress.SignInAt,
+			})
+		case errors.As(err, &tooMany):
+			writeTooManyAttempts(w, tooMany)
+		case errors.As(err, &twoFactor):
+			// Still 200 OK (docs/api/accounts.md#sign-in) -- this is a
+			// normal, expected step of the login flow, not an error.
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status":            "two_factor_required",
+				"pendingLoginToken": twoFactor.PendingLoginToken,
+			})
+		case errors.As(err, &unavailable):
+			writeJSON(w, http.StatusBadGateway, map[string]any{
+				"error":   "imap_unavailable",
+				"message": err.Error(),
+			})
+		default:
+			// Deliberately generic: errors.Is(err,
+			// auth.ErrInvalidCredentials) and any other non-
+			// infrastructure failure both surface identically.
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error":   "invalid_credentials",
+				"message": "invalid credentials",
+			})
+		}
+		return
+	}
+
+	http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt, secureCookies))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":               "ok",
+		"userId":               result.Session.UserID,
+		"accessToken":          result.AccessToken,
+		"accessTokenExpiresAt": result.AccessTokenExpiresAt.Format(time.RFC3339),
+	})
+}
+
+// completeTwoFactorLoginRequestBody mirrors the
 // POST /api/v1/auth/login/2fa request shape.
 type completeTwoFactorLoginRequestBody struct {
 	PendingLoginToken string `json:"pendingLoginToken"`
@@ -131,10 +148,10 @@ type completeTwoFactorLoginRequestBody struct {
 }
 
 // handleCompleteTwoFactorLogin implements POST /api/v1/auth/login/2fa
-// (contracts/auth-api.md): completes a login that returned
+// (docs/api/accounts.md#second-factor): completes a login that returned
 // two_factor_required. Deliberately does NOT sit behind any session check --
 // it authenticates via the pendingLoginToken carried in the request body
-// instead of a session cookie (tasks.md T040), exactly like
+// instead of a session cookie, exactly like
 // POST /api/v1/auth/login itself.
 func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool, trustProxy []netip.Prefix) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -150,9 +167,9 @@ func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool, trus
 			return
 		}
 		if err != nil {
-			// Deliberately generic (FR-015 applies to the second factor too,
-			// contracts/auth-api.md): invalid/expired pendingLoginToken and
-			// wrong/missing code both surface identically.
+			// Deliberately generic, as for the password: an invalid or
+			// expired pendingLoginToken and a wrong or missing code surface
+			// identically, so a guesser learns nothing.
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
 				"error":   "invalid_credentials",
 				"message": "invalid credentials",
@@ -187,12 +204,12 @@ func handleLogout(service auth.Service, secureCookies bool) http.HandlerFunc {
 }
 
 // handleGetSession implements GET /api/v1/auth/session, which deliberately
-// does double duty (contracts/auth-api.md): it's both "am I logged in, and
+// does double duty: it's both "am I logged in, and
 // what's my profile" (the pre-existing cookie-based identity check) AND
 // "give me a fresh access token" (this endpoint is the two-tier auth
 // design's only refresh mechanism -- there is no separate /auth/refresh
 // endpoint, by design).
-func handleGetSession(service auth.Service, secureCookies bool) http.HandlerFunc {
+func handleGetSession(service auth.Service, secureCookies bool, brandFor func(string) *config.Brand) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(auth.SessionCookieName)
 		if err != nil {
@@ -215,12 +232,18 @@ func handleGetSession(service auth.Service, secureCookies bool) http.HandlerFunc
 			return
 		}
 
+		var brand *config.Brand
+		if brandFor != nil {
+			_, domain, _ := strings.Cut(user.SignInSubject(), "@")
+			brand = brandFor(domain)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"userId":               user.ID,
 			"isAdministrator":      user.IsAdministrator,
 			"twoFactorEnabled":     user.TwoFactorEnabled,
 			"accessToken":          accessToken,
 			"accessTokenExpiresAt": accessTokenExpiresAt.Format(time.RFC3339),
+			"brand":                brand,
 		})
 	}
 }

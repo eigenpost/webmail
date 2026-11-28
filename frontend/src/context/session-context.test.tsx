@@ -43,7 +43,7 @@ function renderApp() {
   )
 }
 
-describe('SessionProvider start-up (F23)', () => {
+describe('SessionProvider start-up', () => {
   beforeEach(() => {
     vi.mocked(getSession).mockReset()
     setAccessToken(null)

@@ -12,12 +12,11 @@ import (
 )
 
 // ListMessages returns message summaries for the given folder, most recent
-// first, bounded by window. Implements Engine.ListMessages
-// (contracts/engine.go.md). Per the contract, this issues a live IMAP round
-// trip on every call (SELECT/EXAMINE as needed, then FETCH) and never caches
-// results across calls.
+// first, bounded by window. Implements Engine.ListMessages with a live IMAP
+// round trip on every call (SELECT/EXAMINE as needed, then FETCH); results
+// are never cached across calls.
 //
-// research.md §20 (2026-08-08 revision): this used to FETCH every message in
+// History (2026-08-08): this used to FETCH every message in
 // the folder ("1:*") on every call and apply window client-side afterward --
 // fine against a small test mailbox, but against a real account with years
 // of accumulated mail (confirmed live: a multi-minute hang against a real
@@ -31,7 +30,7 @@ import (
 // per-message data only for the resulting handful of UIDs.
 //
 // Without SORT (Gmail: its CAPABILITY has no SORT, confirmed live
-// 2026-10-11 by specs/009's provider tests), messages are listed newest
+// 2026-10-11 by the provider tests), messages are listed newest
 // *arrival* first instead -- UID descending, the order the server received
 // them, which is also the order Gmail's own web UI uses. The enumeration is
 // one UID SEARCH (UIDs only) and the cursor is window.Before alone, so a
@@ -39,14 +38,14 @@ import (
 // here would need every message's Date first: the old full-scan fallback did
 // exactly that and never finished on a ~12,000-message Gmail INBOX.
 //
-// No path FETCHes the whole folder (specs/011 research.md R4, B9): when a
+// No path FETCHes the whole folder: when a
 // page's cursor UID is gone from the sorted list (that message was deleted
 // between two page loads), the page resumes where that message stood
 // (resumeAfterMissingCursor); when a capability-advertised SORT fails, the
 // call degrades to arrival order, still bounded by window.Limit.
 //
 // The second result is the folder's UIDVALIDITY under which the returned
-// UIDs are valid (specs/012 research.md R4).
+// UIDs are valid.
 func (s *Session) ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, uint32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
@@ -76,7 +75,7 @@ const MaxFetchUIDs = 100
 // envelope Date descending, then UID descending, when the server has SORT
 // (ListMessages' order there); newest arrival (UID descending) without it.
 // UIDs that don't exist are omitted. The second result is the folder's
-// UIDVALIDITY (specs/012 research.md R3).
+// UIDVALIDITY.
 //
 // With SORT the rows are ordered here rather than by a UID SORT over the
 // set: at most MaxFetchUIDs rows, and the caller inserts them into an
@@ -443,11 +442,6 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 		return []MessageSummary{}, nil
 	}
 
-	var fetchSet imap.UIDSet
-	for _, uid := range uids {
-		fetchSet.AddNum(imap.UID(uid))
-	}
-
 	// options MUST be computed before entering runCommand's closure below,
 	// not inside it: fetchOptionsFor -> condstoreAvailable -> Capabilities
 	// takes s.mu itself via its own runCommand call, and s.mu is not
@@ -456,14 +450,19 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 	// nothing ever reaching the wire (confirmed live while building this).
 	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions())
 
-	var buffers []*imapclient.FetchMessageBuffer
-	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
-		bufs, err := c.Fetch(fetchSet, options).Collect()
-		if err != nil {
-			return err
-		}
-		buffers = bufs
-		return nil
+	// A message the server describes in a form go-imap cannot decode is
+	// left out of the page rather than failing it.
+	buffers, err := s.fetchSkippingUnreadable(ctx, folder, uids, func(set imap.UIDSet) ([]*imapclient.FetchMessageBuffer, error) {
+		var buffers []*imapclient.FetchMessageBuffer
+		err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
+			bufs, err := c.Fetch(set, options).Collect()
+			if err != nil {
+				return err
+			}
+			buffers = bufs
+			return nil
+		})
+		return buffers, err
 	})
 	if err != nil {
 		if isCtxErr(err) {
@@ -471,7 +470,7 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 			return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, err)
 		}
 		s.logger().Error("imap: list messages: FETCH failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, &ErrUnavailable{Err: err})
+		return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, readError(err))
 	}
 
 	var snippets map[uint32]string
@@ -504,7 +503,7 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 //
 // The preview text is not part of it: which body section to read depends
 // on each message's BODYSTRUCTURE, so fetchSnippets fetches it in a second
-// round, only the text (or HTML) body part, byte-limited (specs/017 T013).
+// round, only the text (or HTML) body part, byte-limited.
 func listMessagesFetchOptions() *imap.FetchOptions {
 	return &imap.FetchOptions{
 		Envelope:   true,
@@ -521,8 +520,8 @@ func listMessagesFetchOptions() *imap.FetchOptions {
 
 // selectFolder ensures folder is the currently SELECTed mailbox on this
 // session's connection, issuing a SELECT command only when it differs from
-// Session.selectedFolder (connection-scoped SELECT state per data-model.md's
-// Session doc), to avoid redundant re-selects. It returns the *imap.SelectData
+// Session.selectedFolder (connection-scoped SELECT state), to avoid
+// redundant re-selects. It returns the *imap.SelectData
 // from a freshly-issued SELECT, or nil if the folder was already selected (no
 // fresh round trip was needed).
 func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.SelectData, error) {
@@ -565,9 +564,24 @@ func (s *Session) selectFolderValidity(ctx context.Context, folder string) (*ima
 	s.mu.Lock()
 	s.selectedFolder = folder
 	s.selectedUIDValidity = data.UIDValidity
+	s.selectedFlags = selectionFlags(data)
 	s.mu.Unlock()
 
 	return data, data.UIDValidity, nil
+}
+
+// selectionFlags lists the flags a SELECT reported in FLAGS and
+// PERMANENTFLAGS together: the keywords the folder says its messages can
+// carry.
+func selectionFlags(data *imap.SelectData) []string {
+	flags := make([]string, 0, len(data.Flags)+len(data.PermanentFlags))
+	for _, f := range data.Flags {
+		flags = append(flags, string(f))
+	}
+	for _, f := range data.PermanentFlags {
+		flags = append(flags, string(f))
+	}
+	return flags
 }
 
 // checkUIDValidity reports whether want, the UIDVALIDITY a caller read its
@@ -592,7 +606,7 @@ func (s *Session) checkUIDValidity(want uint32) error {
 // uidValidity always issues a fresh SELECT, even when folder is already
 // selected: the UIDVALIDITY recorded with an older SELECT may predate the
 // folder being deleted and recreated by another client, and would then
-// pass the check (specs/012 research.md R4 "Freshness"). Pooled sessions
+// pass the check. Pooled sessions
 // are reset on every lease, so this costs no extra round trip there.
 //
 // A SELECT failure is returned as selectFolder returns it; a mismatch as
@@ -614,7 +628,7 @@ func (s *Session) selectForAction(ctx context.Context, folder string, uidValidit
 // selectFailure classifies a failed SELECT of folder (not a context
 // error): the server answering NO means the folder does not exist or
 // cannot be opened, so ErrNotFound; anything else (a dropped connection, a
-// BAD) is ErrUnavailable as before (specs/011 research.md R6, B16).
+// BAD) is ErrUnavailable as before.
 func selectFailure(folder string, err error) error {
 	var imapErr *imap.Error
 	if errors.As(err, &imapErr) && imapErr.Type == imap.StatusResponseTypeNo {
@@ -632,6 +646,20 @@ func missingMailboxFailure(folder string, err error) error {
 		return &ErrNotFound{Folder: folder, Err: err}
 	}
 	return err
+}
+
+// readError is a failed read's error for the caller: as is when it is
+// already one of this package's answers (a folder that went missing or
+// changed UIDVALIDITY while the connection was replaced, or the server
+// unavailable), else inside ErrUnavailable.
+func readError(err error) error {
+	var stale *ErrUIDValidityChanged
+	var missing *ErrNotFound
+	var unavailable *ErrUnavailable
+	if errors.As(err, &stale) || errors.As(err, &missing) || errors.As(err, &unavailable) {
+		return err
+	}
+	return &ErrUnavailable{Err: err}
 }
 
 // IsConnectionFailure reports whether err is the connection to the server

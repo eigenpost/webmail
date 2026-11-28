@@ -1,0 +1,309 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"net/netip"
+
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
+)
+
+// NewAccountAccessHandlers serves a person's own password endpoints, which need
+// a signed-in caller (see the wiring in cmd/server/main.go).
+func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/auth/password", handlePasswordSupported(service))
+	mux.HandleFunc("POST /api/v1/auth/password", handleChangePassword(service, trustProxy))
+	mux.HandleFunc("GET /api/v1/auth/verify", handleVerifyOptions(service))
+	mux.HandleFunc("POST /api/v1/auth/verify", handleVerify(service, trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/verify/email", handleSendVerificationCode(service, trustProxy))
+	mux.HandleFunc("GET /api/v1/auth/recovery-address", handleGetRecoveryAddress(service))
+	mux.HandleFunc("PUT /api/v1/auth/recovery-address", handleSetRecoveryAddress(service, trustProxy))
+	return mux
+}
+
+// NewAccountRecoveryHandlers serves the signed-out side: forgetting a password and
+// following the links Imapio mails. A link's token travels in the body, never the URL.
+func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, trustProxy ...netip.Prefix) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/auth/options", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"forgotPassword": service.PasswordResetAvailable()})
+	})
+	mux.HandleFunc("POST /api/v1/auth/password/forgot", handleForgotPassword(service, trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/password/reset", handleResetPassword(service, trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/recovery-address/confirm", handleConfirmRecoveryAddress(service, trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/invitations/accept", handleAcceptInvitation(service, secureCookies, trustProxy))
+	return mux
+}
+
+func handleGetRecoveryAddress(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		state, err := service.RecoveryAddress(r.Context(), user.ID)
+		if err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"address": orNull(state.Address), "pending": orNull(state.Pending)})
+	}
+}
+
+func orNull(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func handleVerifyOptions(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		options, err := service.VerificationOptions(r.Context(), user.ID, auth.VerifyAction(r.URL.Query().Get("action")))
+		if err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		methods := options.Methods
+		if methods == nil {
+			methods = []auth.VerifyMethod{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"methods": methods, "recoveryAddress": orNull(options.RecoveryAddress)})
+	}
+}
+
+type verifyBody struct {
+	Action string `json:"action"`
+	Method string `json:"method"`
+	Secret string `json:"secret"` // never logged
+}
+
+func handleVerify(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		var req verifyBody
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		grant, err := service.Verify(r.Context(), user.ID, auth.VerifyRequest{
+			Action: auth.VerifyAction(req.Action), Method: auth.VerifyMethod(req.Method), Secret: req.Secret, ClientIP: ClientIP(r, trustProxy),
+		})
+		if err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"grant": grant})
+	}
+}
+
+func handleSendVerificationCode(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		if err := service.SendVerificationCode(r.Context(), user.ID, ClientIP(r, trustProxy)); err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+type recoveryAddressBody struct {
+	Grant   string `json:"grant"` // never logged
+	Address string `json:"address"`
+}
+
+func handleSetRecoveryAddress(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		var req recoveryAddressBody
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		proof := auth.TwoFactorProof{Grant: req.Grant, ClientIP: ClientIP(r, trustProxy)}
+		if err := service.ChangeRecoveryAddress(r.Context(), user.ID, proof, req.Address); err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+type forgotPasswordBody struct {
+	Email string `json:"email"`
+}
+
+func handleForgotPassword(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req forgotPasswordBody
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		if err := service.RequestPasswordReset(r.Context(), req.Email, ClientIP(r, trustProxy)); err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}
+}
+
+type resetPasswordBody struct {
+	Token       string `json:"token"`       // never logged
+	NewPassword string `json:"newPassword"` // never logged
+	Code        string `json:"code"`
+}
+
+func handleResetPassword(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req resetPasswordBody
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		err := service.ResetPassword(r.Context(), auth.PasswordReset{
+			Token: req.Token, New: req.NewPassword, Code: req.Code, ClientIP: ClientIP(r, trustProxy),
+		})
+		if err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+type linkBody struct {
+	Token string `json:"token"` // never logged
+}
+
+func handleConfirmRecoveryAddress(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req linkBody
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		if err := service.ConfirmRecoveryAddress(r.Context(), req.Token, auth.TwoFactorProof{ClientIP: ClientIP(r, trustProxy)}); err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func writeAccountAccessError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, auth.ErrSystemMailOff):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unsupported", "message": "not set up on this server"})
+	case errors.Is(err, auth.ErrVerificationRequired):
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "verification_required", "message": "Verify again to continue."})
+	case errors.Is(err, auth.ErrPasswordNeeded):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "password_needed", "message": "Verify with your current password."})
+	case errors.Is(err, auth.ErrNoRecoveryAddress):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "no_recovery_address", "message": "No recovery address to send a code to."})
+	case errors.Is(err, auth.ErrMethodNotAllowed):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_request", "message": "That can't verify this."})
+	case errors.Is(err, auth.ErrLinkInvalid):
+		writeJSON(w, http.StatusGone, map[string]any{"error": "link_invalid", "message": "This link has expired or was already used."})
+	case errors.Is(err, auth.ErrResetCodeRequired):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "two_factor_required", "message": "code required"})
+	case errors.Is(err, auth.ErrInvalidCode):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_code", "message": "wrong code"})
+	case errors.Is(err, auth.ErrResetUnavailable):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "reset_unavailable", "message": "This password can't be reset here."})
+	case errors.Is(err, auth.ErrInvalidAddress):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_address", "message": "Use an address outside this mailbox."})
+	default:
+		writeChangePasswordError(w, err)
+	}
+}
+
+func handlePasswordSupported(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		supported, err := service.PasswordChangeSupported(r.Context(), user.ID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
+			return
+		}
+		changedAt, err := service.PasswordChangedAt(r.Context(), user.ID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
+			return
+		}
+		answer := map[string]any{"supported": supported, "changedAt": changedAt}
+		if !supported {
+			answer["reason"] = "server"
+		}
+		writeJSON(w, http.StatusOK, answer)
+	}
+}
+
+type changePasswordBody struct {
+	Grant       string `json:"grant"`       // never logged
+	NewPassword string `json:"newPassword"` // never logged
+}
+
+func handleChangePassword(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		var req changePasswordBody
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		// The session this request came from carries on; every other one ends.
+		var keepSession string
+		if cookie, err := r.Cookie(auth.SessionCookieName); err == nil {
+			keepSession = cookie.Value
+		}
+		err := service.ChangePassword(r.Context(), user.ID, keepSession, auth.PasswordChange{
+			Grant:    req.Grant,
+			New:      req.NewPassword,
+			ClientIP: ClientIP(r, trustProxy),
+		})
+		if err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func writeChangePasswordError(w http.ResponseWriter, err error) {
+	var rejected *mailadmin.ErrRejected
+	var unavailable *mailadmin.ErrUnavailable
+	switch {
+	case errors.Is(err, auth.ErrPasswordChangeUnsupported):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unsupported", "message": "not supported on this mail server"})
+	case errors.As(err, &rejected):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "password_rejected", "message": rejected.Reason})
+	case errors.As(err, &unavailable):
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "imap_unavailable", "message": mailServerUnavailableMessage})
+	default:
+		writeTwoFactorProofError(w, err)
+	}
+}

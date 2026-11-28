@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // sessionCount is how many sessions fs holds.
@@ -38,7 +38,7 @@ const (
 
 // TestLogin_SignInLists checks the lists right after normalisation: a
 // refused address is invalid_credentials with no store lookup, no resolve
-// and no connection (specs/016 T008, FR-007).
+// and no connection.
 func TestLogin_SignInLists(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -91,7 +91,7 @@ func TestLogin_SignInLists(t *testing.T) {
 	}
 }
 
-// TestLogin_RestrictedListsNeverResolveRefusedDomain is FR-007: with an
+// TestLogin_RestrictedListsNeverResolveRefusedDomain: with an
 // allow list, discovery only ever sees allowed addresses.
 func TestLogin_RestrictedListsNeverResolveRefusedDomain(t *testing.T) {
 	res := &fakeResolver{}
@@ -269,7 +269,7 @@ func TestMintAccessToken_CarriesSignInSubject(t *testing.T) {
 		if err != nil {
 			t.Fatalf("MintAccessToken: %v", err)
 		}
-		claims, err := svc.encryptor.VerifyAccessToken(token, time.Now())
+		claims, err := svc.tokens.VerifyAccessToken(token, time.Now())
 		if err != nil {
 			t.Fatalf("VerifyAccessToken: %v", err)
 		}
@@ -280,9 +280,9 @@ func TestMintAccessToken_CarriesSignInSubject(t *testing.T) {
 }
 
 func TestAccessToken_SignInClaimRoundTripsAndOldFormatRefused(t *testing.T) {
-	enc, err := NewEncryptor(testKey(t))
+	enc, err := NewTokenSigner(testKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	exp := time.Now().Add(time.Minute)
 	token, err := enc.MintAccessToken(AccessTokenClaims{UserID: "u1", ExpiresAt: exp, SignIn: "a|b@example.com"})
@@ -300,7 +300,7 @@ func TestAccessToken_SignInClaimRoundTripsAndOldFormatRefused(t *testing.T) {
 	// A correctly signed token in the format before the SignIn claim.
 	payload := []byte("u1|false|" + strconv.FormatInt(exp.Unix(), 10))
 	old := base64.RawURLEncoding.EncodeToString(payload) + "." +
-		base64.RawURLEncoding.EncodeToString(hmacSHA256(accessTokenSubkey(enc.key), payload))
+		base64.RawURLEncoding.EncodeToString(hmacSHA256(enc.subkey, payload))
 	if _, err := enc.VerifyAccessToken(old, time.Now()); !errors.Is(err, ErrInvalidAccessToken) {
 		t.Fatalf("old-format token error = %v, want ErrInvalidAccessToken", err)
 	}

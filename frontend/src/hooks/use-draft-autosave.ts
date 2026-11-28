@@ -1,6 +1,5 @@
 /**
- * Saves the open compose to the account's Drafts folder while the person writes
- * (specs/021 research R5, contracts/ui.md "Autosave states"). A change starts a 3 s
+ * Saves the open compose to the account's Drafts folder while the person writes. A change starts a 3 s
  * timer, and the first unsaved change starts a 30 s cap; one save runs at a time, and
  * changes made meanwhile save after it. The first save POSTs, later saves PUT the latest
  * UID, and a 409 `draft_gone` (another tab replaced it) saves as new. Attachments upload
@@ -22,7 +21,7 @@ import type { DraftAttachment } from '@/lib/api-types'
 export type DraftSaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'failed'
 
 /** One attachment of the compose: a file in the browser, or a part already in the saved
- * draft (a reopened draft's, specs/021 R6). Compose keeps each item object stable while
+ * draft (a reopened draft's). Compose keeps each item object stable while
  * it stays attached; the hook keys what it knows by that identity. */
 export interface DraftAttachmentItem {
   filename: string
@@ -41,9 +40,13 @@ export interface DraftAutosaveOptions {
   /** Reads the compose as it stands. */
   content: () => DraftContent
   items: () => DraftAttachmentItem[]
+  /** Whether the compose holds anything a person would want back (a recipient, a subject,
+   * text of their own, an attachment). Without it nothing is saved, and a draft this
+   * compose made earlier is removed. Defaults to always. */
+  keep?: () => boolean
   /** False while sending or after a send: nothing saves. */
   enabled: boolean
-  /** The draft this compose was opened from (specs/021 R6), and its folder. */
+  /** The draft this compose was opened from, and its folder. */
   initialDraftUid?: number
   initialDraftFolder?: string
 }
@@ -58,6 +61,8 @@ export interface DraftAutosave {
   pending: () => Promise<boolean> | null
   /** The saved draft's UID, if any. */
   draftUid: () => number | undefined
+  /** Every UID this compose's draft has had: a Drafts row can still show an older one. */
+  draftUids: () => number[]
   /** The account the saved draft is in: a send from another one saves there first. */
   draftAccount: () => string | undefined
   /** How a send names the attachments: kept part paths, and the items to upload. */
@@ -80,10 +85,15 @@ function matchPaths(sent: DraftAttachmentItem[], saved: DraftAttachment[]): Map<
   return paths
 }
 
+function always() {
+  return true
+}
+
 export function useDraftAutosave({
   accountId,
   content,
   items,
+  keep = always,
   enabled,
   initialDraftUid,
   initialDraftFolder,
@@ -91,7 +101,8 @@ export function useDraftAutosave({
   const [state, setState] = useState<DraftSaveState>(initialDraftUid === undefined ? 'clean' : 'saved')
   const stateRef = useRef(state)
   const uid = useRef(initialDraftUid)
-  // Where the saved draft is: its account and folder (From can change, specs/021).
+  const pastUids = useRef(new Set(initialDraftUid === undefined ? [] : [initialDraftUid]))
+  // Where the saved draft is: its account and folder (From can change).
   const uidAccount = useRef<string | undefined>(initialDraftUid === undefined ? undefined : accountId)
   const uidFolder = useRef<string | undefined>(initialDraftFolder)
   // Item → its part path in the draft `uid` names.
@@ -101,8 +112,10 @@ export function useDraftAutosave({
   const changedDuring = useRef(false)
   const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const cap = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const latest = useRef({ accountId, content, items, enabled })
-  latest.current = { accountId, content, items, enabled }
+  // A draft reopened from Drafts is the person's own: emptying it never deletes it.
+  const madeHere = useRef(initialDraftUid === undefined)
+  const latest = useRef({ accountId, content, items, keep, enabled })
+  latest.current = { accountId, content, items, keep, enabled }
   // Set below; a save that ends with new changes schedules the next one through it.
   const scheduleRef = useRef<() => void>(() => {})
 
@@ -130,7 +143,7 @@ export function useDraftAutosave({
       changedDuring.current = true
       return inFlight.current.then(() => (stateRef.current === 'dirty' ? save() : stateRef.current !== 'failed'))
     }
-    const { accountId: account, content: read, items: readItems, enabled: on } = latest.current
+    const { accountId: account, content: read, items: readItems, keep: worthKeeping, enabled: on } = latest.current
     if (!on) return true
     changedDuring.current = false
     set('saving')
@@ -153,6 +166,7 @@ export function useDraftAutosave({
           ? await saveDraft(account, { ...message, keepAttachments: undefined })
           : await replaceDraft(account, uid.current, message)
       uid.current = saved.uid
+      pastUids.current.add(saved.uid)
       uidAccount.current = account
       uidFolder.current = saved.folder
       paths.current = matchPaths([...uploads, ...keep], saved.attachments)
@@ -176,8 +190,26 @@ export function useDraftAutosave({
         console.warn('autosave: the draft in the previous account was not removed', err)
       })
     }
+    /** Nothing worth keeping: no draft. One this compose made earlier goes, so clearing a
+     * message and closing it leaves nothing behind in Drafts. */
+    const discardEmpty = async () => {
+      const made = uid.current
+      const madeIn = uidAccount.current
+      if (made !== undefined && madeIn !== undefined && madeHere.current) {
+        await deleteDraft(madeIn, made)
+        uid.current = undefined
+        uidAccount.current = undefined
+        uidFolder.current = undefined
+        paths.current = new Map()
+      }
+      set(changedDuring.current ? 'dirty' : uid.current === undefined ? 'clean' : 'saved')
+    }
     const run = (async () => {
       try {
+        if (!worthKeeping()) {
+          await discardEmpty()
+          return true
+        }
         await move()
         try {
           await attempt(false)
@@ -225,19 +257,28 @@ export function useDraftAutosave({
     return save()
   }, [save])
 
-  // Hidden tab: save now. Leaving the page with something unsaved: the browser asks.
+  // Hidden tab: save now. Leaving the page with something unsaved: the save starts at once, so it is
+  // usually done by the time the person answers the browser's question, and the browser asks. Once
+  // saved, nothing asks, so a compose window closes freely. The page going away saves as a last try.
   useEffect(() => {
+    const unsaved = () => stateRef.current === 'dirty' || stateRef.current === 'failed'
     const onHidden = () => {
-      if (document.visibilityState === 'hidden' && (stateRef.current === 'dirty' || stateRef.current === 'failed')) void save()
+      if (document.visibilityState === 'hidden' && unsaved()) void save()
     }
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (unsaved()) void save()
       if (['dirty', 'saving', 'failed'].includes(stateRef.current)) event.preventDefault()
+    }
+    const onPageHide = () => {
+      if (unsaved()) void save()
     }
     document.addEventListener('visibilitychange', onHidden)
     window.addEventListener('beforeunload', onBeforeUnload)
+    window.addEventListener('pagehide', onPageHide)
     return () => {
       document.removeEventListener('visibilitychange', onHidden)
       window.removeEventListener('beforeunload', onBeforeUnload)
+      window.removeEventListener('pagehide', onPageHide)
       clearTimers()
     }
   }, [save, clearTimers])
@@ -260,5 +301,5 @@ export function useDraftAutosave({
 
   const pending = useCallback(() => inFlight.current, [])
 
-  return { state, changed, flush, pending, draftAccount: () => uidAccount.current, draftUid: () => uid.current, attachmentsForSend }
+  return { state, changed, flush, pending, draftAccount: () => uidAccount.current, draftUid: () => uid.current, draftUids: () => [...pastUids.current], attachmentsForSend }
 }

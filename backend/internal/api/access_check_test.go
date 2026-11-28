@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 func parseLists(t *testing.T, yaml string) *config.Config {
@@ -56,7 +56,7 @@ func expiresSessionCookie(rec *httptest.ResponseRecorder) bool {
 	return false
 }
 
-func accessTokenFor(t *testing.T, enc *auth.Encryptor, userID, signIn string) string {
+func accessTokenFor(t *testing.T, enc *auth.TokenSigner, userID, signIn string) string {
 	t.Helper()
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: userID, ExpiresAt: time.Now().Add(auth.AccessTokenTTL), SignIn: signIn})
 	if err != nil {
@@ -67,7 +67,7 @@ func accessTokenFor(t *testing.T, enc *auth.Encryptor, userID, signIn string) st
 
 // TestRequireAccessToken_SignInLists checks each request's User against the
 // lists loaded at start, without the database: a refused User gets 401
-// unauthenticated, every session ended and the cookie expired (specs/016 R5).
+// unauthenticated, every session ended and the cookie expired.
 func TestRequireAccessToken_SignInLists(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -87,9 +87,9 @@ func TestRequireAccessToken_SignInLists(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			enc, err := auth.NewEncryptor(middlewareTestKey(t))
+			enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 			if err != nil {
-				t.Fatalf("NewEncryptor: %v", err)
+				t.Fatalf("NewTokenSigner: %v", err)
 			}
 			ended := &endedSessions{}
 			check := AccessCheck{Lists: parseLists(t, tt.lists), Service: ended.service()}
@@ -142,9 +142,9 @@ func assertRefused(t *testing.T, rec *httptest.ResponseRecorder, reached bool) {
 // restart stays valid for its 10 minutes, but the new start's lists refuse
 // its User at once.
 func TestRequireAccessToken_RemovedAfterRestart(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	token := accessTokenFor(t, enc, "user-1", "alice@example.com")
 	serve := func(lists string, ended *endedSessions) (*httptest.ResponseRecorder, bool) {
@@ -200,7 +200,7 @@ func TestGetSession_SignInRefusedExpiresCookie(t *testing.T) {
 }
 
 // TestServerErrorBodiesNameNoServer: no 5xx body carries a mail host, a DNS
-// server or a dial error; the detail stays in the log (specs/016 US1.4).
+// server or a dial error; the detail stays in the log.
 func TestServerErrorBodiesNameNoServer(t *testing.T) {
 	dialErr := &imap.ErrUnavailable{Err: fmt.Errorf("dial tcp: lookup mail.example.com on 192.0.2.53:53: no such host")}
 

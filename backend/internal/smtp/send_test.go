@@ -15,7 +15,7 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // TestConnect_HappyPath proves connect() succeeds against a well-behaved
@@ -185,7 +185,7 @@ func goroutineCountSettled(t *testing.T) int {
 
 // TestSend_FullAccept proves that when every recipient is accepted by the
 // server, Client.Send returns a non-error SendResult listing every recipient
-// in Accepted and an empty Rejected map (research.md §12).
+// in Accepted and an empty Rejected map.
 func TestSend_FullAccept(t *testing.T) {
 	srv := newFakeSMTPServer(t)
 	defer srv.Close()
@@ -225,8 +225,7 @@ func TestSend_FullAccept(t *testing.T) {
 // TestSend_PartialRejection proves that when some (but not all) recipients
 // are rejected by the server (via withRecipientOutcome), Client.Send returns
 // a non-error SendResult with both a non-empty Accepted and a non-empty
-// Rejected — a partial failure is not itself a Go error (research.md §12,
-// data-model.md "Error types (SMTP addition)").
+// Rejected — a partial failure is not itself a Go error.
 func TestSend_PartialRejection(t *testing.T) {
 	const rejectReason = "550 no such user"
 	srv := newFakeSMTPServer(t, withRecipientOutcome(map[string]string{
@@ -269,7 +268,7 @@ func TestSend_PartialRejection(t *testing.T) {
 // TestSend_AllRejected proves that when every recipient is rejected,
 // Client.Send returns a *SendRejected error (verifiable via errors.As)
 // carrying the per-recipient rejection detail, rather than a non-error
-// SendResult (research.md §12, data-model.md "Error types (SMTP addition)").
+// SendResult.
 func TestSend_AllRejected(t *testing.T) {
 	srv := newFakeSMTPServer(t, withRecipientOutcome(map[string]string{
 		"bad1@example.com": "550 no such user",
@@ -338,7 +337,7 @@ func testSMTPConfig(addr string) SMTPConfig {
 // TestSend_InvalidAttachmentRejectedBeforeMailFrom proves an attachment
 // whose base64 content is invalid fails the send as an invalid message
 // before any SMTP command is issued: the server never sees MAIL FROM, so
-// nothing can be delivered (B6).
+// nothing can be delivered.
 func TestSend_InvalidAttachmentRejectedBeforeMailFrom(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -407,7 +406,7 @@ func TestComposeMIME_OverCapFails(t *testing.T) {
 	}
 
 	out := &boundedBuffer{max: 16 * 1024}
-	err := writeMessage(out, buildHeader(msg, false), msg)
+	err := writeMessage(out, buildHeader(msg, recipientLists{}, false), msg)
 	if !errors.Is(err, ErrMessageTooLarge) {
 		t.Fatalf("writeMessage() error = %v, want ErrMessageTooLarge", err)
 	}
@@ -460,7 +459,7 @@ func TestComposeStored_OverCapFails(t *testing.T) {
 		Attachments: []Attachment{{Filename: "big.bin", Content: io.LimitReader(zeroReader{}, 64*1024)}},
 	}
 	out := &boundedBuffer{max: 16 * 1024}
-	if err := writeMessage(out, buildHeader(msg, true), msg); !errors.Is(err, ErrMessageTooLarge) {
+	if err := writeMessage(out, buildHeader(msg, recipientLists{}, true), msg); !errors.Is(err, ErrMessageTooLarge) {
 		t.Fatalf("writeMessage() error = %v, want ErrMessageTooLarge", err)
 	}
 }
@@ -484,7 +483,7 @@ func (zeroReader) Read(p []byte) (int, error) {
 
 // TestSendData_WriteFailureNeverEndsData proves that when writing the
 // message fails partway through DATA, the connection is dropped without the
-// terminating ".", so the server never accepts a truncated message (B6).
+// terminating ".", so the server never accepts a truncated message.
 func TestSendData_WriteFailureNeverEndsData(t *testing.T) {
 	srv := newFakeSMTPServer(t)
 	defer srv.Close()
@@ -527,7 +526,7 @@ func TestSendData_WriteFailureNeverEndsData(t *testing.T) {
 }
 
 // TestSend_RejectedRecipientLeavesNoGoroutine proves an early return after
-// RCPT TO leaves no goroutine behind (B7: the old pipe writer stayed blocked
+// RCPT TO leaves no goroutine behind (an earlier pipe writer stayed blocked
 // forever holding the composed message).
 func TestSend_RejectedRecipientLeavesNoGoroutine(t *testing.T) {
 	baseline := goroutineCountSettled(t)
@@ -567,7 +566,7 @@ func TestSend_RejectedRecipientLeavesNoGoroutine(t *testing.T) {
 	}
 }
 
-// silentServer accepts TCP connections and never writes a byte, the B17
+// silentServer accepts TCP connections and never writes a byte: the
 // "accepts and goes silent" server. Connections are closed at cleanup.
 func silentServer(t *testing.T) string {
 	t.Helper()
@@ -611,7 +610,7 @@ func silentServer(t *testing.T) string {
 
 // TestSend_SilentServerFailsWithinHandshakeDeadline proves dial, greeting
 // and STARTTLS are bounded by handshakeTimeout even when ctx has no
-// deadline (B17).
+// deadline.
 func TestSend_SilentServerFailsWithinHandshakeDeadline(t *testing.T) {
 	old := handshakeTimeout
 	handshakeTimeout = 200 * time.Millisecond
@@ -653,8 +652,7 @@ func TestSend_SilentServerFailsWithinHandshakeDeadline(t *testing.T) {
 
 // TestSend_SilentAuthFailsWithinHandshakeDeadline proves AUTH is inside the
 // handshake deadline: a server that answers EHLO but never answers AUTH
-// makes Send fail with *ErrUnavailable even when ctx has no deadline
-// (FR-006, B17).
+// makes Send fail with *ErrUnavailable even when ctx has no deadline.
 func TestSend_SilentAuthFailsWithinHandshakeDeadline(t *testing.T) {
 	old := handshakeTimeout
 	handshakeTimeout = 200 * time.Millisecond

@@ -1,5 +1,5 @@
 /**
- * The local mail cache's stores (specs/024 contracts/cache.md): reads and writes per store,
+ * The local mail cache's stores: reads and writes per store,
  * size accounting and eviction. Every function answers a miss or does nothing when the
  * cache can't be used (`db.ts`).
  *
@@ -7,7 +7,7 @@
  * conversations are what the server last said, for painting until it answers again.
  */
 import type { FetchedPart } from '@/lib/api'
-import type { ConversationResponse, FoldersResponse, MessageStructure } from '@/lib/api-types'
+import type { AccountListItem, ConversationResponse, FoldersResponse, MessageStructure } from '@/lib/api-types'
 import type { ListRow } from '@/components/message-list/list-state'
 import { inTransaction, nextCacheEpoch, readCache, withCache, type CacheDatabase, type RowsEntry, type RowsView } from './db'
 
@@ -41,6 +41,17 @@ function withPrefix(prefix: (string | number)[]): IDBKeyRange {
 /** "The whole message" has no path of its own and is never cached. */
 function isWholeMessage(path: string): boolean {
   return path === '' || path === '-'
+}
+
+/** The last account list, so the mail screen can open with no answer from Imapio. */
+export function readAccounts(): Promise<AccountListItem[] | null> {
+  return readCache(null, async (db) => (await db.get('meta', 'accounts'))?.reply ?? null)
+}
+
+export function saveAccounts(reply: AccountListItem[]): Promise<void> {
+  return withCache(undefined, async (db) => {
+    await db.put('meta', { key: 'accounts', reply, savedAt: Date.now() })
+  })
 }
 
 export function readFolders(accountId: string): Promise<FoldersResponse | null> {
@@ -245,9 +256,9 @@ export function cacheSize(): Promise<number> {
 /** Deletes everything cached for this user. Nothing is lost: the server has it all. */
 export function emptyCache(): Promise<void> {
   return withCache(undefined, async (db) => {
-    const tx = db.transaction(STORES, 'readwrite')
+    const tx = db.transaction([...STORES, 'meta'], 'readwrite')
     await inTransaction(tx.done, async () => {
-      await Promise.all(STORES.map((store) => tx.objectStore(store).clear()))
+      await Promise.all([...STORES, 'meta' as const].map((store) => tx.objectStore(store).clear()))
     })
     nextCacheEpoch()
   })

@@ -1,5 +1,5 @@
 /**
- * The person's preferences (spec 020 FR-001, research R2). `PreferencesProvider`
+ * The person's preferences. `PreferencesProvider`
  * (preferences-provider.tsx) holds them: this device's copy at once, the server's
  * document after sign-in, changes saved in the background.
  */
@@ -13,6 +13,10 @@ export interface PreferencesValue {
   setPreference: <K extends PreferenceField>(field: K, value: NonNullable<KnownPreferences[K]> | null) => void
   /** Removes both pane widths. */
   resetLayout: () => void
+  /** Stores `accountId`'s folder order; `null` removes it. */
+  setFolderOrder: (accountId: string, names: string[] | null) => void
+  /** Stores the folders `accountId` notifies for; `null` removes the choice (the Inbox again). */
+  setNotifyFolders: (accountId: string, names: string[] | null) => void
 }
 
 export const PreferencesContext = createContext<PreferencesValue | null>(null)

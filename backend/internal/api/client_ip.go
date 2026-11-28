@@ -5,11 +5,11 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/imapio/imapio/backend/internal/proxyproto"
+	"github.com/imapio/webmail/backend/internal/proxyproto"
 )
 
 // WithClientAddress records each request's client, so a mail connection opened for it can name that
-// client to the mail server (specs/025). It comes only from ClientIP, so a visitor can't choose it.
+// client to the mail server. It comes only from ClientIP, so a visitor can't choose it.
 func WithClientAddress(trusted []netip.Prefix, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := proxyproto.WithClient(r.Context(), ClientIP(r, trusted))
@@ -17,8 +17,8 @@ func WithClientAddress(trusted []netip.Prefix, next http.Handler) http.Handler {
 	})
 }
 
-// ClientIP returns the address a request came from, for the failure limits
-// (specs/016 R6). It is the connection's remote address, unless that address
+// ClientIP returns the address a request came from, for the failure limits.
+// It is the connection's remote address, unless that address
 // is inside one of the trusted proxy ranges: then X-Forwarded-For is read
 // from the right, skipping addresses that are themselves trusted proxies,
 // and the first untrusted one is the client. Each trusted proxy appends the

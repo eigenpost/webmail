@@ -1,7 +1,6 @@
-import { act, render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
-import { NOTIFICATION_REASON_MS } from '@/components/notification-settings-section'
 import { SettingsView } from '@/components/settings-view'
 import type { SessionContextValue } from '@/context/session-context'
 
@@ -20,8 +19,14 @@ vi.mock('@/components/account-settings-section', () => ({
 vi.mock('@/components/folder-settings-section', () => ({
   FolderSettingsSection: () => <div>Folders section content</div>,
 }))
-vi.mock('@/components/two-factor-settings', () => ({
-  TwoFactorSettings: () => <div>Security section content</div>,
+vi.mock('@/components/notification-settings-section', () => ({
+  NotificationSettingsSection: () => <div>Notifications section content</div>,
+}))
+vi.mock('@/components/security-settings', () => ({
+  SecuritySettings: () => <div>Security section content</div>,
+}))
+vi.mock('@/components/invitations-section', () => ({
+  InvitationsSection: () => <div>Invitations section content</div>,
 }))
 vi.mock('@/components/trusted-senders-section', () => ({
   TrustedSendersSection: () => <div>Trusted senders section content</div>,
@@ -31,6 +36,10 @@ vi.mock('@/components/account-recovery-section', () => ({
 }))
 vi.mock('@/hooks/use-session', () => ({
   useSession: vi.fn(),
+}))
+// jsdom's matchMedia matches nothing, which reads as a phone; these tests are about the desktop page.
+vi.mock('@/hooks/use-layout-mode', () => ({
+  useLayoutMode: () => 'desktop',
 }))
 
 import { useSession } from '@/hooks/use-session'
@@ -45,6 +54,7 @@ function makeSessionResult(overrides: Partial<SessionContextValue>): SessionCont
     setTwoFactorPending: vi.fn(),
     setUnauthenticated: vi.fn(),
     setActiveAccountId: vi.fn(),
+    adoptAccounts: vi.fn(),
     setTwoFactorEnabled: vi.fn(),
     ...overrides,
   }
@@ -135,138 +145,7 @@ describe('SettingsView', () => {
   })
 })
 
-describe('SettingsView notifications', () => {
-  let permission: NotificationPermission
-  let answer: NotificationPermission
-  const requestPermission = vi.fn(async () => {
-    permission = answer
-    return answer
-  })
-
-  beforeEach(() => {
-    mockedUseSession.mockReturnValue(makeSessionResult({}))
-    permission = 'default'
-    answer = 'granted'
-    requestPermission.mockClear()
-    vi.stubGlobal('Notification', {
-      get permission() {
-        return permission
-      },
-      requestPermission,
-    })
-    window.localStorage.clear()
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-    vi.unstubAllGlobals()
-    window.localStorage.clear()
-  })
-
-  function openNotifications() {
-    renderSettingsView()
-    fireEvent.click(screen.getByRole('link', { name: 'Notifications' }))
-    const group = screen.getByRole('group', { name: 'New mail notifications' })
-    return {
-      on: within(group).getByRole('button', { name: 'On' }),
-      off: within(group).getByRole('button', { name: 'Off' }),
-    }
-  }
-
-  it('is off by default and asks nothing', () => {
-    const { off } = openNotifications()
-
-    expect(off).toHaveAttribute('aria-pressed', 'true')
-    expect(requestPermission).not.toHaveBeenCalled()
-  })
-
-  it('asks for permission when turned on and stores it', async () => {
-    const { on } = openNotifications()
-
-    await act(async () => {
-      fireEvent.click(on)
-    })
-
-    expect(requestPermission).toHaveBeenCalledTimes(1)
-    expect(on).toHaveAttribute('aria-pressed', 'true')
-    expect(window.localStorage.getItem('imapio.notifications')).toBe('on')
-  })
-
-  it('stays off with the reason when the browser refuses, briefly', async () => {
-    answer = 'denied'
-    const { on, off } = openNotifications()
-    vi.useFakeTimers()
-
-    await act(async () => {
-      fireEvent.click(on)
-    })
-
-    expect(off).toHaveAttribute('aria-pressed', 'true')
-    expect(window.localStorage.getItem('imapio.notifications')).toBeNull()
-    expect(screen.getByRole('status')).toHaveTextContent('Blocked by the browser')
-    act(() => {
-      vi.advanceTimersByTime(NOTIFICATION_REASON_MS)
-    })
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  })
-
-  it('turns off', async () => {
-    permission = 'granted'
-    window.localStorage.setItem('imapio.notifications', 'on')
-    const { on, off } = openNotifications()
-    expect(on).toHaveAttribute('aria-pressed', 'true')
-
-    await act(async () => {
-      fireEvent.click(off)
-    })
-
-    expect(off).toHaveAttribute('aria-pressed', 'true')
-    expect(window.localStorage.getItem('imapio.notifications')).toBeNull()
-  })
-
-  it('shows off when stored on but the browser no longer allows it', () => {
-    permission = 'denied'
-    window.localStorage.setItem('imapio.notifications', 'on')
-
-    expect(openNotifications().off).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  it('is disabled without the Notification API', () => {
-    vi.unstubAllGlobals()
-    const saved = Object.getOwnPropertyDescriptor(window, 'Notification')
-    Reflect.deleteProperty(window, 'Notification')
-    try {
-      expect(openNotifications().on).toBeDisabled()
-    } finally {
-      if (saved) Object.defineProperty(window, 'Notification', saved)
-    }
-  })
-  // R14: an On · Off group with a description, like every other option.
-  it('is an On and Off group with its description', () => {
-    openNotifications()
-
-    expect(screen.getByRole('group', { name: 'New mail notifications' })).toHaveAccessibleDescription(
-      'Show a notification when new mail arrives.',
-    )
-  })
-
-  it('asks nothing when the pressed choice is pressed again', async () => {
-    permission = 'granted'
-    window.localStorage.setItem('imapio.notifications', 'on')
-    const { on, off } = openNotifications()
-
-    await act(async () => {
-      fireEvent.click(on)
-    })
-
-    expect(requestPermission).not.toHaveBeenCalled()
-    expect(on).toHaveAttribute('aria-pressed', 'true')
-    expect(off).toHaveAttribute('aria-pressed', 'false')
-    expect(window.localStorage.getItem('imapio.notifications')).toBe('on')
-  })
-})
-
-describe('SettingsView section tabs below 768 px (R14)', () => {
+describe('SettingsView section tabs below 768 px', () => {
   beforeEach(() => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
   })
@@ -321,7 +200,7 @@ function renderAt(path: string) {
   )
 }
 
-describe('SettingsView routes (specs/020 R9, contracts/ui.md "Routes")', () => {
+describe('SettingsView routes', () => {
   beforeEach(() => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
   })
@@ -339,6 +218,7 @@ describe('SettingsView routes (specs/020 R9, contracts/ui.md "Routes")', () => {
       'Filters',
       'Folders',
       'Notifications',
+      'Contacts',
       'Trusted senders',
       'Security',
     ])

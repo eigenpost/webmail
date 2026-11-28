@@ -125,7 +125,7 @@ func cutAtBudget(tail string, firstLen int) string {
 	return "ok" + strings.Repeat(" ", pad) + tail
 }
 
-// TestFetchPreviews_Parts is T013: previews read the text body (else the
+// TestFetchPreviews_Parts: previews read the text body (else the
 // HTML body) chosen from BODYSTRUCTURE, fetch only that part, and decode
 // its transfer encoding and charset.
 func TestFetchPreviews_Parts(t *testing.T) {
@@ -308,7 +308,7 @@ func TestListMessages_PreviewsFromParts(t *testing.T) {
 	}
 }
 
-// TestDecodeCharset covers the fallbacks of specs/017 research R1.
+// TestDecodeCharset covers decodeCharset's fallbacks.
 func TestDecodeCharset(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -399,8 +399,7 @@ func TestBuildSnippet(t *testing.T) {
 	}
 }
 
-// TestSnippet_QuotedHistory pins specs/022 contracts/conversations.md
-// "Snippets": a preview stops where the quoted history starts.
+// TestSnippet_QuotedHistory: a preview stops where the quoted history starts.
 func TestSnippet_QuotedHistory(t *testing.T) {
 	plain := func(text string) string {
 		return cutAttribution(collapseWhitespace(cutPlainQuote(text)))
@@ -424,5 +423,24 @@ func TestSnippet_QuotedHistory(t *testing.T) {
 		if tc.got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, tc.got, tc.want)
 		}
+	}
+}
+
+// TestTruncateSnippetLongWord: a long link early in the text is cut, not dropped,
+// so the preview isn't just the word before it.
+func TestTruncateSnippetLongWord(t *testing.T) {
+	link := "https://example.com/" + strings.Repeat("path/", 40)
+	got := truncateSnippet("See " + link + " for the details.")
+	if !strings.HasPrefix(got, "See https://example.com/path/") || !strings.HasSuffix(got, "…") {
+		t.Fatalf("truncateSnippet() = %q, want the link cut at the budget", got)
+	}
+	if n := len([]rune(got)); n != snippetRuneBudget+1 {
+		t.Fatalf("length = %d, want %d", n, snippetRuneBudget+1)
+	}
+
+	// A short last word still ends on a whole word.
+	words := strings.Repeat("word ", 40)
+	if got := truncateSnippet(words); !strings.HasSuffix(got, "word…") {
+		t.Fatalf("truncateSnippet(words) = %q, want it to end on a whole word", got)
 	}
 }

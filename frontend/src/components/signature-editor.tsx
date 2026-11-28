@@ -1,5 +1,5 @@
 /**
- * One signature in Settings → Signatures (specs/021 US4, research R7): a name and the
+ * One signature in Settings → Signatures: a name and the
  * compose editor's formatting plus pictures, saved with Save. At most 512 KiB of HTML,
  * pictures included (bytes, as the backend counts them).
  */
@@ -9,8 +9,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useNotify } from '@/context/notify-context'
+import { useT } from '@/i18n'
 import { ApiError, createSignature, updateSignature } from '@/lib/api'
 import type { Signature } from '@/lib/api-types'
+import { UnavailableIf } from '@/components/unavailable'
+import { useOfflineReason } from '@/context/connection-context'
 
 const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
 
@@ -29,6 +32,8 @@ export interface SignatureEditorProps {
 
 export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: SignatureEditorProps) {
   const notify = useNotify()
+  const t = useT()
+  const offlineReason = useOfflineReason()
   const id = useId()
   const [saved, setSaved] = useState({ name: signature?.name ?? '', html: signature?.html ?? '' })
   const [name, setName] = useState(saved.name)
@@ -42,7 +47,7 @@ export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: Sig
   async function save() {
     if (!changed || busy || trimmed === '') return
     if (new TextEncoder().encode(html).length > MAX_SIGNATURE_BYTES) {
-      setError('Signature is too long')
+      setError(t('compose.signature.tooLong'))
       return
     }
     setBusy(true)
@@ -53,10 +58,10 @@ export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: Sig
       setName(result.name)
       onSaved(result)
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 400 || err.status === 413)) setError('Signature is too long')
+      if (err instanceof ApiError && (err.status === 400 || err.status === 413)) setError(t('compose.signature.tooLong'))
       else {
         console.warn('signature not saved', err)
-        notify({ tone: 'danger', text: 'Signature not saved' })
+        notify({ tone: 'danger', text: t('compose.signature.notSaved') })
       }
     } finally {
       setBusy(false)
@@ -72,7 +77,7 @@ export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: Sig
     // No card of its own: the editor box is the field, so it isn't a box inside a box.
     <div className="flex w-full flex-col gap-2 py-4 first:pt-0 last:pb-0">
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-name`}>Name</Label>
+        <Label htmlFor={`${id}-name`}>{t('compose.signature.name')}</Label>
         <Input
           id={`${id}-name`}
           value={name}
@@ -82,12 +87,12 @@ export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: Sig
           className="max-w-64"
         />
       </div>
-      <div className="rounded-lg border focus-within:border-ring focus-within:ring-3 focus-within:ring-ring">
+      <div className="rounded-lg border focus-within:border-ring focus-within:ring-2 focus-within:ring-ring">
         <div className="max-h-72 overflow-y-auto p-3">
           <EditorBoundary>
             <Suspense fallback={<div className="min-h-16" />}>
               <RichEditor
-                label={trimmed ? `Signature ${trimmed}` : 'Signature'}
+                label={trimmed ? t('compose.signature.labelNamed', { name: trimmed }) : t('compose.signature.label')}
                 minHeight="small"
                 initialHtml={saved.html}
                 onChange={(next) => {
@@ -103,15 +108,17 @@ export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: Sig
         </div>
         <div className="@container flex items-center gap-1 border-t p-1.5">
           <div ref={setToolbarHost} className="flex min-w-0 items-center" />
-          <Button
-            type="button"
-            size="sm"
-            className="ml-auto"
-            disabled={!changed || busy || trimmed === ''}
-            onClick={() => void save()}
-          >
-            Save
-          </Button>
+          <UnavailableIf reason={offlineReason}>
+            <Button
+              type="button"
+              size="sm"
+              className="ms-auto"
+              disabled={!changed || busy || trimmed === ''}
+              onClick={() => void save()}
+            >
+              {t('common.save')}
+            </Button>
+          </UnavailableIf>
         </div>
       </div>
       {error && (
@@ -128,7 +135,7 @@ export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: Sig
         onClick={remove}
         className="self-start text-destructive hover:text-destructive"
       >
-        Delete
+        {t('common.delete')}
       </Button>
     </div>
   )

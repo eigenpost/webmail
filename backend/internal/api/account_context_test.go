@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
 // barrier releases its callers once n of them have arrived, or after a
@@ -40,13 +40,13 @@ func (b *barrier) wait(t *testing.T) {
 	}
 }
 
-// TestSieve_ConcurrentRequestsOnOneAccount is B14: two Sieve requests on
+// TestSieve_ConcurrentRequestsOnOneAccount: two Sieve requests on
 // the same account, both past the ownership check before either resolves
 // its Sieve settings, both succeed. The account travels in each request's
 // context; with the old shared put/pop hand-off the second request found
 // nothing and got a 502.
 func TestSieve_ConcurrentRequestsOnOneAccount(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSieve_ConcurrentRequestsOnOneAccount(t *testing.T) {
 // TestSieve_OtherUsersAccount_404 keeps the ownership answer unchanged:
 // another user's account is 404 not_found and no resolver runs.
 func TestSieve_OtherUsersAccount_404(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
 	}

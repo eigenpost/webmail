@@ -5,7 +5,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 func targets(recs []*net.SRV) []string {

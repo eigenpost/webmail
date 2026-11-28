@@ -1,8 +1,9 @@
 /**
- * The person's signatures (specs/021), fetched on mount like `useAccounts`; `refetch()`
+ * The person's signatures, fetched on mount like `useAccounts`; `refetch()`
  * after a change.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { useOffline } from '@/context/connection-context'
 import { listSignatures } from '@/lib/api'
 import type { Signature } from '@/lib/api-types'
 
@@ -19,7 +20,10 @@ export function useSignatures(): UseSignaturesResult {
   const [version, setVersion] = useState(0)
   const refetch = useCallback(() => setVersion((v) => v + 1), [])
 
+  // Offline there's nothing to ask; coming back loads them again.
+  const offline = useOffline()
   useEffect(() => {
+    if (offline) return
     let cancelled = false
     listSignatures()
       .then((signatures) => {
@@ -34,7 +38,7 @@ export function useSignatures(): UseSignaturesResult {
     return () => {
       cancelled = true
     }
-  }, [version])
+  }, [version, offline])
 
   return { data, error, refetch }
 }

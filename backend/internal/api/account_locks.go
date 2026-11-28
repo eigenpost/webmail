@@ -3,8 +3,7 @@ package api
 import "sync"
 
 // AccountLocks serializes draft mutations (replace, discard, and the
-// draft removal after a send) per mail account, across requests
-// (specs/009-drafts-backend research.md §5). Every request gets its own
+// draft removal after a send) per mail account, across requests. Every request gets its own
 // IMAP session (cmd/server/main.go's resolveIMAPEngine), so Session's own
 // mutex can't order two browser tabs autosaving the same draft; this lock
 // can, which is what makes "the second replace of a stale UID gets 409
@@ -12,8 +11,8 @@ import "sync"
 //
 // Limitation (documented, accepted): the lock lives in this process only. It
 // does not order Imapio against another mail client editing the same draft,
-// nor several Imapio replicas -- see research.md §5 for the CONDSTORE-based
-// follow-up if Imapio is ever scaled out.
+// nor several Imapio replicas; ordering those would need CONDSTORE
+// (conditional STORE on the draft's mod-sequence) if Imapio is ever scaled out.
 //
 // The zero value is ready to use. Locks are created lazily and never
 // removed; one small mutex per account that has edited a draft is

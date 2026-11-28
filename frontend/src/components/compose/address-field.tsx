@@ -1,5 +1,5 @@
 /**
- * To, Cc or Bcc as chips with suggestions (specs/021 US5, research R8, contracts/ui.md):
+ * To, Cc or Bcc as chips with suggestions:
  * base-ui's Combobox in multiple mode. From two typed characters, up to 8 people from the
  * account's recent mail are suggested; ↑/↓ move, Enter or Tab picks, Esc closes. A typed
  * or pasted address becomes a chip at a comma, semicolon, Enter or on leaving the field;
@@ -8,11 +8,16 @@
  */
 import { useMemo, useRef, useState, type Ref } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
-import { XIcon } from 'lucide-react'
-import type { Correspondent } from '@/lib/api-types'
+import { CopyIcon, PencilIcon, UserPlusIcon, XIcon } from 'lucide-react'
+import { ActionMenu } from '@/components/action-menu'
+import { useAddContact } from '@/hooks/use-add-contact'
+import { useCopyText } from '@/hooks/use-copy-text'
+import type { Contact, Correspondent } from '@/lib/api-types'
+import { ContactsPicker } from '@/components/compose/contacts-picker'
 import { formatAddress, formatAddressList, parseAddressList, type Address } from '@/lib/reply'
 import { suggest } from '@/hooks/use-correspondents'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 export interface AddressFieldProps {
   id: string
@@ -23,6 +28,9 @@ export interface AddressFieldProps {
   disabled?: boolean
   inputRef?: Ref<HTMLInputElement>
   className?: string
+  /** With these, a contacts button at the end of the field; `label` names it. */
+  contacts?: Contact[]
+  label?: string
 }
 
 const sameAddress = (a: Address, b: Address) => a.email.toLowerCase() === b.email.toLowerCase()
@@ -32,7 +40,20 @@ function addressesIn(text: string): Address[] {
   return parseAddressList(text).filter((address) => address.email.includes('@'))
 }
 
-export function AddressField({ id, defaultValue, onChange, correspondents, disabled, inputRef, className }: AddressFieldProps) {
+export function AddressField({
+  id,
+  defaultValue,
+  onChange,
+  correspondents,
+  disabled,
+  inputRef,
+  className,
+  contacts,
+  label,
+}: AddressFieldProps) {
+  const t = useT()
+  const addContact = useAddContact()
+  const copyAddress = useCopyText()
   const [chips, setChips] = useState<Address[]>(() => addressesIn(defaultValue))
   const [pending, setPending] = useState('')
   const [open, setOpen] = useState(false)
@@ -67,6 +88,15 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
     update([...chips, ...added], '')
     setOpen(false)
     return true
+  }
+
+  /** Edit: the chip goes back into the field as text, to change and commit again. */
+  function editChip(chip: Address) {
+    update(
+      chips.filter((other) => other !== chip),
+      formatAddress(chip),
+    )
+    requestAnimationFrame(() => document.getElementById(id)?.focus())
   }
 
   function pick(address: Address) {
@@ -107,7 +137,10 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
     }
   }
 
+  const chosen = useMemo(() => new Set(chips.map((chip) => chip.email.toLowerCase())), [chips])
+
   return (
+    <>
     <Combobox.Root<Address, true>
       multiple
       items={items}
@@ -136,24 +169,37 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
     >
       <Combobox.Chips
         className={cn(
-          'flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent px-1.5 py-1 text-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring dark:bg-input/30 pointer-coarse:min-h-11',
+          'flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 bg-transparent py-1 text-sm pointer-coarse:min-h-11 pointer-coarse:py-0',
           className,
         )}
       >
         {chips.map((chip) => (
-          <Combobox.Chip
+          <ActionMenu
             key={chip.email.toLowerCase()}
-            className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pr-0.5 pl-2 text-xs"
+            groups={[
+              [
+                { id: 'copy', label: t('compose.address.copy'), icon: <CopyIcon />, run: () => void copyAddress(chip.email) },
+                { id: 'edit', label: t('compose.address.edit'), icon: <PencilIcon />, run: () => editChip(chip) },
+                ...(addContact && contacts && !contacts.some((contact) => contact.addresses.includes(chip.email.toLowerCase()))
+                  ? [{ id: 'add', label: t('compose.address.addToContacts'), icon: <UserPlusIcon />, run: () => void addContact(chip) }]
+                  : []),
+              ],
+              [{ id: 'remove', label: t('compose.address.remove'), icon: <XIcon />, run: () => update(chips.filter((other) => other !== chip), pending) }],
+            ]}
+          >
+          <Combobox.Chip
+            className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pe-0.5 ps-2 text-xs"
             title={chip.email}
           >
-            <span className="truncate">{chip.name || chip.email}</span>
+            <span dir="auto" className="truncate">{chip.name || chip.email}</span>
             <Combobox.ChipRemove
-              aria-label={`Remove ${chip.email}`}
-              className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:size-11"
+              aria-label={t('compose.address.removeNamed', { address: chip.email })}
+              className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
             >
               <XIcon className="size-3" />
             </Combobox.ChipRemove>
           </Combobox.Chip>
+          </ActionMenu>
         ))}
         <Combobox.Input
           id={id}
@@ -161,7 +207,8 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onBlur={() => commitPending()}
-          className="h-6 min-w-24 flex-1 bg-transparent px-1 outline-none"
+          dir="auto"
+          className="h-6 min-w-24 flex-1 bg-transparent px-1 outline-none pointer-coarse:h-11"
         />
       </Combobox.Chips>
       <Combobox.Portal>
@@ -174,8 +221,8 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
                   value={item}
                   className="flex cursor-default flex-col rounded-md px-2 py-1.5 text-sm outline-none select-none data-[highlighted]:bg-muted pointer-coarse:min-h-11"
                 >
-                  <span className="truncate font-medium">{item.name || item.email}</span>
-                  {item.name && <span className="truncate text-xs text-muted-foreground">{item.email}</span>}
+                  <span dir="auto" className="truncate font-medium">{item.name || item.email}</span>
+                  {item.name && <span dir="auto" className="truncate text-xs text-muted-foreground">{item.email}</span>}
                 </Combobox.Item>
               )}
             </Combobox.List>
@@ -183,5 +230,18 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
         </Combobox.Positioner>
       </Combobox.Portal>
     </Combobox.Root>
+    {contacts && (
+      <ContactsPicker
+        field={label ?? t('compose.to')}
+        contacts={contacts}
+        chosen={chosen}
+        disabled={disabled}
+        onAdd={(added) => {
+          const fresh = added.filter((address) => !chips.some((chip) => sameAddress(chip, address)))
+          update([...latestChips.current, ...fresh], pending)
+        }}
+      />
+    )}
+    </>
   )
 }

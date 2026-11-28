@@ -5,6 +5,7 @@ import {
   initialListState,
   keyOf,
   listReducer,
+  liveConversationFlags,
   nextAfterRemoval,
   type ConversationInfo,
   type ListEvent,
@@ -263,7 +264,7 @@ describe('listReducer', () => {
     })
   })
 
-  describe('interleaving (F4)', () => {
+  describe('interleaving', () => {
     // Each action dispatches against the state current when its request resolves.
     it('two quick moves both stay gone', () => {
       const start = loaded()
@@ -304,7 +305,7 @@ describe('listReducer', () => {
   })
 })
 
-// specs/012 data-model "List state": the folder's UIDVALIDITY from the first page.
+// The list holds the folder's UIDVALIDITY from the first page.
 describe('uidValidity', () => {
   const at = (uidValidity: number, ...rows: ListRow[]): ListRow[] => rows.map((r) => ({ ...r, uidValidity }))
 
@@ -387,7 +388,7 @@ describe('nextAfterRemoval', () => {
   })
 })
 
-describe('conversation rows (specs/022)', () => {
+describe('conversation rows', () => {
   const ref = (folder: string, uid: number) => ({ folder, uid, uidValidity: 7 })
 
   /** A conversation row led by its latest member `folder:uid`, with `members` oldest first. */
@@ -477,6 +478,44 @@ describe('conversation rows (specs/022)', () => {
     })
   })
 
+  // A live flag change, often the echo of the person's own read: applied here when the
+  // rows can settle it, so the list doesn't reload (and its previews don't flash).
+  describe('liveConversationFlags', () => {
+    const single = () =>
+      apply(initialListState(), { type: 'reset', generation: 1, folder: 'INBOX' }, {
+        type: 'pageLoaded',
+        generation: 1,
+        rows: [conversationRow(40, 30, [ref('INBOX', 40)], { unread: true })],
+        hasMore: false,
+        uidValidity: 7,
+      })
+
+    it('asks for nothing when the change agrees with the row: the echo of a read', () => {
+      expect(liveConversationFlags(conversations().rows, 'INBOX', [{ uid: 12, flags: ['\\Seen'] }])).toEqual([])
+    })
+
+    it('a member unread or flagged marks its conversation so', () => {
+      expect(liveConversationFlags(conversations().rows, 'INBOX', [{ uid: 12, flags: ['\\Flagged'] }])).toEqual([
+        { keys: ['INBOX:12'], unread: true },
+        { keys: ['INBOX:12'], flagged: true },
+      ])
+    })
+
+    it('a one-message conversation takes its member’s state', () => {
+      expect(liveConversationFlags(single().rows, 'INBOX', [{ uid: 40, flags: ['\\Seen'] }])).toEqual([
+        { keys: ['INBOX:40'], unread: false },
+      ])
+    })
+
+    it('a member read in an unread conversation of several: only the server knows', () => {
+      expect(liveConversationFlags(conversations().rows, 'INBOX', [{ uid: 25, flags: ['\\Seen'] }])).toBeNull()
+    })
+
+    it('ignores members of no conversation shown', () => {
+      expect(liveConversationFlags(conversations().rows, 'INBOX', [{ uid: 99, flags: [] }])).toEqual([])
+    })
+  })
+
   describe('removal and Undo', () => {
     it('a moved conversation leaves by its row key, taking its selection and preview', () => {
       const state = apply(
@@ -512,7 +551,7 @@ describe('conversation rows (specs/022)', () => {
   })
 })
 
-describe('cached first page (specs/024)', () => {
+describe('cached first page', () => {
   const started = () => apply(initialListState(), { type: 'reset', generation: 1 })
   const cached = (): ListEvent => ({
     type: 'cachedPage',

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
 	"strings"
 	"testing"
 	"time"
@@ -12,20 +12,7 @@ import (
 
 // TestListMessages_Mapping is a table-driven test for Session.ListMessages
 // against the fake IMAP server harness (fake_server_test.go's withFolders
-// option, extended by T010 with per-folder fakeFolder.Messages), per
-// tasks.md T010.
-//
-// NOTE (2026-07-24): ListMessages is not implemented yet — it lands in T015
-// (backend/internal/imap/messages.go). Per tasks.md's TDD instruction ("Write
-// these first; they should fail until the corresponding implementation task
-// lands"), this file is written now against the contract
-// (contracts/engine.go.md: `ListMessages(ctx context.Context, folder string,
-// window FetchWindow) ([]MessageSummary, error)`) even though
-// `(*Session).ListMessages` does not exist yet. Because Go compiles a
-// package as a whole, this causes the entire internal/imap package to fail
-// to build/vet/test (not just this file) until T015 lands — that is
-// expected and is the intended "red" state of this test, matching T009's
-// folders_test.go before T014 landed.
+// option, with per-folder fakeFolder.Messages).
 func TestListMessages_Mapping(t *testing.T) {
 	date := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 
@@ -85,7 +72,7 @@ func TestListMessages_Mapping(t *testing.T) {
 			want:     []MessageSummary{},
 		},
 		{
-			// research.md §21 regression test: a single-part quoted-printable
+			// Regression test: a single-part quoted-printable
 			// HTML message (no MIME multipart structure at all) -- confirmed
 			// live against a real message shaped exactly like this. Before
 			// the fix, BODY[TEXT] alone gave no way to see this message's
@@ -301,13 +288,13 @@ func TestListMessages_FetchWindowPagination_SurvivesUIDDateMismatch(t *testing.T
 
 // sortCapableFakeServerCapabilities extends defaultFakeCapabilities with
 // SORT (RFC 5256), for tests exercising ListMessages' cheap-enumerate path
-// (messages.go's sortedUIDsNewestFirst/windowSortedUIDs, research.md §20).
+// (messages.go's sortedUIDsNewestFirst/windowSortedUIDs).
 var sortCapableFakeServerCapabilities = append(append([]string{}, defaultFakeCapabilities...), "SORT")
 
 // TestListMessages_SortPath_Pagination mirrors
 // TestListMessages_FetchWindowPagination exactly, but against a server that
 // advertises SORT, proving the cheap-enumerate-then-bounded-fetch path
-// (research.md §20) produces the identical paginated result the full-scan
+// produces the identical paginated result the full-scan
 // path already did.
 func TestListMessages_SortPath_Pagination(t *testing.T) {
 	sharedDate := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
@@ -362,7 +349,7 @@ func TestListMessages_SortPath_Pagination(t *testing.T) {
 // TestListMessages_SortPath_SurvivesUIDDateMismatch is
 // TestListMessages_FetchWindowPagination_SurvivesUIDDateMismatch's exact
 // scenario (a restored/moved message whose UID doesn't track its Date)
-// against a SORT-capable server -- the whole reason research.md §20 chose
+// against a SORT-capable server -- the whole reason ListMessages uses
 // UID SORT over a cheaper but UID-order-only enumeration: a real server's
 // SORT (REVERSE DATE) is defined to order by envelope date regardless of
 // UID, so this must keep paginating correctly through all five messages
@@ -432,12 +419,12 @@ func TestListMessages_SortPath_SurvivesUIDDateMismatch(t *testing.T) {
 }
 
 // TestListMessages_SortPath_FallsBackWhenCursorUIDNotFound exercises
-// windowSortedUIDs' ok=false branch (research.md §20): the requested cursor
+// windowSortedUIDs' ok=false branch: the requested cursor
 // (window.Before) no longer corresponds to any UID the server's fresh SORT
 // response reports -- as if that message were moved/expunged between two
 // page loads. ListMessages must still return the page that follows the
 // cursor's (date, UID) position, not error or silently return nothing, and
-// without FETCHing the whole folder (specs/011 B9).
+// without FETCHing the whole folder.
 func TestListMessages_SortPath_FallsBackWhenCursorUIDNotFound(t *testing.T) {
 	sharedDate := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 	messages := []fakeMessage{
@@ -492,7 +479,7 @@ func TestListMessages_SortPath_FallsBackWhenCursorUIDNotFound(t *testing.T) {
 }
 
 // assertNoWholeFolderFetch fails if srv received any FETCH of "1:*" -- a
-// page must FETCH only its own messages (specs/011 research.md R4, B9).
+// page must FETCH only its own messages.
 func assertNoWholeFolderFetch(t *testing.T, srv *fakeIMAPServer) {
 	t.Helper()
 	for _, line := range srv.Lines() {
@@ -503,7 +490,7 @@ func assertNoWholeFolderFetch(t *testing.T, srv *fakeIMAPServer) {
 }
 
 // TestListMessages_SortPath_MissingCursorResumes: the cursor message is
-// deleted between two page loads (B9). The next page continues where that
+// deleted between two page loads. The next page continues where that
 // message stood -- no gap, no repeat -- and nothing FETCHes "1:*".
 func TestListMessages_SortPath_MissingCursorResumes(t *testing.T) {
 	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
@@ -581,7 +568,7 @@ func TestListMessages_SortPath_MissingCursorResumes(t *testing.T) {
 
 // TestListMessages_WithoutUsableSORTIsBounded: with no SORT, or a SORT the
 // server advertises but fails, a page FETCHes only window.Limit messages,
-// never "1:*" (B9).
+// never "1:*".
 func TestListMessages_WithoutUsableSORTIsBounded(t *testing.T) {
 	var messages []fakeMessage
 	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
@@ -647,7 +634,7 @@ func summaryUIDs(summaries []MessageSummary) []uint32 {
 
 // TestWindowSortedUIDs is a table-driven unit test for windowSortedUIDs in
 // isolation -- no IMAP server needed, since it's a pure function over an
-// already-ordered UID list (research.md §20).
+// already-ordered UID list.
 func TestWindowSortedUIDs(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -730,10 +717,9 @@ func TestWindowSortedUIDs(t *testing.T) {
 
 // TestListMessages_LiveRoundTripEveryCall proves ListMessages performs a
 // live IMAP round trip on every call rather than caching results across
-// calls (contracts/engine.go.md: "ListFolders and ListMessages MUST issue a
-// live IMAP round-trip every call; this package MUST NOT cache results
-// across calls in a way that could serve stale data as current"). Mirrors
-// T009's TestListFolders_LiveRoundTripEveryCall.
+// calls (the mail server is the source of truth, so this package never
+// serves a cached listing as current). Mirrors
+// TestListFolders_LiveRoundTripEveryCall.
 func TestListMessages_LiveRoundTripEveryCall(t *testing.T) {
 	initial := []fakeFolder{
 		{
@@ -929,7 +915,7 @@ func TestListMessages_ArrivalOrderCursorSurvivesDeletion(t *testing.T) {
 	}
 }
 
-// TestUnknownFolderIsNotFound is B16: a folder the server answers NO
+// TestUnknownFolderIsNotFound: a folder the server answers NO
 // [NONEXISTENT] for, and a UID with no message, are ErrNotFound (404 at the
 // API), never ErrUnavailable (502), on every path that selects or targets
 // one.

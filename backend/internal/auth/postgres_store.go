@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,7 +19,7 @@ import (
 // created by backend/migrations/ (0001_account_management,
 // 0002_sign_in_address, 0003_trusted_senders, 0004_user_preferences). Every
 // query touching a User-owned table is parameterized by that owning User's
-// ID as part of the SQL itself (research.md §7) -- never fetched unscoped
+// ID as part of the SQL itself -- never fetched unscoped
 // and filtered in Go.
 type PostgresStore struct {
 	pool *pgxpool.Pool
@@ -65,10 +65,14 @@ func (s *PostgresStore) createUser(ctx context.Context, account MailAccount, sig
 
 	account.OwnerUserID = userID
 	account.IsPrimary = true
+	rowID, err := accountRowID(account)
+	if err != nil {
+		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create primary mail account: %w", err)
+	}
 
 	var accountID string
 	if err := tx.QueryRow(ctx, insertMailAccountSQL,
-		account.OwnerUserID, account.IsPrimary,
+		rowID, account.OwnerUserID, account.IsPrimary,
 		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, account.IMAPSecretEncrypted,
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
@@ -102,7 +106,7 @@ func (s *PostgresStore) createUser(ctx context.Context, account MailAccount, sig
 // userColumns, usersWithPrimary and scanUser keep every users query reading
 // the same fields, so a column added to User is loaded everywhere a User is.
 // The primary account is aliased p; its IMAP username comes with the User
-// (User.PrimaryIMAPUsername, spec 016 R5).
+// (User.PrimaryIMAPUsername), so the sign-in lists need no second query.
 const (
 	userColumns      = `u.id, COALESCE(u.primary_account_id::text, ''), u.is_administrator, u.created_at, u.sign_in_address, COALESCE(p.imap_username, '')`
 	usersWithPrimary = `users u LEFT JOIN mail_accounts p ON p.id = u.primary_account_id`
@@ -245,7 +249,7 @@ func (s *PostgresStore) GetMailAccount(ctx context.Context, ownerUserID string, 
 	m, err := scanMailAccountRow(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return MailAccount{}, fmt.Errorf("auth: postgres: mail account %q not found for user %q", accountID, ownerUserID)
+			return MailAccount{}, fmt.Errorf("auth: postgres: mail account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
 		}
 		return MailAccount{}, fmt.Errorf("auth: postgres: get mail account: %w", err)
 	}
@@ -254,13 +258,23 @@ func (s *PostgresStore) GetMailAccount(ctx context.Context, ownerUserID string, 
 
 const insertMailAccountSQL = `
 	INSERT INTO mail_accounts (
-		owner_user_id, is_primary,
+		id, owner_user_id, is_primary,
 		imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 		smtp_tls_mode, smtp_host, smtp_port, smtp_username, smtp_secret_encrypted,
 		sieve_tls_mode, sieve_host, sieve_port, sieve_username, sieve_secret_encrypted,
 		credential_status
-	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 	RETURNING id`
+
+// accountRowID is the id a new account row gets: the one its secrets were
+// sealed for, else a new one. It's never left to the database's default,
+// because a sealed secret names its row.
+func accountRowID(account MailAccount) (string, error) {
+	if account.ID != "" {
+		return account.ID, nil
+	}
+	return NewRowID()
+}
 
 func nullableTLSMode(mode *imap.TLSMode) *string {
 	if mode == nil {
@@ -278,9 +292,13 @@ func credentialStatusOrDefault(status string) string {
 }
 
 func (s *PostgresStore) InsertMailAccount(ctx context.Context, account MailAccount) (MailAccount, error) {
+	rowID, err := accountRowID(account)
+	if err != nil {
+		return MailAccount{}, fmt.Errorf("auth: postgres: insert mail account: %w", err)
+	}
 	var accountID string
-	err := s.pool.QueryRow(ctx, insertMailAccountSQL,
-		account.OwnerUserID, false,
+	err = s.pool.QueryRow(ctx, insertMailAccountSQL,
+		rowID, account.OwnerUserID, false,
 		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, account.IMAPSecretEncrypted,
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
@@ -356,7 +374,7 @@ func (s *PostgresStore) UpdateMailAccountServers(ctx context.Context, ownerUserI
 	return nil
 }
 
-// SetMailAccountSieve implements SieveSettingsStore (specs/023 R1). An
+// SetMailAccountSieve implements SieveSettingsStore. An
 // account that already has Sieve settings keeps them.
 func (s *PostgresStore) SetMailAccountSieve(ctx context.Context, ownerUserID, accountID string, account MailAccount) error {
 	// Username and secret may be nil: the account then logs in to Sieve with
@@ -602,9 +620,10 @@ func (s *PostgresStore) ConsumeRecoveryCode(ctx context.Context, userID string, 
 	return nil
 }
 
-// hashSessionToken is what the sessions table keeps of a token, so reading the
-// database gives nobody a live session (migration 0006).
-func hashSessionToken(token string) string {
+// HashSessionToken is what the sessions table keeps of a token, so reading the
+// database gives nobody a live session (migration 0006). Tables that belong
+// to a session refer to it by this.
+func HashSessionToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
@@ -612,7 +631,7 @@ func hashSessionToken(token string) string {
 func (s *PostgresStore) CreateSession(ctx context.Context, session Session) error {
 	_, err := s.pool.Exec(ctx,
 		`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`,
-		hashSessionToken(session.Token), session.UserID, session.ExpiresAt,
+		HashSessionToken(session.Token), session.UserID, session.ExpiresAt,
 	)
 	if err != nil {
 		return fmt.Errorf("auth: postgres: create session: %w", err)
@@ -623,7 +642,7 @@ func (s *PostgresStore) CreateSession(ctx context.Context, session Session) erro
 func (s *PostgresStore) GetSession(ctx context.Context, token string) (Session, error) {
 	row := s.pool.QueryRow(ctx,
 		`SELECT user_id, created_at, expires_at FROM sessions WHERE token_hash = $1`,
-		hashSessionToken(token),
+		HashSessionToken(token),
 	)
 	sess := Session{Token: token}
 	if err := row.Scan(&sess.UserID, &sess.CreatedAt, &sess.ExpiresAt); err != nil {
@@ -636,7 +655,7 @@ func (s *PostgresStore) GetSession(ctx context.Context, token string) (Session, 
 }
 
 func (s *PostgresStore) DeleteSession(ctx context.Context, token string) error {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE token_hash = $1`, hashSessionToken(token)); err != nil {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE token_hash = $1`, HashSessionToken(token)); err != nil {
 		return fmt.Errorf("auth: postgres: delete session: %w", err)
 	}
 	return nil
@@ -649,51 +668,30 @@ func (s *PostgresStore) DeleteSessionsForUser(ctx context.Context, userID string
 	return nil
 }
 
-func (s *PostgresStore) InsertRecoveryActionRecord(ctx context.Context, record RecoveryActionRecord) (RecoveryActionRecord, error) {
-	row := s.pool.QueryRow(ctx,
-		`INSERT INTO recovery_action_records (administrator_user_id, affected_user_id, action)
-		 VALUES ($1, $2, $3)
-		 RETURNING id, administrator_user_id, affected_user_id, action, created_at`,
-		record.AdministratorUserID, record.AffectedUserID, record.Action,
-	)
-	var r RecoveryActionRecord
-	if err := row.Scan(&r.ID, &r.AdministratorUserID, &r.AffectedUserID, &r.Action, &r.CreatedAt); err != nil {
-		return RecoveryActionRecord{}, fmt.Errorf("auth: postgres: insert recovery action record: %w", err)
+func (s *PostgresStore) DeleteOtherSessions(ctx context.Context, userID, keep string) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, userID, HashSessionToken(keep)); err != nil {
+		return fmt.Errorf("auth: postgres: delete other sessions: %w", err)
 	}
-	return r, nil
+	return nil
 }
 
-func (s *PostgresStore) ListRecoveryActionRecords(ctx context.Context) ([]RecoveryActionRecord, error) {
-	rows, err := s.pool.Query(ctx,
-		`SELECT id, administrator_user_id, affected_user_id, action, created_at
-		 FROM recovery_action_records ORDER BY created_at`,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("auth: postgres: list recovery action records: %w", err)
+func (s *PostgresStore) PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error) {
+	var at *time.Time
+	if err := s.pool.QueryRow(ctx, `SELECT password_changed_at FROM users WHERE id = $1`, userID).Scan(&at); err != nil {
+		return nil, fmt.Errorf("auth: postgres: password changed at: %w", err)
 	}
-	defer rows.Close()
-
-	var records []RecoveryActionRecord
-	for rows.Next() {
-		var r RecoveryActionRecord
-		if err := rows.Scan(&r.ID, &r.AdministratorUserID, &r.AffectedUserID, &r.Action, &r.CreatedAt); err != nil {
-			return nil, fmt.Errorf("auth: postgres: list recovery action records: scan: %w", err)
-		}
-		records = append(records, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("auth: postgres: list recovery action records: %w", err)
-	}
-	return records, nil
+	return at, nil
 }
 
-func (s *PostgresStore) PromoteAdministratorByAddress(ctx context.Context, address string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE users SET is_administrator = true WHERE sign_in_address = $1`, address)
-	if err != nil {
-		return false, fmt.Errorf("auth: postgres: promote administrator: %w", err)
+func (s *PostgresStore) SetPasswordChangedAt(ctx context.Context, userID string, at time.Time) error {
+	if _, err := s.pool.Exec(ctx, `UPDATE users SET password_changed_at = $2 WHERE id = $1`, userID, at); err != nil {
+		return fmt.Errorf("auth: postgres: set password changed at: %w", err)
 	}
-	return tag.RowsAffected() > 0, nil
+	return nil
 }
+
+const accountLinkColumns = `id, kind, COALESCE(user_id::text, ''), COALESCE(address, ''), COALESCE(recovery_address, ''),
+	COALESCE(created_by::text, ''), expires_at, used_at, created_at`
 
 func (s *PostgresStore) ListTrustedSenders(ctx context.Context, userID string) ([]TrustedSender, error) {
 	rows, err := s.pool.Query(ctx,

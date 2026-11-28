@@ -10,13 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/conversation"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/conversation"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
-// The conversation index (specs/022 research.md R2,
-// contracts/conversations.md).
+// The conversation index's limits.
 const (
 	// conversationWindow is how many of a folder's (and of Sent's) newest
 	// messages the index starts with.
@@ -34,7 +33,7 @@ const (
 )
 
 // ConversationIndexes keeps one index per account and folder. It is
-// disposable (constitution: caches are rebuildable): nothing in it is
+// disposable (a cache is always rebuildable): nothing in it is
 // persisted, and every request checks it against the server first.
 type ConversationIndexes struct {
 	now func() time.Time
@@ -347,7 +346,7 @@ type conversationMemberResponse struct {
 }
 
 // NewConversationHandlers serves the conversation list and one message's
-// conversation (specs/022 contracts/conversations.md).
+// conversation.
 func NewConversationHandlers(service auth.Service, resolve ImapResolver, indexes *ConversationIndexes) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", handleListConversations(service, resolve, indexes))
@@ -371,7 +370,7 @@ func handleListConversations(service auth.Service, resolve ImapResolver, indexes
 			}
 			before = &c
 		}
-		// previews=deferred as GET .../messages (specs/010 research.md §9).
+		// previews=deferred as GET .../messages.
 		var deferPreviews bool
 		switch v := r.URL.Query().Get("previews"); v {
 		case "", "inline":
@@ -449,7 +448,7 @@ func handleListConversations(service auth.Service, resolve ImapResolver, indexes
 				}
 			}
 
-			// Flags come fresh with every page (research.md R2): the latest
+			// Flags come fresh with every page, never from the index: the latest
 			// members' from their summaries, the others' by FETCH FLAGS.
 			var members []conversation.Entry
 			for _, row := range page {
@@ -667,7 +666,7 @@ func parseConversationLimit(w http.ResponseWriter, r *http.Request) (int, bool) 
 // ownedAccountAddresses checks that the caller owns {accountID} (401 or
 // 404 written otherwise) and returns the caller's own addresses, lower-cased:
 // every account's address, else its IMAP username when that is an address
-// (specs/021's rule).
+// (the same rule compose uses to tell the user's own addresses).
 func ownedAccountAddresses(w http.ResponseWriter, r *http.Request, service auth.Service) (map[string]bool, bool) {
 	user, ok := UserFromContext(r.Context())
 	if !ok {
@@ -692,13 +691,5 @@ func ownedAccountAddresses(w http.ResponseWriter, r *http.Request, service auth.
 		}
 		user.SignInAddress = stored.SignInAddress
 	}
-	own := map[string]bool{}
-	for _, a := range accounts {
-		if addr := accountAddress(user, a); addr != "" {
-			own[addr] = true
-		} else if strings.Contains(a.IMAPUsername, "@") {
-			own[strings.ToLower(a.IMAPUsername)] = true
-		}
-	}
-	return own, true
+	return OwnAddresses(user, accounts), true
 }

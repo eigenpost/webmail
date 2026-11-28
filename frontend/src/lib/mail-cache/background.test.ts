@@ -1,4 +1,4 @@
-/** Fetching ahead and reading folders ahead (specs/024 R4, FR-006, FR-007, FR-009). */
+/** Fetching ahead and reading folders ahead. */
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

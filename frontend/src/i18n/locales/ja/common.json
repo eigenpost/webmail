@@ -1,0 +1,16 @@
+{
+  "common.language.name": "日本語",
+  "common.loading": "読み込み中…",
+  "common.noAccounts": "アカウントがありません",
+  "common.cancel": "キャンセル",
+  "common.save": "保存",
+  "common.close": "閉じる",
+  "common.delete": "削除",
+  "common.messages_other": "{{count}}件のメッセージ",
+  "common.date.today": "今日 {{time}}",
+  "common.date.yesterday": "昨日 {{time}}",
+  "common.date.weekdayTime": "{{weekday}} {{time}}",
+  "common.accountsLoadFailed": "アカウントを読み込めませんでした: {{message}}",
+  "common.toggleSidebar": "サイドバーの表示を切り替え",
+  "common.date.tomorrow": "明日 {{time}}"
+}

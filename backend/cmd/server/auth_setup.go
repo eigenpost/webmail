@@ -1,0 +1,107 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"time"
+
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// secureCookies reports whether the session cookie's Secure attribute
+// should be set, read from IMAPIO_COOKIE_SECURE (default true -- any real
+// deployment MUST leave this at the default). Set to "false" only for
+// local development, where the frontend is served over plain HTTP (e.g.
+// a Vite dev server on http://localhost): browsers silently discard a
+// Secure cookie set over a non-HTTPS response, which otherwise makes every
+// login appear to succeed while every subsequent request comes back
+// unauthenticated.
+func secureCookies() bool {
+	return os.Getenv("IMAPIO_COOKIE_SECURE") != "false"
+}
+
+// setupAuth opens the pgx connection pool (IMAPIO_DATABASE_URL) and
+// constructs the auth.Service, sealing secrets with keyring and signing
+// access tokens with a key from IMAPIO_MASTER_KEY. Missing/invalid configuration is
+// logged as a warning, not fatal -- mirroring this project's existing
+// degrade-gracefully convention for the IMAP/SMTP/Sieve account wiring this
+// supersedes: the process keeps running and /healthz keeps working, only
+// the authenticated routes are left unmounted.
+func setupAuth(logger *slog.Logger, keyring *secrets.Keyring, locateSieve auth.SieveLocator, opts ...auth.ServiceOption) (pool *pgxpool.Pool, service auth.Service, store auth.Store, tokens *auth.TokenSigner, sieveFinder *auth.SieveFinder, ok bool) {
+	dbURL := os.Getenv("IMAPIO_DATABASE_URL")
+	if dbURL == "" {
+		logger.Warn("IMAPIO_DATABASE_URL not set; auth/account/IMAP/SMTP/Sieve routes will not be mounted")
+		return nil, nil, nil, nil, nil, false
+	}
+
+	tokens, err := auth.NewTokenSignerFromEnv()
+	if err != nil {
+		// Never log the raw IMAPIO_MASTER_KEY value or err's underlying
+		// detail beyond auth.NewTokenSignerFromEnv's own already-safe
+		// message (it never includes the key itself).
+		logger.Warn("could not derive the access-token key from IMAPIO_MASTER_KEY; auth/account/IMAP/SMTP/Sieve routes will not be mounted", "error", err)
+		return nil, nil, nil, nil, nil, false
+	}
+
+	connectCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	pool, err = pgxpool.New(connectCtx, dbURL)
+	if err != nil {
+		logger.Warn("could not open database connection pool; auth/account/IMAP/SMTP/Sieve routes will not be mounted", "error", err)
+		return nil, nil, nil, nil, nil, false
+	}
+	if err := pool.Ping(connectCtx); err != nil {
+		pool.Close()
+		logger.Warn("database not reachable; auth/account/IMAP/SMTP/Sieve routes will not be mounted", "error", err)
+		return nil, nil, nil, nil, nil, false
+	}
+
+	pgStore := auth.NewPostgresStore(pool)
+	finder := auth.NewSieveFinder(pgStore, locateSieve)
+	svc := auth.NewService(pgStore, keyring, tokens, append(opts, auth.WithSieveFinder(finder))...)
+
+	logger.Info("connected to auth database")
+	return pool, svc, pgStore, tokens, finder, true
+}
+
+// connectionCloser is the auth.ConnectionCloser for logout, account
+// removal and credential updates: it ends the live watches first, so none
+// reconnects with the old credentials, then closes the pool's sessions
+// Both run even if the first fails.
+type connectionCloser struct {
+	hub  auth.ConnectionCloser // nil until the hub exists
+	pool auth.ConnectionCloser
+	// statuses, when set, forgets an account's credential status whenever
+	// its connections are closed: the auth service closes them after every
+	// change it makes to the stored password or status.
+	statuses *credentialStatuses
+}
+
+func (c *connectionCloser) CloseAccount(ctx context.Context, accountID string) error {
+	err := c.close(func(cc auth.ConnectionCloser) error { return cc.CloseAccount(ctx, accountID) })
+	if c.statuses != nil {
+		c.statuses.forget(accountID)
+	}
+	return err
+}
+
+func (c *connectionCloser) CloseUser(ctx context.Context, userID string) error {
+	return c.close(func(cc auth.ConnectionCloser) error { return cc.CloseUser(ctx, userID) })
+}
+
+func (c *connectionCloser) close(do func(auth.ConnectionCloser) error) error {
+	var errs []error
+	for _, cc := range []auth.ConnectionCloser{c.hub, c.pool} {
+		if cc == nil {
+			continue
+		}
+		if err := do(cc); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}

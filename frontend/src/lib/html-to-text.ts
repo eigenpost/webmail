@@ -1,6 +1,7 @@
 /**
- * The plain-text alternative of a formatted message (specs/021 research R2; vectors in
- * contracts/ui.md). Paragraphs are separated by a blank line, lists become `- ` / `1. `
+ * The plain-text alternative of a formatted message (vectors in
+ * docs/api/compose-and-drafts.md#test-vectors-html-to-plain-text).
+ * Paragraphs are separated by a blank line, lists become `- ` / `1. `
  * lines (nested ones indented two spaces), links `text <url>`, quotes `> ` lines, tables
  * one line per row, and the signature follows a `-- ` line.
  */

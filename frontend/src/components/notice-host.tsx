@@ -15,10 +15,11 @@ import {
   type UndoKey,
 } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
+import { t, useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 /**
- * Holds the one bottom message (spec 014 FR-001..FR-004) and draws it. Mount once above
+ * Holds the one bottom message and draws it. Mount once above
  * the routes.
  *
  * Where it draws: a layout that wants the message centred on its own main area renders
@@ -43,7 +44,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const [undoKeyScreens, setUndoKeyScreens] = useState(0)
   // The message whose action is running (an Undo waiting on the server).
   const [busyId, setBusyId] = useState<number | null>(null)
-  // Moves in flight, oldest first: Z waits for the latest one's reply (R14).
+  // Moves in flight, oldest first: Z waits for the latest one's reply.
   const inFlight = useRef<{ undoRequested: boolean }[]>([])
 
   const close = useCallback((id: number) => {
@@ -51,7 +52,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   }, [])
 
   /** Runs `message`'s action once. One that returns a promise keeps the message, busy,
-   * until it settles: it closes on success; a failure reports itself (spec 014). */
+   * until it settles: it closes on success; a failure reports itself. */
   const runAction = useCallback(
     (message: NoticeSlotMessage) => {
       if (!message.action || ran.current.has(message.id)) return
@@ -85,7 +86,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
           return true
         }
         const message = shownRef.current
-        if (message?.action?.label !== 'Undo' || ran.current.has(message.id)) return false
+        if (message?.action?.label !== t('notices.undo') || ran.current.has(message.id)) return false
         runAction(message)
         return true
       },
@@ -119,6 +120,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
         text: input.text,
         action: input.action,
         duration: input.duration ?? DEFAULT_NOTICE_MS,
+        persistent: input.persistent ?? false,
         startedAt: input.startedAt ?? Date.now(),
       }
       setShown((current) => (replaces(current, next) ? next : current))
@@ -195,8 +197,9 @@ function NoticeHost({
   const [focused, setFocused] = useState(false)
   const remaining = useRef(message.duration)
   const shortcuts = usePreference('shortcuts')
-  const showsKey = undoKeyShown && shortcuts && action?.label === 'Undo'
-  const timed = !isPersistent(tone)
+  const translate = useT()
+  const showsKey = undoKeyShown && shortcuts && action?.label === translate('notices.undo')
+  const timed = !isPersistent(tone) && !message.persistent
   const paused = hovered || focused || busy
 
   useEffect(() => {
@@ -209,10 +212,12 @@ function NoticeHost({
     }
   }, [timed, paused, onClose, id])
 
+  // Above the reading area's tiles (z 40 and up) and their split handles (900), so an open compose
+  // never hides a message; below a tile being carried (2000).
   return (
     <div
       className={cn(
-        'pointer-events-none inset-x-0 bottom-[calc(var(--notice-bottom,0px)+1rem)] z-40 flex justify-center px-4',
+        'pointer-events-none inset-x-0 bottom-[calc(var(--notice-bottom,0px)+1rem)] z-[1500] flex justify-center px-4',
         fixed ? 'fixed' : 'absolute',
       )}
     >
@@ -225,10 +230,14 @@ function NoticeHost({
           if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
         }}
       >
+        {/* The notice's own layout drops the action to a second line in a narrow container. Here
+            its row is always the wide one: on a phone the message stays one line with Undo at its
+            end, and long text wraps before it. A finger's 44 px button sets the height there, so
+            the padding around it shrinks. */}
         <Notice
           tone={tone}
           onClose={() => onClose(id)}
-          className="border"
+          className="border pointer-coarse:py-0.5 [&>div]:flex [&>div>div:first-child]:flex-1 [&_[data-slot=notice-action]]:shrink-0"
           action={
             action && (
               <Button

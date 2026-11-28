@@ -1,21 +1,23 @@
 /**
- * `MessageView` shows one message from its structure (spec 017): it fetches
+ * `MessageView` shows one message from its structure: it fetches
  * `GET .../structure`, then only the part to show (the HTML body, else the text body)
  * and the embedded images that HTML references. Attachments are listed from the
  * structure and fetched one at a time when opened or saved; "Download original" and
  * "View raw source" fetch the whole message (`parts/-`). The content and its
  * per-message actions live in `message-content.tsx`, shared with the conversation's
- * cards (specs/022); the toolbar in `pane-toolbar.tsx`.
+ * cards; the toolbar in `pane-toolbar.tsx`.
  *
  * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
  * scripts or same-origin, under a CSP that blocks remote loads until "Load images".
  */
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import type { ComposeMode } from '@/components/message-list/types'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   CopyIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   FileCodeIcon,
   FlagIcon,
   FlagOffIcon,
@@ -29,14 +31,20 @@ import {
   ShieldAlertIcon,
   ShieldCheckIcon,
   Trash2Icon,
+  Undo2Icon,
+  MoreVerticalIcon,
 } from 'lucide-react'
 import { ApiError, isUidValidityChanged, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
 import { usePreference } from '@/hooks/use-preference'
 import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
+import { ScheduledBar } from '@/components/scheduled-bar'
 import { useMessageContent } from '@/hooks/use-message-content'
-import { PaneToolbar } from '@/components/pane-toolbar'
-import { FOLDS, paneCommand, type PaneAction } from '@/components/pane-action'
+import { PaneBottomBar, PaneMenu, PaneToolbar } from '@/components/pane-toolbar'
+import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
+import { FOLDS, LOCAL_MESSAGE_ACTIONS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
+import { ActionMenu } from '@/components/action-menu'
+import { useFilterLikeThisAction } from '@/components/filter-like-this-action'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,8 +56,11 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { formatAddress } from '@/lib/reply'
 import { cn } from '@/lib/utils'
-import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
+import { useCopyTo } from '@/hooks/use-copy-to'
+import { needingServer, useOfflineReason } from '@/context/connection-context'
+import { useT } from '@/i18n'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import type { Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 import {
@@ -64,6 +75,7 @@ import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
 import {
   clearJunkKeyword,
   describeActionError,
+  cantUndo,
   describeMove,
   isComposeOnlyFolder,
   markOneSpam,
@@ -72,19 +84,20 @@ import type { MoveKind } from '@/components/message-list/types'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 
-/** The toolbar's actions for `App.tsx`'s keyboard shortcuts (spec 020 R6, R13): its
+/** The toolbar's actions for `App.tsx`'s keyboard shortcuts: its
  * own handlers, doing nothing while the toolbar has the action disabled or hidden. */
 export interface MessageViewHandle {
-  reply: () => void
-  replyAll: () => void
-  forward: () => void
+  /** Each starts compose and says so; false while the message isn't ready. */
+  reply: () => boolean
+  replyAll: () => boolean
+  forward: () => boolean
   /** E: Archive (Unarchive in Archive). */
   archive: () => void
   /** #: Delete, asking first when confirm delete says so. */
   delete: () => void
   /** U, when the message is read: Mark unread. */
   markUnread: () => void
-  /** !: Spam (Not spam in Spam), where the account has a Spam folder (specs/023). */
+  /** !: Spam (Not spam in Spam), where the account has a Spam folder. */
   spam: () => void
 }
 
@@ -95,8 +108,8 @@ export interface MessageViewProps {
    * differ from the folder open in the list). */
   folder: string | null
   uid: number | null
-  /** `folder`'s UIDVALIDITY when `uid` was listed: sent with every action here
-   * (specs/012). */
+  /** `folder`'s UIDVALIDITY when `uid` was listed: sent with every action here, so the
+   * server refuses one meant for a renumbered folder. */
   uidValidity?: number
   /** An action was refused with `uid_validity_changed` (the folder's numbering
    * changed): `App.tsx` reloads the list. Called once per refused action, with the
@@ -113,11 +126,11 @@ export interface MessageViewProps {
    * `App.tsx`'s one shared `useFolders` call) — Archive/Delete only render when the
    * corresponding entry is non-null (hidden, not disabled). Also used to determine
    * whether `folder` *is* Trash, gating "Permanently delete"
-   * (FR-015 — never offered outside Trash). */
+   * (never offered outside Trash). */
   specialFolders?: SpecialFolders | null
   /**
-   * The full account-wide folder list (User Story 4, `copy-to-folder-dialog.tsx`'s
-   * destination picker, research.md §8) — the same `Folder[]` `App.tsx`'s one shared
+   * The full account-wide folder list (the Move to and Copy to pickers) — the same
+   * `Folder[]` `App.tsx`'s one shared
    * `useFolders` call already fetches, passed down rather than re-fetched here.
    *
    * Optional (defaults to `null`, under which the copy dialog shows a "no
@@ -127,8 +140,7 @@ export interface MessageViewProps {
    * real destinations in the running app.
    */
   folders?: Folder[] | null
-  /** Every connected mailbox's address, lower-cased: a reply never goes to these
-   * (specs/018 research R3). */
+  /** Every connected mailbox's address, lower-cased: a reply never goes to these. */
   ownAddresses?: string[]
   /** Called with the compose's initial values when Reply, Reply all, Forward or
    * Forward as attachment is chosen — `App.tsx` passes them to `ComposeView`. */
@@ -142,7 +154,7 @@ export interface MessageViewProps {
    * `App.tsx` puts the row back into the list. */
   onMessageRestored?: (folder: string, uid: number, newUid: number | null, uidValidity?: number) => void
   /** Called just before the archive/delete/permanent-delete request for `folder:uid`,
-   * so `App.tsx` can note the message to open next while the list still has it (F10). */
+   * so `App.tsx` can note the message to open next while the list still has it. */
   onMoveStart?: (folder: string, uid: number) => void
   /** Called after a successful "Mark unread" — `App.tsx` uses this to sync
    * `message-list.tsx`'s accumulated row state, which this action has no other way
@@ -158,6 +170,9 @@ export interface MessageViewProps {
   /** The body request for `folder:uid` succeeded (the message exists): `App.tsx`
    * marks it read then, so a missing message sends no flag request. */
   onLoaded?: (folder: string, uid: number) => void
+  /** Reply, Reply all or Forward chosen on this message's row: started once it has loaded. */
+  composeOnLoad?: ComposeMode
+  onComposeStarted?: () => void
   /** The body request for `folder:uid` returned 404: the message is gone. */
   onNotFound?: (folder: string, uid: number) => void
   /** Called after any successful mark-unread/archive/delete — these can change a
@@ -166,10 +181,10 @@ export interface MessageViewProps {
    * learn about. */
   onFoldersChanged?: () => void
   /** The open message was deleted or moved elsewhere while it was shown (a live
-   * update, specs/010 US5): show that instead of the message. */
+   * update): show that instead of the message. */
   gone?: boolean
   /** The message a URL names couldn't be opened (not found, or the folder's numbering
-   * changed): this text shows instead, with "Back to the list" (spec 020 R9). */
+   * changed): this text shows instead, with "Back to the list". */
   missing?: string
   /** "Back to the list" in the `gone` and `missing` states. */
   onBackToList?: () => void
@@ -184,17 +199,24 @@ export interface MessageViewProps {
    * the position/total, this component just renders whatever string it's given). */
   positionLabel?: string
   /** Back to the list, shown in the header when the message fills the content area
-   * (below 1024 px, spec 015). */
+   * (below 1024 px). */
   onBack?: () => void
   /** Closes the message, shown at the toolbar's end while the list is beside it (owner,
    * 2026-10-27: Esc was the only way to close it). */
   onClose?: () => void
   /** Rows are ticked in the list: the selection bar owns the message actions, so the
-   * toolbar keeps only Back, Previous/Next and the reply group (019 R12). */
+   * toolbar keeps only Back, Previous/Next and the reply group. */
   listSelecting?: boolean
+  /** "Open in new window" in More and the right-click menu. */
+  onOpenInWindow?: () => void
+  /** Back's name; when set, Back shows at any width (a window of its own, where Back leaves for the
+   * mailbox). */
+  backLabel?: string
+  /** Previous, Next and the position; off where there is no list to step through. */
+  showNavigation?: boolean
 }
 
-/** The message fills the pane (019 R13, as Gmail): toolbar, header, body and attachments
+/** The message fills the pane (as Gmail): toolbar, header, body and attachments
  * span its width; an HTML mail centres itself on its own background, plain text keeps 72ch. */
 const READING_COLUMN = 'flex w-full flex-1 flex-col'
 
@@ -234,6 +256,8 @@ export function MessageView({
   flags,
   onFlagsChanged,
   onLoaded,
+  composeOnLoad,
+  onComposeStarted,
   onNotFound,
   onFoldersChanged,
   onPrevious,
@@ -247,12 +271,18 @@ export function MessageView({
   onBack,
   onClose,
   listSelecting = false,
+  onOpenInWindow,
+  backLabel,
+  showNavigation = true,
 }: MessageViewProps) {
-  // Results go to the bottom message (spec 014). The pane's last message, and its
+  // Results go to the bottom message. The pane's last message, and its
   // Undo, close when the pane unmounts (the mailbox remounts per account).
   const notify = useNotify()
-  // Z pressed while a move is in flight undoes it once its reply arrives (R14).
+  const t = useT()
+  const offlineReason = useOfflineReason()
+  // Z pressed while a move is in flight undoes it once its reply arrives.
   const undoKey = useUndoKey()
+  const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
   const lastNotice = useRef<(() => void) | null>(null)
   function report(input: NotifyInput) {
     lastNotice.current = notify(input)
@@ -282,53 +312,58 @@ export function MessageView({
   const confirmDelete = usePreference('confirmDelete')
   const undoSeconds = usePreference('undoSeconds')
   const [actionPending, setActionPending] = useState(false)
-  const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
-  // Delete waiting on "Delete message?" (confirm delete "always", spec 020 R11).
+  // Delete waiting on "Delete message?" (confirm delete "always").
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [permanentDeletePending, setPermanentDeletePending] = useState(false)
   const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
   // The message whose archive/delete is in flight: its own move answers a live
-  // "removed" for it, so `gone` is not shown meanwhile (F10).
+  // "removed" for it, so `gone` is not shown meanwhile.
   const [movingKey, setMovingKey] = useState<string | null>(null)
-  // Back is for the one-pane layout only (below 1024 px, spec 015; or the reading pane
-  // off, spec 020 R11).
+  // Back is for the one-pane layout only (below 1024 px, or the reading pane off).
   const layoutMode = useLayoutMode()
   const singlePane = useSinglePane()
-  const showBack = onBack !== undefined && singlePane
-  // Phones get the compact header (019 R15): the mail keeps most of the screen.
+  const showBack = onBack !== undefined && (singlePane || backLabel !== undefined)
+  // Phones get the compact header: the mail keeps most of the screen.
   const compact = layoutMode === 'phone'
   // Flag/Unflag's result for a message, until another message opens.
   const [flagOverride, setFlagOverride] = useState<{ key: string; flagged: boolean } | null>(null)
 
   useEffect(() => {
     setActionPending(false)
-    setCopyDialogOpen(false)
     setPermanentDeleteOpen(false)
     setPermanentDeletePending(false)
     setPermanentDeleteError(null)
     setConfirmDeleteOpen(false)
   }, [accountId, folder, uid, uidValidity])
 
+  // A message waiting in Scheduled isn't received mail: no answering, forwarding or filing it.
+  // Its bar takes it out of the schedule instead; Delete stays, and ends the schedule with it.
+  const isScheduled =
+    folder !== null && folderRole(folder, folders?.find((candidate) => candidate.name === folder)?.attributes ?? []) === 'scheduled'
+
   // Here, above the early returns, as hooks must be. `ready` is exactly the render that
   // shows the toolbar with Reply enabled, so the handlers below never run for a render
   // that returned early.
   useImperativeHandle(ref, () => {
-    const ready = state.status === 'done' && openKey !== null && !(gone && movingKey !== openKey)
+    const ready = state.status === 'done' && openKey !== null && !(gone && movingKey !== openKey) && !isScheduled
     // The toolbar's message group: shown once a message is open and no rows are ticked.
     const acts = openKey !== null && !(gone && movingKey !== openKey) && !listSelecting && !actionPending
     return {
       reply: () => {
         if (ready) void content.reply('reply')
+        return ready
       },
       replyAll: () => {
         if (ready) void content.reply('replyAll')
+        return ready
       },
       forward: () => {
         if (ready) void content.forward()
+        return ready
       },
       archive: () => {
-        if (acts) void handleArchiveToggle()
+        if (acts && !isScheduled) void handleArchiveToggle()
       },
       delete: () => {
         if (acts) requestDelete()
@@ -337,18 +372,41 @@ export function MessageView({
         if (acts && !folderIgnoresReadState(folder ?? '', folders)) void handleMarkUnread()
       },
       spam: () => {
-        if (acts) handleSpam()
+        if (acts && !isScheduled) void handleSpam()
       },
     }
   })
+  // A Reply, Reply all or Forward chosen on the row, once this message is ready for it.
+  const readyToCompose = state.status === 'done' && openKey !== null && !(gone && movingKey !== openKey)
+  const startCompose = useEffectEvent((mode: ComposeMode) => {
+    onComposeStarted?.()
+    if (mode === 'forward') void content.forward()
+    else void content.reply(mode)
+  })
+  useEffect(() => {
+    if (composeOnLoad !== undefined && readyToCompose) startCompose(composeOnLoad)
+  }, [composeOnLoad, readyToCompose])
+
+  // Copy to: a folder submenu beside Move to.
+  const copyAction = useCopyTo({
+    accountId,
+    folder,
+    uid,
+    uidValidity,
+    folders,
+    icon: <CopyIcon />,
+    onUidValidityChanged,
+  })
+
+  const filterLikeAction = useFilterLikeThisAction(content.headerFrom?.[0])
 
   if (gone && movingKey !== openKey) {
     return (
       <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
-        <span>Message removed</span>
+        <span>{t('reading.message.removed')}</span>
         {onBackToList && (
           <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
-            Back to the list
+            {t('reading.message.backToList')}
           </Button>
         )}
       </div>
@@ -361,7 +419,7 @@ export function MessageView({
         <span>{missing}</span>
         {onBackToList && (
           <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
-            Back to the list
+            {t('reading.message.backToList')}
           </Button>
         )}
       </div>
@@ -370,9 +428,11 @@ export function MessageView({
 
   if (uid === null || folder === null) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
+      // A phone never shows an empty reading pane: this only ever flashed behind the list while the
+      // message slid away on Back.
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground max-md:hidden">
         <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
-        <p className="text-sm">No message selected</p>
+        <p className="text-sm">{t('reading.message.noneSelected')}</p>
       </div>
     )
   }
@@ -389,33 +449,53 @@ export function MessageView({
   // Sent and Drafts: no "Mark unread".
   const showsReadState = !folderIgnoresReadState(currentFolder, folders)
 
-  // FR-015: "Permanently delete" is only ever offered for a message in Trash itself —
+  // "Permanently delete" is only ever offered for a message in Trash itself —
   // determined by comparing its folder against specialFolders.trash, same
   // resolved-name source every other Archive/Delete affordance in this component
-  // already reads from (research.md §3's "derive from the server, don't guess").
+  // already reads from: derived from the server, never guessed.
   const isViewingTrash = specialFolders?.trash != null && currentFolder === specialFolders.trash
 
-  // Spam / Not spam (specs/023): only with a Spam folder; in Spam it is Not spam, back
+  // Spam / Not spam: only with a Spam folder; in Spam it is Not spam, back
   // to Inbox.
   const spamFolder = junkFolderName(folders)
   const isViewingSpam = spamFolder !== null && currentFolder === spamFolder
+  // In Spam without an Inbox, Not spam has nowhere to go: it shows, disabled, with why.
+  const notSpamNoInbox = isViewingSpam && inboxFolderName(folders) === null
   const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null =
-    spamFolder === null
+    spamFolder === null || notSpamNoInbox
       ? null
       : isViewingSpam
-        ? inboxFolderName(folders) === null
-          ? null
-          : { destFolder: 'INBOX', kind: 'not_spam' }
+        ? { destFolder: 'INBOX', kind: 'not_spam' }
         : { destFolder: spamFolder, kind: 'spam' }
 
-  function handleSpam() {
-    if (spamMove) void moveOpenMessage(spamMove.destFolder, spamMove.kind)
+  /** Report spam with no Spam folder makes one first. */
+  async function handleSpam() {
+    if (notSpamNoInbox) return
+    if (spamMove) {
+      await moveOpenMessage(spamMove.destFolder, spamMove.kind)
+      return
+    }
+    const junk = await folderFor('junk', null)
+    if (junk) await moveOpenMessage(junk, 'spam')
   }
 
   async function handleArchiveToggle() {
-    const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
+    // Straight on when the folder is there; only a missing one waits to be made.
+    const destFolder = isViewingArchive ? 'INBOX' : (specialFolders?.archive ?? (await folderFor('archive', null)))
     if (!destFolder) return
     await moveOpenMessage(destFolder, isViewingArchive ? 'unarchived' : 'archived')
+  }
+
+  /** The folder for `role`, made first when the account has none; `null` once the
+   * reason it couldn't be is shown. */
+  async function folderFor(role: EnsurableRole, known: string | null | undefined): Promise<string | null> {
+    const startedAt = Date.now()
+    try {
+      return await ensureFolder(role, known)
+    } catch (err) {
+      showActionError(err, startedAt)
+      return null
+    }
   }
 
   /** Moves the open message to `destFolder` (archive, unarchive, delete) and reports
@@ -426,7 +506,7 @@ export function MessageView({
     const startedAt = Date.now()
     const undoable = undoKey?.startUndoable()
     try {
-      // Spam and Not spam go through the bulk route's own actions (specs/023).
+      // Spam and Not spam go through the bulk route's own actions.
       const moved =
         kind === 'spam' || kind === 'not_spam'
           ? await markOneSpam(accountId, currentFolder, currentUid, uidValidity, kind === 'spam')
@@ -460,9 +540,9 @@ export function MessageView({
   function reportMoved(move: PaneMove, startedAt: number, undoNow: boolean) {
     report({
       tone: 'neutral',
-      text: describeMove(move.kind, move.destFolder),
+      text: move.newUid === null ? cantUndo(describeMove(move.kind, move.destFolder)) : describeMove(move.kind, move.destFolder),
       startedAt,
-      action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => undoMove(move) },
+      action: move.newUid === null ? undefined : { label: t('notices.undo'), onAction: () => undoMove(move) },
       duration: undoSeconds * 1000,
       runNow: undoNow,
     })
@@ -495,7 +575,7 @@ export function MessageView({
         tone: 'danger',
         text: describeActionError(err),
         startedAt,
-        action: retry && { label: 'Retry', onAction: retry },
+        action: retry && { label: t('reading.actions.retry'), onAction: retry },
       })
       if (isUidValidityChanged(err)) onUidValidityChanged?.(move.destFolder)
     }
@@ -520,7 +600,7 @@ export function MessageView({
   /** Delete: to Trash, asking first with confirm delete "always"; already in Trash, for good,
    * always asking, since a move to the same folder is an error and can't be undone anyway. */
   function requestDelete() {
-    if (!specialFolders?.trash) return
+    if (!specialFolders) return
     if (isViewingTrash) {
       setPermanentDeleteOpen(true)
       return
@@ -533,11 +613,11 @@ export function MessageView({
   }
 
   async function handleDelete() {
-    if (!specialFolders?.trash) return
-    await moveOpenMessage(specialFolders.trash, 'deleted')
+    const trash = specialFolders?.trash ?? (await folderFor('trash', null))
+    if (trash) await moveOpenMessage(trash, 'deleted')
   }
 
-  /** Permanently removes the open message from Trash (FR-014/FR-015) — distinct from
+  /** Permanently removes the open message from Trash — distinct from
    * `handleDelete` above, which only ever moves a message *into* Trash. The caller
    * (the AlertDialog confirmation below) is responsible for the confirmation step
    * BEFORE this runs. Uses its own pending/error state (rather than the header's shared
@@ -617,11 +697,11 @@ export function MessageView({
   const command = paneCommand
 
   const moveAction: PaneAction | null =
-    moveDestinations.length > 0
+    moveDestinations.length > 0 && !isScheduled
       ? {
           kind: 'folders',
           id: 'move',
-          label: 'Move',
+          label: t('reading.actions.moveTo'),
           icon: <FolderInputIcon />,
           disabled: actionPending,
           destinations: moveDestinations,
@@ -629,124 +709,199 @@ export function MessageView({
         }
       : null
 
-  // The toolbar, in groups, left to right (019 R14). `fold` actions move into the top of
+  // The toolbar, in groups, left to right. `fold` actions move into the top of
   // More as the header narrows, from the right end; Reply stays. While rows are ticked
-  // in the list only the reply group shows, unfolded, since More is gone (019 R12).
-  const replyGroup: PaneAction[] = [
-    command('reply', 'Reply', <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded, labelled: 'reply' }),
-    command('replyAll', 'Reply all', <ReplyAllIcon />, () => void content.reply('replyAll'), {
+  // in the list only the reply group shows, unfolded, since More is gone.
+  const replyGroup: PaneAction[] = isScheduled ? [] : [
+    command('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void content.reply('reply'), { disabled: !loaded, labelled: 'reply' }),
+    command('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void content.reply('replyAll'), {
       disabled: !loaded,
       fold: 'replyAll',
     }),
-    command('forward', 'Forward', <ForwardIcon />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
+    command('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
   ]
+  // Archive, Delete and Spam show once the account's folders are known; one it lacks is
+  // made on first use.
   const messageGroup: PaneAction[] = [
-    specialFolders?.archive
+    !isViewingTrash && !isScheduled && specialFolders
       ? command(
           'archive',
-          isViewingArchive ? 'Unarchive' : 'Archive',
+          isViewingArchive ? t('reading.actions.unarchive') : t('reading.actions.archive'),
           isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
           () => void handleArchiveToggle(),
           { disabled: actionPending, fold: 'archive', labelled: 'actions' },
         )
       : null,
-    specialFolders?.trash
-      ? command('delete', 'Delete', <Trash2Icon />, requestDelete, {
+    // In Trash a message can only come back or go for good: Restore, and Delete forever… in
+    // Delete's place, red because it can't be undone.
+    isViewingTrash
+      ? command('restore', t('reading.actions.restore'), <Undo2Icon className="rtl:-scale-x-100" />, () => void moveOpenMessage('INBOX', 'moved'), {
           disabled: actionPending,
-          fold: 'delete',
+          fold: 'archive',
           labelled: 'actions',
         })
       : null,
-    command('flag', flagged ? 'Unflag' : 'Flag', flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
+    specialFolders
+      ? command('delete', isViewingTrash ? t('reading.actions.deleteForeverMenu') : t('reading.actions.delete'), <Trash2Icon />, requestDelete, {
+          disabled: actionPending,
+          fold: 'delete',
+          labelled: 'actions',
+          destructive: isViewingTrash,
+        })
+      : null,
+    showsReadState
+      ? command('markUnread', t('reading.actions.markUnread'), <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending, fold: 'unread' })
+      : null,
+    command('flag', flagged ? t('reading.actions.unflag') : t('reading.actions.flag'), flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
       disabled: actionPending,
       fold: 'flag',
     }),
-    spamMove
+    !isScheduled && (spamMove || notSpamNoInbox || (folders && spamFolder === null))
       ? command(
           'spam',
-          spamMove.kind === 'spam' ? 'Spam' : 'Not spam',
-          spamMove.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
-          handleSpam,
-          { disabled: actionPending, fold: 'spam' },
+          isViewingSpam ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
+          isViewingSpam ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
+          () => void handleSpam(),
+          {
+            disabled: actionPending || notSpamNoInbox,
+            unavailableReason: notSpamNoInbox ? t('notices.unavailable.noInbox') : undefined,
+            fold: 'spam',
+          },
         )
       : null,
   ].filter((action) => action !== null)
-  const toolbarGroups: PaneAction[][] = listSelecting
-    ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
-    : [replyGroup, messageGroup]
-  // Always in More; Move and Copy to folder first, side by side (spec 020 R13).
-  const copyAction = command('copy', 'Copy to folder', <CopyIcon />, () => setCopyDialogOpen(true))
-  const menuGroups: PaneAction[][] = [
-    moveAction ? [moveAction, copyAction] : [copyAction],
+  const toolbarGroups: PaneAction[][] = (
+    listSelecting ? [replyGroup.map((action) => ({ ...action, fold: undefined }))] : [replyGroup, messageGroup]
+  )
+    .filter((group) => group.length > 0)
+    .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
+  // Always in More; Move to and Copy to first, side by side.
+  const menuGroups: PaneAction[][] = ([
+    [moveAction, isScheduled ? null : copyAction, isScheduled ? null : filterLikeAction].filter((action) => action !== null),
     [
-      command('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, content.forwardAsAttachment, {
-        disabled: !loaded || uidValidity === undefined,
-      }),
-      ...(showsReadState
-        ? [command('markUnread', 'Mark unread', <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending })]
-        : []),
-    ],
-    [
-      command('download', 'Download', <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
-      command('print', 'Print', <PrinterIcon />, content.print, { disabled: !loaded }),
-      command('raw', 'View raw source', <FileCodeIcon />, () => void content.viewRaw()),
-    ],
-    ...(isViewingTrash
-      ? [
-          [
-            command('permanentDelete', 'Permanently delete', <Trash2Icon />, () => setPermanentDeleteOpen(true), {
-              destructive: true,
+      ...(isScheduled
+        ? []
+        : [
+            command('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
+              disabled: !loaded || uidValidity === undefined,
             }),
-          ],
-        ]
-      : []),
-  ]
+          ]),
+    ],
+    [
+      // A phone has no windows to open.
+      ...(onOpenInWindow && !compact
+        ? [command('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, onOpenInWindow)]
+        : []),
+      command('download', t('reading.actions.download'), <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
+      command('print', t('reading.actions.print'), <PrinterIcon />, content.print, { disabled: !loaded }),
+      command('raw', t('reading.actions.viewSource'), <FileCodeIcon />, () => void content.viewRaw()),
+    ],
+  ] satisfies PaneAction[][])
+    .filter((group) => group.length > 0)
+    .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
+
+  // On a phone the bottom bar holds what is done to message after message, in the thumb's reach:
+  // Archive (or Restore), Unread, Reply and More. Delete waits in More, where a stray tap can't
+  // reach it, with Move, Flag and Spam; the rest is in the menu on the message's header.
+  const allActions = [...toolbarGroups.flat(), ...menuGroups.flat()]
+  const pick = (ids: string[]) => ids.flatMap((id) => allActions.filter((action) => action.id === id))
+  const bottomActions = pick(['archive', 'restore', 'markUnread', 'reply']).map((action) =>
+    action.id === 'markUnread' ? { ...action, short: t('list.row.unread') } : action,
+  )
+  const bottomMenu = [pick(['delete', 'move', 'flag', 'spam'])].filter((group) => group.length > 0)
+  const headerMenu = [
+    pick(['replyAll', 'forward', 'forwardAttachment']),
+    pick(['copy', 'filterLike']),
+    pick(['download', 'print', 'raw']),
+  ].filter((group) => group.length > 0)
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-auto">
-      <div className={READING_COLUMN}>
-        {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
-        <div className={cn('@container flex flex-col gap-1 border-b', compact ? 'px-3 pt-1 pb-2' : 'p-3')}>
-          <PaneToolbar
-            onBack={showBack ? onBack : undefined}
-            onPrevious={onPrevious}
-            onNext={onNext}
-            hasPrevious={hasPrevious}
-            hasNext={hasNext}
-            positionLabel={positionLabel}
-            listSelecting={listSelecting}
-            label="Message actions"
-            groups={toolbarGroups}
-            // Before More: the line shows while the whole reply group does.
-            menuGroups={listSelecting ? null : menuGroups}
-            moreDivider={FOLDS.forward}
-            onClose={onClose}
-          />
-          <MessageHeader
-            key={currentKey}
-            subject={content.subject}
-            from={content.headerFrom}
-            to={content.headerTo}
-            cc={content.headerCc}
-            date={content.rawDate}
-            ownAddresses={ownAddresses}
-            compact={compact}
-          />
-        </div>
-
-        <MessageBody content={content} />
+    <div className="flex h-full min-w-0 flex-col">
+      {/* The pane bar, which stays put while the message scrolls. Also the container the
+          toolbar folds by: the pane's own width, not the viewport's. */}
+      <div className="@container flex h-pane-bar shrink-0 flex-col justify-center border-b px-3">
+        <PaneToolbar
+          onBack={showBack ? onBack : undefined}
+          backLabel={backLabel}
+          showNavigation={showNavigation}
+          navigationAtEnd={compact}
+          onPrevious={onPrevious}
+          onNext={onNext}
+          hasPrevious={hasPrevious}
+          hasNext={hasNext}
+          positionLabel={positionLabel}
+          listSelecting={listSelecting}
+          label={t('reading.actions.messageActions')}
+          groups={compact ? [] : toolbarGroups}
+          // Before More: the line shows while the whole reply group does.
+          menuGroups={listSelecting || compact ? null : menuGroups}
+          moreDivider={compact ? undefined : FOLDS.forward}
+          onClose={onClose}
+        />
       </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className={READING_COLUMN}>
+          {isScheduled && (
+            <ScheduledBar
+              accountId={accountId}
+              folder={currentFolder}
+              uid={currentUid}
+              uidValidity={uidValidity}
+              folders={folders}
+              onEdit={onReply}
+              onLeft={() => onMessageMoved?.(currentFolder, currentUid)}
+              onFoldersChanged={onFoldersChanged}
+              className="mx-3 mt-3 py-2"
+            />
+          )}
+          {/* Starts as far below the bar as the list's search does. */}
+          <div className={cn('border-b px-3', compact ? 'pt-2 pb-2' : 'pb-3')}>
+            <ActionMenu groups={listSelecting ? [] : paneMenuGroups(regroup([...toolbarGroups, ...menuGroups].flat(), MESSAGE_MENU_GROUPS))}>
+              <div>
+              <MessageHeader
+                personMenu
+                onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
+                key={currentKey}
+                subject={content.subject}
+                from={content.headerFrom}
+                to={content.headerTo}
+                cc={content.headerCc}
+                date={content.rawDate}
+                ownAddresses={ownAddresses}
+                compact={compact}
+                actions={
+                  compact && !listSelecting ? (
+                    <div className="flex shrink-0 items-center gap-0.5 self-start">
+                      {headerMenu.length > 0 && (
+                        <PaneMenu
+                          label={t('reading.actions.more')}
+                          groups={headerMenu}
+                          trigger={(props) => (
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} {...props}>
+                              <MoreVerticalIcon />
+                            </Button>
+                          )}
+                        />
+                      )}
+                    </div>
+                  ) : undefined
+                }
+              />
+              </div>
+            </ActionMenu>
+          </div>
 
-      <CopyToFolderDialog
-        open={copyDialogOpen}
-        onOpenChange={setCopyDialogOpen}
-        accountId={accountId}
-        folder={currentFolder}
-        uid={currentUid}
-        uidValidity={uidValidity}
-        onUidValidityChanged={onUidValidityChanged}
-        folders={folders}
-      />
+          <MessageBody content={content} />
+        </div>
+      </div>
+      {compact && (
+        <PaneBottomBar
+          label={t('reading.actions.messageActions')}
+          actions={listSelecting ? [] : bottomActions}
+          menuGroups={listSelecting || bottomMenu.length === 0 ? null : bottomMenu}
+        />
+      )}
+
 
       <ConfirmDeleteDialog
         open={confirmDeleteOpen}
@@ -759,8 +914,8 @@ export function MessageView({
       <AlertDialog open={permanentDeleteOpen} onOpenChange={handlePermanentDeleteOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Permanently delete this message?</AlertDialogTitle>
-            <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
+            <AlertDialogTitle>{t('reading.messageView.deleteForeverTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('reading.messageView.cantUndo')}</AlertDialogDescription>
           </AlertDialogHeader>
           {permanentDeleteError && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -768,13 +923,13 @@ export function MessageView({
             </div>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={permanentDeletePending}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={permanentDeletePending}>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={permanentDeletePending}
               onClick={() => void handlePermanentDeleteConfirm()}
             >
-              {permanentDeletePending ? 'Deleting…' : 'Permanently delete'}
+              {permanentDeletePending ? t('reading.messageView.deleting') : t('reading.messageView.deleteForever')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

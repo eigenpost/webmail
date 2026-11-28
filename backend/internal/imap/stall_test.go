@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
 )
 
 // stallCounter installs an OnStall handler on s and counts its calls.
@@ -31,7 +31,7 @@ func connectPlain(t *testing.T, srv *fakeIMAPServer) (*Session, context.Context)
 
 // TestOnStall_FiresOnceOnSilentCommand: a command the server never answers
 // reports one stall after the stall interval, long before the command
-// timeout (specs/013 research.md R2, early probe).
+// timeout, so the pool can probe the server early.
 func TestOnStall_FiresOnceOnSilentCommand(t *testing.T) {
 	srv := newFakeIMAPServer(t, withHangCommand("LIST"))
 	defer srv.Close()

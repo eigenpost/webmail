@@ -1,5 +1,5 @@
 /**
- * The formatted message editor (specs/021 research R1, contracts/ui.md "Editor"). Loaded
+ * The formatted message editor. Loaded
  * lazily with compose, so TipTap stays out of the main bundle. The schema is the safety
  * boundary: paste and drafts are parsed into paragraphs, line breaks, bold, italic,
  * underline, lists, quotes, http/https/mailto links and `data:` PNG/JPEG/GIF pictures, and
@@ -7,9 +7,12 @@
  * toolbar is portalled into the compose footer (`toolbarHost`) so it stays put while the
  * message scrolls.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { EditorContent, Node, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import { EditorContent, Extension, Node, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
 import {
   BoldIcon,
@@ -28,16 +31,19 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Toggle } from '@/components/ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isAllowedLink } from '@/lib/compose-link'
 import { SIGNATURE_CLASS } from '@/lib/html-to-text'
+import { useT } from '@/i18n'
+import { cn } from '@/lib/utils'
 import { LinkDialog } from './link-dialog'
 import { QuotedOriginalNode } from './quoted-original'
 
-/** The account's signature as one block (specs/021 R7): editable like any text, and
+/** The account's signature as one block: editable like any text, and
  * written as `div.imapio-signature` so the plain-text part puts `-- ` above it. */
 const SignatureNode = Node.create({
   name: 'signature',
@@ -52,16 +58,52 @@ const SignatureNode = Node.create({
   },
 })
 
+/** `dir="auto"` on each paragraph, and on each list as a whole so its bullets sit on the side
+ * its first item reads from. */
+function directionDecorations(doc: ProseMirrorNode): DecorationSet {
+  const decorations: Decoration[] = []
+  doc.descendants((node, pos) => {
+    const isList = node.type.name === 'bulletList' || node.type.name === 'orderedList'
+    if (!isList && !node.isTextblock) return true
+    decorations.push(Decoration.node(pos, pos + node.nodeSize, { dir: 'auto' }))
+    return false
+  })
+  return DecorationSet.create(doc, decorations)
+}
+
+/** Each paragraph is written in the direction of its own first letter, whatever the
+ * interface's: an Arabic line reads right to left in an English Imapio. Only the editor shows
+ * it; the HTML sent and saved is unchanged. Tiptap's own text direction option would write
+ * `dir` into every element of the sent mail. */
+const AutoDirection = Extension.create({
+  name: 'autoDirection',
+  addProseMirrorPlugins() {
+    const key = new PluginKey<DecorationSet>('autoDirection')
+    return [
+      new Plugin<DecorationSet>({
+        key,
+        state: {
+          init: (_config, state) => directionDecorations(state.doc),
+          apply: (tr, previous) => (tr.docChanged ? directionDecorations(tr.doc) : previous),
+        },
+        props: {
+          decorations: (state) => key.getState(state),
+        },
+      }),
+    ]
+  },
+})
+
 /** The pictures the schema keeps: embedded PNG, JPEG or GIF, never a remote address. */
 const PICTURE_SRC = /^data:image\/(?:png|jpeg|gif);base64,[A-Za-z0-9+/=\s]+$/
 
 /** The widest a picture starts, in CSS pixels; a larger one is scaled down. */
 const PICTURE_MAX_WIDTH = 320
 
-/** A picture over this many bytes is refused (contracts/ui.md). */
+/** A picture over this many bytes is refused. */
 const PICTURE_MAX_BYTES = 200 * 1024
 
-/** An embedded picture (specs/021 R7: signature logos). `cid` is the Content-ID a reopened
+/** An embedded picture (signature logos). `cid` is the Content-ID a reopened
  * draft sent it under, kept so the next save reuses that part. */
 const ImageNode = Node.create({
   name: 'image',
@@ -138,10 +180,9 @@ export interface RichEditorProps {
 }
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
-const MOD = IS_MAC ? '⌘' : 'Ctrl+'
 
 export default function RichEditor({
-  label = 'Message',
+  label,
   initialHtml,
   onChange,
   autoFocus,
@@ -152,6 +193,7 @@ export default function RichEditor({
   minHeight = 'compose',
   pictures,
 }: RichEditorProps) {
+  const t = useT()
   const [linkOpen, setLinkOpen] = useState(false)
   const pictureInput = useRef<HTMLInputElement>(null)
   const editor = useEditor({
@@ -175,6 +217,7 @@ export default function RichEditor({
       QuotedOriginalNode,
       SignatureNode,
       ImageNode,
+      AutoDirection,
     ],
     content: initialHtml,
     editable,
@@ -183,9 +226,9 @@ export default function RichEditor({
       attributes: {
         role: 'textbox',
         'aria-multiline': 'true',
-        'aria-label': label,
+        'aria-label': label ?? t('compose.message'),
         class:
-          `${minHeight === 'small' ? 'min-h-16' : 'min-h-48'} text-sm leading-relaxed outline-none [&_p]:my-3 [&_p:first-child]:mt-0 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_li_p]:my-0 [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_a]:text-primary [&_a]:underline [&_img]:inline-block [&_img]:max-w-full [&_img.ProseMirror-selectednode]:outline-2 [&_img.ProseMirror-selectednode]:outline-ring`,
+          `${minHeight === 'small' ? 'min-h-16' : 'min-h-48'} text-sm leading-relaxed outline-none [&_p]:my-3 [&_p:first-child]:mt-0 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:ps-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:ps-6 [&_li_p]:my-0 [&_blockquote]:my-3 [&_blockquote]:border-s-2 [&_blockquote]:ps-3 [&_blockquote]:text-muted-foreground [&_a]:text-brand-text [&_a]:underline [&_img]:inline-block [&_img]:max-w-full [&_img.ProseMirror-selectednode]:outline-2 [&_img.ProseMirror-selectednode]:outline-ring`,
       },
       handleKeyDown: (_view, event) => {
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
@@ -213,17 +256,17 @@ export default function RichEditor({
   async function insertPicture(file: File) {
     if (!editor || !pictures) return
     if (!['image/png', 'image/jpeg', 'image/gif'].includes(file.type)) {
-      pictures.onError('PNG, JPEG or GIF only')
+      pictures.onError(t('compose.picture.wrongType'))
       return
     }
     if (file.size > PICTURE_MAX_BYTES) {
-      pictures.onError('Picture is over 200 KB')
+      pictures.onError(t('compose.picture.tooLarge'))
       return
     }
     const src = await readDataUrl(file)
     const width = await naturalWidth(src)
     if (width === null) {
-      pictures.onError('PNG, JPEG or GIF only')
+      pictures.onError(t('compose.picture.wrongType'))
       return
     }
     editor
@@ -253,14 +296,14 @@ export default function RichEditor({
           type="file"
           accept="image/png,image/jpeg,image/gif"
           className="hidden"
-          aria-label="Picture"
+          aria-label={t('compose.format.picture')}
           onChange={(event) => {
             const file = event.target.files?.[0]
             event.target.value = ''
             if (file) {
               insertPicture(file).catch((err: unknown) => {
                 console.warn('picture not inserted', err)
-                pictures.onError('PNG, JPEG or GIF only')
+                pictures.onError(t('compose.picture.wrongType'))
               })
             }
           }}
@@ -309,9 +352,64 @@ interface ToolbarProps {
   onPicture?: () => void
 }
 
-/** Bold, italic and underline always; lists, quote, link and clear fold into More when
- * the compose is narrow (its own width, `@container`, 015). */
+/** How many of the toolbar's buttons fit beside the footer's other controls: all of them;
+ * bold, italic, underline (and picture) with the rest under More; or only More. */
+type Room = 'all' | 'some' | 'none'
+
+/** The extra buttons that fold into More: lists, quote, link and clear. */
+const FOLDING = 5
+
+/**
+ * The room the toolbar has in the footer it is portalled into, measured rather than guessed
+ * from the width alone: the controls beside it differ by screen (Attach, Signature, Discard
+ * in compose; Save under a signature) and a finger's 44 px buttons need far more space than
+ * a mouse's, so a fixed breakpoint lets the buttons slide under their neighbours. `null`
+ * until there is a layout to measure (and always in jsdom); the CSS breakpoint applies then.
+ */
+function useToolbarRoom(toolbarRef: React.RefObject<HTMLDivElement | null>, alwaysShown: number): Room | null {
+  const [room, setRoom] = useState<Room | null>(null)
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current
+    const host = toolbar?.parentElement
+    const bar = host?.parentElement
+    if (!toolbar || !host || !bar) return
+    const measure = () => {
+      const button = visibleButtons(toolbar)[0]
+      const size = button?.offsetWidth ?? 0
+      if (bar.clientWidth === 0 || size === 0) {
+        setRoom(null)
+        return
+      }
+      const barStyle = getComputedStyle(bar)
+      const barGap = parseFloat(barStyle.columnGap) || 0
+      let free = bar.clientWidth - (parseFloat(barStyle.paddingLeft) || 0) - (parseFloat(barStyle.paddingRight) || 0)
+      for (const child of Array.from(bar.children)) {
+        if (child === host || !(child instanceof HTMLElement) || child.getClientRects().length === 0) continue
+        free -= child.offsetWidth + barGap
+      }
+      const gap = parseFloat(getComputedStyle(toolbar).columnGap) || 0
+      const fits = (buttons: number) => buttons * size + (buttons - 1) * gap <= free
+      setRoom(fits(alwaysShown + FOLDING) ? 'all' : fits(alwaysShown + 1) ? 'some' : 'none')
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    // A neighbour that grows (Signature appearing in the Attach group) takes room too.
+    for (const child of Array.from(bar.children)) if (child !== host) observer.observe(child)
+    return () => observer.disconnect()
+  }, [toolbarRef, alwaysShown])
+  return room
+}
+
+/** Bold, italic and underline when there is room for them beside the footer's other
+ * controls; lists, quote, link and clear when there is room for those too. Whatever
+ * doesn't fit is under More. */
 function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
+  const t = useT()
+  // The modifier as the platform names it: the Mac's symbol, else the language's word for Ctrl.
+  const mod = IS_MAC ? '⌘' : t('compose.format.ctrlKey')
+  const shift = t('compose.format.shiftKey')
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -328,6 +426,12 @@ function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
   const run = (fn: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => fn(editor.chain().focus()).run()
   const disabled = !state.editable
   const toolbarRef = useRef<HTMLDivElement>(null)
+  const room = useToolbarRoom(toolbarRef, onPicture ? 4 : 3)
+  // Before a measurement, the compose's own width decides (`@container`), as it would for a mouse.
+  const baseClass = room === 'none' ? 'hidden' : 'flex items-center gap-0.5'
+  const foldingClass =
+    room === null ? 'hidden items-center gap-0.5 @sm:flex' : room === 'all' ? 'flex items-center gap-0.5' : 'hidden'
+  const moreClass = room === null ? '@sm:hidden' : room === 'all' ? 'hidden' : undefined
   // One Tab stop for the whole toolbar; arrows, Home and End move between its buttons
   // (WAI-ARIA toolbar). Which buttons show depends on the compose's width, so the stop is
   // re-placed whenever the toolbar resizes.
@@ -352,9 +456,13 @@ function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
     const buttons = visibleButtons(event.currentTarget)
     const from = buttons.indexOf(event.target as HTMLButtonElement)
     if (from === -1) return
+    // The arrows follow what the eye sees: in a right-to-left page the next button is on the left.
+    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl'
+    const next = rtl ? 'ArrowLeft' : 'ArrowRight'
+    const previous = rtl ? 'ArrowRight' : 'ArrowLeft'
     const to =
-      event.key === 'ArrowRight' ? (from + 1) % buttons.length
-      : event.key === 'ArrowLeft' ? (from - 1 + buttons.length) % buttons.length
+      event.key === next ? (from + 1) % buttons.length
+      : event.key === previous ? (from - 1 + buttons.length) % buttons.length
       : event.key === 'Home' ? 0
       : event.key === 'End' ? buttons.length - 1
       : -1
@@ -370,62 +478,83 @@ function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
     <div
       ref={toolbarRef}
       role="toolbar"
-      aria-label="Formatting"
+      aria-label={t('compose.format.toolbar')}
       onKeyDown={handleToolbarKeyDown}
       className="flex items-center gap-0.5"
     >
-      <ToolbarToggle label="Bold" keys={`${MOD}B`} pressed={state.bold} disabled={disabled} onPressedChange={() => run((c) => c.toggleBold())}>
-        <BoldIcon />
-      </ToolbarToggle>
-      <ToolbarToggle label="Italic" keys={`${MOD}I`} pressed={state.italic} disabled={disabled} onPressedChange={() => run((c) => c.toggleItalic())}>
-        <ItalicIcon />
-      </ToolbarToggle>
-      <ToolbarToggle label="Underline" keys={`${MOD}U`} pressed={state.underline} disabled={disabled} onPressedChange={() => run((c) => c.toggleUnderline())}>
-        <UnderlineIcon />
-      </ToolbarToggle>
-      {onPicture && (
-        <ToolbarToggle label="Picture" pressed={false} disabled={disabled} onPressedChange={onPicture}>
-          <ImageIcon />
+      <div className={baseClass}>
+        <ToolbarToggle label={t('compose.format.bold')} keys={`${mod}B`} pressed={state.bold} disabled={disabled} onPressedChange={() => run((c) => c.toggleBold())}>
+          <BoldIcon />
         </ToolbarToggle>
-      )}
-      <div className="hidden items-center gap-0.5 @sm:flex">
-        <ToolbarToggle label="Bulleted list" keys={`${MOD}Shift+8`} pressed={state.bulletList} disabled={disabled} onPressedChange={() => run((c) => c.toggleBulletList())}>
+        <ToolbarToggle label={t('compose.format.italic')} keys={`${mod}I`} pressed={state.italic} disabled={disabled} onPressedChange={() => run((c) => c.toggleItalic())}>
+          <ItalicIcon />
+        </ToolbarToggle>
+        <ToolbarToggle label={t('compose.format.underline')} keys={`${mod}U`} pressed={state.underline} disabled={disabled} onPressedChange={() => run((c) => c.toggleUnderline())}>
+          <UnderlineIcon />
+        </ToolbarToggle>
+        {onPicture && (
+          <ToolbarToggle label={t('compose.format.picture')} pressed={false} disabled={disabled} onPressedChange={onPicture}>
+            <ImageIcon />
+          </ToolbarToggle>
+        )}
+      </div>
+      <div className={foldingClass}>
+        <ToolbarToggle label={t('compose.format.bulletedList')} keys={`${mod}${shift}8`} pressed={state.bulletList} disabled={disabled} onPressedChange={() => run((c) => c.toggleBulletList())}>
           <ListIcon />
         </ToolbarToggle>
-        <ToolbarToggle label="Numbered list" keys={`${MOD}Shift+7`} pressed={state.orderedList} disabled={disabled} onPressedChange={() => run((c) => c.toggleOrderedList())}>
+        <ToolbarToggle label={t('compose.format.numberedList')} keys={`${mod}${shift}7`} pressed={state.orderedList} disabled={disabled} onPressedChange={() => run((c) => c.toggleOrderedList())}>
           <ListOrderedIcon />
         </ToolbarToggle>
-        <ToolbarToggle label="Quote" pressed={state.blockquote} disabled={disabled} onPressedChange={() => run((c) => c.toggleBlockquote())}>
+        <ToolbarToggle label={t('compose.format.quote')} pressed={state.blockquote} disabled={disabled} onPressedChange={() => run((c) => c.toggleBlockquote())}>
           <QuoteIcon />
         </ToolbarToggle>
-        <ToolbarToggle label="Link" keys={`${MOD}K`} pressed={state.link} disabled={disabled} onPressedChange={onLink}>
+        <ToolbarToggle label={t('compose.format.link')} keys={`${mod}K`} pressed={state.link} disabled={disabled} onPressedChange={onLink}>
           <LinkIcon />
         </ToolbarToggle>
-        <ToolbarToggle label="Clear formatting" pressed={false} disabled={disabled} onPressedChange={() => run((c) => c.unsetAllMarks().clearNodes())}>
+        <ToolbarToggle label={t('compose.format.clear')} pressed={false} disabled={disabled} onPressedChange={() => run((c) => c.unsetAllMarks().clearNodes())}>
           <RemoveFormattingIcon />
         </ToolbarToggle>
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More formatting" disabled={disabled} className="text-muted-foreground @sm:hidden" />}
+          render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('compose.format.more')} disabled={disabled} className={cn('text-muted-foreground', moreClass)} />}
         >
           <MoreHorizontalIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
+          {room === 'none' && (
+            <>
+              <DropdownMenuItem onClick={() => run((c) => c.toggleBold())}>
+                <BoldIcon /> {t('compose.format.bold')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => run((c) => c.toggleItalic())}>
+                <ItalicIcon /> {t('compose.format.italic')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => run((c) => c.toggleUnderline())}>
+                <UnderlineIcon /> {t('compose.format.underline')}
+              </DropdownMenuItem>
+              {onPicture && (
+                <DropdownMenuItem onClick={onPicture}>
+                  <ImageIcon /> {t('compose.format.picture')}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem onClick={() => run((c) => c.toggleBulletList())}>
-            <ListIcon /> Bulleted list
+            <ListIcon /> {t('compose.format.bulletedList')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => run((c) => c.toggleOrderedList())}>
-            <ListOrderedIcon /> Numbered list
+            <ListOrderedIcon /> {t('compose.format.numberedList')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => run((c) => c.toggleBlockquote())}>
-            <QuoteIcon /> Quote
+            <QuoteIcon /> {t('compose.format.quote')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={onLink}>
-            <LinkIcon /> Link
+            <LinkIcon /> {t('compose.format.link')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => run((c) => c.unsetAllMarks().clearNodes())}>
-            <RemoveFormattingIcon /> Clear formatting
+            <RemoveFormattingIcon /> {t('compose.format.clear')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -443,6 +572,7 @@ interface ToolbarToggleProps {
 }
 
 function ToolbarToggle({ label, keys, pressed, disabled, onPressedChange, children }: ToolbarToggleProps) {
+  const t = useT()
   return (
     <Tooltip>
       <TooltipTrigger
@@ -459,7 +589,7 @@ function ToolbarToggle({ label, keys, pressed, disabled, onPressedChange, childr
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent>{keys ? `${label} (${keys})` : label}</TooltipContent>
+      <TooltipContent>{keys ? t('compose.format.withKeys', { label, keys }) : label}</TooltipContent>
     </Tooltip>
   )
 }

@@ -1,20 +1,21 @@
 import { act, fireEvent, render as rtlRender, screen, within, type RenderOptions } from '@testing-library/react'
-import { StrictMode, type ReactNode } from 'react'
+import { createRef, StrictMode, type ReactNode, type Ref } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MessageList } from '@/components/message-list'
+import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { NotifyProvider } from '@/components/notice-host'
 import { MemoryRouter } from 'react-router'
-import type { MessageListResponse, MessageSummary } from '@/lib/api-types'
+import type { MessageListResponse, MessageSummary, SearchResult } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
   return { ...actual, listMessages: vi.fn(), fetchPreviews: vi.fn(), searchMessages: vi.fn() }
 })
 
-import { fetchPreviews, listMessages } from '@/lib/api'
+import { fetchPreviews, listMessages, searchMessages } from '@/lib/api'
 
 const mockedListMessages = vi.mocked(listMessages)
 const mockedFetchPreviews = vi.mocked(fetchPreviews)
+const mockedSearchMessages = vi.mocked(searchMessages)
 
 /** The app's router (the search lives in the URL) and its bottom-message slot. */
 function Providers({ children }: { children: ReactNode }) {
@@ -257,5 +258,78 @@ describe.each([
     expect(screen.queryByText('Subject 200')).not.toBeInTheDocument()
     expect(mockedFetchPreviews).toHaveBeenCalledTimes(1)
     expect(mockedFetchPreviews).toHaveBeenCalledWith('acc', 'Sent', [500, 499, 498])
+  })
+})
+
+describe('MessageList with filters in the address', () => {
+  beforeEach(() => {
+    mockedListMessages.mockReset()
+    mockedListMessages.mockResolvedValue(page(200, 3))
+    mockedFetchPreviews.mockReset()
+    mockedFetchPreviews.mockResolvedValue({})
+    mockedSearchMessages.mockReset()
+    FakeIntersectionObserver.instances = []
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function result(uid: number): SearchResult {
+    return { folder: 'INBOX', uidValidity: 7, message: { ...row(uid), previewPending: false } }
+  }
+
+  function renderAt(address: string, ref?: Ref<MessageListHandle>) {
+    return rtlRender(<MessageList ref={ref} accountId="acc" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <MemoryRouter initialEntries={[address]}>
+          <NotifyProvider>{children}</NotifyProvider>
+        </MemoryRouter>
+      ),
+    })
+  }
+
+  it('opens the results with their count', async () => {
+    mockedSearchMessages.mockResolvedValue({ results: [result(90), result(80)] })
+    renderAt('/mail/INBOX?unread=1')
+
+    await screen.findByText('Subject 90', undefined, SLOW)
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('2 messages')
+    expect(mockedSearchMessages).toHaveBeenCalledWith('acc', {
+      q: '',
+      scope: 'folder',
+      folder: 'INBOX',
+      filters: { unread: true },
+    })
+  })
+
+  it('names the filters the server could not apply, the date once', async () => {
+    mockedSearchMessages.mockResolvedValue({ results: [result(90)], skipped: ['attachments', 'since', 'until'] })
+    renderAt('/mail/INBOX?att=1&since=2026-11-20&until=2026-11-27')
+
+    await screen.findByText('Subject 90', undefined, SLOW)
+    expect(screen.getByText("Couldn't apply: Has attachments and Date")).toBeInTheDocument()
+  })
+
+  it('says nothing matches, without a Clear of its own', async () => {
+    mockedSearchMessages.mockResolvedValue({ results: [] })
+    renderAt('/mail/INBOX?flagged=1')
+
+    expect(await screen.findByText('No messages match', undefined, SLOW)).toBeInTheDocument()
+    // The chips' Clear is the only one.
+    expect(screen.getAllByRole('button', { name: 'Clear filters' })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
+  })
+
+  it('opens the panel from its handle', async () => {
+    mockedSearchMessages.mockResolvedValue({ results: [] })
+    const ref = createRef<MessageListHandle>()
+    renderAt('/mail/INBOX', ref)
+    await screen.findByText('Subject 200', undefined, SLOW)
+
+    act(() => ref.current?.openFilters())
+
+    expect(await screen.findByRole('dialog', { name: 'Filters' })).toBeInTheDocument()
   })
 })

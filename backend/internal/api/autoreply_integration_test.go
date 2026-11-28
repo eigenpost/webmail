@@ -2,7 +2,7 @@
 
 package api
 
-// Integration tests for spec 023's auto-reply against Dovecot and Pigeonhole
+// Integration tests for the auto-reply against Dovecot and Pigeonhole
 // (backend/compose.test.yaml): that the scripts Imapio writes compile on a
 // real server, that the block stays with the active script through the script
 // routes, and that a real vacation answers once per interval. They use their
@@ -27,9 +27,9 @@ import (
 
 	gosmtp "github.com/emersion/go-smtp"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
 const autoReplyTestAddress = "alice@example.com"
@@ -136,7 +136,7 @@ func (r *sieveRoutes) stored(t *testing.T, name string) sieve.SieveScript {
 }
 
 // TestAutoReply_Integration_ScriptRoutes keeps the block through the script
-// routes (contracts/essentials.md "Script routes"), on a server that compiles
+// routes (docs/api/filters-and-auto-reply.md#test-vectors-script-routes), on a server that compiles
 // every script it is given.
 func TestAutoReply_Integration_ScriptRoutes(t *testing.T) {
 	r := newSieveRoutes(t)

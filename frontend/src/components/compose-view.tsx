@@ -1,40 +1,44 @@
+// Long on purpose: ComposeView is one form whose fields, draft saving and sending share their state;
+// the parts that need none of it are in ./compose/compose-helpers.
 /**
- * `ComposeView` is the compose form: formatted (specs/021, the lazily loaded
+ * `ComposeView` is the compose form: formatted (the lazily loaded
  * `compose/rich-editor`, sending HTML plus its `html-to-text` alternative) or plain text
  * when the person chose that (`composeFormat`), rendered as a full pane in the mailbox's main content area — the same slot
  * `MessageView` occupies when a message is open — rather than a modal dialog, so
  * composing feels like reading: one page, not a popup on top of one. Submitting calls
- * `useSendMessage`'s `send()`. Outcomes (spec 014, contracts/notices.md): sent and
+ * `useSendMessage`'s `send()`. Outcomes: sent and
  * partially sent are bottom messages, as are send failures (the draft stays open); a
  * full send closes compose;
  * `send_rejected` (every recipient refused) and `invalid_request` stay inline, where the
- * user fixes the fields. `smtp_not_configured` (spec 016) offers the account's settings.
+ * user fixes the fields. `smtp_not_configured` offers the account's settings.
  *
- * Reply/Reply-All/Forward pre-fill (specs/008-message-actions-frontend):
+ * Reply/Reply-All/Forward pre-fill:
  * `initialValues` seeds `to`/`cc`/`subject`/`body`/`attachments` when opened from
  * `message-view.tsx`'s Reply/Reply-All/Forward buttons — `App.tsx` keys `ComposeView`
  * by a fresh compose id per compose/reply/forward action, so this only needs to read
  * `initialValues` once via lazy `useState` initialization, not react to it changing
  * post-mount. `onDirtyChange` reports whether the draft differs from those values, so
  * App can ask before navigating away from it. The header's Close asks "Save draft?"
- * through App (spec 015), whose Save calls this instance's `saveDraft` handle.
+ * through App, whose Save calls this instance's `saveDraft` handle.
  */
-import { lazy, Suspense, useEffect, useEffectEvent, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react'
 import type { Editor } from '@tiptap/react'
 import { useNavigate } from 'react-router'
-import {
-  FileArchiveIcon,
-  FileIcon,
-  FileTextIcon,
-  ImageIcon,
-  MailIcon,
-  PaperclipIcon,
-  SendIcon,
-  SignatureIcon,
-  Trash2Icon,
-  XIcon,
-} from 'lucide-react'
+import { FileIcon, MailIcon, PaperclipIcon, SignatureIcon, SaveIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ActionMenu } from '@/components/action-menu'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,29 +53,58 @@ import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Textarea } from '@/components/ui/textarea'
 import { useNotify } from '@/context/notify-context'
+import { useT } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
+import { useScheduleMessage } from '@/hooks/use-schedule-message'
+import { useClock } from '@/hooks/use-clock'
+import { useOfflineReason } from '@/context/connection-context'
+import { SendButton } from '@/components/compose/send-button'
+import { formatSendTime } from '@/lib/format-date'
 import { useCorrespondents } from '@/hooks/use-correspondents'
+import { useContacts, withContactsFirst } from '@/hooks/use-contacts'
 import { AddressField } from '@/components/compose/address-field'
 import type { ComposeChrome } from '@/components/compose/compose-window'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
-import { deleteDraft, type ApiError } from '@/lib/api'
+import { cancelScheduled, deleteDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
 import type { MessageOrigin, MessageRef, Signature } from '@/lib/api-types'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { dataUrlBytes } from '@/lib/mime'
-import { plainToHtml } from '@/lib/plain-to-html'
 import { EditorBoundary } from '@/components/compose/editor-boundary'
-import { quoteForSending } from '@/lib/sanitize-mail'
+import { QuoteContext, type QuotedOriginal } from '@/components/compose/quote-context'
+
 import {
-  QUOTE_CLASS,
-  QUOTE_PLACEHOLDER_ATTR,
-  QuoteContext,
-  type QuotedOriginal,
-} from '@/components/compose/quote-context'
+  HEADER_LABEL,
+  HEADER_ROW,
+  NO_SIGNATURE,
+  SAVE_STATUS,
+  fileIcon,
+  formatFileSize,
+  hashText,
+  initialForm,
+  initialFormState,
+  initialHtml,
+  initialPlainBody,
+  notDeliveredText,
+  parseAddressList,
+  sendErrorText,
+  swapPlainSignature,
+  withQuote,
+} from '@/components/compose/compose-helpers'
 
-const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
+const loadRichEditor = () => import('@/components/compose/rich-editor')
+const RichEditor = lazy(loadRichEditor)
+// Fetched once the mailbox is idle, so the first compose opens with its toolbar instead of drawing the
+// footer without it while the editor's code arrives. A failure here is only logged: compose loads it
+// again when opened, and shows the error then.
+if (typeof window !== 'undefined') {
+  const preload = () =>
+    void loadRichEditor().catch((error: unknown) => console.warn('Could not preload the compose editor', error))
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(preload)
+  else setTimeout(preload, 2000)
+}
 
-/** Reply/Reply-All/Forward pre-fill seed (specs/008-message-actions-frontend) —
+/** Reply/Reply-All/Forward pre-fill seed —
  * `message-view.tsx` builds this from the open message's envelope/decoded text
  * body/attachments and passes it through `App.tsx`. `cc` is Reply-All-only (Reply and
  * Forward leave it unset); `attachments` is Forward-only, seeded from the original
@@ -80,12 +113,12 @@ const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
 export interface ComposeInitialValues {
   to?: string
   cc?: string
-  /** A reopened draft's Bcc (specs/021 R6). */
+  /** A reopened draft's Bcc. */
   bcc?: string
   subject?: string
   body?: string
   attachments?: File[]
-  /** Thread headers of a reply or forward (specs/018): sent and saved with the draft. */
+  /** Thread headers of a reply or forward: sent and saved with the draft. */
   inReplyTo?: string
   references?: string[]
   /** The message this compose answers or forwards: sent with Send only, never with
@@ -94,8 +127,10 @@ export interface ComposeInitialValues {
   /** Forward as attachment: the original, attached server-side (never downloaded).
    * Shown as a chip named `filename`; removing the chip drops it. */
   attachOriginal?: OriginalAttachment
-  /** The original to quote in formatted compose, folded (specs/021 R3; a plain-text one
-   * since specs/022); `body` keeps the plain-text quote for plain compose. */
+  /** Which button on `origin`'s message opened this compose: that message and button open
+   * it only once. */
+  openedAs?: 'reply' | 'replyAll' | 'forward' | 'forwardAttachment'
+  /** The original to quote in formatted compose, folded (HTML or plain text); `body` keeps the plain-text quote for plain compose. */
   quote?: ComposeQuote
   /** A reopened draft's formatted body, with the quote placeholder where its quote was. */
   html?: string
@@ -112,53 +147,18 @@ export interface ComposeQuote extends QuotedOriginal {
   inlineFiles: { file: File; contentId: string }[]
 }
 
-/** `html` with the editor's quote placeholder replaced by the original as it is sent;
- * null when the person removed the quote. */
-function withQuote(html: string, quote: ComposeQuote): string | null {
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-  const placeholder = doc.body.querySelector(`[${QUOTE_PLACEHOLDER_ATTR}]`)
-  if (placeholder === null) return null
-  if (quote.text !== undefined) {
-    const holder = doc.createElement('div')
-    holder.innerHTML = plainToHtml(quote.text)
-    placeholder.replaceWith(...Array.from(holder.childNodes))
-    return doc.body.innerHTML
-  }
-  const blockquote = doc.createElement('blockquote')
-  blockquote.setAttribute('type', 'cite')
-  blockquote.className = QUOTE_CLASS
-  // The bar other mail apps draw for a quote, inline so every reader shows it.
-  blockquote.setAttribute('style', 'margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex')
-  blockquote.innerHTML = quoteForSending(quote.html)
-  placeholder.replaceWith(blockquote)
-  return doc.body.innerHTML
-}
-
 /** The original attached whole, as compose shows it. */
 export interface OriginalAttachment extends MessageRef {
   filename: string
 }
 
-/** An account compose can send from (specs/021: the From picker). */
+/** An account compose can send from (the From picker). */
 export interface FromAccount {
   id: string
   address: string
-  /** Its default signatures (specs/021 R7), `null` for none. */
+  /** Its default signatures, `null` for none. */
   newSignatureId?: string | null
   replySignatureId?: string | null
-}
-
-/** Value of the None choice in the signature picker. */
-const NO_SIGNATURE = 'none'
-
-/** FNV-1a of `text` as 8 hex digits: a picture's Content-ID, the same for the same picture. */
-function hashText(text: string): string {
-  let hash = 0x811c9dc5
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0')
 }
 
 export interface ComposeViewProps {
@@ -166,138 +166,43 @@ export interface ComposeViewProps {
   accountId: string
   /** That account's address, sent as From. */
   fromAddress: string
-  /** The person's signatures (specs/021 R7); `null` while they load. Each account's
+  /** The person's signatures; `null` while they load. Each account's
    * defaults are on `fromAccounts`. */
   signatures?: Signature[] | null
-  /** Every account; with more than one, From is a picker (specs/021). */
+  /** Every account; with more than one, From is a picker. */
   fromAccounts?: FromAccount[]
   onClose: () => void
   initialValues?: ComposeInitialValues
-  /** In a desktop compose window (specs/021 R9): the header is its title bar, with the
+  /** In a desktop compose window: the header is its title bar, with the
    * window's controls in place of Close. */
   chrome?: ComposeChrome
   /** Called with the title (subject, else "New message") and the save status. */
   onSummaryChange?: (summary: { title: string; status?: string }) => void
-  /** Called with whether the draft has changes not yet saved to Drafts (specs/021). */
+  /** Called with whether the draft has changes not yet saved to Drafts. */
   onDirtyChange?: (dirty: boolean) => void
-  /** Close in the header; App saves the draft first (specs/021). Without it, Close
+  /** Close in the header; App saves the draft first. Without it, Close
    * closes. */
   onRequestClose?: () => void
   /** Discard of a saved draft: App offers Undo before deleting it. Without it, Discard
    * deletes at once. */
   onDiscard?: (draft: { accountId: string; uid: number }) => void
+  /** A scheduled message's Undo put it back in `accountId`'s Drafts as `uid`: open it in
+   * compose again. Without it, Undo only takes it out of the schedule. */
+  onReopenDraft?: (draft: { accountId: string; uid: number }) => void
   ref?: Ref<ComposeHandle>
 }
 
 /** What App can ask of the open compose. */
 export interface ComposeHandle {
-  /** Saves unsaved changes to Drafts now; resolves false when that failed. */
-  flush: () => Promise<boolean>
+  /** Saves unsaved changes to Drafts now; resolves false when that failed. `untouched` saves what it
+   * was opened with too, even with no edit since. */
+  flush: (options?: { untouched?: boolean }) => Promise<boolean>
   /** The UID of the draft this compose last saved, if any. */
   draftUid: () => number | undefined
-}
-
-const SAVE_STATUS: Partial<Record<string, string>> = { saving: 'Saving…', saved: 'Saved', failed: 'Not saved' }
-
-/** Splits a comma-or-newline-separated address field into a trimmed, non-empty list. */
-function parseAddressList(value: string): string[] {
-  return value
-    .split(/[,\n]/)
-    .map((address) => address.trim())
-    .filter((address) => address.length > 0)
-}
-
-const initialFormState = {
-  to: '',
-  cc: '',
-  bcc: '',
-  subject: '',
-  body: '',
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-/** Picks a file-type icon from a `File`'s MIME type/extension for the staged-attachment
- * cards below — a quick visual sort (image vs archive vs document) beats the same flat
- * paperclip glyph repeated for every attachment. */
-function fileIcon(file: File) {
-  const type = file.type
-  const name = file.name.toLowerCase()
-  if (type.startsWith('image/')) return ImageIcon
-  if (type.includes('zip') || type.includes('tar') || type.includes('compressed') || /\.(zip|rar|7z|tar|gz)$/.test(name))
-    return FileArchiveIcon
-  if (type.startsWith('text/') || type === 'application/pdf' || /\.(pdf|doc|docx|txt|md)$/.test(name))
-    return FileTextIcon
-  return FileIcon
-}
-
-/** "Not delivered to {a}, {b}, {c} +{n}": the first three refused addresses, no reasons. */
-function notDeliveredText(rejected: Record<string, string>): string {
-  const addresses = Object.keys(rejected)
-  const rest = addresses.length - 3
-  return `Not delivered to ${addresses.slice(0, 3).join(', ')}${rest > 0 ? ` +${rest}` : ''}`
-}
-
-/** The bottom message for a send failure, or `null` when it stays inline in compose. */
-function sendErrorText(error: ApiError): string | null {
-  switch (error.code) {
-    case 'send_rejected':
-    case 'invalid_request':
-      return null
-    case 'imap_unavailable':
-      return 'Server unreachable'
-    case 'reauth_required':
-      return 'Sign in again'
-    case 'smtp_not_configured':
-      return 'No outgoing server'
-    default:
-      return error.message
-  }
-}
-
-/** The starting formatted body: an empty line, the signature, then the quote (or the
- * reply's plain-text quote); a reopened draft starts from its own body. */
-function initialHtml(initialValues: ComposeInitialValues | undefined, body: string, signature: string): string {
-  if (initialValues?.html !== undefined) return initialValues.html
-  const sig = signature ? `<div class="${SIGNATURE_CLASS}">${signature}</div>` : ''
-  if (initialValues?.quote) {
-    return `<p></p>${sig}${plainToHtml(initialValues.quote.header)}<div ${QUOTE_PLACEHOLDER_ATTR}></div>`
-  }
-  if (!sig) return plainToHtml(body)
-  return body.trim() === '' ? `<p></p>${sig}` : `<p></p>${sig}${plainToHtml(body)}`
-}
-
-/** `body` with the plain-text signature `before` swapped for `after`, when it is there as
- * inserted (unedited); `force` adds `after` at the top when `before` isn't found. */
-function swapPlainSignature(body: string, before: string, after: string, force = false): string {
-  const text = (html: string) => (html ? htmlToText(`<div class="${SIGNATURE_CLASS}">${html}</div>`) : '')
-  const old = text(before)
-  if (old && body.includes(old)) return body.replace(old, text(after))
-  if ((!old || force) && text(after)) return `\n\n${text(after)}${body.startsWith('\n') ? body : body ? `\n\n${body}` : ''}`
-  return body
-}
-
-/** The starting plain-text body: the signature after `-- `, above the quote. */
-function initialPlainBody(initialValues: ComposeInitialValues | undefined, signature: string): string {
-  const body = initialValues?.body ?? ''
-  if (!signature || initialValues?.draft) return body
-  const text = htmlToText(`<div class="${SIGNATURE_CLASS}">${signature}</div>`)
-  return `\n\n${text}${body.startsWith('\n') ? body : body ? `\n\n${body}` : ''}`
-}
-
-function initialForm(initialValues: ComposeInitialValues | undefined) {
-  return {
-    ...initialFormState,
-    to: initialValues?.to ?? initialFormState.to,
-    cc: initialValues?.cc ?? initialFormState.cc,
-    bcc: initialValues?.bcc ?? initialFormState.bcc,
-    subject: initialValues?.subject ?? initialFormState.subject,
-    body: initialValues?.body ?? initialFormState.body,
-  }
+  /** Every UID its draft has had, the latest included. */
+  draftUids: () => number[]
+  /** The account the saved draft is in, if any: From can move it to another. */
+  draftAccount: () => string | undefined
 }
 
 export function ComposeView({
@@ -312,6 +217,7 @@ export function ComposeView({
   onDirtyChange,
   onRequestClose,
   onDiscard,
+  onReopenDraft,
   ref,
 }: ComposeViewProps) {
   // The sending account: From's choice. The draft, signature and suggestions follow it.
@@ -319,15 +225,22 @@ export function ComposeView({
   const senderAccount = fromAccounts.find((account) => account.id === sender)
   const senderAddress = senderAccount?.address ?? fromAddress
   const { status, result, error, send, reset } = useSendMessage(sender)
+  const scheduling = useScheduleMessage(sender)
+  const { status: scheduleStatus, result: scheduleResult, error: scheduleError } = scheduling
+  const clock = useClock()
+  const offlineReason = useOfflineReason()
   const notify = useNotify()
+  const t = useT()
   // Chosen once per compose: changing the setting mid-message doesn't swap the editor.
   const composeFormat = usePreference('composeFormat')
   const [rich] = useState(() => composeFormat === 'rich')
   const navigate = useNavigate()
-  const correspondents = useCorrespondents(sender)
+  const recent = useCorrespondents(sender)
+  const contacts = useContacts()
+  const correspondents = useMemo(() => withContactsFirst(contacts, recent), [contacts, recent])
   // When the current send began, so a later success doesn't hide an older error.
   const sendStartedAt = useRef<number | undefined>(undefined)
-  // The signature in the message (specs/021 R7): the From account's default for this kind
+  // The signature in the message: the From account's default for this kind
   // of message until the person picks one. A reopened draft keeps what it has.
   const kind = initialValues?.origin ? 'reply' : 'new'
   const [signatureId, setSignatureId] = useState<string | null>(() =>
@@ -342,7 +255,7 @@ export function ComposeView({
     return {
       form,
       attachments: initialValues?.attachments ?? [],
-      // Where the cursor starts (spec 020 R13): a reply's body, above the quote; else
+      // Where the cursor starts: a reply's body, above the quote; else
       // To while it is empty (new, forward, a draft without recipients), else the body.
       focus: initialValues?.origin?.action === 'reply' || form.to.trim() !== '' ? ('body' as const) : ('to' as const),
       html: initialHtml(initialValues, form.body, signature),
@@ -371,7 +284,7 @@ export function ComposeView({
   }, [initial, rich])
   const [form, setForm] = useState(initial.form)
   const [attachments, setAttachments] = useState<File[]>(initial.attachments)
-  // A reopened draft's attachments, kept on the server by part path (specs/021 R6).
+  // A reopened draft's attachments, kept on the server by part path.
   const [kept, setKept] = useState<DraftAttachmentItem[]>(() => initialValues?.draft?.kept ?? [])
   const [original, setOriginal] = useState<OriginalAttachment | null>(initialValues?.attachOriginal ?? null)
   // Reply-All pre-fills `cc`, so the field should already be visible rather than
@@ -381,7 +294,9 @@ export function ComposeView({
   const formId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const sending = status === 'sending'
+  // Scheduling locks the form as sending does: both carry the message as it stands.
+  const sending = status === 'sending' || scheduleStatus === 'scheduling'
+  const scheduled = scheduleStatus === 'scheduled'
   const fullySent = status === 'sent' && result !== null && Object.keys(result.rejected).length === 0
 
   const edited =
@@ -411,7 +326,8 @@ export function ComposeView({
     accountId: sender,
     content: draftContent,
     items: attachmentItems,
-    enabled: !sending && status !== 'sent',
+    keep: worthKeeping,
+    enabled: !sending && status !== 'sent' && !scheduled,
     initialDraftUid: initialValues?.draft?.uid,
     initialDraftFolder: initialValues?.draft?.folder,
   })
@@ -428,8 +344,9 @@ export function ComposeView({
     if (edited) markChanged()
   }, [form, bodyHtml, attachments, kept, original, edited, markChanged])
 
-  const title = form.subject.trim() || 'New message'
-  const saveStatus = SAVE_STATUS[autosave.state]
+  const title = form.subject.trim() || t('compose.newMessage')
+  const saveStatusKey = SAVE_STATUS[autosave.state]
+  const saveStatus = saveStatusKey === undefined ? undefined : t(saveStatusKey)
   // The latest report callbacks: App passes new ones each render, and a report is due
   // only when what it says changes.
   const reports = useRef({ onSummaryChange, onDirtyChange })
@@ -440,11 +357,25 @@ export function ComposeView({
     reports.current.onSummaryChange?.({ title, status: saveStatus })
   }, [title, saveStatus])
 
-  const dirty = status !== 'sent' && (autosave.state === 'dirty' || autosave.state === 'saving' || autosave.state === 'failed')
+  const dirty = status !== 'sent' && !scheduled && (autosave.state === 'dirty' || autosave.state === 'saving' || autosave.state === 'failed')
 
   useEffect(() => {
     reports.current.onDirtyChange?.(dirty)
   }, [dirty])
+
+  /** A failed send or schedule: a bottom message, unless it stays inline in compose. */
+  const reportFailure = useCallback(
+    (failure: ApiError, startedAt: number | undefined) => {
+      const text = sendErrorText(t, failure)
+      if (text === null) return
+      const action =
+        failure.code === 'smtp_not_configured'
+          ? { label: t('compose.error.settings'), onAction: () => navigate(`/settings/accounts/${encodeURIComponent(sender)}`) }
+          : undefined
+      notify({ tone: 'danger', text, action, startedAt })
+    },
+    [t, navigate, sender, notify],
+  )
 
   // Each outcome is reported once: `result`/`error` are new objects per send, and
   // `reported` keeps a new `onClose` identity from reporting the same one again.
@@ -457,28 +388,58 @@ export function ComposeView({
     if (result !== null && outcome === result) {
       if (Object.keys(result.rejected).length > 0) {
         // Outranks a lost Sent copy: one slot, and the draft stays open to resend.
-        notify({ tone: 'warning', text: notDeliveredText(result.rejected), startedAt })
+        notify({ tone: 'warning', text: notDeliveredText(t, result.rejected), startedAt })
         return
       }
       if (result.sentCopy === 'failed' || result.sentCopyError !== undefined) {
-        notify({ tone: 'warning', text: 'Sent, but not saved to Sent', startedAt })
+        notify({ tone: 'warning', text: t('compose.status.sentNoCopy'), startedAt })
       } else if (result.draftRemoved === false) {
-        // specs/021: the send carried the saved draft, which is still in Drafts.
-        notify({ tone: 'warning', text: 'Sent, but the draft is still in Drafts', startedAt })
+        // The send carried the saved draft, which is still in Drafts.
+        notify({ tone: 'warning', text: t('compose.status.sentDraftKept'), startedAt })
       } else {
-        notify({ tone: 'success', text: 'Sent', startedAt })
+        notify({ tone: 'success', text: t('compose.status.sent'), startedAt })
       }
       onClose()
     } else if (error !== null) {
-      const text = sendErrorText(error)
-      if (text === null) return
-      const action =
-        error.code === 'smtp_not_configured'
-          ? { label: 'Settings', onAction: () => navigate(`/settings/accounts/${encodeURIComponent(sender)}`) }
-          : undefined
-      notify({ tone: 'danger', text, action, startedAt })
+      reportFailure(error, startedAt)
     }
-  }, [status, result, error, notify, onClose, navigate, sender])
+  }, [status, result, error, notify, onClose, reportFailure, t])
+
+  // A schedule's outcome, reported once as a send's is. Compose has closed by the time its Undo
+  // runs: that takes the message out of the schedule, back to Drafts, and opens it again.
+  const scheduleReported = useRef<object | null>(null)
+  useEffect(() => {
+    const outcome = scheduleStatus === 'scheduled' ? scheduleResult : scheduleStatus === 'error' ? scheduleError : null
+    if (outcome === null || scheduleReported.current === outcome) return
+    scheduleReported.current = outcome
+    const startedAt = sendStartedAt.current
+    if (scheduleResult === null || outcome !== scheduleResult) {
+      if (scheduleError !== null) reportFailure(scheduleError, startedAt)
+      return
+    }
+    const time = formatSendTime(scheduleResult.sendAt, new Date(), undefined, clock)
+    const account = sender
+    const uid = scheduleResult.uid
+    // The draft it was written in is still in Drafts: sending that too would send it twice.
+    const draftKept = scheduleResult.draftRemoved === false
+    notify({
+      tone: draftKept ? 'warning' : 'success',
+      text: draftKept ? t('compose.schedule.scheduledDraftKept', { time }) : t('compose.schedule.scheduled', { time }),
+      startedAt,
+      action: {
+        label: t('notices.undo'),
+        onAction: async () => {
+          try {
+            const { draftUid } = await cancelScheduled(account, uid)
+            onReopenDraft?.({ accountId: account, uid: draftUid })
+          } catch (err) {
+            notify({ tone: 'danger', text: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      },
+    })
+    onClose()
+  }, [scheduleStatus, scheduleResult, scheduleError, notify, onClose, onReopenDraft, reportFailure, sender, clock, t])
 
   /** `account`'s default signature for this kind of message, if it still exists. */
   function defaultSignatureFor(account: string): string | null {
@@ -569,7 +530,7 @@ export function ComposeView({
     onClose()
   }
 
-  /** Discard: closes and removes the saved draft, if any (specs/021 US3-3). With
+  /** Discard: closes and removes the saved draft, if any. With
    * `onDiscard`, App deletes it only once its Undo has passed. */
   async function handleDiscard() {
     const saving = autosave.pending()
@@ -594,6 +555,20 @@ export function ComposeView({
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     sendStartedAt.current = Date.now()
+    scheduling.reset()
+    await deliver(send)
+  }
+
+  /** Send's path with a time: the same message waits in Scheduled until `sendAt`. */
+  async function handleSchedule(sendAt: Date) {
+    sendStartedAt.current = Date.now()
+    reset()
+    await deliver((message) => scheduling.schedule({ ...message, sendAt }))
+  }
+
+  /** Hands the message as Send carries it to `carry`, unless a draft still in the previous From's
+   * account couldn't move first. Nothing waits before `carry` when no save is in flight. */
+  async function deliver(carry: (message: OutgoingComposeMessage) => Promise<void>): Promise<void> {
     // A save in flight finishes first, so the send names the draft it removes; a draft
     // still in the previous From's account moves to this one first.
     const saving = autosave.pending()
@@ -602,7 +577,7 @@ export function ComposeView({
     if (draftAccount !== undefined && draftAccount !== sender && !(await autosave.flush())) return
     const { keepAttachments, uploads } = autosave.attachmentsForSend()
     const draftUid = autosave.draftUid()
-    await send({
+    await carry({
       ...draftContent(),
       attachments: uploads.map((item) => ({
         filename: item.filename,
@@ -658,6 +633,16 @@ export function ComposeView({
   }
 
   /** The compose as it stands, without attachments (drafts and send add those). */
+  /** Anything a person would want back from Drafts: a recipient, a subject, an attachment,
+   * or text of their own in the body (not just the signature or quote it started with). */
+  function worthKeeping(): boolean {
+    if (form.to.trim() || form.cc.trim() || form.bcc.trim() || form.subject.trim()) return true
+    if (attachments.length > 0 || kept.length > 0 || original !== null) return true
+    const words = (value: string) => value.replace(/\s+/g, ' ').trim()
+    const now = words(rich ? htmlToText(bodyHtml) : form.body)
+    return now !== '' && now !== words(rich ? htmlToText(initial.html) : initial.form.body)
+  }
+
   function draftContent(): DraftContent {
     const { html } = outgoingHtml()
     return {
@@ -689,7 +674,15 @@ export function ComposeView({
     ]
   }
 
-  useImperativeHandle(ref, () => ({ flush: autosave.flush, draftUid: autosave.draftUid }))
+  useImperativeHandle(ref, () => ({
+    flush: (options) => {
+      if (options?.untouched) autosave.changed()
+      return autosave.flush()
+    },
+    draftUid: autosave.draftUid,
+    draftUids: autosave.draftUids,
+    draftAccount: autosave.draftAccount,
+  }))
 
   function handleAttachClick() {
     fileInputRef.current?.click()
@@ -706,22 +699,37 @@ export function ComposeView({
   }
 
   // Inline: every recipient refused (fixed in the address fields) and field validation.
-  const rejectedError = status === 'error' && error?.code === 'send_rejected' ? error : null
-  const invalidError = status === 'error' && error?.code === 'invalid_request' ? error : null
+  // Starting a send clears the schedule's error and the other way round, so at most one is here.
+  const failure = status === 'error' ? error : scheduleStatus === 'error' ? scheduleError : null
+  const rejectedError = failure?.code === 'send_rejected' ? failure : null
+  const invalidError = failure?.code === 'invalid_request' ? failure : null
+  // There is no asking the server ahead whether the account can send; a refusal for that reason
+  // says so in the menu until the next try.
+  const scheduleUnavailable =
+    offlineReason ?? (failure?.code === 'smtp_not_configured' ? t('compose.error.noOutgoingServer') : undefined)
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* Header toolbar: the pane's primary actions, mirroring where a mail client
           puts send/discard when a message occupies the whole reading pane. */}
+      <ActionMenu
+        groups={[
+          chrome?.windowActions ?? [],
+          [
+            { id: 'save', label: t('compose.draft.save'), icon: <SaveIcon />, run: () => void autosave.flush() },
+            { id: 'discard', label: t('compose.draft.discard'), icon: <Trash2Icon />, run: () => void handleDiscard() },
+          ],
+        ]}
+      >
       <div
         {...chrome?.titleBarProps}
         className={cn('flex items-center justify-between gap-2 border-b bg-muted/30 p-3', chrome?.titleBarProps.className)}
       >
         {/* h2: the page keeps one h1, and several composes can be open beside a message. */}
-        <h2 className="min-w-0 truncate text-sm font-semibold">{title}</h2>
+        <h2 dir="auto" className="min-w-0 truncate text-sm font-semibold">{title}</h2>
         <div className="flex shrink-0 items-center gap-1">
           {saveStatus && (
-            <span role="status" className="mr-1 text-xs text-muted-foreground">
+            <span role="status" className="me-1 text-xs text-muted-foreground">
               {saveStatus}
             </span>
           )}
@@ -733,7 +741,7 @@ export function ComposeView({
               variant="ghost"
               size="icon-sm"
               onClick={onRequestClose ?? handleClosed}
-              aria-label="Close"
+              aria-label={t('common.close')}
               className="text-muted-foreground hover:text-foreground"
             >
               <XIcon />
@@ -741,18 +749,16 @@ export function ComposeView({
           )}
           {/* Keeps Close from being the button right beside Send. */}
           <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-          <Button
-            type="submit"
-            form={formId}
-            size="sm"
-            className="rounded-full px-4 pointer-coarse:h-11"
-            disabled={sending || fullySent}
-          >
-            <SendIcon />
-            {sending ? 'Sending…' : 'Send'}
-          </Button>
+          <SendButton
+            formId={formId}
+            busy={status === 'sending' ? 'sending' : scheduleStatus === 'scheduling' ? 'scheduling' : null}
+            disabled={sending || fullySent || scheduled}
+            scheduleUnavailable={scheduleUnavailable}
+            onSchedule={(sendAt) => void handleSchedule(sendAt)}
+          />
         </div>
       </div>
+      </ActionMenu>
 
       <div data-compose-body className="min-h-0 flex-1 overflow-y-auto p-3">
         {invalidError && (
@@ -763,7 +769,7 @@ export function ComposeView({
 
         {fullySent ? (
           <Button type="button" onClick={handleClosed}>
-            Close
+            {t('common.close')}
           </Button>
         ) : (
           <form
@@ -771,16 +777,18 @@ export function ComposeView({
             className="flex h-full flex-col gap-2"
             onSubmit={handleSubmit}
             onKeyDown={(event) => {
-              // Ctrl/⌘ + Enter sends from any field (specs/021 contracts/ui.md).
+              // Ctrl/⌘ + Enter sends from any field.
               if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !sending) {
                 event.preventDefault()
                 event.currentTarget.requestSubmit()
               }
             }}
           >
-            <div className="flex items-center gap-3">
-              <Label htmlFor={`${formId}-from`} className="w-12 shrink-0 text-xs text-muted-foreground">
-                From
+            {/* The header reads as rows, like an open message's, not a stack of boxes. */}
+            <div className="-mx-3 flex flex-col">
+            <div className={HEADER_ROW}>
+              <Label htmlFor={`${formId}-from`} className={HEADER_LABEL}>
+                {t('compose.from')}
               </Label>
               {fromAccounts.length > 1 ? (
                 <Select
@@ -791,7 +799,12 @@ export function ComposeView({
                   // A forward-as-attachment's original lives in this account.
                   disabled={sending || original !== null}
                 >
-                  <SelectTrigger id={`${formId}-from`} size="sm" className="min-w-0">
+                  <SelectTrigger
+                    id={`${formId}-from`}
+                    size="sm"
+                    // A plain line like the other rows; it shows it can change only on hover.
+                    className="min-w-0 border-0 bg-transparent px-1 shadow-none hover:bg-muted/50 dark:bg-transparent dark:hover:bg-muted/50"
+                  >
                     <SelectValue>{() => senderAddress}</SelectValue>
                   </SelectTrigger>
                   <SelectContent className="w-auto min-w-64">
@@ -809,17 +822,20 @@ export function ComposeView({
                   readOnly
                   tabIndex={-1}
                   value={senderAddress}
-                  className="h-auto border-transparent bg-transparent px-2.5 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
+                  dir="auto"
+                  className="h-8 border-0 bg-transparent px-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
                 />
               )}
             </div>
-            <div className="flex items-center gap-3">
-              <Label htmlFor={`${formId}-to`} className="w-12 shrink-0 text-xs text-muted-foreground">
-                To
+            <div className={HEADER_ROW}>
+              <Label htmlFor={`${formId}-to`} className={HEADER_LABEL}>
+                {t('compose.to')}
               </Label>
               <AddressField
                 inputRef={toRef}
                 id={`${formId}-to`}
+                contacts={contacts}
+                label={t('compose.to')}
                 defaultValue={initial.form.to}
                 onChange={(to) => setForm((prev) => ({ ...prev, to }))}
                 correspondents={correspondents}
@@ -832,9 +848,9 @@ export function ComposeView({
                     variant="ghost"
                     size="xs"
                     onClick={() => setShowCc(true)}
-                    className="text-muted-foreground hover:text-foreground"
+                    className="text-muted-foreground hover:text-foreground pointer-coarse:min-w-11"
                   >
-                    Cc
+                    {t('compose.cc')}
                   </Button>
                 )}
                 {!showBcc && (
@@ -843,20 +859,22 @@ export function ComposeView({
                     variant="ghost"
                     size="xs"
                     onClick={() => setShowBcc(true)}
-                    className="text-muted-foreground hover:text-foreground"
+                    className="text-muted-foreground hover:text-foreground pointer-coarse:min-w-11"
                   >
-                    Bcc
+                    {t('compose.bcc')}
                   </Button>
                 )}
               </div>
             </div>
             {showCc && (
-              <div className="flex items-center gap-3">
-                <Label htmlFor={`${formId}-cc`} className="w-12 shrink-0 text-xs text-muted-foreground">
-                  Cc
+              <div className={HEADER_ROW}>
+                <Label htmlFor={`${formId}-cc`} className={HEADER_LABEL}>
+                  {t('compose.cc')}
                 </Label>
                 <AddressField
                   id={`${formId}-cc`}
+                contacts={contacts}
+                label={t('compose.cc')}
                   defaultValue={initial.form.cc}
                   onChange={(cc) => setForm((prev) => ({ ...prev, cc }))}
                   correspondents={correspondents}
@@ -865,12 +883,14 @@ export function ComposeView({
               </div>
             )}
             {showBcc && (
-              <div className="flex items-center gap-3">
-                <Label htmlFor={`${formId}-bcc`} className="w-12 shrink-0 text-xs text-muted-foreground">
-                  Bcc
+              <div className={HEADER_ROW}>
+                <Label htmlFor={`${formId}-bcc`} className={HEADER_LABEL}>
+                  {t('compose.bcc')}
                 </Label>
                 <AddressField
                   id={`${formId}-bcc`}
+                contacts={contacts}
+                label={t('compose.bcc')}
                   defaultValue={initial.form.bcc}
                   onChange={(bcc) => setForm((prev) => ({ ...prev, bcc }))}
                   correspondents={correspondents}
@@ -892,17 +912,19 @@ export function ComposeView({
                 )}
               </Notice>
             )}
-            <div className="flex items-center gap-3 border-t pt-2">
-              <Label htmlFor={`${formId}-subject`} className="w-12 shrink-0 text-xs text-muted-foreground">
-                Subject
+            <div className={HEADER_ROW}>
+              <Label htmlFor={`${formId}-subject`} className={HEADER_LABEL}>
+                {t('compose.subject')}
               </Label>
               <Input
                 id={`${formId}-subject`}
                 value={form.subject}
+                dir="auto"
                 onChange={(event) => setForm((prev) => ({ ...prev, subject: event.target.value }))}
                 disabled={sending}
-                className="font-medium"
+                className="h-8 border-0 bg-transparent px-1 text-base font-medium shadow-none focus-visible:ring-0 dark:bg-transparent"
               />
+            </div>
             </div>
             <div className="min-h-0 flex-1 pt-1">
               {rich ? (
@@ -930,23 +952,25 @@ export function ComposeView({
                 <Textarea
                   ref={bodyRef}
                   id={`${formId}-body`}
-                  aria-label="Message"
+                  aria-label={t('compose.message')}
                   value={form.body}
+                  // Each line in the direction of its own first letter.
+                  dir="auto"
                   onChange={(event) => setForm((prev) => ({ ...prev, body: event.target.value }))}
                   disabled={sending}
-                  className="h-full min-h-48 resize-none"
+                  className="h-full min-h-48 resize-none [unicode-bidi:plaintext]"
                 />
               )}
             </div>
 
             {(attachments.length > 0 || original !== null || kept.some((item) => item.contentId === undefined)) && (
-              <ul className="flex flex-wrap gap-2 pt-1" aria-label="Attachments">
+              <ul className="flex flex-wrap gap-2 pt-1" aria-label={t('compose.attachments')}>
                 {original !== null && (
-                  <li className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                  <li className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 ps-2 pe-1.5">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                       <MailIcon className="size-4" aria-hidden="true" />
                     </span>
-                    <span className="max-w-36 truncate text-xs font-medium" title={original.filename}>
+                    <span dir="auto" className="max-w-36 truncate text-xs font-medium" title={original.filename}>
                       {original.filename}
                     </span>
                     <Button
@@ -955,8 +979,8 @@ export function ComposeView({
                       size="icon-xs"
                       onClick={() => setOriginal(null)}
                       disabled={sending}
-                      aria-label={`Remove ${original.filename}`}
-                      className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                      aria-label={t('compose.removeAttachment', { name: original.filename })}
+                      className="ms-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                     >
                       <XIcon />
                     </Button>
@@ -967,15 +991,15 @@ export function ComposeView({
                   .map((item) => (
                     <li
                       key={`kept-${item.kept?.path}`}
-                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5"
+                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 ps-2 pe-1.5"
                     >
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                         <FileIcon className="size-4" aria-hidden="true" />
                       </span>
                       <span className="flex flex-col leading-tight">
-                        <span className="max-w-36 truncate text-xs font-medium">{item.filename}</span>
+                        <span dir="auto" className="max-w-36 truncate text-xs font-medium">{item.filename}</span>
                         {item.kept && (
-                          <span className="text-xs text-muted-foreground">{formatFileSize(item.kept.size)}</span>
+                          <span className="text-xs text-muted-foreground">{formatFileSize(t, item.kept.size)}</span>
                         )}
                       </span>
                       <Button
@@ -983,8 +1007,8 @@ export function ComposeView({
                         variant="ghost"
                         size="icon-xs"
                         onClick={() => setKept((prev) => prev.filter((other) => other !== item))}
-                        aria-label={`Remove ${item.filename}`}
-                        className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                        aria-label={t('compose.removeAttachment', { name: item.filename })}
+                        className="ms-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                       >
                         <XIcon />
                       </Button>
@@ -995,22 +1019,22 @@ export function ComposeView({
                   return (
                     <li
                       key={`${file.name}-${index}`}
-                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5"
+                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 ps-2 pe-1.5"
                     >
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                         <Icon className="size-4" aria-hidden="true" />
                       </span>
                       <span className="flex flex-col leading-tight">
-                        <span className="max-w-36 truncate text-xs font-medium">{file.name}</span>
-                        <span className="text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
+                        <span dir="auto" className="max-w-36 truncate text-xs font-medium">{file.name}</span>
+                        <span className="text-xs text-muted-foreground">{formatFileSize(t, file.size)}</span>
                       </span>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon-xs"
                         onClick={() => handleRemoveAttachment(index)}
-                        aria-label={`Remove ${file.name}`}
-                        className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                        aria-label={t('compose.removeAttachment', { name: file.name })}
+                        className="ms-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                       >
                         <XIcon />
                       </Button>
@@ -1028,7 +1052,7 @@ export function ComposeView({
               disabled={sending}
               onChange={handleFilesSelected}
               className="hidden"
-              aria-label="Attachments"
+              aria-label={t('compose.attachments')}
             />
           </form>
         )}
@@ -1037,7 +1061,7 @@ export function ComposeView({
       {/* Bottom toolbar: attachment and other message-actions, kept separate from the
           header's send/discard so it reads as a mail client's compose toolbar. */}
       {!fullySent && (
-        <div className="@container flex items-center gap-1 border-t bg-muted/20 p-2">
+        <div className="@container flex items-center gap-1 border-t bg-muted/20 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {rich && <div ref={setToolbarHost} className="flex min-w-0 items-center" />}
           <div className="flex items-center gap-0.5 rounded-full border bg-background p-0.5">
             <Button
@@ -1047,7 +1071,7 @@ export function ComposeView({
               className="rounded-full"
               onClick={handleAttachClick}
               disabled={sending}
-              aria-label="Attach files"
+              aria-label={t('compose.attachFiles')}
             >
               <PaperclipIcon />
             </Button>
@@ -1061,7 +1085,7 @@ export function ComposeView({
                       size="icon-sm"
                       className="rounded-full"
                       disabled={sending}
-                      aria-label="Signature"
+                      aria-label={t('compose.signature.label')}
                     />
                   }
                 >
@@ -1069,7 +1093,7 @@ export function ComposeView({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-auto min-w-40">
                   <DropdownMenuRadioGroup
-                    aria-label="Signature"
+                    aria-label={t('compose.signature.label')}
                     value={signatureId ?? NO_SIGNATURE}
                     onValueChange={(next) => {
                       if (typeof next === 'string') pickSignature(next === NO_SIGNATURE ? null : next)
@@ -1080,7 +1104,7 @@ export function ComposeView({
                         {signature.name}
                       </DropdownMenuRadioItem>
                     ))}
-                    <DropdownMenuRadioItem value={NO_SIGNATURE}>None</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value={NO_SIGNATURE}>{t('compose.signature.none')}</DropdownMenuRadioItem>
                   </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -1092,10 +1116,10 @@ export function ComposeView({
             size="sm"
             onClick={() => void handleDiscard()}
             disabled={sending}
-            className="ml-auto text-muted-foreground hover:text-foreground"
+            className="ms-auto text-muted-foreground hover:text-foreground"
           >
             <Trash2Icon />
-            Discard
+            {t('compose.draft.discard')}
           </Button>
         </div>
       )}

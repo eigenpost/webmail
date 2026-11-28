@@ -1,4 +1,4 @@
-/** The cache's stores against contracts/cache.md's vectors (specs/024). */
+/** The cache's stores against docs/api/pages-and-branding.md#test-vectors-local-mail-cache. */
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

@@ -9,9 +9,9 @@ import (
 )
 
 func TestAccessTokenRoundTrip(t *testing.T) {
-	enc, err := NewEncryptor(testKey(t))
+	enc, err := NewTokenSigner(testKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 
 	now := time.Now()
@@ -48,9 +48,9 @@ func TestAccessTokenRoundTrip(t *testing.T) {
 }
 
 func TestAccessTokenExpired(t *testing.T) {
-	enc, err := NewEncryptor(testKey(t))
+	enc, err := NewTokenSigner(testKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 
 	now := time.Now()
@@ -67,9 +67,9 @@ func TestAccessTokenExpired(t *testing.T) {
 }
 
 func TestAccessTokenTamperedSignatureRejected(t *testing.T) {
-	enc, err := NewEncryptor(testKey(t))
+	enc, err := NewTokenSigner(testKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 
 	now := time.Now()
@@ -86,9 +86,9 @@ func TestAccessTokenTamperedSignatureRejected(t *testing.T) {
 }
 
 func TestAccessTokenMalformedRejected(t *testing.T) {
-	enc, err := NewEncryptor(testKey(t))
+	enc, err := NewTokenSigner(testKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 
 	tests := []struct {
@@ -111,13 +111,13 @@ func TestAccessTokenMalformedRejected(t *testing.T) {
 }
 
 func TestAccessTokenWrongKeyRejected(t *testing.T) {
-	enc1, err := NewEncryptor(testKey(t))
+	enc1, err := NewTokenSigner(testKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
-	enc2, err := NewEncryptor(testKey(t))
+	enc2, err := NewTokenSigner(testKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 
 	now := time.Now()

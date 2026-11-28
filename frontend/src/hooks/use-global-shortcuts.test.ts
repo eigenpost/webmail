@@ -10,6 +10,7 @@ type Handlers = Record<keyof GlobalShortcutHandlers, Mock>
 function handlers(): Handlers {
   return {
     onCompose: vi.fn(),
+    onComposeInNewWindow: vi.fn(),
     onReply: vi.fn(),
     onReplyAll: vi.fn(),
     onForward: vi.fn(),
@@ -20,6 +21,7 @@ function handlers(): Handlers {
     onSpam: vi.fn(),
     onUndo: vi.fn(),
     onFocusSearch: vi.fn(),
+    onOpenFilters: vi.fn(),
     onShowShortcuts: vi.fn(),
     onNextMessage: vi.fn(),
     onPreviousMessage: vi.fn(),
@@ -28,7 +30,7 @@ function handlers(): Handlers {
 }
 
 function mount(h: GlobalShortcutHandlers, preferences: Preferences = {}) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
   const wrapper = ({ children }: { children: ReactNode }) => createElement(PreferencesContext, { value }, children)
   return renderHook(() => useGlobalShortcuts(h), { wrapper })
 }
@@ -56,8 +58,8 @@ function called(h: Handlers): string[] {
     .map(([name]) => name)
 }
 
-describe('useGlobalShortcuts (spec 020 R13)', () => {
-  it('! is typed with Shift on most layouts and still runs onSpam (specs/023)', () => {
+describe('useGlobalShortcuts', () => {
+  it('! is typed with Shift on most layouts and still runs onSpam', () => {
     const h = handlers()
     mount(h)
 
@@ -96,6 +98,24 @@ describe('useGlobalShortcuts (spec 020 R13)', () => {
 
     expect(called(h)).toEqual([name])
     expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('Shift + F opens the filters', () => {
+    const h = handlers()
+    mount(h)
+
+    fireEvent.keyDown(document.body, { key: 'F', shiftKey: true })
+
+    expect(called(h)).toEqual(['onOpenFilters'])
+  })
+
+  it('F without Shift (Caps Lock) does nothing', () => {
+    const h = handlers()
+    mount(h)
+
+    fireEvent.keyDown(document.body, { key: 'F' })
+
+    expect(called(h)).toEqual([])
   })
 
   it('J and K step next and previous, saying whether the key is held', () => {

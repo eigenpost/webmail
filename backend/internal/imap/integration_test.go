@@ -2,15 +2,14 @@
 
 package imap
 
-// Integration test suite for tasks.md T022, exercising the real Session/
+// Integration test suite exercising the real Session/
 // Engine implementation (session.go, folders.go, messages.go, body.go)
 // against a real IMAP server (Greenmail, started via
 // backend/compose.test.yaml) rather than the in-process fake server
 // harness used by folders_test.go/messages_test.go/body_test.go/
 // session_test.go.
 //
-// This file is guarded by the `integration` build tag (see quickstart.md
-// §2's `-tags integration` invocation) so it is excluded from the default
+// This file is guarded by the `integration` build tag so it is excluded from the default
 // `go test ./...` loop: running it requires a real IMAP server reachable at
 // IMAPIO_TEST_IMAP_HOST/_PORT with IMAPIO_TEST_IMAP_USER/_PASS credentials,
 // which is not available in every dev/CI environment. Each test skips
@@ -31,8 +30,8 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 )
 
-// integrationConfig reads the IMAPIO_TEST_IMAP_* env vars documented in
-// quickstart.md §2 and returns a SessionConfig ready to pass to
+// integrationConfig reads the IMAPIO_TEST_IMAP_* env vars and returns a
+// SessionConfig ready to pass to
 // Session.Connect. It skips the calling test (rather than failing) when the
 // required env vars aren't set, so this suite is safe to run in
 // environments without a live IMAP server as long as the `integration`
@@ -46,7 +45,7 @@ func integrationConfig(t *testing.T) SessionConfig {
 	pass := os.Getenv("IMAPIO_TEST_IMAP_PASS")
 
 	if host == "" || portStr == "" || user == "" || pass == "" {
-		t.Skip("set IMAPIO_TEST_IMAP_HOST/_PORT/_USER/_PASS to run integration tests against a real IMAP server (see quickstart.md §2)")
+		t.Skip("set IMAPIO_TEST_IMAP_HOST/_PORT/_USER/_PASS to run integration tests against a real IMAP server (make test-integration sets them, see compose.test.yaml)")
 	}
 
 	port, err := strconv.Atoi(portStr)
@@ -93,7 +92,7 @@ func connectIntegrationSession(ctx context.Context, t *testing.T) *Session {
 // depending on out-of-band seeding: as of this writing,
 // backend/compose.test.yaml's GREENMAIL_OPTS only provisions the
 // test@example.com account (-Dgreenmail.users=...) — it does not seed any
-// messages into INBOX, and quickstart.md documents no separate seeding
+// messages into INBOX, and there is no separate seeding
 // step. Self-seeding via APPEND (go-imap/v2's imapclient.Client.Append,
 // confirmed against the vendored github.com/emersion/go-imap/v2 source)
 // makes these tests self-contained and independent of undocumented server
@@ -119,10 +118,8 @@ func appendMessage(ctx context.Context, t *testing.T, s *Session, folder string,
 	}
 }
 
-// TestEngine_Integration_FolderList connects to a real IMAP server (per
-// quickstart.md §2's env-var-driven invocation) and asserts ListFolders
-// reports INBOX, per quickstart.md's "Expected: connects, lists folders
-// (INBOX present)".
+// TestEngine_Integration_FolderList connects to a real IMAP server and
+// asserts ListFolders reports INBOX.
 func TestEngine_Integration_FolderList(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -148,8 +145,7 @@ func TestEngine_Integration_FolderList(t *testing.T) {
 
 // TestEngine_Integration_MessageList connects to a real IMAP server,
 // self-seeds one message into INBOX via APPEND (see appendMessage's doc
-// comment for why), then asserts ListMessages reports it, per
-// quickstart.md's "lists messages in a seeded folder".
+// comment for why), then asserts ListMessages reports it.
 func TestEngine_Integration_MessageList(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -190,8 +186,7 @@ func TestEngine_Integration_MessageList(t *testing.T) {
 // TestEngine_Integration_StreamedFetch connects to a real IMAP server,
 // self-seeds a multi-MB message into INBOX via APPEND, then FetchBodyParts
 // it and asserts the fetch streams the full body via small incremental
-// reads, per quickstart.md's "streams at least one message body part
-// without buffering the full body" and the task's "streamed fetch of a
+// reads, without buffering the full body (a "streamed fetch of a
 // multi-MB seeded message".
 //
 // Unlike body_test.go's TestFetchBodyPart_Streaming (which runs against the

@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
 )
 
 type env struct {
@@ -249,7 +249,7 @@ func TestHub_InboxCountsWhileAnotherFolderIsOpen(t *testing.T) {
 	}
 }
 
-// --- US5: changes made elsewhere ---
+// --- Changes made elsewhere ---
 
 func TestHub_RemovedFromOutside(t *testing.T) {
 	e := newEnv(t)
@@ -267,7 +267,7 @@ func TestHub_RemovedFromOutside(t *testing.T) {
 	}
 }
 
-// TestHub_ExistsIsTheCountAfterTheChange (contracts/essentials.md §4): each
+// TestHub_ExistsIsTheCountAfterTheChange: each
 // new and removed event carries the folder's count in step with the changes.
 func TestHub_ExistsIsTheCountAfterTheChange(t *testing.T) {
 	e := newEnv(t)
@@ -358,7 +358,7 @@ func TestHub_FolderGone(t *testing.T) {
 	}
 }
 
-// --- US6: recovery ---
+// --- Recovery ---
 
 func TestHub_ReplaysMissedEvents(t *testing.T) {
 	e := newEnv(t)
@@ -474,7 +474,7 @@ func TestHub_DelayedIdleServerIsCheckedOften(t *testing.T) {
 	}
 }
 
-// --- specs/011 R7: watch capacity and lifecycle ---
+// --- Watch capacity and lifecycle ---
 
 // ended waits for sub's channel to close, skipping events.
 func ended(t *testing.T, sub *Subscription) {
@@ -549,7 +549,7 @@ func leaseAtOnce(t *testing.T, e *env) {
 }
 
 // TestHub_TwoFoldersStreamTogether: two tabs on two folders of one account
-// both keep streaming, and requests still get a session (specs/011 R7).
+// both keep streaming, and requests still get a session.
 func TestHub_TwoFoldersStreamTogether(t *testing.T) {
 	e := newEnv(t, fourFolders())
 	inboxSub := e.subscribe(t, "INBOX", "")
@@ -602,7 +602,7 @@ func TestHub_ThirdFolderEndsOldestWhenAllShown(t *testing.T) {
 }
 
 // TestHub_QuickFolderSwitchesLeaveRoom: clicking through four folders
-// within the grace period leaves the account's requests a session (B5).
+// within the grace period leaves the account's requests a session.
 func TestHub_QuickFolderSwitchesLeaveRoom(t *testing.T) {
 	e := newEnv(t, fourFolders())
 	e.hub.stopGrace = time.Minute
@@ -621,7 +621,7 @@ func TestHub_QuickFolderSwitchesLeaveRoom(t *testing.T) {
 }
 
 // TestHub_LogoutStopsWatch: logout ends the user's watches and their
-// streams, and nothing reconnects (specs/011 B13).
+// streams, and nothing reconnects.
 func TestHub_LogoutStopsWatch(t *testing.T) {
 	e := newEnv(t)
 	sub := e.subscribe(t, "Work", "") // a non-inbox folder also runs the inbox poller
@@ -670,15 +670,17 @@ func TestHub_AccountRemovalStopsWatch(t *testing.T) {
 
 // TestHub_CredentialUpdateNeverUsesOldCredentials: after the password
 // changes, neither the closed watch nor a restarted one logs in with the
-// old one, so the account is never marked needs_update (specs/011 B13).
+// old one, so the account is never marked needs_update.
 func TestHub_CredentialUpdateNeverUsesOldCredentials(t *testing.T) {
 	var current atomic.Value
 	current.Store("p")
 	var failures atomic.Int32
-	onLogin := func(userID, accountID string, err error) {
-		if err != nil {
-			failures.Add(1)
-		}
+	startLogin := func(string, imap.SessionConfig) (func(error), error) {
+		return func(err error) {
+			if err != nil {
+				failures.Add(1)
+			}
+		}, nil
 	}
 	var e *env
 	resolve := func(ctx context.Context, userID, accountID string) (imap.SessionConfig, error) {
@@ -686,7 +688,7 @@ func TestHub_CredentialUpdateNeverUsesOldCredentials(t *testing.T) {
 		cfg.Secret = current.Load().(string)
 		return cfg, nil
 	}
-	e = newEnvWith(t, pool.Config{OnLogin: onLogin}, []HubOption{WithResolver(resolve)})
+	e = newEnvWith(t, pool.Config{StartLogin: startLogin}, []HubOption{WithResolver(resolve)})
 
 	// The credentials are updated: the hub and the pool close the account.
 	sub := e.subscribe(t, "INBOX", "")
@@ -734,7 +736,7 @@ func waitUntil(cond func() bool) bool {
 	return true
 }
 
-// --- specs/013: server state ---
+// --- Server state ---
 
 // serverEvent waits for sub's next "server" event, skipping the others,
 // and checks it carries no id.
@@ -893,7 +895,8 @@ func TestHub_ServerEventsReachEveryStreamOfTheAccount(t *testing.T) {
 
 // TestHub_RecoveryWakesBackedOffWatch: a watch waiting out a long restart
 // backoff reconnects as soon as a probe finds the server back, and sends
-// reload (contract vector "Server answers again after backed-off watch").
+// reload (vector "Server answers again after backed-off watch" in
+// docs/api/live-and-notifications.md#test-vectors-server-state).
 func TestHub_RecoveryWakesBackedOffWatch(t *testing.T) {
 	e := newEnv(t)
 	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
@@ -949,7 +952,8 @@ func TestHub_RecoveryRestartsWatchOnOldSession(t *testing.T) {
 	}
 }
 
-// TestHub_NewFolderFailsFastWhileUnreachable is the contract's fail fast for
+// TestHub_NewFolderFailsFastWhileUnreachable is the fail fast of
+// docs/api/live-and-notifications.md#server-state for
 // the events route: opening a folder not yet watched while the account's
 // server is not answering fails at once with imap_unavailable; the watch
 // stays in its grace period so the account is still probed, and once the

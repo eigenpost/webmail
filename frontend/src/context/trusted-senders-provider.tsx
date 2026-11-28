@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useOffline } from '@/context/connection-context'
 import { listTrustedSenders, trustSender, untrustSender } from '@/lib/api'
 import {
   TrustedSendersContext,
@@ -36,6 +37,15 @@ export function TrustedSendersProvider({ children }: { children: ReactNode }) {
   const load = useCallback(() => {
     if (!started.current) fetchList()
   }, [fetchList])
+
+  // A list asked for while offline failed; coming back asks again.
+  const offline = useOffline()
+  const wasOffline = useRef(offline)
+  useEffect(() => {
+    const back = wasOffline.current && !offline
+    wasOffline.current = offline
+    if (back && started.current) fetchList()
+  }, [offline, fetchList])
 
   const trust = useCallback(
     async (address: string) => {

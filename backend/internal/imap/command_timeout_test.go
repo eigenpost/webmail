@@ -13,7 +13,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
 )
 
 // shortenCommandTimeout sets commandTimeout to d for the rest of the test.
@@ -42,7 +42,7 @@ func within(t *testing.T, limit time.Duration, fn func() error) (time.Duration, 
 	}
 }
 
-// TestSession_CommandTimeout_WarmSession covers FR-006 on an established
+// TestSession_CommandTimeout_WarmSession covers the command timeout on an established
 // session: a server that keeps the connection open but stops answering
 // (a paused container) must fail the command with ErrUnavailable within
 // the command timeout, not hang until the caller gives up, and the session
@@ -118,14 +118,14 @@ func TestSession_CommandTimeout_WarmSession(t *testing.T) {
 				t.Fatal("Usable() = true after a command timed out; the pool would reuse a dead connection")
 			}
 			if !s.ConnectionFailed() {
-				t.Fatal("ConnectionFailed() = false after the server stopped answering (specs/013)")
+				t.Fatal("ConnectionFailed() = false after the server stopped answering")
 			}
 		})
 	}
 }
 
 // TestSession_ConnectionFailed tells a server that went away from every
-// other failure (specs/013 research.md R1): only the former counts.
+// other failure: only the former counts.
 func TestSession_ConnectionFailed(t *testing.T) {
 	connect := func(t *testing.T, opts ...fakeServerOption) (*fakeIMAPServer, *Session, context.Context) {
 		t.Helper()

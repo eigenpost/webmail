@@ -1,6 +1,7 @@
 // Package web serves the built frontend from the backend itself, so production is one app on one
-// port and HTTPS comes from whatever proxy the server already runs (docs/deploy.md). The page
-// policy is specs/024 contracts/cache.md; the cache rules let an update reach a browser on its
+// port and HTTPS comes from whatever proxy the server already runs
+// (docs/hosting/network.md#behind-your-own-proxy). The page policy is
+// docs/api/pages-and-branding.md#page-security-policy; the cache rules let an update reach a browser on its
 // next load while build output, whose names carry a content hash, is kept for a year.
 package web
 
@@ -19,11 +20,12 @@ import (
 const PagePolicy = "default-src 'none'; script-src 'self'; connect-src 'self'; " +
 	"style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: https: http:; " +
 	"font-src 'self' data: https: http:; frame-src 'self' blob:; object-src 'none'; " +
-	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'"
 
 const (
 	immutable = "public, max-age=31536000, immutable"
 	noCache   = "no-cache"
+	noStore   = "no-store"
 )
 
 // Handler serves the files in dir: /assets/* as immutable (a missing one is a 404, never
@@ -58,7 +60,13 @@ func Handler(dir string) (http.Handler, error) {
 			}
 			return
 		}
-		w.Header().Set("Cache-Control", noCache)
+		cache := noCache
+		if name == "sw.js" {
+			// The browser checks the worker for updates on its own schedule, and a proxy that
+			// caches by file extension would turn no-cache into hours of an old worker.
+			cache = noStore
+		}
+		w.Header().Set("Cache-Control", cache)
 		if name != "" && serveFile(w, r, root, name) {
 			return
 		}

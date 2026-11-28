@@ -9,8 +9,8 @@ import (
 )
 
 // Copy copies one message from folder into destFolder, leaving the original
-// in folder untouched. Implements Engine.Copy (contracts/engine.go.md,
-// research.md §6): delegates directly to go-imap/v2's own Client.Copy, which
+// in folder untouched. Implements Engine.Copy:
+// delegates directly to go-imap/v2's own Client.Copy, which
 // implements the COPY command as specified by RFC 3501/RFC 4315 -- this
 // package does not re-implement that on the wire.
 //

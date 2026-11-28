@@ -1,5 +1,5 @@
 /**
- * Opens the keyboard shortcuts dialog (spec 020 R6) from anywhere below the app
+ * Opens the keyboard shortcuts dialog from anywhere below the app
  * shell: the mail screens' `?` key and "Keyboard shortcuts" in the user menu.
  * `null` outside `ShortcutsProvider`, where there is no dialog to open.
  */

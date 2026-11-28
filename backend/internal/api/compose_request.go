@@ -8,20 +8,19 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
-// maxComposeRequestBytes caps the JSON body of the send and draft endpoints
-// (specs/009-drafts-backend research.md §8): 35 MiB of JSON is roughly
+// maxComposeRequestBytes caps the JSON body of the send and draft endpoints:
+// 35 MiB of JSON is roughly
 // 25 MiB of base64-decoded attachments, in line with what mainstream
 // providers accept at SMTP. It is what makes holding one composed message in
 // memory (APPEND needs the literal's length up front) a bounded cost.
 const maxComposeRequestBytes = 35 << 20
 
 // composeRequestBody is the JSON shape shared by POST /messages and the
-// draft endpoints (contracts/rest-api.md send amendment; specs/009
-// contracts/drafts-api.md), so a compose form saves and sends one shape
-// (FR-001). DraftUID is only meaningful to POST /messages.
+// draft endpoints, so a compose form saves and sends one shape.
+// DraftUID is only meaningful to POST /messages.
 type composeRequestBody struct {
 	From        string                     `json:"from"`
 	To          []string                   `json:"to,omitempty"`
@@ -33,24 +32,24 @@ type composeRequestBody struct {
 	Attachments []composeAttachmentRequest `json:"attachments,omitempty"`
 	DraftUID    *uint32                    `json:"draftUid,omitempty"`
 
-	// Threading headers (specs/018 contracts/reply-forward.md), checked
+	// Threading headers, checked
 	// and trimmed by validateThreading.
 	InReplyTo  *string  `json:"inReplyTo,omitempty"`
 	References []string `json:"references,omitempty"`
 
 	// Origin is the message being replied to or forwarded, marked after
-	// delivery (specs/018 contracts/reply-forward.md). Send only: the
+	// delivery. Send only: the
 	// draft endpoints reject it (rejectSendOnlyFields).
 	Origin *composeOrigin `json:"origin,omitempty"`
 
 	// AttachOriginal is a message to attach whole as message/rfc822
-	// (forward as attachment, specs/018 contracts/reply-forward.md).
+	// (forward as attachment).
 	// Accepted by send and drafts; checked by validateAttachOriginal.
 	AttachOriginal *composeAttachOriginal `json:"attachOriginal,omitempty"`
 
 	// KeepAttachments names parts of the draft being replaced (PUT) or
 	// sent (draftUid) to carry into the new message, streamed from IMAP
-	// (specs/021 contracts/compose-api.md). Checked by checkKept.
+	// so they are never sent through the browser. Checked by checkKept.
 	KeepAttachments []string `json:"keepAttachments,omitempty"`
 }
 
@@ -78,7 +77,7 @@ func validateAttachOriginal(a *composeAttachOriginal) string {
 	return ""
 }
 
-// Origin actions (specs/018 contracts/reply-forward.md "origin").
+// Origin actions: what the message being sent answers or forwards.
 const (
 	originActionReply   = "reply"
 	originActionForward = "forward"
@@ -128,7 +127,7 @@ type composeAttachmentRequest struct {
 	Filename      string `json:"filename"`
 	MIMEType      string `json:"mimeType"`
 	ContentBase64 string `json:"contentBase64"`
-	// ContentID makes the attachment an inline part (specs/021 R4),
+	// ContentID makes the attachment an inline part,
 	// checked by validateContentIDs.
 	ContentID *string `json:"contentId,omitempty"`
 }
@@ -138,7 +137,7 @@ const maxContentIDLength = 250
 
 // validateContentIDs returns the field and reason of the first invalid
 // contentId, or "" when all are absent or valid: 1-250 printable ASCII
-// characters without "<", ">" or a space (contracts/compose-api.md).
+// characters without "<", ">" or a space.
 func validateContentIDs(attachments []composeAttachmentRequest) (field, reason string) {
 	for i, a := range attachments {
 		if a.ContentID == nil {
@@ -158,11 +157,37 @@ func validateContentIDs(attachments []composeAttachmentRequest) (field, reason s
 	return "", ""
 }
 
+// validateRecipients returns the field and reason of the first to, cc or
+// bcc entry that is not one address, bare or with a display name, or ""
+// when all are. Refused before anything is composed or saved, so a draft
+// is never stored with a recipient it cannot read back.
+func validateRecipients(req *composeRequestBody) (field, reason string) {
+	for _, list := range []struct {
+		name  string
+		items []string
+	}{{"to", req.To}, {"cc", req.Cc}, {"bcc", req.Bcc}} {
+		for i, s := range list.items {
+			if _, err := smtp.ParseRecipient(s); err != nil {
+				field = fmt.Sprintf("%s[%d]", list.name, i)
+				return field, field + " is not a valid address"
+			}
+		}
+	}
+	return "", ""
+}
+
 // decodeComposeBody decodes r's JSON body into dst, enforcing
 // maxComposeRequestBytes, and checks the threading fields (validateThreading,
-// which also trims references) and attachOriginal. On failure it writes the error response
+// which also trims references), attachOriginal and the recipients. On failure it writes the error response
 // itself -- 413 payload_too_large or 400 invalid_request -- and returns false.
 func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeRequestBody) bool {
+	return decodeComposeInto(w, r, dst, dst)
+}
+
+// decodeComposeInto is decodeComposeBody for a body that carries more than
+// the compose fields: it decodes into dst, whose compose fields are req,
+// and checks req.
+func decodeComposeInto(w http.ResponseWriter, r *http.Request, dst any, req *composeRequestBody) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeRequestBytes)
 	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
 		var tooLarge *http.MaxBytesError
@@ -179,9 +204,9 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 		})
 		return false
 	}
-	reason := validateThreading(dst)
+	reason := validateThreading(req)
 	if reason == "" {
-		reason = validateAttachOriginal(dst.AttachOriginal)
+		reason = validateAttachOriginal(req.AttachOriginal)
 	}
 	if reason != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
@@ -190,7 +215,15 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 		})
 		return false
 	}
-	if field, reason := validateContentIDs(dst.Attachments); reason != "" {
+	if field, reason := validateRecipients(req); reason != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": reason,
+			"field":   field,
+		})
+		return false
+	}
+	if field, reason := validateContentIDs(req.Attachments); reason != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error":   "invalid_request",
 			"message": reason,

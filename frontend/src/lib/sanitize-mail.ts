@@ -1,6 +1,5 @@
 /**
- * Sanitizes a mail's HTML for the reading pane's sandboxed frame (spec 017, research
- * R3). Two layers: this sanitizer moves every remote reference aside and removes what
+ * Sanitizes a mail's HTML for the reading pane's sandboxed frame. Two layers: this sanitizer moves every remote reference aside and removes what
  * could run, submit or navigate; `buildCsp` then stops anything it missed from loading.
  *
  * Remote references (`http:`, `https:`, `//host`) in resource attributes, inline
@@ -298,7 +297,44 @@ function hardenElement(node: Element) {
     node.setAttribute('style', sized ? capInlineMaxWidth(rewritten.css) : rewritten.css)
   }
 
+  if (!active.keepCid) loosenFixedWidth(node, tag)
   if (tag === 'img') blankBlockedImage(node)
+}
+
+/** Wider than this, a fixed width can't fit a phone, so it is treated as a limit. */
+const WIDE_PX = 320
+const WIDE_WIDTH = /(^|[;\s])width\s*:\s*([\d.]+)px\s*(!important)?\s*(?=;|$)/i
+const WIDE_MIN_WIDTH = /(^|[;\s])min-width\s*:\s*([\d.]+)px\s*(!important)?\s*(;|$)/gi
+const LAYOUT_TAGS = new Set(['table', 'div', 'center', 'section', 'article', 'header', 'footer', 'main', 'p'])
+
+/** Mail laid out at a fixed width (a 600 or 742 px table) reflows to a narrower frame, as
+ * Gmail's app does: on a box the width becomes its limit, on a cell it is dropped, and a wide
+ * `min-width` goes. No `max-width` alone can do it: a table keeps the width it is given.
+ * Narrower widths stay, so a 50 px gutter or a 140 px logo keeps its size. */
+function loosenFixedWidth(node: Element, tag: string) {
+  const cell = tag === 'td' || tag === 'th'
+  if (!cell && !LAYOUT_TAGS.has(tag)) return
+  let css = node.getAttribute('style') ?? ''
+  css = css.replace(WIDE_MIN_WIDTH, (match, lead: string, px: string, _important, end: string) =>
+    Number(px) >= WIDE_PX ? lead + end : match,
+  )
+  const inline = WIDE_WIDTH.exec(css)
+  let wide = inline !== null && Number(inline[2]) >= WIDE_PX ? Number(inline[2]) : null
+  if (wide !== null && inline !== null) css = css.replace(WIDE_WIDTH, inline[1] ?? '')
+  const attribute = node.getAttribute('width')
+  if (attribute !== null && /^\s*\d+(\.\d+)?\s*(px)?\s*$/i.test(attribute) && Number.parseFloat(attribute) >= WIDE_PX) {
+    node.removeAttribute('width')
+    // An inline width under the threshold is the one the browser would use; it stays.
+    if (inline === null) wide = Number.parseFloat(attribute)
+  }
+  if (wide !== null && !cell) {
+    const limit = /(^|[;\s])max-width\s*:/i.test(css) ? '' : `;max-width:${wide}px`
+    css = `${css.replace(/;\s*$/, '')};width:100%${limit}`.replace(/^;/, '')
+  }
+  if (css !== (node.getAttribute('style') ?? '')) {
+    if (css.trim() === '') node.removeAttribute('style')
+    else node.setAttribute('style', css)
+  }
 }
 
 /** A `max-width` in pixels stays the mail's limit but never exceeds the frame. */
@@ -398,41 +434,189 @@ const BASE_STYLE =
   `img[${MISSING}]{visibility:hidden}` +
   '</style>'
 
-/** A colour or background set in a style attribute or a `<style>` rule. */
-const STYLED_COLOUR = /(?:^|[\s;{"'])(?:color|background(?:-color|-image)?)\s*:/i
-/** The presentational colour attributes of HTML mail. */
-const COLOUR_ATTRIBUTE = /<[a-z][^>]*\s(?:bgcolor|background|text|link|vlink|alink|color)\s*=/i
+const COLOUR_PROPERTIES = new Set(['color', 'background', 'background-color', 'background-image'])
+const COLOUR_ATTRIBUTES = '[bgcolor],[background],[text],[color],[link],[vlink],[alink]'
+const TEXT_KEYWORDS = new Set(['windowtext', 'auto', 'inherit', 'currentcolor', 'initial', 'unset', 'black'])
+const BACKGROUND_KEYWORDS = new Set(['transparent', 'none', 'inherit', 'initial', 'unset', 'white', 'window'])
+/** How far apart red, green and blue can be for a colour to still read as grey. */
+const GREY_TOLERANCE = 16
+/** Word and Outlook put these in the stylesheet of every message, typed or not. */
+const LINK_SELECTOR = /^(?:a(?::[a-z-]+)?|(?:span)?\.MsoHyperlink(?:Followed)?)$/i
 
-/**
- * Whether sanitized mail sets any colour of its own (specs/022 research R6): a style
- * attribute or `<style>` rule with `color` or `background`, or a colour attribute
- * (`bgcolor`, `<font color>`, `<body text>`…). Mail that sets none can follow the app's
- * theme; mail that sets any keeps its white page, so a sender's design is never
- * recoloured.
- */
-export function setsColours(sanitizedHtml: string): boolean {
-  if (COLOUR_ATTRIBUTE.test(sanitizedHtml)) return true
-  const doc = new DOMParser().parseFromString(sanitizedHtml, 'text/html')
-  for (const style of Array.from(doc.querySelectorAll('style'))) {
-    if (STYLED_COLOUR.test(style.textContent ?? '')) return true
+function parseChannels(value: string): { rgb: [number, number, number]; alpha: number } | null {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value)
+  if (hex) {
+    const digits = hex[1].length === 3 ? hex[1].replace(/./g, '$&$&') : hex[1]
+    const channel = (at: number) => parseInt(digits.slice(at, at + 2), 16)
+    return { rgb: [channel(0), channel(2), channel(4)], alpha: 1 }
   }
-  for (const element of Array.from(doc.querySelectorAll('[style]'))) {
-    if (STYLED_COLOUR.test(element.getAttribute('style') ?? '')) return true
+  const fn = /^rgba?\(([^)]*)\)$/i.exec(value)
+  if (!fn) return null
+  const parts = fn[1].split(/[\s,/]+/).filter(Boolean).map(Number)
+  if (parts.length < 3 || parts.some(Number.isNaN)) return null
+  return { rgb: [parts[0], parts[1], parts[2]], alpha: parts[3] ?? 1 }
+}
+
+function cleanValue(value: string): string {
+  return value.replace(/!important/i, '').trim().toLowerCase()
+}
+
+/** Text a mail app added by default: black, or any grey, which a theme can replace. */
+function isNeutralText(raw: string): boolean {
+  const value = cleanValue(raw)
+  if (TEXT_KEYWORDS.has(value)) return true
+  const parsed = parseChannels(value)
+  if (parsed === null) return false
+  return Math.max(...parsed.rgb) - Math.min(...parsed.rgb) <= GREY_TOLERANCE
+}
+
+/** Only pure white or nothing: a tinted panel is the sender's design. */
+function isNeutralBackground(raw: string): boolean {
+  const value = cleanValue(raw)
+  if (BACKGROUND_KEYWORDS.has(value)) return true
+  const parsed = parseChannels(value)
+  if (parsed === null) return false
+  return parsed.alpha === 0 || parsed.rgb.every((channel) => channel === 255)
+}
+
+function isNeutralDeclaration(property: string, value: string, onLink: boolean): boolean {
+  if (property !== 'color') return isNeutralBackground(value)
+  return onLink || isNeutralText(value)
+}
+
+function splitDeclaration(declaration: string): { property: string; value: string } | null {
+  const colon = declaration.indexOf(':')
+  if (colon === -1) return null
+  return { property: declaration.slice(0, colon).trim().toLowerCase(), value: declaration.slice(colon + 1) }
+}
+
+/** Declarations with the colour ones left out; `null` when one of them is a real colour. */
+function withoutNeutralColours(css: string, onLink: boolean): string | null {
+  const kept: string[] = []
+  for (const declaration of css.split(';')) {
+    const parsed = splitDeclaration(declaration)
+    if (parsed === null || !COLOUR_PROPERTIES.has(parsed.property)) {
+      kept.push(declaration)
+    } else if (!isNeutralDeclaration(parsed.property, parsed.value, onLink)) {
+      return null
+    }
   }
+  return kept.join(';')
+}
+
+function isLinkRule(selectors: string): boolean {
+  return selectors.split(',').every((selector) => LINK_SELECTOR.test(selector.trim()))
+}
+
+/** A stylesheet with the neutral colours out; `null` when it sets a real colour. */
+function stylesheetWithoutNeutralColours(sheet: string): string | null {
+  const css = sheet.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--|-->/g, '')
+  let real = false
+  const result = css.replace(/([^{}]+)\{([^{}]*)\}/g, (rule, selectors: string, declarations: string) => {
+    const stripped = withoutNeutralColours(declarations, isLinkRule(selectors))
+    if (stripped === null) {
+      real = true
+      return rule
+    }
+    return `${selectors}{${stripped}}`
+  })
+  return real ? null : result
+}
+
+function hasNeutralColourAttribute(element: Element, name: string): boolean {
+  const value = element.getAttribute(name)
+  if (value === null) return true
+  if (name === 'link' || name === 'vlink' || name === 'alink') return true
+  if (name === 'text' || name === 'color') return isNeutralText(value)
+  if (name === 'bgcolor') return isNeutralBackground(value)
   return false
 }
 
-/** The app's colours for mail that sets none, in dark mode (specs/022 R6). */
+const COLOUR_ATTRIBUTE_NAMES = ['bgcolor', 'background', 'text', 'color', 'link', 'vlink', 'alink']
+
+/**
+ * The mail with every default colour taken out, or `null` if any colour in it is the
+ * sender's own. Mail apps write black text and white pages into plain typed messages, so
+ * those don't count; one real colour anywhere leaves the whole mail as designed.
+ */
+function plainMailDocument(sanitizedHtml: string): Document | null {
+  const doc = new DOMParser().parseFromString(sanitizedHtml, 'text/html')
+  for (const style of Array.from(doc.querySelectorAll('style'))) {
+    const stripped = stylesheetWithoutNeutralColours(style.textContent ?? '')
+    if (stripped === null) return null
+    style.textContent = stripped
+  }
+  for (const element of Array.from(doc.querySelectorAll('[style]'))) {
+    const stripped = withoutNeutralColours(element.getAttribute('style') ?? '', element.closest('a') !== null)
+    if (stripped === null) return null
+    element.setAttribute('style', stripped)
+  }
+  for (const element of Array.from(doc.querySelectorAll(COLOUR_ATTRIBUTES))) {
+    for (const name of COLOUR_ATTRIBUTE_NAMES) {
+      if (!hasNeutralColourAttribute(element, name)) return null
+      element.removeAttribute(name)
+    }
+  }
+  return doc
+}
+
+/**
+ * Whether sanitized mail sets a colour of its own. Mail that doesn't takes the app's theme
+ * as it is drawn; mail that does is recoloured colour by colour once it is in its frame.
+ */
+export function setsColours(sanitizedHtml: string): boolean {
+  return plainMailDocument(sanitizedHtml) === null
+}
+
+/** Inline black would stay black on the dark page, so a themed mail loses its defaults. */
+function withoutDefaultColours(sanitizedHtml: string): string {
+  const doc = plainMailDocument(sanitizedHtml)
+  if (doc === null) return sanitizedHtml
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(sanitizedHtml)?.[0] ?? ''
+  return doctype + doc.documentElement.outerHTML
+}
+
+/** The rule by which mail brings its own dark design. */
+const DARK_QUERY = /@media[^{]*\(\s*prefers-color-scheme\s*:\s*dark\s*\)/i
+
+/** Whether sanitized mail has its own dark styles, the standard media query. */
+export function hasDarkStyles(sanitizedHtml: string): boolean {
+  const doc = new DOMParser().parseFromString(sanitizedHtml, 'text/html')
+  return Array.from(doc.querySelectorAll('style')).some((style) => DARK_QUERY.test(style.textContent ?? ''))
+}
+
+/** The app's colours for mail that sets none, in dark mode. */
 export interface MailTheme {
   background: string
   foreground: string
 }
 
+/** How a mail is drawn under the app's theme (null `appTheme` is light mode). */
+export interface MailAppearance {
+  /** The app's colours to draw it in, for mail with no colours of its own. */
+  theme: MailTheme | null
+  /** It has its own dark styles, and the app is dark: let them apply. */
+  ownDark: boolean
+  /** The frame is dark, which is what `prefers-color-scheme` inside it reports. */
+  dark: boolean
+  /** Mail with colours of its own, in dark mode: the frame recolours it once loaded
+   * (`lib/mail-colours.ts`), keeping the document itself as sent for printing. */
+  adapt: MailTheme | null
+}
+
+export function mailAppearance(sanitizedHtml: string, appTheme: MailTheme | null): MailAppearance {
+  if (appTheme === null) return { theme: null, ownDark: false, dark: false, adapt: null }
+  if (hasDarkStyles(sanitizedHtml)) return { theme: null, ownDark: true, dark: true, adapt: null }
+  if (setsColours(sanitizedHtml)) return { theme: null, ownDark: false, dark: true, adapt: appTheme }
+  return { theme: appTheme, ownDark: false, dark: true, adapt: null }
+}
+
 /** The frame's `srcdoc`: the CSP `<meta>` first in `<head>`, then the base style, and
- * with `theme` the theme's colours in place of the white page. */
+ * with `theme` the theme's colours in place of the white page. With `ownDark` the page
+ * itself may go dark, under the mail's own dark styles. */
 export function buildMailDocument(
   sanitizedHtml: string,
-  { remote, theme = null }: { remote: boolean; theme?: MailTheme | null },
+  { remote, theme = null, ownDark = false }: { remote: boolean; theme?: MailTheme | null; ownDark?: boolean },
 ): string {
   const themed =
     theme === null
@@ -443,17 +627,21 @@ export function buildMailDocument(
         `:where(body:not([text])){color:${theme.foreground}}` +
         `:where(a){color:${theme.foreground}}` +
         ':where(blockquote[type=cite]){border-left-color:rgb(128 128 128/.6)}' +
+        // A dark logo on a transparent background would vanish against the theme.
+        ':where(img[src]){background-color:#fff}' +
         '</style>'
-  const head = `<meta http-equiv="Content-Security-Policy" content="${buildCsp({ remote })}">${BASE_STYLE}${themed}`
-  const match = /<head(?:\s[^>]*)?>/i.exec(sanitizedHtml)
-  if (match === null) return `<head>${head}</head>${sanitizedHtml}`
+  const scheme = ownDark ? '<style>:root{color-scheme:light dark}</style>' : ''
+  const head = `<meta http-equiv="Content-Security-Policy" content="${buildCsp({ remote })}">${BASE_STYLE}${themed}${scheme}`
+  const html = theme === null ? sanitizedHtml : withoutDefaultColours(sanitizedHtml)
+  const match = /<head(?:\s[^>]*)?>/i.exec(html)
+  if (match === null) return `<head>${head}</head>${html}`
   const at = match.index + match[0].length
-  return sanitizedHtml.slice(0, at) + head + sanitizedHtml.slice(at)
+  return html.slice(0, at) + head + html.slice(at)
 }
 
 /**
- * A quoted original as it goes into a sent reply or forward (specs/021 research R3,
- * contracts/ui.md "Outgoing quote vectors"): sanitized like any mail, but with remote
+ * A quoted original as it goes into a sent reply or forward (the outgoing quote vectors in
+ * docs/api/compose-and-drafts.md#test-vectors-outgoing-quote pin it): sanitized like any mail, but with remote
  * and `cid:` references kept, so the recipient sees what the sender sent, and only the
  * body's content: `<head>`, `<style>` and `<link>` are dropped so the original's CSS
  * can't restyle the reply around it. Inline `style` attributes stay.

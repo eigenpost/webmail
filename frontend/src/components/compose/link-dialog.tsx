@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { normalizeLink } from '@/lib/compose-link'
+import { useT } from '@/i18n'
 
 export interface LinkDialogProps {
   open: boolean
@@ -19,7 +20,7 @@ export interface LinkDialogProps {
   returnFocus: () => HTMLElement | null
 }
 
-/** Adds, changes or removes a link (specs/021 contracts/ui.md). */
+/** Adds, changes or removes a link. */
 export function LinkDialog({ open, onOpenChange, initialHref, hasSelection, onApply, onRemove, returnFocus }: LinkDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -38,6 +39,7 @@ export function LinkDialog({ open, onOpenChange, initialHref, hasSelection, onAp
 }
 
 function LinkForm({ initialHref, hasSelection, onApply, onRemove }: Omit<LinkDialogProps, 'open' | 'onOpenChange' | 'returnFocus'>) {
+  const t = useT()
   const id = useId()
   const [href, setHref] = useState(initialHref)
   const [text, setText] = useState('')
@@ -59,10 +61,10 @@ function LinkForm({ initialHref, hasSelection, onApply, onRemove }: Omit<LinkDia
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <DialogHeader>
         {/* The field below says Link; the title is for screen readers only. */}
-        <DialogTitle className="sr-only">Link</DialogTitle>
+        <DialogTitle className="sr-only">{t('compose.link.title')}</DialogTitle>
       </DialogHeader>
       <div className="flex flex-col gap-2">
-        <Label htmlFor={`${id}-href`}>Link</Label>
+        <Label htmlFor={`${id}-href`}>{t('compose.link.address')}</Label>
         <Input
           id={`${id}-href`}
           value={href}
@@ -76,23 +78,23 @@ function LinkForm({ initialHref, hasSelection, onApply, onRemove }: Omit<LinkDia
         />
         {invalid && (
           <p id={`${id}-error`} className="text-sm text-destructive">
-            Invalid link
+            {t('compose.link.invalid')}
           </p>
         )}
       </div>
       {!hasSelection && (
         <div className="flex flex-col gap-2">
-          <Label htmlFor={`${id}-text`}>Text</Label>
+          <Label htmlFor={`${id}-text`}>{t('compose.link.text')}</Label>
           <Input id={`${id}-text`} value={text} onChange={(event) => setText(event.target.value)} />
         </div>
       )}
       <DialogFooter>
         {initialHref !== '' && (
           <Button type="button" variant="ghost" onClick={onRemove}>
-            Remove link
+            {t('compose.link.remove')}
           </Button>
         )}
-        <Button type="submit">Apply</Button>
+        <Button type="submit">{t('compose.link.apply')}</Button>
       </DialogFooter>
     </form>
   )

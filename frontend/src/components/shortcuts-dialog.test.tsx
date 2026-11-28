@@ -14,7 +14,7 @@ function rows(group: HTMLElement): string[] {
     })
 }
 
-describe('ShortcutsDialog (spec 020 R13)', () => {
+describe('ShortcutsDialog', () => {
   it('lists exactly the five groups, in order', () => {
     render(<ShortcutsDialog open onOpenChange={vi.fn()} />)
 
@@ -42,8 +42,14 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
     const group = (name: string) => screen.getByRole('region', { name })
     // Esc's legend is "Esc", spoken "Escape".
     expect(rows(group('Move'))).toEqual(['J K → Next, previous message', 'EscEscape → Close'])
-    expect(rows(group('Write'))).toEqual(['C → New message', 'R → Reply', 'A → Reply all', 'F → Forward'])
-    // Compose's own keys (spec 021).
+    expect(rows(group('Write'))).toEqual([
+      'C → New message',
+      'Shift C → New message in new window',
+      'R → Reply',
+      'A → Reply all',
+      'F → Forward',
+    ])
+    // Compose's own keys.
     expect(rows(group('Compose'))).toEqual([
       'Ctrl Enter → Send',
       'EscEscape → Minimise',
@@ -57,7 +63,7 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
       '! → Spam or not spam',
       'Z → Undo',
     ])
-    expect(rows(group('Find'))).toEqual(['/ → Search', 'Shift / → Keyboard shortcuts'])
+    expect(rows(group('Find'))).toEqual(['/ → Search', 'Shift F → Filters', 'Shift / → Keyboard shortcuts'])
   })
 
   it('names the Esc key for screen readers', () => {
@@ -73,7 +79,7 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
 
     const dialog = screen.getByRole('dialog')
     expect(dialog).not.toHaveTextContent(/long press|tap|swipe|touch/i)
-    // Arrow keys and Enter appear only in the Compose group (spec 021).
+    // Arrow keys and Enter appear only in the Compose group.
     const others = screen
       .getAllByRole('region')
       .filter((region) => region.getAttribute('aria-labelledby') !== 'shortcuts-compose')

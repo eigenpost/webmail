@@ -16,7 +16,7 @@ services:
       interval: 2s
       retries: 30
 
-  # ManageSieve for filters and the auto-reply (specs/023 R7): user test / testpass. Mail still
+  # ManageSieve for filters and the auto-reply: user test / testpass. Mail still
   # arrives in Greenmail, so in dev an auto-reply is saved and read back but never fires.
   dovecot:
     build: ../docker/dovecot
@@ -25,6 +25,31 @@ services:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/4190"]
       interval: 2s
       retries: 30
+
+  # Stalwart, for what only a real one can do: its account management. No published ports.
+  stalwart:
+    image: stalwartlabs/stalwart:v0.16.14
+    user: "0"
+    entrypoint: ["/start.sh"]
+    # A new server every start: the image keeps its data in volumes that would outlive the container.
+    tmpfs: [/var/lib/stalwart, /etc/stalwart]
+    environment:
+      STALWART_DOMAIN: example.org
+      STALWART_DEV_USER: alice:Alice-dev-pass-1
+      # Mail to other domains lands in Greenmail, so sending can be tried without the internet.
+      STALWART_DEV_RELAY: greenmail:3025
+      # The invitations key, read by the dev backend; a new one on every start.
+      STALWART_MAIL_ADMIN_KEY_FILE: /shared/mail-admin-key
+      # Its administrator password, for looking into it (`.dev` is gitignored).
+      STALWART_ADMIN_FILE: /shared/admin
+    volumes:
+      - ../docker/stalwart/start.sh:/start.sh:ro
+      - ../.dev/stalwart:/shared
+    networks: [imapio]
+    healthcheck:
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://127.0.0.1:8080/healthz/live"]
+      interval: 2s
+      retries: 60
 
   # Sample folders and mail (`make seed`); idempotent.
   seed:

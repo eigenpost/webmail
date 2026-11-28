@@ -41,7 +41,7 @@ func (h *loudLines) count() int {
 	return len(h.msgs)
 }
 
-// TestWatchRestartsQuietWhileUnreachable (specs/013 T008): a watch that
+// TestWatchRestartsQuietWhileUnreachable: a watch that
 // keeps failing to restart while its account is unreachable logs its
 // retries at Debug; the pool's one Warn already says why.
 func TestWatchRestartsQuietWhileUnreachable(t *testing.T) {

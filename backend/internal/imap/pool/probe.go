@@ -8,10 +8,10 @@ import (
 
 	goimap "github.com/emersion/go-imap/v2"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
-// Probes (specs/013 research.md R2): a NOOP that tells whether an
+// Probes: a NOOP that tells whether an
 // account's mail server answers, on an idle session of the account or a
 // fresh connection.
 //
@@ -172,12 +172,7 @@ func (p *Pool) probe(ctx context.Context, userID string, cfg imap.SessionConfig)
 // probeFresh connects a new session for sl, whose probing and p.total the
 // caller already raised, and sends it a NOOP.
 func (p *Pool) probeFresh(ctx, probeCtx context.Context, sl *accountSlot, cfg imap.SessionConfig, epoch uint64) error {
-	s, err := p.connect(probeCtx, cfg, false)
-	if err == nil || probeCtx.Err() == nil {
-		if p.cfg.OnLogin != nil {
-			p.cfg.OnLogin(sl.userID, sl.accountID, err)
-		}
-	}
+	s, err := p.login(probeCtx, sl.userID, cfg, false)
 	if err != nil {
 		p.mu.Lock()
 		p.dropProbeLocked(sl)
@@ -185,7 +180,7 @@ func (p *Pool) probeFresh(ctx, probeCtx context.Context, sl *accountSlot, cfg im
 		if errors.As(err, &reauth) && probeCtx.Err() == nil {
 			// Rejected credentials say nothing about the server, but make
 			// every session of the account suspect, as for a lease
-			// (connectFor, FR-008).
+			// (connectFor).
 			idle := p.closeSlotsLocked(func(o *accountSlot) bool { return o.accountID == sl.accountID })
 			p.mu.Unlock()
 			p.closeAll(idle, "reauth")
@@ -240,10 +235,10 @@ func (p *Pool) probeFailed(ctx, probeCtx context.Context, accountID string, epoc
 }
 
 // serverAnswered reports whether err is the server's tagged NO or BAD
-// reply: it answered, if not with OK.
+// reply, or a reply go-imap could not decode: it answered, if not with OK.
 func serverAnswered(err error) bool {
 	var answer *goimap.Error
-	return errors.As(err, &answer)
+	return errors.As(err, &answer) || imap.IsMalformedResponse(err)
 }
 
 // dropProbeLocked undoes the counting for a probe connection that failed.

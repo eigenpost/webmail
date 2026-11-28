@@ -19,7 +19,9 @@ Only the default tokens: `background`, `foreground`, `card`, `muted`, `muted-for
 
 ## Brand
 
-A client brand sets three things and nothing else:
+A client brand is set per domain in the operator file ([brand settings](../docs/hosting/configuration.md#serversbrand)): name, logo, accent, and
+optionally dark-mode surfaces, text, borders, a highlight and the radius. It reaches the page through
+`/brand.js`, which sets these tokens:
 
 - **The brand pair** `--brand` / `--brand-foreground` per theme (`src/index.css`; default
   light `oklch(0.205 0 0)` / `oklch(0.985 0 0)`, dark `oklch(0.922 0 0)` / `oklch(0.205 0 0)`).
@@ -27,10 +29,13 @@ A client brand sets three things and nothing else:
   `--ring`) read from it, so primary buttons, checked/selected states and focus rings follow.
   Set the two together: `--brand-foreground` on `--brand` ≥ 4.5:1, and `--brand` ≥ 3:1 on
   `--background` and `--muted` (it is the focus ring).
-- **The logo slot**: `src/lib/brand.ts` (`name`, optional `logoUrl`), shown only by
+- **The logo slot**: `src/lib/brand.ts` (`name`, optional `logoUrl`, set at run time), shown only by
   `BrandLogo` (sidebar header; the rail shows the logo or the name's first letter).
 - **The tab icon**: `public/favicon.svg`, Imapio's neutral mark (black on light, white on dark
-  tab bars); a set `logoUrl` replaces it at start-up (`main.tsx`).
+  tab bars); a set `logoUrl` replaces it.
+- **`--brand-text`**: the brand as text. Use `text-brand-text`, never `text-primary`: an accent can reach
+  3:1 as a button and still be unreadable as small text.
+- **`--selection` / `--selection-bar`**: the open message; **`--scrim`**: behind dialogs.
 
 Contrast, measured (WCAG 2 relative luminance from the oklch values):
 
@@ -87,3 +92,60 @@ Monospace only for values the user reads as codes (2FA codes, recovery codes).
 
 - Compose from `src/components/ui/`; no reskinned controls or decorative ornaments.
 - Full-height screens use `h-app` / `min-h-app`, not `h-svh` (connection banner offset).
+
+## Pane bars
+
+Panes side by side line up, so the eye reads one grid, not three screens.
+
+- Every pane on the mail screen starts with a bar of `h-pane-bar` (`--pane-bar`: 48 px, 40 compact,
+  56 on touch), its controls centred, `px-3`, and `border-b` as its only line. Bars are the sidebar's
+  logo row, the list's title or selection row, and the message or conversation toolbar. Their lines
+  run straight across.
+- A bar holds one row of fixed-height controls. Anything that grows (the subject, search, banners,
+  recipients) goes below the line, never inside the bar.
+- The first thing below a bar starts `pt-3` under it in every pane, so the list's search and the
+  open message's subject share a top edge.
+- Nothing gives a pane a border, padding or banner above its bar: that drops its line below its
+  neighbours'. A compose tile is a window, not a pane, and keeps its own title bar.
+- A new pane, or a new header in one, uses `h-pane-bar`; never a hand-set height or padding.
+
+## Reading pane
+
+One message reads the same wherever it opens.
+
+- Everything sits on the pane's edge, 12 px in (`px-3`) on both sides: the toolbar's first and last
+  buttons, the subject, the sender block, the body, the attachments. An HTML body gets there as `p-1`
+  plus the mail's own 8 px.
+- Top to bottom: the subject 12 px under the bar, the sender block 20 px under the subject, then a line,
+  then the body 12 px under it.
+- A conversation of several messages puts each on a bordered card on that edge, its contents 12 px
+  inside; the card's border stands in for the line. A conversation of one has no card and follows the
+  single message exactly.
+
+## Actions and menus
+
+One action has one label everywhere: its toolbar button, tooltip, row menu, right-click menu and
+Settings button. Menus (right-click, More, row, account) follow the same rules:
+
+- **Words.** Sentence case, verb first. Name the object only when it isn't what was clicked, or when two
+  items would share a verb ("Edit contact…" on a person; "Delete all…" and "Delete folder…" on a folder).
+  "Delete" destroys or moves to Trash; "Remove" takes something out of a list (a recipient, a trusted
+  sender). No "them", no explanations.
+- **Ellipsis** only when the item opens a dialog that asks for input or confirmation.
+- **Icons** on every action item, the same icon as that action's button. Items in a picker (Move to's
+  folders) are choices, not actions, and carry none.
+- **Red** only for what can't be undone: Delete forever…, Empty Trash…, Delete folder…, contact and filter
+  Delete…. Delete, Delete all… and Discard have Undo and stay neutral.
+- **Settings stay in Settings.** A menu offers what you do to the thing, not preferences about it
+  (images from a sender are decided on the blocked-images bar).
+
+The message vocabulary: Reply, Reply all, Forward, Forward as attachment, Mark as read, Mark as unread,
+Flag, Unflag, Archive, Unarchive, Report spam, Not spam, Move to, Copy to, Delete, Delete forever…,
+Restore, Select, Download, Print, View source. Pickers (Move to, Copy to) are submenus. "Restore" means
+only out of Trash; compose uses Minimise, Full size, Exit full size and Expand. Creating is "New …"
+(New message, New folder…).
+
+In Trash a message offers Restore and Delete forever…, never Delete. A right-click on ticked rows offers
+what the selection bar does. A message's right-click menu groups: answer (Reply, Reply all, Forward,
+Forward as attachment), mark (Mark as read or unread, Flag), file (Move to, Copy to, Archive or Restore,
+Report spam), remove (Delete), keep (Download, Print, View source); Select last on a row.

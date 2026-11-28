@@ -1,7 +1,7 @@
-/** The conversation view (specs/022 contracts/ui.md "Reading pane", research R5 and R9). */
+/** The conversation view. */
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, type ComponentProps, type ReactNode } from 'react'
+import { createRef, type ComponentProps, type RefObject, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConversationView } from '@/components/conversation-view'
 import type { MessageViewHandle } from '@/components/message-view'
@@ -92,7 +92,7 @@ const folders: Folder[] = ['INBOX', 'Archive', 'Sent', 'Trash'].map((name) => ({
 }))
 
 function renderView(props: Partial<ComponentProps<typeof ConversationView>> = {}, preferences: Preferences = {}) {
-  const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+  const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
   function Providers({ children }: { children: ReactNode }) {
     return (
       <PreferencesContext value={value}>
@@ -344,7 +344,7 @@ describe('ConversationView cards', () => {
   })
 })
 
-describe('ConversationView from the local cache (specs/024)', () => {
+describe('ConversationView from the local cache', () => {
   const envelope = member(3, 3).envelope
 
   it('shows the anchor card from its row before the lookup answers', async () => {
@@ -370,7 +370,7 @@ describe('ConversationView from the local cache (specs/024)', () => {
   })
 })
 
-describe('ConversationView repeated quotes (research R5)', () => {
+describe('ConversationView repeated quotes', () => {
   const REPLY = 'Sure, Thursday.\n\nOn Mon, Bob wrote:\n> Thursday works?'
 
   it("hides a reply's trailing quote when its parent is in the conversation", async () => {
@@ -385,7 +385,7 @@ describe('ConversationView repeated quotes (research R5)', () => {
 
     fireEvent.click(toggle)
     expect(screen.getByText(/Thursday works\?/)).toBeInTheDocument()
-    // Pressed while the quote shows (contracts/ui.md).
+    // Pressed while the quote shows.
     expect(screen.getByRole('button', { name: 'Hide quoted text' })).toHaveAttribute('aria-expanded', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Hide quoted text' }))
     expect(screen.queryByText(/Thursday works\?/)).not.toBeInTheDocument()
@@ -401,7 +401,7 @@ describe('ConversationView repeated quotes (research R5)', () => {
   })
 })
 
-describe('ConversationView marking read (spec 020 R11 per card)', () => {
+describe('ConversationView marking read per card', () => {
   it('"When opened" marks each expanded unread card read as it loads, and the list follows', async () => {
     serve(thread())
     const onStateChanged = vi.fn()
@@ -527,9 +527,28 @@ describe('ConversationView keys and actions', () => {
     })
     expect(screen.getByRole('button', { name: 'Unflag' })).toBeInTheDocument()
   })
+
+  it('Mark as unread hands back to the mailbox once the server took it, to close the conversation', async () => {
+    serve([member(1, 1), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue({
+      results: [
+        { folder: 'INBOX', uid: 1, error: null },
+        { folder: 'INBOX', uid: 3, error: null },
+      ],
+    })
+    const ref = createRef<MessageViewHandle>()
+    const onMarkedUnread = vi.fn()
+    renderView({ ref, onMarkedUnread })
+    await waitFor(() => expect(cards()).toHaveLength(2))
+
+    act(() => ref.current?.markUnread())
+
+    await waitFor(() => expect(onMarkedUnread).toHaveBeenCalledTimes(1))
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', expect.objectContaining({ action: 'set_flags', remove: ['\\Seen'] }))
+  })
 })
 
-describe('ConversationView Spam / Not spam (specs/023)', () => {
+describe('ConversationView Spam / Not spam', () => {
   const withSpam: Folder[] = [
     ...folders,
     { name: 'Bulk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
@@ -556,7 +575,7 @@ describe('ConversationView Spam / Not spam (specs/023)', () => {
     renderView({ folders: withSpam, onMoved, onRestored })
     await waitFor(() => expect(cards()).toHaveLength(3))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Report spam' }))
 
     await waitFor(() => expect(onMoved).toHaveBeenCalledWith(['INBOX:1', 'Sent:4', 'INBOX:3']))
     expect(bulkMessageAction).toHaveBeenCalledWith('test', {
@@ -598,7 +617,7 @@ describe('ConversationView Spam / Not spam (specs/023)', () => {
     renderView({ folder: 'Bulk', anchor: { folder: 'Bulk', uid: 1, uidValidity: 7 }, folders: withSpam })
     await waitFor(() => expect(cards()).toHaveLength(1))
 
-    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Not spam' }))
 
     expect(await screen.findByText('Moved to Inbox')).toBeInTheDocument()
@@ -622,16 +641,103 @@ describe('ConversationView Spam / Not spam (specs/023)', () => {
     expect(await screen.findByText('1 not moved')).toBeInTheDocument()
   })
 
-  it('without a Spam folder there is no button, and ! does nothing', async () => {
+  describe('in Spam, on an account with no Inbox', () => {
+    const noInbox: Folder[] = withSpam.filter((candidate) => candidate.name !== 'INBOX')
+
+    async function openInSpam(ref?: RefObject<MessageViewHandle | null>) {
+      serve([member(1, 1, { folder: 'Bulk' })])
+      renderView({ ref, folder: 'Bulk', anchor: { folder: 'Bulk', uid: 1, uidValidity: 7 }, folders: noInbox })
+      await waitFor(() => expect(cards()).toHaveLength(1))
+    }
+
+    it('shows Not spam disabled, with the reason', async () => {
+      await openInSpam()
+
+      const notSpam = screen.getByRole('button', { name: 'Not spam' })
+      expect(notSpam).toHaveAttribute('aria-disabled', 'true')
+      expect(notSpam).toHaveAttribute('aria-description', 'This account has no Inbox')
+      fireEvent.click(notSpam)
+      expect(bulkMessageAction).not.toHaveBeenCalled()
+    })
+
+    it('! (through the handle) sends no move', async () => {
+      const ref = createRef<MessageViewHandle>()
+      await openInSpam(ref)
+
+      act(() => ref.current?.spam())
+
+      // Give a request the chance to go out before saying none did.
+      await act(async () => {})
+      expect(bulkMessageAction).not.toHaveBeenCalled()
+    })
+  })
+
+  it('without a Spam folder, Report spam is still offered: its first use makes one', async () => {
     serve([member(1, 1)])
-    const ref = createRef<MessageViewHandle>()
-    renderView({ ref, anchor: { folder: 'INBOX', uid: 1, uidValidity: 7 } })
+    renderView({ anchor: { folder: 'INBOX', uid: 1, uidValidity: 7 } })
     await waitFor(() => expect(cards()).toHaveLength(1))
 
-    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Report spam' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
-    act(() => ref.current?.spam())
+  })
+})
 
-    expect(bulkMessageAction).not.toHaveBeenCalled()
+describe('ConversationView bars', () => {
+  /** The toolbar's visible buttons, by accessible name. */
+  const names = (toolbar: HTMLElement) =>
+    within(toolbar)
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '')
+
+  it('puts Unread beside Delete in the top bar on a wide screen', async () => {
+    serve(thread())
+    renderView()
+    await screen.findByText('Body 3')
+    const bar = screen.getByRole('toolbar', { name: 'Conversation actions' })
+    // A member is unread, so the conversation offers Mark as read.
+    expect(names(bar)).toEqual(['Archive', 'Delete', 'Mark as read', 'Flag', 'Report spam', 'More'])
+  })
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      media.restore()
+      media = installMatchMedia(390)
+    })
+
+    const bottomBar = () =>
+      screen
+        .getAllByRole('toolbar', { name: 'Conversation actions' })
+        .find((toolbar) => within(toolbar).queryByRole('button', { name: 'Archive' }) !== null) as HTMLElement
+
+    it("keeps Archive, Unread, Reply and More in the thumb's reach, and Delete in More", async () => {
+      serve([member(1, 1), member(3, 3)])
+      const onReply = vi.fn()
+      renderView({ onReply })
+      await screen.findByText('Body 3')
+      expect(names(bottomBar())).toEqual(['Archive', 'Mark as unread', 'Reply', 'More'])
+      expect(within(bottomBar()).getByRole('button', { name: 'Mark as unread' })).toHaveTextContent(/^Unread$/)
+
+      fireEvent.click(within(bottomBar()).getByRole('button', { name: 'Reply' }))
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+      expect(onReply.mock.calls[0][0]).toMatchObject({ origin: { uid: 3, action: 'reply' } })
+
+      fireEvent.click(within(bottomBar()).getByRole('button', { name: 'More' }))
+      const menu = await screen.findByRole('menu')
+      expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Delete', 'Move to', 'Flag', 'Report spam'])
+    })
+
+    it('in a thread each message keeps its own Reply; a lone one leaves it to the bar', async () => {
+      serve([member(1, 1), member(3, 3)])
+      const { unmount } = renderView()
+      await screen.findByText('Body 3')
+      expect(within(document.querySelector('ol') as HTMLElement).getAllByRole('button', { name: 'Reply' })).toHaveLength(1)
+      unmount()
+
+      serve([member(3, 3)])
+      renderView()
+      await screen.findByText('Body 3')
+      expect(screen.getAllByRole('button', { name: 'Reply' })).toHaveLength(1)
+      expect(bottomBar().contains(screen.getByRole('button', { name: 'Reply' }))).toBe(true)
+    })
   })
 })

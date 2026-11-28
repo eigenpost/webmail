@@ -4,12 +4,12 @@ import (
 	"context"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
-// SieveTimeout bounds Sieve discovery as a whole (specs/023 R1).
+// SieveTimeout bounds Sieve discovery as a whole.
 const SieveTimeout = 3 * time.Second
 
 // sievePort is ManageSieve's registered port (RFC 5804 §1.8).
@@ -25,7 +25,7 @@ func guardedSieveProbe(dial imap.DialFunc) SieveProbe {
 	}
 }
 
-// Sieve finds the ManageSieve server for an account (specs/023 R1): the
+// Sieve finds the ManageSieve server for an account: the
 // `sieve` of the operator's server for domain (a `servers` entry, else
 // `default`), else the domain's `_sieve._tcp` SRV record, else imapHost on
 // port 4190 with STARTTLS. Discovered servers are probed through the

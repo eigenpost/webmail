@@ -9,13 +9,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/auth"
 )
 
-// maxPreferencesBodyBytes caps a PATCH /api/v1/preferences body
-// (specs/020-settings-preferences/contracts/preferences.md): over it is 400
+// maxPreferencesBodyBytes caps a PATCH /api/v1/preferences body: over it is 400
 // invalid_request, not the 413 other JSON routes answer.
-const maxPreferencesBodyBytes = 8192
+const maxPreferencesBodyBytes = 32768
 
 // PreferencesStore is the part of auth.Store the preferences routes use.
 // Both methods are scoped to the User they are given.
@@ -24,8 +23,8 @@ type PreferencesStore interface {
 	PatchPreferences(ctx context.Context, userID string, patch map[string]json.RawMessage) (auth.Preferences, *time.Time, error)
 }
 
-// NewPreferencesHandlers serves the signed-in User's preferences document
-// (specs/020-settings-preferences/contracts/preferences.md): GET and PATCH
+// NewPreferencesHandlers serves the signed-in User's preferences document:
+// GET and PATCH
 // /api/v1/preferences. Mount it behind RequireAccessToken; the User always
 // comes from the request context, so a User only reads or changes their
 // own document.

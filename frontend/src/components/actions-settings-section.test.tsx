@@ -1,4 +1,4 @@
-/** Settings → Actions (specs/020 R11; contracts/ui.md "Settings copy"). */
+/** Settings → Actions. */
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ActionsSettingsSection } from '@/components/actions-settings-section'
@@ -6,7 +6,7 @@ import { PreferencesContext, type PreferencesValue } from '@/context/preferences
 import type { Preferences } from '@/lib/preferences'
 
 function renderSection(preferences: Preferences = {}) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
   render(
     <PreferencesContext value={value}>
       <ActionsSettingsSection />

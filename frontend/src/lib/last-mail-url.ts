@@ -1,8 +1,8 @@
 /**
- * The last mail URL shown in this tab (spec 020 R14): `/` (Back to Mail) returns to it,
+ * The last mail URL shown in this tab: `/` (Back to Mail) returns to it,
  * open message and search included. Kept per signed-in user in
  * `sessionStorage["imapio-last-mail-url"]`, so it lasts for the tab only. Storage is
- * guarded (011): blocked or malformed storage reads as nothing remembered.
+ * guarded: blocked or malformed storage reads as nothing remembered.
  */
 const STORAGE_KEY = 'imapio-last-mail-url'
 

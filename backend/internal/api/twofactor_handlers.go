@@ -5,17 +5,18 @@ import (
 	"net/http"
 	"net/netip"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // NewTwoFactorHandlers builds an http.Handler serving the caller's own
-// two-factor-authentication endpoints from contracts/auth-api.md:
+// two-factor-authentication endpoints from
+// docs/api/accounts.md#two-factor-authentication:
 // POST /api/v1/auth/2fa/enroll, /verify, /disable, and
 // /recovery-codes/regenerate. Every handler here requires an authenticated
 // caller (UserFromContext, set by RequireAccessToken -- see
-// cmd/server/main.go's wiring, tasks.md T040); userID scoping is enforced
-// by auth.Service itself (research.md §7), not re-derived here. Unlike
+// cmd/server/main.go's wiring); userID scoping is enforced
+// by auth.Service itself, not re-derived here. Unlike
 // these, POST /api/v1/auth/login/2fa authenticates via the pending-login
 // token instead of a session cookie, so it is registered in
 // auth_handlers.go/NewAuthHandlers alongside login/logout/session, not
@@ -32,10 +33,11 @@ func NewTwoFactorHandlers(service auth.Service, trustProxy ...netip.Prefix) http
 }
 
 // twoFactorProofBody is what enroll, disable and regenerate take: the password
-// to turn two-factor on, a current code while it is on (contracts/auth-api.md).
+// to turn two-factor on, a current code while it is on.
 type twoFactorProofBody struct {
 	Password string `json:"password"` // never logged
 	Code     string `json:"code"`
+	Grant    string `json:"grant"` // never logged
 }
 
 func decodeTwoFactorProof(w http.ResponseWriter, r *http.Request, trustProxy []netip.Prefix) (auth.TwoFactorProof, bool) {
@@ -43,7 +45,7 @@ func decodeTwoFactorProof(w http.ResponseWriter, r *http.Request, trustProxy []n
 	if !decodeJSON(w, r, &req, invalidRequestBody) {
 		return auth.TwoFactorProof{}, false
 	}
-	return auth.TwoFactorProof{Password: req.Password, Code: req.Code, ClientIP: ClientIP(r, trustProxy)}, true
+	return auth.TwoFactorProof{Password: req.Password, Code: req.Code, Grant: req.Grant, ClientIP: ClientIP(r, trustProxy)}, true
 }
 
 // writeTwoFactorProofError answers a failed two-factor change. A wrong password
@@ -53,6 +55,8 @@ func writeTwoFactorProofError(w http.ResponseWriter, err error) {
 	var tooMany *auth.ErrTooManyAttempts
 	var unavailable *imap.ErrUnavailable
 	switch {
+	case errors.Is(err, auth.ErrVerificationRequired):
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "verification_required", "message": "Verify again to continue."})
 	case errors.As(err, &tooMany):
 		writeTooManyAttempts(w, tooMany)
 	case errors.Is(err, auth.ErrInvalidCode):
@@ -88,7 +92,7 @@ func handleEnrollTwoFactor(service auth.Service, trustProxy []netip.Prefix) http
 	}
 }
 
-// twoFactorCodeRequestBody mirrors contracts/auth-api.md's
+// twoFactorCodeRequestBody mirrors the
 // POST /api/v1/auth/2fa/verify (and POST /api/v1/auth/login/2fa's "code"
 // field, defined separately in auth_handlers.go alongside
 // pendingLoginToken) request shape.

@@ -43,8 +43,8 @@ func draftsFolder(msgs ...fakeMessage) fakeFolder {
 
 var noUIDPlusCaps = []string{"IMAP4rev1", "AUTH=PLAIN", "IDLE", "MOVE"}
 
-// TestAppendMessage covers appendMessage's UID discovery (specs/009
-// research.md §3): APPENDUID when UIDPLUS is advertised, else a Message-ID
+// TestAppendMessage covers appendMessage's UID discovery: APPENDUID when
+// UIDPLUS is advertised, else a Message-ID
 // search that must match exactly one message.
 func TestAppendMessage(t *testing.T) {
 	tests := []struct {

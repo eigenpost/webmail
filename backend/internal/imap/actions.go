@@ -11,13 +11,13 @@ import (
 
 // trashCandidates/archiveCandidates are the case-insensitive built-in name
 // fallback lists ResolveSpecialFolder consults when no folder advertises the
-// corresponding SPECIAL-USE attribute (contracts/engine.go.md). Greenmail,
+// corresponding SPECIAL-USE attribute. Greenmail,
 // this project's own dev/test IMAP server
 // (backend/scripts/seed-dev-folders.py), creates plain "Trash"/"Archive" via
 // raw IMAP CREATE with no SPECIAL-USE attribute, so this fallback path is the
 // one actually exercised there.
 //
-// draftsCandidates/sentCandidates (specs/009-drafts-backend research.md §10)
+// draftsCandidates/sentCandidates
 // follow the same rule. Gmail's "[Gmail]/Drafts"/"[Gmail]/Sent Mail" resolve
 // via their SPECIAL-USE attributes, not these names.
 var (
@@ -30,7 +30,7 @@ var (
 
 // SetFlags adds/removes IMAP flags on one message (e.g. `add: ["\Seen"]` to
 // mark read, `remove: ["\Seen"]` to mark unread). Implements
-// Engine.SetFlags (contracts/engine.go.md). Per the contract this is a live
+// Engine.SetFlags. Per the contract this is a live
 // STORE round trip; no optimistic/cached flag state is kept by this package.
 func (s *Session) SetFlags(ctx context.Context, folder string, uid, uidValidity uint32, add, remove []string) error {
 	if err := ctx.Err(); err != nil {
@@ -141,7 +141,7 @@ func (s *Session) storeFlags(ctx context.Context, numSet imap.NumSet, op imap.St
 }
 
 // ResolveSpecialFolder finds the real folder name for a well-known mailbox
-// role. Implements Engine.ResolveSpecialFolder (contracts/engine.go.md).
+// role. Implements Engine.ResolveSpecialFolder.
 // Per the contract this re-lists folders live on every call (one LIST,
 // without ListFolders' counts) rather than caching a resolved name, so a
 // folder created or renamed mid-session is picked up on the next call.
@@ -150,8 +150,8 @@ func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) 
 		return "", err
 	}
 
-	// Names and attributes only: one LIST, no per-folder STATUS (specs/009:
-	// draft autosave resolves Drafts on every save).
+	// Names and attributes only: one LIST, no per-folder STATUS (draft
+	// autosave resolves Drafts on every save).
 	folders, err := s.listFolderNames(ctx)
 	if err != nil {
 		return "", fmt.Errorf("imap: resolve special folder %q: %w", kind, err)
@@ -167,8 +167,7 @@ func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) 
 // folder list, by the same rules as ResolveSpecialFolder: a SPECIAL-USE
 // attribute first, then a case-insensitive name from the built-in
 // candidates. Returns ErrUnsupported when nothing matches. Callers that
-// already hold a LIST (GET folders) use it to avoid another round trip
-// (specs/011 B22).
+// already hold a LIST (GET folders) use it to avoid another round trip.
 func SpecialFolderIn(folders []Folder, kind SpecialFolder) (string, error) {
 	var specialUseAttr string
 	var candidates []string
@@ -214,9 +213,9 @@ func SpecialFolderIn(folders []Folder, kind SpecialFolder) (string, error) {
 }
 
 // Move relocates one message from folder to destFolder. Implements
-// Engine.Move (contracts/engine.go.md) via moveUIDs: UID MOVE when the
+// Engine.Move via moveUIDs: UID MOVE when the
 // server supports it, otherwise a checked UID COPY followed by removing
-// exactly the copied UID (specs/011 research.md R1). A server with neither
+// exactly the copied UID. A server with neither
 // MOVE nor UIDPLUS gets ErrUnsupported before anything is copied.
 //
 // The DestUID carries the destination UID and destFolder's UIDVALIDITY from
@@ -263,7 +262,7 @@ func (s *Session) Move(ctx context.Context, folder string, uid, uidValidity uint
 
 // moveUIDs moves uidSet from the currently selected folder (folder is used
 // only for log context; the caller must already have SELECTed it) to
-// destFolder, shared by Move and BulkMove (specs/011 research.md R1).
+// destFolder, shared by Move and BulkMove.
 //
 //   - MOVE (or IMAP4rev2): one UID MOVE.
 //   - No MOVE but UIDPLUS: UID COPY, waiting for and checking its result;

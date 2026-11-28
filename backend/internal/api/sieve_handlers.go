@@ -7,13 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
 // deactivateAllName is the reserved URL-safe literal name
-// (contracts/rest-api.md Sieve Amendment's `POST .../{name}/activate`
-// endpoint) standing in for RFC 5804's SETACTIVE "" deactivate-all form, so
+// (docs/api/filters-and-auto-reply.md#activate-a-script) standing in for RFC 5804's SETACTIVE "" deactivate-all form, so
 // the activate endpoint shape stays a plain `POST .../{name}/activate` for
 // both "activate this script" and "deactivate Sieve entirely" instead of
 // branching on a query parameter.
@@ -25,16 +24,15 @@ const deactivateAllName = "-"
 type SieveConfigResolver func(ctx context.Context, accountID string) (sieve.SieveConfig, error)
 
 // NewSieveHandlers builds an http.Handler serving the five Sieve filter
-// management endpoints from contracts/rest-api.md's "Amendment
-// (2026-07-26): Sieve filter management endpoints", backed by the given
+// management endpoints from docs/api/filters-and-auto-reply.md#sieve-scripts,
+// backed by the given
 // Manager. resolveConfig maps the {accountID} path value to the
 // sieve.SieveConfig the Manager should use, mirroring how NewSmtpHandlers
 // takes a resolveConfig closure (cmd/server/main.go wires the per-account
 // resolver over the auth store). Every handler resolves
 // SieveConfig first and maps a config.ErrSieveNotConfigured result to 404
-// sieve_not_configured before any Manager/ManageSieve call is attempted, per
-// the amendment's intro and contracts/sieve-engine.go.md's "Not-configured
-// is not an error type on this interface" note.
+// sieve_not_configured before any Manager/ManageSieve call is attempted:
+// not being configured is not an error type on the Manager interface.
 func NewSieveHandlers(manager sieve.Manager, resolveConfig SieveConfigResolver) http.Handler {
 	mux := http.NewServeMux()
 
@@ -48,10 +46,13 @@ func NewSieveHandlers(manager sieve.Manager, resolveConfig SieveConfigResolver) 
 }
 
 // scriptSummaryResponse / scriptResponse mirror the JSON shapes documented
-// in contracts/rest-api.md's Sieve Amendment.
+// in docs/api/filters-and-auto-reply.md#list-scripts and #read-a-script.
 type scriptSummaryResponse struct {
 	Name   string `json:"name"`
 	Active bool   `json:"active"`
+	// Imapio marks the script holding Imapio's own rules, which the
+	// Filters page shows as rules rather than among the other scripts.
+	Imapio bool `json:"imapio"`
 }
 
 type scriptResponse struct {
@@ -75,7 +76,7 @@ func handleListScripts(manager sieve.Manager, resolveConfig SieveConfigResolver)
 
 		out := make([]scriptSummaryResponse, 0, len(scripts))
 		for _, s := range scripts {
-			out = append(out, scriptSummaryResponse{Name: s.Name, Active: s.Active})
+			out = append(out, scriptSummaryResponse{Name: s.Name, Active: s.Active, Imapio: s.Name == sieve.ScriptName})
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{"scripts": out})
@@ -93,14 +94,14 @@ func handleGetScript(manager sieve.Manager, resolveConfig SieveConfigResolver) h
 		script, err := manager.GetScript(r.Context(), cfg, name)
 		if err != nil {
 			// GetScript's only per-name failure mode is "no such script" on
-			// the server, which contracts/rest-api.md's GET endpoint
+			// the server, which the GET endpoint
 			// documents as 404 not_found rather than 422 script_rejected.
 			writeSieveError(w, r, err, true)
 			return
 		}
 
 		// The auto-reply block is Imapio's, not part of the person's
-		// filters (specs/023 R2): hidden here, kept by PUT and activate.
+		// filters: hidden here, kept by PUT and activate.
 		writeJSON(w, http.StatusOK, scriptResponse{Name: script.Name, Content: sieve.RemoveAutoReply(script.Content), Active: script.Active})
 	}
 }
@@ -126,7 +127,7 @@ func handlePutScript(manager sieve.Manager, resolveConfig SieveConfigResolver) h
 			return
 		}
 
-		// The active script keeps its auto-reply block (specs/023 R2): the
+		// The active script keeps its auto-reply block: the
 		// Filters panel never sees it, so it is put back here.
 		script := string(content)
 		block, err := activeAutoReplyBlock(r.Context(), manager, cfg, name)
@@ -221,7 +222,7 @@ func activeAutoReplyBlock(ctx context.Context, manager sieve.Manager, cfg sieve.
 }
 
 // activateWithAutoReply activates script name, moving the auto-reply block
-// from the active script into it (specs/023 R2). The block is written into
+// from the active script into it. The block is written into
 // name before it is activated; removing it from the old script comes last,
 // and a failure there only leaves an inert copy in a script that is no
 // longer active, so it is logged rather than failing the activation.
@@ -258,8 +259,8 @@ func activateWithAutoReply(ctx context.Context, manager sieve.Manager, cfg sieve
 }
 
 // resolveSieveConfig resolves {accountID} to a sieve.SieveConfig, writing
-// the shared 404 sieve_not_configured response (contracts/rest-api.md Sieve
-// Amendment intro) when the account has none, before any Manager call is
+// the shared 404 sieve_not_configured response
+// (docs/api/filters-and-auto-reply.md#sieve-scripts) when the account has none, before any Manager call is
 // attempted. Returns a non-nil error (already written to w) when resolution
 // failed, signaling the caller to stop handling the request.
 func resolveSieveConfig(w http.ResponseWriter, r *http.Request, resolveConfig SieveConfigResolver) (sieve.SieveConfig, error) {
@@ -283,7 +284,7 @@ func resolveSieveConfig(w http.ResponseWriter, r *http.Request, resolveConfig Si
 }
 
 // writeSieveError maps the Manager's error taxonomy to the shared error
-// body (specs/011 contracts/error-codes.md): reauth 409, unavailable 502,
+// body: reauth 409, unavailable 502,
 // no ManageSieve 404 unsupported_extension, a script that does not exist
 // 404 not_found, any other refusal 422 script_rejected, anything else 500
 // internal_error. notFoundOnReject is set by the GET single-script handler,

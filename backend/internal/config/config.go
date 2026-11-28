@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/mail"
 	"net/netip"
+	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -48,16 +51,52 @@ type Server struct {
 	IMAP Endpoint
 	SMTP Endpoint
 	// Sieve is the ManageSieve server, nil when the configuration names
-	// none: the account's Sieve server is then discovered (specs/023 R1).
+	// none: the account's Sieve server is then discovered.
 	// It logs in with the IMAP username and password.
 	Sieve    *Endpoint
 	Username UsernameForm
-	// ProxyProtocol tells these hosts each connection's client address (specs/025).
+	// ProxyProtocol tells these hosts each connection's client address.
 	ProxyProtocol bool
 	// IsDefault is true when the server came from `default`, not from a
 	// `servers` entry. Only a `servers` entry overrides an account's stored
-	// settings at sign-in (specs/016 R4).
+	// settings at sign-in.
 	IsDefault bool
+	// Webmail is this domain's own webmail address, "" for none: its links
+	// use it, and its people sign in only there (SignInOwn), administrators aside.
+	Webmail   string
+	SignInOwn bool
+	// Manage is the adapter for this server's account features, nil for none.
+	Manage *Manage
+	// Brand is this domain's look, nil for the default.
+	Brand *Brand
+	// Contacts is the mail server's address book, nil when Imapio keeps contacts itself.
+	Contacts *Contacts
+	// AuthservID is the name the server signs its sender verdicts with; empty means its IMAP host.
+	AuthservID string
+}
+
+// AdapterStalwart is the only kind of mail server adapter so far.
+const AdapterStalwart = "stalwart"
+
+// Manage says how Imapio reaches a mail server's account features.
+type Manage struct {
+	// Type is the kind of server, which picks the adapter.
+	Type string
+	URL  string
+	// Invitations lets mailboxes be created here. It needs a key that can do
+	// nothing else.
+	Invitations bool
+}
+
+// SystemMail is the mailbox Imapio's own mail is sent from. Its password is in
+// the environment, never in this file. An empty Username sends without signing in.
+type SystemMail struct {
+	From     string
+	Server   Endpoint
+	Username string
+	// Token means the secret is an API key, sent as a bearer token rather than
+	// a password.
+	Token bool
 }
 
 // Limit is one failure limit: at most Attempts failures per Window.
@@ -70,7 +109,7 @@ type Limit struct {
 // Enabled reports whether the limit is on.
 func (l Limit) Enabled() bool { return l.Attempts > 0 }
 
-// Limits are the sign-in and two-factor failure limits (specs/016 R6).
+// Limits are the sign-in and two-factor failure limits.
 type Limits struct {
 	SignIn    Limit
 	TwoFactor Limit
@@ -90,13 +129,20 @@ type serverEntry struct {
 // Config is the loaded operator configuration. It is immutable: every
 // accessor returns a copy.
 type Config struct {
+	brandLogos map[string]*brandLogo
+	brandIcons map[string]*brandIcon
 	signIn     AccessList
 	addAccount AccessList
 	servers    []serverEntry
 	def        *Server
 	limits     Limits
 	trustProxy []netip.Prefix
-	warnings   []string
+	webmail    string
+	systemMail *SystemMail
+	// pushOff is true when the operator turned Web Push off; push is on
+	// unless they do.
+	pushOff  bool
+	warnings []string
 }
 
 // Load reads and validates the file at path. An empty path gives the open
@@ -111,6 +157,9 @@ func Load(path string) (*Config, error) {
 	}
 	cfg, err := parse(data)
 	if err != nil {
+		return nil, fmt.Errorf("config: %s: %w", path, err)
+	}
+	if err := cfg.loadBrandFiles(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	return cfg, nil
@@ -204,7 +253,7 @@ func (c *Config) ServerFor(domain string) (Server, bool) {
 // TrustedHost reports whether host is named in the configuration: the IMAP,
 // SMTP or Sieve host of any `servers` entry or of `default`. Connections to a trusted
 // host may reach private addresses (e.g. a mail server on the same network);
-// every other host is dialled through the guarded dialer (specs/016 R3).
+// every other host is dialled through the guarded dialer.
 // The comparison ignores case, surrounding space and a trailing dot. A nil
 // Config trusts nothing.
 func (c *Config) TrustedHost(host string) bool {
@@ -226,6 +275,9 @@ func (c *Config) TrustedHost(host string) bool {
 			return true
 		}
 	}
+	if c.systemMail != nil && strings.TrimSuffix(c.systemMail.Server.Host, ".") == h {
+		return true
+	}
 	return c.def != nil && named(*c.def)
 }
 
@@ -237,13 +289,88 @@ func (c *Config) TrustedProxies() []netip.Prefix {
 	return append([]netip.Prefix(nil), c.trustProxy...)
 }
 
-// Warnings returns the start-up warnings: open sign-in and each limit that is
-// off.
+// Webmail returns the default webmail address, "" when none is configured.
+func (c *Config) Webmail() string { return c.webmail }
+
+// PushEnabled reports whether Web Push is on: unless `push: false`.
+func (c *Config) PushEnabled() bool { return !c.pushOff }
+
+// WebmailAtHost returns the configured webmail address, a server entry's or
+// the default, served at host (a request's Host, compared without case).
+func (c *Config) WebmailAtHost(host string) (string, bool) {
+	host = strings.ToLower(host)
+	addresses := []string{c.webmail}
+	for _, e := range c.servers {
+		addresses = append(addresses, e.server.Webmail)
+	}
+	for _, a := range addresses {
+		if _, h, ok := strings.Cut(a, "://"); ok && h == host {
+			return a, true
+		}
+	}
+	return "", false
+}
+
+// WebmailFor returns the webmail address for a domain's links: its own, else the
+// default. Links are never built from a request, whose Host header the sender chooses.
+func (c *Config) WebmailFor(domain string) string {
+	if s, ok := c.ServerFor(domain); ok && s.Webmail != "" {
+		return s.Webmail
+	}
+	return c.webmail
+}
+
+// SignInAt returns the only webmail address a domain's people may sign in at,
+// or "" when they may sign in anywhere. Administrators may sign in anywhere
+// regardless; that is decided at sign-in, not here.
+func (c *Config) SignInAt(domain string) string {
+	if s, ok := c.ServerFor(domain); ok && s.SignInOwn {
+		return s.Webmail
+	}
+	return ""
+}
+
+// InvitationDomains returns, sorted, the domains invitations can create
+// mailboxes in: the literal domains of entries with manage.invitations that
+// the sign-in lists allow. A wildcard entry names no single domain to build an
+// address from, so it isn't offered.
+func (c *Config) InvitationDomains() []string {
+	out := []string{}
+	for _, e := range c.servers {
+		for _, p := range e.domains {
+			d := p.domain
+			if strings.Contains(d, "*") || slices.Contains(out, d) {
+				continue
+			}
+			// An earlier entry may claim the domain; invitations follow the
+			// entry the domain is served by.
+			s, ok := c.ServerFor(d)
+			if !ok || s.Manage == nil || !s.Manage.Invitations || !c.signIn.domainAllowed(d) {
+				continue
+			}
+			out = append(out, d)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// SystemMailbox returns the mailbox Imapio's own mail is sent from, or false.
+func (c *Config) SystemMailbox() (SystemMail, bool) {
+	if c.systemMail == nil {
+		return SystemMail{}, false
+	}
+	return *c.systemMail, true
+}
+
+// Warnings returns the start-up warnings: open sign-in, each limit that is
+// off, account management over an unencrypted connection, and a retired
+// signIn: any.
 func (c *Config) Warnings() []string { return append([]string(nil), c.warnings...) }
 
 // --- decoding ---
 
-// ProxyProtocolHost reports whether connections to host state the client address (specs/025).
+// ProxyProtocolHost reports whether connections to host state the client address.
 func (c *Config) ProxyProtocolHost(host string) bool {
 	if c == nil {
 		return false
@@ -347,6 +474,24 @@ type rawConfig struct {
 	Default    *rawDefault `yaml:"default"`
 	Limits     *rawLimits  `yaml:"limits"`
 	TrustProxy []yString   `yaml:"trustProxy"`
+	Webmail    yString     `yaml:"webmail"`
+	SystemMail *rawSystem  `yaml:"systemMail"`
+	Push       *yBool      `yaml:"push"`
+}
+
+type rawSystem struct {
+	From     yString `yaml:"from"`
+	Host     yString `yaml:"host"`
+	Port     yInt    `yaml:"port"`
+	TLS      yString `yaml:"tls"`
+	Username yString `yaml:"username"`
+	Auth     yString `yaml:"auth"`
+}
+
+type rawManage struct {
+	Type        yString `yaml:"type"`
+	URL         yString `yaml:"url"`
+	Invitations yBool   `yaml:"invitations"`
 }
 
 type rawList struct {
@@ -367,6 +512,14 @@ type rawServer struct {
 	Sieve    *rawEndpoint `yaml:"sieve"`
 	Username yString      `yaml:"username"`
 	Proxy    yBool        `yaml:"proxyProtocol"`
+	// These are only on `servers`: a mailbox password is only sent to a server
+	// the operator named for that domain, never one merely found for it.
+	Webmail    yString      `yaml:"webmail"`
+	SignIn     yString      `yaml:"signIn"`
+	Manage     *rawManage   `yaml:"manage"`
+	Brand      *rawBrand    `yaml:"brand"`
+	Contacts   *rawContacts `yaml:"contacts"`
+	AuthservID yString      `yaml:"authservId"`
 }
 
 type rawDefault struct {
@@ -410,6 +563,12 @@ func (r rawConfig) build() (*Config, error) {
 			return nil, err
 		}
 		c.servers = append(c.servers, e)
+		if rs.SignIn.val == "any" {
+			c.warnings = append(c.warnings, fmt.Sprintf("servers[%d].signIn: any is ignored; administrators sign in at any address", i))
+		}
+		if rs.Brand != nil && e.server.Brand != nil && e.server.Brand.Language == "" && strings.TrimSpace(rs.Brand.Language.val) != "" {
+			c.warnings = append(c.warnings, fmt.Sprintf("servers[%d].brand.language: %s is not a shipped language; ignored", i, strings.TrimSpace(rs.Brand.Language.val)))
+		}
 	}
 	if r.Default != nil {
 		imap, err := buildEndpoint("default.imap", r.Default.IMAP)
@@ -446,6 +605,10 @@ func (r rawConfig) build() (*Config, error) {
 		}
 		c.trustProxy = append(c.trustProxy, p)
 	}
+	if err := c.buildAccountAccess(r); err != nil {
+		return nil, err
+	}
+	c.pushOff = r.Push != nil && !r.Push.val
 
 	if !c.SignInRestricted() {
 		c.warnings = append(c.warnings, "sign-in is open to any address: signin.allow is empty")
@@ -457,6 +620,148 @@ func (r rawConfig) build() (*Config, error) {
 		c.warnings = append(c.warnings, "limits.twoFactor is off (attempts: 0): wrong two-factor codes are not slowed down")
 	}
 	return c, nil
+}
+
+// buildAccountAccess reads webmail and systemMail and checks what depends on
+// them: an emailed link needs an address, and an invitation is an emailed link.
+func (c *Config) buildAccountAccess(r rawConfig) error {
+	if r.Webmail.set {
+		address, err := parseWebmail("webmail", r.Webmail)
+		if err != nil {
+			return err
+		}
+		c.webmail = address
+	}
+	if r.SystemMail != nil {
+		if c.webmail == "" {
+			return fieldErr("systemMail", 0, "needs webmail, the default address for the links in its mail")
+		}
+		mailbox, err := buildSystemMail(r.SystemMail)
+		if err != nil {
+			return err
+		}
+		c.systemMail = &mailbox
+	}
+	for i, e := range c.servers {
+		m := e.server.Manage
+		if m == nil {
+			continue
+		}
+		if m.Invitations && c.systemMail == nil {
+			return fieldErr(fmt.Sprintf("servers[%d].manage.invitations", i), 0, "needs systemMail, to send them")
+		}
+		if strings.HasPrefix(m.URL, "http://") {
+			c.warnings = append(c.warnings, fmt.Sprintf("servers[%d].manage.url is not https: passwords travel to it unencrypted", i))
+		}
+	}
+	return nil
+}
+
+// parseWebmail accepts an address like https://mail.example.com and returns it
+// without a trailing slash.
+func parseWebmail(key string, v yString) (string, error) {
+	u, err := url.Parse(v.val)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return "", fieldErr(key, v.line, "%q must be an address like https://mail.example.com", v.val)
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Host), nil
+}
+
+func buildSystemMail(r *rawSystem) (SystemMail, error) {
+	const key = "systemMail"
+	if !r.From.set || r.From.val == "" {
+		return SystemMail{}, fieldErr(key+".from", 0, "required")
+	}
+	if _, err := mail.ParseAddress(r.From.val); err != nil {
+		return SystemMail{}, fieldErr(key+".from", r.From.line, "%q is not a mail address", r.From.val)
+	}
+	server, err := buildEndpoint(key, &rawEndpoint{Host: r.Host, Port: r.Port, TLS: r.TLS})
+	if err != nil {
+		return SystemMail{}, err
+	}
+	token := false
+	switch r.Auth.val {
+	case "", "password":
+	case "token":
+		if r.Username.val == "" {
+			return SystemMail{}, fieldErr(key+".username", 0, "required with auth: token")
+		}
+		token = true
+	default:
+		return SystemMail{}, fieldErr(key+".auth", r.Auth.line, "%q must be password or token", r.Auth.val)
+	}
+	return SystemMail{From: r.From.val, Server: server, Username: r.Username.val, Token: token}, nil
+}
+
+func buildManage(key string, r *rawManage) (*Manage, error) {
+	if r == nil {
+		return nil, nil
+	}
+	if r.Type.val != AdapterStalwart {
+		return nil, fieldErr(key+".type", r.Type.line, "%q must be %s, the only kind of mail server supported so far", r.Type.val, AdapterStalwart)
+	}
+	if !r.URL.set || r.URL.val == "" {
+		return nil, fieldErr(key+".url", 0, "required")
+	}
+	u, err := url.Parse(r.URL.val)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+		return nil, fieldErr(key+".url", r.URL.line, "%q must be an address like https://mail.example.com/jmap/", r.URL.val)
+	}
+	return &Manage{Type: r.Type.val, URL: r.URL.val, Invitations: r.Invitations.val}, nil
+}
+
+// Contacts says where a mail server keeps people's address books.
+type Contacts struct {
+	// URL is the server's CardDAV address, such as https://mail.example.org/dav/card/.
+	URL string
+}
+
+type rawContacts struct {
+	Type yString `yaml:"type"`
+	URL  yString `yaml:"url"`
+}
+
+// ContactsCardDAV is the only kind of address book Imapio reads so far.
+const ContactsCardDAV = "carddav"
+
+func buildContacts(key string, r *rawContacts) (*Contacts, error) {
+	if r == nil {
+		return nil, nil
+	}
+	if r.Type.val != ContactsCardDAV {
+		return nil, fieldErr(key+".type", r.Type.line, "%q must be %s", r.Type.val, ContactsCardDAV)
+	}
+	u, err := url.Parse(r.URL.val)
+	if !r.URL.set || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+		return nil, fieldErr(key+".url", r.URL.line, "%q must be an address like https://mail.example.com/dav/card/", r.URL.val)
+	}
+	return &Contacts{URL: r.URL.val}, nil
+}
+
+// buildWebmail reads a servers entry's own address and where its people sign in.
+func buildWebmail(key string, r rawServer, s *Server) error {
+	if r.Webmail.set {
+		address, err := parseWebmail(key+".webmail", r.Webmail)
+		if err != nil {
+			return err
+		}
+		s.Webmail = address
+	}
+	// A domain with its own address always signs in there; only administrators
+	// sign in anywhere. "any" used to open every address to the domain's people,
+	// so it still parses, with a start-up warning that it is ignored, rather than stop a
+	// configuration that started before.
+	switch r.SignIn.val {
+	case "", "any":
+	case "own":
+		if s.Webmail == "" {
+			return fieldErr(key+".signIn", r.SignIn.line, "own needs this entry's webmail")
+		}
+	default:
+		return fieldErr(key+".signIn", r.SignIn.line, "%q must be own or any", r.SignIn.val)
+	}
+	s.SignInOwn = s.Webmail != ""
+	return nil
 }
 
 func buildList(key string, r *rawList) (AccessList, error) {
@@ -504,6 +809,19 @@ func buildServer(key string, r rawServer) (serverEntry, error) {
 	}
 	e.server.ProxyProtocol = r.Proxy.val
 	var err error
+	if e.server.Manage, err = buildManage(key+".manage", r.Manage); err != nil {
+		return serverEntry{}, err
+	}
+	if err := buildWebmail(key, r, &e.server); err != nil {
+		return serverEntry{}, err
+	}
+	if e.server.Contacts, err = buildContacts(key+".contacts", r.Contacts); err != nil {
+		return serverEntry{}, err
+	}
+	e.server.AuthservID = strings.ToLower(strings.TrimSpace(r.AuthservID.val))
+	if e.server.Brand, err = buildBrand(key+".brand", e.domains[0].text, r.Brand); err != nil {
+		return serverEntry{}, err
+	}
 	if e.server.IMAP, err = buildEndpoint(key+".imap", r.IMAP); err != nil {
 		return serverEntry{}, err
 	}

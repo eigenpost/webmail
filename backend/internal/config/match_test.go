@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Contract vectors: specs/016-client-sign-in/contracts/client-sign-in.md,
-// "Matching test vectors", first table, verbatim.
+// Contract vectors: docs/api/server-config.md#test-vectors-address-patterns,
+// first table, verbatim.
 func TestPatternMatchContractVectors(t *testing.T) {
 	tests := []struct {
 		pattern string
@@ -63,7 +63,7 @@ func TestAccessListContractVectors(t *testing.T) {
 	}
 }
 
-// The spec's US2 independent test, and the other R2 rules.
+// The sign-in lists' example from the spec, and the other matching rules.
 func TestAccessListRules(t *testing.T) {
 	us2 := mustList(t, []string{"example.com", "*.example.net"}, []string{"bob@example.com"})
 	sales := mustList(t, []string{"SALES-*@Example.com"}, nil)

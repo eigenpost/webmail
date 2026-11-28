@@ -261,7 +261,7 @@ describe('notify()', () => {
   })
 })
 
-describe('Z and the Undo button (spec 020 R13)', () => {
+describe('Z and the Undo button', () => {
   let undoKey: UndoKey | null
 
   /** Takes the Z handle; with `handlesZ`, registers as a screen that handles Z, like the
@@ -276,7 +276,7 @@ describe('Z and the Undo button (spec 020 R13)', () => {
   function renderWith({ handlesZ = true, shortcuts }: { handlesZ?: boolean; shortcuts?: boolean } = {}) {
     const preferences = shortcuts === undefined ? {} : { shortcuts }
     return render(
-      <PreferencesContext value={{ preferences, setPreference: vi.fn(), resetLayout: vi.fn() }}>
+      <PreferencesContext value={{ preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
         <NotifyProvider>
           <Capture />
           <Screen handlesZ={handlesZ} />
@@ -394,7 +394,7 @@ describe('Z and the Undo button (spec 020 R13)', () => {
     expect(undoButton().querySelector('kbd')).not.toBeNull()
 
     rerender(
-      <PreferencesContext value={{ preferences: {}, setPreference: vi.fn(), resetLayout: vi.fn() }}>
+      <PreferencesContext value={{ preferences: {}, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
         <NotifyProvider>
           <Capture />
           <Screen handlesZ={false} />
@@ -406,7 +406,7 @@ describe('Z and the Undo button (spec 020 R13)', () => {
   })
 })
 
-describe('Undo that waits (spec 020 R14)', () => {
+describe('Undo that waits', () => {
   let undoKey: UndoKey | null
 
   function Screen() {

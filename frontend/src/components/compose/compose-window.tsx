@@ -1,38 +1,49 @@
 /**
- * One compose session's frame (specs/021 research R9, contracts/ui.md "Windows").
+ * One compose session's frame.
  *
  * On desktop (`mode: 'window'`) composes are tiles in the reading pane, laid out with the
  * open message by `lib/tiling.ts` (App gives each its `tile`): nothing floats or is
- * dragged. Minimise (or a click on the title bar) takes it out of the tiling into a bar
- * along the pane's bottom edge (`bar`); Maximise gives it the whole pane. Esc minimises.
+ * dragged. Minimise takes it out of the tiling into a bar
+ * along the pane's bottom edge (`bar`); Full size gives it the whole pane. Esc minimises.
  * Dragging the title bar carries it out of the layout as a ghost that follows the pointer
- * (App re-tiles the rest and shows where it would land); letting go drops it there. Ctrl +
+ * (App re-tiles the rest and shows where it would land); letting go drops it there, and Esc
+ * or losing the pointer puts it back. Ctrl +
  * Alt + an arrow swaps with the neighbouring tile that way.
  * `role="dialog"` with `aria-modal="false"`: the mail beside it stays usable.
  *
  * Below 1024 px (`mode: 'pane'`) the same element fills the content area, so compose
- * keeps its state when the width crosses the breakpoint.
+ * keeps its state when the width crosses the breakpoint. On a phone it rises from where it was
+ * opened and, on closing, a still copy of it shrinks back there.
  */
-import { useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { whileDragging } from '@/lib/drag-cancel'
 import { useTileMotion } from '@/hooks/use-tile-motion'
 import type { Rect } from '@/lib/tiling'
-import { Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
+import { ChevronUpIcon, ExternalLinkIcon, Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ActionMenu, type MenuAction } from '@/components/action-menu'
+import { useT } from '@/i18n'
 
 /** What compose's header needs to act as the title bar. */
 export interface ComposeChrome {
-  /** Spread on the header row: a click on it (not on a button) minimises; a drag swaps
-   * tiles. */
+  /** Spread on the header row: a drag swaps tiles. */
   titleBarProps: React.HTMLAttributes<HTMLDivElement>
-  /** Minimise, Maximise and Close, in place of the pane's Close. */
+  /** Open in new window, Minimise, Maximise and Close, in place of the pane's Close. */
   controls: ReactNode
+  /** Open in new window, Minimise, Full size or Exit full size, and Close, for the title bar's
+   * right-click menu. */
+  windowActions: MenuAction[]
 }
 
 export interface ComposeWindowProps {
   mode: 'pane' | 'window'
   /** Below 1024 px only the compose in front shows; the others stay mounted, hidden. */
   hiddenInPane?: boolean
+  /** A phone's pane: it grows from the floating Compose button's corner (`button`) or from the
+   * bottom edge (`bottom`, a Reply in the message's bottom bar), and closes back there. */
+  rise?: 'button' | 'bottom'
   title: string
   status?: string
   /** Its tile in the pane, while open. */
@@ -51,12 +62,16 @@ export interface ComposeWindowProps {
   onRestore: () => void
   onToggleMaximise: () => void
   onClose: () => void
+  /** Moves this draft into a browser window of its own. */
+  onOpenInWindow?: () => void
   /** A title-bar drag began at (x, y), where the button went down, in viewport coordinates. */
   onDragStart: (x: number, y: number) => void
   /** A title-bar drag is under the pointer at (x, y), in viewport coordinates. */
   onDragMove: (x: number, y: number) => void
   /** The drag ended at (x, y): swap with the tile there. */
   onDragEnd: (x: number, y: number) => void
+  /** The drag was abandoned (Esc, the window losing focus, the pointer taken away): drop nothing. */
+  onDragCancel: () => void
   /** Ctrl + Alt + an arrow: swap with the neighbouring tile that way. */
   onSwapToward: (direction: 'left' | 'right' | 'up' | 'down') => void
   children: (chrome: ComposeChrome | undefined) => ReactNode
@@ -72,13 +87,54 @@ const ARROWS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
 }
 
 /** A minimised compose's bar: its width and height in the pane. 44 px tall, so its
- * restore button's 44 px touch target (015) fits inside it. */
+ * restore button's 44 px touch target fits inside it. */
 export const BAR_WIDTH = 240
 export const BAR_HEIGHT = 44
+
+/** Where a phone's compose grows from: the centre of the floating Compose button (1rem from the
+ * corner, 3.5rem across), or the middle of the bottom edge. */
+const RISE_ORIGIN = {
+  button: 'origin-[calc(100%-2.75rem)_calc(100%-2.75rem)] rtl:origin-[2.75rem_calc(100%-2.75rem)]',
+  bottom: 'origin-bottom',
+}
+
+/** What a closing compose shrinks to, as it grows from. */
+const CLOSED = { scale: '0.5', opacity: '0' }
+
+/** Plays the close of a phone's compose that has just left the page: a still, inert copy of it,
+ * taken while it was on screen, shrinks back to where it rose from and goes. The compose itself
+ * is gone at once, so nothing waits on this. */
+function playClose(copy: HTMLElement, rect: DOMRect, origin: string) {
+  copy.removeAttribute('id')
+  for (const element of copy.querySelectorAll('[id]')) element.removeAttribute('id')
+  copy.removeAttribute('data-compose')
+  copy.setAttribute('aria-hidden', 'true')
+  copy.inert = true
+  // Only the classes that draw it; its own motion and placement are set here.
+  copy.className = 'motion-fade flex flex-col overflow-hidden bg-background'
+  Object.assign(copy.style, {
+    position: 'fixed',
+    top: `${rect.top}px`,
+    left: `${rect.left}px`,
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+    margin: '0',
+    zIndex: '50',
+    pointerEvents: 'none',
+    transformOrigin: origin,
+    transition: 'scale var(--motion-base) var(--motion-ease), opacity var(--motion-base) var(--motion-ease)',
+  })
+  document.body.append(copy)
+  // The first frame is drawn where the compose was, so the change below transitions.
+  copy.getBoundingClientRect()
+  Object.assign(copy.style, CLOSED)
+  window.setTimeout(() => copy.remove(), 250)
+}
 
 export function ComposeWindow({
   mode,
   hiddenInPane = false,
+  rise,
   title,
   status,
   tile,
@@ -93,23 +149,63 @@ export function ComposeWindow({
   onRestore,
   onToggleMaximise,
   onClose,
+  onOpenInWindow,
   onDragStart,
   onDragMove,
   onDragEnd,
+  onDragCancel,
   onSwapToward,
   children,
 }: ComposeWindowProps) {
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const t = useT()
+  const drag = useRef<{
+    x: number
+    y: number
+    moved: boolean
+    bar: HTMLElement
+    pointerId: number
+    // Ends the drag's other exits once the press has become a drag.
+    stop: (() => void) | null
+  } | null>(null)
   const root = useRef<HTMLDivElement>(null)
   useTileMotion(root, mode === 'window' && !minimised ? tile : null, animate)
-  // A drag ends in a click on the title bar; that click doesn't minimise.
-  const dragged = useRef(false)
+
+  // Whether the close plays, as of the last render: the cleanup below runs after it.
+  const risesRef = useRef(false)
+  useEffect(() => {
+    risesRef.current = mode === 'pane' && rise !== undefined
+  })
+  useLayoutEffect(() => {
+    const node = root.current
+    return () => {
+      // Taken now, while the compose is still on the page; played only if it really left
+      // (a development remount puts it straight back) and no other compose took its place.
+      if (node === null || !risesRef.current || node.hidden || !node.isConnected) return
+      const rect = node.getBoundingClientRect()
+      // Not laid out (nothing on screen to shrink back).
+      if (rect.width === 0 || rect.height === 0) return
+      const origin = window.getComputedStyle(node).transformOrigin
+      const copy = node.cloneNode(true)
+      if (!(copy instanceof HTMLElement)) return
+      queueMicrotask(() => {
+        if (node.isConnected || document.querySelector('[data-compose]:not([hidden])') !== null) return
+        playClose(copy, rect, origin)
+      })
+    }
+  }, [])
 
   const titleBarProps: React.HTMLAttributes<HTMLDivElement> = {
-    className: maximised ? 'cursor-pointer select-none' : 'cursor-grab touch-none select-none active:cursor-grabbing',
+    className: maximised ? 'select-none' : 'cursor-grab touch-none select-none active:cursor-grabbing',
     onPointerDown: (event) => {
       if (maximised || event.button !== 0 || (event.target as HTMLElement).closest('button, a, input')) return
-      drag.current = { x: event.clientX, y: event.clientY, moved: false }
+      drag.current = {
+        x: event.clientX,
+        y: event.clientY,
+        moved: false,
+        bar: event.currentTarget,
+        pointerId: event.pointerId,
+        stop: null,
+      }
       event.currentTarget.setPointerCapture(event.pointerId)
     },
     onPointerMove: (event) => {
@@ -121,6 +217,16 @@ export function ComposeWindow({
         onDragStart(start.x, start.y)
         // The open HTML mail's frame would swallow the pointer once it is crossed.
         document.body.classList.add('[&_iframe]:pointer-events-none')
+        // Esc, the window losing focus or the pointer being taken away puts the tile
+        // back where it was. Esc is taken before the window's own Esc, so it doesn't
+        // also minimise.
+        start.stop = whileDragging(() => {
+          if (drag.current !== start) return
+          drag.current = null
+          if (start.bar.hasPointerCapture(start.pointerId)) start.bar.releasePointerCapture(start.pointerId)
+          document.body.classList.remove('[&_iframe]:pointer-events-none')
+          onDragCancel()
+        })
       }
       onDragMove(event.clientX, event.clientY)
     },
@@ -128,29 +234,42 @@ export function ComposeWindow({
       const start = drag.current
       drag.current = null
       if (start === null) return
+      // Before releasing the capture: losing it is one of the ways a drag is abandoned.
+      start.stop?.()
       event.currentTarget.releasePointerCapture(event.pointerId)
       if (!start.moved) return
       document.body.classList.remove('[&_iframe]:pointer-events-none')
-      dragged.current = true
       onDragEnd(event.clientX, event.clientY)
-    },
-    onClick: (event) => {
-      if (dragged.current) {
-        dragged.current = false
-        return
-      }
-      if ((event.target as HTMLElement).closest('button, a, input')) return
-      onMinimise()
     },
   }
 
+  const openInWindowLabel = t('reading.actions.openInWindow')
   const controls = (
     <>
+      {onOpenInWindow && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={openInWindowLabel}
+                onClick={onOpenInWindow}
+                className="text-muted-foreground hover:text-foreground"
+              />
+            }
+          >
+            <ExternalLinkIcon className="rtl:-scale-x-100" />
+          </TooltipTrigger>
+          <TooltipContent>{openInWindowLabel}</TooltipContent>
+        </Tooltip>
+      )}
       <Button
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label="Minimise"
+        aria-label={t('compose.window.minimise')}
         onClick={onMinimise}
         className="text-muted-foreground hover:text-foreground"
       >
@@ -160,7 +279,7 @@ export function ComposeWindow({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={maximised ? 'Restore' : 'Maximise'}
+        aria-label={maximised ? t('compose.window.exitFullSize') : t('compose.window.fullSize')}
         onClick={onToggleMaximise}
         className="text-muted-foreground hover:text-foreground"
       >
@@ -170,7 +289,7 @@ export function ComposeWindow({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label="Close"
+        aria-label={t('common.close')}
         onClick={onClose}
         className="text-muted-foreground hover:text-foreground"
       >
@@ -178,6 +297,17 @@ export function ComposeWindow({
       </Button>
     </>
   )
+
+  const windowActions: MenuAction[] = [
+    ...(onOpenInWindow
+      ? [{ id: 'openInWindow', label: openInWindowLabel, icon: <ExternalLinkIcon className="rtl:-scale-x-100" />, run: onOpenInWindow }]
+      : []),
+    { id: 'minimise', label: t('compose.window.minimise'), icon: <MinusIcon />, run: onMinimise },
+    maximised
+      ? { id: 'exitFullSize', label: t('compose.window.exitFullSize'), icon: <Minimize2Icon />, run: onToggleMaximise }
+      : { id: 'fullSize', label: t('compose.window.fullSize'), icon: <Maximize2Icon />, run: onToggleMaximise },
+    { id: 'close', label: t('common.close'), icon: <XIcon />, run: onClose },
+  ]
 
   // One element shape in both modes, so the compose inside never remounts when the
   // width crosses 1024 px.
@@ -225,28 +355,43 @@ export function ComposeWindow({
                 'absolute flex flex-col overflow-hidden rounded-lg border bg-background outline-none focus-within:border-ring',
                 ghost && 'pointer-events-none border-ring opacity-60 shadow-2xl',
               )
-            : 'absolute inset-0 flex flex-col bg-background'
+            : cn(
+                'absolute inset-0 flex flex-col bg-background',
+                // Grows in as it first shows; with less motion, only the fade is left.
+                rise !== undefined &&
+                  'motion-fade transition-[scale,opacity] duration-(--motion-slow) ease-motion starting:scale-50 starting:opacity-0',
+                rise !== undefined && RISE_ORIGIN[rise],
+              )
         }
       >
-        {children(isWindow ? { titleBarProps, controls } : undefined)}
+        {children(isWindow ? { titleBarProps, controls, windowActions } : undefined)}
       </div>
       {isWindow && minimised && bar && (
+        <ActionMenu
+          groups={[
+            [
+              { id: 'expand', label: t('compose.window.expand'), icon: <ChevronUpIcon />, run: onRestore },
+              { id: 'close', label: t('common.close'), icon: <XIcon />, run: onClose },
+            ],
+          ]}
+        >
         <div
           style={{ ...bar, zIndex }}
-          className="absolute flex items-center gap-1 rounded-lg border bg-background pr-1 pl-3"
+          className="absolute flex items-center gap-1 rounded-lg border bg-background pe-1 ps-3"
         >
           <button
             type="button"
             onClick={onRestore}
-            className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1 text-left text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11"
+            className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1 text-start text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           >
-            <span className="truncate">{title}</span>
+            <span dir="auto" className="truncate">{title}</span>
             {status && <span className="shrink-0 text-xs font-normal text-muted-foreground">{status}</span>}
           </button>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Close ${title}`} onClick={onClose}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={t('compose.window.closeNamed', { title })} onClick={onClose}>
             <XIcon />
           </Button>
         </div>
+        </ActionMenu>
       )}
     </>
   )

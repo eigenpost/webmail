@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 )
 
-// Preferences is one Imapio User's display choices (spec 020
-// data-model.md): field name -> JSON value. Known fields hold valid values
+// Preferences is one Imapio User's display choices: field name -> JSON
+// value. Known fields hold valid values
 // in their canonical encoding; any other field is kept as sent, so an older
 // app never erases a newer app's choice. A field is either present or
 // absent; there are no null values.
@@ -18,7 +20,9 @@ type Preferences map[string]json.RawMessage
 
 // MaxPreferencesBytes is the largest a merged document may be, measured as
 // its compact JSON encoding (EncodePreferences).
-const MaxPreferencesBytes = 4096
+// Folder orders for a few accounts need more than the 4 KiB the settings
+// alone fit in.
+const MaxPreferencesBytes = 16384
 
 // ErrInvalidPreferences is wrapped by every *InvalidPreferenceError, so a
 // caller can map "the client sent something wrong" without the details.
@@ -46,7 +50,7 @@ func (e *InvalidPreferenceError) Unwrap() error { return ErrInvalidPreferences }
 // canonical encoding.
 type preferenceRule func(raw json.RawMessage) (json.RawMessage, error)
 
-// preferenceRules are the known fields (data-model.md "Preferences").
+// preferenceRules are the known fields and what each accepts.
 var preferenceRules = map[string]preferenceRule{
 	"theme":        oneOf("light", "dark", "system"),
 	"density":      oneOf("comfortable", "compact"),
@@ -75,6 +79,70 @@ var preferenceRules = map[string]preferenceRule{
 	"shortcuts":          jsonBoolean(),
 	"composeFormat":      oneOf("rich", "plain"),
 	"conversations":      jsonBoolean(),
+	// How new mail shows, and how much of it, for every account alike: the browser shows it, the
+	// server only keeps the choice.
+	"notifySystem":  jsonBoolean(),
+	"notifyBanner":  jsonBoolean(),
+	"notifyDetail":  oneOf("full", "sender", "none"),
+	"notifications": jsonBoolean(),
+	"notifySound":   jsonBoolean(),
+	// The language the app and system mail use. Any code is kept as sent, even
+	// one this version doesn't know: the app and the server both fall back
+	// from a language they don't have, and a newer app may add it. 35 is the
+	// length the language tag standard asks every program to hold.
+	"language": stringUpTo(35),
+}
+
+// folderOrderPrefix starts one field per mail account, its id after the
+// colon: the person's own folders, in the order they chose. One field per
+// account lets two devices sort two accounts without overwriting each other.
+const folderOrderPrefix = "folderOrder:"
+
+// NotifyFoldersPrefix starts one field per mail account, its id after the
+// colon: the folders whose new mail notifies the person. Absent means the
+// Inbox alone; an empty array means none.
+const NotifyFoldersPrefix = "notifyFolders:"
+
+// ruleFor is field's rule: a known field's, or the folder list rule for any
+// field starting folderOrderPrefix or NotifyFoldersPrefix.
+func ruleFor(field string) (preferenceRule, bool) {
+	if rule, known := preferenceRules[field]; known {
+		return rule, true
+	}
+	if strings.HasPrefix(field, folderOrderPrefix) && len(field) > len(folderOrderPrefix) {
+		return folderNames(500, 1000), true
+	}
+	if strings.HasPrefix(field, NotifyFoldersPrefix) && len(field) > len(NotifyFoldersPrefix) {
+		return folderNames(100, 1000), true
+	}
+	return nil, false
+}
+
+// folderNames accepts an array of at most most distinct strings, each 1 to
+// longest characters.
+func folderNames(most, longest int) preferenceRule {
+	return func(raw json.RawMessage) (json.RawMessage, error) {
+		reason := fmt.Errorf("must be up to %d distinct names of 1 to %d characters", most, longest)
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) == 0 || trimmed[0] != '[' {
+			return nil, reason
+		}
+		var names []string
+		if err := json.Unmarshal(trimmed, &names); err != nil || len(names) > most {
+			return nil, reason
+		}
+		seen := make(map[string]bool, len(names))
+		for _, name := range names {
+			if n := utf8.RuneCountInString(name); n == 0 || n > longest || seen[name] {
+				return nil, reason
+			}
+			seen[name] = true
+		}
+		if names == nil {
+			names = []string{}
+		}
+		return json.Marshal(names)
+	}
 }
 
 // swipeActions are the values of swipeLeft and swipeRight.
@@ -91,6 +159,18 @@ func jsonBoolean() preferenceRule {
 			return json.RawMessage("false"), nil
 		}
 		return nil, errors.New("must be true or false")
+	}
+}
+
+// stringUpTo accepts any JSON string of at most longest characters.
+func stringUpTo(longest int) preferenceRule {
+	return func(raw json.RawMessage) (json.RawMessage, error) {
+		reason := fmt.Errorf("must be a string of up to %d characters", longest)
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil || utf8.RuneCountInString(s) > longest {
+			return nil, reason
+		}
+		return json.Marshal(s)
 	}
 }
 
@@ -188,7 +268,7 @@ func MergePreferences(stored Preferences, patch map[string]json.RawMessage) (Pre
 			delete(merged, field)
 			continue
 		}
-		if rule, known := preferenceRules[field]; known {
+		if rule, known := ruleFor(field); known {
 			canonical, err := rule(raw)
 			if err != nil {
 				return nil, &InvalidPreferenceError{Field: field, Reason: err.Error()}
@@ -244,4 +324,30 @@ func decodePreferences(data []byte) (Preferences, error) {
 		prefs[k] = json.RawMessage(compact.Bytes())
 	}
 	return prefs, nil
+}
+
+// Flag reports whether field holds true. Absent, false, or a value stored
+// before the field had a rule, is false.
+func (p Preferences) Flag(field string) bool {
+	return string(bytes.TrimSpace(p[field])) == "true"
+}
+
+// NotifyFolders returns the folders whose new mail notifies for accountID:
+// the Inbox alone until the person chooses, none for an empty list. A
+// value that isn't a list of names, stored before the field had a rule,
+// counts as not chosen.
+func (p Preferences) NotifyFolders(accountID string) []string {
+	inbox := []string{"INBOX"}
+	raw, ok := p[NotifyFoldersPrefix+accountID]
+	if !ok {
+		return inbox
+	}
+	var names []string
+	if err := json.Unmarshal(raw, &names); err != nil {
+		return inbox
+	}
+	if names == nil {
+		names = []string{}
+	}
+	return names
 }

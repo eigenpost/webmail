@@ -5,11 +5,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
-// Account health (specs/013 research.md R1, data-model.md "Account
-// health"): one state per account, reachable (the default) or unreachable.
+// Account health: one state per account, reachable (the default) or unreachable.
 //
 //   - A connect, or a command on a leased or watching session, that fails
 //     because the server did not answer (refused or dropped connection, a
@@ -31,13 +30,13 @@ import (
 //     through to try, so an account nobody probes recovers too. An account
 //     with a probe running or one ended within ProbedRecently gets no
 //     trial: the prober finds out when it is back, and its requests keep
-//     failing fast (FR-003).
+//     failing fast.
 //   - Going unreachable cancels the account's in-flight leases (and leases
 //     still connecting), which then fail with the same error.
 //
 // Subscribers hear every change once, in order, outside the pool mutex.
 //
-// Logging (specs/013 T008): each change logs one line, a Warn when the
+// Logging: each change logs one line, a Warn when the
 // account goes unreachable and an Info when it answers again, with the
 // account ID and host. While it is unreachable nothing it does logs above
 // Debug: gated leases log nothing, and the sessions' own lines from

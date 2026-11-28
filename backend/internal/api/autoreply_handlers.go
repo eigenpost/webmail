@@ -10,9 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
 // AutoReplyManager is what the auto-reply routes need from ManageSieve: the
@@ -47,9 +47,9 @@ type autoReplyHandlers struct {
 }
 
 // NewAutoReplyHandlers serves GET and PUT
-// /api/v1/accounts/{accountID}/auto-reply (specs/023 contracts/essentials.md
-// §1). The auto-reply is a block Imapio owns in the account's active Sieve
-// script (research R2).
+// /api/v1/accounts/{accountID}/auto-reply. The auto-reply is a block Imapio
+// owns in the account's active Sieve script, so the rest of the script is
+// left as the user or another client wrote it.
 func NewAutoReplyHandlers(manager AutoReplyManager, resolve SieveConfigResolver, users UserReader, opts ...AutoReplyOption) http.Handler {
 	h := &autoReplyHandlers{manager: manager, resolve: resolve, users: users, now: time.Now}
 	for _, o := range opts {
@@ -61,7 +61,7 @@ func NewAutoReplyHandlers(manager AutoReplyManager, resolve SieveConfigResolver,
 	return mux
 }
 
-// The auto-reply's limits (contracts/essentials.md §1).
+// The auto-reply's limits.
 const (
 	autoReplyMaxSubject  = 200
 	autoReplyMaxBody     = 4000
@@ -165,7 +165,7 @@ func validDate(s string) bool {
 	return err == nil
 }
 
-// validate checks the body against contracts/essentials.md §1 and returns
+// validate checks the body against docs/api/filters-and-auto-reply.md#save-the-auto-reply and returns
 // the auto-reply it asks for, or the 400's message.
 func (req autoReplyRequest) validate() (sieve.AutoReply, string) {
 	a := sieve.AutoReply{On: req.On, Subject: req.Subject, Body: req.Body, Days: req.Days}
@@ -322,7 +322,7 @@ func (h *autoReplyHandlers) save(ctx context.Context, cfg sieve.SieveConfig, blo
 
 // writeAutoReplyError maps a ManageSieve failure to the shared error bodies
 // with fixed messages: no server name or server text reaches the client
-// (contracts/essentials.md §6); the detail is logged.
+// (docs/api/errors.md#messages-that-never-name-a-mail-server); the detail is logged.
 func writeAutoReplyError(w http.ResponseWriter, r *http.Request, err error) {
 	var reauth *sieve.ErrReauthRequired
 	var rejected *sieve.ScriptRejected

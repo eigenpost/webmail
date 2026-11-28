@@ -19,7 +19,7 @@ import (
 )
 
 // FetchBodyPart streams one message's body straight from the IMAP
-// literal, never buffering it (research.md §4; specs/017 research.md R2):
+// literal, never buffering it:
 //
 //   - partPath "" or "-": the whole message, BODY.PEEK[], as stored
 //     (message/rfc822, the literal's size);
@@ -34,7 +34,7 @@ import (
 // Peek throughout: never sets \Seen. A non-zero uidValidity is checked
 // like SetFlags' (ErrUIDValidityChanged).
 //
-// Locking discipline (see contracts/engine.go.md and research.md §2): the
+// Locking discipline: the
 // returned reader is still pulling bytes off the wire after this method
 // returns, and s.mu serializes commands onto the one connection, so the
 // streaming FETCH acquires s.mu and, on success, transfers the still-held
@@ -273,7 +273,7 @@ func (r *decodedPartReader) Close() error {
 
 // streamSection issues the streaming FETCH of uid's section (nil: the
 // whole message) with s.mu held, reconnecting once when the connection
-// had dropped (specs/010 research.md §4). On success the returned reader
+// had dropped. On success the returned reader
 // owns s.mu.
 func (s *Session) streamSection(ctx context.Context, folder string, uid uint32, section []int) (*bodyPartReader, error) {
 	s.mu.Lock()
@@ -327,6 +327,7 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 		}
 		s.selectedFolder = folder
 		s.selectedUIDValidity = data.UIDValidity
+		s.selectedFlags = selectionFlags(data)
 	}
 
 	// awaitLocked closes and clears s.conn on ctx cancellation; re-check
@@ -485,8 +486,8 @@ func (r *bodyPartReader) Read(p []byte) (int, error) {
 // the connection stays usable. After an early close (the caller stopped,
 // say a client disconnected mid-download) it does not drain the rest of
 // the literal, which on a stalled server could take forever: it aborts the
-// connection and marks the session unusable, so the pool discards it
-// (specs/011 research.md R5). Safe to call more than once; later calls are
+// connection and marks the session unusable, so the pool discards it.
+// Safe to call more than once; later calls are
 // no-ops returning nil.
 func (r *bodyPartReader) Close() error {
 	r.closeMu.Lock()
@@ -548,6 +549,7 @@ func (r *bodyPartReader) abort() {
 	}
 	s.selectedFolder = ""
 	s.selectedUIDValidity = 0
+	s.selectedFlags = nil
 	s.broken = true
 	s.lastUsed = time.Now()
 }

@@ -8,8 +8,8 @@ import (
 )
 
 // TestSetFlags_AddRemove proves Session.SetFlags issues a STORE that adds
-// and/or removes flags on the target UID (contracts/engine.go.md: "add:
-// [\"\\Seen\"] to mark read, remove: [\"\\Seen\"] to mark unread").
+// and/or removes flags on the target UID (add ["\\Seen"] to mark read,
+// remove ["\\Seen"] to mark unread).
 func TestSetFlags_AddRemove(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -97,7 +97,7 @@ func TestSetFlags_AddRemove(t *testing.T) {
 
 // TestResolveSpecialFolder_SpecialUseAttribute proves ResolveSpecialFolder
 // prefers the server-declared SPECIAL-USE attribute over name matching
-// (contracts/engine.go.md resolution order (1)).
+// (the first step of the resolution order).
 func TestResolveSpecialFolder_SpecialUseAttribute(t *testing.T) {
 	folders := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
@@ -176,8 +176,7 @@ func TestResolveSpecialFolder_NameFallback(t *testing.T) {
 
 // TestResolveSpecialFolder_Unresolved proves ResolveSpecialFolder returns
 // ErrUnsupported when neither SPECIAL-USE nor name-fallback resolves a
-// candidate (contracts/engine.go.md: "Returns ErrUnsupported if neither
-// resolves").
+// candidate.
 func TestResolveSpecialFolder_Unresolved(t *testing.T) {
 	folders := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
@@ -206,8 +205,7 @@ func TestResolveSpecialFolder_Unresolved(t *testing.T) {
 }
 
 // TestMove_UIDMove proves Session.Move uses a single UID MOVE round trip
-// when the connected server advertises the MOVE capability
-// (contracts/engine.go.md).
+// when the connected server advertises the MOVE capability.
 func TestMove_UIDMove(t *testing.T) {
 	folders := []fakeFolder{
 		{
@@ -261,7 +259,7 @@ func TestMove_UIDMove(t *testing.T) {
 
 // TestMove_CopyStoreExpungeFallback proves Session.Move falls back to
 // COPY + STORE \Deleted + EXPUNGE when the connected server does not
-// advertise MOVE (contracts/engine.go.md).
+// advertise MOVE.
 func TestMove_CopyStoreExpungeFallback(t *testing.T) {
 	folders := []fakeFolder{
 		{
@@ -389,7 +387,7 @@ func assertFolderMessageUIDs(t *testing.T, srv *fakeIMAPServer, folder string, w
 	}
 }
 
-// Capability sets for the move-fallback tests (specs/011 research.md R1).
+// Capability sets for the move-fallback tests.
 var (
 	capsNoMove          = []string{"IMAP4rev1", "AUTH=PLAIN", "IDLE", "UIDPLUS"}
 	capsNoMoveNoUIDPlus = []string{"IMAP4rev1", "AUTH=PLAIN", "IDLE"}
@@ -460,7 +458,7 @@ func assertNeverSent(t *testing.T, srv *fakeIMAPServer, verbs ...string) {
 
 // TestMove_NoMove_CopyRejected_SourceUntouched: without MOVE, a COPY the
 // server rejects must leave the source message in place and unflagged, and
-// the error must reach the caller (B8: go-imap's Client.Move pipelined
+// the error must reach the caller (go-imap's Client.Move once pipelined
 // STORE \Deleted and EXPUNGE behind the failed COPY).
 func TestMove_NoMove_CopyRejected_SourceUntouched(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -23,11 +23,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/api"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
-	"github.com/imapio/imapio/backend/internal/live"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/api"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // provider is one real mail account, read from IMAPIO_PROVIDER_<NAME>_*
@@ -161,7 +161,7 @@ type harness struct {
 	recipient provider // whose mailbox receives test sends; p itself when only one provider is configured
 	srv       *httptest.Server
 	// pool lends the handlers' sessions, as in cmd/server; nil with
-	// IMAPIO_IMAP_POOL=off (one connection per request, specs/010 FR-010).
+	// IMAPIO_IMAP_POOL=off (one connection per request).
 	pool     *pool.Pool
 	observer *imap.Session
 	runTag   string
@@ -279,8 +279,8 @@ func (h *harness) testFolderList(t *testing.T) {
 // however large the inbox (Gmail has no SORT; the old fallback fetched the
 // whole folder and never finished on a ~12,000-message inbox). Rows come
 // first (previews=deferred) and the previews follow; with kept-open
-// connections each is timed against specs/010 SC-001, and a cold load (a new
-// pool) must be no slower than a connection-per-request load (SC-003).
+// connections each is timed against its target, and a cold load (a new
+// pool) must be no slower than a connection-per-request load.
 func (h *harness) testInboxPages(t *testing.T) {
 	type page struct {
 		msgs           []any
@@ -345,15 +345,15 @@ func (h *harness) testInboxPages(t *testing.T) {
 		return // the targets below are for kept-open connections
 	}
 	// Earlier checks already used the pool, so rows come from a kept-open
-	// connection on both pages (SC-001). Page 1's previews may still run on
+	// connection on both pages. Page 1's previews may still run on
 	// a single session while the pool opens more; page 2's run warm.
 	for i, p := range []page{first, second} {
 		if p.rows >= 1500*time.Millisecond {
-			t.Errorf("page %d rows took %v, want under 1.5s (SC-001)", i+1, p.rows)
+			t.Errorf("page %d rows took %v, want under 1.5s", i+1, p.rows)
 		}
 	}
 	if second.previews >= 3*time.Second {
-		t.Errorf("warm page previews took %v, want under 3s (SC-001)", second.previews)
+		t.Errorf("warm page previews took %v, want under 3s", second.previews)
 	}
 
 	cold := h.coldPageTime(t, true)
@@ -361,14 +361,14 @@ func (h *harness) testInboxPages(t *testing.T) {
 	t.Logf("cold inbox page with previews: new pool %v, connection per request %v", cold.Round(time.Millisecond), baseline.Round(time.Millisecond))
 	// Allow for network noise between two single samples.
 	if cold > baseline+baseline/4+500*time.Millisecond {
-		t.Errorf("cold page with a new pool took %v, want no slower than connection per request (%v) (SC-003)", cold, baseline)
+		t.Errorf("cold page with a new pool took %v, want no slower than connection per request (%v)", cold, baseline)
 	}
 }
 
 // coldPageTime times one inbox page, rows and previews, on a handler that
 // has never connected: with a brand-new pool (rows, then previews), or with
 // a connection per request and previews inline -- the behavior before
-// specs/010.
+// connections were kept open.
 func (h *harness) coldPageTime(t *testing.T, pooled bool) time.Duration {
 	t.Helper()
 	var (
@@ -439,7 +439,7 @@ func (h *harness) testSentMailDetection(t *testing.T) {
 }
 
 // testDraftLifecycle: save, autosave three times, stale replace, load raw,
-// discard (US1–US4, FR-001–FR-011).
+// discard.
 func (h *harness) testDraftLifecycle(t *testing.T) {
 	subject := h.runTag + " lifecycle"
 	body := h.draftBody(subject)
@@ -456,7 +456,7 @@ func (h *harness) testDraftLifecycle(t *testing.T) {
 	}
 
 	// With kept-open connections, autosave is timed over 20 replaces
-	// against specs/010 SC-002.
+	// against its target.
 	replaces := 3
 	if h.pool != nil {
 		replaces = 20
@@ -484,13 +484,13 @@ func (h *harness) testDraftLifecycle(t *testing.T) {
 	median := took[len(took)/2]
 	t.Logf("%d replaces: median %v, fastest %v, slowest %v", len(took), median.Round(time.Millisecond), took[0].Round(time.Millisecond), took[len(took)-1].Round(time.Millisecond))
 	// Gmail's own APPEND and EXPUNGE take ~0.8 s; it is held to 2 s instead
-	// of 1 s (specs/010 SC-002).
+	// of 1 s.
 	target := time.Second
 	if strings.Contains(h.p.imap.Host, "gmail") {
 		target = 2 * time.Second
 	}
 	if h.pool != nil && median >= target {
-		t.Errorf("median autosave %v, want under %v (specs/010 SC-002)", median, target)
+		t.Errorf("median autosave %v, want under %v", median, target)
 	}
 
 	h.expectCount(t, drafts, subject, 1)
@@ -526,7 +526,7 @@ func (h *harness) testDraftLifecycle(t *testing.T) {
 }
 
 // testConcurrentAutosave: two simultaneous replaces of one draft leave one
-// copy (FR-007, SC-004) against a real server's latency.
+// copy against a real server's latency.
 func (h *harness) testConcurrentAutosave(t *testing.T) {
 	subject := h.runTag + " concurrent"
 	st, saved := h.call(t, "POST", "/drafts", h.draftBody(subject))
@@ -558,7 +558,7 @@ func (h *harness) testConcurrentAutosave(t *testing.T) {
 
 // testSendResumedDraft: send a saved draft with a Bcc. The draft goes away,
 // Sent holds exactly one copy (whether Imapio or the provider files it), and
-// no delivered copy exposes the Bcc (US4, US5, FR-012–FR-019, SC-007, SC-008).
+// no delivered copy exposes the Bcc.
 func (h *harness) testSendResumedDraft(t *testing.T) {
 	if h.p.smtp.Host == "" {
 		t.Skip("SMTP not configured")
@@ -610,7 +610,7 @@ func (h *harness) testSendResumedDraft(t *testing.T) {
 	}
 
 	// The To recipient's copy must not reveal the Bcc address anywhere --
-	// not as a Bcc header, not in any other header (SC-007).
+	// not as a Bcc header, not in any other header.
 	folders := []string{"INBOX"}
 	if junk := h.folderWithAttr(t, h.recipient.imap, `\Junk`); junk != "" {
 		folders = append(folders, junk) // a first-time sender may be filtered as spam
@@ -704,7 +704,7 @@ func (h *harness) findIn(t *testing.T, cfg imap.SessionConfig, folder, subject s
 	defer s.Close(context.Background())
 
 	var candidates []imap.MessageSummary
-	results, err := s.Search(h.ctx, folder, imap.SearchQuery{
+	results, _, err := s.Search(h.ctx, folder, imap.SearchQuery{
 		Keyword: subject,
 		Scope:   imap.SearchScopeFolder,
 		Window:  imap.FetchWindow{Limit: 50},
@@ -903,8 +903,7 @@ func hasFlag(m imap.MessageSummary, flag string) bool {
 
 // testFreshAfterOutsideChange: with kept-open connections, a list sees what
 // another connection changed since the previous list -- a saved draft, a
-// flag, a delete (specs/010 US2, SC-004; the stale view seen on Stalwart
-// in specs/009).
+// flag, a delete (a stale view was once seen on Stalwart).
 func (h *harness) testFreshAfterOutsideChange(t *testing.T) {
 	drafts, err := h.observer.EnsureSpecialFolder(h.ctx, imap.SpecialFolderDrafts)
 	if err != nil {
@@ -970,7 +969,7 @@ func (h *harness) testFreshAfterOutsideChange(t *testing.T) {
 }
 
 // testConnectionLimit: a burst of 30 requests for one account all succeed
-// on at most the per-account number of connections (specs/010 SC-005).
+// on at most the per-account number of connections.
 func (h *harness) testConnectionLimit(t *testing.T) {
 	if h.pool == nil {
 		t.Skip("IMAP pool off")
@@ -1129,8 +1128,7 @@ func hasUID(e sseEvent, uid uint32) bool {
 }
 
 // testLiveNewMail: with the inbox stream open, mail sent from the other
-// provider arrives as a "new" event within 10 s of reaching the mailbox
-// (specs/010 SC-008).
+// provider arrives as a "new" event within 10 s of reaching the mailbox.
 func (h *harness) testLiveNewMail(t *testing.T) {
 	if h.pool == nil {
 		t.Skip("IMAP pool off: no live updates")
@@ -1178,7 +1176,7 @@ func (h *harness) testLiveNewMail(t *testing.T) {
 	lag := e.at.Sub(a.at)
 	t.Logf("new event %v after the message was visible (polled every 1s)", lag.Round(time.Millisecond))
 	if lag > 10*time.Second {
-		t.Errorf("new event came %v after the message arrived, want within 10s (SC-008)", lag)
+		t.Errorf("new event came %v after the message arrived, want within 10s", lag)
 	}
 }
 
@@ -1202,8 +1200,7 @@ func (h *harness) saveOutsideDraft(t *testing.T, label string) (string, uint32) 
 }
 
 // testLiveChanges: with the stream open, a message added, flagged and
-// deleted through another connection arrives as events within 10 s each
-// (specs/010 SC-009).
+// deleted through another connection arrives as events within 10 s each.
 func (h *harness) testLiveChanges(t *testing.T) {
 	if h.pool == nil {
 		t.Skip("IMAP pool off: no live updates")
@@ -1237,8 +1234,7 @@ func (h *harness) testLiveChanges(t *testing.T) {
 }
 
 // testRecovery: a stream that reconnects with Last-Event-ID gets the
-// changes it missed within 30 s; an unknown id gets "reload" (specs/010
-// SC-010).
+// changes it missed within 30 s; an unknown id gets "reload".
 func (h *harness) testRecovery(t *testing.T) {
 	if h.pool == nil {
 		t.Skip("IMAP pool off: no live updates")

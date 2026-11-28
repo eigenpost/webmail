@@ -1,8 +1,10 @@
 /**
- * The person's preferences (specs/020 data-model.md, contracts/preferences.md) and this
- * device's copy of them (research R2). Pure rules plus the `localStorage` copy; the
+ * The person's preferences and this
+ * device's copy of them. Pure rules plus the `localStorage` copy; the
  * server sync lives in `context/preferences-provider.tsx`.
  */
+
+import { isShipped } from '@/i18n/languages'
 
 export type Theme = 'light' | 'dark' | 'system'
 export type Density = 'comfortable' | 'compact'
@@ -21,7 +23,9 @@ export type StartFolder = 'inbox' | 'last'
 export type ConfirmDelete = 'always' | 'several' | 'never'
 export type UndoSeconds = 5 | 10 | 20
 export type SwipeAction = 'none' | 'archive' | 'delete' | 'read' | 'flag'
-/** How compose writes (specs/021 R10): formatted, or plain text as before. */
+/** What a notification names. `none` is "New mail" with the account. */
+export type NotifyDetail = 'full' | 'sender' | 'none'
+/** How compose writes: formatted, or plain text as before. */
 export type ComposeFormat = 'rich' | 'plain'
 
 export interface KnownPreferences {
@@ -53,8 +57,19 @@ export interface KnownPreferences {
   swipeRight?: SwipeAction
   shortcuts?: boolean
   composeFormat?: ComposeFormat
-  /** Group replies into conversations (specs/022); off is one row per message. */
+  /** Group replies into conversations; off is one row per message. */
   conversations?: boolean
+  /** New-mail notifications, for every device of the person. */
+  notifications?: boolean
+  /** A short sound with each new-mail notification. */
+  notifySound?: boolean
+  /** A system notification while Imapio isn't focused. */
+  notifySystem?: boolean
+  /** A banner inside Imapio. With neither, only the tab's count shows. */
+  notifyBanner?: boolean
+  notifyDetail?: NotifyDetail
+  /** A shipped language code. Absent: the brand's language, else the browser's. */
+  language?: string
 }
 
 export type PreferenceField = keyof KnownPreferences
@@ -72,7 +87,10 @@ export const WIDTH_BOUNDS = {
 
 export const MARK_READ_SECONDS = { min: 1, max: 60 } as const
 
-/** Values used when a field is absent (today's behaviour). `listWidth` is 448 from 1440 px wide (T008). */
+/**
+ * Values used when a field is absent (today's behaviour). `listWidth` is 448 from 1440 px wide.
+ * `language` is `''` when none is chosen: then the brand and the browser decide.
+ */
 export const DEFAULT_PREFERENCES = {
   theme: 'system',
   density: 'comfortable',
@@ -100,11 +118,17 @@ export const DEFAULT_PREFERENCES = {
   shortcuts: true,
   composeFormat: 'rich',
   conversations: true,
+  notifications: false,
+  notifySound: false,
+  notifySystem: true,
+  notifyBanner: false,
+  notifyDetail: 'full',
+  language: '',
 } as const satisfies Required<KnownPreferences>
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
 
-type Rule = 'boolean' | 'width' | 'seconds' | readonly (string | number)[]
+type Rule = 'boolean' | 'width' | 'seconds' | 'language' | readonly (string | number)[]
 
 /** Each known field's rule (the contract's, same as the backend's). */
 const RULES: { [K in PreferenceField]-?: Rule } = {
@@ -134,6 +158,12 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   shortcuts: 'boolean',
   composeFormat: ['rich', 'plain'],
   conversations: 'boolean',
+  notifications: 'boolean',
+  notifySound: 'boolean',
+  notifySystem: 'boolean',
+  notifyBanner: 'boolean',
+  notifyDetail: ['full', 'sender', 'none'],
+  language: 'language',
 }
 
 function isKnownField(key: string): key is PreferenceField {
@@ -150,14 +180,69 @@ export function isValidPreference(field: PreferenceField, value: unknown): boole
   const rule = RULES[field]
   if (rule === 'boolean') return typeof value === 'boolean'
   if (rule === 'width') return (field === 'sidebarWidth' || field === 'listWidth') && isWidth(value, field)
+  if (rule === 'language') return typeof value === 'string' && isShipped(value)
   if (rule === 'seconds') {
     return typeof value === 'number' && Number.isInteger(value) && value >= MARK_READ_SECONDS.min && value <= MARK_READ_SECONDS.max
   }
   return (typeof value === 'string' || typeof value === 'number') && rule.includes(value)
 }
 
+/** One field per mail account: the person's own folders, in the order they chose. */
+export const FOLDER_ORDER_PREFIX = 'folderOrder:'
+
+export function folderOrderKey(accountId: string): string {
+  return `${FOLDER_ORDER_PREFIX}${accountId}`
+}
+
+/** The contract's rule: up to 500 distinct names of 1 to 1,000 characters. */
+export function isValidFolderOrder(value: unknown): value is string[] {
+  if (!Array.isArray(value) || value.length > 500) return false
+  const seen = new Set<string>()
+  for (const name of value) {
+    if (typeof name !== 'string' || name.length === 0 || [...name].length > 1000 || seen.has(name)) return false
+    seen.add(name)
+  }
+  return true
+}
+
+/** The folder order stored for `accountId`, or `null`. */
+export function folderOrderOf(prefs: Preferences, accountId: string): string[] | null {
+  const value = prefs[folderOrderKey(accountId)]
+  return isValidFolderOrder(value) ? value : null
+}
+
+/** One field per mail account: the folders whose new mail notifies. Absent is the Inbox
+ * alone; `[]` is none. */
+export const NOTIFY_FOLDERS_PREFIX = 'notifyFolders:'
+
+/** What an account notifies for when it has no choice stored. */
+export const DEFAULT_NOTIFY_FOLDERS: readonly string[] = ['INBOX']
+
+export function notifyFoldersKey(accountId: string): string {
+  return `${NOTIFY_FOLDERS_PREFIX}${accountId}`
+}
+
+/** The contract's rule: up to 100 distinct names of 1 to 1,000 characters. */
+export function isValidNotifyFolders(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= 100 && isValidFolderOrder(value)
+}
+
+/** The folders `accountId` notifies for: its stored choice, else the Inbox. */
+export function notifyFoldersOf(prefs: Preferences, accountId: string): readonly string[] {
+  const value = prefs[notifyFoldersKey(accountId)]
+  return isValidNotifyFolders(value) ? value : DEFAULT_NOTIFY_FOLDERS
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * A language this build doesn't ship, kept so a newer build that does ship it still finds it, and so
+ * saving another field doesn't erase it. `languageOf` treats it as absent.
+ */
+function isKeptAsSent(field: PreferenceField, value: unknown): boolean {
+  return field === 'language' && typeof value === 'string'
 }
 
 /** Valid known fields kept, invalid known fields dropped, unknown fields carried
@@ -166,7 +251,9 @@ export function parsePreferences(doc: unknown): Preferences {
   const result: Preferences = {}
   if (!isRecord(doc)) return result
   for (const [key, value] of Object.entries(doc)) {
-    if (isKnownField(key) && !isValidPreference(key, value)) continue
+    if (isKnownField(key) && !isValidPreference(key, value) && !isKeptAsSent(key, value)) continue
+    if (key.startsWith(FOLDER_ORDER_PREFIX) && !isValidFolderOrder(value)) continue
+    if (key.startsWith(NOTIFY_FOLDERS_PREFIX) && !isValidNotifyFolders(value)) continue
     if (value === null || value === undefined) continue
     result[key] = value
   }
@@ -188,14 +275,21 @@ export function preferenceOf<K extends PreferenceField>(
   prefs: Preferences,
   field: K,
 ): NonNullable<KnownPreferences[K]> | (typeof DEFAULT_PREFERENCES)[K] {
+  if (field === 'language' && languageOf(prefs) === null) return DEFAULT_PREFERENCES[field]
   return prefs[field] ?? DEFAULT_PREFERENCES[field]
+}
+
+/** The chosen language if this build ships it, else `null` (the brand and the browser decide). */
+export function languageOf(prefs: Preferences): string | null {
+  const value = prefs.language
+  return typeof value === 'string' && isShipped(value) ? value : null
 }
 
 // --- This device's copy ----------------------------------------------------------
 
 /** Keep in sync with the pre-paint script, `frontend/public/theme-init.js`. */
 export const LOCAL_KEY = 'imapio-preferences'
-/** Before 020 the theme lived alone here. Read once into the copy, then removed. */
+/** Before preferences, the theme lived alone here. Read once into the copy, then removed. */
 export const LEGACY_THEME_KEY = 'imapio-theme'
 /** Fired in this tab after the copy is written (other tabs get `storage`). */
 export const PREFERENCES_EVENT = 'imapio:preferences-change'
@@ -325,7 +419,7 @@ export function applyDensity(density: Density): void {
   document.documentElement.dataset.density = density
 }
 
-// --- Text size, contrast and motion on <html> (spec 020 R11) ---------------------
+// --- Text size, contrast and motion on <html> ---------------------
 
 /** Sets `data-text-size` on `<html>`; `index.css` scales the root font size from it. */
 export function applyTextSize(textSize: TextSize): void {

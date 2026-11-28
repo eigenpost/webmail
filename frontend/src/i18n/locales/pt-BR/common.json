@@ -1,0 +1,18 @@
+{
+  "common.language.name": "Português (Brasil)",
+  "common.loading": "Carregando…",
+  "common.noAccounts": "Nenhuma conta",
+  "common.cancel": "Cancelar",
+  "common.save": "Salvar",
+  "common.close": "Fechar",
+  "common.delete": "Excluir",
+  "common.messages_one": "{{count}} mensagem",
+  "common.messages_many": "{{count}} de mensagens",
+  "common.messages_other": "{{count}} mensagens",
+  "common.date.today": "Hoje, {{time}}",
+  "common.date.yesterday": "Ontem, {{time}}",
+  "common.date.weekdayTime": "{{weekday}}, {{time}}",
+  "common.accountsLoadFailed": "Não foi possível carregar suas contas: {{message}}",
+  "common.toggleSidebar": "Mostrar ou ocultar a barra lateral",
+  "common.date.tomorrow": "Amanhã {{time}}"
+}

@@ -4,8 +4,7 @@ import type { Clock } from '@/lib/format-date'
 import { preferenceOf } from '@/lib/preferences'
 
 /**
- * The person's clock for the `format-date.ts` helpers and `attributionLine` (spec 020
- * R4): `12h`/`24h`, or undefined to follow the locale. Undefined outside a
+ * The person's clock for the `format-date.ts` helpers and `attributionLine`: `12h`/`24h`, or undefined to follow the locale. Undefined outside a
  * `PreferencesProvider` too, so components rendered alone keep working.
  */
 export function useClock(): Clock | undefined {

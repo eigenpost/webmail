@@ -1,6 +1,6 @@
 /**
  * `ProtectedRoute` gates any route that requires an authenticated session, reading
- * `useSession` (research.md §2). It performs no network call of its own — it trusts
+ * `useSession`. It performs no network call of its own — it trusts
  * the single bootstrap `SessionProvider` already issued. (The former `AdminRoute`,
  * which additionally required `isAdministrator` for the standalone `/admin` route,
  * is gone along with that route — `settings-view.tsx`'s Recovery tab is now gated
@@ -12,29 +12,32 @@ import { Navigate, useLocation } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSession } from '@/hooks/use-session'
+import { useT } from '@/i18n'
 
 /** Neutral loading state shown while the session bootstrap call is in flight, per
- * research.md §2's "avoids a flash of unauthenticated content on page refresh." Kept
+ * so a refreshed page never flashes unauthenticated content. Kept
  * to a single centered mark rather than a layout-shaped skeleton: at this point the
  * destination (login, mailbox, settings) isn't known yet, so there's no real shape to
  * mimic. */
 function SessionLoading() {
+  const t = useT()
   return (
     <div className="flex h-app items-center justify-center" role="status">
-      <span className="sr-only">Loading…</span>
+      <span className="sr-only">{t('common.loading')}</span>
       <Skeleton className="size-10 rounded-lg" />
     </div>
   )
 }
 
 /** The session check could not reach the server (offline, 5xx); the session may
- * still be valid, so this offers a retry instead of sign-in (F23). */
+ * still be valid, so this offers a retry instead of sign-in. */
 function SessionUnreachable({ onRetry }: { onRetry: () => void }) {
+  const t = useT()
   return (
     <div className="flex h-app flex-col items-center justify-center gap-4" role="alert">
-      <p className="text-sm text-muted-foreground">Can't reach server</p>
+      <p className="text-sm text-muted-foreground">{t('auth.session.unreachable')}</p>
       <Button variant="outline" onClick={onRetry}>
-        Retry
+        {t('auth.session.retry')}
       </Button>
     </div>
   )
@@ -42,7 +45,7 @@ function SessionUnreachable({ onRetry }: { onRetry: () => void }) {
 
 /**
  * `loading` renders a neutral loading state; `unreachable` offers a retry; `unauthenticated` redirects to
- * `/login?returnTo=<current path>` (FR-022); `authenticated` renders `children`.
+ * `/login?returnTo=<current path>`; `authenticated` renders `children`.
  * `two-factor-pending` is not sufficient to unlock a protected route (data-model.md's
  * "no mail-viewing or account-management route reads this state as sufficient") — it
  * is treated the same as `unauthenticated` here, redirecting to `/login` so the

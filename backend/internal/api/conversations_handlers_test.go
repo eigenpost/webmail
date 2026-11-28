@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/conversation"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/conversation"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
 )
 
-// Handler tests for specs/022 contracts/conversations.md over imaptest.
+// Handler tests for the conversation routes over imaptest.
 // Ids use example.org in place of the contract's <a@x> and the like.
 
 var convBase = time.Date(2026, 10, 20, 8, 0, 0, 0, time.UTC)
@@ -52,7 +52,7 @@ func convMsg(uid uint32, minutes int, from, subject, id, inReplyTo, refs string,
 	}
 }
 
-// vectorFolders is the contract's vectors in one mailbox:
+// vectorFolders is docs/api/conversations.md#test-vectors-conversations in one mailbox:
 // INBOX: A <a> (seen); B In-Reply-To <a> (2 h later); D and E "Invoice";
 // F and G References <gone>; H In-Reply-To itself.
 // Sent: C References <a> <b> (1 h after A); K, a Sent-only message.

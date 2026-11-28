@@ -1,5 +1,5 @@
 /**
- * `LoginForm` signs in with email and password only (specs/016-client-sign-in US1); the
+ * `LoginForm` signs in with email and password only; the
  * backend finds the mail servers. Errors stay inline: `invalid_credentials` is one
  * generic message, `too_many_attempts` says when to retry (from `Retry-After`).
  * `initialError` carries a message from a cancelled 2FA step (`LoginScreen`).
@@ -9,32 +9,48 @@
  * result lacks `isAdministrator`/`twoFactorEnabled`), transitions to `authenticated` and
  * navigates to the `returnTo` query param if present or `/` otherwise.
  */
+import { safeReturnTo } from '@/lib/mail-route'
 import { useId, useState, type FormEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { AuthShell } from '@/components/auth-shell'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { useSession } from '@/hooks/use-session'
+import { useT, type Translate } from '@/i18n'
 import { ApiError, getSession, login, setAccessToken } from '@/lib/api'
 import type { LoginRequest } from '@/lib/api-types'
 import { tooManyAttemptsText } from '@/lib/sign-in-messages'
 
 const initialFormState = { email: '', password: '' }
 
-function loginErrorText(err: unknown): string {
+function loginErrorText(err: unknown, t: Translate): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'invalid_credentials':
-        return 'Wrong email or password.'
+        return t('auth.login.wrongCredentials')
       case 'too_many_attempts':
         return tooManyAttemptsText(err.retryAfterSeconds)
       case 'imap_unavailable':
-        return 'Server unreachable'
+        return t('auth.errors.serverUnreachable')
     }
   }
-  return 'Sign-in failed'
+  return t('auth.errors.signInFailed')
+}
+
+/** The sentence with the address as a link where the language puts it. */
+function SignInAt({ t, href }: { t: Translate; href: string }) {
+  const [before, after = ''] = t('auth.login.signInAt').split('{{link}}')
+  return (
+    <>
+      {before}
+      <a href={href} className="underline">
+        {href.replace(/^https?:\/\//, '')}
+      </a>
+      {after}
+    </>
+  )
 }
 
 export interface LoginFormProps {
@@ -47,14 +63,17 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const formId = useId()
+  const t = useT()
 
   const [form, setForm] = useState(initialFormState)
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError)
+  const [signInAt, setSignInAt] = useState<string | null>(null)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setErrorMessage(null)
+    setSignInAt(null)
     setSubmitting(true)
 
     const request: LoginRequest = { email: form.email.trim(), password: form.password }
@@ -72,17 +91,22 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
       setAccessToken(session.accessToken)
       setAuthenticated(session.userId, session.isAdministrator, session.twoFactorEnabled)
 
-      const returnTo = searchParams.get('returnTo')
-      navigate(returnTo && returnTo.startsWith('/') ? returnTo : '/', { replace: true })
+      navigate(safeReturnTo(searchParams.get('returnTo')), { replace: true })
     } catch (err) {
-      setErrorMessage(loginErrorText(err))
+      if (err instanceof ApiError && err.code === 'wrong_address' && err.signInAt) setSignInAt(err.signInAt)
+      else setErrorMessage(loginErrorText(err, t))
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <AuthShell title="Sign in">
+    <AuthShell title={t('auth.actions.signIn')}>
+      {signInAt !== null && (
+        <Notice tone="neutral" className="mb-4">
+          <SignInAt t={t} href={signInAt} />
+        </Notice>
+      )}
       {errorMessage && (
         <Notice tone="danger" className="mb-4">
           {errorMessage}
@@ -91,7 +115,7 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
 
       <form id={formId} className="flex flex-col gap-3" onSubmit={handleSubmit}>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-email`}>Email</Label>
+          <Label htmlFor={`${formId}-email`}>{t('auth.fields.email')}</Label>
           <Input
             id={`${formId}-email`}
             type="email"
@@ -103,7 +127,7 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
           />
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-password`}>Password</Label>
+          <Label htmlFor={`${formId}-password`}>{t('auth.fields.password')}</Label>
           <Input
             id={`${formId}-password`}
             type="password"
@@ -116,9 +140,12 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
         </div>
 
         <Button type="submit" disabled={submitting} className="mt-2 w-full">
-          {submitting ? 'Signing in…' : 'Sign in'}
+          {submitting ? t('auth.actions.signingIn') : t('auth.actions.signIn')}
         </Button>
       </form>
+      <Link to="/forgot-password" className={buttonVariants({ variant: 'link', className: 'mt-2 w-full' })}>
+        {t('auth.login.forgotPassword')}
+      </Link>
     </AuthShell>
   )
 }

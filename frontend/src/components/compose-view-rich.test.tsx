@@ -64,7 +64,7 @@ const ACCOUNTS: ComposeViewProps['fromAccounts'] = [
 ]
 
 function preferencesFor(composeFormat: 'rich' | 'plain'): PreferencesValue {
-  return { preferences: { composeFormat }, setPreference: () => {}, resetLayout: () => {} }
+  return { preferences: { composeFormat }, setPreference: () => {}, resetLayout: () => {}, setFolderOrder: () => {}, setNotifyFolders: () => {} }
 }
 
 let send = vi.fn<(message: OutgoingComposeMessage) => Promise<void>>()
@@ -94,7 +94,8 @@ function renderCompose(props: Partial<ComposeViewProps> = {}, format: 'rich' | '
 }
 
 /** The editor, once its lazy chunk has loaded. */
-const editor = () => screen.findByRole('textbox', { name: 'Message' }, { timeout: 5000 })
+// The editor loads lazily; under a full parallel run that has taken over five seconds.
+const editor = () => screen.findByRole('textbox', { name: 'Message' }, { timeout: 10000 })
 
 function lastSent(): OutgoingComposeMessage {
   const call = send.mock.calls.at(-1)
@@ -180,7 +181,7 @@ describe('ComposeView, the outgoing quote', () => {
   })
 })
 
-describe('ComposeView, the folded quote (specs/022 R7)', () => {
+describe('ComposeView, the folded quote', () => {
   it('starts as the ••• button under the attribution line, without the frame', async () => {
     renderCompose({ initialValues: replyWithQuote() })
     await editor()
@@ -234,7 +235,7 @@ describe('ComposeView, the folded quote (specs/022 R7)', () => {
   })
 })
 
-describe('ComposeView, a plain-text original folded (specs/022)', () => {
+describe('ComposeView, a plain-text original folded', () => {
   const BODY = '\n\nOn Monday, Bob wrote:\n> Line one\n> \n> Line two'
   const plainReply = (): ComposeInitialValues => ({
     to: 'Bob <bob@example.org>',
@@ -286,7 +287,7 @@ describe('ComposeView, a plain-text original folded (specs/022)', () => {
 
   it('plain compose keeps the textarea with the quote as text', async () => {
     renderCompose({ initialValues: plainReply() }, 'plain')
-    const body = await screen.findByRole('textbox', { name: 'Message' })
+    const body = await editor()
     expect(body.tagName).toBe('TEXTAREA')
     expect(screen.queryByRole('button', { name: 'Show quoted text' })).not.toBeInTheDocument()
     const message = await sendNow()

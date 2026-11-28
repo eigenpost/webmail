@@ -12,13 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
 )
 
-// countingFolders is the contract's counting vector: Sent holds two
+// countingFolders is the counting vector in
+// docs/api/compose-and-drafts.md#test-vectors-compose: Sent holds two
 // messages to "Bob <BOB@example.org>"; INBOX one from bob@example.org and
 // four from the caller's own address.
 func countingFolders(withSent bool) []imaptest.Folder {

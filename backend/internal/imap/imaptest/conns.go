@@ -370,7 +370,7 @@ func (s *Server) DropNextCommand(verb string) {
 // WithSnapshotViews makes each connection see its selected folder as it was
 // when it selected it, plus its own APPENDs: messages added by anyone else
 // stay invisible until the folder is selected again. Flag changes and
-// removals still show. This is how Stalwart behaved in specs/009, where a
+// removals still show. This is how Stalwart once behaved, where a
 // long-lived session missed a draft another connection had just saved.
 func WithSnapshotViews() Option {
 	return func(s *Server) {

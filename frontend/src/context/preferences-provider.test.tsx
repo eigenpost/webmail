@@ -1,5 +1,5 @@
 /**
- * `PreferencesProvider` (specs/020 research R2, data-model.md "Local copy"): the server's
+ * `PreferencesProvider`: the server's
  * document after sign-in, owner-tagged pending changes, background saves and their retries,
  * and the attributes on <html>.
  */
@@ -32,6 +32,7 @@ function sessionValue(session: SessionState): SessionContextValue {
     setTwoFactorPending: vi.fn(),
     setUnauthenticated: vi.fn(),
     setActiveAccountId: vi.fn(),
+    adoptAccounts: vi.fn(),
     setTwoFactorEnabled: vi.fn(),
   }
 }

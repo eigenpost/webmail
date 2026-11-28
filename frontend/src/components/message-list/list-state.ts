@@ -1,24 +1,24 @@
 /**
- * The message list's client state as one pure reducer (specs/011 data-model.md).
+ * The message list's client state as one pure reducer.
  *
  * Page loads, preview merges, live events and user actions all arrive as events and
  * are applied to the *current* state, so they can interleave in any order: no caller
- * ever writes back a list it read before an `await` (F4).
+ * ever writes back a list it read before an `await`.
  *
  * Rows are keyed `folder:uid`. Results of a request carry the `generation` that was
  * current when the request started; `reset` moves to a new generation, and a result
  * tagged with any other generation is dropped. Keyed patches (`moved`, `liveRemoved`,
  * `flagsSet`, `liveFlags`) need no tag: a key absent from `rows` is a no-op.
  *
- * Selection only ever holds keys present in `rows` (F11), and `activeKey` (the row in
+ * Selection only ever holds keys present in `rows`, and `activeKey` (the row in
  * the Tab order) always names a present row, falling back to the first.
  *
- * `uidValidity` is the folder's UIDVALIDITY from the first page (specs/012). A later
+ * `uidValidity` is the folder's UIDVALIDITY from the first page. A later
  * page or a row inserted under a different value, or an action answered with
  * `uid_validity_changed`, empties the list and sets `stale`: the UIDs it held no
  * longer name the same messages, and the owner reloads the list (a new generation).
  *
- * `cachedPage` paints what the local cache held (specs/024) until the first server page
+ * `cachedPage` paints what the local cache held until the first server page
  * replaces it on the same generation, so selection and the active row carry over for the
  * rows still there. Until then nothing loads on (`hasMore` is false): the server page's
  * own cursor comes first. A different UIDVALIDITY in that page drops the cached rows and
@@ -33,12 +33,12 @@ export interface ListRow {
   message: MessageSummary
   /** `folder`'s UIDVALIDITY when this row was fetched; sent with every action on it. */
   uidValidity?: number
-  /** Set on a conversation row (specs/022): `message` is its latest member in `folder`, so
+  /** Set on a conversation row: `message` is its latest member in `folder`, so
    * the row's key is that member's. Absent on a message row. */
   conversation?: ConversationInfo
 }
 
-/** A conversation row's own fields (specs/022 contracts/conversations.md). */
+/** A conversation row's own fields. */
 export interface ConversationInfo {
   count: number
   participants: { name: string; address: string }[]
@@ -56,7 +56,7 @@ export interface PagesState {
   hasMore: boolean
   loading: boolean
   error: Error | null
-  /** The opaque cursor of a conversation page (specs/022 `nextBefore`); absent otherwise. */
+  /** The opaque cursor of a conversation page (the server's `nextBefore`); absent otherwise. */
   cursor?: string
 }
 
@@ -182,7 +182,7 @@ export function displayMessage(previews: ListState['previews'], row: ListRow): M
 /**
  * The row to open after `removed` leave `rows`, for the open row `key`: the next
  * remaining row, else the previous one, else `null`; with `direction` "previous" (the
- * "after archive/delete" preference, spec 020 R11) the previous one first. Also `null`
+ * "after archive/delete" preference) the previous one first. Also `null`
  * when `key` is not in `rows`.
  */
 export function nextAfterRemoval(
@@ -237,6 +237,41 @@ function normalize(state: ListState): ListState {
   }
   if (selection === state.selection && activeKey === state.activeKey) return state
   return { ...state, selection, activeKey }
+}
+
+/** A live flag change to members of the conversations shown, as `conversationFlags`
+ * events the list can apply itself: a member unread makes its conversation unread, one
+ * flagged flags it, and a one-message conversation simply takes its member's state.
+ * `null` when only the server knows the answer: a member read or unflagged in a
+ * conversation of several that still shows unread or flagged, where the others decide.
+ * Changes that agree with what a row shows (the echo of the person's own action) ask for
+ * nothing, so they never reload the list. */
+export function liveConversationFlags(
+  rows: ListRow[],
+  folder: string,
+  changes: { uid: number; flags: string[] }[],
+): { keys: string[]; unread?: boolean; flagged?: boolean }[] | null {
+  const updates: { keys: string[]; unread?: boolean; flagged?: boolean }[] = []
+  for (const change of changes) {
+    const key = rowKey(folder, change.uid)
+    const conversation = rows.find((row) =>
+      row.conversation?.members.some((member) => rowKey(member.folder, member.uid) === key),
+    )?.conversation
+    // Not shown: its row reads the server's state when it is.
+    if (!conversation) continue
+    const single = conversation.members.length === 1
+    const unread = !change.flags.includes('\\Seen')
+    const flagged = change.flags.includes('\\Flagged')
+    if (unread !== conversation.unread) {
+      if (!unread && !single) return null
+      updates.push({ keys: [key], unread })
+    }
+    if (flagged !== conversation.flagged) {
+      if (!flagged && !single) return null
+      updates.push({ keys: [key], flagged })
+    }
+  }
+  return updates
 }
 
 /** The previews already known for the rows shown, by key: they never change for a UID, so

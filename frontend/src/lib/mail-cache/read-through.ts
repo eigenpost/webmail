@@ -1,5 +1,5 @@
 /**
- * Structure and parts through the local cache (specs/024): an entry is the answer, with no
+ * Structure and parts through the local cache: an entry is the answer, with no
  * request, because a message's content never changes for its UIDVALIDITY and UID. Without a
  * UIDVALIDITY there is no key to keep it under, and the server is asked as before.
  */

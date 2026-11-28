@@ -101,8 +101,7 @@ func (c *Client) GetScript(ctx context.Context, cfg SieveConfig, name string) (S
 	content := strings.Join(resp.Data, "")
 
 	// The active script name isn't reported by GETSCRIPT itself; determine
-	// it from LISTSCRIPTS so SieveScript.Active is populated per the
-	// contract's data-model.md "SieveScript" shape.
+	// it from LISTSCRIPTS so SieveScript.Active is populated.
 	active := false
 	listResp, listErr := runSimpleCommand(ctx, cn, "LISTSCRIPTS")
 	if listErr == nil && listResp.Status == "OK" {
@@ -122,7 +121,7 @@ func (c *Client) GetScript(ctx context.Context, cfg SieveConfig, name string) (S
 // PutScript implements Manager by issuing PUTSCRIPT (RFC 5804 §2.6) with
 // content sent as a synchronizing string literal. The server re-validates
 // Sieve syntax on every PUTSCRIPT; content is never parsed or linted
-// client-side (research.md §15) — a NO response surfaces verbatim as
+// client-side — a NO response surfaces verbatim as
 // ScriptRejected.
 func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, content string) error {
 	cn, _, err := connect(ctx, cfg)
@@ -157,8 +156,8 @@ func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, co
 
 // DeleteScript implements Manager by issuing DELETESCRIPT (RFC 5804 §2.10).
 // Deleting the currently-active script is refused by the server and
-// surfaces as ScriptRejected, not a client-side pre-check
-// (contracts/sieve-engine.go.md's "no client-side enforcement" rule).
+// surfaces as ScriptRejected, not a client-side pre-check: the mail server
+// is the only validator (docs/api/filters-and-auto-reply.md).
 func (c *Client) DeleteScript(ctx context.Context, cfg SieveConfig, name string) error {
 	cn, _, err := connect(ctx, cfg)
 	if err != nil {

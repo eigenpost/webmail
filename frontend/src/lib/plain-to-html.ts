@@ -1,5 +1,5 @@
 /**
- * Plain text as editor HTML (specs/021): blank-line-separated blocks become paragraphs,
+ * Plain text as editor HTML: blank-line-separated blocks become paragraphs,
  * line breaks `<br>`, and runs of `> ` lines a quote (one level; deeper `>` stay text).
  * Used to open plain-text seeds (a reply's quote, a plain draft) in formatted compose.
  */

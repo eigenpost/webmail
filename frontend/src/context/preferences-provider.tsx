@@ -9,10 +9,14 @@ import {
   applyMotion,
   applyTextSize,
   applyTheme,
+  folderOrderKey,
   followSystemTheme,
+  isValidFolderOrder,
+  isValidNotifyFolders,
   isValidPreference,
   LOCAL_KEY,
   mergedPreferences,
+  notifyFoldersKey,
   parsePreferences,
   preferenceOf,
   readLocalCopy,
@@ -84,6 +88,27 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   )
 
   const resetLayout = useCallback(() => change({ sidebarWidth: null, listWidth: null }), [change])
+  const setFolderOrder = useCallback<PreferencesValue['setFolderOrder']>(
+    (accountId, names) => {
+      if (names !== null && !isValidFolderOrder(names)) {
+        console.warn('Ignoring an invalid folder order', names)
+        return
+      }
+      change({ [folderOrderKey(accountId)]: names })
+    },
+    [change],
+  )
+
+  const setNotifyFolders = useCallback<PreferencesValue['setNotifyFolders']>(
+    (accountId, names) => {
+      if (names !== null && !isValidNotifyFolders(names)) {
+        console.warn('Ignoring an invalid notified folder list', names)
+        return
+      }
+      change({ [notifyFoldersKey(accountId)]: names })
+    },
+    [change],
+  )
 
   const preferences = useMemo(() => mergedPreferences(copy), [copy])
 
@@ -100,8 +125,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => applyMotion(reduceMotion), [reduceMotion])
 
   const value = useMemo<PreferencesValue>(
-    () => ({ preferences, setPreference, resetLayout }),
-    [preferences, setPreference, resetLayout],
+    () => ({ preferences, setPreference, resetLayout, setFolderOrder, setNotifyFolders }),
+    [preferences, setPreference, resetLayout, setFolderOrder, setNotifyFolders],
   )
 
   return (
@@ -120,7 +145,7 @@ function retryDelay(failures: number): number {
 }
 
 /**
- * One signed-in user's server sync (research R2). Renders nothing; keyed by user, so
+ * One signed-in user's server sync. Renders nothing; keyed by user, so
  * signing out or in as someone else unmounts it with its timers.
  *
  * First load: the server's document replaces `prefs`. What happens to `pending` depends

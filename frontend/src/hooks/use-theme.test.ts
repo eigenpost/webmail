@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useTheme } from '@/hooks/use-theme'
 
-describe('useTheme with blocked storage (F26)', () => {
+describe('useTheme with blocked storage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     window.localStorage.clear()

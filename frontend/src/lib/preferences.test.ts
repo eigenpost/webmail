@@ -1,5 +1,5 @@
 /**
- * The frontend's preference rules (specs/020 data-model.md, contracts/preferences.md):
+ * The frontend's preference rules:
  * the contract's test vectors, defaults, and this device's copy.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,10 +11,16 @@ import {
   applyTextSize,
   applyTheme,
   DEFAULT_PREFERENCES,
+  folderOrderKey,
+  folderOrderOf,
+  isValidFolderOrder,
   isValidPreference,
   LEGACY_THEME_KEY,
   LOCAL_KEY,
   mergedPreferences,
+  notifyFoldersKey,
+  notifyFoldersOf,
+  isValidNotifyFolders,
   parsePreferences,
   preferenceOf,
   PREFERENCES_EVENT,
@@ -31,7 +37,7 @@ function patched(stored: Preferences, patch: PreferencesPatch): Preferences {
   return applyPatch(stored, patch)
 }
 
-describe('contract test vectors (contracts/preferences.md)', () => {
+describe('contract test vectors (docs/api/preferences.md#test-vectors-preferences)', () => {
   it('{"theme":"dark"} on {} stores the theme', () => {
     expect(patched({}, { theme: 'dark' })).toEqual({ theme: 'dark' })
   })
@@ -163,6 +169,7 @@ describe('parsePreferences', () => {
 describe('defaults (data-model.md)', () => {
   it('match the table', () => {
     expect(DEFAULT_PREFERENCES).toEqual({
+      language: '',
       theme: 'system',
       density: 'comfortable',
       clock: 'locale',
@@ -189,6 +196,11 @@ describe('defaults (data-model.md)', () => {
       shortcuts: true,
       composeFormat: 'rich',
       conversations: true,
+      notifications: false,
+      notifySound: false,
+      notifySystem: true,
+      notifyBanner: false,
+      notifyDetail: 'full',
     })
   })
 
@@ -298,5 +310,93 @@ describe('attributes on <html>', () => {
 
     applyTheme('light')
     expect(root).not.toHaveClass('dark')
+  })
+})
+
+// The folder order rows (docs/api/preferences.md#test-vectors-folder-order).
+describe('folder order (contract vectors)', () => {
+  it.each([
+    [['Work', 'Bills'], true],
+    [[], true],
+    ['Work', false],
+    [['Work', 1], false],
+    [['Work', 'Work'], false],
+    [[''], false],
+    [Array.from({ length: 501 }, (_, i) => `F${i}`), false],
+    [Array.from({ length: 500 }, (_, i) => `F${i}`), true],
+  ])('%j is valid: %s', (value, valid) => {
+    expect(isValidFolderOrder(value)).toBe(valid)
+  })
+
+  it('reads one per account, and drops one that breaks the rule', () => {
+    const prefs = parsePreferences({ [folderOrderKey('a1')]: ['Bills', 'Work'], [folderOrderKey('a2')]: 'Work' })
+    expect(folderOrderOf(prefs, 'a1')).toEqual(['Bills', 'Work'])
+    expect(folderOrderOf(prefs, 'a2')).toBeNull()
+    expect(prefs).not.toHaveProperty(folderOrderKey('a2'))
+  })
+})
+
+// The notification preference rows (docs/api/preferences.md#notifications).
+describe('notification preferences (contract vectors)', () => {
+  it('absent: off, no sound, system on, no banner, full detail, the Inbox', () => {
+    expect(preferenceOf({}, 'notifications')).toBe(false)
+    expect(preferenceOf({}, 'notifySound')).toBe(false)
+    expect(preferenceOf({}, 'notifySystem')).toBe(true)
+    expect(preferenceOf({}, 'notifyBanner')).toBe(false)
+    expect(preferenceOf({}, 'notifyDetail')).toBe('full')
+    expect(notifyFoldersOf({}, 'a1')).toEqual(['INBOX'])
+  })
+
+  it.each<[PreferenceField, unknown]>([
+    ['notifications', true],
+    ['notifySound', true],
+    ['notifySystem', false],
+    ['notifyBanner', true],
+    ['notifyDetail', 'full'],
+    ['notifyDetail', 'sender'],
+    ['notifyDetail', 'none'],
+  ])('%s %j is valid and stored', (field, value) => {
+    expect(isValidPreference(field, value)).toBe(true)
+    expect(patched({}, { [field]: value })).toEqual({ [field]: value })
+  })
+
+  it.each<[PreferenceField, unknown]>([
+    ['notifications', 'on'],
+    ['notifySound', 1],
+    ['notifySystem', 'yes'],
+    ['notifyBanner', null],
+    ['notifyDetail', 'subject'],
+  ])('%s %j is invalid and dropped when parsed', (field, value) => {
+    expect(isValidPreference(field, value)).toBe(false)
+    expect(parsePreferences({ [field]: value })).toEqual({})
+  })
+
+  it.each([
+    [['INBOX'], true],
+    [['INBOX', 'Work'], true],
+    [[], true],
+    ['INBOX', false],
+    [['INBOX', 1], false],
+    [['Work', 'Work'], false],
+    [[''], false],
+    [['x'.repeat(1000)], true],
+    [['x'.repeat(1001)], false],
+    [Array.from({ length: 100 }, (_, i) => `F${i}`), true],
+    [Array.from({ length: 101 }, (_, i) => `F${i}`), false],
+  ])('notifyFolders %j is valid: %s', (value, valid) => {
+    expect(isValidNotifyFolders(value)).toBe(valid)
+  })
+
+  it('reads one per account; [] is none; one that breaks the rule is dropped for the Inbox', () => {
+    const prefs = parsePreferences({
+      [notifyFoldersKey('a1')]: ['INBOX', 'Work'],
+      [notifyFoldersKey('a2')]: [],
+      [notifyFoldersKey('a3')]: ['Work', 'Work'],
+    })
+    expect(notifyFoldersKey('a1')).toBe('notifyFolders:a1')
+    expect(notifyFoldersOf(prefs, 'a1')).toEqual(['INBOX', 'Work'])
+    expect(notifyFoldersOf(prefs, 'a2')).toEqual([])
+    expect(notifyFoldersOf(prefs, 'a3')).toEqual(['INBOX'])
+    expect(prefs).not.toHaveProperty(notifyFoldersKey('a3'))
   })
 })

@@ -27,7 +27,7 @@ function renderHeader(props: Partial<MessageHeaderProps> = {}) {
   )
 }
 
-describe('MessageHeader (spec 019 R6)', () => {
+describe('MessageHeader', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
@@ -49,10 +49,11 @@ describe('MessageHeader (spec 019 R6)', () => {
 
   it("names the person's own message `me` in a conversation card, the address kept", () => {
     const own: HeaderAddress = { name: 'Me Myself', email: 'me@example.com' }
-    renderHeader({ subject: undefined, from: [own], to: [alice], onCollapse: vi.fn() })
+    renderHeader({ subject: undefined, from: [own], to: [alice], onCollapse: vi.fn(), card: true })
     expect(screen.getByText('me')).toHaveAttribute('title', 'Me Myself <me@example.com>')
     fireEvent.click(screen.getByRole('button', { name: /to Alice/ }))
-    expect(screen.getByText('Me Myself <me@example.com>')).toBeInTheDocument()
+    expect(screen.getByText('Me Myself')).toBeInTheDocument()
+    expect(screen.getByText('me@example.com')).toBeInTheDocument()
   })
 
   it('keeps the own name outside a card', () => {
@@ -73,10 +74,28 @@ describe('MessageHeader (spec 019 R6)', () => {
     ['a nameless recipient', [carol], [], 'to carol@example.net'],
   ])('collapses recipients: %s', (_case, to, cc, summary) => {
     renderHeader({ to, cc })
-    expect(screen.getByText(summary)).toBeInTheDocument()
+    // The name sits in its own <bdi>, so the line is matched by its whole text.
+    expect(
+      screen.getByText((_, element) => element?.classList.contains('truncate') === true && element.textContent === summary),
+    ).toBeInTheDocument()
   })
 
-  it('expands to the full From, To and Cc', () => {
+  // A name in another script keeps its own direction without reordering the sentence around it.
+  it.each<[string, HeaderAddress[], string]>([
+    ['one recipient', [bob], 'to Bob'],
+    ['several', [bob, alice], 'to Bob, +1'],
+  ])('isolates the name in "to …" in a <bdi>: %s', (_case, to, summary) => {
+    renderHeader({ to })
+    const name = screen.getByText('Bob', { selector: 'bdi' })
+    expect(name.parentElement).toHaveTextContent(summary, { normalizeWhitespace: true })
+  })
+
+  it('lets the sender name take its own direction', () => {
+    renderHeader()
+    expect(screen.getByText('Alice')).toHaveAttribute('dir', 'auto')
+  })
+
+  it('expands to the full From, To and Cc, one person a line', () => {
     renderHeader({ to: [me], cc: [bob, carol] })
     const toggle = screen.getByRole('button', { expanded: false })
     expect(screen.queryByText('Cc')).not.toBeInTheDocument()
@@ -84,10 +103,14 @@ describe('MessageHeader (spec 019 R6)', () => {
     fireEvent.click(toggle)
 
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('From')).toBeInTheDocument()
-    expect(screen.getByText('Alice <alice@example.com>')).toBeInTheDocument()
-    expect(screen.getByText('me@example.com')).toBeInTheDocument()
-    expect(screen.getByText('Bob <bob@example.org>, carol@example.net')).toBeInTheDocument()
+    // Each line: the name, then the address; an address alone when there is no name.
+    const lines = (label: string) =>
+      Array.from(screen.getByText(label).nextElementSibling?.children ?? []).map((line) =>
+        Array.from(line.children).map((part) => part.textContent),
+      )
+    expect(lines('From')).toEqual([['Alice', 'alice@example.com']])
+    expect(lines('To')).toEqual([['me@example.com']])
+    expect(lines('Cc')).toEqual([['Bob', 'bob@example.org'], ['carol@example.net']])
   })
 
   it('shows the friendly date with the full date and time as its title', () => {
@@ -104,13 +127,13 @@ describe('MessageHeader (spec 019 R6)', () => {
     expect(container.querySelector('time')).toBeNull()
   })
 
-  it('puts the date on the sender line, beside the name (019 R13)', () => {
+  it('puts the date on the sender line, beside the name', () => {
     renderHeader()
     const time = screen.getByText(formatMessageDate(SENT, NOW))
     expect(time.parentElement).toBe(screen.getByText('Alice').parentElement)
   })
 
-  it('on a phone clamps an 18 px subject to two lines and keeps the whole subject as its title (019 R15)', () => {
+  it('on a phone clamps an 18 px subject to two lines and keeps the whole subject as its title', () => {
     const subject = 'Quarterly numbers for every region, with the long appendix nobody reads'
     renderHeader({ subject, compact: true })
     const heading = screen.getByRole('heading', { level: 1, name: subject })
@@ -139,10 +162,10 @@ describe('MessageHeader (spec 019 R6)', () => {
   })
 })
 
-describe('MessageHeader recipients preference (spec 020 R11)', () => {
+describe('MessageHeader recipients preference', () => {
   function renderExpanded(recipientsExpanded: boolean) {
     return render(
-      <PreferencesContext value={{ preferences: { recipientsExpanded }, setPreference: vi.fn(), resetLayout: vi.fn() }}>
+      <PreferencesContext value={{ preferences: { recipientsExpanded }, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
         <MessageHeader subject="Plans" from={[alice]} to={[me, bob]} cc={[carol]} date={SENT} ownAddresses={['me@example.com']} />
       </PreferencesContext>,
     )
@@ -166,5 +189,19 @@ describe('MessageHeader recipients preference (spec 020 R11)', () => {
 
     expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument()
     expect(screen.queryByText('carol@example.net', { exact: false })).not.toBeInTheDocument()
+  })
+
+  it('collapses a card from the chevron only, never from the name', () => {
+    const onCollapse = vi.fn()
+    renderHeader({ subject: undefined, onCollapse, card: true })
+    fireEvent.click(screen.getByText('Alice'))
+    expect(onCollapse).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse' }))
+    expect(onCollapse).toHaveBeenCalledOnce()
+  })
+
+  it('offers no chevron when nothing collapses', () => {
+    renderHeader()
+    expect(screen.queryByRole('button', { name: 'Collapse' })).not.toBeInTheDocument()
   })
 })

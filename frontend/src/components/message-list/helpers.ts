@@ -1,11 +1,12 @@
 /** Pure helpers shared by the `message-list/` modules. */
+import { t } from '@/i18n'
 import { ApiError, bulkMessageAction } from '@/lib/api'
-import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult } from '@/lib/api-types'
+import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult, ScheduledItem } from '@/lib/api-types'
 import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import type { BulkActionKind, MoveKind, PendingBulkUndo, PendingUndo } from './types'
 
 /** The bulk kinds that take messages out of their folder: a move, a delete (to Trash),
- * and Spam / Not spam (specs/023). */
+ * and Spam / Not spam. */
 export function isMoveKind(kind: BulkActionKind): kind is 'move' | 'delete' | 'spam' | 'not_spam' {
   return kind === 'move' || kind === 'delete' || kind === 'spam' || kind === 'not_spam'
 }
@@ -17,20 +18,20 @@ export function describeActionError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'imap_unavailable':
-        return 'Server unreachable'
+        return t('list.errors.serverUnreachable')
       case 'reauth_required':
-        return 'Sign in again'
+        return t('list.errors.passwordChanged')
       case 'not_found':
-        return 'Message not found'
+        return t('list.errors.messageNotFound')
       case 'uid_validity_changed':
-        return 'Folder changed'
+        return t('list.errors.folderChanged')
       default:
-        return err.message || 'Something went wrong performing that action'
+        return err.message || t('list.errors.actionFailed')
     }
   }
   // `fetch` got no answer (offline, Imapio down): its own message reads "Failed to fetch".
-  if (err instanceof TypeError) return 'Server unreachable'
-  return err instanceof Error ? err.message : 'Something went wrong performing that action'
+  if (err instanceof TypeError) return t('list.errors.serverUnreachable')
+  return err instanceof Error ? err.message : t('list.errors.actionFailed')
 }
 
 /** Distinct-per-`ApiErrorCode` copy for a failed search request. */
@@ -38,19 +39,19 @@ export function describeSearchError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'imap_unavailable':
-        return 'Server unreachable'
+        return t('list.errors.serverUnreachable')
       case 'reauth_required':
-        return 'Sign in again'
+        return t('list.errors.passwordChanged')
       case 'unsupported_extension':
-        return 'Search is not supported by this mail server.'
+        return t('list.errors.searchUnsupported')
       default:
-        return err.message || 'Something went wrong searching your messages.'
+        return err.message || t('list.errors.searchFailed')
     }
   }
-  return err instanceof Error ? err.message : 'Something went wrong searching your messages.'
+  return err instanceof Error ? err.message : t('list.errors.searchFailed')
 }
 
-/** Sent/Drafts hold copies of messages *you* authored — never a folder a person
+/** Sent/Drafts/Scheduled hold copies of messages *you* authored — never a folder a person
  * would manually file an arbitrary received message into, unlike every other
  * folder (including Trash/Archive/Junk, all legitimate destinations). Filtered
  * out of the "Move to…" picker for that reason — moving a message *out of*
@@ -59,7 +60,7 @@ export function describeSearchError(err: unknown): string {
  * The role comes from `folderRole` (special-use attribute, else whole-word name). */
 export function isComposeOnlyFolder(candidate: Folder): boolean {
   const role = folderRole(candidate.name, candidate.attributes)
-  return role === 'sent' || role === 'drafts'
+  return role === 'sent' || role === 'drafts' || role === 'scheduled'
 }
 
 /** The name shown for the folder called `name`: its role from its attributes in `folders`
@@ -83,6 +84,8 @@ export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], de
       return { action: 'move', targets, destFolder: destFolder ?? '' }
     case 'delete':
       return { action: 'delete', targets }
+    case 'permanent_delete':
+      return { action: 'permanent_delete', targets }
     case 'spam':
       return { action: 'spam', targets }
     case 'not_spam':
@@ -91,7 +94,7 @@ export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], de
 }
 
 /** Spam (to the junk-role folder) or Not spam (to INBOX) for one message, through the
- * bulk route (specs/023 contracts/essentials.md §2); resolves like `moveMessage`. A
+ * bulk route; resolves like `moveMessage`. A
  * refused target throws: `uid_validity_changed` as that code, anything else with the
  * server's text. */
 export async function markOneSpam(
@@ -113,7 +116,7 @@ export async function markOneSpam(
 }
 
 /** After a Spam's Undo moved `targets` back: removes the `$Junk` keyword Spam set, as a
- * best effort (specs/023 R3). A failure is logged; the messages are back either way. */
+ * best effort. A failure is logged; the messages are back either way. */
 export function clearJunkKeyword(accountId: string, targets: BulkTarget[]): void {
   if (targets.length === 0) return
   bulkMessageAction(accountId, { action: 'set_flags', targets, add: [], remove: ['$Junk'] })
@@ -124,7 +127,7 @@ export function clearJunkKeyword(accountId: string, targets: BulkTarget[]): void
     .catch((err: unknown) => console.warn('Removing $Junk after Undo failed', err))
 }
 
-/** The bottom message after a move (contracts/notices.md "Message list"). */
+/** The bottom message after a move: what it says for each kind of move. */
 export function describeUndo(undo: PendingUndo | PendingBulkUndo): string {
   if (undo.type === 'single') return describeMove(undo.kind, undo.destFolder)
   if (undo.kind === 'bulk_spam') return describeMove('spam', undo.destFolder)
@@ -140,23 +143,51 @@ export function describeMessagesMoved(
   count: number,
   unrestorable: number,
 ): string {
-  const verb = kind === 'bulk_moved' ? 'moved' : 'deleted'
-  const base = `${count} message${count === 1 ? '' : 's'} ${verb}`
-  return unrestorable > 0 ? `${base}, ${unrestorable} can't be undone` : base
+  if (kind === 'bulk_moved') {
+    return unrestorable > 0
+      ? t('list.notices.messagesMovedSomeKept', { count, unrestorable })
+      : t('list.notices.messagesMoved', { count })
+  }
+  return unrestorable > 0
+    ? t('list.notices.messagesDeletedSomeKept', { count, unrestorable })
+    : t('list.notices.messagesDeleted', { count })
+}
+
+/** A move's notice when the server didn't say where the message went, so there is
+ * nothing to move back. */
+export function cantUndo(text: string): string {
+  return t('list.notices.cantUndo', { text })
 }
 
 /** The bottom message after one message moved, from the list or the reading pane. */
 export function describeMove(kind: MoveKind, destFolder: string): string {
-  if (kind === 'archived') return 'Archived'
-  if (kind === 'unarchived' || kind === 'not_spam') return 'Moved to Inbox'
-  if (kind === 'spam') return 'Marked as spam'
-  if (kind === 'moved') return `Moved to ${displayFolderName(destFolder)}`
-  return 'Deleted'
+  if (kind === 'archived') return t('list.notices.archived')
+  if (kind === 'unarchived' || kind === 'not_spam') return t('list.notices.movedToInbox')
+  if (kind === 'spam') return t('list.notices.markedSpam')
+  if (kind === 'moved') return t('list.notices.movedTo', { folder: displayFolderName(destFolder) })
+  return t('list.notices.deleted')
 }
 
 /** The bottom message when some targets of a bulk action failed. */
 export function describeBulkFailures(kind: BulkActionKind, failedCount: number): string {
-  if (kind === 'move' || kind === 'spam' || kind === 'not_spam') return `${failedCount} not moved`
-  if (kind === 'delete') return `${failedCount} not deleted`
-  return `${failedCount} not updated`
+  if (kind === 'move' || kind === 'spam' || kind === 'not_spam') return t('list.notices.notMoved', { count: failedCount })
+  if (kind === 'delete' || kind === 'permanent_delete') return t('list.notices.notDeleted', { count: failedCount })
+  return t('list.notices.notUpdated', { count: failedCount })
+}
+
+/** `rows` with the scheduled ones first, earliest send time first; the rest keep their order after
+ * them, since a message in Scheduled that has no schedule has no time to go by. */
+export function orderBySendAt<Row extends { folder: string; message: { uid: number } }>(
+  rows: Row[],
+  scheduleOf: (rowFolder: string, uid: number) => ScheduledItem | undefined,
+): Row[] {
+  const sendAt = (row: Row) => {
+    const item = scheduleOf(row.folder, row.message.uid)
+    const time = item ? Date.parse(item.sendAt) : Number.NaN
+    return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time
+  }
+  return rows
+    .map((row, index) => ({ row, index, time: sendAt(row) }))
+    .sort((a, b) => (a.time === b.time ? a.index - b.index : a.time - b.time))
+    .map(({ row }) => row)
 }

@@ -11,14 +11,13 @@ import (
 	imapv2 "github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
 )
 
 // TestPermanentDelete_UIDExpunge proves Session.PermanentDelete resolves
 // Trash internally, flags the target UID \Deleted, and removes exactly that
 // message via UID EXPUNGE when the server advertises UIDPLUS -- leaving
-// every other message (in Trash or elsewhere) untouched (contracts/
-// engine.go.md, research.md §7).
+// every other message (in Trash or elsewhere) untouched.
 func TestPermanentDelete_UIDExpunge(t *testing.T) {
 	folders := []fakeFolder{
 		{
@@ -79,7 +78,7 @@ func noUIDPlusTrashFolders() []fakeFolder {
 
 // TestPermanentDelete_NoUIDPlus_ErrUnsupported: without UIDPLUS a permanent
 // delete returns ErrUnsupported and removes nothing; it never sends a plain
-// EXPUNGE, which would also remove UID 11 (specs/011 research.md R1).
+// EXPUNGE, which would also remove UID 11.
 func TestPermanentDelete_NoUIDPlus_ErrUnsupported(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -127,7 +126,7 @@ func TestPermanentDelete_TrashUnresolved_ErrUnsupported(t *testing.T) {
 	}
 }
 
-// TestDeleteAll_MovesBelowUIDNextToTrash is specs/023 T011's smoke check:
+// TestDeleteAll_MovesBelowUIDNextToTrash is delete all's smoke check:
 // outside Trash, every UID below uidNext moves to Trash and a later one
 // stays.
 func TestDeleteAll_MovesBelowUIDNextToTrash(t *testing.T) {
@@ -170,7 +169,7 @@ func TestDeleteAll_MovesBelowUIDNextToTrash(t *testing.T) {
 	}
 }
 
-// TestDeleteAll covers specs/023 contracts/essentials.md §3: only UIDs below
+// TestDeleteAll covers delete all: only UIDs below
 // uidNext are touched, Trash, Junk and accounts without Trash delete for
 // good, anything else moves to Trash, and the folder is never fetched.
 func TestDeleteAll(t *testing.T) {
@@ -409,7 +408,7 @@ func TestMovedUIDsFromMoveData(t *testing.T) {
 	}
 }
 
-// TestMoveUIDs covers Undo of Delete all (contracts/essentials.md §3).
+// TestMoveUIDs covers Undo of Delete all.
 func TestMoveUIDs(t *testing.T) {
 	msg := func(uid uint32) fakeMessage { return fakeMessage{UID: uid, Subject: "s", Body: "body"} }
 	folders := func() []fakeFolder {

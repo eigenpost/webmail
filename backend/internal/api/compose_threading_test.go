@@ -12,8 +12,8 @@ import (
 
 	"github.com/emersion/go-message/mail"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // threadingBody is a minimal valid send/draft body with the given threading
@@ -108,8 +108,8 @@ func TestThreading_InvalidRejected(t *testing.T) {
 }
 
 // TestThreading_SendPassesHeaders: valid fields reach the Sender, with
-// references trimmed per the contract's vectors (first + last 10 when more
-// than 11), and without the fields nothing changes.
+// references trimmed per docs/api/compose-and-drafts.md#test-vectors-reply-and-forward
+// (first + last 10 when more than 11), and without the fields nothing changes.
 func TestThreading_SendPassesHeaders(t *testing.T) {
 	sixteen := append(numberedIDs("r", 1, 15), "<a@x>")
 	trimmed := append(append([]string{"<r1@x>"}, numberedIDs("r", 7, 15)...), "<a@x>")

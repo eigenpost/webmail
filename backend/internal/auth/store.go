@@ -7,40 +7,38 @@ import (
 	"errors"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
-// User is one distinct logged-in identity (data-model.md "User").
+// User is one distinct logged-in identity.
 type User struct {
 	ID               string
 	PrimaryAccountID string
 	IsAdministrator  bool
 	CreatedAt        time.Time
 
-	// SignInAddress is the lower-cased address this User signs in with
-	// (spec 016, research R4), or nil for a User created before that spec
+	// SignInAddress is the lower-cased address this User signs in with,
+	// or nil for a User created before sign-in by address
 	// who hasn't signed in since. Unique among Users when set.
 	SignInAddress *string
 
 	// PrimaryIMAPUsername is the IMAP username of the primary Mail Account,
 	// loaded with the User so the sign-in lists can be checked for a User
-	// without a SignInAddress (spec 016, research R5) without a second
+	// without a SignInAddress without a second
 	// query. Empty if the User has no primary account.
 	PrimaryIMAPUsername string
 
 	// TwoFactorEnabled is a computed, not-persisted convenience field: true
 	// when this User has an active (not merely pending) Two-Factor
 	// Credential. It is populated by Service.CurrentUser (and left false by
-	// Store methods, which have no notion of it) so contracts/auth-api.md's
+	// Store methods, which have no notion of it) so the
 	// GET /api/v1/auth/session response can report it without a second
-	// round trip at the handler layer -- an intentional, additive extension
-	// beyond contracts/auth-engine.go.md's minimal User shape, not a
-	// deviation from any documented field list.
+	// round trip at the handler layer.
 	TwoFactorEnabled bool
 }
 
 // SignInSubject is what the sign-in lists are checked against for this
-// User (spec 016 data-model.md): the sign-in address, or for a User without
+// User: the sign-in address, or for a User without
 // one the primary IMAP username, which may not be an address.
 func (u User) SignInSubject() string {
 	if u.SignInAddress != nil {
@@ -49,8 +47,8 @@ func (u User) SignInSubject() string {
 	return u.PrimaryIMAPUsername
 }
 
-// MailAccount is one configured IMAP/SMTP/Sieve connection profile
-// (data-model.md "Mail Account"). Secret fields are always the encrypted
+// MailAccount is one configured IMAP/SMTP/Sieve connection profile.
+// Secret fields are always the encrypted
 // form -- Store implementations never decrypt on the caller's behalf;
 // encryption/decryption is Service's/crypto.go's responsibility, never
 // Store's, so a Store implementation can never accidentally leak plaintext.
@@ -77,13 +75,12 @@ type MailAccount struct {
 	SieveUsername        *string
 	SieveSecretEncrypted []byte
 
-	// CredentialStatus is "ok" or "needs_update" (data-model.md's
-	// CredentialStatus state machine). Use the CredentialStatus* constants
+	// CredentialStatus is "ok" or "needs_update". Use the CredentialStatus* constants
 	// below rather than string literals.
 	CredentialStatus string
 
 	// NewSignatureID and ReplySignatureID are the account's default
-	// signatures for new messages and for replies/forwards (specs/021 R7),
+	// signatures for new messages and for replies/forwards,
 	// nil for none.
 	NewSignatureID   *string
 	ReplySignatureID *string
@@ -92,15 +89,15 @@ type MailAccount struct {
 	UpdatedAt time.Time
 }
 
-// CredentialStatus values for MailAccount.CredentialStatus
-// (data-model.md "Mail Account" CredentialStatus state machine).
+// CredentialStatus values for MailAccount.CredentialStatus: "needs_update"
+// once the server refuses the stored password, "ok" once one works.
 const (
 	CredentialStatusOK          = "ok"
 	CredentialStatusNeedsUpdate = "needs_update"
 )
 
 // TwoFactorCredential is present only while a User has two-factor
-// authentication enabled (data-model.md "Two-Factor Credential"). Exactly
+// authentication enabled. Exactly
 // one of TOTPSecretEncrypted/PendingSecretEncrypted is expected to be
 // non-nil at a time per the entity's Pending/Active state machine, though
 // the type itself does not enforce that -- Service is responsible for the
@@ -113,9 +110,8 @@ type TwoFactorCredential struct {
 	UpdatedAt              time.Time
 }
 
-// RecoveryCode is one single-use recovery code's salted hash
-// (data-model.md "Two-Factor Credential" RecoveryCodeHashes, stored as a
-// child-table row per this package's chosen implementation).
+// RecoveryCode is one single-use recovery code's salted hash, stored as a
+// child-table row of the Two-Factor Credential.
 type RecoveryCode struct {
 	ID        string
 	UserID    string
@@ -124,8 +120,7 @@ type RecoveryCode struct {
 	CreatedAt time.Time
 }
 
-// Session is a bounded-lifetime authenticated login session
-// (data-model.md "Session").
+// Session is a bounded-lifetime authenticated login session.
 type Session struct {
 	Token     string
 	UserID    string
@@ -134,8 +129,7 @@ type Session struct {
 }
 
 // RecoveryActionRecord is a write-only audit entry for an administrator's
-// recovery action on another User's account (data-model.md "Recovery
-// Action Record", FR-020).
+// recovery action on another User's account.
 type RecoveryActionRecord struct {
 	ID                  string
 	AdministratorUserID string
@@ -145,14 +139,14 @@ type RecoveryActionRecord struct {
 }
 
 // TrustedSender is one sender whose mail a User shows with remote content
-// loaded (spec 017 data-model.md). Address is lower-cased; a User has each
+// loaded. Address is lower-cased; a User has each
 // address at most once.
 type TrustedSender struct {
 	Address   string
 	CreatedAt time.Time
 }
 
-// Signature is one of a User's named signatures (specs/021 R7). HTML is
+// Signature is one of a User's named signatures. HTML is
 // stored as sent; pictures are data: URLs inside it.
 type Signature struct {
 	ID        string
@@ -167,10 +161,10 @@ const (
 	RecoveryActionDisableTwoFactor = "disable_two_factor"
 )
 
-// Store is the persistence boundary Service depends on (research.md §10).
+// Store is the persistence boundary Service depends on.
 // Every method that concerns a specific User's data takes that User's ID as
 // an explicit parameter and MUST scope its underlying query by it
-// (research.md §7) -- there is deliberately no unscoped "list all" method
+// -- there is deliberately no unscoped "list all" method
 // anywhere on this interface.
 //
 // Two concrete implementations exist: postgres_store.go (the real,
@@ -179,15 +173,15 @@ const (
 // internal/imap/internal/smtp/internal/sieve).
 type Store interface {
 	// CreateUserWithPrimaryAccount atomically creates a new User row and
-	// its primary Mail Account row (data-model.md's atomicity requirement,
-	// FR-002), returning both with their generated IDs and
+	// its primary Mail Account row (so no User exists without one),
+	// returning both with their generated IDs and
 	// User.PrimaryAccountID set.
 	CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error)
 
 	// CreateSignedInUser is CreateUserWithPrimaryAccount for a first
 	// sign-in: the User's sign-in address is recorded in the same
 	// transaction, so two first sign-ins for one address leave one User
-	// (specs/023 R6). When another User already holds the address it creates
+	// When another User already holds the address it creates
 	// nothing and returns an error wrapping ErrSignInAddressTaken.
 	CreateSignedInUser(ctx context.Context, account MailAccount, address string) (User, MailAccount, error)
 
@@ -196,7 +190,7 @@ type Store interface {
 
 	// FindUserByPrimaryIMAP looks up the User (if any) whose primary Mail
 	// Account matches (imapHost, imapUsername) -- the login-time lookup
-	// key (research.md §6). No match returns an error wrapping
+	// key. No match returns an error wrapping
 	// ErrUserNotFound. This is the one place a query spans across
 	// Users rather than being scoped to a single owner, by necessity: at
 	// login time the caller does not yet know which User (if any) they
@@ -204,7 +198,7 @@ type Store interface {
 	FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error)
 
 	// FindUserBySignInAddress returns the User whose SignInAddress equals
-	// address (spec 016, research R4). The caller passes the address
+	// address. The caller passes the address
 	// already normalised (lower-cased); the match is exact. Like
 	// FindUserByPrimaryIMAP it spans Users, because at login the caller
 	// doesn't yet know who they are. No match returns an error wrapping
@@ -218,13 +212,14 @@ type Store interface {
 	// an error wrapping ErrUserNotFound.
 	SetSignInAddress(ctx context.Context, userID string, address string) error
 
-	// ListMailAccounts returns every Mail Account owned by ownerUserID
-	// (research.md §7).
+	// ListMailAccounts returns every Mail Account owned by ownerUserID,
+	// scoped by owner in the query.
 	ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error)
 
 	// GetMailAccount returns the Mail Account identified by id, scoped to
-	// ownerUserID -- returns an error if accountID exists but is not owned
-	// by ownerUserID, never leaking its existence.
+	// ownerUserID. An account that doesn't exist or isn't ownerUserID's is
+	// an error wrapping ErrMailAccountNotFound, the same for both so its
+	// existence never leaks.
 	GetMailAccount(ctx context.Context, ownerUserID string, accountID string) (MailAccount, error)
 
 	// InsertMailAccount creates a new, non-primary Mail Account row.
@@ -238,13 +233,14 @@ type Store interface {
 	// connection secret(s) for accountID (scoped to ownerUserID) and sets
 	// its CredentialStatus. A nil SMTPSecretEncrypted or
 	// SieveSecretEncrypted keeps the stored secret for that protocol, so an
-	// update that leaves a protocol out doesn't wipe it (review finding
-	// B10). Only the secrets and CredentialStatus are written; host, port,
+	// update that leaves a protocol out doesn't wipe it. Only the secrets
+	// and CredentialStatus are written; host, port,
 	// TLS mode and username never change here.
 	UpdateMailAccountCredentials(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
 
 	// UpdateMailAccountServers replaces accountID's (scoped to ownerUserID)
-	// connection settings at sign-in (spec 016, research R4 and R7): the
+	// connection settings at sign-in, when the operator's settings for the
+	// domain have changed: the
 	// IMAP host, port, TLS mode and username are always written; the SMTP
 	// host, port, TLS mode, username and secret are written when
 	// account.SMTPHost is set (all five must then be set) and kept
@@ -253,13 +249,13 @@ type Store interface {
 	UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
 
 	// SetMailAccountSignatureDefaults sets accountID's (scoped to
-	// ownerUserID) default signatures (specs/021); nil is none. The ids must
+	// ownerUserID) default signatures; nil is none. The ids must
 	// be ownerUserID's signatures (the caller checks; an id that isn't is
 	// ErrSignatureNotFound). An account the user doesn't own is
 	// ErrMailAccountNotFound.
 	SetMailAccountSignatureDefaults(ctx context.Context, ownerUserID string, accountID string, newID *string, replyID *string) error
 
-	// ListSignatures returns userID's signatures, oldest first (specs/021).
+	// ListSignatures returns userID's signatures, oldest first.
 	ListSignatures(ctx context.Context, userID string) ([]Signature, error)
 
 	// CreateSignature adds a signature for userID unless they already have
@@ -289,8 +285,7 @@ type Store interface {
 	UpsertTwoFactorCredential(ctx context.Context, cred TwoFactorCredential) error
 
 	// DeleteTwoFactorCredential removes userID's Two-Factor Credential
-	// entirely, along with its recovery codes (FR-013, data-model.md's
-	// Active -> (no row) transition).
+	// entirely, along with its recovery codes (Active -> no row).
 	DeleteTwoFactorCredential(ctx context.Context, userID string) error
 
 	// ReplaceRecoveryCodes atomically replaces userID's existing recovery
@@ -319,17 +314,49 @@ type Store interface {
 	DeleteSession(ctx context.Context, token string) error
 
 	// DeleteSessionsForUser deletes every Session belonging to userID
-	// (used by AdminDisableTwoFactor's session-invalidation step,
-	// research.md §4).
+	// (used by AdminDisableTwoFactor's session-invalidation step).
 	DeleteSessionsForUser(ctx context.Context, userID string) error
 
-	// InsertRecoveryActionRecord appends a new audit entry
-	// (data-model.md "Recovery Action Record" -- write-only, no
+	// DeleteOtherSessions deletes all of a user's sessions except the one with token keep.
+	DeleteOtherSessions(ctx context.Context, userID, keep string) error
+
+	// PasswordChangedAt returns when the password last changed through Imapio, nil for no record.
+	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
+	// SetPasswordChangedAt records that time.
+	SetPasswordChangedAt(ctx context.Context, userID string, at time.Time) error
+
+	// GetRecoveryAddress returns the user's confirmed recovery address, or false.
+	GetRecoveryAddress(ctx context.Context, userID string) (string, bool, error)
+	// SetRecoveryAddress makes address the user's confirmed recovery address.
+	SetRecoveryAddress(ctx context.Context, userID, address string) error
+
+	// CreateAccountLink stores link under token, which is kept only as a hash.
+	// It deletes the unused links of the same kind for the same user (or, for
+	// one without a user, the same address), so only the newest works, and links
+	// used or expired more than 30 days ago.
+	CreateAccountLink(ctx context.Context, token string, link AccountLink) (AccountLink, error)
+	// FindAccountLink returns the unused, unexpired link of kind with token,
+	// without using it; ErrLinkInvalid otherwise.
+	FindAccountLink(ctx context.Context, token string, kind LinkKind, now time.Time) (AccountLink, error)
+	// UseAccountLink is FindAccountLink that also marks the link used, at most
+	// once however many callers race for it.
+	UseAccountLink(ctx context.Context, token string, kind LinkKind, now time.Time) (AccountLink, error)
+	// ListAccountLinks returns every link of kind, newest first.
+	ListAccountLinks(ctx context.Context, kind LinkKind) ([]AccountLink, error)
+	// GetAccountLink returns the link of kind with id; ErrLinkInvalid if none.
+	GetAccountLink(ctx context.Context, id string, kind LinkKind) (AccountLink, error)
+	// DeleteAccountLink deletes the link of kind with id; ErrLinkInvalid if none.
+	DeleteAccountLink(ctx context.Context, id string, kind LinkKind) error
+	// PendingRecoveryAddress returns the address of the user's unused, unexpired
+	// recovery confirmation link, or false.
+	PendingRecoveryAddress(ctx context.Context, userID string, now time.Time) (string, bool, error)
+
+	// InsertRecoveryActionRecord appends a new audit entry (write-only, no
 	// update/delete path).
 	InsertRecoveryActionRecord(ctx context.Context, record RecoveryActionRecord) (RecoveryActionRecord, error)
 
-	// ListRecoveryActionRecords returns the full audit trail (FR-020,
-	// restricted to administrators at the Service layer, not here --
+	// ListRecoveryActionRecords returns the full audit trail (restricted
+	// to administrators at the Service layer, not here --
 	// Store itself has no notion of "who is calling").
 	ListRecoveryActionRecords(ctx context.Context) ([]RecoveryActionRecord, error)
 
@@ -342,7 +369,7 @@ type Store interface {
 	// has signed in with this address yet.
 	PromoteAdministratorByAddress(ctx context.Context, address string) (promoted bool, err error)
 
-	// ListTrustedSenders returns userID's trusted senders (spec 017),
+	// ListTrustedSenders returns userID's trusted senders,
 	// sorted by address. A User with none gets an empty list, not an error.
 	ListTrustedSenders(ctx context.Context, userID string) ([]TrustedSender, error)
 
@@ -355,7 +382,7 @@ type Store interface {
 	// Removing an address that isn't there is not an error.
 	RemoveTrustedSender(ctx context.Context, userID string, address string) error
 
-	// GetPreferences returns userID's preferences document (spec 020) and
+	// GetPreferences returns userID's preferences document and
 	// when it was last changed. A User with nothing saved gets an empty,
 	// non-nil document and a nil time.
 	GetPreferences(ctx context.Context, userID string) (Preferences, *time.Time, error)

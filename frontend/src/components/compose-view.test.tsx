@@ -32,12 +32,14 @@ function makeResult(overrides: Partial<UseSendMessageResult>): UseSendMessageRes
   }
 }
 
-/** These tests pin plain-text compose (spec 021 keeps it exactly as before); formatted
+/** These tests pin plain-text compose, which stays exactly as it was; formatted
  * compose, signatures, the quote and autosave are in compose-view-rich.test.tsx. */
 const PLAIN_COMPOSE: PreferencesValue = {
   preferences: { composeFormat: 'plain' },
   setPreference: () => {},
   resetLayout: () => {},
+  setFolderOrder: () => {},
+  setNotifyFolders: () => {},
 }
 
 /** Every render sits inside the app-level router and provider, as in the app. */
@@ -105,6 +107,22 @@ describe('ComposeView', () => {
       textBody: 'Body text',
       attachments: [],
     })
+  })
+
+  it.each([
+    ['a quoted name with a comma stays one recipient', '"Doe, Alice" <alice@example.com>, bob@example.org', ['"Doe, Alice" <alice@example.com>', 'bob@example.org']],
+    ['angle brackets do not split', 'Alice <alice@example.com>, Bob <bob@example.org>', ['Alice <alice@example.com>', 'Bob <bob@example.org>']],
+    ['an escaped quote inside a quoted name keeps it quoted', '"Al \\"A, B\\" Ice" <alice@example.com>', ['"Al \\"A, B\\" Ice" <alice@example.com>']],
+    ['an unparseable entry is kept as typed', 'alice@, bob@example.org', ['alice@', 'bob@example.org']],
+  ])('splits recipients: %s', (_, typed, expected) => {
+    const send = vi.fn()
+    mockedUseSendMessage.mockReturnValue(makeResult({ send }))
+    renderCompose()
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: typed } })
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Hello' } })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Body text' } })
+    fireEvent.click(screen.getByRole('button', { name: /^send/i }))
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: expected }))
   })
 
   it('reveals Cc/Bcc fields on demand', () => {
@@ -328,7 +346,7 @@ describe('ComposeView', () => {
     renderCompose({ initialValues: { to: 'bob@example.com', subject: 'Hello', body: 'Body text' } })
 
     expectBottomMessage('alert', 'danger', 'Server unreachable')
-    // Addresses are chips since spec 021.
+    // Addresses are chips.
     expect(screen.getByRole('button', { name: 'Remove bob@example.com' })).toBeInTheDocument()
     expect(screen.getByLabelText('Subject')).toHaveValue('Hello')
     expect(screen.getByLabelText('Message')).toHaveValue('Body text')
@@ -344,7 +362,7 @@ describe('ComposeView', () => {
 
     renderCompose()
 
-    expectBottomMessage('alert', 'danger', 'Sign in again')
+    expectBottomMessage('alert', 'danger', 'Password changed')
   })
 
   it('reports other send failures with the server message as a danger bottom message', () => {
@@ -591,7 +609,7 @@ describe('ComposeView', () => {
     })
   })
 
-  describe('reply and forward fields (spec 018)', () => {
+  describe('reply and forward fields', () => {
     const ref = { folder: 'INBOX', uid: 42, uidValidity: 7 }
     const reply: ComposeInitialValues = {
       to: 'bob@example.net',
@@ -665,7 +683,7 @@ describe('ComposeView', () => {
   })
 })
 
-describe('ComposeView focus on opening (spec 020 R13)', () => {
+describe('ComposeView focus on opening', () => {
   const origin = (action: 'reply' | 'forward') => ({ folder: 'INBOX', uid: 7, uidValidity: 3, action })
 
   beforeEach(() => {

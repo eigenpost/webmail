@@ -1,5 +1,5 @@
 // Package proxyproto tells a mail server which client a connection is for, with a PROXY protocol
-// v2 header as the connection's first bytes (specs/025 contracts/proxy-header.md). Without it the
+// v2 header as the connection's first bytes. Without it the
 // server sees every user as the backend, so one ban would lock out everyone.
 package proxyproto
 

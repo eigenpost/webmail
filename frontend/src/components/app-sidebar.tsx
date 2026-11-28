@@ -6,14 +6,15 @@
  * tooltips. Either way it pushes the main area over rather than covering it, and the
  * primitive remembers the state in its cookie (`lib/sidebar-state.ts` reads it back).
  * Below 768 px it is the primitive's sheet with labels, opened by the menu button in the
- * list and message headers and closed again by choosing a folder or compose (spec 015;
- * Settings and the account menu leave or remount the mailbox). Filters live in Settings.
+ * list and message headers and closed again by choosing a folder or compose
+ * (Settings and the account menu leave or remount the mailbox). Filters live in Settings.
  */
 import * as React from 'react'
 import { PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'
 import { BrandLogo } from '@/components/brand-logo'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
 import { NavUser } from '@/components/nav-user'
+import { Unavailable } from '@/components/unavailable'
 import {
   Sidebar,
   SidebarContent,
@@ -26,7 +27,9 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar'
+import { useOfflineReason } from '@/context/connection-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
@@ -34,28 +37,39 @@ export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   foldersLoading: FolderListProps['loading']
   foldersError: FolderListProps['error']
   selectedFolder: string | null
-  /** Each folder's URL: folders render as links to it (spec 020 R9). */
+  /** Each folder's URL: folders render as links to it. */
   folderHref?: FolderListProps['folderHref']
+  /** Right-click on a folder. */
+  folderMenu?: FolderListProps['menu']
+  /** Messages dragged from the list onto a folder. */
+  messageDrop?: FolderListProps['messageDrop']
   onSelectFolder: (folderName: string) => void
-  onCompose: () => void
+  /** Compose; Shift+click asks for it in a window of its own. */
+  onCompose: (inNewWindow: boolean) => void
 }
 
 export function AppSidebar({
   folders,
   foldersLoading,
   foldersError,
+  folderMenu,
+  messageDrop,
   selectedFolder,
   folderHref,
   onSelectFolder,
   onCompose,
   ...props
 }: AppSidebarProps) {
+  const t = useT()
   const { setOpenMobile } = useSidebar()
   const iconOnly = useIconRail()
+  // Compose saves to the server as it goes, so it waits for the connection.
+  const offlineReason = useOfflineReason()
 
   return (
     <Sidebar collapsible="icon" {...props}>
-      <SidebarHeader>
+      {/* As tall as the pane bars, so the logo sits level with the folder's name. */}
+      <SidebarHeader className="h-pane-bar shrink-0 justify-center py-0">
         {/* Not a button: the logo does nothing, so it takes no tab stop. */}
         <div className={cn(RAIL_BUTTON, 'flex items-center px-1.5')}>
           <BrandLogo compact={iconOnly} />
@@ -67,34 +81,51 @@ export function AppSidebar({
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton
-                  onClick={() => {
-                    setOpenMobile(false)
-                    onCompose()
-                  }}
-                  aria-label="Compose"
-                  tooltip={{ children: 'Compose', hidden: !iconOnly }}
-                  className={cn(
-                    RAIL_BUTTON,
-                    'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
-                  )}
-                >
-                  <PenSquareIcon />
-                  {!iconOnly && <span>Compose</span>}
-                </SidebarMenuButton>
+                {offlineReason !== undefined ? (
+                  // The reason takes the name's tooltip place; the label stays its name.
+                  <Unavailable reason={offlineReason}>
+                    <SidebarMenuButton
+                      aria-label={t('shell.sidebar.compose')}
+                      className={cn(RAIL_BUTTON, 'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground')}
+                    >
+                      <PenSquareIcon />
+                      {!iconOnly && <span>{t('shell.sidebar.compose')}</span>}
+                    </SidebarMenuButton>
+                  </Unavailable>
+                ) : (
+                  <SidebarMenuButton
+                    onClick={(event) => {
+                      setOpenMobile(false)
+                      onCompose(event.shiftKey)
+                    }}
+                    aria-label={t('shell.sidebar.compose')}
+                    tooltip={{ children: t('shell.sidebar.compose'), hidden: !iconOnly }}
+                    className={cn(
+                      RAIL_BUTTON,
+                      'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
+                    )}
+                  >
+                    <PenSquareIcon />
+                    {!iconOnly && <span>{t('shell.sidebar.compose')}</span>}
+                  </SidebarMenuButton>
+                )}
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
-          <SidebarGroupContent>
+        {/* Fills the sidebar so a right-click below the last folder still reaches the folder
+            list's own menu (New folder). */}
+        <SidebarGroup className="flex-1">
+          <SidebarGroupContent className="flex flex-1 flex-col">
             <FolderList
               folders={folders}
               loading={foldersLoading}
               error={foldersError}
               selectedFolder={selectedFolder}
               folderHref={folderHref}
+              menu={folderMenu}
+              messageDrop={messageDrop}
               onSelectFolder={(folderName) => {
                 setOpenMobile(false)
                 onSelectFolder(folderName)
@@ -115,12 +146,13 @@ export function AppSidebar({
 
 /** The rail's own expand/collapse button. */
 function SidebarToggle() {
+  const t = useT()
   const { open, isMobile, toggleSidebar } = useSidebar()
   const iconOnly = useIconRail()
   if (isMobile) {
     return null
   }
-  const label = open ? 'Collapse sidebar' : 'Expand sidebar'
+  const label = open ? t('shell.sidebar.collapseSidebar') : t('shell.sidebar.expandSidebar')
 
   return (
     <SidebarMenu>
@@ -132,8 +164,8 @@ function SidebarToggle() {
           tooltip={label}
           className={cn(RAIL_BUTTON, 'text-sidebar-foreground/70')}
         >
-          {open ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
-          {!iconOnly && <span>Collapse</span>}
+          {open ? <PanelLeftCloseIcon className="rtl:-scale-x-100" /> : <PanelLeftOpenIcon className="rtl:-scale-x-100" />}
+          {!iconOnly && <span>{t('shell.sidebar.collapse')}</span>}
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>

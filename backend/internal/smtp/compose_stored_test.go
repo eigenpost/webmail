@@ -34,7 +34,7 @@ func fullDraft() OutgoingMessage {
 	}
 }
 
-// TestComposeStored covers specs/009 research.md §7: stored copies keep Bcc
+// TestComposeStored: stored copies keep Bcc
 // and use the caller's Message-Id/Date; empty drafts compose.
 func TestComposeStored(t *testing.T) {
 	t.Run("writes Bcc and fixed Message-Id/Date", func(t *testing.T) {
@@ -98,7 +98,7 @@ func TestComposeStored(t *testing.T) {
 }
 
 // TestComposeStored_Golden writes the stored form of a full draft to
-// testdata/stored_draft.eml and compares against it (specs/009 tasks.md T029).
+// testdata/stored_draft.eml and compares against it.
 // Regenerate with: go test ./internal/smtp -run Golden -update
 func TestComposeStored_Golden(t *testing.T) {
 	raw, err := ComposeStored(fullDraft(), "golden@imapio.local", fixedDate)
@@ -125,9 +125,9 @@ func TestComposeStored_Golden(t *testing.T) {
 	}
 }
 
-// TestSend_DeliveredMessageHasNoBccButStoredCopyDoes covers SC-007 at the
+// TestSend_DeliveredMessageHasNoBccButStoredCopyDoes checks Bcc at the
 // wire: what the SMTP server receives never names Bcc recipients, while
-// the stored copy for the same Message-Id does (tasks.md T039).
+// the stored copy for the same Message-Id does.
 func TestSend_DeliveredMessageHasNoBccButStoredCopyDoes(t *testing.T) {
 	srv := newFakeSMTPServer(t)
 	defer srv.Close()
@@ -135,7 +135,7 @@ func TestSend_DeliveredMessageHasNoBccButStoredCopyDoes(t *testing.T) {
 	defer cancel()
 
 	msg := fullDraft()
-	msg.MessageID, msg.Date = GenerateMessageID(), fixedDate
+	msg.MessageID, msg.Date = GenerateMessageID(msg.From), fixedDate
 	result, err := (&Client{}).Send(ctx, testSMTPConfig(srv.Addr()), msg)
 	if err != nil {
 		t.Fatalf("Send() error = %v", err)

@@ -1,0 +1,334 @@
+# Accounts and sign-in
+
+A person signs in to Imapio with one mailbox's address and password; that mailbox becomes their primary account and
+their Imapio user is created on the first successful sign-in. They may add more mailboxes. Imapio checks every
+password live against the mail server and stores the credentials encrypted.
+
+How the two credentials (session cookie, access token) work is in [README.md](README.md#authentication-and-sessions).
+Wrong passwords and codes on routes where the session is already valid answer `422`, never `401`, so a client never
+mistakes them for an expired session. Limits answer `429 too_many_attempts` with `Retry-After`.
+
+## Signing in
+
+### Sign in
+
+`POST /api/v1/auth/login`, no credentials needed.
+
+```json
+{"email": "alice@example.com", "password": "…"}
+```
+
+The servers are found from the address ([server-config.md](server-config.md#servers-and-discovery)).
+
+**200 OK**, signed in: sets the session cookie and returns the first access token.
+
+```json
+{"status": "ok", "userId": "...", "accessToken": "...", "accessTokenExpiresAt": "2026-01-01T00:10:00Z"}
+```
+
+**200 OK**, a second factor is needed: no cookie yet; complete with `POST /api/v1/auth/login/2fa`.
+
+```json
+{"status": "two_factor_required", "pendingLoginToken": "..."}
+```
+
+**Errors**:
+
+- `401 invalid_credentials`: a wrong password, an address the sign-in lists refuse, or a domain with no servers found.
+  One generic message; the server log says which.
+- `429 too_many_attempts`, `Retry-After: <seconds>`: the sign-in limit for this address or client is reached.
+- `403 wrong_address`, with `"signInAt": "https://mail.example.org"`: the mailbox's domain signs in at its own address
+  ([Sign-in address](#test-vectors-sign-in-address)). Decided before the password is checked.
+- `502 imap_unavailable`: the server was found but didn't answer.
+
+When an existing user signs in with a password that works on their primary account's server, Imapio stores it for that
+account (IMAP, and SMTP and ManageSieve where they use the same username as IMAP) and sets its `credentialStatus` to
+`ok`. This is how a password changed elsewhere is picked up.
+
+### Second factor
+
+`POST /api/v1/auth/login/2fa` with `{"pendingLoginToken": "...", "code": "123456"}`. The code is an authenticator code
+or a recovery code.
+
+**200 OK**: sets the session cookie; same body as a signed-in login.
+
+**Errors**: `401 invalid_credentials` for an invalid or expired `pendingLoginToken` or a wrong code (one generic answer
+for both); `429 too_many_attempts` with `Retry-After` when the two-factor limit is reached, which also cancels the
+pending sign-in (sign in again after the wait).
+
+### Session
+
+`GET /api/v1/auth/session`, authorized by the cookie alone. Returns the identity and mints a fresh access token; call it
+on page load and whenever a request answers `401`.
+
+```json
+{"userId": "...", "isAdministrator": false, "twoFactorEnabled": true, "accessToken": "...", "accessTokenExpiresAt": "...", "brand": null}
+```
+
+`brand` is the brand object for the primary account's domain, or `null`
+([pages-and-branding.md](pages-and-branding.md#brand-object)).
+
+**Errors**: `401 unauthenticated` without a valid session.
+
+### Sign out
+
+`POST /api/v1/auth/logout`. Ends the session and clears the cookie. **204 No Content**, also when already signed out.
+
+### Sign-in options
+
+`GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true}`. `false` means password reset isn't
+set up on this server.
+
+### Refused users
+
+Any request from a user the sign-in lists (as loaded at start) refuse answers `401 unauthenticated` and deletes the
+session.
+
+### Test vectors: sign-in address
+
+`POST /api/v1/auth/login` with a browser's `Host`. A domain's **own address** is the `webmail` of its server entry
+([server-config.md](server-config.md#system-mail-and-the-mail-server-adapter)).
+
+| Mailbox's domain | Host | Mailbox is an administrator | Answer |
+|---|---|---|---|
+| has own address A | A | either | proceeds to the password |
+| has own address A | B | no | `403 wrong_address`, `signInAt: A`, before the password |
+| has own address A | B | yes | proceeds to the password |
+| no own address | any | either | proceeds to the password |
+| no own address | any, request without `Host` | either | proceeds (not a browser) |
+
+The administrator lookup counts against the sign-in limit like any attempt. Accepting an invitation signs the new
+mailbox in without a `Host` check.
+
+## Mail accounts
+
+### List accounts
+
+`GET /api/v1/accounts` →
+
+```json
+{
+  "accounts": [
+    {"id": "...", "imapUsername": "alice@example.com", "isPrimary": true, "credentialStatus": "ok", "address": "alice@example.com", "newSignatureId": null, "replySignatureId": null},
+    {"id": "...", "imapUsername": "alice@example.org", "isPrimary": false, "credentialStatus": "needs_update", "address": "alice@example.org", "newSignatureId": null, "replySignatureId": null}
+  ]
+}
+```
+
+- `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password).
+- `address` is the person's sign-in address for the primary account, otherwise the account's IMAP username when it is
+  an email address; omitted when unknown. A server configured to log in by local part logs in as `alice`, not
+  `alice@example.com`, so clients use `address` for the person's own addresses (Reply all, From).
+- `newSignatureId`, `replySignatureId`: the account's default signatures
+  ([compose-and-drafts.md](compose-and-drafts.md#signatures)).
+
+### Add an account
+
+`POST /api/v1/accounts`, either
+
+```json
+{"email": "alice@example.org", "password": "…"}
+```
+
+with the servers found as at sign-in (under the add-account lists), or the full settings:
+
+```json
+{
+  "imap": {"host": "mail.example.org", "port": 993, "tlsMode": "tls", "username": "alice@example.org", "secret": "..."},
+  "smtp": {"host": "mail.example.org", "port": 587, "tlsMode": "starttls", "username": "alice@example.org", "secret": "..."},
+  "sieve": null
+}
+```
+
+`tlsMode` is `tls`, `starttls` or `none`. The details are checked live before anything is saved.
+
+**201 Created**: one entry of the account list.
+
+**Errors**:
+
+- `403 account_not_allowed`: the add-account lists refuse the address (checked before any connection). Mailboxes
+  already added are not re-checked.
+- `422 discovery_failed`: no servers were found; the client asks for the server settings and sends the full shape.
+- `422 invalid_account`: the connection details failed the live check.
+
+### Remove an account
+
+`DELETE /api/v1/accounts/{accountID}`. **204 No Content**.
+
+**Errors**: `400 primary_account_immutable` for the primary account; `404 not_found`.
+
+### Update connection settings
+
+`PUT /api/v1/accounts/{accountID}/credentials`, the full shape as for adding. Updates only the protocols present in the
+request, each checked live against the stored host, port and username. **204 No Content**; the account is `ok` again.
+
+**Errors**: `422 invalid_account` (failed the check, or a secret for a protocol the account has no settings for);
+`404 not_found`.
+
+### A mail password changed elsewhere
+
+When the mail server refuses an account's stored password (a refused login, not a network or server error), the
+account's `credentialStatus` becomes `needs_update` at once. A later successful login with the stored password (the
+person reverted it) sets it back to `ok`.
+
+While an account is `needs_update`, Imapio doesn't try its stored password again: requests for it answer
+`409 reauth_required` at once, without connecting, since a server that bans an address after repeated failures would
+otherwise ban Imapio. Only a new password lets it connect again: signing in again (for the primary account) or the
+route below.
+
+### Give an account its new password
+
+`PUT /api/v1/accounts/{accountID}/password` with `{"password": "…"}`. Tries an IMAP login with the account's stored
+servers and username and the new password, then stores it as signing in does. The password is never logged or echoed.
+
+| Case | Answer |
+|---|---|
+| The login works | 204; the account is `ok` |
+| The mail server refuses the password | 422 `invalid_credentials` |
+| The mail server can't be reached | 502 `imap_unavailable` |
+| Empty password | 400 `invalid_request` |
+| Not the person's account | 404 `not_found` |
+| More than 5 refused tries for the account in 15 minutes | 429 `too_many_attempts` |
+
+## Verifying before a sensitive change
+
+Changing the password, the recovery address or the second factor needs a fresh `grant`: proof, a few minutes old, that
+the person at the keyboard is the account's owner, so a stolen session alone can't take the account over.
+
+`action` is one of `change_password`, `change_recovery`, `two_factor_on`, `two_factor_manage`.
+
+- `GET /api/v1/auth/verify?action=...` → `200 {"methods": ["password", "email", "authenticator"], "recoveryAddress": "a***@example.org" | null}`.
+  Only the methods this person can use for this action: `two_factor_manage` offers `authenticator` alone.
+- `POST /api/v1/auth/verify/email` → `204`: a 6-digit code went to the confirmed recovery address, valid 10 minutes; a
+  new one replaces it. `409 no_recovery_address`; `404 unsupported` when the server can't send mail.
+- `POST /api/v1/auth/verify` with `{"action": "...", "method": "...", "secret": "..."}` → `200 {"grant": "..."}`, valid
+  5 minutes, once, for this person and this action. `422 invalid_password` or `422 invalid_code`.
+
+An action given no valid `grant` answers `403 verification_required`. An action the server refuses (a weak new password,
+say) leaves the grant usable.
+
+## Password
+
+### Password status
+
+`GET /api/v1/auth/password` → `200 {"supported": true, "changedAt": "2026-11-08T21:36:00Z" | null}`, or
+`{"supported": false, "reason": "server"}` when this mailbox's server doesn't let Imapio change it. `changedAt` is the
+last change made through Imapio.
+
+### Change the password
+
+`POST /api/v1/auth/password` with `{"grant": "...", "newPassword": "..."}`, for the primary mailbox. The mail server
+makes the change ([server-config.md](server-config.md#system-mail-and-the-mail-server-adapter)).
+
+- `204`: changed. The person's other sessions end; this one continues.
+- `422 password_needed`: verified without the password while the copy Imapio keeps is out of date; verify with the
+  password.
+- `422 password_rejected`: the server refused the new password; `message` is its reason.
+- `404 unsupported`: this mailbox's server doesn't support it.
+- `403 verification_required`.
+
+## Two-factor authentication
+
+Two-factor uses an authenticator app (TOTP) plus one-time recovery codes. Enroll, disable and regenerate take proof:
+
+- `{"grant": "..."}` from [verification](#verifying-before-a-sensitive-change): for `two_factor_on` when enrolling while
+  two-factor is off, for `two_factor_manage` otherwise. This is what the app sends.
+- Or, directly: `{"password": "..."}` (the mail password) to enroll while off, or `{"code": "123456"}` (an authenticator
+  or recovery code) while on.
+
+Proof errors: `403 verification_required`; `422 invalid_code` or `422 invalid_password` (never `401`: the session is
+valid); `429 too_many_attempts` with `Retry-After`, under the same limits as signing in (the two-factor limit for codes,
+the sign-in limit for the password); `502 imap_unavailable` when the mail server can't check the password.
+
+| Route | Request | Answer |
+|---|---|---|
+| `POST /api/v1/auth/2fa/enroll` | proof | `200 {"provisioningUri": "otpauth://totp/Imapio:alice@example.com?secret=...&issuer=Imapio"}` |
+| `POST /api/v1/auth/2fa/verify` | `{"code": "123456"}` from the app | `200 {"recoveryCodes": ["ABCD-1234", "..."]}`: two-factor is on. The codes are shown once; `422 invalid_code` for a wrong code |
+| `POST /api/v1/auth/2fa/disable` | proof | `204`; not checked when two-factor is already off |
+| `POST /api/v1/auth/2fa/recovery-codes/regenerate` | proof | `200 {"recoveryCodes": [...]}`, replacing the old ones; `404 not_found` when two-factor is off |
+
+## Recovery address
+
+An address outside the person's own mailboxes, for codes and password resets. It is confirmed by a link sent to it.
+Both values are masked in answers, so a stolen session can't read them.
+
+- `GET /api/v1/auth/recovery-address` → `200 {"address": "a***@example.org" | null, "pending": "b***@example.net" | null}`.
+  `address` is confirmed; `pending` waits for its link. `404 unsupported` when Imapio can't send mail.
+- `PUT /api/v1/auth/recovery-address` with `{"grant": "...", "address": "bob@example.net"}` → `204`: a confirmation
+  link went to the new address. `422 invalid_address` when it is empty, malformed or one of the person's own mailboxes.
+- `POST /api/v1/auth/recovery-address/confirm` with `{"token": "..."}`, no credentials needed → `204`, or
+  `410 link_invalid`.
+
+## Forgotten password
+
+Both routes need no credentials.
+
+### Ask for a reset link
+
+`POST /api/v1/auth/password/forgot` with `{"email": "alice@example.com"}` → **202**, always, for any address, without
+waiting. A reset link goes to the address's confirmed recovery address, if it has one. Only limits answer otherwise:
+3 an hour per address and 20 an hour per client, every request counted.
+
+### Reset
+
+`POST /api/v1/auth/password/reset` with `{"token": "...", "newPassword": "...", "code": "123456"}`, `code` only when the
+first attempt asked for it.
+
+- `204`: done. All the person's sessions end; they sign in normally.
+- `422 two_factor_required`: ask for a code. The link stays valid.
+- `422 invalid_code` or `422 password_rejected`. The link stays valid.
+- `410 link_invalid`: expired, used, superseded or unknown, all alike.
+- `409 reset_unavailable`: the stored password is out of date, or the configured credential has administrator power.
+  The person must ask their provider.
+
+## Invitations
+
+An administrator invites a new mailbox; Imapio creates it on the mail server and emails a link to the invitee's current
+address. Needs the mail server adapter with invitations enabled
+([server-config.md](server-config.md#system-mail-and-the-mail-server-adapter)).
+
+### Accept an invitation
+
+`POST /api/v1/auth/invitations/accept` with `{"token": "...", "password": "..."}`, no credentials needed. Answers as
+`POST /api/v1/auth/login` does, with a session: the mailbox exists and the recovery address (where the link went) is
+confirmed.
+
+- `409 address_taken`, `410 link_invalid`, `422 password_rejected`.
+- `502 imap_unavailable`: the link stays valid; a retry with the same password finishes the job.
+
+When the inviter is still an administrator, they receive one system email: subject "Invitation accepted", lead
+"{mailbox} accepted your invitation and is ready to use.", no button. Invitations made with the operator command (no
+inviter) send none. A failed send is logged; the acceptance stands.
+
+### Manage invitations
+
+Administrators only: anyone else gets `403 administrator_required`. `404 unsupported` when invitations aren't set up.
+
+- `GET /api/v1/admin/invitations` →
+  `200 {"invitations": [{"id", "address", "recoveryAddress", "createdAt", "expiresAt", "state": "pending|accepted|expired"}], "domains": ["example.org", …]}`.
+  `domains` are the sorted literal domains of server entries with invitations enabled that the sign-in lists allow
+  (wildcard entries aren't listed); empty when invitations aren't set up.
+- `POST /api/v1/admin/invitations` with `{"address", "recoveryAddress"}` → `201`. Any administrator may invite for any
+  listed domain from any host. `422 invalid_address`, `409 address_taken`, `422 domain_not_allowed` (not in `domains`:
+  not on the mail server, or the sign-in lists refuse it).
+- `POST /api/v1/admin/invitations/{id}/resend` → `204`, with a new link and expiry; the old link stops working.
+- `DELETE /api/v1/admin/invitations/{id}` → `204`.
+
+Operators can also invite from the command line ([server-config.md](server-config.md#invitation-commands)).
+
+## Administrators
+
+- `POST /api/v1/admin/users/{userID}/2fa/disable` → `204`: turns off another user's two-factor and records it.
+  `403 administrator_required`; `404 not_found` when `{userID}` doesn't exist.
+- `GET /api/v1/admin/recovery-actions` →
+  `200 {"actions": [{"id": "...", "administratorUserId": "...", "affectedUserId": "...", "action": "disable_two_factor", "createdAt": "..."}]}`.
+  `403 administrator_required`.
+
+## Links in emails
+
+`{webmail}/reset-password#token=...`, `{webmail}/confirm-recovery#token=...`, `{webmail}/invite#token=...`, where
+`{webmail}` is the own address of the person's domain (for an invitation, the invited domain), else the top-level one.
+The page reads the token from the fragment, removes it from the address bar, and sends it in the request body.
+
+System mail's sender name, look and language are in [pages-and-branding.md](pages-and-branding.md#system-mail) and
+[preferences.md](preferences.md#system-mail).

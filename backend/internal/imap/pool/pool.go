@@ -1,14 +1,13 @@
 // Package pool keeps logged-in IMAP sessions open and lends them to
-// requests, so a request no longer pays for a connect and login
-// (specs/010-persistent-imap-connections).
+// requests, so a request no longer pays for a connect and login.
 //
-// Rules (research.md §2–§5, data-model.md "Pool"):
+// Rules:
 //
 //   - A Lease is one request's exclusive use of one session. Closing it
 //     returns the session to its account's slot, unless the session is no
 //     longer usable (a transport error or cancellation happened), the slot
 //     is closing, or the pool is shut down; then the session is logged out.
-//   - Freshness (research.md §3): every lease calls Session.ResetSelection,
+//   - Freshness: every lease calls Session.ResetSelection,
 //     so the request's first folder operation issues a fresh SELECT and sees
 //     every change committed before the request began -- by other requests,
 //     other connections or other mail clients. A selected folder's view is
@@ -17,7 +16,7 @@
 //     before it is lent, and replaced if the check fails. One stale idle
 //     session says nothing about the server; its replacement's connect
 //     decides.
-//   - Health (health.go, specs/013): each account is reachable or
+//   - Health (health.go): each account is reachable or
 //     unreachable. A connect or command the server did not answer marks it
 //     unreachable, which cancels its in-flight leases; any answer marks it
 //     reachable. While unreachable, Lease fails fast with a 502
@@ -48,7 +47,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // ErrClosed is returned by Lease after the pool was shut down.
@@ -332,16 +331,13 @@ func (p *Pool) Lease(ctx context.Context, userID string, cfg imap.SessionConfig)
 // p.total the caller already raised. On failure it lowers them again.
 func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.SessionConfig, watching bool) (*imap.Session, error) {
 	epoch := p.healthEpoch(sl.accountID)
-	s, err := p.connect(ctx, cfg, watching)
+	s, err := p.login(ctx, sl.userID, cfg, watching)
 	if err != nil && ctx.Err() != nil {
 		// The request gave up; not the server's fault.
 		p.mu.Lock()
 		p.giveBackLocked(sl, watching)
 		p.mu.Unlock()
 		return nil, err
-	}
-	if p.cfg.OnLogin != nil {
-		p.cfg.OnLogin(sl.userID, sl.accountID, err)
 	}
 
 	var reauth *imap.ErrReauthRequired
@@ -350,7 +346,7 @@ func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.Session
 		p.giveBackLocked(sl, watching)
 		if errors.As(err, &reauth) {
 			// The server rejected the credentials: every other session
-			// of this account is suspect too (FR-008).
+			// of this account is suspect too.
 			idle := p.closeSlotsLocked(func(o *accountSlot) bool { return o.accountID == sl.accountID })
 			p.mu.Unlock()
 			p.closeAll(idle, "reauth")
@@ -381,6 +377,23 @@ func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.Session
 	p.markReachable(sl.accountID, epoch)
 	p.debug("imap pool: session opened", sl.accountID, "watching", watching)
 	return s, nil
+}
+
+// login connects and logs in with cfg, unless StartLogin refuses it, and
+// reports the result to StartLogin's done.
+func (p *Pool) login(ctx context.Context, userID string, cfg imap.SessionConfig, watching bool) (*imap.Session, error) {
+	var done func(error)
+	if p.cfg.StartLogin != nil {
+		var err error
+		if done, err = p.cfg.StartLogin(userID, cfg); err != nil {
+			return nil, err
+		}
+	}
+	s, err := p.connect(ctx, cfg, watching)
+	if done != nil && (err == nil || ctx.Err() == nil) {
+		done(err)
+	}
+	return s, err
 }
 
 // giveBackLocked undoes the counting for a session that was never opened.
@@ -680,7 +693,7 @@ func (p *Pool) debug(msg, accountID string, attrs ...any) {
 // account the pool hasn't lent a session for yet, or one already warming.
 // A request that would gain from several sessions (deferred previews) asks
 // for them here instead of opening them itself, so it never waits on a
-// login (specs/010 SC-003).
+// login.
 func (p *Pool) Warm(accountID string, n int) {
 	p.mu.Lock()
 	var sl *accountSlot

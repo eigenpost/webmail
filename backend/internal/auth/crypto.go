@@ -1,19 +1,17 @@
 package auth
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"os"
+
+	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
 // masterKeyEnvVar is the environment variable holding the base64-encoded
-// 32-byte AES-256-GCM master key used to encrypt/decrypt every Mail
-// Account/Two-Factor Credential secret this package persists (research.md
-// §3).
+// 32-byte master key. It signs access tokens, and `keys init` imports it into
+// the keyset so the values it sealed before the keyset existed still open.
 const masterKeyEnvVar = "IMAPIO_MASTER_KEY"
 
 // loadMasterKey reads and decodes IMAPIO_MASTER_KEY. It never logs the raw
@@ -35,80 +33,63 @@ func loadMasterKey() ([]byte, error) {
 	return key, nil
 }
 
-// Encryptor performs AES-256-GCM encryption/decryption using a single
-// master key. Never logs the key, plaintext, or ciphertext (data-model.md's
-// cross-entity invariant on Secret fields).
-type Encryptor struct {
-	key []byte
+// MasterKeyFromEnv is the decoded IMAPIO_MASTER_KEY, for `keys init`.
+func MasterKeyFromEnv() ([]byte, error) {
+	return loadMasterKey()
 }
 
-// NewEncryptor constructs an Encryptor using the 32-byte key provided
-// directly (for tests / explicit wiring).
-func NewEncryptor(key []byte) (*Encryptor, error) {
-	if len(key) != 32 {
-		return nil, fmt.Errorf("auth: crypto: key must be exactly 32 bytes (AES-256), got %d", len(key))
+// The sealed columns this package stores. Each value's associated data names
+// its column and row, so a value moved elsewhere doesn't open.
+var (
+	IMAPSecretColumn        = secrets.Column{Table: "mail_accounts", Name: "imap_secret_encrypted", IDColumn: "id"}
+	SMTPSecretColumn        = secrets.Column{Table: "mail_accounts", Name: "smtp_secret_encrypted", IDColumn: "id"}
+	SieveSecretColumn       = secrets.Column{Table: "mail_accounts", Name: "sieve_secret_encrypted", IDColumn: "id"}
+	TOTPSecretColumn        = secrets.Column{Table: "two_factor_credentials", Name: "totp_secret_encrypted", IDColumn: "user_id"}
+	PendingTOTPSecretColumn = secrets.Column{Table: "two_factor_credentials", Name: "pending_secret_encrypted", IDColumn: "user_id"}
+)
+
+// SealedColumns lists every sealed column this package stores, for rotation.
+func SealedColumns() []secrets.Column {
+	return []secrets.Column{IMAPSecretColumn, SMTPSecretColumn, SieveSecretColumn, TOTPSecretColumn, PendingTOTPSecretColumn}
+}
+
+// grantAD binds the password a verification grant holds to its user. The
+// grant lives in memory only, so it has no row.
+func grantAD(userID string) []byte {
+	return []byte("grant:" + userID)
+}
+
+// NewRowID is a random (version 4) UUID. Rows whose secrets are sealed get
+// their id here, before the insert, because the associated data names it.
+func NewRowID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("auth: row id: %w", err)
 	}
-	// Defensive copy so the caller mutating their slice afterward can't
-	// affect this Encryptor.
-	k := make([]byte, 32)
-	copy(k, key)
-	return &Encryptor{key: k}, nil
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
-// NewEncryptorFromEnv constructs an Encryptor using the master key sourced
-// from IMAPIO_MASTER_KEY (research.md §3).
-func NewEncryptorFromEnv() (*Encryptor, error) {
+// TokenSigner signs and verifies access tokens with a key derived from the
+// master key.
+type TokenSigner struct {
+	subkey []byte
+}
+
+// NewTokenSigner derives the signing key from a 32-byte master key.
+func NewTokenSigner(masterKey []byte) (*TokenSigner, error) {
+	if len(masterKey) != 32 {
+		return nil, fmt.Errorf("auth: crypto: key must be exactly 32 bytes (AES-256), got %d", len(masterKey))
+	}
+	return &TokenSigner{subkey: accessTokenSubkey(masterKey)}, nil
+}
+
+// NewTokenSignerFromEnv is NewTokenSigner with IMAPIO_MASTER_KEY.
+func NewTokenSignerFromEnv() (*TokenSigner, error) {
 	key, err := loadMasterKey()
 	if err != nil {
 		return nil, err
 	}
-	return NewEncryptor(key)
-}
-
-// Encrypt returns AES-256-GCM ciphertext for plaintext, with a fresh random
-// nonce prepended to the output (so Decrypt is self-contained given only
-// the returned bytes and the same key).
-func (e *Encryptor) Encrypt(plaintext []byte) ([]byte, error) {
-	block, err := aes.NewCipher(e.key)
-	if err != nil {
-		return nil, fmt.Errorf("auth: crypto: encrypt: %w", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("auth: crypto: encrypt: %w", err)
-	}
-
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return nil, fmt.Errorf("auth: crypto: encrypt: nonce generation failed: %w", err)
-	}
-
-	return gcm.Seal(nonce, nonce, plaintext, nil), nil
-}
-
-// Decrypt reverses Encrypt. Returns an error (never logging plaintext,
-// ciphertext, or the key) if ciphertext is malformed, too short, or was
-// sealed under a different key (i.e. wrong-key/tampered-data both surface
-// as the same opaque failure, per standard AEAD practice).
-func (e *Encryptor) Decrypt(ciphertext []byte) ([]byte, error) {
-	block, err := aes.NewCipher(e.key)
-	if err != nil {
-		return nil, fmt.Errorf("auth: crypto: decrypt: %w", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("auth: crypto: decrypt: %w", err)
-	}
-
-	nonceSize := gcm.NonceSize()
-	if len(ciphertext) < nonceSize {
-		return nil, fmt.Errorf("auth: crypto: decrypt: ciphertext too short")
-	}
-
-	nonce, sealed := ciphertext[:nonceSize], ciphertext[nonceSize:]
-	plaintext, err := gcm.Open(nil, nonce, sealed, nil)
-	if err != nil {
-		return nil, fmt.Errorf("auth: crypto: decrypt: authentication failed")
-	}
-	return plaintext, nil
+	return NewTokenSigner(key)
 }

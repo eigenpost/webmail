@@ -1,0 +1,18 @@
+{
+  "common.language.name": "Français",
+  "common.loading": "Chargement…",
+  "common.noAccounts": "Aucun compte",
+  "common.cancel": "Annuler",
+  "common.save": "Enregistrer",
+  "common.close": "Fermer",
+  "common.delete": "Supprimer",
+  "common.messages_one": "{{count}} message",
+  "common.messages_many": "{{count}} de messages",
+  "common.messages_other": "{{count}} messages",
+  "common.date.today": "Aujourd’hui {{time}}",
+  "common.date.yesterday": "Hier {{time}}",
+  "common.date.weekdayTime": "{{weekday}} {{time}}",
+  "common.accountsLoadFailed": "Impossible de charger vos comptes : {{message}}",
+  "common.toggleSidebar": "Afficher ou masquer la barre latérale",
+  "common.date.tomorrow": "Demain {{time}}"
+}

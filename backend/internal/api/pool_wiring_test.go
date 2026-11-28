@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
 )
 
 // poolResolver is a resolver backed by a real Pool on srv, as main.go
@@ -91,9 +91,9 @@ func TestPoolWiring_BodyErrorReturnsLease(t *testing.T) {
 	}
 }
 
-// TestPoolWiring_ConcurrentDraftReplaces is spec 009's concurrent-replace
+// TestPoolWiring_ConcurrentDraftReplaces is the drafts' concurrent-replace
 // test on real pooled sessions: several leases, one per request, still
-// serialize on the per-account draft lock (FR-009).
+// serialize on the per-account draft lock.
 func TestPoolWiring_ConcurrentDraftReplaces(t *testing.T) {
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
 		{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true},
@@ -137,7 +137,7 @@ func TestPoolWiring_ConcurrentDraftReplaces(t *testing.T) {
 
 // TestPoolWiring_ShutdownEndsBlockedPoolWait: a request waiting for a pool
 // session (the account's only one is leased elsewhere) must end as soon as
-// shutdown starts, not hold Shutdown until its timeout (B23).
+// shutdown starts, not hold Shutdown until its timeout.
 func TestPoolWiring_ShutdownEndsBlockedPoolWait(t *testing.T) {
 	imapSrv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true}}))
 	defer imapSrv.Close()

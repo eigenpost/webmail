@@ -10,13 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/sieve"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
-// assertNoServerName is contracts/essentials.md §6's check: no response body
+// assertNoServerName is the check in docs/api/errors.md#test-vectors-no-server-names: no response body
 // names the mail server, in any field.
 func assertNoServerName(t *testing.T, body string) {
 	t.Helper()

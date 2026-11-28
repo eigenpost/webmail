@@ -1,6 +1,6 @@
 package main
 
-// Test mail for specs/023-everyday-essentials (`-only=023`): a folder "Bulk"
+// Test mail for the everyday essentials (`-only=023`): a folder "Bulk"
 // holding 5,000 small messages for Delete all (topped up to that count, so a
 // re-run after emptying it refills it), three spam messages in Junk for
 // Spam / Not spam and Empty, and, with `-new`, one new INBOX message for the

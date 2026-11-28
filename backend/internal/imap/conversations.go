@@ -10,10 +10,10 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/imapio/backend/internal/conversation"
+	"github.com/imapio/webmail/backend/internal/conversation"
 )
 
-// The conversation index's reads (specs/022 research.md R2): a folder's
+// The conversation index's reads: a folder's
 // state, its UID list, and per message the envelope ids, flags, dates,
 // attachment role and the References header. Never a body.
 
@@ -115,15 +115,11 @@ func (s *Session) ConversationEntries(ctx context.Context, folder string, uidVal
 		chunk := rest[:min(n, len(rest))]
 		rest = rest[len(chunk):]
 
-		var set imap.UIDSet
-		for _, uid := range chunk {
-			set.AddNum(imap.UID(uid))
-		}
 		section := replyHeadersSection
 		if quirks.headerFields() == headerFieldsEmpty {
 			section = wholeHeaderSection
 		}
-		buffers, err := s.fetchEntries(ctx, set, section)
+		buffers, err := s.fetchEntries(ctx, folder, chunk, section)
 		if err != nil {
 			return nil, s.readFailure("conversation entries: fetch", folder, err)
 		}
@@ -133,7 +129,7 @@ func (s *Session) ConversationEntries(ctx context.Context, folder string, uidVal
 				if missing {
 					s.logger().Info("imap: HEADER.FIELDS returned nothing; reading whole headers for conversations", "accountID", s.AccountID)
 					section = wholeHeaderSection
-					if buffers, err = s.fetchEntries(ctx, set, section); err != nil {
+					if buffers, err = s.fetchEntries(ctx, folder, chunk, section); err != nil {
 						return nil, s.readFailure("conversation entries: fetch", folder, err)
 					}
 				}
@@ -146,8 +142,10 @@ func (s *Session) ConversationEntries(ctx context.Context, folder string, uidVal
 	return out, nil
 }
 
-// fetchEntries runs one index FETCH for set, with section as the header read.
-func (s *Session) fetchEntries(ctx context.Context, set imap.UIDSet, section *imap.FetchItemBodySection) ([]*imapclient.FetchMessageBuffer, error) {
+// fetchEntries runs one index FETCH for uids in folder, with section as
+// the header read. A message whose data cannot be decoded is left out
+// (fetchSkippingUnreadable).
+func (s *Session) fetchEntries(ctx context.Context, folder string, uids []uint32, section *imap.FetchItemBodySection) ([]*imapclient.FetchMessageBuffer, error) {
 	options := &imap.FetchOptions{
 		UID:           true,
 		Envelope:      true,
@@ -156,13 +154,15 @@ func (s *Session) fetchEntries(ctx context.Context, set imap.UIDSet, section *im
 		BodyStructure: &imap.FetchItemBodyStructure{Extended: true},
 		BodySection:   []*imap.FetchItemBodySection{section},
 	}
-	var buffers []*imapclient.FetchMessageBuffer
-	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
-		bufs, err := c.Fetch(set, options).Collect()
-		buffers = bufs
-		return err
+	return s.fetchSkippingUnreadable(ctx, folder, uids, func(set imap.UIDSet) ([]*imapclient.FetchMessageBuffer, error) {
+		var buffers []*imapclient.FetchMessageBuffer
+		err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
+			bufs, err := c.Fetch(set, options).Collect()
+			buffers = bufs
+			return err
+		})
+		return buffers, err
 	})
-	return buffers, err
 }
 
 // headerFieldsVerdict tells from a HEADER.FIELDS fetch whether the server
@@ -184,7 +184,7 @@ func headerFieldsVerdict(buffers []*imapclient.FetchMessageBuffer) (missing, dec
 // doesn't learn it again; a session without one keeps its own.
 type ServerQuirks struct {
 	mu sync.Mutex
-	// fields is whether HEADER.FIELDS works on this server (specs/022).
+	// fields is whether HEADER.FIELDS works on this server.
 	fields headerFieldsState
 }
 
@@ -296,7 +296,7 @@ func (s *Session) readFailure(op, folder string, err error) error {
 		return fmt.Errorf("imap: %s %q: %w", op, folder, err)
 	}
 	s.logger().Error("imap: "+op+" failed", "accountID", s.AccountID, "folder", folder, "error", err)
-	return fmt.Errorf("imap: %s %q: %w", op, folder, &ErrUnavailable{Err: err})
+	return fmt.Errorf("imap: %s %q: %w", op, folder, readError(err))
 }
 
 // conversationEntry maps one FETCH response onto an index entry.

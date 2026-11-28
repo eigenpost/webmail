@@ -1,19 +1,23 @@
 /**
- * The open message's header (spec 019 R6): the subject first, then the sender with avatar
- * and name (address on hover and in the details), recipients on one line ("to me",
- * "to Alice, +2") and the friendly date beside the name. One disclosure reveals the full
- * From/To/Cc. `compact` (phones, R15) clamps the subject to two lines and uses a smaller
+ * The open message's header: the subject first, then the sender with avatar
+ * and name (address on hover), recipients on one line ("to me", "to Alice, +2") and the
+ * friendly date beside the name. Each part does one thing: the name opens the person menu,
+ * the recipients line reveals the full From/To/Cc, and in a conversation of several a
+ * chevron collapses the card. `compact` (phones) clamps the subject to two lines and uses a smaller
  * avatar, so the mail keeps most of the screen. In a conversation card the person's own
- * messages are from `me` (specs/022).
+ * messages are from `me`.
  */
-import { useId, useState } from 'react'
-import { ChevronDownIcon } from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
+import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
+import { PersonMenu } from '@/components/person-menu'
+import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useClock } from '@/hooks/use-clock'
 import { usePreference } from '@/hooks/use-preference'
 import { formatInitials } from '@/lib/format-address'
 import { formatFullDate, formatMessageDate } from '@/lib/format-date'
+import { useT, type Translate } from '@/i18n'
 import { decodeEncodedWords } from '@/lib/mime'
 import { cn } from '@/lib/utils'
 
@@ -24,7 +28,11 @@ export interface HeaderAddress {
 }
 
 export interface MessageHeaderProps {
-  /** Absent in a conversation card (specs/022): the conversation's header carries it. */
+  /** The sender's name opens the person menu (contacts, copy, search). */
+  personMenu?: boolean
+  /** The person menu's New message. */
+  onWrite?: (person: HeaderAddress) => void
+  /** Absent in a conversation card: the conversation's header carries it. */
   subject?: string
   /** `null` while the sender is not known yet (no envelope, structure still loading). */
   from: HeaderAddress[] | null
@@ -33,11 +41,15 @@ export interface MessageHeaderProps {
   date: string
   /** Lower-cased addresses of every connected mailbox. */
   ownAddresses: string[]
-  /** The phone header (019 R15). */
+  /** The phone header. */
   compact?: boolean
-  /** An expanded conversation card's header (specs/022): the sender line collapses the
-   * card, and the recipients line alone opens the details. */
+  /** An expanded card in a conversation of several: a chevron collapses it. */
   onCollapse?: () => void
+  /** A conversation card: the person's own messages are from `me`. */
+  card?: boolean
+  /** Buttons on the sender's line, at its end. The details below get the full width under them,
+   * so an address isn't cut short beside a column of buttons. */
+  actions?: ReactNode
 }
 
 /** The name to show for an address: its display name, else the address itself. */
@@ -52,19 +64,80 @@ function fullAddress(address: HeaderAddress): string {
   return `${name} <${address.email}>`
 }
 
-function recipientSummary(recipients: HeaderAddress[], own: Set<string>): string {
+/** Stands in for the name while the sentence is translated, so the name can be put back isolated. */
+const NAME_SLOT = '\uE000'
+
+/** "to Alice, +2": the name in a `<bdi>`, so a name in another script keeps its own direction
+ * without reordering the sentence around it. */
+function recipientSummary(recipients: HeaderAddress[], own: Set<string>, t: Translate): ReactNode {
   const [first, ...rest] = recipients
-  if (!first) return ''
-  const firstLabel = own.has(first.email.toLowerCase()) ? 'me' : displayName(first)
-  return rest.length > 0 ? `to ${firstLabel}, +${rest.length}` : `to ${firstLabel}`
+  if (!first) return null
+  const name = own.has(first.email.toLowerCase()) ? t('reading.header.me') : displayName(first)
+  const sentence =
+    rest.length > 0
+      ? t('reading.header.recipientsMore', { name: NAME_SLOT, more: rest.length })
+      : t('reading.header.recipients', { name: NAME_SLOT })
+  const [before, ...after] = sentence.split(NAME_SLOT)
+  return (
+    <>
+      {before}
+      <bdi>{name}</bdi>
+      {after.join(name)}
+    </>
+  )
 }
 
-function DetailRow({ label, addresses }: { label: string; addresses: HeaderAddress[] }) {
+function DetailRow({
+  label,
+  addresses,
+  own,
+  personMenu,
+  onWrite,
+}: {
+  label: string
+  addresses: HeaderAddress[]
+  own: Set<string>
+  personMenu: boolean
+  onWrite?: (person: HeaderAddress) => void
+}) {
   if (addresses.length === 0) return null
   return (
     <>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 wrap-break-word text-foreground">{addresses.map(fullAddress).join(', ')}</dd>
+      {/* One person a line: the name, then the address muted, cut to fit. A click on a name
+          opens the person's card, with the address in full; a right-click, their menu. */}
+      <dd className="flex min-w-0 flex-col items-start text-foreground pointer-coarse:gap-2.5">
+        {addresses.map((address, index) => {
+          const name = address.name.trim()
+          const email = address.email.trim()
+          const line = (
+            <>
+              <span dir="auto" className="bidi-start max-w-full shrink-0 truncate">{name || email}</span>
+              {name && email && <span dir="auto" className="bidi-start min-w-0 truncate text-muted-foreground">{email}</span>}
+            </>
+          )
+          return personMenu && email !== '' ? (
+            <PersonMenu
+              key={index}
+              person={address}
+              onWrite={onWrite}
+              own={own.has(email.toLowerCase())}
+              trigger={
+                <button
+                  type="button"
+                  className="relative -mx-1 flex max-w-full min-w-0 cursor-pointer items-baseline gap-1.5 rounded-md px-1 text-start outline-none after:absolute after:inset-0 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:after:-inset-y-3"
+                >
+                  {line}
+                </button>
+              }
+            />
+          ) : (
+            <span key={index} className="flex max-w-full min-w-0 items-baseline gap-1.5">
+              {line}
+            </span>
+          )
+        })}
+      </dd>
     </>
   )
 }
@@ -78,30 +151,56 @@ export function MessageHeader({
   ownAddresses,
   compact = false,
   onCollapse,
+  card = false,
+  personMenu = false,
+  onWrite,
+  actions,
 }: MessageHeaderProps) {
-  // Recipients expanded (spec 020 R11): the details start open.
+  // Recipients expanded: the details start open.
   const recipientsExpanded = usePreference('recipientsExpanded')
   const [expanded, setExpanded] = useState(recipientsExpanded)
   const detailsId = useId()
   const clock = useClock()
+  const t = useT()
 
   const sender = from?.[0] ?? null
-  const senderName = sender ? displayName(sender) : 'Unknown sender'
+  const senderName = sender ? displayName(sender) : t('reading.header.unknownSender')
   const own = new Set(ownAddresses.map((address) => address.trim().toLowerCase()))
   // A card names the person's own messages `me`, as its collapsed line and the list do;
   // the address stays in the tooltip and the details.
-  const shownName = onCollapse && sender !== null && own.has(sender.email.trim().toLowerCase()) ? 'me' : senderName
+  const isOwn = sender !== null && own.has(sender.email.trim().toLowerCase())
+  const shownName = card && isOwn ? t('reading.header.me') : senderName
   const recipients = [...to, ...cc]
-  const summary = recipientSummary(recipients, own)
-  const hasDetails = recipients.length > 0 || (sender !== null && senderName !== sender.email)
+  const summary = recipientSummary(recipients, own, t)
+  const hasDetails = recipients.length > 0
   const dateLabel = date ? formatMessageDate(date, undefined, undefined, clock) : ''
   const decodedSubject = subject === undefined ? null : decodeEncodedWords(subject)
 
-  const senderLine = (
-    <span className="flex max-w-full min-w-0 items-baseline gap-2">
-      <span className="min-w-0 truncate font-medium text-foreground" title={sender ? fullAddress(sender) : undefined}>
+  const lineButton =
+    '-mx-1.5 flex max-w-full cursor-pointer min-w-0 rounded-md px-1.5 py-0.5 text-start outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center'
+  const nameClass = 'min-w-0 truncate font-medium text-foreground'
+  const name =
+    personMenu && sender !== null && sender.email.trim() !== '' ? (
+      <PersonMenu
+        person={sender}
+        own={isOwn}
+        onWrite={onWrite}
+        trigger={
+          <button type="button" title={fullAddress(sender)} className={cn(lineButton, 'shrink', nameClass)}>
+            {/* A flex button draws no ellipsis itself: its text does. */}
+            <span dir="auto" className="bidi-start truncate">{shownName}</span>
+          </button>
+        }
+      />
+    ) : (
+      <span dir="auto" className={nameClass} title={sender ? fullAddress(sender) : undefined}>
         {shownName}
       </span>
+    )
+
+  const senderLine = (
+    <span className="flex max-w-full min-w-0 items-baseline gap-2">
+      {name}
       {dateLabel && (
         <time
           dateTime={date}
@@ -119,27 +218,20 @@ export function MessageHeader({
       {hasDetails && (
         <ChevronDownIcon
           aria-hidden
-          className={cn('size-3.5 shrink-0 transition-transform', expanded && 'rotate-180')}
+          className={cn('size-3.5 shrink-0 transition-transform duration-(--motion-fast) ease-motion', expanded && 'rotate-180')}
         />
       )}
     </span>
   )
-  const senderText = (
-    <>
-      {senderLine}
-      {summaryLine}
-    </>
-  )
-  const lineButton =
-    '-mx-1.5 flex max-w-full cursor-pointer min-w-0 rounded-md px-1.5 py-0.5 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center'
 
   return (
     <div className={cn('flex flex-col', decodedSubject === null ? 'min-w-0 flex-1' : compact ? 'gap-2' : 'gap-4 pt-3 pb-1')}>
       {decodedSubject !== null && (
         <h1
           title={compact ? decodedSubject : undefined}
+          dir="auto"
           className={cn(
-            'leading-snug font-semibold tracking-tight wrap-break-word',
+            'bidi-start leading-snug font-semibold tracking-tight wrap-break-word',
             compact ? 'line-clamp-2 text-lg' : 'text-2xl text-balance',
           )}
         >
@@ -161,39 +253,41 @@ export function MessageHeader({
               <Avatar size={compact ? 'default' : 'lg'} aria-hidden>
                 <AvatarFallback className="font-medium">{formatInitials(senderName)}</AvatarFallback>
               </Avatar>
-              {onCollapse ? (
-                <div className="flex min-w-0 flex-1 flex-col items-start text-sm">
-                  <button type="button" aria-expanded={true} data-card-toggle="" onClick={onCollapse} className={lineButton}>
-                    {senderLine}
-                  </button>
-                  {summaryLine &&
-                    (hasDetails ? (
-                      <button
-                        type="button"
-                        aria-expanded={expanded}
-                        aria-controls={expanded ? detailsId : undefined}
-                        onClick={() => setExpanded((open) => !open)}
-                        className={lineButton}
-                      >
-                        {summaryLine}
-                      </button>
-                    ) : (
-                      summaryLine
-                    ))}
-                </div>
-              ) : hasDetails ? (
-                <button
+              <div className="flex min-w-0 flex-1 flex-col items-start text-sm">
+                {senderLine}
+                {summaryLine &&
+                  (hasDetails ? (
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      aria-controls={expanded ? detailsId : undefined}
+                      onClick={() => setExpanded((open) => !open)}
+                      // On touch both lines are 44 px targets: this one tucks up under the
+                      // name with its text at its top, and its lower half reaches over the
+                      // block's padding instead of pushing the line down.
+                      className={cn(lineButton, 'pointer-coarse:-mt-2 pointer-coarse:-mb-6 pointer-coarse:items-start')}
+                    >
+                      {summaryLine}
+                    </button>
+                  ) : (
+                    summaryLine
+                  ))}
+              </div>
+              {onCollapse && (
+                <Button
                   type="button"
-                  aria-expanded={expanded}
-                  aria-controls={expanded ? detailsId : undefined}
-                  onClick={() => setExpanded((open) => !open)}
-                  className="-mx-1.5 flex min-w-0 flex-1 flex-col items-start rounded-md px-1.5 py-0.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:justify-center"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('reading.header.collapse')}
+                  aria-expanded={true}
+                  data-card-toggle=""
+                  onClick={onCollapse}
+                  className="shrink-0 self-start text-muted-foreground"
                 >
-                  {senderText}
-                </button>
-              ) : (
-                <div className="flex min-w-0 flex-1 flex-col text-sm">{senderText}</div>
+                  <ChevronUpIcon />
+                </Button>
               )}
+              {actions}
             </>
           )}
         </div>
@@ -201,13 +295,15 @@ export function MessageHeader({
           <dl
             id={detailsId}
             className={cn(
-              'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs select-text',
-              compact ? 'ml-10.5' : 'ml-13',
+              // On touch a name's target reaches 12 px above and below its line without taking that space,
+              // so the lines keep the spacing of text; the wider gap keeps neighbouring targets apart.
+              'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs select-text pointer-coarse:gap-y-2.5',
+              compact ? 'ms-10.5' : 'ms-13',
             )}
           >
-            <DetailRow label="From" addresses={sender ? [sender] : []} />
-            <DetailRow label="To" addresses={to} />
-            <DetailRow label="Cc" addresses={cc} />
+            <DetailRow label={t('reading.header.from')} addresses={sender ? [sender] : []} own={own} personMenu={personMenu} onWrite={onWrite} />
+            <DetailRow label={t('reading.header.to')} addresses={to} own={own} personMenu={personMenu} onWrite={onWrite} />
+            <DetailRow label={t('reading.header.cc')} addresses={cc} own={own} personMenu={personMenu} onWrite={onWrite} />
           </dl>
         )}
       </div>

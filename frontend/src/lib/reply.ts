@@ -1,12 +1,13 @@
 /**
- * Reply and forward rules (spec 018, research R3/R4, contracts/reply-forward.md): who a
+ * Reply and forward rules: who a
  * reply goes to, the Re:/Fwd: subject, the attribution line, the thread headers and the
- * forward header block. Pure functions over the 017 structure headers, which arrive
+ * forward header block. Pure functions over the structure's headers, which arrive
  * RFC 2047 decoded.
  */
 
 import type { MessageStructureHeaders } from '@/lib/api-types'
 import { type Clock, timeOptions } from '@/lib/format-date'
+import { t, type TranslationKey } from '@/i18n'
 
 /** One mailbox from an address header. `name` is empty when the header had none. */
 export interface Address {
@@ -132,7 +133,7 @@ function segmentAddress(segment: Segment): Address | null {
 
 /**
  * The mailboxes of an RFC 5322 address list (From, To, Cc, Reply-To). Quoted names may
- * contain commas; a group contributes its members. The 017 headers are already decoded,
+ * contain commas; a group contributes its members. The structure's headers are already decoded,
  * so an encoded name with a comma arrives unquoted ("Doe, Alice <alice@example.com>"):
  * a piece with no address is joined to the next one instead of dropped.
  */
@@ -174,7 +175,7 @@ export function formatAddressList(addresses: Address[]): string {
 }
 
 // ---------------------------------------------------------------------------
-// Recipients (R3)
+// Recipients
 
 const key = (address: Address) => address.email.trim().toLowerCase()
 
@@ -191,7 +192,7 @@ function dedupe(addresses: Address[], exclude: Set<string>): Address[] {
 }
 
 /**
- * To and Cc for Reply or Reply All (research R3). Reply goes to every Reply-To address,
+ * To and Cc for Reply or Reply All. Reply goes to every Reply-To address,
  * else From; a reply to the user's own mail (From is one of `ownAddresses`) goes to the
  * original To. Reply All adds the original To + Cc (only Cc for the user's own mail) as
  * Cc. Own addresses never appear, and nobody appears twice (case-insensitive), except
@@ -220,7 +221,7 @@ export function replyRecipients(
 }
 
 // ---------------------------------------------------------------------------
-// Subjects (R4, contract vectors)
+// Subjects (docs/api/compose-and-drafts.md#test-vectors-reply-and-forward)
 
 // A prefix: the word, an optional bracketed counter ("Re[2]"), the colon.
 const prefix = (words: string) => new RegExp(`^(?:${words})\\s*(?:\\[\\d+\\])?\\s*:`, 'i')
@@ -240,13 +241,13 @@ export function forwardSubject(subject: string | undefined): string {
 }
 
 // ---------------------------------------------------------------------------
-// Quoting (R4)
+// Quoting
 
 /** The sender's display name, else address, else the header as written. */
 function senderName(fromHeader: string | undefined): string {
   const first = parseAddressList(fromHeader)[0]
   if (first !== undefined) return first.name || first.email
-  return fromHeader?.trim() || '(unknown sender)'
+  return fromHeader?.trim() || t('compose.reply.unknownSender')
 }
 
 /** A Date header as a time, or null when it can't be read. Comments ("(UTC)") are dropped. */
@@ -258,7 +259,8 @@ function parseDateHeader(dateHeader: string | undefined): Date | null {
   return Number.isNaN(time) ? null : new Date(time)
 }
 
-/** "On {date}, {name} wrote:", or "{name} wrote:" when the date can't be read. */
+/** "On {date}, {name} wrote:", or "{name} wrote:" when the date can't be read, in the sender's
+ * language: it is written into the outgoing mail. */
 export function attributionLine(
   dateHeader: string | undefined,
   fromHeader: string | undefined,
@@ -268,32 +270,33 @@ export function attributionLine(
 ): string {
   const name = senderName(fromHeader)
   const date = parseDateHeader(dateHeader)
-  if (date === null) return `${name} wrote:`
+  if (date === null) return t('compose.reply.attributionNoDate', { name })
   // With no clock the locale's own medium date + short time stands. With a clock the time
   // uses the same options as every other time (format-date.ts), so 12h never pads the hour.
   const formatted = clock
     ? `${new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(date)}, ${new Intl.DateTimeFormat(locale, { ...timeOptions(locale, clock), timeZone }).format(date)}`
     : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(date)
-  return `On ${formatted}, ${name} wrote:`
+  return t('compose.reply.attribution', { date: formatted, name })
 }
 
-/** The header lines that open a forwarded message; absent headers are left out. */
+/** The header lines that open a forwarded message, in the sender's language; absent headers are
+ * left out. */
 export function forwardHeaderBlock(original: ReplyOriginal): string {
-  const lines = ['---------- Forwarded message ----------']
-  const add = (label: string, value: string | undefined) => {
+  const lines = [t('compose.forward.header')]
+  const add = (key: TranslationKey, value: string | undefined) => {
     const trimmed = value?.trim()
-    if (trimmed) lines.push(`${label}: ${trimmed}`)
+    if (trimmed) lines.push(t(key, { value: trimmed }))
   }
-  add('From', original.from)
-  add('Date', original.date)
-  add('Subject', original.subject)
-  add('To', original.to)
-  add('Cc', original.cc)
+  add('compose.forward.from', original.from)
+  add('compose.forward.date', original.date)
+  add('compose.forward.subject', original.subject)
+  add('compose.forward.to', original.to)
+  add('compose.forward.cc', original.cc)
   return lines.join('\n')
 }
 
 // ---------------------------------------------------------------------------
-// Thread headers (contract References vectors)
+// Thread headers (References vectors in docs/api/compose-and-drafts.md#test-vectors-reply-and-forward)
 
 const messageIdPattern = /<[^<>\s@]+@[^<>\s]+>/g
 const MAX_REFERENCES = 11

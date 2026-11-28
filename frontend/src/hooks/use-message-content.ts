@@ -1,8 +1,7 @@
 /**
- * One message's content (spec 017), for the reading pane and a conversation card
- * (specs/022): reads `GET .../structure`, then only the part to show (the HTML body,
+ * One message's content, for the reading pane and a conversation card: reads `GET .../structure`, then only the part to show (the HTML body,
  * else the text body) and the embedded images that HTML references, each through the
- * local cache (specs/024), and holds the per-message actions (reply, forward, download, print, raw source, attachments).
+ * local cache, and holds the per-message actions (reply, forward, download, print, raw source, attachments).
  * `components/message-content.tsx` renders it.
  */
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
@@ -12,8 +11,7 @@ import { cacheAvailable } from '@/lib/mail-cache/db'
 import { cachedPart, cachedStructure, type MessageIdentity, type ReadOptions } from '@/lib/mail-cache/read-through'
 import { beginAsking } from '@/lib/mail-cache/request-activity'
 import { charsetOf, dataUrlBytes, decodeEncodedWords, decodePartText, formatBytes } from '@/lib/mime'
-import { buildMailDocument, findCidReferences, normalizeCid, sanitizeMail, setsColours } from '@/lib/sanitize-mail'
-import type { MailTheme } from '@/lib/sanitize-mail'
+import { buildMailDocument, findCidReferences, mailAppearance, normalizeCid, sanitizeMail } from '@/lib/sanitize-mail'
 import { useMailTheme } from '@/hooks/use-mail-theme'
 import {
   INLINE_CONCURRENCY,
@@ -28,6 +26,7 @@ import {
 import { formatAddressListWithEmail } from '@/lib/format-address'
 import { formatFullDate } from '@/lib/format-date'
 import { useClock } from '@/hooks/use-clock'
+import { useT } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
 import type { HeaderAddress } from '@/components/message-header'
 import {
@@ -55,6 +54,7 @@ import type {
 import { rowKey } from '@/components/message-list/list-state'
 import type { NotifyInput } from '@/context/notify-context'
 import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
+import { useContacts } from '@/hooks/use-contacts'
 import { senderAddress } from '@/lib/sender-address'
 
 /** An envelope address as the header shows it, its name decoded. */
@@ -80,7 +80,7 @@ type MailBody =
 
 export type ViewState =
   /** `checking`: the local cache hasn't answered yet, so nothing shows; a hit never flashes
-   * a skeleton (specs/024). */
+   * a skeleton. */
   | { status: 'loading'; checking?: boolean }
   | { status: 'done'; structure: MessageStructure; body: MailBody }
   | { status: 'error'; code: ApiErrorCode | undefined; message: string }
@@ -94,7 +94,7 @@ function openingView(uidValidity: number | undefined): ViewState {
 const OPEN_URL_LIFETIME_MS = 60_000
 
 /** Reads the part `structure` names to show (HTML, else text), decoded with its charset,
- * and for HTML the embedded images it references (research R2, R4), through the local cache.
+ * and for HTML the embedded images it references, through the local cache.
  * A missing or failing image stays blank. */
 async function loadBody(message: MessageIdentity, structure: MessageStructure, options: ReadOptions): Promise<MailBody> {
   const { signal } = options
@@ -120,7 +120,7 @@ async function loadBody(message: MessageIdentity, structure: MessageStructure, o
 }
 
 /** Plain text of an HTML body, for quoting when the message has no text part (lists,
- * links and quotes kept as text, specs/021 R2). */
+ * links and quotes kept as text). */
 function htmlToText(html: string): string {
   return formattedText(sanitizeMail(html).html)
 }
@@ -136,15 +136,15 @@ export interface MessageContentOptions {
   /** The folder the message lives in; `null` (with `uid`) when none is shown. */
   folder: string | null
   uid: number | null
-  /** `folder`'s UIDVALIDITY when `uid` was listed (specs/012). */
+  /** `folder`'s UIDVALIDITY when `uid` was listed. */
   uidValidity?: number
   /** The envelope the list already has; preferred over the structure's headers. */
   envelope?: Envelope
-  /** Every connected mailbox's address, lower-cased (specs/018 research R3). */
+  /** Every connected mailbox's address, lower-cased. */
   ownAddresses: string[]
   /** Reply, Reply all, Forward and Forward as attachment open compose with these. */
   onReply?: (initialValues: ComposeInitialValues) => void
-  /** Puts a result in the bottom message (spec 014). */
+  /** Puts a result in the bottom message. */
   report: (input: NotifyInput) => void
   /** The structure request for `folder:uid` succeeded (the message exists). */
   onLoaded?: (folder: string, uid: number) => void
@@ -170,7 +170,7 @@ export function useMessageContent({
   onUidValidityChanged,
 }: MessageContentOptions) {
   // The body and the message (`rowKey(folder, uid)`) it was fetched for: a body is
-  // shown only while its message is the open one, never for a later message (R5).
+  // shown only while its message is the open one, never for a later message.
   const [body, setBody] = useState<{ key: string | null; view: ViewState }>({ key: null, view: { status: 'loading' } })
   const openKey = folder === null || uid === null ? null : rowKey(folder, uid)
   const state: ViewState = body.key !== null && body.key === openKey ? body.view : openingView(uidValidity)
@@ -183,18 +183,27 @@ export function useMessageContent({
   // The whole message as text for "View raw source", fetched only when asked.
   const [raw, setRaw] = useState<{ key: string; text: string | null; failed: boolean } | null>(null)
   // The message whose remote content the user chose to load ("Load images", or
-  // "Always from" once saved); a trusted sender's mail loads it at once (017 FR-008).
+  // "Always from" once saved); a trusted sender's mail loads it at once.
   const [remoteFor, setRemoteFor] = useState<string | null>(null)
   const trustedSenders = useTrustedSenders()
   const sender = state.status === 'done' ? senderAddress(state.structure.headers.from) : null
-  const senderTrusted = isTrusted(trustedSenders.state, sender)
-  // Remote images "always" (spec 020 R11) loads them for every sender, as "Load images" does.
+  // A contact's mail counts as trusted only when the server confirmed it came from them: a From line
+  // alone is easy to fake. Contacts are only looked up for such mail.
+  const verified = state.status === 'done' && state.structure.senderVerified === true
+  const contacts = useContacts(verified)
+  const confirmedContact =
+    verified &&
+    sender !== null &&
+    contacts.some((contact) => contact.addresses.includes(sender))
+  const senderTrusted = isTrusted(trustedSenders.state, sender) || confirmedContact
+  // Remote images "always" loads them for every sender, as "Load images" does.
   const remoteImages = usePreference('remoteImages')
   const allowRemote = remoteImages === 'always' || (remoteFor !== null && remoteFor === openKey) || senderTrusted
   // The message whose "Always from" is being saved.
   const [trustingFor, setTrustingFor] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const clock = useClock()
+  const t = useT()
 
   useEffect(() => {
     abortRef.current?.abort()
@@ -263,24 +272,26 @@ export function useMessageContent({
   // The sanitized document for the frame (and Print); "Load images" re-sanitizes the
   // same HTML with remote content allowed, without refetching.
   const htmlBody = state.status === 'done' && state.body.kind === 'html' ? state.body : null
-  // In dark mode, mail that sets no colours of its own takes the theme's (specs/022 R6).
+  // In dark mode, mail that sets no colours of its own takes the theme's.
   const mailTheme = useMailTheme()
   const sanitized = useMemo(() => {
     if (htmlBody === null) return null
     const result = sanitizeMail(htmlBody.html, { allowRemote, cidImages: htmlBody.cidImages })
-    const theme: MailTheme | null = mailTheme !== null && !setsColours(result.html) ? mailTheme : null
+    const { theme, ownDark, dark, adapt } = mailAppearance(result.html, mailTheme)
     return {
       blockedCount: result.blockedCount,
       html: result.html,
       theme,
-      document: buildMailDocument(result.html, { remote: allowRemote, theme }),
-      dark: theme !== null,
+      ownDark,
+      document: buildMailDocument(result.html, { remote: allowRemote, theme, ownDark }),
+      dark,
+      adapt,
     }
   }, [htmlBody, allowRemote, mailTheme])
 
   const headers = state.status === 'done' ? state.structure.headers : null
-  const subject = envelope?.subject || headers?.subject || '(no subject)'
-  const from = envelope ? formatAddressListWithEmail(envelope.from) : (headers?.from ?? '(unknown sender)')
+  const subject = envelope?.subject || headers?.subject || t('reading.message.noSubject')
+  const from = envelope ? formatAddressListWithEmail(envelope.from) : (headers?.from ?? t('reading.message.unknownSender'))
   const to = envelope ? formatAddressListWithEmail(envelope.to) : headers?.to
   const rawDate = envelope?.date ?? headers?.date ?? ''
   // formatFullDate returns unparseable input unchanged.
@@ -321,7 +332,7 @@ export function useMessageContent({
     return htmlToText(shown.html)
   }
 
-  /** The original's headers for `lib/reply.ts`: the 017 structure headers, with the
+  /** The original's headers for `lib/reply.ts`: the structure's headers, with the
    * list envelope filling what they lack. */
   function replyOriginal(): ReplyOriginal {
     const fromEnvelope: ReplyOriginal = envelope
@@ -341,7 +352,7 @@ export function useMessageContent({
     return merged
   }
 
-  /** The thread headers and the 012 identity of the open message, for `action`. Without
+  /** The thread headers and the identity of the open message, for `action`. Without
    * the folder's UIDVALIDITY the original isn't named (nothing to mark). */
   function threadValues(original: ReplyOriginal, action: OriginAction): ComposeInitialValues {
     return {
@@ -353,7 +364,7 @@ export function useMessageContent({
     }
   }
 
-  /** The HTML original for formatted compose to quote (specs/021 R3) with `header` above
+  /** The HTML original for formatted compose to quote with `header` above
    * it, and its shown embedded pictures as files to send inline; null for a text body. */
   async function htmlQuote(header: string): Promise<ComposeQuote | null> {
     if (state.status !== 'done' || state.body.kind !== 'html') return null
@@ -372,13 +383,13 @@ export function useMessageContent({
     return { html: shown.html, allowRemote, cidImages: shown.cidImages, header, inlineFiles }
   }
 
-  /** A plain-text original for formatted compose to quote folded (specs/022), as plain
+  /** A plain-text original for formatted compose to quote folded, as plain
    * compose writes it (`text`), with `header` above it. */
   function plainQuote(header: string, text: string): ComposeQuote {
     return { html: '', text, allowRemote: false, cidImages: new Map(), header, inlineFiles: [] }
   }
 
-  /** Reply and Reply all (specs/018 R3/R4): recipients from `lib/reply.ts`, the
+  /** Reply and Reply all: recipients from `lib/reply.ts`, the
    * attribution line in the browser's locale and time zone, the text quoted. */
   async function reply(mode: ReplyMode) {
     const original = replyOriginal()
@@ -401,12 +412,13 @@ export function useMessageContent({
       body: quoted,
       ...(quote ? { quote } : {}),
       ...threadValues(original, 'reply'),
+      openedAs: mode,
     })
   }
 
-  /** Forward (FR-003/FR-004): the forward header block, the original text, and each
+  /** Forward: the forward header block, the original text, and each
    * listed attachment fetched by its part path, repackaged as `File`s for
-   * `ComposeView`'s attachments (research R6). An attachment that fails to fetch is
+   * `ComposeView`'s attachments. An attachment that fails to fetch is
    * left out; one warning covers the forward. */
   async function forward() {
     if (state.status !== 'done' || folder === null || uid === null) return
@@ -437,17 +449,21 @@ export function useMessageContent({
       attachments: files,
       ...(quote ? { quote } : {}),
       ...threadValues(original, 'forward'),
+      openedAs: 'forward',
     })
     if (missing.length > 0) {
       report({
         tone: 'warning',
-        text: missing.length === 1 ? `Couldn't include "${missing[0]}"` : `Couldn't include ${missing.length} attachments`,
+        text:
+          missing.length === 1
+            ? t('reading.messageContent.includeFailedNamed', { name: missing[0] })
+            : t('reading.messageContent.includeFailed', { count: missing.length }),
         startedAt,
       })
     }
   }
 
-  /** Forward as attachment (specs/018 R5): the server attaches the original whole, so
+  /** Forward as attachment: the server attaches the original whole, so
    * nothing is fetched here; compose starts empty but for the subject. */
   function forwardAsAttachment() {
     if (state.status !== 'done' || uidValidity === undefined || folder === null || uid === null) return
@@ -456,16 +472,17 @@ export function useMessageContent({
       subject: forwardSubject(original.subject),
       body: '',
       ...threadValues(original, 'forward'),
+      openedAs: 'forwardAttachment',
       attachOriginal: {
         folder,
         uid,
         uidValidity,
-        filename: `${original.subject?.trim() || 'message'}.eml`,
+        filename: `${original.subject?.trim() || t('reading.messageContent.fileName')}.eml`,
       },
     })
   }
 
-  /** Download (FR-005): the whole message, through `downloadAuthorizedFile` (a bare
+  /** Download: the whole message, through `downloadAuthorizedFile` (a bare
    * `<a href download>` can't carry the `Authorization` header). */
   async function download() {
     if (folder === null || uid === null) return
@@ -473,11 +490,11 @@ export function useMessageContent({
     try {
       await downloadAuthorizedFile(
         messagePartUrl(accountId, folder, uid, '', uidValidity),
-        `${decodeEncodedWords(subject) || 'message'}.eml`,
+        `${decodeEncodedWords(subject) || t('reading.messageContent.fileName')}.eml`,
       )
     } catch (err) {
       console.warn('download message failed', err)
-      report({ tone: 'danger', text: "Couldn't download this message", startedAt })
+      report({ tone: 'danger', text: t('reading.messageContent.downloadFailed'), startedAt })
     }
   }
 
@@ -490,12 +507,12 @@ export function useMessageContent({
       await downloadAuthorizedFile(messagePartUrl(accountId, folder, uid, part.path, uidValidity), name)
     } catch (err) {
       console.warn(`download attachment ${part.path} failed`, err)
-      report({ tone: 'danger', text: `Couldn't download "${name}"`, startedAt })
+      report({ tone: 'danger', text: t('reading.messageContent.downloadFailedNamed', { name }), startedAt })
     }
   }
 
   /** Opens one attachment in a new tab when its type can't run as Imapio, else saves
-   * it (research R6b). The tab opens on the click (no pop-up block) and is pointed at
+   * it. The tab opens on the click (no pop-up block) and is pointed at
    * a `blob:` carrying the safe type, never the part's own. */
   async function openAttachment(part: MessagePart) {
     const type = viewableType(part.type)
@@ -513,7 +530,7 @@ export function useMessageContent({
     } catch (err) {
       tab.close()
       console.warn(`open attachment ${part.path} failed`, err)
-      report({ tone: 'danger', text: `Couldn't open "${name}"`, startedAt })
+      report({ tone: 'danger', text: t('reading.messageContent.openFailedNamed', { name }), startedAt })
     }
   }
 
@@ -527,7 +544,7 @@ export function useMessageContent({
       setRemoteFor(key)
     } catch (err) {
       console.warn('Saving trusted sender failed', err)
-      report({ tone: 'danger', text: "Couldn't save" })
+      report({ tone: 'danger', text: t('reading.messageContent.saveFailed') })
     } finally {
       setTrustingFor((trusting) => (trusting === key ? null : trusting))
     }
@@ -548,7 +565,7 @@ export function useMessageContent({
     }
   }
 
-  /** Print (FR-006, F7): writes only this message (never the app shell) into a hidden
+  /** Print: writes only this message (never the app shell) into a hidden
    * iframe in this page and prints that frame, so no pop-up is needed. The frame is
    * removed after printing. Header text goes in through `textContent`, never
    * `innerHTML`; an HTML body gets the same sanitized document and sandboxed frame
@@ -570,43 +587,51 @@ export function useMessageContent({
     const frameDocument = frame.contentDocument
     if (!frameWindow || !frameDocument) {
       frame.remove()
-      report({ tone: 'danger', text: "Couldn't print this message" })
+      report({ tone: 'danger', text: t('reading.messageContent.printFailed') })
       return
     }
     // Non-null rebinds: the guard's narrowing doesn't reach the nested functions below.
     const win: Window = frameWindow
     const doc: Document = frameDocument
     win.addEventListener('afterprint', () => frame.remove(), { once: true })
-    doc.title = decodeEncodedWords(subject) || 'Message'
+    doc.title = decodeEncodedWords(subject) || t('reading.messageContent.printTitle')
+    // The page around the mail reads like the app; the mail's own text keeps its direction.
+    doc.documentElement.lang = document.documentElement.lang
+    doc.documentElement.dir = document.documentElement.dir
 
     function addLine(label: string | null, value: string) {
       const p = doc.createElement('p')
       if (label) {
         const strong = doc.createElement('strong')
-        strong.textContent = `${label}: `
+        strong.textContent = t('reading.print.label', { label })
         p.appendChild(strong)
       }
-      p.appendChild(doc.createTextNode(value))
+      const bdi = doc.createElement('bdi')
+      bdi.textContent = value
+      p.appendChild(bdi)
       doc.body.appendChild(p)
     }
 
     const h1 = doc.createElement('h1')
+    h1.dir = 'auto'
     h1.textContent = decodeEncodedWords(subject)
     doc.body.appendChild(h1)
-    addLine('From', decodeEncodedWords(from))
-    if (to) addLine('To', decodeEncodedWords(to))
+    addLine(t('reading.header.from'), decodeEncodedWords(from))
+    if (to) addLine(t('reading.header.to'), decodeEncodedWords(to))
     if (dateLabel) addLine(null, dateLabel)
     doc.body.appendChild(doc.createElement('hr'))
 
     function appendAttachmentListing() {
       if (attachments.length === 0) return
       const h2 = doc.createElement('h2')
-      h2.textContent = 'Attachments'
+      h2.textContent = t('reading.messageContent.printAttachments')
       doc.body.appendChild(h2)
       const ul = doc.createElement('ul')
       for (const part of attachments) {
         const li = doc.createElement('li')
-        li.textContent = `${attachmentName(part)} (${formatBytes(approxDecodedSize(part))})`
+        const name = doc.createElement('bdi')
+        name.textContent = attachmentName(part)
+        li.append(name, ` (${formatBytes(approxDecodedSize(part))})`)
         ul.appendChild(li)
       }
       doc.body.appendChild(ul)
@@ -631,6 +656,9 @@ export function useMessageContent({
       const pre = doc.createElement('pre')
       pre.style.whiteSpace = 'pre-wrap'
       pre.style.fontFamily = 'inherit'
+      // Each line in the direction of its own first letter, as on screen.
+      pre.dir = 'auto'
+      pre.style.unicodeBidi = 'plaintext'
       pre.textContent = shown.kind === 'text' ? shown.text : ''
       doc.body.appendChild(pre)
       finishAndPrint()

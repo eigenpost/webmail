@@ -2,7 +2,7 @@
 
 package auth
 
-// Integration test for specs/021 T018: signatures and per-account defaults
+// Integration test for signatures and per-account defaults
 // over the real PostgresStore (migration 0005). Needs a migrated
 // PostgreSQL via IMAPIO_TEST_DATABASE_URL; skips without it.
 
@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 func TestSignatures_Integration(t *testing.T) {

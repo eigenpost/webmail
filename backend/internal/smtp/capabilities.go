@@ -24,7 +24,7 @@ var knownExtensions = []string{
 // ErrUnavailable/ErrReauthRequired) and reports the ESMTP extension set
 // observed in the EHLO response, e.g. {"8BITMIME": true, "AUTH": true}.
 // Mirrors internal/imap.Engine.Capabilities for API-layer diagnostics
-// (S015, sender.go's doc comment).
+// (sender.go's doc comment).
 func capabilities(ctx context.Context, cfg SMTPConfig) (map[string]bool, error) {
 	client, err := connect(ctx, cfg)
 	if err != nil {

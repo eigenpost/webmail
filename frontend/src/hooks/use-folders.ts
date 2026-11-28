@@ -1,7 +1,7 @@
 /**
  * `useFolders` fetches the live folder list for an account via `listFolders` from
  * `@/lib/api`: each mount/dependency-change/`refetch()` call issues a fresh live request.
- * A first load also reads the local cache (specs/024), which paints until the server's
+ * A first load also reads the local cache, which paints until the server's
  * reply replaces it; with the server down the cached list stays and retries go on.
  *
  * `specialFolders` (message-actions plan) is surfaced alongside `data` from the same
@@ -24,12 +24,15 @@
  *
  * While there are no folders because the mail server was unreachable (a 502
  * `imap_unavailable`, or a network error), the list is fetched again every
- * `FOLDER_RETRY_MS` until it loads (spec 013). The error stays shown during a retry.
+ * `FOLDER_RETRY_MS` until it loads. The error stays shown during a retry.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { listFolders } from '@/lib/api'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
 import { ApiError } from '@/lib/api'
+import { sortFolders } from '@/lib/folder-role'
+import { folderOrderOf } from '@/lib/preferences'
+import { PreferencesContext } from '@/context/preferences-context'
 import { readFolders, saveFolders } from '@/lib/mail-cache/store'
 
 /** How long after an unreachable-server failure the folder list is fetched again. */
@@ -46,13 +49,13 @@ export interface UseFoldersResult {
   data: Folder[] | null
   specialFolders: SpecialFolders | null
   /** Whether the server reported subscription state (`\Subscribed`); false until
-   * loaded (specs/020). */
+   * loaded. */
   subscriptionKnown: boolean
   error: ApiError | Error | null
   loading: boolean
   refetch: () => void
-  /** Sets one folder's counts in place, for live updates (specs/010's `inbox` event;
-   * the open folder's `exists` from `new`/`removed`, specs/023) — no request. INBOX
+  /** Sets one folder's counts in place, for live updates (the `inbox` event; the open
+   * folder's `exists` from `new`/`removed`) — no request. INBOX
    * matches in any case; other names exactly. */
   setFolderCounts: (name: string, counts: { exists: number; unseen?: number }) => void
 }
@@ -162,6 +165,10 @@ export function useFolders(accountId: string): UseFoldersResult {
     )
   }, [])
 
+  const preferences = useContext(PreferencesContext)
+  const order = preferences && accountId ? folderOrderOf(preferences.preferences, accountId) : null
+  const ordered = useMemo(() => (data === null ? null : sortFolders(data, order)), [data, order])
+
   if (!accountId) {
     return {
       data: null,
@@ -173,5 +180,6 @@ export function useFolders(accountId: string): UseFoldersResult {
       setFolderCounts,
     }
   }
-  return { data, specialFolders, subscriptionKnown, error, loading, refetch, setFolderCounts }
+
+  return { data: ordered, specialFolders, subscriptionKnown, error, loading, refetch, setFolderCounts }
 }

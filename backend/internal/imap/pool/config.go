@@ -7,12 +7,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
-// Config tunes a Pool (data-model.md "Pool", "Configuration").
+// Config tunes a Pool.
 type Config struct {
 	// Enabled is false when IMAPIO_IMAP_POOL=off: callers then keep the
-	// connection-per-request path and disable live events (FR-010).
+	// connection-per-request path and disable live events.
 	Enabled bool
 	// PerAccount is the most sessions one account may hold at once, normal
 	// and watching together.
@@ -37,7 +39,7 @@ type Config struct {
 	// list every 10 s while the server is down, and for an unwatched
 	// account that trial is the only way back. An account probed within
 	// ProbedRecently gets no trial: its prober is how it recovers, and its
-	// requests keep failing fast (specs/013 FR-003, research.md R1).
+	// requests keep failing fast.
 	UnreachableRecheck time.Duration
 	// ProbedRecently is how long after a probe of an account ends the
 	// account counts as watched by a prober, which rules out trial leases
@@ -46,25 +48,29 @@ type Config struct {
 	// never gets one; once its prober stops, trials resume.
 	ProbedRecently time.Duration
 	// ProbeTimeout bounds one Probe, its connect included: a server that
-	// has not answered the probe's NOOP by then is not answering (specs/013
-	// research.md R2).
+	// has not answered the probe's NOOP by then is not answering.
 	ProbeTimeout time.Duration
 	// StallAfter is how long a command on a leased session may go without
 	// any progress before the pool probes its account on another
-	// connection (the early probe, specs/013 research.md R2).
+	// connection (the early probe).
 	StallAfter time.Duration
 
-	// OnLogin, if set, is called after every fresh connect+login the pool
-	// performs, with its error (nil on success), so the caller can keep the
-	// account's credential status current. It must not block for long.
-	OnLogin func(userID, accountID string, err error)
+	// StartLogin, if set, is called before every fresh connect+login the
+	// pool performs (for a lease, a watch, a probe or a replacement), with
+	// the credentials it is about to use. A non-nil error is returned in
+	// place of connecting, so credentials the caller knows the server
+	// refuses are not sent again. Otherwise done, when not nil, is called
+	// with the login's error (nil on success) unless the caller gave up
+	// first, so the caller can keep the account's credential status
+	// current. Neither may block for long.
+	StartLogin func(userID string, cfg imap.SessionConfig) (done func(err error), err error)
 	// Logger receives the pool's Debug lifecycle events, its health
 	// transitions (one Warn down, one Info up) and its sessions' lines;
 	// nil means slog.Default().
 	Logger *slog.Logger
 }
 
-// Default values (data-model.md "Configuration").
+// Default values.
 const (
 	DefaultPerAccount    = 4
 	DefaultMaxTotal      = 200
@@ -74,13 +80,13 @@ const (
 	DefaultMaxBackoff    = 30 * time.Second
 	// DefaultUnreachableRecheck lets one trial lease per unwatched account
 	// through every 15 s, so with the frontend's 10 s retries it recovers
-	// within about 25 s (specs/013 research.md R1).
+	// within about 25 s.
 	DefaultUnreachableRecheck = 15 * time.Second
 	// DefaultProbedRecently is the live prober's 30 s period plus the
 	// 10 s DefaultProbeTimeout plus a 5 s margin.
 	DefaultProbedRecently = 45 * time.Second
 	// DefaultProbeTimeout and DefaultStallAfter make the first request to
-	// a dead server fail within about 15 s (specs/013 SC-003).
+	// a dead server fail within about 15 s.
 	DefaultProbeTimeout = 10 * time.Second
 	DefaultStallAfter   = 5 * time.Second
 )

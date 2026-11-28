@@ -1,5 +1,5 @@
 /**
- * The mail screen's auto-reply line (specs/023 contracts/ui.md "Mail screen"). Dismissals live
+ * The mail screen's auto-reply line. Dismissals live
  * in a module-level Set for the life of the page, so every case uses its own account id.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'

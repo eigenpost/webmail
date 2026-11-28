@@ -8,12 +8,11 @@ import (
 )
 
 // ErrInvalidAddress reports an address that is not exactly one "@" between a
-// non-empty local part and a non-empty domain (specs/016 data-model.md).
+// non-empty local part and a non-empty domain.
 var ErrInvalidAddress = errors.New("config: not an email address")
 
 // NormalizeAddress trims and lower-cases an address and checks it has exactly
-// one "@" with a non-empty local part and domain (specs/016 data-model.md
-// "Address normalisation"). It returns ErrInvalidAddress otherwise.
+// one "@" with a non-empty local part and domain. It returns ErrInvalidAddress otherwise.
 func NormalizeAddress(address string) (string, error) {
 	a := strings.ToLower(strings.TrimSpace(address))
 	local, domain, ok := strings.Cut(a, "@")
@@ -23,7 +22,7 @@ func NormalizeAddress(address string) (string, error) {
 	return a, nil
 }
 
-// Pattern is one access-list entry (specs/016 R2): a domain or local@domain,
+// Pattern is one access-list entry: a domain or local@domain,
 // where "*" matches any run of characters (including none) within the part it
 // is in. A bare domain stands for "*@domain", so "*" alone matches every
 // address.
@@ -102,7 +101,7 @@ func glob(pattern, s string) bool {
 	return px == len(pattern)
 }
 
-// AccessList is an allow list and a block list (specs/016 R2): the block list
+// AccessList is an allow list and a block list: the block list
 // wins, and an empty allow list allows every address not blocked.
 type AccessList struct {
 	allow []Pattern
@@ -110,7 +109,7 @@ type AccessList struct {
 }
 
 // Allowed reports whether the address may pass. The address is normalised
-// first; a value that is not an address (a legacy IMAP username, R5) passes
+// first; a value that is not an address (a legacy IMAP username) passes
 // only when the allow list is empty or matches everything, and no block entry
 // matches everything.
 func (l AccessList) Allowed(address string) bool {
@@ -124,6 +123,26 @@ func (l AccessList) Allowed(address string) bool {
 	}
 	for _, p := range l.allow {
 		if p.Match(address) {
+			return true
+		}
+	}
+	return false
+}
+
+// domainAllowed reports whether some address in the domain may pass: no
+// block entry shuts out the whole domain, and the allow list is empty or
+// has an entry in it. An entry naming one mailbox shuts out only that one.
+func (l AccessList) domainAllowed(domain string) bool {
+	for _, p := range l.block {
+		if strings.Trim(p.local, "*") == "" && p.matchDomain(domain) {
+			return false
+		}
+	}
+	if len(l.allow) == 0 {
+		return true
+	}
+	for _, p := range l.allow {
+		if p.matchDomain(domain) {
 			return true
 		}
 	}

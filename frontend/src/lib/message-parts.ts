@@ -1,12 +1,13 @@
 /**
- * Helpers for showing a message from its structure (spec 017): which parts are
+ * Helpers for showing a message from its structure: which parts are
  * attachments, what an attachment is called, which types may open in a tab, and the
  * embedded images the HTML references.
  */
+import { t } from '@/i18n'
 import type { MessagePart, MessageStructure } from '@/lib/api-types'
 import { normalizeCid } from '@/lib/sanitize-mail'
 
-/** Embedded images per message, and their total encoded size (research R4). */
+/** Embedded images per message, and their total encoded size. */
 export const INLINE_IMAGE_LIMIT = 100
 export const INLINE_BYTES_LIMIT = 10 * 1024 * 1024
 /** Embedded images fetched at once. */
@@ -76,8 +77,7 @@ export function imageDataUrl(bytes: Uint8Array<ArrayBuffer>, type: string): Prom
 const VIEWABLE = /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp)|application\/pdf|text\/plain|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+)$/
 
 /**
- * The type to open `type` with in a new tab, or null when it must be downloaded
- * (research R6b): only raster images, PDF, plain text, audio and video can't run as
+ * The type to open `type` with in a new tab, or null when it must be downloaded: only raster images, PDF, plain text, audio and video can't run as
  * Imapio. HTML, SVG, XML and anything unknown download.
  */
 export function viewableType(type: string): string | null {
@@ -96,12 +96,13 @@ const EXTENSIONS: Record<string, string> = {
   'application/msword': 'doc',
 }
 
-/** The part's file name, or one made from its type. */
+/** The part's file name, or one made from its type in the active language. */
 export function attachmentName(part: MessagePart): string {
   if (part.filename) return part.filename
   const sub = part.type.split('/')[1] ?? ''
   const ext = EXTENSIONS[part.type] ?? sub.replace(/^(?:x-|vnd\.)/, '').replace(/\+.*$/, '').split('.').pop()
-  return ext ? `attachment.${ext}` : 'attachment'
+  const base = t('reading.parts.attachment')
+  return ext ? `${base}.${ext}` : base
 }
 
 /** About the decoded size: binary parts are almost always base64 (76 of every 78

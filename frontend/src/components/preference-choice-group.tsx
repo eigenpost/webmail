@@ -1,11 +1,12 @@
 /**
- * One option as a segmented set of toggle buttons (`aria-pressed`) inside a labelled group
- * (spec 020 R7, R11, R14). `PreferenceChoiceGroup` binds it to a preference: every change goes
+ * One option as a segmented set of toggle buttons (`aria-pressed`) inside a labelled group.
+ * `PreferenceChoiceGroup` binds it to a preference: every change goes
  * through `usePreferences()`, which applies it at once and saves it in the background.
  * Booleans use On · Off (`ON_OFF` in lib/preference-choices.ts). `ChoiceGroup` is the same
- * control for an option that isn't a preference (new-mail notifications).
+ * control unbound, for an option whose change needs more than a save (new-mail notifications ask
+ * the browser first).
  *
- * `description` is the one muted line under the label (contracts/ui.md "Settings copy");
+ * `description` is the one muted line under the label;
  * `renderChoice` replaces a choice's label with its own content (examples), and
  * `choiceExtraEm` is roughly how much wider that content is than the label.
  *
@@ -130,6 +131,7 @@ export function PreferenceChoiceGroup<K extends PreferenceField>({
   choices,
   renderChoice,
   choiceExtraEm,
+  disabled = false,
 }: {
   field: K
   label: string
@@ -137,6 +139,7 @@ export function PreferenceChoiceGroup<K extends PreferenceField>({
   choices: ReadonlyArray<Choice<K>>
   renderChoice?: (choice: Choice<K>) => ReactNode
   choiceExtraEm?: number
+  disabled?: boolean
 }) {
   const { preferences, setPreference } = usePreferences()
 
@@ -149,6 +152,7 @@ export function PreferenceChoiceGroup<K extends PreferenceField>({
       onChange={(value) => setPreference(field, value)}
       renderChoice={renderChoice}
       choiceExtraEm={choiceExtraEm}
+      disabled={disabled}
     />
   )
 }
