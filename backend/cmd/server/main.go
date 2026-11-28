@@ -37,6 +37,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "keys" {
 		os.Exit(runKeysCommand(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `server migrate` brings the database schema up to this version, and exits.
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		os.Exit(runMigrateCommand(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	// `imapio invite ...` runs on the server, for the operator, and exits.
 	if len(os.Args) > 1 && isInviteCommand(os.Args[1]) {
 		os.Exit(runInviteCommand(os.Args[1:], os.Stdout, os.Stderr))

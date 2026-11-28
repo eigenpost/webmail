@@ -7,9 +7,8 @@
 # COMPOSE_PROFILES below only from the shell or --env-file, never from env_file.
 # The backend serves the app on IMAPIO_PUBLISH (default 127.0.0.1:8090) for the server's own
 # proxy. On a server without one, COMPOSE_PROFILES=caddy adds Caddy on 80/443 for HTTPS.
-# The webmail runs the published images, IMAPIO_VERSION of ghcr.io/imapio/webmail and its
-# migrations, ghcr.io/imapio/webmail-migrate (latest if unset); IMAPIO_IMAGE names others, such as
-# ones built here (IMAPIO_IMAGE and IMAPIO_IMAGE-migrate).
+# The webmail runs the published image, IMAPIO_VERSION of ghcr.io/imapio/webmail (latest if
+# unset); IMAPIO_IMAGE names another, such as one built here.
 name: imapio-prod
 
 x-image: &image
@@ -34,10 +33,12 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # The migrations of the same version as the webmail, in their own image.
+  # Brings the database up to the webmail's version, from the same image, then exits; the backend
+  # starts only after it succeeds.
   migrate:
-    image: ${IMAPIO_IMAGE:-ghcr.io/imapio/webmail}-migrate:${IMAPIO_VERSION:-latest}
+    <<: [*logging, *image]
     env_file: .env.prod
+    command: ["migrate"]
     depends_on:
       postgres: {condition: service_healthy}
 

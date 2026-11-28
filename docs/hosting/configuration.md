@@ -14,8 +14,8 @@ Compose reads these from `--env-file .env.prod` to build the stack; the backend 
 
 | Name | Default | What it does |
 |---|---|---|
-| `IMAPIO_VERSION` | `latest` | The release to run, such as `0.4.1`: the tag of both images, the webmail and its migrations. Pin it: `latest` moves on every release ([Upgrading](upgrading.md)). |
-| `IMAPIO_IMAGE` | `ghcr.io/imapio/webmail` | Names both images: the webmail is `<IMAPIO_IMAGE>:<IMAPIO_VERSION>`, its migrations `<IMAPIO_IMAGE>-migrate:<IMAPIO_VERSION>`. Set it to run images you built ([Install](install.md#from-a-checkout-with-your-own-image)). |
+| `IMAPIO_VERSION` | `latest` | The release to run, such as `0.4.2`: the image's tag. Pin it: `latest` moves on every release ([Upgrading](upgrading.md)). |
+| `IMAPIO_IMAGE` | `ghcr.io/imapio/webmail` | The image to run, as `<IMAPIO_IMAGE>:<IMAPIO_VERSION>`. Set it to run an image you built ([Install](install.md#from-a-checkout-with-your-own-image)). |
 | `IMAPIO_PUBLISH` | `127.0.0.1:8090` | Where the host publishes the backend's port, for your own proxy. Keep it on loopback: ports Docker publishes skip the host firewall. |
 | `IMAPIO_LOCAL_MAIL_HOST` | unset (`mail.invalid`) | The mail server's name, when it runs on this same machine. The backend then reaches it through the host ([Network](network.md#a-mail-server-on-the-same-machine)). |
 | `IMAPIO_SUBNET` | `172.30.0.0/24` | Imapio's own container network, fixed so a mail server can trust it for the PROXY protocol. Change it only on a clash; a new value needs `imapio down` then `up -d` (the database volume stays). |

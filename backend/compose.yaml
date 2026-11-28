@@ -2,13 +2,21 @@
 name: imapio-backend
 
 services:
+  # The server's own `migrate` command, from the source, as production runs it from the image.
   migrate:
     profiles: [tools]
-    image: migrate/migrate:v4.20.1
+    image: imapio-go
+    build:
+      context: ../docker
+      dockerfile: go.Dockerfile
+    environment:
+      IMAPIO_DATABASE_URL: postgres://imapio:imapio@postgres:5432/imapio?sslmode=disable
     volumes:
-      - ./migrations:/migrations:ro
+      - .:/src
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
     networks: [imapio]
-    command: ["-path=/migrations", "-database=postgres://imapio:imapio@postgres:5432/imapio?sslmode=disable", "up"]
+    command: ["go", "run", "./cmd/server", "migrate"]
 
   backend:
     image: imapio-go
