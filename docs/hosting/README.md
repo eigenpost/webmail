@@ -9,7 +9,8 @@ your machine holds.
 
 - **A mail server** that speaks IMAP and SMTP (submission), with TLS. ManageSieve (port 4190) is
   optional and gives people filters and auto-reply. Any standards-following server works; Stalwart also
-  gives password changes, "Forgot password?" and invitations ([Accounts](accounts.md)).
+  gives password changes, "Forgot password?" and invitations ([Accounts](accounts.md)). See the
+  [mail servers](mail-servers.md) it has been tested with.
 - **A Linux machine** with Docker and Docker Compose, or Podman with `podman compose`, on x86-64 or
   ARM64. A small one is enough: Imapio holds no mail.
 - **A DNS name** for the webmail, such as `webmail.example.com`, pointing at that machine.
@@ -57,3 +58,4 @@ Three things on the machine belong to you and are never in the image:
 5. [Keys](keys.md): the keyset, adding and rotating keys, retiring old ones.
 6. [Backup and restore](backup.md).
 7. [Upgrading](upgrading.md), and going back.
+8. [Mail servers](mail-servers.md): which ones are tested, and what works on each.
