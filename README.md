@@ -33,8 +33,9 @@ phones, settings and keyboard shortcuts.
 
 ## Host it
 
-You need a mail server (IMAP and SMTP; ManageSieve for filters), a machine with Docker or Podman, and a
-domain with HTTPS. The published images are `ghcr.io/imapio/webmail` and `ghcr.io/imapio/webmail-migrate`,
+You need a mail server (IMAP and SMTP; ManageSieve for filters; see the
+[tested mail servers](docs/hosting/mail-servers.md)), a machine with Docker or Podman, and a domain with
+HTTPS. The published images are `ghcr.io/imapio/webmail` and `ghcr.io/imapio/webmail-migrate`,
 for x86 and ARM.
 
 ```sh
