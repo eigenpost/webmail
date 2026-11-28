@@ -95,5 +95,6 @@ export interface ConversationMove {
   destFolder: string
   /** A Spam: Undo also removes `$Junk` from what it moves back. */
   spam: boolean
-  moves: { newUid: number; destUidValidity?: number }[]
+  /** Each member moved: its UID in the source folder, and the new one in `destFolder`. */
+  moves: { uid: number; newUid: number; destUidValidity?: number }[]
 }

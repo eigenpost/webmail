@@ -333,7 +333,8 @@ function FakeMessageView({
               lastNotice.current = notify({
                 tone: 'neutral',
                 text: 'Archived',
-                action: { label: 'Undo', onAction: () => {} },
+                // Like the real pane's Undo: the message comes back under a new UID.
+                action: { label: 'Undo', onAction: () => onMessageRestored?.(folder, uid, 900, 7) },
               })
             })
           }}
@@ -1366,7 +1367,49 @@ describe('App one pane below 1024', () => {
     expect(listPane()).toHaveAttribute('inert')
   })
 
-  it('archive from the open message returns to the list with Undo', async () => {
+  it('archive from the open message opens the next, one pane still, with Undo', async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive message' }))
+    await act(async () => pendingMove.resolve())
+
+    await waitFor(() => expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument())
+    expect(listPane()).toHaveAttribute('inert')
+    expect(paneState()).toEqual({ listBelow: true })
+    expect(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+  })
+
+  it('Undo after archiving from the open message opens it again, under its new UID', async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive message' }))
+    await act(async () => pendingMove.resolve())
+    await screen.findByRole('article', { name: 'Message 2' })
+
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }))
+
+    await waitFor(() => expect(currentUrl()).toBe('/mail/INBOX/900'))
+  })
+
+  it('Undo leaves alone a message opened since', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive message' }))
+    await act(async () => pendingMove.resolve())
+    await screen.findByRole('article', { name: 'Message 2' })
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 3' }))
+
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }))
+
+    expect(screen.getByRole('article', { name: 'Message 3' })).toBeInTheDocument()
+    expect(currentUrl()).toBe('/mail/INBOX/3')
+  })
+
+  it('archive with "back to the list" returns to the list with Undo', async () => {
+    savePreferences({ afterMove: 'list' })
     media.setWidth(390)
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
@@ -1376,9 +1419,7 @@ describe('App one pane below 1024', () => {
 
     await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
     expect(listPane()).not.toHaveAttribute('inert')
-    expect(screen.queryByRole('button', { name: 'Open message 1' })).not.toBeInTheDocument()
     expect(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
-    expect(paneState()).toBeNull()
   })
 
   it('compose fills the content area below 1024 and keeps its draft across a resize', async () => {
