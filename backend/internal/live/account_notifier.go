@@ -338,7 +338,11 @@ func (w *accountNotifier) check(ctx context.Context, lease *pool.Lease, folder s
 		s.uidNext = from
 	}
 	if c.UIDNext > s.uidNext {
-		found, err := lease.NewArrivals(ctx, folder, c.UIDValidity, s.uidNext, notifies, maxArrivedListed)
+		// What the person moved in from here (an Undo, Not spam) is no news.
+		counts := func(a imap.Arrival) bool {
+			return notifies(a) && !h.wasMovedIn(w.accountID, folder, c.UIDValidity, a.UID)
+		}
+		found, err := lease.NewArrivals(ctx, folder, c.UIDValidity, s.uidNext, counts, maxArrivedListed)
 		var stale *imap.ErrUIDValidityChanged
 		switch {
 		case errors.As(err, &stale):
