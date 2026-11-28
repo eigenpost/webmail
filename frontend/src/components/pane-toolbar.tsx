@@ -260,16 +260,12 @@ function BarButton({ action, className }: { action: PaneAction; className?: stri
   )
 }
 
-/** The open message's bar at the bottom of a phone's screen, where the thumb is: Previous at one
- * end and Next at the other, and between them what is done to message after message (Archive,
- * Delete, Read or Unread, Move). Reply and the rarer actions sit on the message itself. */
+/** The open message's bar at the bottom of a phone's screen, where the thumb is: what is done to
+ * message after message (Archive, Delete, Read or Unread, Move). Reply and the rarer actions sit
+ * on the message itself, Previous and Next at the top. */
 export function PaneBottomBar({
   label,
   actions,
-  onPrevious,
-  onNext,
-  hasPrevious = false,
-  hasNext = false,
   menuGroups = null,
 }: {
   /** The bar's accessible name. */
@@ -277,37 +273,14 @@ export function PaneBottomBar({
   actions: PaneAction[]
   /** More's groups, for the list's selection; `null` shows no More. */
   menuGroups?: PaneAction[][] | null
-  /** Absent where there is no list to step through. */
-  onPrevious?: () => void
-  onNext?: () => void
-  hasPrevious?: boolean
-  hasNext?: boolean
 }) {
   const t = useT()
-  const step = (direction: 'previous' | 'next') => {
-    const run = direction === 'previous' ? onPrevious : onNext
-    if (!run) return null
-    const name = t(direction === 'previous' ? 'shell.paneToolbar.previous' : 'shell.paneToolbar.next')
-    return (
-      <Button
-        type="button"
-        variant="ghost"
-        aria-label={name}
-        className="h-14 w-11 shrink-0 px-0 pointer-coarse:h-14 [&_svg:not([class*=size-])]:size-5"
-        disabled={direction === 'previous' ? !hasPrevious : !hasNext}
-        onClick={run}
-      >
-        {direction === 'previous' ? <ChevronUpIcon /> : <ChevronDownIcon />}
-      </Button>
-    )
-  }
   return (
     <div
       role="toolbar"
       aria-label={label}
-      className="flex shrink-0 items-stretch gap-1 border-t bg-background px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]"
+      className="flex shrink-0 items-stretch gap-1 border-t bg-background px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]"
     >
-      {step('previous')}
       {actions.map((action) =>
         action.kind === 'folders' ? (
           <PaneMenu
@@ -340,7 +313,6 @@ export function PaneBottomBar({
           )}
         />
       )}
-      {step('next')}
     </div>
   )
 }
@@ -352,6 +324,8 @@ export interface PaneToolbarProps {
   backLabel?: string
   /** Previous, Next and the position; off where there is no list to step through. */
   showNavigation?: boolean
+  /** A phone: Previous and Next as up and down at the bar's far end, as the list runs. */
+  navigationAtEnd?: boolean
   onPrevious?: () => void
   onNext?: () => void
   hasPrevious?: boolean
@@ -374,6 +348,7 @@ export function PaneToolbar({
   onBack,
   backLabel,
   showNavigation = true,
+  navigationAtEnd = false,
   onPrevious,
   onNext,
   hasPrevious,
@@ -489,7 +464,7 @@ export function PaneToolbar({
             <ArrowLeftIcon className="rtl:-scale-x-100" />
           </ToolbarIconButton>
         )}
-        {showNavigation && (
+        {showNavigation && !navigationAtEnd && (
           <div ref={navProbeRef} className={cn('flex shrink-0 items-center gap-0.5', !listSelecting && menuGroups !== null && NAV_FOLDS)}>
             <ToolbarIconButton label={t('shell.paneToolbar.previous')} onClick={onPrevious} disabled={!hasPrevious}>
               <ChevronLeftIcon className="rtl:-scale-x-100" />
@@ -503,6 +478,16 @@ export function PaneToolbar({
           </div>
         )}
       </div>
+      {showNavigation && navigationAtEnd && (
+        <div className="ms-auto flex shrink-0 items-center gap-0.5">
+          <ToolbarIconButton label={t('shell.paneToolbar.previous')} onClick={onPrevious} disabled={!hasPrevious}>
+            <ChevronUpIcon />
+          </ToolbarIconButton>
+          <ToolbarIconButton label={t('shell.paneToolbar.next')} onClick={onNext} disabled={!hasNext}>
+            <ChevronDownIcon />
+          </ToolbarIconButton>
+        </div>
+      )}
       {/* No empty toolbar to land on when the actions live elsewhere (a phone's bottom bar). */}
       {(groups.some((group) => group.length > 0) || menuGroups !== null || onClose) && (
         <div role="toolbar" aria-label={label} className="ms-auto flex shrink-0 items-center gap-0.5">

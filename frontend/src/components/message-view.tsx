@@ -801,7 +801,7 @@ export function MessageView({
     .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
   // On a phone the bottom bar holds what is done to message after message (Archive or Restore,
-  // Delete, Unread, Move) between Previous and Next; Reply sits on the header with everything else
+  // Delete, Unread, Move) ; Reply sits on the header with everything else
   // in its menu beside it.
   const allActions = [...toolbarGroups.flat(), ...menuGroups.flat()]
   const pick = (ids: string[]) => allActions.filter((action) => ids.includes(action.id))
@@ -823,7 +823,8 @@ export function MessageView({
         <PaneToolbar
           onBack={showBack ? onBack : undefined}
           backLabel={backLabel}
-          showNavigation={showNavigation && !compact}
+          showNavigation={showNavigation}
+          navigationAtEnd={compact}
           onPrevious={onPrevious}
           onNext={onNext}
           hasPrevious={hasPrevious}
@@ -909,10 +910,6 @@ export function MessageView({
         <PaneBottomBar
           label={t('reading.actions.messageActions')}
           actions={listSelecting ? [] : bottomActions}
-          onPrevious={showNavigation ? onPrevious : undefined}
-          onNext={showNavigation ? onNext : undefined}
-          hasPrevious={hasPrevious}
-          hasNext={hasNext}
         />
       )}
 

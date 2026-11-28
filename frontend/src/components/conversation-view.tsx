@@ -869,7 +869,7 @@ export function ConversationView({
   ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
   // On a phone the bottom bar holds what is done to conversation after conversation (Archive,
-  // Delete, Read or Unread, Move) between Previous and Next; Flag and Spam go in each message's
+  // Delete, Read or Unread, Move) ; Flag and Spam go in each message's
   // own menu, beside its Reply.
   const menuActions = menuGroups.flat()
   const unreadShort = (action: PaneAction): PaneAction =>
@@ -889,7 +889,8 @@ export function ConversationView({
         <PaneToolbar
           onBack={onBack !== undefined && (singlePane || backLabel !== undefined) ? onBack : undefined}
           backLabel={backLabel}
-          showNavigation={showNavigation && !compact}
+          showNavigation={showNavigation}
+          navigationAtEnd={compact}
           onPrevious={onPrevious}
           onNext={onNext}
           hasPrevious={hasPrevious}
@@ -1016,10 +1017,6 @@ export function ConversationView({
         <PaneBottomBar
           label={t('reading.actions.conversationActions')}
           actions={listSelecting ? [] : bottomActions}
-          onPrevious={showNavigation ? onPrevious : undefined}
-          onNext={showNavigation ? onNext : undefined}
-          hasPrevious={hasPrevious}
-          hasNext={hasNext}
         />
       )}
 
