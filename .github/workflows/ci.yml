@@ -1,0 +1,76 @@
+# The checks every push to main or development, and every pull request, must pass: the same as the
+# pre-push hook (make check-refs, make test, make test-integration), split so a failure names its part.
+name: checks
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Format
+        working-directory: backend
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
+      - name: No spec references in comments
+        run: scripts/check-spec-refs.sh
+      - name: Vet
+        working-directory: backend
+        run: go vet ./...
+      - name: Build
+        working-directory: backend
+        run: go build ./...
+      - name: Translations complete
+        working-directory: backend
+        run: go run ./cmd/i18ncheck
+      - name: Test
+        working-directory: backend
+        run: go test -race ./...
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          # The pnpm version is the frontend's packageManager; the root has no package.json.
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --filter frontend exec tsc -b
+      - name: Lint
+        run: pnpm --filter frontend lint
+      - name: Translations complete
+        working-directory: frontend
+        run: node scripts/i18n-check.ts --complete
+      - name: Test
+        working-directory: frontend
+        run: timeout 600 pnpm exec vitest run
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The tests run in a container on the test stack's own network, as `make test-integration` does.
+      - name: Test
+        run: make test-integration

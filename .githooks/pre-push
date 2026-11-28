@@ -1,5 +1,5 @@
 #!/bin/sh
-# Both suites before every push, the same checks the pull request runs. `make hooks` turns this on.
+# Both suites before every push: the same checks GitHub runs on the pull request. `make hooks` turns this on.
 # `git push --no-verify` skips it, for a push that changes no code.
 set -e
 make check-refs
