@@ -137,7 +137,6 @@ export function ExpandedCard({
   onComposeStarted,
   onOpenInWindow,
   onFoldersChanged,
-  conversationActions,
 }: {
   /** The only message shown: no card, since the pane already frames it. */
   flat: boolean
@@ -160,8 +159,6 @@ export function ExpandedCard({
   onComposeStarted?: () => void
   onOpenInWindow?: () => void
   onFoldersChanged?: () => void
-  /** On a phone, the conversation's actions with no place in the bottom bar (Flag, Spam). */
-  conversationActions?: PaneAction[]
 }) {
   const key = memberKey(member)
   const clock = useClock()
@@ -244,11 +241,11 @@ export function ExpandedCard({
     disabled: !loaded,
   })
   const menu: PaneAction[][] = ([
-    // A phone gathers the replies first, then the filing actions, the conversation's own among them.
+    // A phone gathers the replies first, then what files this one message.
     ...(compact
       ? [
           isScheduled ? [] : [...replyActions, forwardAttachment],
-          [...(copyAction && !isScheduled ? [copyAction] : []), ...(conversationActions ?? []), ...(filterLikeAction && !isScheduled ? [filterLikeAction] : [])],
+          isScheduled ? [] : [...(copyAction ? [copyAction] : []), ...(filterLikeAction ? [filterLikeAction] : [])],
         ]
       : [
           isScheduled
@@ -294,7 +291,9 @@ export function ExpandedCard({
           onCollapse={flat ? undefined : onCollapse}
           actions={
             <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5 self-start">
-              {!isScheduled && (
+              {/* A phone's lone message has Reply in the bottom bar; in a thread each message keeps
+                  its own, to answer that one. */}
+              {!isScheduled && !(compact && flat) && (
                 <ToolbarIconButton
                   label={t('reading.actions.reply')}
                   onClick={() => void content.reply('reply')}

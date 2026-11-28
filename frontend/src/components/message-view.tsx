@@ -749,6 +749,9 @@ export function MessageView({
           destructive: isViewingTrash,
         })
       : null,
+    showsReadState
+      ? command('markUnread', t('reading.actions.markUnread'), <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending, fold: 'unread' })
+      : null,
     command('flag', flagged ? t('reading.actions.unflag') : t('reading.actions.flag'), flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
       disabled: actionPending,
       fold: 'flag',
@@ -783,9 +786,6 @@ export function MessageView({
               disabled: !loaded || uidValidity === undefined,
             }),
           ]),
-      ...(showsReadState
-        ? [command('markUnread', t('reading.actions.markUnread'), <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending })]
-        : []),
     ],
     [
       // A phone has no windows to open.
@@ -800,18 +800,18 @@ export function MessageView({
     .filter((group) => group.length > 0)
     .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
-  // On a phone the bottom bar holds what is done to message after message (Archive or Restore,
-  // Delete, Unread, Move) ; Reply sits on the header with everything else
-  // in its menu beside it.
+  // On a phone the bottom bar holds what is done to message after message, in the thumb's reach:
+  // Archive (or Restore), Unread, Reply and More. Delete waits in More, where a stray tap can't
+  // reach it, with Move, Flag and Spam; the rest is in the menu on the message's header.
   const allActions = [...toolbarGroups.flat(), ...menuGroups.flat()]
   const pick = (ids: string[]) => ids.flatMap((id) => allActions.filter((action) => action.id === id))
-  const bottomActions = pick(['archive', 'restore', 'delete', 'markUnread', 'move']).map((action) =>
+  const bottomActions = pick(['archive', 'restore', 'markUnread', 'reply']).map((action) =>
     action.id === 'markUnread' ? { ...action, short: t('list.row.unread') } : action,
   )
-  const headerReply = allActions.find((action) => action.id === 'reply')
+  const bottomMenu = [pick(['delete', 'move', 'flag', 'spam'])].filter((group) => group.length > 0)
   const headerMenu = [
     pick(['replyAll', 'forward', 'forwardAttachment']),
-    pick(['copy', 'flag', 'spam', 'filterLike']),
+    pick(['copy', 'filterLike']),
     pick(['download', 'print', 'raw']),
   ].filter((group) => group.length > 0)
 
@@ -872,18 +872,6 @@ export function MessageView({
                 actions={
                   compact && !listSelecting ? (
                     <div className="flex shrink-0 items-center gap-0.5 self-start">
-                      {headerReply?.kind === 'command' && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={headerReply.label}
-                          disabled={headerReply.disabled}
-                          onClick={headerReply.onSelect}
-                        >
-                          {headerReply.icon}
-                        </Button>
-                      )}
                       {headerMenu.length > 0 && (
                         <PaneMenu
                           label={t('reading.actions.more')}
@@ -910,6 +898,7 @@ export function MessageView({
         <PaneBottomBar
           label={t('reading.actions.messageActions')}
           actions={listSelecting ? [] : bottomActions}
+          menuGroups={listSelecting || bottomMenu.length === 0 ? null : bottomMenu}
         />
       )}
 

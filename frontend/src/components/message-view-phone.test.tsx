@@ -82,64 +82,78 @@ async function renderPhoneMessage() {
   await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
 }
 
-// In the order a person meets them: filing first in the bar, replies first in the menu.
-const BAR = ['Archive', 'Delete', 'Mark as unread', 'Move to']
+// In the order a person meets them. The bar keeps what is done message after message in the
+// thumb's reach; Delete waits in its More, away from a stray tap.
+const BAR = ['Archive', 'Mark as unread', 'Reply', 'More']
+const BAR_MORE = ['Delete', 'Move to', 'Flag', 'Report spam']
 const HEADER_MENU = [
   'Reply all',
   'Forward',
   'Forward as attachment',
   'Copy to',
-  'Flag',
-  'Report spam',
   'Filter mail like this',
   'Download',
   'Print',
   'View source',
 ]
 
-/** The bottom bar's cells by accessible name (the bar is the toolbar holding Archive). */
-function barNames(): string[] {
+/** The bottom bar (the toolbar holding Archive). */
+function bottomBar(): HTMLElement {
   const bar = screen
     .getAllByRole('toolbar', { name: 'Message actions' })
     .find((toolbar) => within(toolbar).queryByRole('button', { name: 'Archive' }) !== null)
   expect(bar).toBeDefined()
-  return within(bar as HTMLElement)
+  return bar as HTMLElement
+}
+
+function barNames(): string[] {
+  return within(bottomBar())
     .getAllByRole('button')
     .map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '')
 }
 
-async function headerMenuNames(): Promise<string[]> {
-  const heading = screen.getByRole('heading', { level: 1, name: 'Hello' })
-  // The header's own More, beside Reply; the top bar has none on a phone.
-  const more = screen.getAllByRole('button', { name: 'More' })
-  expect(more).toHaveLength(1)
-  expect(heading.compareDocumentPosition(more[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  fireEvent.click(more[0])
+async function sheetRows(open: HTMLElement): Promise<string[]> {
+  fireEvent.click(open)
   const sheet = await screen.findByRole('dialog')
-  return Array.from(sheet.querySelectorAll<HTMLElement>('[data-sheet-row]')).map(
+  const rows = Array.from(sheet.querySelectorAll<HTMLElement>('[data-sheet-row]')).map(
     (row) => row.querySelector('span')?.textContent ?? row.textContent ?? '',
   )
+  fireEvent.keyDown(sheet, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  return rows
+}
+
+/** The header's own More: the one outside the bottom bar, after the subject. */
+function headerMore(): HTMLElement {
+  const heading = screen.getByRole('heading', { level: 1, name: 'Hello' })
+  const more = screen.getAllByRole('button', { name: 'More' }).filter((button) => !bottomBar().contains(button))
+  expect(more).toHaveLength(1)
+  expect(heading.compareDocumentPosition(more[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  return more[0]
 }
 
 describe('MessageView on a phone', () => {
-  it('puts Archive, Delete, Unread and Move in the bottom bar', async () => {
+  it('puts Archive, Unread, Reply and More in the bottom bar', async () => {
     await renderPhoneMessage()
     expect(barNames()).toEqual(BAR)
     expect(screen.getByRole('button', { name: 'Mark as unread' })).toHaveTextContent(/^Unread$/)
   })
 
-  it('answers from the header: Reply, and More with the rest', async () => {
+  it("keeps Delete, Move, Flag and Spam in the bar's More", async () => {
     await renderPhoneMessage()
-    expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
-    expect(await headerMenuNames()).toEqual(HEADER_MENU)
+    expect(await sheetRows(within(bottomBar()).getByRole('button', { name: 'More' }))).toEqual(BAR_MORE)
+  })
+
+  it("puts the one message's actions in its header menu, with no Reply beside it", async () => {
+    await renderPhoneMessage()
+    expect(screen.getAllByRole('button', { name: 'Reply' })).toHaveLength(1)
+    expect(await sheetRows(headerMore())).toEqual(HEADER_MENU)
   })
 
   it('shows no action twice and no Open in new window', async () => {
     await renderPhoneMessage()
-    const bar = barNames()
-    const menu = await headerMenuNames()
-    expect(bar.filter((name) => menu.includes(name))).toEqual([])
-    expect(menu).not.toContain('Reply')
-    expect(screen.queryByText('Open in new window')).not.toBeInTheDocument()
+    const everywhere = [...barNames(), ...(await sheetRows(within(bottomBar()).getByRole('button', { name: 'More' }))), ...(await sheetRows(headerMore()))]
+    expect(everywhere.filter((name, index) => everywhere.indexOf(name) !== index)).toEqual([])
+    expect(everywhere).not.toContain('Open in new window')
   })
 })
