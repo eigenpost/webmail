@@ -804,7 +804,7 @@ export function MessageView({
   // Delete, Unread, Move) ; Reply sits on the header with everything else
   // in its menu beside it.
   const allActions = [...toolbarGroups.flat(), ...menuGroups.flat()]
-  const pick = (ids: string[]) => allActions.filter((action) => ids.includes(action.id))
+  const pick = (ids: string[]) => ids.flatMap((id) => allActions.filter((action) => action.id === id))
   const bottomActions = pick(['archive', 'restore', 'delete', 'markUnread', 'move']).map((action) =>
     action.id === 'markUnread' ? { ...action, short: t('list.row.unread') } : action,
   )
