@@ -1,8 +1,7 @@
 # Upgrading
 
-Each release publishes `ghcr.io/imapio/webmail:<version>` and `ghcr.io/imapio/webmail-migrate:<version>`,
-and moves `latest`. Pin the version in `IMAPIO_VERSION`, so the machine changes only when you say. Read
-the release notes first.
+Each release publishes `ghcr.io/imapio/webmail:<version>` and moves `latest`. Pin the version in
+`IMAPIO_VERSION`, so the machine changes only when you say. Read the release notes first.
 
 ## Upgrade
 
@@ -25,7 +24,7 @@ across the upgrade keeps working, and asks for a reload when it needs a file the
 
 ## Going back
 
-Migrations only move forward, and an older `migrate` image refuses a database a newer one has changed,
+Migrations only move forward, and an older version's `migrate` refuses a database a newer one has changed,
 so the stack won't start on the old version alone. Go back with the dump from step 1:
 
 1. Set `IMAPIO_VERSION` back to the release you came from in `.env.prod`, and put back that release's `compose.prod.yaml` if you

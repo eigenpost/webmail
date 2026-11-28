@@ -35,12 +35,11 @@ phones, settings and keyboard shortcuts.
 
 You need a mail server (IMAP and SMTP; ManageSieve for filters; see the
 [tested mail servers](docs/hosting/mail-servers.md)), a machine with Docker or Podman, and a domain with
-HTTPS. The published images are `ghcr.io/imapio/webmail` and `ghcr.io/imapio/webmail-migrate`,
-for x86 and ARM.
+HTTPS. The published image is `ghcr.io/imapio/webmail`, for x86 and ARM.
 
 ```sh
 mkdir -p /opt/imapio && cd /opt/imapio
-base=https://raw.githubusercontent.com/imapio/webmail/v0.4.1
+base=https://raw.githubusercontent.com/imapio/webmail/v0.4.2
 curl -fsSLO "$base/compose.prod.yaml"
 curl -fsSLO "$base/.env.prod.example"
 curl -fsSLO "$base/backend/imapio.example.yaml"

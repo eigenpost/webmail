@@ -34,7 +34,7 @@ Postgres comes with the compose file; you don't install it.
 | Service | What it does |
 |---|---|
 | `postgres` | Imapio's database, in the `pgdata` volume. |
-| `migrate` | The image `ghcr.io/imapio/webmail-migrate`: brings the database schema up to the same version, then exits. Runs before every start of the backend. |
+| `migrate` | The webmail image run as `migrate`: brings the database schema up to the same version, then exits. Runs before every start of the backend. |
 | `backend` | The image `ghcr.io/imapio/webmail`: the API and the app on one port, published on `127.0.0.1:8090` by default. |
 | `caddy` | Optional (`COMPOSE_PROFILES=caddy`): takes ports 80 and 443 and gets the certificate. |
 | `keys`, `config`, `invite` | One-off tools (`run --rm`): the keyset, the access lists, invitations. |

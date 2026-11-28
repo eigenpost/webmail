@@ -1,5 +1,5 @@
-# A version tag publishes ghcr.io/imapio/webmail and its migrations, ghcr.io/imapio/webmail-migrate,
-# for x86 and ARM, tagged with the version and latest. The tag goes on main, after the checks passed there.
+# A version tag publishes ghcr.io/imapio/webmail, which carries its own database migrations, for x86
+# and ARM, tagged with the version and latest. The tag goes on main, after the checks passed there.
 name: release
 
 on:
@@ -37,13 +37,6 @@ jobs:
           tags: |
             type=semver,pattern={{version}},value=${{ inputs.tag }}
             type=raw,value=latest
-      - id: migrate-meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ghcr.io/${{ github.repository }}-migrate
-          tags: |
-            type=semver,pattern={{version}},value=${{ inputs.tag }}
-            type=raw,value=latest
       # The Dockerfile cross-compiles, so arm64 builds without emulation.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -55,13 +48,3 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      # The same version's database migrations, which the stack runs before the webmail starts.
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: docker/backend.Dockerfile
-          target: migrate
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.migrate-meta.outputs.tags }}
-          labels: ${{ steps.migrate-meta.outputs.labels }}
