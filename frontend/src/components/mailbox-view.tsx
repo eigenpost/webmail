@@ -274,6 +274,9 @@ function MailboxView({
   const moveStartOrders = useRef(new Map<string, ListRow[]>())
   // The open message as each reading-pane move started, by row key, for its Undo.
   const movedRows = useRef(new Map<string, ListRow>())
+  // The message open when the pane moved it away, and the one that opened in its place (null for
+  // the list): an Undo reopens the first while the second is still what's on screen.
+  const reopenOnUndo = useRef<{ moved: ListRow; next: string | null } | null>(null)
 
   // Read when a lookup fails: offline, a message the cache can't paint isn't kept here.
   const offlineReason = useOfflineReason()
@@ -1108,7 +1111,26 @@ function MailboxView({
   function handleMessageRemoved(next: ListRow | null) {
     // "After archive/delete: back to the list".
     if (next && preferenceOf(preferences, 'afterMove') !== 'list') showMessage(next, true)
-    else go(listPath(), true)
+    else closeMessagePane()
+  }
+
+  /** The pane moved the open message `moved` away: the next opens as after a row's move, and Undo
+   * can bring `moved` back. */
+  function afterPaneMove(moved: ListRow, next: ListRow | null) {
+    const opensNext = next !== null && preferenceOf(preferences, 'afterMove') !== 'list'
+    reopenOnUndo.current = { moved, next: opensNext ? keyOf(next) : null }
+    handleMessageRemoved(next)
+  }
+
+  /** An Undo put the message the pane moved away back as `restored`: it opens again, unless the
+   * person has since opened something else. */
+  function reopenRestored(restored: ListRow) {
+    const pending = reopenOnUndo.current
+    reopenOnUndo.current = null
+    if (pending === null) return
+    const open = selectedRef.current
+    if ((open === null ? null : keyOf(open)) !== pending.next) return
+    showMessage(restored, true)
   }
 
   /** Called by `MessageView`'s header archive/delete actions — those act on the
@@ -1121,18 +1143,14 @@ function MailboxView({
     moveStartOrders.current.delete(key)
     const listNext = messageListRef.current?.removeMessage(folder, uid) ?? null
     // Another message was opened while this one moved: keep it.
-    if (selectedRef.current === null || keyOf(selectedRef.current) !== key) return
-    // One pane at a time: back to the list, where the bottom message offers Undo.
-    if (historyRef.current.singlePane) {
-      closeMessagePane()
-      return
-    }
+    const open = selectedRef.current
+    if (open === null || keyOf(open) !== key) return
     // "Next" comes from the order before the request; a live removal may already
     // have dropped it from the list.
     const next = startOrder?.some((row) => keyOf(row) === key)
       ? nextStillListed(startOrder, key, orderRef.current, preferenceOf(preferences, 'afterMove'))
       : listNext
-    handleMessageRemoved(next)
+    afterPaneMove(open, next)
   }
 
   function handleMoveStart(folder: string, uid: number) {
@@ -1149,19 +1167,32 @@ function MailboxView({
     const open = selectedRef.current
     // Another message was opened while this one moved: keep it.
     if (open === null || !memberKeys.includes(keyOf(open))) return
-    if (historyRef.current.singlePane) {
-      closeMessagePane()
+    afterPaneMove(open, listNext)
+  }
+
+  /** The open conversation's Undo moved its members back (`restored`, by their UIDs before the
+   * move): the list reloads, and the conversation opens again under its new UID. */
+  function handleConversationRestored(restored: { uid: number; newUid: number; uidValidity?: number }[]) {
+    messageListRef.current?.applyLive.reload()
+    const moved = reopenOnUndo.current?.moved
+    const back = moved && restored.find((member) => member.uid === moved.message.uid)
+    if (!moved || !back) {
+      reopenOnUndo.current = null
       return
     }
-    handleMessageRemoved(listNext)
+    reopenRestored({ ...moved, message: { ...moved.message, uid: back.newUid }, uidValidity: back.uidValidity ?? moved.uidValidity })
   }
 
   /** The pane's Undo moved `folder:uid` back as `newUid`: the list puts its row back. */
   function handleMessageRestored(folder: string, uid: number, newUid: number | null, uidValidity?: number) {
     const key = rowKey(folder, uid)
-    const opened = movedRows.current.get(key)?.message
+    const openedRow = movedRows.current.get(key)
+    const opened = openedRow?.message
     movedRows.current.delete(key)
     messageListRef.current?.restoreMessage(folder, uid, newUid, uidValidity, opened)
+    if (openedRow && newUid !== null && reopenOnUndo.current?.moved.message.uid === uid) {
+      reopenRestored({ ...openedRow, message: { ...openedRow.message, uid: newUid }, uidValidity: uidValidity ?? openedRow.uidValidity })
+    } else reopenOnUndo.current = null
   }
 
   // The active account's address is compose's From; every connected mailbox's
@@ -1743,7 +1774,7 @@ function MailboxView({
                         composeOnLoad={composeOnLoad}
                         onComposeStarted={() => setPendingCompose(null)}
                         onMoved={handleConversationMoved}
-                        onRestored={() => messageListRef.current?.applyLive.reload()}
+                        onRestored={handleConversationRestored}
                         onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
                         onFoldersChanged={refetchFolders}
                         onMarkedUnread={backToListUnread}

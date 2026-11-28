@@ -197,6 +197,10 @@ type Hub struct {
 	// notifiers holds one notifier per user with a notification stream
 	// open, by user id.
 	notifiers map[string]*notifier
+
+	// moved is the mail this server's own moves put into a folder, which
+	// is no news to anyone: see MovedIn.
+	moved movedIn
 }
 
 // NewHub returns a hub using p for its sessions.

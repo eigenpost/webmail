@@ -116,8 +116,8 @@ export interface ConversationViewProps {
   onComposeStarted?: () => void
   /** The conversation (all its member keys) moved out of the folder. */
   onMoved?: (memberKeys: string[]) => void
-  /** An Undo moved it back. */
-  onRestored?: () => void
+  /** An Undo moved it back: each member's UID before the move, and its new one, in `folder`. */
+  onRestored?: (restored: { uid: number; newUid: number; uidValidity?: number }[]) => void
   /** Its read or flag state changed here; the list's row follows. */
   onStateChanged?: (memberKeys: string[], state: { unread?: boolean; flagged?: boolean }) => void
   onFoldersChanged?: () => void
@@ -541,7 +541,7 @@ export function ConversationView({
               sourceFolder: folder,
               destFolder,
               spam: kind === 'spam',
-              moves: succeeded.map((r) => ({ newUid: r.newUid ?? 0, destUidValidity: r.uidValidity })),
+              moves: succeeded.map((r) => ({ uid: r.uid, newUid: r.newUid ?? 0, destUidValidity: r.uidValidity })),
             }
           : null
       const action = move === null ? undefined : { label: t('notices.undo'), onAction: () => undoMove(move) }
@@ -590,7 +590,14 @@ export function ConversationView({
         )
       }
       if (failedCount > 0) report({ tone: 'danger', text: t('reading.conversationView.notRestored', { count: failedCount }), startedAt })
-      onRestored?.()
+      onRestored?.(
+        results.flatMap((r) => {
+          const moved = move.moves.find((m) => m.newUid === r.uid)
+          return r.error !== null || r.newUid == null || moved === undefined
+            ? []
+            : [{ uid: moved.uid, newUid: r.newUid, uidValidity: r.uidValidity }]
+        }),
+      )
       onFoldersChanged?.()
     } catch (err) {
       const targetGone = (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)

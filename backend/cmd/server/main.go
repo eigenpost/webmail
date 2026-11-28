@@ -425,7 +425,17 @@ func main() {
 		if store != nil {
 			imapOpts = append(imapOpts, api.WithAuthservID(authservFor(operatorConfig, store)))
 		}
-		mux.Handle("/api/v1/accounts/", requireAuth(api.NewImapHandlers(resolveIMAPEngine, imapOpts...)))
+		// The mail endpoints' moves are told to the live hub (set up below, when
+		// live updates are on), so mail the person puts back in a folder isn't
+		// announced as new.
+		resolveMailEngine := func(ctx context.Context, accountID string) (imap.Engine, error) {
+			engine, err := resolveIMAPEngine(ctx, accountID)
+			if err != nil {
+				return nil, err
+			}
+			return live.RecordMoves(engine, hub, accountID), nil
+		}
+		mux.Handle("/api/v1/accounts/", requireAuth(api.NewImapHandlers(resolveMailEngine, imapOpts...)))
 
 		// --- Live updates ---
 		//
