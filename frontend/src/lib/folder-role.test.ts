@@ -126,7 +126,8 @@ describe('ignoresReadState', () => {
   })
 })
 
-describe('folderDisplayName (contract vectors)', () => {
+// These cases pin how folder names show.
+describe('folderDisplayName', () => {
   it.each<[string, FolderRole | null, string]>([
     ['INBOX', 'inbox', 'Inbox'],
     ['Sent Items', 'sent', 'Sent'],
@@ -146,7 +147,7 @@ describe('folderDisplayName (contract vectors)', () => {
   })
 })
 
-// The folder sort vectors from the contract.
+// The folder sort vectors (docs/api/folders-and-search.md#test-vectors-folder-sort).
 describe('sortFolders (contract vectors)', () => {
   const names = (list: string[], order: string[] | null) =>
     sortFolders(

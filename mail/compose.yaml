@@ -16,7 +16,7 @@ services:
       interval: 2s
       retries: 30
 
-  # ManageSieve for filters and the auto-reply (specs/023 R7): user test / testpass. Mail still
+  # ManageSieve for filters and the auto-reply: user test / testpass. Mail still
   # arrives in Greenmail, so in dev an auto-reply is saved and read back but never fires.
   dovecot:
     build: ../docker/dovecot

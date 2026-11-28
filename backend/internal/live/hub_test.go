@@ -895,7 +895,8 @@ func TestHub_ServerEventsReachEveryStreamOfTheAccount(t *testing.T) {
 
 // TestHub_RecoveryWakesBackedOffWatch: a watch waiting out a long restart
 // backoff reconnects as soon as a probe finds the server back, and sends
-// reload (contract vector "Server answers again after backed-off watch").
+// reload (vector "Server answers again after backed-off watch" in
+// docs/api/live-and-notifications.md#test-vectors-server-state).
 func TestHub_RecoveryWakesBackedOffWatch(t *testing.T) {
 	e := newEnv(t)
 	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
@@ -951,7 +952,8 @@ func TestHub_RecoveryRestartsWatchOnOldSession(t *testing.T) {
 	}
 }
 
-// TestHub_NewFolderFailsFastWhileUnreachable is the contract's fail fast for
+// TestHub_NewFolderFailsFastWhileUnreachable is the fail fast of
+// docs/api/live-and-notifications.md#server-state for
 // the events route: opening a folder not yet watched while the account's
 // server is not answering fails at once with imap_unavailable; the watch
 // stays in its grace period so the account is still probed, and once the

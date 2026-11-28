@@ -10,8 +10,7 @@ import (
 // type alias, not a new definition) from internal/imap's error taxonomy:
 // connection/auth/capability failures mean exactly the same thing on the
 // Sieve side as they do on the IMAP/SMTP side, so the REST layer's
-// errors.Is/errors.As branching (contracts/rest-api.md's shared error
-// taxonomy) works identically against one canonical set of sentinel types
+// errors.Is/errors.As branching (docs/api/errors.md) works identically against one canonical set of sentinel types
 // instead of needing to check a third independent set. A bare *ErrUnsupported
 // (no Capability set beyond "ManageSieve") at connect time means the server
 // has no ManageSieve support at all. Type aliases (rather

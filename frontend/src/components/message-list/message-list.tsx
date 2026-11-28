@@ -4,7 +4,7 @@
 /**
  * `MessageList` renders the live message summary list for a folder (via `useMessages`),
  * with "load more" cursor pagination on the `before` `FetchWindow` field
- * (contracts/rest-api.md: `GET .../messages?limit=&before=`). Since `useMessages` only
+ * (docs/api/messages.md#list-messages: `GET .../messages?limit=&before=`). Since `useMessages` only
  * ever reflects the *latest* fetched window/page, the loaded pages, previews,
  * selection and active row live in the list-state reducer (`list-state.ts`).
  *
@@ -578,7 +578,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   // Cursors off the last loaded page (`list.pages`): ListMessages sorts by envelope
   // date rather than uid, so `before`/`beforeDate` travel together
-  // (contracts/rest-api.md). Single-flight through `pageBusy`; nothing loads on past
+  // (docs/api/messages.md#list-messages). Single-flight through `pageBusy`; nothing loads on past
   // a failed page until Retry.
   function handleLoadMore() {
     if (pageBusy.current || list.pages.error || list.rows.length === 0 || list.pages.before === null) return
@@ -804,7 +804,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   // "Select all visible" means exactly what's currently rendered — the
   // folder's loaded rows, or the search results when a search is actually showing
-  // (not errored) — never every message the folder holds (spec.md's Edge Cases).
+  // (not errored) — never every message the folder holds.
   const shown = isShowingSearchResults ? search : list
   const shownDispatch = dispatchTo(isShowingSearchResults)
   const selection = shown.selection

@@ -174,7 +174,7 @@ func TestPreferences_SignedOut(t *testing.T) {
 }
 
 // TestPreferences_ContractVectors runs every vector in
-// contracts/preferences.md "Test vectors" through PATCH, each from its
+// docs/api/preferences.md#test-vectors-preferences through PATCH, each from its
 // stored-before document.
 func TestPreferences_ContractVectors(t *testing.T) {
 	big := `{"future":"` + strings.Repeat("x", auth.MaxPreferencesBytes) + `"}`

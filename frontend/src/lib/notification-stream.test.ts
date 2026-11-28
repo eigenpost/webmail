@@ -1,4 +1,4 @@
-/** Reading the new-mail stream (contracts/notifications.md §1). */
+/** Reading the new-mail stream (docs/api/live-and-notifications.md#new-mail-stream). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 import type { OpenEventStreamOptions } from '@/lib/event-stream'

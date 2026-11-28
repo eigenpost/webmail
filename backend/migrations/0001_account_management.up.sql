@@ -1,18 +1,15 @@
 -- 0001_account_management.up.sql
 --
--- Schema for feature 003 (Account Management: Multi-Tenant Login &
--- Multi-Account), per specs/003-account-management/data-model.md. Applied
--- with golang-migrate (external CLI tool, quickstart.md Prerequisites) --
--- this file is plain, hand-written, auditable SQL, no ORM migration DSL
--- (research.md §2).
+-- Imapio's users, their mail accounts, two-factor credentials, sessions
+-- and the administrators' recovery audit trail. Applied with golang-migrate;
+-- this file is plain, hand-written, auditable SQL, no ORM migration DSL.
 --
 -- None of these tables store mail content (folders/messages/scripts) --
--- that remains the mail server's sole source of truth, unchanged by this
--- feature (Constitution Principle II).
+-- that remains the mail server's sole source of truth.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- users: one distinct logged-in identity (data-model.md "User").
+-- users: one distinct logged-in identity.
 --
 -- primary_account_id is nullable at the schema level (and its FK to
 -- mail_accounts is added below, after mail_accounts exists) purely to break
@@ -20,7 +17,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 -- (internal/auth/postgres_store.go) always inserts the User row, then the
 -- primary Mail Account row, then sets primary_account_id, all inside one
 -- transaction, so a fully-created User row is never actually left with a
--- null primary_account_id in practice (data-model.md's atomicity note).
+-- null primary_account_id in practice.
 CREATE TABLE users (
     id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     primary_account_id UUID,
@@ -28,10 +25,9 @@ CREATE TABLE users (
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- mail_accounts: one configured IMAP/SMTP/Sieve connection profile
--- (data-model.md "Mail Account"). IMAP fields are mandatory; SMTP/Sieve
--- fields are optional (nullable), mirroring feature 002's "not every
--- account configuration needs every protocol wired" reality.
+-- mail_accounts: one configured IMAP/SMTP/Sieve connection profile. IMAP
+-- fields are mandatory; SMTP/Sieve fields are optional (nullable), since
+-- not every account has every protocol wired.
 CREATE TABLE mail_accounts (
     id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     owner_user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -60,15 +56,13 @@ CREATE TABLE mail_accounts (
     created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
 
-    -- A person can't configure the exact same mailbox twice (data-model.md
-    -- validation rules); NOT globally unique across different Users
-    -- (shared-mailbox case, research.md §6).
+    -- A person can't configure the exact same mailbox twice; NOT globally
+    -- unique across different Users, who may share a mailbox.
     CONSTRAINT mail_accounts_owner_host_username_unique
         UNIQUE (owner_user_id, imap_host, imap_username)
 );
 
--- Exactly one is_primary = true row per owner_user_id (data-model.md
--- cross-entity invariant), enforced as a partial unique index rather than a
+-- Exactly one is_primary = true row per owner_user_id, enforced as a partial unique index rather than a
 -- plain UNIQUE constraint since is_primary = false rows are unrestricted.
 CREATE UNIQUE INDEX mail_accounts_one_primary_per_owner
     ON mail_accounts (owner_user_id)
@@ -80,8 +74,8 @@ ALTER TABLE users
     ADD CONSTRAINT users_primary_account_id_fkey
         FOREIGN KEY (primary_account_id) REFERENCES mail_accounts(id);
 
--- two_factor_credentials: present only while a User has 2FA enabled
--- (data-model.md "Two-Factor Credential"). One-to-one with users via
+-- two_factor_credentials: present only while a User has 2FA enabled.
+-- One-to-one with users via
 -- user_id as primary key.
 CREATE TABLE two_factor_credentials (
     user_id                  UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -91,10 +85,9 @@ CREATE TABLE two_factor_credentials (
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- two_factor_recovery_codes: child table holding RecoveryCodeHashes
--- (data-model.md's "or a child table, implementation detail" — chosen here
--- for per-code single-use tracking). Salted hashes only -- these are only
--- ever verified, never recovered in plaintext (research.md §5).
+-- two_factor_recovery_codes: child table holding RecoveryCodeHashes, a
+-- table rather than a column so each code is single-use on its own. Salted
+-- hashes only -- these are only ever verified, never recovered in plaintext.
 CREATE TABLE two_factor_recovery_codes (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -106,9 +99,8 @@ CREATE TABLE two_factor_recovery_codes (
 CREATE INDEX two_factor_recovery_codes_user_id_idx
     ON two_factor_recovery_codes (user_id);
 
--- sessions: a bounded-lifetime authenticated login session
--- (data-model.md "Session"). Token is the opaque, random primary key --
--- never logged (research.md §4).
+-- sessions: a bounded-lifetime authenticated login session. Token is the
+-- opaque, random primary key -- never logged.
 CREATE TABLE sessions (
     token      TEXT PRIMARY KEY,
     user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -119,8 +111,7 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_user_id_idx ON sessions (user_id);
 
 -- recovery_action_records: write-only audit trail for an administrator's
--- recovery action on another User's account (data-model.md "Recovery
--- Action Record", FR-020). No update/delete path from application code.
+-- recovery action on another User's account. No update/delete path from application code.
 CREATE TABLE recovery_action_records (
     id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     administrator_user_id  UUID NOT NULL REFERENCES users(id),

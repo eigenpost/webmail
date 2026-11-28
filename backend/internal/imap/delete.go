@@ -9,10 +9,9 @@ import (
 )
 
 // PermanentDelete permanently removes one message that is already in the
-// account's Trash folder. Implements Engine.PermanentDelete
-// (contracts/engine.go.md: permanent delete
-// is only available for messages already in Trash -- every other folder's
-// delete still just moves to Trash, via the existing Move method). Trash is
+// account's Trash folder. Implements Engine.PermanentDelete: permanent
+// delete is only available for messages already in Trash -- every other
+// folder's delete still just moves to Trash, via the existing Move method. Trash is
 // resolved internally via ResolveSpecialFolder -- this method takes no
 // folder argument, so it cannot be used to hard-delete from any other
 // folder. Returns ErrUnsupported if Trash cannot be resolved (mirrors

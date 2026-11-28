@@ -136,7 +136,7 @@ func (r *sieveRoutes) stored(t *testing.T, name string) sieve.SieveScript {
 }
 
 // TestAutoReply_Integration_ScriptRoutes keeps the block through the script
-// routes (contracts/essentials.md "Script routes"), on a server that compiles
+// routes (docs/api/filters-and-auto-reply.md#test-vectors-script-routes), on a server that compiles
 // every script it is given.
 func TestAutoReply_Integration_ScriptRoutes(t *testing.T) {
 	r := newSieveRoutes(t)

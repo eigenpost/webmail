@@ -194,8 +194,7 @@ func (s *Server) nextUIDLocked(idx int) uint32 {
 // named per rest to s.folders. Responds NO
 // if a folder with that name already exists, mirroring real IMAP server
 // CREATE rejection behavior -- exercised by Session.CreateFolder's "server
-// rejects the name" contract case (contracts/search-folder-api.md's 409
-// conflict).
+// rejects the name" case (409 conflict at the REST layer).
 func (s *Server) handleCreate(w *bufio.Writer, tag, rest string) {
 	name := unquoteIMAPString(firstToken(rest))
 

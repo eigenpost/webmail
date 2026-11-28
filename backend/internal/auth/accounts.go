@@ -29,8 +29,7 @@ func (s *service) fillSieve(ctx context.Context, userID, accountID, address stri
 }
 
 // toAccountSummary maps a Store-level MailAccount to the caller-facing
-// AccountSummary -- never carries a Secret field (contracts/auth-engine.go.md's
-// behavioral contract).
+// AccountSummary -- never carries a Secret field.
 func toAccountSummary(a MailAccount) AccountSummary {
 	return AccountSummary{
 		ID:               a.ID,
@@ -293,8 +292,8 @@ func (s *service) RemoveAccount(ctx context.Context, userID string, accountID st
 // still-incorrect update leaves the existing stored secret(s)/
 // CredentialStatus untouched (no partial write).
 //
-// Only the secrets are updated (contracts/auth-api.md, "Updates the stored
-// connection secret(s)"), so each check dials the STORED host, port, TLS
+// Only the secrets are updated
+// (docs/api/accounts.md#update-connection-settings), so each check dials the STORED host, port, TLS
 // mode and username of that protocol; the host/port/username in the
 // request are ignored (otherwise a request pointing at
 // a server that accepts any password would store a junk secret). Only the

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Contract vectors: the sign-in contract's "Matching test vectors", first
-// table, verbatim.
+// Contract vectors: docs/api/server-config.md#test-vectors-address-patterns,
+// first table, verbatim.
 func TestPatternMatchContractVectors(t *testing.T) {
 	tests := []struct {
 		pattern string

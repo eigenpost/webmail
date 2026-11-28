@@ -57,8 +57,9 @@ func wantSkipped(t *testing.T, what string, err error) {
 // TestEarlyProbe_FailingProbeFailsStalledRequest: a request whose command
 // has gone silent gets an early probe; when the probe finds the server
 // not answering, the account goes unreachable and the request fails at
-// once, long before the 30 s command timeout (contract vector "request
-// command silent 5 s, probe fails").
+// once, long before the 30 s command timeout (vector "request command
+// silent 5 s, probe fails" in
+// docs/api/live-and-notifications.md#test-vectors-server-state).
 func TestEarlyProbe_FailingProbeFailsStalledRequest(t *testing.T) {
 	cases := []struct {
 		name        string

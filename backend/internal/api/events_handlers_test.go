@@ -147,7 +147,8 @@ func TestEvents_StreamsEvents(t *testing.T) {
 	}
 }
 
-// TestEvents_StreamOpensWhileUnreachable is the contract vector "Stream
+// TestEvents_StreamOpensWhileUnreachable is the
+// docs/api/live-and-notifications.md#test-vectors-server-state vector "Stream
 // opens while unreachable": the
 // server event follows ": connected", without an id.
 func TestEvents_StreamOpensWhileUnreachable(t *testing.T) {

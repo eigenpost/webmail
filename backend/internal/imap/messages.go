@@ -12,10 +12,9 @@ import (
 )
 
 // ListMessages returns message summaries for the given folder, most recent
-// first, bounded by window. Implements Engine.ListMessages
-// (contracts/engine.go.md). Per the contract, this issues a live IMAP round
-// trip on every call (SELECT/EXAMINE as needed, then FETCH) and never caches
-// results across calls.
+// first, bounded by window. Implements Engine.ListMessages with a live IMAP
+// round trip on every call (SELECT/EXAMINE as needed, then FETCH); results
+// are never cached across calls.
 //
 // History (2026-08-08): this used to FETCH every message in
 // the folder ("1:*") on every call and apply window client-side afterward --

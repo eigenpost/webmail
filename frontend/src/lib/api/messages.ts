@@ -311,7 +311,7 @@ export async function setFlagsUids(
  * GET /api/v1/accounts/{accountID}/folders/{folder}/messages?limit=&before=&beforeDate=
  *
  * `before`/`beforeDate` together form the keyset-pagination cursor
- * (contracts/rest-api.md): the list is sorted by `envelope.date`, not `uid`, so
+ * (docs/api/messages.md#list-messages): the list is sorted by `envelope.date`, not `uid`, so
  * continuing pagination requires both — `before` alone is not a valid cursor for
  * this endpoint (see message-list.tsx's `handleLoadMore`, which sources both from
  * the last loaded message rather than just its `uid`).

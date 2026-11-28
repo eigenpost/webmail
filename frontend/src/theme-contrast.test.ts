@@ -93,14 +93,14 @@ describe('theme contrast', () => {
     })
   })
 
-  it('the default brand pair is the contract’s neutral one', () => {
+  it('the default brand pair is the neutral one', () => {
     expect(resolve('light', '--brand')).toBe('oklch(0.205 0 0)')
     expect(resolve('light', '--brand-foreground')).toBe('oklch(0.985 0 0)')
     expect(resolve('dark', '--brand')).toBe('oklch(0.922 0 0)')
     expect(resolve('dark', '--brand-foreground')).toBe('oklch(0.205 0 0)')
   })
 
-  // The measured values recorded in DESIGN.md and contracts/ui.md, so those tables stay true.
+  // The measured values recorded in DESIGN.md, so that table stays true.
   it.each<[Theme, string, string, number]>([
     ['light', '--muted-foreground', '--background', 6.0],
     ['light', '--muted-foreground', '--muted', 5.5],

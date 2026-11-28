@@ -311,8 +311,8 @@ func TestActivateScript_NoContent(t *testing.T) {
 }
 
 // TestActivateScript_Deactivate proves the reserved "-" name maps to
-// SETACTIVE "" (deactivate-all), per contracts/rest-api.md's activate
-// endpoint doc.
+// SETACTIVE "" (deactivate-all), per
+// docs/api/filters-and-auto-reply.md#activate-a-script.
 func TestActivateScript_Deactivate(t *testing.T) {
 	manager := &fakeManager{
 		SetActiveFunc: func(cfg sieve.SieveConfig, name string) error {

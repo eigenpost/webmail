@@ -105,7 +105,7 @@ func inviteErrorText(err error) string {
 	var unavailable *mailadmin.ErrUnavailable
 	switch {
 	case errors.Is(err, auth.ErrInvitationsOff):
-		return "invitations aren't set up: they need systemMail, IMAPIO_MAIL_ADMIN_KEY and manage.invitations (docs/deploy.md)"
+		return "invitations aren't set up: they need systemMail, IMAPIO_MAIL_ADMIN_KEY and manage.invitations (docs/hosting/accounts.md#invitations)"
 	case errors.Is(err, auth.ErrDomainNotAllowed):
 		return "this domain can't take invitations: check manage.invitations, the sign-in lists, and that the mail server hosts it"
 	case errors.Is(err, auth.ErrAddressTaken):
@@ -115,7 +115,7 @@ func inviteErrorText(err error) string {
 	case errors.Is(err, auth.ErrLinkInvalid):
 		return "no such invitation"
 	case errors.Is(err, mailadmin.ErrForbidden):
-		return "the mail server refused the key: check its permissions (docs/deploy.md)"
+		return "the mail server refused the key: check its permissions (docs/hosting/accounts.md#preparing-stalwart)"
 	case errors.As(err, &unavailable):
 		return "the mail server didn't answer: " + err.Error()
 	default:

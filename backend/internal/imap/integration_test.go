@@ -45,7 +45,7 @@ func integrationConfig(t *testing.T) SessionConfig {
 	pass := os.Getenv("IMAPIO_TEST_IMAP_PASS")
 
 	if host == "" || portStr == "" || user == "" || pass == "" {
-		t.Skip("set IMAPIO_TEST_IMAP_HOST/_PORT/_USER/_PASS to run integration tests against a real IMAP server (see quickstart.md §2)")
+		t.Skip("set IMAPIO_TEST_IMAP_HOST/_PORT/_USER/_PASS to run integration tests against a real IMAP server (make test-integration sets them, see compose.test.yaml)")
 	}
 
 	port, err := strconv.Atoi(portStr)

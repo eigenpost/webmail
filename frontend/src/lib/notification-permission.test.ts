@@ -1,4 +1,4 @@
-/** This browser's side of notifications (contracts/notifications.md §3). */
+/** This browser's side of notifications (docs/api/pages-and-branding.md#browser-storage, docs/api/preferences.md#notifications). */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   dismissOffer,

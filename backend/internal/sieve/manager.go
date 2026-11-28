@@ -12,9 +12,6 @@ import (
 // internal/smtp.Sender do (the hand-rolled client applies the identical
 // blocking-call-in-goroutine, select-on-ctx.Done() pattern, since
 // ManageSieve, like SMTP, has no native context support).
-//
-// See contracts/sieve-engine.go.md for the authoritative interface contract
-// this type must match exactly.
 type Manager interface {
 	// ListScripts returns every script name and its active flag for the
 	// account, without fetching content.

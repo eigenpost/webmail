@@ -17,8 +17,7 @@ import (
 // TestPermanentDelete_UIDExpunge proves Session.PermanentDelete resolves
 // Trash internally, flags the target UID \Deleted, and removes exactly that
 // message via UID EXPUNGE when the server advertises UIDPLUS -- leaving
-// every other message (in Trash or elsewhere) untouched (contracts/
-// engine.go.md).
+// every other message (in Trash or elsewhere) untouched.
 func TestPermanentDelete_UIDExpunge(t *testing.T) {
 	folders := []fakeFolder{
 		{

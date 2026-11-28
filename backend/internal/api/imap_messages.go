@@ -220,7 +220,7 @@ func parseUIDsQuery(w http.ResponseWriter, q url.Values) (uids []uint32, ok bool
 	return uids, true
 }
 
-// searchResultResponse mirrors one entry of contracts/search-folder-api.md's
+// searchResultResponse mirrors one entry of the
 // GET .../search "results" array shape.
 type searchResultResponse struct {
 	Folder      string          `json:"folder"`

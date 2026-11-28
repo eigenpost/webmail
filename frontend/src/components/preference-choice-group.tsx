@@ -6,7 +6,7 @@
  * control unbound, for an option whose change needs more than a save (new-mail notifications ask
  * the browser first).
  *
- * `description` is the one muted line under the label (contracts/ui.md "Settings copy");
+ * `description` is the one muted line under the label;
  * `renderChoice` replaces a choice's label with its own content (examples), and
  * `choiceExtraEm` is roughly how much wider that content is than the label.
  *

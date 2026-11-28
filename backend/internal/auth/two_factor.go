@@ -12,7 +12,7 @@ import (
 )
 
 // pendingLogin is the ephemeral, in-memory record backing a
-// PendingLoginToken (contracts/auth-engine.go.md's ErrTwoFactorRequired):
+// PendingLoginToken (ErrTwoFactorRequired):
 // it has no persisted entity -- it is a short-lived
 // intermediate step between Login and CompleteTwoFactorLogin, not a Session
 // and not something any other Store consumer needs to see, so it is kept
@@ -34,8 +34,7 @@ type pendingLogin struct {
 const pendingLoginTTL = 5 * time.Minute
 
 // beginPendingLogin records a new pending two-factor login for userID and
-// returns its opaque token (contracts/auth-engine.go.md's
-// ErrTwoFactorRequired.PendingLoginToken).
+// returns its opaque token (ErrTwoFactorRequired.PendingLoginToken).
 func (s *service) beginPendingLogin(userID, subject string) (string, error) {
 	token, err := GenerateSessionToken()
 	if err != nil {

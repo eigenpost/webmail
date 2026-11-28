@@ -399,8 +399,7 @@ func (s *service) issueSession(ctx context.Context, userID string) (Session, err
 	return session, nil
 }
 
-// Logout implements Service.Logout: idempotent, per
-// contracts/auth-engine.go.md.
+// Logout implements Service.Logout: idempotent.
 func (s *service) Logout(ctx context.Context, token string) error {
 	if err := ctx.Err(); err != nil {
 		return err

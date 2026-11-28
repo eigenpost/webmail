@@ -34,7 +34,7 @@ import (
 // Peek throughout: never sets \Seen. A non-zero uidValidity is checked
 // like SetFlags' (ErrUIDValidityChanged).
 //
-// Locking discipline (see contracts/engine.go.md): the
+// Locking discipline: the
 // returned reader is still pulling bytes off the wire after this method
 // returns, and s.mu serializes commands onto the one connection, so the
 // streaming FETCH acquires s.mu and, on success, transfers the still-held

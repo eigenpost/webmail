@@ -61,7 +61,8 @@ const plain = (text: string) => text.replace(/\s/g, ' ')
 const at = (year: number, month: number, day: number, hour: number, minute: number) =>
   new Date(year, month - 1, day, hour, minute).toISOString()
 
-describe('formatMessageDate (contract vectors)', () => {
+// These cases pin how a message's date shows.
+describe('formatMessageDate', () => {
   const now = new Date(2026, 9, 22, 15, 0)
 
   it.each<[string, string]>([

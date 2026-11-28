@@ -29,7 +29,7 @@ type correspondent struct {
 }
 
 // CorrespondentsCache keeps each account's computed list for
-// correspondentsTTL. It is disposable (constitution: caches are
+// correspondentsTTL. It is disposable (a cache is always
 // rebuildable): nothing in it is persisted. Forget drops an account's
 // entry when the account changes or is removed.
 type CorrespondentsCache struct {

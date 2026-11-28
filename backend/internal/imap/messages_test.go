@@ -717,9 +717,8 @@ func TestWindowSortedUIDs(t *testing.T) {
 
 // TestListMessages_LiveRoundTripEveryCall proves ListMessages performs a
 // live IMAP round trip on every call rather than caching results across
-// calls (contracts/engine.go.md: "ListFolders and ListMessages MUST issue a
-// live IMAP round-trip every call; this package MUST NOT cache results
-// across calls in a way that could serve stale data as current"). Mirrors
+// calls (the mail server is the source of truth, so this package never
+// serves a cached listing as current). Mirrors
 // TestListFolders_LiveRoundTripEveryCall.
 func TestListMessages_LiveRoundTripEveryCall(t *testing.T) {
 	initial := []fakeFolder{

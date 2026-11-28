@@ -10,8 +10,7 @@ import (
 // (via type alias, not a new definition) from internal/imap's error
 // taxonomy: connection/auth/extension-negotiation failures mean exactly
 // the same thing on the SMTP side as they do on the IMAP side, so the REST
-// layer's errors.Is/errors.As branching (contracts/rest-api.md's shared
-// error taxonomy) works identically against one canonical set of sentinel
+// layer's errors.Is/errors.As branching (docs/api/errors.md) works identically against one canonical set of sentinel
 // types instead of needing to check two independent sets. Type aliases
 // (rather than `var ErrX = imap.ErrX`, which isn't valid for these struct
 // types anyway) keep errors.As matching against *imap.ErrReauthRequired

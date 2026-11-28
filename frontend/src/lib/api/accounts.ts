@@ -6,7 +6,7 @@ import { DEFAULT_BASE_URL, authorizedFetch, throwApiError } from './core'
  * GET /api/v1/accounts
  *
  * Lists the caller's own Mail Accounts, unwrapping the `{ accounts: [...] }` envelope
- * per contracts/frontend-api.md's Accounts section. Goes through `authorizedFetch` —
+ * per docs/api/accounts.md#list-accounts. Goes through `authorizedFetch` —
  * bearer-token-authenticated, per the access-token hardening amendment.
  */
 export async function listAccounts(baseUrl: string = DEFAULT_BASE_URL): Promise<AccountListItem[]> {

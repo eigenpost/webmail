@@ -96,7 +96,7 @@ function calendarDaysBetween(earlier: Date, later: Date): number {
 }
 
 /**
- * The message pane's date (the contract's date vectors pin it):
+ * The message pane's date (its tests pin it):
  * "Today 11:21", "Yesterday 09:02", weekday and time within the last 6 days ("Tue 14:05"),
  * day and short month this year ("12 Oct"), else with the year ("12 Oct 2025"). Local
  * calendar days; times and names per `locale` (default `formatLocale()`). Unparseable input is

@@ -7,8 +7,9 @@ import (
 )
 
 // maxCreateFolderNameLength mirrors internal/imap's maxFolderNameLength --
-// this handler-layer check is the "client-side minimal check" contracts/
-// search-folder-api.md documents as producing 400 bad_request, distinct
+// this handler-layer check is the "client-side minimal check"
+// docs/api/folders-and-search.md#create-a-folder documents as producing
+// 400 bad_request, distinct
 // from internal/imap.CreateFolder's own defense-in-depth validation (which,
 // if ever reached with an invalid name by some other caller, surfaces as a
 // plain wrapped error mapped to 409 conflict instead -- see
@@ -69,7 +70,7 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 }
 
 // specialFolderOrNil picks kind out of folders (imap.SpecialFolderIn),
-// returning nil when no folder matches: contracts/rest-api.md's
+// returning nil when no folder matches: the folder list's
 // specialFolders value is null in that case, not an error.
 func specialFolderOrNil(folders []imap.Folder, kind imap.SpecialFolder) *string {
 	name, err := imap.SpecialFolderIn(folders, kind)
@@ -112,7 +113,7 @@ func handleEnsureSpecialFolder(resolve ImapResolver) http.HandlerFunc {
 }
 
 // handleCreateFolder implements POST /api/v1/accounts/{accountID}/folders
-// (contracts/search-folder-api.md). name's non-empty/length check is
+// (docs/api/folders-and-search.md#create-a-folder). name's non-empty/length check is
 // the "client-side minimal check" the contract documents as a 400
 // bad_request, performed here before any Engine call -- mirroring this
 // file's existing uid/limit/q param validation pattern.
@@ -140,7 +141,7 @@ func handleCreateFolder(resolve ImapResolver) http.HandlerFunc {
 				return
 			}
 
-			// contracts/search-folder-api.md: 201 Created with the same
+			// 201 Created with the same
 			// folderResponse shape as GET .../folders. Engine.CreateFolder
 			// returns only an error (no Folder value for the newly created
 			// mailbox), so this reports the request-known name with every
@@ -159,7 +160,7 @@ func handleCreateFolder(resolve ImapResolver) http.HandlerFunc {
 
 // handleRenameFolder implements
 // PATCH /api/v1/accounts/{accountID}/folders/{folder...}
-// (contracts/search-folder-api.md).
+// (docs/api/folders-and-search.md#rename-a-folder).
 func handleRenameFolder(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
@@ -184,7 +185,7 @@ func handleRenameFolder(resolve ImapResolver) http.HandlerFunc {
 
 // handleDeleteFolder implements
 // DELETE /api/v1/accounts/{accountID}/folders/{folder...}
-// (contracts/search-folder-api.md).
+// (docs/api/folders-and-search.md#delete-a-folder).
 func handleDeleteFolder(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
@@ -202,7 +203,7 @@ func handleDeleteFolder(resolve ImapResolver) http.HandlerFunc {
 
 // handleSubscribeFolder implements
 // POST /api/v1/accounts/{accountID}/folders/{folder}/subscribe
-// (contracts/search-folder-api.md).
+// (docs/api/folders-and-search.md#subscribe-and-unsubscribe).
 func handleSubscribeFolder(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
@@ -220,7 +221,7 @@ func handleSubscribeFolder(resolve ImapResolver) http.HandlerFunc {
 
 // handleUnsubscribeFolder implements
 // POST /api/v1/accounts/{accountID}/folders/{folder}/unsubscribe
-// (contracts/search-folder-api.md).
+// (docs/api/folders-and-search.md#subscribe-and-unsubscribe).
 func handleUnsubscribeFolder(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")

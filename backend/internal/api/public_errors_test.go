@@ -16,7 +16,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
-// assertNoServerName is contracts/essentials.md §6's check: no response body
+// assertNoServerName is the check in docs/api/errors.md#test-vectors-no-server-names: no response body
 // names the mail server, in any field.
 func assertNoServerName(t *testing.T, body string) {
 	t.Helper()

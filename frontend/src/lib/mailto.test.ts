@@ -1,4 +1,4 @@
-/** The contract's mailto vectors. */
+/** The mailto vectors (docs/api/pages-and-branding.md#test-vectors-mailto-links). */
 import { describe, expect, it } from 'vitest'
 import { parseMailto, type MailtoFields } from './mailto'
 

@@ -23,7 +23,7 @@ var (
 	ErrAddressTaken = errors.New("auth: address taken")
 	// ErrMailAdminKeyTooPowerful means the configured key could change other
 	// accounts' passwords, so Imapio won't use it.
-	ErrMailAdminKeyTooPowerful = errors.New("auth: the mail server key can change passwords; give it only the permissions in docs/deploy.md")
+	ErrMailAdminKeyTooPowerful = errors.New("auth: the mail server key can change passwords; give it only the permissions in docs/hosting/accounts.md#preparing-stalwart")
 )
 
 // InvitationState is where an invitation stands.

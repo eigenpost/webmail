@@ -57,7 +57,8 @@ describe('parseMailRoute', () => {
     })
   })
 
-  describe('contract vectors', () => {
+  // These cases pin how an old or odd mail address reads.
+  describe('address vectors', () => {
     it('/mail/INBOX/12 stays', () => {
       expect(parseMailRoute('/mail/INBOX/12', '', ACCOUNTS)).toEqual({
         folder: 'INBOX',
@@ -170,6 +171,7 @@ describe('searchOf / withSearch', () => {
 })
 
 describe('filters in the address', () => {
+  // docs/api/folders-and-search.md#test-vectors-mail-address-filters
   describe('contract vectors', () => {
     it.each([
       ['?unread=1', { query: '', scope: 'folder', filters: { unread: true } }],

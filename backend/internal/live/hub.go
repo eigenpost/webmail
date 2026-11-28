@@ -391,7 +391,7 @@ func (h *Hub) Subscribe(ctx context.Context, userID string, cfg imap.SessionConf
 	w, ok := h.watches[key]
 	if !ok {
 		// At the account's cap a watch ends first (its streams close and
-		// reconnect, contracts/live-events.md), so watches never hold the
+		// reconnect, docs/api/live-and-notifications.md#folder-events), so watches never hold the
 		// sessions the account's requests need. The new watch connects
 		// once that one has given its session back.
 		after := h.makeRoomLocked(cfg.AccountID)

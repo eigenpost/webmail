@@ -61,7 +61,7 @@ func integrationSMTPConfig(t *testing.T) (SMTPConfig, string) {
 	apiPortStr := os.Getenv("IMAPIO_TEST_SMTP_API_PORT")
 
 	if host == "" || portStr == "" || apiPortStr == "" {
-		t.Skip("set IMAPIO_TEST_SMTP_HOST/_PORT/_API_PORT to run integration tests against a real SMTP catcher (see quickstart.md Amendment §6)")
+		t.Skip("set IMAPIO_TEST_SMTP_HOST/_PORT/_API_PORT to run integration tests against a real SMTP catcher (make test-integration sets them, see compose.test.yaml)")
 	}
 
 	port, err := strconv.Atoi(portStr)

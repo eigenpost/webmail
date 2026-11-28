@@ -156,8 +156,8 @@ func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, co
 
 // DeleteScript implements Manager by issuing DELETESCRIPT (RFC 5804 §2.10).
 // Deleting the currently-active script is refused by the server and
-// surfaces as ScriptRejected, not a client-side pre-check
-// (contracts/sieve-engine.go.md's "no client-side enforcement" rule).
+// surfaces as ScriptRejected, not a client-side pre-check: the mail server
+// is the only validator (docs/api/filters-and-auto-reply.md).
 func (c *Client) DeleteScript(ctx context.Context, cfg SieveConfig, name string) error {
 	cn, _, err := connect(ctx, cfg)
 	if err != nil {

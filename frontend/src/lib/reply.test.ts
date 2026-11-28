@@ -162,7 +162,7 @@ describe('replyRecipients', () => {
 })
 
 describe('replySubject', () => {
-  // Contract vectors, verbatim.
+  // Vectors from docs/api/compose-and-drafts.md#test-vectors-reply-and-forward, verbatim.
   it.each([
     ['Lunch', 'Re: Lunch'],
     ['Re: Lunch', 'Re: Lunch'],
@@ -196,7 +196,7 @@ describe('replySubject', () => {
 })
 
 describe('forwardSubject', () => {
-  // Contract vectors, verbatim.
+  // Vectors from docs/api/compose-and-drafts.md#test-vectors-reply-and-forward, verbatim.
   it.each([
     ['Lunch', 'Fwd: Lunch'],
     ['Re: Lunch', 'Fwd: Re: Lunch'],
@@ -255,7 +255,7 @@ describe('attributionLine', () => {
 describe('conversationReferences', () => {
   const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `<r${from + i}@x>`)
 
-  // Contract vectors, verbatim.
+  // Vectors from docs/api/compose-and-drafts.md#test-vectors-reply-and-forward, verbatim.
   it.each<[string | undefined, string, string[]]>([
     [undefined, '<a@x>', ['<a@x>']],
     ['<r1@x> <r2@x>', '<a@x>', ['<r1@x>', '<r2@x>', '<a@x>']],

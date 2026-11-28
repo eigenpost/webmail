@@ -159,9 +159,8 @@ func TestListFolders_Mapping(t *testing.T) {
 
 // TestListFolders_LiveRoundTripEveryCall proves ListFolders performs a live
 // IMAP round trip on every call rather than caching results across calls
-// (contracts/engine.go.md: "ListFolders and ListMessages MUST issue a live
-// IMAP round-trip every call; this package MUST NOT cache results across
-// calls in a way that could serve stale data as current").
+// (the mail server is the source of truth, so this package never serves a
+// cached listing as current).
 //
 // It does this by reconfiguring the fake server's folder topology between
 // two ListFolders calls on the same Session and asserting the second call

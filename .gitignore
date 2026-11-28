@@ -29,7 +29,7 @@ frontend/.vite/
 /config/
 # Secrets the dev stacks hand each other, such as the dev Stalwart's key.
 /.dev/
-# Production's keyset: the keys that seal stored passwords (docs/deploy.md, Keys).
+# Production's keyset: the keys that seal stored passwords (docs/hosting/keys.md).
 /keys/
 
 # --- Editor / OS ---
@@ -48,3 +48,6 @@ pnpm-debug.log*
 # --- Claude / Specify local state ---
 .claude/settings.local.json
 .impeccable/
+
+# A server binary built in place by `go build` inside cmd/server.
+backend/cmd/server/server

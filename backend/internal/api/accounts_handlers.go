@@ -11,7 +11,7 @@ import (
 )
 
 // NewAccountsHandlers builds an http.Handler serving the account-management
-// endpoints from contracts/auth-api.md: GET/POST /api/v1/accounts,
+// endpoints from docs/api/accounts.md#mail-accounts: GET/POST /api/v1/accounts,
 // DELETE /api/v1/accounts/{accountID},
 // PUT /api/v1/accounts/{accountID}/credentials and
 // PUT /api/v1/accounts/{accountID}/password. Every handler requires an
@@ -75,8 +75,8 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
-// accountSummaryResponse mirrors one entry of contracts/auth-api.md's
-// GET /api/v1/accounts list shape (also used standalone as
+// accountSummaryResponse mirrors one entry of the
+// GET /api/v1/accounts list shape (docs/api/accounts.md#list-accounts) (also used standalone as
 // POST /api/v1/accounts's 201 Created body).
 type accountSummaryResponse struct {
 	ID               string `json:"id"`
@@ -230,7 +230,7 @@ func handleListAccounts(service auth.Service) http.HandlerFunc {
 	}
 }
 
-// connectionConfigRequestBody mirrors one of contracts/auth-api.md's
+// connectionConfigRequestBody mirrors one of the
 // POST /api/v1/accounts request's "imap"/"smtp"/"sieve" sub-objects.
 type connectionConfigRequestBody struct {
 	Host     string `json:"host"`
@@ -240,8 +240,8 @@ type connectionConfigRequestBody struct {
 	Secret   string `json:"secret"` // never logged
 }
 
-// accountConfigRequestBody mirrors contracts/auth-api.md's
-// POST /api/v1/accounts request shape: IMAP required, SMTP/Sieve optional
+// accountConfigRequestBody mirrors the
+// POST /api/v1/accounts request shape (docs/api/accounts.md#add-an-account): IMAP required, SMTP/Sieve optional
 // (nil/omitted if not configured for this account).
 type accountConfigRequestBody struct {
 	IMAP  connectionConfigRequestBody  `json:"imap"`
@@ -410,7 +410,7 @@ func writeAddAccountError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // handleUpdateCredentials implements PUT /api/v1/accounts/{accountID}/credentials
-// (contracts/auth-api.md): same request shape as
+// (docs/api/accounts.md#update-connection-settings): same request shape as
 // POST /api/v1/accounts, 204 No Content on success (CredentialStatus reset
 // to "ok"), 422 invalid_account on a failed live re-validation, 404
 // not_found for any other failure (account doesn't exist or isn't the

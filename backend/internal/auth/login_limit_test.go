@@ -328,7 +328,7 @@ func TestTwoFactorLimitDisabled(t *testing.T) {
 	}
 }
 
-// TestIPKey is contracts/essentials.md §5's table, plus what can't be a key.
+// TestIPKey is docs/api/server-config.md#test-vectors-client-key, plus what can't be a key.
 func TestIPKey(t *testing.T) {
 	tests := []struct {
 		client string

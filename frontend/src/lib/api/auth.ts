@@ -12,7 +12,7 @@ import { DEFAULT_BASE_URL, authorizedFetch, send, throwApiError } from './core'
  * POST /api/v1/auth/login
  *
  * Validates mailbox credentials live and, on success, sets the session cookie
- * (`credentials: 'include'` per contracts/frontend-api.md's Auth section). Resolves
+ * (`credentials: 'include'` per docs/api/accounts.md#sign-in). Resolves
  * with either `{status: 'ok', userId}` or `{status: 'two_factor_required',
  * pendingLoginToken}` — both are documented success outcomes, not thrown errors.
  * Throws `ApiError{status: 401, code: 'invalid_credentials'}`,
@@ -58,7 +58,7 @@ export async function completeTwoFactorLogin(
 
 /**
  * POST /api/v1/auth/logout — 204 No Content, idempotent (succeeds even if already
- * logged out, per contracts/frontend-api.md's Auth section, so this never throws on
+ * logged out, per docs/api/accounts.md#sign-out, so this never throws on
  * a repeat call as long as the server responds 2xx).
  */
 export async function logout(baseUrl: string = DEFAULT_BASE_URL): Promise<void> {

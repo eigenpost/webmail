@@ -80,7 +80,8 @@ describe('parseColour', () => {
   })
 })
 
-describe('adaptMailColours (contract test vectors)', () => {
+// These cases pin how a mail's own colours change in dark mode.
+describe('adaptMailColours', () => {
   it('turns a white page dark and its black text light', () => {
     const doc = mail('<div id="sheet" style="background-color:#ffffff"><p id="text" style="color:#000000">Hi</p></div>')
     expect(computed(doc, 'sheet').background).toEqual(page)

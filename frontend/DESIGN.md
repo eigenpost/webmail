@@ -19,7 +19,7 @@ Only the default tokens: `background`, `foreground`, `card`, `muted`, `muted-for
 
 ## Brand
 
-A client brand is set per domain in the operator file (`docs/deploy.md`): name, logo, accent, and
+A client brand is set per domain in the operator file ([brand settings](../docs/hosting/configuration.md#serversbrand)): name, logo, accent, and
 optionally dark-mode surfaces, text, borders, a highlight and the radius. It reaches the page through
 `/brand.js`, which sets these tokens:
 

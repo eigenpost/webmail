@@ -1,4 +1,4 @@
-# Translating Imapio
+# Translating Imapio webmail
 
 Imapio's interface is translated one language at a time. A language is its own files and nothing else, so
 any number of languages can be worked on at once.

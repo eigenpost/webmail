@@ -76,8 +76,8 @@ var ErrSignInRefused = fmt.Errorf("%w: refused by the sign-in lists", ErrUnauthe
 // live pre-flight connectivity check fails for any of its configured
 // protocols (IMAP required, SMTP/Sieve optional), mirroring
 // internal/smtp.ErrInvalidMessage's "a struct type wrapping the specific
-// validation failure" shape and mapping to contracts/auth-api.md's 422
-// invalid_account response at the handler layer.
+// validation failure" shape and mapping to the 422
+// invalid_account response (docs/api/accounts.md#add-an-account) at the handler layer.
 type ErrInvalidAccount struct {
 	// Err is the underlying live-check failure -- typically an
 	// *imap.ErrUnavailable/*imap.ErrReauthRequired, or the smtp/sieve
@@ -98,19 +98,17 @@ func (e *ErrInvalidAccount) Unwrap() error {
 // ErrInvalidCode is returned by VerifyTwoFactor (a wrong code from the
 // authenticator app during enrollment, or no enrollment currently pending)
 // and by CompleteTwoFactorLogin's handler-level mapping of a wrong/missing
-// TOTP or recovery code (contracts/auth-api.md's 422 invalid_code response
-// for POST /api/v1/auth/2fa/verify; CompleteTwoFactorLogin itself returns
-// the shared ErrInvalidCredentials for its own wrong-code case, per
-// contracts/auth-api.md's "same generic code as the first step" note for
-// POST /api/v1/auth/login/2fa).
+// TOTP or recovery code (the 422 invalid_code response for
+// POST /api/v1/auth/2fa/verify; CompleteTwoFactorLogin itself returns the
+// shared ErrInvalidCredentials for its own wrong-code case, the same generic
+// code as the first step, docs/api/accounts.md#second-factor).
 var ErrInvalidCode = fmt.Errorf("auth: invalid two-factor code")
 
 // ErrTwoFactorNotEnabled is returned by RegenerateRecoveryCodes when userID
 // has no active Two-Factor Credential to regenerate recovery codes for.
-// Not part of contracts/auth-engine.go.md's explicit error list; mapped at
-// the handler layer to the existing 404 not_found code (reusing an existing
-// code rather than inventing a new one) since
-// there is nothing to regenerate, mirroring "doesn't exist" semantics.
+// Mapped at the handler layer to the existing 404 not_found code
+// (reusing an existing code rather than inventing a new one) since there
+// is nothing to regenerate, mirroring "doesn't exist" semantics.
 var ErrTwoFactorNotEnabled = fmt.Errorf("auth: two-factor authentication is not enabled")
 
 // ErrInvalidAccessToken is returned by TokenSigner.VerifyAccessToken when

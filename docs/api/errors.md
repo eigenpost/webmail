@@ -1,0 +1,127 @@
+# Errors
+
+Every error body is `{"error": "<code>", "message": "<text>"}`. Some add fields: `field` (the request field a
+validation error is about), `rejected` (`send_rejected`), `signInAt` (`wrong_address`), `id`
+(`contact_exists`). `Retry-After` accompanies every `429`.
+
+`message` is for logs and display. Clients branch on `error`; the frontend shows its own translation of the
+code where it has one, else `message`.
+
+## Mail, folder, send, draft and Sieve routes
+
+| Code | Status | When |
+|---|---|---|
+| `bad_request` | 400 | Malformed path or query parameter (UID, `limit`, cursor, flags, previews, events, search filters), or a malformed body on the message and folder routes |
+| `invalid_request` | 400 | A send, draft, schedule, signature, preference, filter, auto-reply, contact or push body fails validation; usually with `field` |
+| `not_found` | 404 | Folder, message UID, part, Sieve script, schedule, signature or contact does not exist, or the account isn't the caller's. **Only** for these |
+| `unsupported_extension` | 404 | The server lacks a capability the action needs (for example no UIDPLUS for a safe single-message delete, no ManageSieve, live updates turned off). `422` on `PUT .../auto-reply` |
+| `sieve_not_configured` | 404 | The account has no Sieve server |
+| `draft_gone` | 409 | The draft being replaced, or a draft named by `draftUid` with `keepAttachments`, no longer exists |
+| `conflict` | 409 | The mail server refused a folder name (already exists, naming policy) |
+| `protected_folder` | 409 | Rename or delete of a special-use folder |
+| `reauth_required` | 409 | The mail server refused the stored credentials; the account needs a new password. **Not** an Imapio session problem: clients must not refresh their token on it |
+| `uid_validity_changed` | 409 | The request's `uidValidity` differs from the folder's current one; nothing changed |
+| `smtp_not_configured` | 409 | The account has no outgoing server |
+| `filter_action_unavailable` | 409 | A filter rule uses an action the server can't run |
+| `schedule_busy` | 409 | Send now or cancel on a scheduled message that is being sent |
+| `too_many_signatures` | 409 | A 21st signature |
+| `batch_too_large` | 413 | A bulk action over 500 targets, or previews for over 100 UIDs |
+| `payload_too_large` | 413 | A request body over its limit (64 KiB JSON, 1 MiB Sieve script, 35 MiB compose, 768 KiB signatures) |
+| `send_rejected` | 422 | The SMTP server refused the message or every recipient; carries `rejected` |
+| `script_rejected` | 422 | The Sieve server refused the script |
+| `no_junk_folder` | 422 | A spam action on an account with no junk folder |
+| `imap_unavailable` | 502 | The mail server is unreachable or timed out; returned at once while the account's server is known not to answer; also a draft saved whose new UID the server didn't report |
+| `internal_error` | 500 | Anything not listed: database, decryption, a closed pool, an unexpected server reply |
+
+### Bulk per-target errors
+
+Bulk actions answer `200` with one result per target. A failed target's `error` is one of:
+
+- `uid_validity_changed: …` (starts with the code);
+- `already_there`: the target is already in the destination (spam, not spam);
+- `not_in_trash`: a permanent delete outside the account's Trash;
+- otherwise one of the fixed messages below.
+
+## Account, sign-in and access routes
+
+| Code | Status | When |
+|---|---|---|
+| `unauthenticated` | 401 | Missing, expired or invalid session or access token, or a user the sign-in lists now refuse (their session is deleted). The only code that should trigger a token refresh |
+| `invalid_credentials` | 401 | Sign-in or its second step failed; one generic answer for a wrong password, an unknown address, a refused address and a domain with no servers. `422` on `PUT .../accounts/{accountID}/password` |
+| `too_many_attempts` | 429 | A sign-in, two-factor, forgotten-password or password-check limit is reached; with `Retry-After` |
+| `wrong_address` | 403 | The mailbox's domain signs in at its own address; carries `signInAt` |
+| `administrator_required` | 403 | An administrator route called by someone else |
+| `account_not_allowed` | 403 | Adding a mailbox the add-account lists refuse |
+| `verification_required` | 403 | An action that needs a `grant` got none or an invalid one |
+| `primary_account_immutable` | 400 | Removing the primary account |
+| `invalid_account` | 422 | Connection details failed the live check, or a secret was sent for a protocol the account has no settings for |
+| `discovery_failed` | 422 | No servers found for the address being added |
+| `invalid_code` | 422 | A wrong two-factor, recovery or emailed code |
+| `invalid_password` | 422 | A wrong mail password where the session is otherwise valid |
+| `password_needed` | 422 | A password change verified without the password while Imapio's stored copy is out of date |
+| `password_rejected` | 422 | The mail server refused the new password; `message` is its reason |
+| `two_factor_required` | 422 | A password reset that needs the person's two-factor code |
+| `invalid_address` | 422 | A recovery or invitation address that is empty, malformed or one of the person's own mailboxes |
+| `domain_not_allowed` | 422 | An invitation for a domain that isn't on the mail server or that the sign-in lists refuse |
+| `no_recovery_address` | 409 | An emailed code asked for with no confirmed recovery address |
+| `reset_unavailable` | 409 | A reset whose stored password is out of date, or whose credential has administrator power |
+| `address_taken` | 409 | An invitation or acceptance for a mailbox that already exists |
+| `link_invalid` | 410 | An emailed link that is expired, used, superseded or unknown, all alike |
+| `unsupported` | 404 | The server can't do this here: no system mail, no password change for this mailbox, no invitations set up |
+
+`two_factor_required` is also a login `status` value, and `needs_update` an account's `credentialStatus`; neither
+is an error code there.
+
+## Contacts and push
+
+| Code | Status | When |
+|---|---|---|
+| `contacts_unavailable` | 502 | The server's address book can't be reached |
+| `contact_exists` | 409 | An address is already saved; carries the existing contact's `id` |
+| `too_many_contacts` | 409 | The address book already holds 10,000 contacts |
+| `too_large` | 413 | An import over 5,000 cards or 5 MB |
+| `push_endpoint_refused` | 400 | A push endpoint that isn't https or isn't an allowed push service |
+| `push_disabled` | 409 | The operator turned push off |
+
+## Messages that never name a mail server
+
+No response body names a mail server: not `message`, not `sentCopyError`, not any other field. Errors the mail
+server caused carry a fixed message, and the underlying error goes only to the server log. Every 5xx carries a
+generic text instead: `internal error` for a 500, `Mail server not responding.` for other 5xx (so a
+`502 imap_unavailable` reads `Mail server not responding.`). The texts in the tables below reach clients through
+4xx bodies, bulk per-target errors and `sentCopyError`.
+
+The fixed messages, by code:
+
+| Code | `message` |
+|---|---|
+| `reauth_required` | `Sign-in to the mail server failed` |
+| `unsupported_extension` | `Not supported by the mail server` |
+| `not_found` | `Not found` |
+| `protected_folder` | `System folders can't be changed` |
+| `conflict` (folder create/rename refused) | `The mail server refused this name` |
+| `draft_gone` | `Draft no longer exists` |
+| `invalid_account` | by its cause: did not respond / sign-in failed / not supported / `Refused by the mail server` |
+| `send_rejected` | `Refused by the mail server`; `rejected` keeps the addresses, each reason `Refused by the mail server` (also in a partly delivered send's `rejected`) |
+| `sieve_not_configured` | `No filter server for this account` |
+| bulk per-target `error` | `uid_validity_changed: …`, `already_there`, else one of the messages above |
+| `sentCopyError` | `Sent, but not saved to Sent` |
+| any 5xx | generic, as before (`writeJSON`) |
+
+Two exceptions keep text the person needs:
+
+- `PUT .../auto-reply` refused by the server answers the fixed `The mail server rejected the auto-reply`.
+- On the Sieve script routes, `script_rejected` keeps the server's reason about the script
+  (`sieve: script "x" rejected: …`), so the person can fix the script they wrote.
+
+### Test vectors: no server names
+
+| Underlying error (log only) | Body `message` |
+|---|---|
+| `dial tcp mail.example.net:993: i/o timeout` | `Mail server did not respond` |
+| `dial tcp 192.0.2.7:4190: connection refused` | `Mail server did not respond` |
+| `NO [AUTHENTICATIONFAILED] mail.example.net rejected` | `Sign-in to the mail server failed` |
+| sent, then APPEND to Sent fails at `imap.example.net` | `sentCopyError`: `Sent, but not saved to Sent` |
+
+A test runs every error writer with these inputs and checks that the body contains neither `example.net` nor
+`192.0.2.7`.
