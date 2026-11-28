@@ -36,11 +36,8 @@ import {
   FlagIcon,
   FlagOffIcon,
   FolderInputIcon,
-  ForwardIcon,
   MailIcon,
   MailOpenIcon,
-  ReplyAllIcon,
-  ReplyIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   Trash2Icon,
@@ -871,28 +868,18 @@ export function ConversationView({
       : []),
   ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
-  // On a phone the conversation's actions sit at the bottom, within the thumb's reach: Archive and
-  // Delete, Reply (to the newest open message) with Reply all and Forward in its own menu, and the
-  // rest in More. The top bar keeps Back, Previous and Next.
-  const noCard = newestExpandedKey === null
-  const bottomActions = conversationGroup.filter((action) => action.id === 'archive' || action.id === 'delete')
-  const [bottomReply, ...bottomReplyMenu] = needingServer(
-    [
-      paneCommand('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void newestExpanded()?.reply(), {
-        disabled: noCard,
-      }),
-      paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void newestExpanded()?.replyAll(), {
-        disabled: noCard,
-      }),
-      paneCommand('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void newestExpanded()?.forward(), {
-        disabled: noCard,
-      }),
-    ],
-    offlineReason,
-  )
-  const bottomMenu = [conversationGroup.filter((action) => !bottomActions.includes(action)), ...menuGroups].filter(
-    (group) => group.length > 0,
-  )
+  // On a phone the bottom bar holds what is done to conversation after conversation (Archive,
+  // Delete, Read or Unread, Move) between Previous and Next; Flag and Spam go in each message's
+  // own menu, beside its Reply.
+  const menuActions = menuGroups.flat()
+  const unreadShort = (action: PaneAction): PaneAction =>
+    action.id === 'markUnread' ? { ...action, short: t('list.row.unread') } : action
+  const bottomActions = [
+    ...conversationGroup.filter((action) => action.id === 'archive' || action.id === 'delete'),
+    ...menuActions.filter((action) => action.id === 'markRead' || action.id === 'markUnread').map(unreadShort),
+    ...menuActions.filter((action) => action.id === 'move'),
+  ]
+  const cardConversationActions = compact ? conversationGroup.filter((action) => action.id === 'flag' || action.id === 'spam') : undefined
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -902,7 +889,7 @@ export function ConversationView({
         <PaneToolbar
           onBack={onBack !== undefined && (singlePane || backLabel !== undefined) ? onBack : undefined}
           backLabel={backLabel}
-          showNavigation={showNavigation}
+          showNavigation={showNavigation && !compact}
           onPrevious={onPrevious}
           onNext={onNext}
           hasPrevious={hasPrevious}
@@ -1009,6 +996,7 @@ export function ConversationView({
                       onComposeStarted={onComposeStarted}
                       onOpenInWindow={onOpenInWindow && (() => onOpenInWindow(member))}
                       onFoldersChanged={onFoldersChanged}
+                      conversationActions={cardConversationActions}
                     />
                   ) : (
                     <CollapsedCard
@@ -1028,9 +1016,10 @@ export function ConversationView({
         <PaneBottomBar
           label={t('reading.actions.conversationActions')}
           actions={listSelecting ? [] : bottomActions}
-          reply={bottomReply}
-          replyMenu={bottomReplyMenu}
-          menuGroups={listSelecting || bottomMenu.length === 0 ? null : bottomMenu}
+          onPrevious={showNavigation ? onPrevious : undefined}
+          onNext={showNavigation ? onNext : undefined}
+          hasPrevious={hasPrevious}
+          hasNext={hasNext}
         />
       )}
 

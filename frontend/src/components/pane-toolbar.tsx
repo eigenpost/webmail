@@ -6,7 +6,7 @@
  * (`message-view.tsx`) and the conversation (`conversation-view.tsx`).
  */
 import { Fragment, useRef, useState, type ReactElement, type Ref } from 'react'
-import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, MoreVerticalIcon, XIcon } from 'lucide-react'
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon, MoreVerticalIcon, XIcon } from 'lucide-react'
 import { ActionSheet } from '@/components/ui/action-sheet'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,7 +22,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Unavailable, UnavailableMenuItem } from '@/components/unavailable'
 import { useTouch } from '@/hooks/use-touch'
-import { getLanguage, useT } from '@/i18n'
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { FOLDS, paneCommand, paneMenuGroups, type LabelRoom, type PaneAction } from './pane-action'
 
@@ -166,6 +166,7 @@ export function PaneMenu({
   trigger,
   tooltip = true,
   onOpen,
+  startOn,
 }: {
   label: string
   groups: PaneAction[][]
@@ -175,6 +176,8 @@ export function PaneMenu({
   tooltip?: boolean
   /** Runs as the menu opens, before it renders `groups`. */
   onOpen?: () => void
+  /** On touch, the id of a folder action whose list the sheet opens on. */
+  startOn?: string
 }) {
   const touch = useTouch()
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -189,7 +192,7 @@ export function PaneMenu({
             setSheetOpen(true)
           },
         })}
-        <ActionSheet open={sheetOpen} onOpenChange={setSheetOpen} groups={paneMenuGroups(shown)} />
+        <ActionSheet open={sheetOpen} onOpenChange={setSheetOpen} groups={paneMenuGroups(shown)} startOn={startOn} />
       </>
     )
   }
@@ -231,7 +234,7 @@ function BarButton({ action, className }: { action: PaneAction; className?: stri
   const content = (
     <>
       {action.icon}
-      <span className="max-w-full truncate">{action.label}</span>
+      <span className="max-w-full truncate">{action.short ?? action.label}</span>
     </>
   )
   if (action.unavailableReason !== undefined) {
@@ -248,6 +251,7 @@ function BarButton({ action, className }: { action: PaneAction; className?: stri
       type="button"
       variant="ghost"
       className={classes}
+      aria-label={action.short !== undefined ? action.label : undefined}
       disabled={action.disabled}
       onClick={action.kind === 'command' ? action.onSelect : undefined}
     >
@@ -256,63 +260,72 @@ function BarButton({ action, className }: { action: PaneAction; className?: stri
   )
 }
 
-/** The open message's actions at the bottom of a phone's screen, where the thumb is: Archive,
- * Delete, Reply with its own menu, and More. */
+/** The open message's bar at the bottom of a phone's screen, where the thumb is: Previous at one
+ * end and Next at the other, and between them what is done to message after message (Archive,
+ * Delete, Read or Unread, Move). Reply and the rarer actions sit on the message itself. */
 export function PaneBottomBar({
   label,
   actions,
-  reply,
-  replyMenu,
-  menuGroups,
+  onPrevious,
+  onNext,
+  hasPrevious = false,
+  hasNext = false,
+  menuGroups = null,
 }: {
   /** The bar's accessible name. */
   label: string
-  /** The commands before Reply (Archive or Restore, Delete). */
   actions: PaneAction[]
-  reply?: PaneAction
-  /** Reply's own menu (Reply all, Forward). */
-  replyMenu: PaneAction[]
-  /** More's groups; `null` shows no More. */
-  menuGroups: PaneAction[][] | null
+  /** More's groups, for the list's selection; `null` shows no More. */
+  menuGroups?: PaneAction[][] | null
+  /** Absent where there is no list to step through. */
+  onPrevious?: () => void
+  onNext?: () => void
+  hasPrevious?: boolean
+  hasNext?: boolean
 }) {
   const t = useT()
-  // The menu's button has no text of its own; it is named after what it holds.
-  const replyMenuLabel = new Intl.ListFormat(getLanguage(), { style: 'short', type: 'unit' }).format(
-    replyMenu.map((action) => action.label),
-  )
+  const step = (direction: 'previous' | 'next') => {
+    const run = direction === 'previous' ? onPrevious : onNext
+    if (!run) return null
+    const name = t(direction === 'previous' ? 'shell.paneToolbar.previous' : 'shell.paneToolbar.next')
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        aria-label={name}
+        className="h-14 w-11 shrink-0 px-0 pointer-coarse:h-14 [&_svg:not([class*=size-])]:size-5"
+        disabled={direction === 'previous' ? !hasPrevious : !hasNext}
+        onClick={run}
+      >
+        {direction === 'previous' ? <ChevronUpIcon /> : <ChevronDownIcon />}
+      </Button>
+    )
+  }
   return (
     <div
       role="toolbar"
       aria-label={label}
-      className="flex shrink-0 items-stretch gap-1 border-t bg-background px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]"
+      className="flex shrink-0 items-stretch gap-1 border-t bg-background px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]"
     >
-      {actions.map((action) => (
-        <BarButton key={action.id} action={action} />
-      ))}
-      {/* Reply shares its cell with its menu's 44 px chevron, so the cell gets more room: at 390 px
-          an equal share cut its label to "Rep…". */}
-      {reply && (
-        <div className={cn('flex min-w-0', replyMenu.length > 0 ? 'flex-[1.5]' : 'flex-1')}>
-          <BarButton action={reply} className={cn(replyMenu.length > 0 && 'rounded-e-none')} />
-          {replyMenu.length > 0 && (
-            <PaneMenu
-              label={replyMenuLabel}
-              groups={[replyMenu]}
-              tooltip={false}
-              trigger={(props) => (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label={replyMenuLabel}
-                  className="h-14 w-11 shrink-0 rounded-s-none px-0 pointer-coarse:h-14"
-                  {...props}
-                >
-                  <ChevronUpIcon />
-                </Button>
-              )}
-            />
-          )}
-        </div>
+      {step('previous')}
+      {actions.map((action) =>
+        action.kind === 'folders' ? (
+          <PaneMenu
+            key={action.id}
+            label={action.label}
+            groups={[[action]]}
+            startOn={action.id}
+            tooltip={false}
+            trigger={(props) => (
+              <Button type="button" variant="ghost" className={BAR_BUTTON} disabled={action.disabled} {...props}>
+                {action.icon}
+                <span className="max-w-full truncate">{action.label}</span>
+              </Button>
+            )}
+          />
+        ) : (
+          <BarButton key={action.id} action={action} />
+        ),
       )}
       {menuGroups !== null && (
         <PaneMenu
@@ -327,6 +340,7 @@ export function PaneBottomBar({
           )}
         />
       )}
+      {step('next')}
     </div>
   )
 }

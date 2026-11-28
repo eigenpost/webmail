@@ -447,7 +447,6 @@ export function SelectionBottomBar(props: SelectionActionsProps) {
     <PaneBottomBar
       label={t('list.toolbar.selected', { count: selectionSize })}
       actions={actions}
-      replyMenu={[]}
       menuGroups={menuGroups.length > 0 ? menuGroups : null}
     />
   )

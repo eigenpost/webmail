@@ -137,6 +137,7 @@ export function ExpandedCard({
   onComposeStarted,
   onOpenInWindow,
   onFoldersChanged,
+  conversationActions,
 }: {
   /** The only message shown: no card, since the pane already frames it. */
   flat: boolean
@@ -159,6 +160,8 @@ export function ExpandedCard({
   onComposeStarted?: () => void
   onOpenInWindow?: () => void
   onFoldersChanged?: () => void
+  /** On a phone, the conversation's actions with no place in the bottom bar (Flag, Spam). */
+  conversationActions?: PaneAction[]
 }) {
   const key = memberKey(member)
   const clock = useClock()
@@ -237,17 +240,21 @@ export function ExpandedCard({
         paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void content.reply('replyAll'), { disabled: !loaded }),
         paneCommand('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void content.forward(), { disabled: !loaded }),
       ], offlineReason)
+  const forwardAttachment = paneCommand('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
+    disabled: !loaded,
+  })
   const menu: PaneAction[][] = ([
-    ...(compact && !isScheduled ? [replyActions] : []),
-    isScheduled
-      ? []
+    // A phone gathers the replies first, then the filing actions, the conversation's own among them.
+    ...(compact
+      ? [
+          isScheduled ? [] : [...replyActions, forwardAttachment],
+          [...(copyAction && !isScheduled ? [copyAction] : []), ...(conversationActions ?? []), ...(filterLikeAction && !isScheduled ? [filterLikeAction] : [])],
+        ]
       : [
-          paneCommand('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
-            disabled: !loaded,
-          }),
-          ...(copyAction ? [copyAction] : []),
-          ...(filterLikeAction ? [filterLikeAction] : []),
-        ],
+          isScheduled
+            ? []
+            : [forwardAttachment, ...(copyAction ? [copyAction] : []), ...(filterLikeAction ? [filterLikeAction] : [])],
+        ]),
     [
       // A phone has no windows to open.
       ...(onOpenInWindow && !compact
@@ -287,9 +294,7 @@ export function ExpandedCard({
           onCollapse={flat ? undefined : onCollapse}
           actions={
             <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5 self-start">
-              {/* A phone's lone message already has Reply in the bottom bar; its More stays, for this
-                  message's own actions (download, print, source). */}
-              {!isScheduled && !(compact && flat) && (
+              {!isScheduled && (
                 <ToolbarIconButton
                   label={t('reading.actions.reply')}
                   onClick={() => void content.reply('reply')}

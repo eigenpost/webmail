@@ -32,6 +32,7 @@ import {
   ShieldCheckIcon,
   Trash2Icon,
   Undo2Icon,
+  MoreVerticalIcon,
 } from 'lucide-react'
 import { ApiError, isUidValidityChanged, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
 import { usePreference } from '@/hooks/use-preference'
@@ -39,7 +40,7 @@ import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
 import { ScheduledBar } from '@/components/scheduled-bar'
 import { useMessageContent } from '@/hooks/use-message-content'
-import { PaneBottomBar, PaneToolbar } from '@/components/pane-toolbar'
+import { PaneBottomBar, PaneMenu, PaneToolbar } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { FOLDS, LOCAL_MESSAGE_ACTIONS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
 import { ActionMenu } from '@/components/action-menu'
@@ -799,17 +800,20 @@ export function MessageView({
     .filter((group) => group.length > 0)
     .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
-  // On a phone the actions move to a bar at the bottom, within the thumb's reach: Archive (or
-  // Restore) and Delete, Reply with Reply all and Forward in its own menu, and the rest in More.
-  // The top bar keeps Back, Previous and Next.
-  const toolbarActions = toolbarGroups.flat()
-  const bottomActions = toolbarActions.filter((action) => ['archive', 'restore', 'delete'].includes(action.id))
-  const bottomReply = toolbarActions.find((action) => action.id === 'reply')
-  const bottomReplyMenu = toolbarActions.filter((action) => action.id === 'replyAll' || action.id === 'forward')
-  const bottomRest = toolbarActions.filter(
-    (action) => !bottomActions.includes(action) && action !== bottomReply && !bottomReplyMenu.includes(action),
+  // On a phone the bottom bar holds what is done to message after message (Archive or Restore,
+  // Delete, Unread, Move) between Previous and Next; Reply sits on the header with everything else
+  // in its menu beside it.
+  const allActions = [...toolbarGroups.flat(), ...menuGroups.flat()]
+  const pick = (ids: string[]) => allActions.filter((action) => ids.includes(action.id))
+  const bottomActions = pick(['archive', 'restore', 'delete', 'markUnread', 'move']).map((action) =>
+    action.id === 'markUnread' ? { ...action, short: t('list.row.unread') } : action,
   )
-  const bottomMenu = [bottomRest, ...menuGroups].filter((group) => group.length > 0)
+  const headerReply = allActions.find((action) => action.id === 'reply')
+  const headerMenu = [
+    pick(['replyAll', 'forward', 'forwardAttachment']),
+    pick(['copy', 'flag', 'spam', 'filterLike']),
+    pick(['download', 'print', 'raw']),
+  ].filter((group) => group.length > 0)
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -819,7 +823,7 @@ export function MessageView({
         <PaneToolbar
           onBack={showBack ? onBack : undefined}
           backLabel={backLabel}
-          showNavigation={showNavigation}
+          showNavigation={showNavigation && !compact}
           onPrevious={onPrevious}
           onNext={onNext}
           hasPrevious={hasPrevious}
@@ -864,6 +868,35 @@ export function MessageView({
                 date={content.rawDate}
                 ownAddresses={ownAddresses}
                 compact={compact}
+                actions={
+                  compact && !listSelecting ? (
+                    <div className="flex shrink-0 items-center gap-0.5 self-start">
+                      {headerReply?.kind === 'command' && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={headerReply.label}
+                          disabled={headerReply.disabled}
+                          onClick={headerReply.onSelect}
+                        >
+                          {headerReply.icon}
+                        </Button>
+                      )}
+                      {headerMenu.length > 0 && (
+                        <PaneMenu
+                          label={t('reading.actions.more')}
+                          groups={headerMenu}
+                          trigger={(props) => (
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} {...props}>
+                              <MoreVerticalIcon />
+                            </Button>
+                          )}
+                        />
+                      )}
+                    </div>
+                  ) : undefined
+                }
               />
               </div>
             </ActionMenu>
@@ -875,10 +908,11 @@ export function MessageView({
       {compact && (
         <PaneBottomBar
           label={t('reading.actions.messageActions')}
-          actions={bottomActions}
-          reply={bottomReply}
-          replyMenu={bottomReplyMenu}
-          menuGroups={listSelecting || bottomMenu.length === 0 ? null : bottomMenu}
+          actions={listSelecting ? [] : bottomActions}
+          onPrevious={showNavigation ? onPrevious : undefined}
+          onNext={showNavigation ? onNext : undefined}
+          hasPrevious={hasPrevious}
+          hasNext={hasNext}
         />
       )}
 
