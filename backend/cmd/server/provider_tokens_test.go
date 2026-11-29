@@ -344,6 +344,11 @@ func TestMountProviderRoutes(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("without providers: %d, want 404", rec.Code)
 	}
+	rec = httptest.NewRecorder()
+	none.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/providers/match?email=alice@gmail.com", nil))
+	if body := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || body != `{"configured":false,"provider":"google"}` {
+		t.Fatalf("match without providers: %d %s", rec.Code, body)
+	}
 
 	p, err := provider.New(config.Provider{Name: provider.Google, ClientID: "g", ClientSecret: "s"})
 	if err != nil {

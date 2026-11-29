@@ -102,22 +102,21 @@ default:
 		}
 	}
 
-	// Only configured providers are offered.
+	// The provider is recognised whether or not the operator set it up.
 	googleOnly, err := config.Parse([]byte("providers:\n  google: {clientId: g, clientSecretFile: g}\n"))
 	if err != nil {
 		t.Fatal(err)
-	}
-	for email, want := range map[string]string{"alice@gmail.com": Google, "alice@outlook.com": "", "alice@example.org": ""} {
-		if got, err := (Matcher{Config: googleOnly, Resolver: testMX}).Match(ctx, email); err != nil || got != want {
-			t.Errorf("google only: Match(%q) = %q, %v; want %q", email, got, err, want)
-		}
 	}
 	none, err := config.Parse(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := (Matcher{Config: none, Resolver: testMX}).Match(ctx, "alice@gmail.com"); err != nil || got != "" {
-		t.Errorf("no providers: Match = %q, %v", got, err)
+	for _, cfg := range []*config.Config{googleOnly, none, nil} {
+		for email, want := range map[string]string{"alice@gmail.com": Google, "alice@outlook.com": Microsoft, "alice@example.org": Microsoft} {
+			if got, err := (Matcher{Config: cfg, Resolver: testMX}).Match(ctx, email); err != nil || got != want {
+				t.Errorf("Match(%q) = %q, %v; want %q", email, got, err, want)
+			}
+		}
 	}
 
 	// A domain without records is no match; a failed lookup is an error.

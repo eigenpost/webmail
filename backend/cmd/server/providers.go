@@ -13,12 +13,11 @@ import (
 )
 
 // mountProviderRoutes serves signing in through the configured providers.
-// Without any, nothing is mounted and the routes answer 404.
+// match is always there, so the app can show a recognised provider's
+// button disabled; start and callback answer 404 for a provider that isn't
+// configured.
 func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers map[string]*provider.Provider, cfg *config.Config,
 	service auth.Service, keyring *secrets.Keyring, tokens *provider.Tokens, secureCookies bool) {
-	if len(providers) == 0 {
-		return
-	}
 	h := &api.ProviderHandlers{
 		Service:   service,
 		Providers: providers,
@@ -33,5 +32,7 @@ func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers map[
 	}
 	handler := h.Handler()
 	mux.Handle("GET /api/v1/auth/providers/", handler)
-	logger.Info("sign-in through providers on", "providers", cfg.Providers())
+	if len(providers) > 0 {
+		logger.Info("sign-in through providers on", "providers", cfg.Providers())
+	}
 }

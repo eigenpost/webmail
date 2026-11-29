@@ -88,9 +88,15 @@ address with an XOAUTH2 login before any user or account is stored. Grants and t
 
 #### Recognising an address
 
-`GET /api/v1/auth/providers/match?email=<address>` → `{provider: "google"|"microsoft"|null}`. No credentials
-needed; same sign-in rate limit as login. `null` when the address isn't recognised **or** its provider isn't
-configured. The answer never says whether an Imapio user exists.
+`GET /api/v1/auth/providers/match?email=<address>` → `{provider: "google"|"microsoft"|null, configured: bool}`.
+No credentials needed; same sign-in rate limit as login. `provider` is `null` when the address isn't recognised;
+`configured` says whether the operator set that provider up. The answer never says whether an Imapio user exists.
+
+The sign-in screen and the add-account dialog always show both buttons. A provider the operator didn't set up is
+shown **disabled**, with the reason "Not set up on this server". An address recognised for an unconfigured
+provider keeps the password field and shows that provider's disabled button with the reason.
+
+When no provider is configured, only known domains are recognised and DNS isn't asked.
 
 Known domains (the same list on both sides): `gmail.com`, `googlemail.com`, `msn.com`, and `outlook`,
 `hotmail` or `live` followed by `.com`, a two-letter country ending, `.co.xx` or `.com.xx`.

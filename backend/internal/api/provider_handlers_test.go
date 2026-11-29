@@ -489,17 +489,17 @@ func TestProviderMatch(t *testing.T) {
 		return rec.Code, strings.TrimSpace(rec.Body.String())
 	}
 	for email, want := range map[string]string{
-		"alice@gmail.com":   `{"provider":"google"}`,
-		"alice@Gmail.COM":   `{"provider":"google"}`,
-		"alice@outlook.com": `{"provider":null}`, // Microsoft isn't configured here
-		"not-an-address":    `{"provider":null}`,
+		"alice@gmail.com":   `{"configured":true,"provider":"google"}`,
+		"alice@Gmail.COM":   `{"configured":true,"provider":"google"}`,
+		"alice@outlook.com": `{"configured":false,"provider":"microsoft"}`, // recognised, not set up here
+		"not-an-address":    `{"configured":false,"provider":null}`,
 	} {
 		if code, body := ask(email); code != http.StatusOK || body != want {
 			t.Errorf("match %q = %d %s, want %s", email, code, body, want)
 		}
 	}
 	// Lookups that ask DNS are limited per client; known domains aren't.
-	if code, body := ask("alice@example.com"); code != http.StatusOK || body != `{"provider":"google"}` {
+	if code, body := ask("alice@example.com"); code != http.StatusOK || body != `{"configured":true,"provider":"google"}` {
 		t.Errorf("by MX: %d %s", code, body)
 	}
 	if code, _ := ask("alice@example.net"); code != http.StatusOK {
@@ -525,4 +525,33 @@ func TestOptionsListProviders(t *testing.T) {
 			t.Errorf("options with %v: %s", providers, rec.Body)
 		}
 	}
+}
+
+// With no provider set up, match still recognises known domains, but asks
+// no DNS: every button is disabled anyway.
+func TestProviderMatch_NoneConfigured(t *testing.T) {
+	h := &ProviderHandlers{Matcher: provider.Matcher{Resolver: dnsMustNotBeAsked{t}}}
+	handler := h.Handler()
+	for email, want := range map[string]string{
+		"alice@outlook.com": `{"configured":false,"provider":"microsoft"}`,
+		"alice@example.com": `{"configured":false,"provider":null}`,
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/providers/match?email="+url.QueryEscape(email), nil))
+		if body := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || body != want {
+			t.Errorf("match %q = %d %s, want %s", email, rec.Code, body, want)
+		}
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/providers/google/start?intent=signin", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("start for an unconfigured provider = %d, want 404", rec.Code)
+	}
+}
+
+type dnsMustNotBeAsked struct{ t *testing.T }
+
+func (d dnsMustNotBeAsked) LookupMX(ctx context.Context, name string) ([]*net.MX, error) {
+	d.t.Errorf("DNS asked for %s with no provider set up", name)
+	return nil, errors.New("not asked")
 }

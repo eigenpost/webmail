@@ -18,11 +18,11 @@ type MXResolver interface {
 	LookupMX(ctx context.Context, name string) ([]*net.MX, error)
 }
 
-// Matcher tells from an address which configured provider its mail is at.
+// Matcher tells from an address which provider its mail is at, whether or
+// not the operator set that provider up.
 type Matcher struct {
-	// Config is the operator's: its providers are the only ones offered,
-	// and a `servers` entry for a domain means its mail is where the
-	// operator said.
+	// Config is the operator's: a `servers` entry for a domain means its
+	// mail is where the operator said.
 	Config *config.Config
 	// Resolver looks up MX hosts for domains that aren't known ones; nil
 	// decides by known domains alone.
@@ -58,9 +58,10 @@ func mxProvider(host string) string {
 	return ""
 }
 
-// Match returns the configured provider for email, or "" when the address
-// isn't one, isn't recognised, its provider isn't configured, or a
-// `servers` entry names the domain's servers. In that order after the
+// Match returns the provider email's mail is at, or "" when the address
+// isn't one, isn't recognised, or a `servers` entry names the domain's
+// servers. Whether the operator configured that provider is the caller's
+// to check. In that order after the
 // entry: known consumer domains, then the domain's most preferred MX host.
 // A domain without MX records is no match; any other lookup failure is
 // returned with "".
@@ -81,9 +82,6 @@ func (m Matcher) Match(ctx context.Context, email string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-	}
-	if name == "" || !m.Config.ProviderConfigured(name) {
-		return "", nil
 	}
 	return name, nil
 }

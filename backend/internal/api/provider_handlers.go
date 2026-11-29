@@ -100,34 +100,40 @@ func (h *ProviderHandlers) now() time.Time {
 	return time.Now()
 }
 
-// match answers which configured provider an address's mail is at. Only
-// lookups of unknown domains, which ask DNS, count against the client's
-// limit; the answer never depends on whether anyone signs in with it.
+// match answers which provider an address's mail is at, and whether the
+// operator set it up, so the app can show its button disabled when not.
+// Only lookups of unknown domains, which ask DNS, count against the
+// client's limit; with no provider set up at all, DNS isn't asked, since
+// every button is disabled anyway. The answer never depends on whether
+// anyone signs in with the address.
 func (h *ProviderHandlers) match(w http.ResponseWriter, r *http.Request) {
 	email := r.URL.Query().Get("email")
 	addr, err := config.NormalizeAddress(email)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"provider": nil})
+		writeJSON(w, http.StatusOK, map[string]any{"provider": nil, "configured": false})
 		return
 	}
 	_, domain, _ := strings.Cut(addr, "@")
-	if provider.KnownDomain(domain) == "" {
+	matcher := h.Matcher
+	if len(h.Providers) == 0 {
+		matcher.Resolver = nil
+	} else if provider.KnownDomain(domain) == "" {
 		if _, wait, ok := h.MatchLimit.Acquire(clientKey(ClientIP(r, h.TrustProxy))); !ok {
 			writeTooManyAttempts(w, &auth.ErrTooManyAttempts{RetryAfter: wait})
 			return
 		}
 	}
-	name, err := h.Matcher.Match(r.Context(), addr)
+	name, err := matcher.Match(r.Context(), addr)
 	if err != nil {
 		// No match is the honest answer when DNS failed; the sign-in still
 		// works with a password.
 		slog.Default().InfoContext(r.Context(), "api: provider match: lookup failed", "domain", domain, "error", err)
 	}
 	if name == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"provider": nil})
+		writeJSON(w, http.StatusOK, map[string]any{"provider": nil, "configured": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"provider": name})
+	writeJSON(w, http.StatusOK, map[string]any{"provider": name, "configured": h.Providers[name] != nil})
 }
 
 func clientKey(ip netip.Addr) string {
