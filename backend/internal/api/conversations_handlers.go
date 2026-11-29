@@ -346,15 +346,20 @@ type conversationMemberResponse struct {
 }
 
 // NewConversationHandlers serves the conversation list and one message's
-// conversation.
-func NewConversationHandlers(service auth.Service, resolve ImapResolver, indexes *ConversationIndexes) http.Handler {
+// conversation. Of the options only WithDraftAuthors applies, marking a
+// row whose latest message is an assistant's draft.
+func NewConversationHandlers(service auth.Service, resolve ImapResolver, indexes *ConversationIndexes, opts ...ImapHandlersOption) http.Handler {
+	cfg := imapHandlersConfig{}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", handleListConversations(service, resolve, indexes))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", handleListConversations(service, resolve, indexes, cfg.draftAuthors))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/conversation", handleMessageConversation(service, resolve, indexes))
 	return mux
 }
 
-func handleListConversations(service auth.Service, resolve ImapResolver, indexes *ConversationIndexes) http.HandlerFunc {
+func handleListConversations(service auth.Service, resolve ImapResolver, indexes *ConversationIndexes, authors DraftAuthors) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
 		limit, ok := parseConversationLimit(w, r)
@@ -460,6 +465,11 @@ func handleListConversations(service auth.Service, resolve ImapResolver, indexes
 				return
 			}
 
+			needMarks := false
+			for _, flags := range latestFlags {
+				needMarks = needMarks || isDraft(flags)
+			}
+			marks := loadDraftMarks(r, authors, needMarks)
 			out := make([]conversationRowResponse, 0, len(page))
 			for _, row := range page {
 				updated := fresh[:len(row.Members)]
@@ -475,8 +485,10 @@ func handleListConversations(service auth.Service, resolve ImapResolver, indexes
 				for _, m := range row.Members {
 					refs = append(refs, memberRef{Folder: m.Folder, UID: m.UID, UIDValidity: m.UIDValidity})
 				}
+				latestRow := newMessageResponse(summary)
+				latestRow.MadeBy = marks.madeBy(folder, uidValidity, summary.UID)
 				out = append(out, conversationRowResponse{
-					Latest:         newMessageResponse(summary),
+					Latest:         latestRow,
 					Count:          row.Count,
 					Participants:   row.Participants,
 					Unread:         row.Unread,

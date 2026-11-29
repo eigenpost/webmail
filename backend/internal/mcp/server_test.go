@@ -24,25 +24,30 @@ import (
 
 const (
 	readSecret    = auth.AssistantSecretPrefix + "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+	draftSecret   = auth.AssistantSecretPrefix + "ddddddddddddddddddddddddddddddddddddddddddd"
 	revokedSecret = auth.AssistantSecretPrefix + "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
 	accountA      = "11111111-1111-1111-1111-111111111111"
 	accountB      = "22222222-2222-2222-2222-222222222222"
 	site          = "https://mail.example.com"
 )
 
-// fakeAssistants knows the read connection's secret and the revoked one's,
-// and keeps the activity it is given.
+// fakeAssistants knows the read connection's secret, the draft one's and
+// the revoked one's, and keeps the activity and draft rows it is given.
 type fakeAssistants struct {
-	conn auth.AssistantConnection
+	conn  auth.AssistantConnection
+	draft auth.AssistantConnection
 
 	mu      sync.Mutex
 	entries []auth.AssistantActivity
+	drafts  []auth.AssistantDraft
 }
 
 func (f *fakeAssistants) Authenticate(_ context.Context, secret string) (auth.AssistantConnection, error) {
 	switch secret {
 	case readSecret:
 		return f.conn, nil
+	case draftSecret:
+		return f.draft, nil
 	case revokedSecret:
 		return auth.AssistantConnection{}, auth.ErrAssistantRevoked
 	}
@@ -54,6 +59,74 @@ func (f *fakeAssistants) Record(_ context.Context, e auth.AssistantActivity) err
 	defer f.mu.Unlock()
 	f.entries = append(f.entries, e)
 	return nil
+}
+
+func (f *fakeAssistants) RecordDraft(_ context.Context, _ string, d auth.AssistantDraft) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.drafts = append(f.drafts, d)
+	return nil
+}
+
+func (f *fakeAssistants) findLocked(accountID, folder string, uidValidity, uid uint32) int {
+	return slices.IndexFunc(f.drafts, func(d auth.AssistantDraft) bool {
+		return d.AccountID == accountID && d.Folder == folder && d.UIDValidity == uidValidity && d.UID == uid
+	})
+}
+
+func (f *fakeAssistants) FindDraft(_ context.Context, _, accountID, folder string, uidValidity, uid uint32) (auth.AssistantDraft, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := f.findLocked(accountID, folder, uidValidity, uid); i >= 0 {
+		return f.drafts[i], nil
+	}
+	return auth.AssistantDraft{}, auth.ErrAssistantDraftNotFound
+}
+
+func (f *fakeAssistants) MoveDraft(_ context.Context, _, accountID, folder string, uidValidity, oldUID, newUID uint32, messageID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := f.findLocked(accountID, folder, uidValidity, oldUID)
+	if i < 0 {
+		return auth.ErrAssistantDraftNotFound
+	}
+	f.drafts[i].UID, f.drafts[i].MessageID = newUID, messageID
+	return nil
+}
+
+func (f *fakeAssistants) ForgetDraft(_ context.Context, _, accountID, folder string, uidValidity, uid uint32) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := f.findLocked(accountID, folder, uidValidity, uid); i >= 0 {
+		f.drafts = slices.Delete(f.drafts, i, i+1)
+	}
+	return nil
+}
+
+func (f *fakeAssistants) draftRows() []auth.AssistantDraft {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.drafts)
+}
+
+// Drafts makes the fake the REST handlers' draft authors too.
+func (f *fakeAssistants) Drafts(_ context.Context, _, accountID string) ([]auth.AssistantDraft, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []auth.AssistantDraft
+	for _, d := range f.drafts {
+		if d.AccountID == accountID {
+			d.ConnectionName = "Claude"
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+type fakeSignatures struct{ signatures []auth.Signature }
+
+func (f *fakeSignatures) ListSignatures(context.Context, string) ([]auth.Signature, error) {
+	return f.signatures, nil
 }
 
 func (f *fakeAssistants) activity() []auth.AssistantActivity {
@@ -105,6 +178,8 @@ type fixture struct {
 	t          *testing.T
 	srv        *imaptest.Server
 	assistants *fakeAssistants
+	signatures *fakeSignatures
+	locks      *api.AccountLocks
 	people     *fakePeople
 	operator   *fakeOperator
 	clock      *fakeClock
@@ -148,7 +223,11 @@ func newFixture(t *testing.T, folders []imaptest.Folder) *fixture {
 		srv: srv,
 		assistants: &fakeAssistants{conn: auth.AssistantConnection{
 			ID: "conn-1", UserID: "user-1", Name: "Claude", Permission: auth.AssistantPermissionRead, AccountIDs: []string{accountA},
+		}, draft: auth.AssistantConnection{
+			ID: "conn-2", UserID: "user-1", Name: "Claude", Permission: auth.AssistantPermissionDraft, AccountIDs: []string{accountA},
 		}},
+		signatures: &fakeSignatures{},
+		locks:      api.NewAccountLocks(),
 		people: &fakePeople{
 			user: auth.User{ID: "user-1", SignInAddress: &address},
 			accounts: []auth.AccountSummary{
@@ -177,6 +256,9 @@ func newFixture(t *testing.T, folders []imaptest.Folder) *fixture {
 			}
 			return recordingReader{MailReader: s, mu: &f.mu, queries: &f.queries}, nil
 		},
+		Signatures:     f.signatures,
+		Language:       func(context.Context, string) (string, error) { return "en", nil },
+		LockDrafts:     f.locks.Lock,
 		Site:           func(*http.Request) string { return site },
 		CallsPerMinute: 60,
 		Now:            f.clock.Now,

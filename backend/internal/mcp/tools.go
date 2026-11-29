@@ -206,7 +206,7 @@ func (t *tools) searchMessages(ctx context.Context, _ *sdk.CallToolRequest, in s
 	}
 	defer t.close(ctx, r)
 
-	results, _, err := r.Search(ctx, in.Folder, q)
+	results, skipped, err := r.Search(ctx, in.Folder, q)
 	if err != nil {
 		return t.mailError(ctx, rec, err), nil, nil
 	}
@@ -226,7 +226,7 @@ func (t *tools) searchMessages(ctx context.Context, _ *sdk.CallToolRequest, in s
 	}
 	n := len(messages)
 	rec.count = &n
-	res, err := result(map[string]any{"messages": messages, "next": next})
+	res, err := result(map[string]any{"messages": messages, "next": next, "skipped": skippedNames(skipped)})
 	return res, nil, err
 }
 
@@ -519,7 +519,7 @@ func (t *tools) checkAccount(ctx context.Context, rec *callRecord, accountID str
 	if i < 0 {
 		return refuse(rec, notGranted)
 	}
-	rec.accountID = accountID
+	rec.accountID, rec.accounts = accountID, accounts
 	if accounts[i].CredentialStatus == auth.CredentialStatusNeedsUpdate {
 		// The app shows the same until the person signs the account in again.
 		return refuse(rec, refusal{Reason: reasonCredentials, Message: "Sign-in to the mail server failed"})

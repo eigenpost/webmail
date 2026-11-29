@@ -32,13 +32,13 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders", handleListFolders(resolve))
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages", handleListMessages(resolve))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages", handleListMessages(resolve, cfg.draftAuthors))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/previews", handleFetchPreviews(resolve, cfg.previewParallelism))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}", handleFetchBodyPart(resolve))
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/structure", handleFetchStructure(resolve, cfg.authservFor))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/structure", handleFetchStructure(resolve, cfg.authservFor, cfg.draftAuthors))
 	mux.HandleFunc("PATCH /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/flags", handleSetFlags(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/move", handleMoveMessage(resolve))
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/search", handleSearch(resolve))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/search", handleSearch(resolve, cfg.draftAuthors))
 
 	// Folder management. PATCH/DELETE use the
 	// Go 1.22+ "{folder...}" wildcard suffix, since {folder} is the final

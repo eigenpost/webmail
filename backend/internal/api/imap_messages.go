@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,9 +64,12 @@ type messageResponse struct {
 	// so the list can show before the slow preview fetch. Omitted otherwise, so the default response
 	// is unchanged.
 	PreviewPending bool `json:"previewPending,omitempty"`
+	// MadeBy is the assistant connection that wrote this draft; absent
+	// for every other message.
+	MadeBy *madeByResponse `json:"madeBy,omitempty"`
 }
 
-func handleListMessages(resolve ImapResolver) http.HandlerFunc {
+func handleListMessages(resolve ImapResolver, authors DraftAuthors) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
 		q := r.URL.Query()
@@ -149,9 +153,12 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 				return
 			}
 
+			marks := loadDraftMarks(r, authors, slices.ContainsFunc(messages, func(m imap.MessageSummary) bool { return isDraft(m.Flags) }))
 			out := make([]messageResponse, 0, len(messages))
 			for _, m := range messages {
-				out = append(out, newMessageResponse(m))
+				row := newMessageResponse(m)
+				row.MadeBy = marks.madeBy(folder, uidValidity, m.UID)
+				out = append(out, row)
 			}
 
 			writeJSON(w, http.StatusOK, map[string]any{"messages": out, "uidValidity": uidValidity})
@@ -228,7 +235,7 @@ type searchResultResponse struct {
 	Message     messageResponse `json:"message"`
 }
 
-func handleSearch(resolve ImapResolver) http.HandlerFunc {
+func handleSearch(resolve ImapResolver, authors DraftAuthors) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 
@@ -317,6 +324,7 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 				return
 			}
 
+			marks := loadDraftMarks(r, authors, slices.ContainsFunc(results, func(res imap.SearchResult) bool { return isDraft(res.Message.Flags) }))
 			out := make([]searchResultResponse, 0, len(results))
 			for _, res := range results {
 				out = append(out, searchResultResponse{
@@ -335,6 +343,7 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 						Size:           res.Message.Size,
 						Snippet:        res.Message.Snippet,
 						HasAttachments: res.Message.HasAttachments,
+						MadeBy:         marks.madeBy(res.Folder, res.UIDValidity, res.Message.UID),
 					},
 				})
 			}

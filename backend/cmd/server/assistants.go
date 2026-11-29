@@ -25,8 +25,11 @@ type assistantDeps struct {
 	dbPool      *pgxpool.Pool
 	requireUser func(http.Handler) http.Handler
 	resolve     mcp.Resolver
-	jobs        context.Context
-	logger      *slog.Logger
+	// draftLocks are the app's draft endpoints' locks, so an assistant's
+	// update and an autosave of the same draft don't interleave.
+	draftLocks *api.AccountLocks
+	jobs       context.Context
+	logger     *slog.Logger
 }
 
 // mountAssistants serves assistant connections: the Settings endpoints, /mcp where assistants
@@ -49,11 +52,20 @@ func mountAssistants(d assistantDeps) error {
 	d.mux.Handle("DELETE /api/v1/assistants/{id}", settings)
 	d.mux.Handle("GET /api/v1/assistants/{id}/activity", settings)
 
+	// A draft's attribution and forward lines are worded as the person's
+	// notifications are.
+	preferences := pushPreferences(d.store, d.operator)
 	tools, err := mcp.NewHandler(mcp.Options{
-		Assistants:     assistants,
-		People:         d.service,
-		Operator:       d.operator,
-		Resolve:        d.resolve,
+		Assistants: assistants,
+		People:     d.service,
+		Operator:   d.operator,
+		Resolve:    d.resolve,
+		Signatures: d.store,
+		Language: func(ctx context.Context, userID string) (string, error) {
+			lang, _, err := preferences(ctx, userID)
+			return lang, err
+		},
+		LockDrafts:     d.draftLocks.Lock,
 		Site:           webmailForRequest(d.operator),
 		CallsPerMinute: d.operator.Assistants().CallsPerMinute,
 		Logger:         d.logger,

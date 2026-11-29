@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,17 @@ import (
 type Assistants interface {
 	Authenticate(ctx context.Context, secret string) (auth.AssistantConnection, error)
 	Record(ctx context.Context, entry auth.AssistantActivity) error
+
+	// The rows of the drafts connections wrote, by UID.
+	RecordDraft(ctx context.Context, userID string, d auth.AssistantDraft) error
+	FindDraft(ctx context.Context, userID, accountID, folder string, uidValidity, uid uint32) (auth.AssistantDraft, error)
+	MoveDraft(ctx context.Context, userID, accountID, folder string, uidValidity, oldUID, newUID uint32, messageID string) error
+	ForgetDraft(ctx context.Context, userID, accountID, folder string, uidValidity, uid uint32) error
+}
+
+// Signatures reads a person's signatures. auth.Store implements it.
+type Signatures interface {
+	ListSignatures(ctx context.Context, userID string) ([]auth.Signature, error)
 }
 
 // People finds a connection's person and their mail accounts. auth.Service
@@ -47,6 +59,14 @@ type Options struct {
 	Operator   Operator
 	// Resolve opens a mail session on an account, as for the REST handlers.
 	Resolve Resolver
+	// Signatures gives the signature a draft ends with.
+	Signatures Signatures
+	// Language is the language a person's drafts are worded in (the
+	// attribution and forward lines), as for the mail the server sends them.
+	Language func(ctx context.Context, userID string) (string, error)
+	// LockDrafts holds an account's draft changes, the same lock the app's
+	// draft endpoints take, until the returned function is called.
+	LockDrafts func(accountID string) (unlock func())
 	// Site returns the webmail's own origin for a request, such as
 	// https://mail.example.com, for the protected resource metadata named
 	// in a 401. One install serves several domains, so it is per request;
@@ -72,6 +92,8 @@ func NewHandler(o Options) (*Handler, error) {
 	switch {
 	case o.Assistants == nil, o.People == nil, o.Operator == nil, o.Resolve == nil:
 		return nil, errors.New("mcp: assistants, people, operator and resolver are required")
+	case o.Signatures == nil, o.Language == nil, o.LockDrafts == nil:
+		return nil, errors.New("mcp: signatures, language and the drafts lock are required")
 	case o.Site == nil:
 		return nil, errors.New("mcp: the site function is required")
 	case o.CallsPerMinute < 1:
@@ -171,6 +193,11 @@ func (h *Handler) serverFor(r *http.Request) *sdk.Server {
 	})
 	t := &tools{h: h, conn: c.conn}
 	t.registerRead(s)
+	// A read connection isn't shown the draft tools at all; the gate
+	// still refuses them by name.
+	if c.conn.CanDraft() {
+		t.registerDrafts(s)
+	}
 	s.AddReceivingMiddleware(h.gate(c))
 	return s
 }
@@ -196,12 +223,25 @@ type callRecord struct {
 	at        time.Time
 	user      auth.User
 	accountID string
-	folder    string
-	count     *int
+	// accounts are the person's accounts, read when the account was checked.
+	accounts []auth.AccountSummary
+	folder   string
+	count    *int
+	// draftUID is the draft the call wrote.
+	draftUID *uint32
 	// outcome and reason are set by a tool that refused or failed; an
 	// empty outcome is decided from the result.
 	outcome auth.AssistantOutcome
 	reason  string
+}
+
+// account is the call's account, checked by checkAccount.
+func (rec *callRecord) account() auth.AccountSummary {
+	i := slices.IndexFunc(rec.accounts, func(a auth.AccountSummary) bool { return a.ID == rec.accountID })
+	if i < 0 {
+		return auth.AccountSummary{}
+	}
+	return rec.accounts[i]
 }
 
 type recordKey struct{}
@@ -287,6 +327,7 @@ func (h *Handler) record(ctx context.Context, conn auth.AssistantConnection, rec
 		AccountID:    rec.accountID,
 		Folder:       rec.folder,
 		Count:        rec.count,
+		DraftUID:     rec.draftUID,
 		Outcome:      outcome,
 		Reason:       rec.reason,
 	}

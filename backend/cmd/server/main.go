@@ -429,6 +429,12 @@ func main() {
 		if store != nil {
 			imapOpts = append(imapOpts, api.WithAuthservID(authservFor(operatorConfig, store)))
 		}
+		// Drafts an assistant wrote carry its name in lists and when opened.
+		var draftAuthorOpts []api.ImapHandlersOption
+		if assistantStore, ok := store.(auth.AssistantStore); ok {
+			draftAuthorOpts = append(draftAuthorOpts, api.WithDraftAuthors(auth.NewAssistants(assistantStore)))
+		}
+		imapOpts = append(imapOpts, draftAuthorOpts...)
 		// The mail endpoints' moves are told to the live hub (set up below, when
 		// live updates are on), so mail the person puts back in a folder isn't
 		// announced as new.
@@ -536,7 +542,7 @@ func main() {
 
 		// Conversation rows and one message's conversation, from a
 		// per-folder index dropped with the account (accountChanged above).
-		conversationsHandler := requireAuth(api.NewConversationHandlers(authService, resolveIMAPEngine, conversationIndexes))
+		conversationsHandler := requireAuth(api.NewConversationHandlers(authService, resolveIMAPEngine, conversationIndexes, draftAuthorOpts...))
 		mux.Handle("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", conversationsHandler)
 		mux.Handle("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/conversation", conversationsHandler)
 
@@ -629,9 +635,10 @@ func main() {
 			requireUser: func(h http.Handler) http.Handler {
 				return api.RequireAccessToken(tokens, accessCheck)(h)
 			},
-			resolve: resolveForAssistant,
-			jobs:    jobs,
-			logger:  logger,
+			resolve:    resolveForAssistant,
+			draftLocks: draftLocks,
+			jobs:       jobs,
+			logger:     logger,
 		}); err != nil {
 			logger.Error("could not start assistant connections", "error", err)
 			os.Exit(1)
