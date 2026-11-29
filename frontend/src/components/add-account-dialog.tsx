@@ -12,8 +12,8 @@
  *
  * The password lives only in this component's state and the outgoing request body.
  *
- * With providers configured, their buttons sit under the fields (`intent=add`); an address
- * that belongs to one swaps the password field and Advanced for that provider's button.
+ * Both provider buttons sit under the fields (`intent=add`), one not set up here disabled; an
+ * address that belongs to a provider set up here swaps the password field and Advanced for its button.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
@@ -205,7 +205,9 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const formId = useId()
   const providers = useSignInProviders(open)
-  const matched = useProviderMatch(form.email, providers)
+  // Only a provider set up here takes over; one that isn't leaves the password, its button disabled.
+  const match = useProviderMatch(form.email, providers)
+  const matched = match?.configured === true ? match.provider : null
 
   // Any advanced field filled means the incoming host is needed to send the full shape.
   const advancedTouched =
@@ -351,7 +353,7 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
                   </div>
                 </CollapsibleContent>
               </Collapsible>
-              <ProviderButtons providers={providers} intent="add" email={form.email} disabled={submitting} />
+              <ProviderButtons configured={providers} intent="add" email={form.email} disabled={submitting} />
             </>
           )}
         </form>

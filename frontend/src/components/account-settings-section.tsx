@@ -9,7 +9,8 @@
  * mail server. Change password does, and only on the primary account, so it lives in Security.
  *
  * An account that signs in through Google or Microsoft has no password or connection details to
- * edit; when its grant was withdrawn it offers that provider's sign-in again. A password account
+ * edit: those stay, disabled with the reason; when its grant was withdrawn it offers that
+ * provider's sign-in again. A password account
  * whose address a configured provider handles offers moving to that provider's sign-in. Those
  * flows come back here as `?done=<intent>` or `?error=<code>`, told once as a bottom message.
  *
@@ -33,6 +34,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
 import { ProviderButton } from '@/components/provider-buttons'
+import { UnavailableIf } from '@/components/unavailable'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -47,7 +49,7 @@ import { accountAddress } from '@/lib/account-address'
 import { ApiError, getPasswordChangeSupport, removeAccount, setSignatureDefaults } from '@/lib/api'
 import { dropAccount } from '@/lib/mail-cache/store'
 import type { AccountListItem, Signature, SignInProvider } from '@/lib/api-types'
-import { accountProvider, providerErrorText } from '@/lib/provider-sign-in'
+import { accountProvider, managedAtText, providerErrorText } from '@/lib/provider-sign-in'
 import { cn } from '@/lib/utils'
 import { useT, type Translate } from '@/i18n'
 
@@ -204,8 +206,8 @@ interface AccountRowProps {
   accounts: AccountListItem[]
   /** The person's signatures, for the defaults. */
   signatures: Signature[]
-  /** The providers configured here, for moving a password account to one. */
-  providers: readonly SignInProvider[]
+  /** The providers configured here (null until known), for moving a password account to one. */
+  providers: readonly SignInProvider[] | null
   isActive: boolean
   /** Why Change password can't be used here, null when it can. */
   changePasswordReason: string | null
@@ -230,6 +232,8 @@ function AccountRow({ account, accounts, signatures, providers, isActive, change
   const address = accountAddress(account)
   // Only a password account can move, and only to the provider that handles its address.
   const switchTo = useProviderMatch(provider === null && expanded ? address : '', providers)
+  // What a provider account can't change here: its provider manages it.
+  const managed = provider === null ? undefined : managedAtText(provider, t)
 
   async function handleRemove() {
     const startedAt = Date.now()
@@ -297,24 +301,31 @@ function AccountRow({ account, accounts, signatures, providers, isActive, change
               label={t('auth.provider.signInAgain')}
             />
           )}
-          {provider === null && (
-            <>
-              <Button type="button" variant="outline" size="sm" disabled={changePasswordReason !== null} onClick={onChangePassword}>
-                {t('settings.accounts.changePassword')}
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => setUpdateOpen(true)}>
-                {t('settings.accounts.connectionDetails')}
-              </Button>
-            </>
-          )}
+          <UnavailableIf reason={managed}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={managed === undefined && changePasswordReason !== null}
+              onClick={onChangePassword}
+            >
+              {t('settings.accounts.changePassword')}
+            </Button>
+          </UnavailableIf>
+          <UnavailableIf reason={managed}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setUpdateOpen(true)}>
+              {t('settings.accounts.connectionDetails')}
+            </Button>
+          </UnavailableIf>
           {switchTo !== null && (
             <ProviderButton
-              provider={switchTo}
+              provider={switchTo.provider}
               intent="switch"
               account={account.id}
               email={address}
               size="sm"
-              label={switchTo === 'google' ? t('settings.accounts.useGoogle') : t('settings.accounts.useMicrosoft')}
+              label={switchTo.provider === 'google' ? t('settings.accounts.useGoogle') : t('settings.accounts.useMicrosoft')}
+              unavailableReason={switchTo.configured ? undefined : t('auth.provider.notSetUp')}
             />
           )}
           {!account.isPrimary && (
@@ -322,8 +333,8 @@ function AccountRow({ account, accounts, signatures, providers, isActive, change
               {removing ? t('settings.accounts.removing') : t('settings.accounts.remove')}
             </Button>
           )}
-          {provider === null && changePasswordReason !== null && (
-            <p className="w-full text-xs text-muted-foreground">{changePasswordReason}</p>
+          {(managed ?? changePasswordReason) !== null && (
+            <p className="w-full text-xs text-muted-foreground">{managed ?? changePasswordReason}</p>
           )}
           {signatures.length > 0 && (
             <fieldset className="mt-2 w-full">

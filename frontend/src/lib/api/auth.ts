@@ -4,6 +4,7 @@ import type {
   LoginRequest,
   LoginResult,
   ProviderIntent,
+  ProviderMatch,
   RecoveryActionRow,
   RecoveryCodesResponse,
   SignInProvider,
@@ -185,14 +186,14 @@ function knownProviders(value: unknown): SignInProvider[] {
 }
 
 /**
- * GET /api/v1/auth/providers/match: the configured provider that handles this address's mail,
- * by its domain or its MX hosts; null when none does.
+ * GET /api/v1/auth/providers/match: the provider that handles this address's mail, by its domain
+ * or its MX hosts (null when none), and whether the operator set that provider up here.
  */
 export async function matchProvider(
   email: string,
   signal?: AbortSignal,
   baseUrl: string = DEFAULT_BASE_URL,
-): Promise<SignInProvider | null> {
+): Promise<ProviderMatch> {
   const response = await send(`${baseUrl}/api/v1/auth/providers/match?email=${encodeURIComponent(email)}`, {
     method: 'GET',
     signal,
@@ -200,8 +201,9 @@ export async function matchProvider(
   if (!response.ok) {
     await throwApiError(response)
   }
-  const { provider } = (await response.json()) as { provider: unknown }
-  return provider === 'google' || provider === 'microsoft' ? provider : null
+  const { provider, configured } = (await response.json()) as { provider: unknown; configured: unknown }
+  if (provider !== 'google' && provider !== 'microsoft') return { provider: null, configured: false }
+  return { provider, configured: configured === true }
 }
 
 /**

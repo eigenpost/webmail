@@ -8,6 +8,9 @@ import { t } from '@/i18n'
 import { providerStartUrl } from '@/lib/api'
 import type { ProviderIntent, SignInProvider } from '@/lib/api-types'
 
+/** Every provider Imapio can sign in through, in the order their buttons show. */
+export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = ['google', 'microsoft']
+
 // Microsoft's consumer domains come in many country forms (hotmail.co.uk, live.nl).
 const COUNTRY_FORM = String.raw`(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})`
 const MICROSOFT_DOMAIN = new RegExp(`^(?:outlook|hotmail|live)\\.${COUNTRY_FORM}$`)
@@ -75,4 +78,9 @@ export function startProviderFlow(
 /** The provider an account signs in through, or null for a password account. */
 export function accountProvider(account: { signIn?: string }): SignInProvider | null {
   return account.signIn === 'google' || account.signIn === 'microsoft' ? account.signIn : null
+}
+
+/** "Managed at Google": why a provider account can't change something here. */
+export function managedAtText(provider: SignInProvider, translate: typeof t = t): string {
+  return provider === 'google' ? translate('settings.managedAt.google') : translate('settings.managedAt.microsoft')
 }

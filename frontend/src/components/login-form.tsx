@@ -9,9 +9,9 @@
  * result lacks `isAdministrator`/`twoFactorEnabled`), transitions to `authenticated` and
  * navigates to the `returnTo` query param if present or `/` otherwise.
  *
- * With providers configured, their buttons sit under the form; an address that belongs to one
- * (`useProviderMatch`) swaps the password field for that provider's button, and submitting the
- * form then starts that provider's sign-in.
+ * Both provider buttons sit under the form, one the operator didn't set up disabled. An address
+ * that belongs to a provider set up here (`useProviderMatch`) swaps the password field for that
+ * provider's button, and submitting the form then starts that provider's sign-in.
  */
 import { safeReturnTo } from '@/lib/mail-route'
 import { useId, useState, type FormEvent } from 'react'
@@ -79,7 +79,9 @@ export function LoginForm({ initialError = null, initialSignInAt = null }: Login
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError)
   const [signInAt, setSignInAt] = useState<string | null>(initialSignInAt)
   const providers = useSignInProviders()
-  const matched = useProviderMatch(form.email, providers)
+  // Only a provider set up here takes over; one that isn't leaves the password, its button disabled.
+  const match = useProviderMatch(form.email, providers)
+  const matched = match?.configured === true ? match.provider : null
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -172,9 +174,9 @@ export function LoginForm({ initialError = null, initialSignInAt = null }: Login
       </form>
       {matched === null && (
         <>
-          {providers.length > 0 && (
+          {providers !== null && (
             <div className="mt-4">
-              <ProviderButtons providers={providers} intent="signin" email={form.email} disabled={submitting} />
+              <ProviderButtons configured={providers} intent="signin" email={form.email} disabled={submitting} />
             </div>
           )}
           <Link to="/forgot-password" className={buttonVariants({ variant: 'link', className: 'mt-2 w-full' })}>

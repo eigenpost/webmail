@@ -1,9 +1,13 @@
-/** "Continue with Google" and "Continue with Microsoft"; a press starts that provider's flow. */
+/**
+ * "Continue with Google" and "Continue with Microsoft"; a press starts that provider's flow. Both
+ * always show: one the operator didn't set up is disabled with the reason, not hidden.
+ */
 import type { ComponentProps } from 'react'
 import { Button } from '@/components/ui/button'
+import { UnavailableIf } from '@/components/unavailable'
 import { useT } from '@/i18n'
 import type { ProviderIntent, SignInProvider } from '@/lib/api-types'
-import { startProviderFlow } from '@/lib/provider-sign-in'
+import { SIGN_IN_PROVIDERS, startProviderFlow } from '@/lib/provider-sign-in'
 
 // The providers' own marks, in their own colours: both providers' sign-in branding rules ask for them,
 // and Google checks it when it reviews an app for public use. They're logos, not theme colours.
@@ -38,34 +42,48 @@ export interface ProviderButtonProps extends Omit<ComponentProps<typeof Button>,
   account?: string
   /** In place of "Continue with …", e.g. "Sign in again". */
   label?: string
+  /** Shown disabled for this reason (focusable, so the reason can be reached). */
+  unavailableReason?: string
 }
 
-export function ProviderButton({ provider, intent, email, account, label, variant = 'outline', ...props }: ProviderButtonProps) {
+export function ProviderButton({
+  provider,
+  intent,
+  email,
+  account,
+  label,
+  unavailableReason,
+  variant = 'outline',
+  ...props
+}: ProviderButtonProps) {
   const t = useT()
   return (
-    <Button
-      type="button"
-      variant={variant}
-      {...props}
-      onClick={() => startProviderFlow(provider, { intent, email, account })}
-    >
-      {provider === 'google' ? <GoogleMark /> : <MicrosoftMark />}
-      {label ?? (provider === 'google' ? t('auth.provider.continueGoogle') : t('auth.provider.continueMicrosoft'))}
-    </Button>
+    <UnavailableIf reason={unavailableReason}>
+      <Button
+        type="button"
+        variant={variant}
+        {...props}
+        onClick={() => startProviderFlow(provider, { intent, email, account })}
+      >
+        {provider === 'google' ? <GoogleMark /> : <MicrosoftMark />}
+        {label ?? (provider === 'google' ? t('auth.provider.continueGoogle') : t('auth.provider.continueMicrosoft'))}
+      </Button>
+    </UnavailableIf>
   )
 }
 
 export interface ProviderButtonsProps {
-  providers: readonly SignInProvider[]
+  /** The providers set up here; nothing shows until they're known. */
+  configured: readonly SignInProvider[] | null
   intent: ProviderIntent
   email?: string
   disabled?: boolean
 }
 
-/** One full-width button per configured provider, under an "or" line. Nothing when none is. */
-export function ProviderButtons({ providers, intent, email, disabled }: ProviderButtonsProps) {
+/** Both providers' buttons, full width under an "or" line; one not set up here is disabled. */
+export function ProviderButtons({ configured, intent, email, disabled }: ProviderButtonsProps) {
   const t = useT()
-  if (providers.length === 0) return null
+  if (configured === null) return null
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -73,16 +91,27 @@ export function ProviderButtons({ providers, intent, email, disabled }: Provider
         {t('auth.provider.or')}
         <span className="h-px flex-1 bg-border" />
       </div>
-      {providers.map((provider) => (
-        <ProviderButton
-          key={provider}
-          provider={provider}
-          intent={intent}
-          email={email}
-          disabled={disabled}
-          className="w-full"
-        />
-      ))}
+      {SIGN_IN_PROVIDERS.map((provider) => {
+        const reason = configured.includes(provider) ? undefined : t('auth.provider.notSetUp')
+        return (
+          <div key={provider} className="flex flex-col gap-1">
+            <ProviderButton
+              provider={provider}
+              intent={intent}
+              email={email}
+              disabled={disabled}
+              unavailableReason={reason}
+              className="w-full"
+            />
+            {/* The reason is the button's description already; this is for sighted readers. */}
+            {reason !== undefined && (
+              <p aria-hidden="true" className="text-center text-xs text-muted-foreground">
+                {reason}
+              </p>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }

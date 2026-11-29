@@ -2,17 +2,20 @@
  * Settings → Filters: one account's server-side filter scripts (`FiltersPanel`), moved
  * here from the sidebar, which kept them a click from every mail screen though few people
  * ever set one up. The account is picked as in Auto-reply: the shown mailbox's account,
- * else the primary. An account whose server Imapio can't manage filters on (Google, Microsoft) gets one
- * line saying where they're managed instead.
+ * else the primary. On an account whose filters its provider manages (Google, Microsoft) the
+ * controls show disabled with that reason, and its server is never asked.
  */
 import { useId, useState } from 'react'
+import { PlusIcon } from 'lucide-react'
 import { FiltersPanel } from '@/components/filters-panel'
+import { Unavailable } from '@/components/unavailable'
+import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { accountAddress } from '@/lib/account-address'
-import { accountProvider } from '@/lib/provider-sign-in'
+import { accountProvider, managedAtText } from '@/lib/provider-sign-in'
 import { useT } from '@/i18n'
 
 export function FilterSettingsSection() {
@@ -68,9 +71,17 @@ export function FilterSettingsSection() {
       )}
 
       {managedAt !== null && (
-        <p className="text-sm text-muted-foreground">
-          {managedAt === 'google' ? t('settings.filters.managedGoogle') : t('settings.filters.managedMicrosoft')}
-        </p>
+        <div className="flex max-w-2xl flex-col items-start gap-2">
+          <Unavailable reason={managedAtText(managedAt, t)}>
+            <Button type="button" variant="outline">
+              <PlusIcon data-icon="inline-start" />
+              {t('settings.filters.new')}
+            </Button>
+          </Unavailable>
+          <p aria-hidden="true" className="text-xs text-muted-foreground">
+            {managedAtText(managedAt, t)}
+          </p>
+        </div>
       )}
 
       {accountId && managedAt === null && <FiltersPanel key={accountId} accountId={accountId} />}

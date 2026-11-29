@@ -523,6 +523,9 @@ export type LoginResult =
 /** A sign-in provider the operator can set up. */
 export type SignInProvider = 'google' | 'microsoft'
 
+/** `GET /api/v1/auth/providers/match`: who handles an address's mail, and whether it's set up here. */
+export type ProviderMatch = { provider: SignInProvider; configured: boolean } | { provider: null; configured: false }
+
 /** Why a provider sign-in flow starts: see `GET /api/v1/auth/providers/{provider}/start`. */
 export type ProviderIntent = 'signin' | 'add' | 'reauth' | 'switch'
 
