@@ -150,3 +150,11 @@ export {
   putPushDevice,
   deletePushDevice,
 } from './api/push'
+export {
+  listAssistants,
+  createAssistant,
+  updateAssistant,
+  revokeAssistant,
+  deleteAssistant,
+  listAssistantActivity,
+} from './api/assistants'
