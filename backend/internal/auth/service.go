@@ -261,8 +261,8 @@ type Service interface {
 	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
 
 	// ChangePassword changes the person's mail password, given a grant, with
-	// their own credentials, then updates the stored copy and ends every session but
-	// keepSession. It returns ErrInvalidCredentials, *ErrTooManyAttempts,
+	// their own credentials, then updates the stored copy, ends every session but
+	// keepSession and revokes every assistant connection. It returns ErrInvalidCredentials, *ErrTooManyAttempts,
 	// ErrPasswordChangeUnsupported, *mailadmin.ErrRejected or
 	// *mailadmin.ErrUnavailable; *imap.ErrUnavailable if checking the current
 	// password found the mail server down.
@@ -294,7 +294,7 @@ type Service interface {
 	// *ErrTooManyAttempts or ErrSystemMailOff only.
 	RequestPasswordReset(ctx context.Context, email string, clientIP netip.Addr) error
 	// ResetPassword sets a new password from a reset link, then ends every
-	// session and mails the mailbox a notice. ErrLinkInvalid,
+	// session, revokes every assistant connection and mails the mailbox a notice. ErrLinkInvalid,
 	// ErrResetCodeRequired, ErrInvalidCode, ErrResetUnavailable,
 	// *mailadmin.ErrRejected, *mailadmin.ErrUnavailable, *imap.ErrUnavailable
 	// or *ErrTooManyAttempts.

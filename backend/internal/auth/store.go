@@ -320,6 +320,10 @@ type Store interface {
 	// DeleteOtherSessions deletes all of a user's sessions except the one with token keep.
 	DeleteOtherSessions(ctx context.Context, userID, keep string) error
 
+	// RevokeAllAssistantConnections revokes every assistant connection of
+	// userID not already revoked, as a password change ends every session.
+	RevokeAllAssistantConnections(ctx context.Context, userID string, at time.Time) error
+
 	// PasswordChangedAt returns when the password last changed through Imapio, nil for no record.
 	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
 	// SetPasswordChangedAt records that time.

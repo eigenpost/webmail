@@ -141,9 +141,28 @@ type Config struct {
 	systemMail *SystemMail
 	// pushOff is true when the operator turned Web Push off; push is on
 	// unless they do.
-	pushOff  bool
-	warnings []string
+	pushOff    bool
+	assistants Assistants
+	warnings   []string
 }
+
+// Assistants is the operator's switch and limits for assistant connections.
+type Assistants struct {
+	// Enabled is false when the operator turned assistants off for everyone.
+	Enabled bool
+	// List decides who may use assistants, matched against the sign-in address.
+	List AccessList
+	// CallsPerMinute is how many calls one connection may make a minute.
+	CallsPerMinute int
+	// KeepActivity is how long a connection's activity log is kept.
+	KeepActivity time.Duration
+}
+
+// Default assistant values, used when a key is absent.
+const (
+	DefaultAssistantCallsPerMinute = 60
+	DefaultAssistantKeepActivity   = 30 * 24 * time.Hour
+)
 
 // Load reads and validates the file at path. An empty path gives the open
 // configuration: empty lists, no servers, default limits, no trusted proxies.
@@ -226,6 +245,16 @@ func (c *Config) SignInAllowed(address string) bool { return c.signIn.Allowed(ad
 // AddAccountAllowed reports whether the add-account lists let the mailbox be
 // added.
 func (c *Config) AddAccountAllowed(address string) bool { return c.addAccount.Allowed(address) }
+
+// Assistants returns the assistant settings.
+func (c *Config) Assistants() Assistants { return c.assistants }
+
+// AssistantsAllowed reports whether the person signing in with address may use
+// assistants: the switch is on and the assistants lists let the address in,
+// matched as the sign-in lists match.
+func (c *Config) AssistantsAllowed(address string) bool {
+	return c.assistants.Enabled && c.assistants.List.Allowed(address)
+}
 
 // SignInRestricted reports whether sign-in has an allow list.
 func (c *Config) SignInRestricted() bool { return len(c.signIn.allow) > 0 }
@@ -468,15 +497,24 @@ func (i *yInt) UnmarshalYAML(n *yaml.Node) error {
 }
 
 type rawConfig struct {
-	SignIn     *rawList    `yaml:"signin"`
-	AddAccount *rawList    `yaml:"addAccount"`
-	Servers    []rawServer `yaml:"servers"`
-	Default    *rawDefault `yaml:"default"`
-	Limits     *rawLimits  `yaml:"limits"`
-	TrustProxy []yString   `yaml:"trustProxy"`
-	Webmail    yString     `yaml:"webmail"`
-	SystemMail *rawSystem  `yaml:"systemMail"`
-	Push       *yBool      `yaml:"push"`
+	SignIn     *rawList       `yaml:"signin"`
+	AddAccount *rawList       `yaml:"addAccount"`
+	Servers    []rawServer    `yaml:"servers"`
+	Default    *rawDefault    `yaml:"default"`
+	Limits     *rawLimits     `yaml:"limits"`
+	TrustProxy []yString      `yaml:"trustProxy"`
+	Webmail    yString        `yaml:"webmail"`
+	SystemMail *rawSystem     `yaml:"systemMail"`
+	Push       *yBool         `yaml:"push"`
+	Assistants *rawAssistants `yaml:"assistants"`
+}
+
+type rawAssistants struct {
+	Enabled        *yBool    `yaml:"enabled"`
+	Allow          []yString `yaml:"allow"`
+	Block          []yString `yaml:"block"`
+	CallsPerMinute yInt      `yaml:"callsPerMinute"`
+	KeepActivity   yString   `yaml:"keepActivity"`
 }
 
 type rawSystem struct {
@@ -609,6 +647,9 @@ func (r rawConfig) build() (*Config, error) {
 		return nil, err
 	}
 	c.pushOff = r.Push != nil && !r.Push.val
+	if c.assistants, err = buildAssistants(r.Assistants); err != nil {
+		return nil, err
+	}
 
 	if !c.SignInRestricted() {
 		c.warnings = append(c.warnings, "sign-in is open to any address: signin.allow is empty")
@@ -908,6 +949,37 @@ func buildLimit(key string, r *rawLimit) (Limit, error) {
 		l.Window = d
 	}
 	return l, nil
+}
+
+func buildAssistants(r *rawAssistants) (Assistants, error) {
+	a := Assistants{Enabled: true, CallsPerMinute: DefaultAssistantCallsPerMinute, KeepActivity: DefaultAssistantKeepActivity}
+	if r == nil {
+		return a, nil
+	}
+	if r.Enabled != nil {
+		a.Enabled = r.Enabled.val
+	}
+	var err error
+	if a.List, err = buildList("assistants", &rawList{Allow: r.Allow, Block: r.Block}); err != nil {
+		return Assistants{}, err
+	}
+	if r.CallsPerMinute.set {
+		if r.CallsPerMinute.val < 1 {
+			return Assistants{}, fieldErr("assistants.callsPerMinute", r.CallsPerMinute.line, "%d must be at least 1 (enabled: false turns assistants off)", r.CallsPerMinute.val)
+		}
+		a.CallsPerMinute = r.CallsPerMinute.val
+	}
+	if r.KeepActivity.set {
+		d, err := time.ParseDuration(r.KeepActivity.val)
+		if err != nil {
+			return Assistants{}, fieldErr("assistants.keepActivity", r.KeepActivity.line, "%q is not a duration such as 720h", r.KeepActivity.val)
+		}
+		if d <= 0 {
+			return Assistants{}, fieldErr("assistants.keepActivity", r.KeepActivity.line, "%q must be longer than zero", r.KeepActivity.val)
+		}
+		a.KeepActivity = d
+	}
+	return a, nil
 }
 
 // parseProxy accepts a CIDR range, or a single IP as its one-address range.
