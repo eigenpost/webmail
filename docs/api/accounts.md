@@ -104,8 +104,10 @@ Known domains (the same list on both sides): `gmail.com`, `googlemail.com`, `msn
 Rules, in order: a `servers` entry for the domain in the operator config → `null` (the operator decided where
 the domain's mail is); a known domain; the domain's MX hosts.
 
-##### Test vectors (frontend uses only the known-domain list, to show the button while typing; the backend
-##### decides with MX as well)
+##### Test vectors
+
+The frontend uses only the known-domain list, to show the button while typing; the backend decides with MX as
+well.
 
 | Address | Known-domain answer | With MX |
 |---|---|---|
