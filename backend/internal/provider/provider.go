@@ -267,6 +267,25 @@ type idClaims struct {
 	EmailVerified     json.RawMessage `json:"email_verified"`
 	PreferredUsername string          `json:"preferred_username"`
 	Nonce             string          `json:"nonce"`
+	// Audience is aud: one client id, or a list of them.
+	Audience json.RawMessage `json:"aud"`
+}
+
+// issuedTo reports whether the token's audience names clientID.
+func (c idClaims) issuedTo(clientID string) bool {
+	var one string
+	if json.Unmarshal(c.Audience, &one) == nil {
+		return one == clientID
+	}
+	var many []string
+	if json.Unmarshal(c.Audience, &many) == nil {
+		for _, a := range many {
+			if a == clientID {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // parseIDToken reads the claims of an ID token taken straight from the
@@ -296,6 +315,9 @@ func parseIDToken(raw string) (idClaims, error) {
 func (p *Provider) address(c idClaims, nonce string) (string, error) {
 	if nonce == "" || c.Nonce != nonce {
 		return "", errors.New("the ID token's nonce is not this sign-in's")
+	}
+	if !c.issuedTo(p.oauth.ClientID) {
+		return "", errors.New("the ID token was not issued to this client")
 	}
 	candidate := c.Email
 	switch p.name {

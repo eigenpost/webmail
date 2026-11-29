@@ -411,6 +411,32 @@ func (s *PostgresStore) SetProviderGrant(ctx context.Context, ownerUserID string
 	return nil
 }
 
+func (s *PostgresStore) SwitchMailAccountToProvider(ctx context.Context, ownerUserID string, accountID string, account MailAccount, renewedAt time.Time) error {
+	if !account.IsProvider() || len(account.ProviderGrantEncrypted) == 0 || account.SMTPHost == nil || account.SMTPPort == nil || account.SMTPTLSMode == nil || account.SMTPUsername == nil {
+		return errors.New("auth: postgres: switch to provider: a provider kind, grant and SMTP settings are required")
+	}
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET
+			sign_in_kind = $1, provider_grant_encrypted = $2, provider_grant_renewed_at = $3,
+			imap_host = $4, imap_port = $5, imap_tls_mode = $6, imap_username = $7, imap_secret_encrypted = NULL,
+			smtp_host = $8, smtp_port = $9, smtp_tls_mode = $10, smtp_username = $11, smtp_secret_encrypted = NULL,
+			sieve_host = NULL, sieve_port = NULL, sieve_tls_mode = NULL, sieve_username = NULL, sieve_secret_encrypted = NULL,
+			credential_status = 'ok', updated_at = now()
+		 WHERE owner_user_id = $12 AND id = $13 AND sign_in_kind = 'password'`,
+		account.SignInKind, account.ProviderGrantEncrypted, renewedAt,
+		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername,
+		*account.SMTPHost, *account.SMTPPort, string(*account.SMTPTLSMode), *account.SMTPUsername,
+		ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: switch to provider: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: switch to provider: password account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
 func (s *PostgresStore) SetProviderGrantRenewedAt(ctx context.Context, ownerUserID string, accountID string, renewedAt time.Time) error {
 	tag, err := s.pool.Exec(ctx,
 		`UPDATE mail_accounts SET provider_grant_renewed_at = $1

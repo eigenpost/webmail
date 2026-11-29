@@ -47,6 +47,9 @@ type AccountSummary struct {
 	IMAPUsername     string
 	IsPrimary        bool
 	CredentialStatus string // "ok" | "needs_update"
+	// SignIn is how the account signs in: SignInPassword, SignInGoogle or
+	// SignInMicrosoft.
+	SignIn           string
 	NewSignatureID   *string
 	ReplySignatureID *string
 }
@@ -259,6 +262,38 @@ type Service interface {
 
 	// PasswordChangedAt returns when the password last changed through Imapio, nil for no record.
 	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
+
+	// HasPassword reports whether the User has an Imapio password: false
+	// when their primary account signs in through Google or Microsoft.
+	// Changing, resetting and recovering a password are then ErrNoPassword.
+	HasPassword(ctx context.Context, userID string) (bool, error)
+
+	// ProviderGrantWorks reports whether the User signing in with address
+	// has a provider account of kind whose stored grant still works, so a
+	// sign-in need not ask the provider for a new one.
+	ProviderGrantWorks(ctx context.Context, kind, address string) (bool, error)
+
+	// ProviderSignIn signs a person in through Google or Microsoft, as
+	// Login does with a password: the sign-in limit, the address's own
+	// webmail (*ErrWrongAddress), the sign-in lists, then an IMAP sign-in
+	// with the access token proves the mailbox before anything is stored.
+	// The first time it creates the User with a provider primary account; a
+	// User of this provider gets the new grant when one came, and
+	// ErrProviderGrantNeeded when none did and the stored one doesn't work.
+	// Every refusal is ErrInvalidCredentials, whether or not a User exists.
+	ProviderSignIn(ctx context.Context, p ProviderLogin) (LoginResult, error)
+
+	// AddProviderAccount adds a provider account to userID after the
+	// add-account lists (ErrAccountNotAllowed), a check that they don't
+	// have the address already (ErrAccountExists) and the IMAP proof.
+	AddProviderAccount(ctx context.Context, userID string, p ProviderLogin) (AccountSummary, error)
+
+	// RenewProviderAccount stores a new grant for accountID, a provider
+	// account of the same kind, or with switching moves a password account
+	// at the provider's server to provider sign-in, deleting its stored
+	// passwords. The sign-in must be for the account's address
+	// (ErrAccountMismatch otherwise) and is proved over IMAP first.
+	RenewProviderAccount(ctx context.Context, userID, accountID string, p ProviderLogin, switching bool) (AccountSummary, error)
 
 	// ChangePassword changes the person's mail password, given a grant, with
 	// their own credentials, then updates the stored copy, ends every session but

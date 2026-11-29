@@ -64,7 +64,11 @@ func (f *fakeProvider) provider(t *testing.T, name string) *Provider {
 
 func (f *fakeProvider) idToken() string {
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
-	body, err := json.Marshal(f.claims)
+	claims := map[string]any{"aud": testClientID}
+	for k, v := range f.claims {
+		claims[k] = v
+	}
+	body, err := json.Marshal(claims)
 	if err != nil {
 		f.t.Errorf("ID token claims: %v", err)
 	}

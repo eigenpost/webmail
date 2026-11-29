@@ -101,6 +101,9 @@ func TestExchange(t *testing.T) {
 		{name: "microsoft email", provider: Microsoft, claims: map[string]any{"email": "bob@example.org", "preferred_username": "other@example.org", "nonce": "n1"}, scope: microsoftScope, want: "bob@example.org"},
 		{name: "microsoft preferred username", provider: Microsoft, claims: map[string]any{"preferred_username": "Bob@Example.org", "nonce": "n1"}, scope: "IMAP.AccessAsUser.All SMTP.Send offline_access", want: "bob@example.org"},
 		{name: "microsoft without SMTP", provider: Microsoft, claims: map[string]any{"email": "bob@example.org", "nonce": "n1"}, scope: "https://outlook.office.com/IMAP.AccessAsUser.All", wantErr: ErrScopeMissing},
+		{name: "another client's token", provider: Google, claims: map[string]any{"email": "alice@gmail.com", "email_verified": true, "nonce": "n1", "aud": "other-client.example.com"}, wantErr: ErrIdentity},
+		{name: "audience as a list", provider: Microsoft, claims: map[string]any{"email": "bob@example.org", "nonce": "n1", "aud": []string{"other", testClientID}}, want: "bob@example.org"},
+		{name: "no audience", provider: Microsoft, claims: map[string]any{"email": "bob@example.org", "nonce": "n1", "aud": nil}, wantErr: ErrIdentity},
 		{name: "microsoft without an address", provider: Microsoft, claims: map[string]any{"preferred_username": "bob", "nonce": "n1"}, wantErr: ErrIdentity},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

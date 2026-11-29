@@ -80,6 +80,34 @@ func checkProviderAccountStore(t *testing.T, store Store, suffix string) {
 			t.Errorf("setting the %s of a password account: %v, want ErrMailAccountNotFound", name, err)
 		}
 	}
+	// A password account moves to provider sign-in in one write: its
+	// passwords and Sieve settings go.
+	sieveHost, sievePort := "sieve.example.org", 4190
+	if sieveStore, ok := store.(SieveSettingsStore); ok {
+		if err := sieveStore.SetMailAccountSieve(ctx, user.ID, password.ID, MailAccount{SieveHost: &sieveHost, SievePort: &sievePort, SieveTLSMode: &smtpTLS}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bob := "bob-" + suffix + "@example.com"
+	moved := MailAccount{
+		IMAPHost: "imap.gmail.com", IMAPPort: 993, IMAPTLSMode: imap.TLSModeTLS, IMAPUsername: bob,
+		SMTPHost: &smtpHost, SMTPPort: &smtpPort, SMTPTLSMode: &smtpTLS, SMTPUsername: &bob,
+		SignInKind: SignInGoogle, ProviderGrantEncrypted: []byte("sealed-grant-bob"),
+	}
+	if err := store.SwitchMailAccountToProvider(ctx, user.ID, password.ID, moved, renewed); err != nil {
+		t.Fatalf("SwitchMailAccountToProvider: %v", err)
+	}
+	got, err = store.GetMailAccount(ctx, user.ID, password.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SignInKind != SignInGoogle || string(got.ProviderGrantEncrypted) != "sealed-grant-bob" || len(got.IMAPSecretEncrypted) != 0 ||
+		got.SieveHost != nil || got.IMAPHost != "imap.gmail.com" || got.SMTPHost == nil || *got.SMTPHost != smtpHost || got.CredentialStatus != CredentialStatusOK {
+		t.Fatalf("after the switch: %+v", got)
+	}
+	if err := store.SwitchMailAccountToProvider(ctx, user.ID, password.ID, moved, renewed); !errors.Is(err, ErrMailAccountNotFound) {
+		t.Errorf("switching a provider account: %v, want ErrMailAccountNotFound", err)
+	}
 	if err := store.SetProviderGrant(ctx, "00000000-0000-4000-8000-000000000000", created.ID, []byte("sealed-grant-3"), renewed); !errors.Is(err, ErrMailAccountNotFound) {
 		t.Errorf("setting another user's grant: %v, want ErrMailAccountNotFound", err)
 	}

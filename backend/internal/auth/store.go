@@ -309,6 +309,14 @@ type Store interface {
 	// ErrMailAccountNotFound and nothing changes.
 	SetProviderGrant(ctx context.Context, ownerUserID string, accountID string, grant []byte, renewedAt time.Time) error
 
+	// SwitchMailAccountToProvider moves accountID's (scoped to ownerUserID)
+	// password account to provider sign-in in one write: account's sign-in
+	// kind, sealed grant, IMAP and SMTP settings; every stored password and
+	// the Sieve settings are removed; the status is ok. An account that
+	// already signs in through a provider, or isn't ownerUserID's, is an
+	// error wrapping ErrMailAccountNotFound and nothing changes.
+	SwitchMailAccountToProvider(ctx context.Context, ownerUserID string, accountID string, account MailAccount, renewedAt time.Time) error
+
 	// SetProviderGrantRenewedAt records when accountID's grant last gave an
 	// access token, when the refresh token itself didn't change.
 	SetProviderGrantRenewedAt(ctx context.Context, ownerUserID string, accountID string, renewedAt time.Time) error

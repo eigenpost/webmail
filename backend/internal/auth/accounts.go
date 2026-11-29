@@ -25,6 +25,9 @@ func (s *service) fillSieve(ctx context.Context, userID, accountID, address stri
 		slog.Default().WarnContext(ctx, "auth: reading the account for its sieve settings failed", "accountID", accountID, "error", err)
 		return
 	}
+	if account.IsProvider() {
+		return
+	}
 	s.sieve.Fill(ctx, account, address)
 }
 
@@ -36,6 +39,7 @@ func toAccountSummary(a MailAccount) AccountSummary {
 		IMAPUsername:     a.IMAPUsername,
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
+		SignIn:           signInKindOrDefault(a.SignInKind),
 		NewSignatureID:   a.NewSignatureID,
 		ReplySignatureID: a.ReplySignatureID,
 	}
@@ -310,6 +314,9 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 	if err != nil {
 		return fmt.Errorf("auth: update credentials: %w", err)
 	}
+	if stored.IsProvider() {
+		return ErrProviderAccount
+	}
 
 	imapCfg := imap.SessionConfig{
 		AccountID: accountID,
@@ -404,6 +411,9 @@ func (s *service) ChangeMailPassword(ctx context.Context, userID string, account
 	stored, err := s.store.GetMailAccount(ctx, userID, accountID)
 	if err != nil {
 		return fmt.Errorf("auth: change mail password: %w", err)
+	}
+	if stored.IsProvider() {
+		return ErrProviderAccount
 	}
 	// After the ownership check, so nobody can use up another person's
 	// tries. The attempt counts as refused unless it is handed back below.

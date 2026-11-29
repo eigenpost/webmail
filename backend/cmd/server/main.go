@@ -175,11 +175,12 @@ func main() {
 
 		// Accounts at Google and Microsoft sign in with access tokens renewed
 		// from their stored grant; nil when the operator configured neither.
-		grants, err := providerTokens(logger, operatorConfig, store, keyring)
+		providers, err := buildProviders(operatorConfig)
 		if err != nil {
 			logger.Error("could not set up sign-in through the providers (providers in IMAPIO_CONFIG)", "error", err)
 			os.Exit(1)
 		}
+		grants := providerTokens(logger, providers, store, keyring)
 		closer.grants = grants
 		creds := mailCredentials{keyring: keyring, tokens: grants}
 
@@ -237,7 +238,11 @@ func main() {
 		mux.Handle("GET /api/v1/auth/recovery-address", accountAccessHandler)
 		mux.Handle("PUT /api/v1/auth/recovery-address", accountAccessHandler)
 		// Signed out: forgetting a password, and the links Imapio mails.
-		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), operatorConfig.TrustedProxies()...)
+		// Signing in through Google and Microsoft: the routes are there only
+		// when the operator configured a provider.
+		mountProviderRoutes(mux, logger, providers, operatorConfig, authService, keyring, grants, secureCookies())
+
+		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), operatorConfig.Providers(), operatorConfig.TrustedProxies()...)
 		mux.Handle("GET /api/v1/auth/options", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/forgot", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/reset", accountRecoveryHandler)

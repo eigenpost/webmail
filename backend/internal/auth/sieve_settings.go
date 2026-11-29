@@ -79,6 +79,10 @@ func (f *SieveFinder) Fill(ctx context.Context, account MailAccount, address str
 	if HasSieve(account) {
 		return account, true
 	}
+	// Google and Microsoft offer no ManageSieve, so it isn't looked for.
+	if account.IsProvider() {
+		return account, false
+	}
 	if f == nil || !f.claim(account.ID) {
 		return account, false
 	}

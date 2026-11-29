@@ -144,6 +144,9 @@ func (s *service) resetTarget(ctx context.Context, user User) (MailAccount, stri
 	if err != nil {
 		return MailAccount{}, "", fmt.Errorf("auth: reset: %w", err)
 	}
+	if account.IsProvider() {
+		return MailAccount{}, "", errors.Join(ErrNoPassword, errors.New("the user signs in through a provider"))
+	}
 	if account.CredentialStatus != CredentialStatusOK {
 		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the stored password is out of date"))
 	}
@@ -184,6 +187,12 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 	user, err := s.store.GetUserByID(ctx, link.UserID)
 	if err != nil {
 		return fmt.Errorf("auth: reset: %w", err)
+	}
+	if has, err := s.userHasPassword(ctx, user); err != nil || !has {
+		if err != nil {
+			return err
+		}
+		return ErrNoPassword
 	}
 	if err := s.requireResetCode(ctx, user, req); err != nil {
 		return err

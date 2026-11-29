@@ -195,6 +195,11 @@ func sieveConfigResolver(keyring *secrets.Keyring, dialFor auth.DialPolicy, src 
 		if !ok {
 			return sieve.SieveConfig{}, errAccountNotResolved(accountID)
 		}
+		// Google and Microsoft offer no ManageSieve: such an account answers
+		// as one without a Sieve server, and nothing is dialled.
+		if account.IsProvider() {
+			return sieve.SieveConfig{}, config.ErrSieveNotConfigured
+		}
 		address := ""
 		if src.operator != nil || (src.finder != nil && !auth.HasSieve(account)) {
 			a, err := src.address(ctx, account)

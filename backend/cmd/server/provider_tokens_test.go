@@ -9,12 +9,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/api"
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/imap"
@@ -225,16 +227,134 @@ func TestProviderTokensSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens, err := providerTokens(slog.Default(), none, nil, secretstest.Keyring(t))
-	if err != nil || tokens != nil {
-		t.Fatalf("without providers: %v, %v; want none", tokens, err)
+	providers, err := buildProviders(none)
+	if err != nil || len(providers) != 0 {
+		t.Fatalf("without providers: %v, %v; want none", providers, err)
+	}
+	if tokens := providerTokens(slog.Default(), providers, nil, secretstest.Keyring(t)); tokens != nil {
+		t.Fatal("a token cache without providers")
 	}
 	// Parse reads no secret files, so the secret is missing and set-up fails.
 	parsed, err := config.Parse([]byte("providers:\n  google: {clientId: g, clientSecretFile: g}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := providerTokens(slog.Default(), parsed, nil, secretstest.Keyring(t)); err == nil {
+	if _, err := buildProviders(parsed); err == nil {
 		t.Fatal("a provider without its secret was set up")
+	}
+}
+
+// A provider account answers the Sieve routes as an account without a
+// Sieve server, with nothing dialled, even where the operator names one
+// for its domain.
+func TestProviderAccountSieveRoutes(t *testing.T) {
+	enc := testTokens(t)
+	keyring := secretstest.Keyring(t)
+	operator, err := config.Parse([]byte(`
+servers:
+  - domains: [gmail.com]
+    imap: {host: imap.gmail.com, port: 993, tls: tls}
+    smtp: {host: smtp.gmail.com, port: 465, tls: tls}
+    sieve: {host: sieve.example.com, port: 4190, tls: starttls}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := auth.MailAccount{ID: "acct-1", OwnerUserID: "user-a", IMAPHost: "imap.gmail.com", IMAPUsername: "alice@gmail.com",
+		SignInKind: auth.SignInGoogle, ProviderGrantEncrypted: []byte{1}}
+	resolve := sieveConfigResolver(keyring, func(string) imap.DialFunc {
+		t.Error("a Sieve connection was dialled for a provider account")
+		return nil
+	}, sieveSources{operator: operator})
+
+	mux := http.NewServeMux()
+	// No manager and no user reader: either being used fails the test.
+	mux.Handle("GET /api/v1/accounts/{accountID}/auto-reply", api.NewAutoReplyHandlers(nil, resolve, nil))
+	mux.Handle("GET /api/v1/accounts/{accountID}/filters", api.NewFiltersHandlers(nil, resolve, nil))
+	handler := api.RequireAccessToken(enc, api.AccessCheck{})(api.RequireAccountOwnership(func(context.Context, string, string) (auth.MailAccount, error) {
+		return account, nil
+	})(mux))
+	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-a", ExpiresAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]struct {
+		status int
+		body   string
+	}{
+		"/api/v1/accounts/acct-1/auto-reply": {http.StatusOK, `{"available":false}`},
+		"/api/v1/accounts/acct-1/filters":    {http.StatusNotFound, `"error":"sieve_not_configured"`},
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != want.status || !strings.Contains(rec.Body.String(), want.body) {
+			t.Errorf("GET %s = %d %s, want %d %s", path, rec.Code, rec.Body, want.status, want.body)
+		}
+	}
+}
+
+// grantUserStore is the accountReader contacts need, for one provider user.
+type grantUserStore struct {
+	user    auth.User
+	account auth.MailAccount
+}
+
+func (s grantUserStore) GetUserByID(ctx context.Context, id string) (auth.User, error) {
+	return s.user, nil
+}
+func (s grantUserStore) GetMailAccount(ctx context.Context, ownerUserID, accountID string) (auth.MailAccount, error) {
+	return s.account, nil
+}
+
+// A provider user's address book is Imapio's own: the server's would need
+// the password the account doesn't have.
+func TestProviderAccountContacts(t *testing.T) {
+	operator, err := config.Parse([]byte(`
+servers:
+  - domains: [gmail.com]
+    imap: {host: imap.gmail.com, port: 993, tls: tls}
+    smtp: {host: smtp.gmail.com, port: 465, tls: tls}
+    contacts: {type: carddav, url: "https://dav.example.com/card/"}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := "alice@gmail.com"
+	store := grantUserStore{
+		user:    auth.User{ID: "user-a", PrimaryAccountID: "acct-1", SignInAddress: &address},
+		account: auth.MailAccount{ID: "acct-1", SignInKind: auth.SignInGoogle, ProviderGrantEncrypted: []byte{1}},
+	}
+	_, where, err := contactsSource(operator, store, secretstest.Keyring(t), nil)(context.Background(), auth.User{ID: "user-a"})
+	if err != nil || where != api.ContactsInImapio {
+		t.Fatalf("contacts: %q, %v; want Imapio's own", where, err)
+	}
+}
+
+func TestMountProviderRoutes(t *testing.T) {
+	cfg, err := config.Parse([]byte("providers:\n  google: {clientId: g, clientSecretFile: g}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	none := http.NewServeMux()
+	mountProviderRoutes(none, slog.Default(), nil, cfg, nil, secretstest.Keyring(t), nil, true)
+	rec := httptest.NewRecorder()
+	none.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/providers/google/start?intent=signin", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("without providers: %d, want 404", rec.Code)
+	}
+
+	p, err := provider.New(config.Provider{Name: provider.Google, ClientID: "g", ClientSecret: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mountProviderRoutes(mux, slog.Default(), map[string]*provider.Provider{provider.Google: p}, cfg, nil, secretstest.Keyring(t), nil, true)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://mail.example.com/api/v1/auth/providers/google/start?intent=signin", nil))
+	if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), "https://accounts.google.com/") ||
+		!strings.Contains(rec.Header().Get("Location"), url.QueryEscape("https://mail.example.com/api/v1/auth/providers/google/callback")) {
+		t.Fatalf("start: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 }

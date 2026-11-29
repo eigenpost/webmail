@@ -100,7 +100,7 @@ func TestAcceptInvitationAnswers(t *testing.T) {
 					}
 					return auth.LoginResult{Session: auth.Session{Token: "s", UserID: "u"}, AccessToken: "a"}, tc.err
 				},
-			}, false)
+			}, false, nil)
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/invitations/accept", strings.NewReader(`{"token":"t","password":"p"}`)))
 			if rec.Code != tc.wantStatus {

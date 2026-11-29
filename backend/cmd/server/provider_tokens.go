@@ -12,15 +12,11 @@ import (
 	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
-// providerTokens builds the access token cache for the providers the
-// operator configured, or nil when there are none.
-func providerTokens(logger *slog.Logger, cfg *config.Config, store auth.Store, keyring *secrets.Keyring) (*provider.Tokens, error) {
-	names := cfg.Providers()
-	if len(names) == 0 {
-		return nil, nil
-	}
-	providers := make(map[string]*provider.Provider, len(names))
-	for _, name := range names {
+// buildProviders builds the providers the operator configured, by name;
+// empty when there are none.
+func buildProviders(cfg *config.Config) (map[string]*provider.Provider, error) {
+	providers := map[string]*provider.Provider{}
+	for _, name := range cfg.Providers() {
 		registration, ok := cfg.Provider(name)
 		if !ok {
 			return nil, fmt.Errorf("provider %s is listed but not configured", name)
@@ -31,8 +27,16 @@ func providerTokens(logger *slog.Logger, cfg *config.Config, store auth.Store, k
 		}
 		providers[name] = p
 	}
-	logger.Info("sign-in through providers on", "providers", names)
-	return provider.NewTokens(providers, sealedGrants{store: store, keyring: keyring}, logger), nil
+	return providers, nil
+}
+
+// providerTokens is the access token cache over providers, or nil when
+// there are none.
+func providerTokens(logger *slog.Logger, providers map[string]*provider.Provider, store auth.Store, keyring *secrets.Keyring) *provider.Tokens {
+	if len(providers) == 0 {
+		return nil
+	}
+	return provider.NewTokens(providers, sealedGrants{store: store, keyring: keyring}, logger)
 }
 
 // sealedGrants keeps provider grants in the account rows, sealed with the

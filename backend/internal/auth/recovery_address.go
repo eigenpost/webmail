@@ -38,6 +38,9 @@ func (s *service) RecoveryAddress(ctx context.Context, userID string) (RecoveryA
 	if s.mailer == nil {
 		return RecoveryAddressState{}, ErrSystemMailOff
 	}
+	if err := s.requireHasPassword(ctx, userID); err != nil {
+		return RecoveryAddressState{}, err
+	}
 	var state RecoveryAddressState
 	address, ok, err := s.store.GetRecoveryAddress(ctx, userID)
 	if err != nil {
@@ -66,6 +69,9 @@ func (s *service) ChangeRecoveryAddress(ctx context.Context, userID string, proo
 		return ErrInvalidAddress
 	}
 	if _, err := s.requireGrant(proof.Grant, userID, ActionChangeRecovery); err != nil {
+		return err
+	}
+	if err := s.requireHasPassword(ctx, userID); err != nil {
 		return err
 	}
 	user, err := s.store.GetUserByID(ctx, userID)
@@ -124,11 +130,17 @@ func (s *service) ConfirmRecoveryAddress(ctx context.Context, token string, proo
 	if !ok {
 		return s.tooManyAttempts(ctx, "link", "", wait)
 	}
-	link, err := s.store.UseAccountLink(ctx, token, LinkConfirmRecovery, s.now())
+	link, err := s.store.FindAccountLink(ctx, token, LinkConfirmRecovery, s.now())
 	if err != nil {
 		return err // A failure: the attempt stays counted.
 	}
 	attempt.Release()
+	if err := s.requireHasPassword(ctx, link.UserID); err != nil {
+		return err
+	}
+	if link, err = s.store.UseAccountLink(ctx, token, LinkConfirmRecovery, s.now()); err != nil {
+		return err
+	}
 	previous, hadPrevious, err := s.store.GetRecoveryAddress(ctx, link.UserID)
 	if err != nil {
 		return fmt.Errorf("auth: confirm recovery address: %w", err)
