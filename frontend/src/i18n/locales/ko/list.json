@@ -35,6 +35,7 @@
   "list.row.hasAttachments": "첨부파일 있음",
   "list.row.answered": "답장함",
   "list.row.forwarded": "전달함",
+  "list.row.draftBy": "{{name}}이(가) 작성한 임시 저장",
   "list.body.selectFolder": "폴더를 선택하세요",
   "list.body.searching": "검색하는 중…",
   "list.body.noMatches": "\"{{query}}\"와(과) 일치하는 메시지가 없습니다",

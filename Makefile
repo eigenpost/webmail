@@ -1,7 +1,7 @@
 GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume create imapio-go-build >/dev/null
 
 .PHONY: hooks up down db-down logs seed new-mail dev-backend dev-frontend build build-backend build-frontend \
-        test test-backend test-frontend test-integration test-providers check-refs scan-history keys-init keys-add keys-rotate keys-retire lint lint-backend lint-frontend \
+        test test-backend test-frontend test-integration test-image test-providers check-refs scan-history keys-init keys-add keys-rotate keys-retire lint lint-backend lint-frontend \
         access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
 
 DB       = docker compose -f database/compose.yaml
@@ -176,6 +176,11 @@ test-frontend:
 test-integration:
 	$(GO_CACHES)
 	$(TESTS) run --rm --build tests; status=$$?; $(TESTS) down --remove-orphans; exit $$status
+
+# Builds the production image and starts it as the stack does, on an empty Postgres.
+test-image:
+	docker build -f docker/backend.Dockerfile -t imapio-webmail:check .
+	docker/image-smoke.sh imapio-webmail:check
 
 # Real providers (backend/.env.providers, from providers.env.example). Sends and deletes real mail.
 test-providers:

@@ -24,11 +24,11 @@ checkout of the repository, its `make ... PROD=1` targets run the same commands 
 
 One image holds the program, `ghcr.io/imapio/webmail`, with the database migrations built in. The rest
 are a few files from the release you run. Download them from
-the release tag, here `v0.4.2` (or take them from the release's source archive):
+the release tag, here `v0.5.0` (or take them from the release's source archive):
 
 ```sh
 mkdir -p /opt/imapio && cd /opt/imapio
-base=https://raw.githubusercontent.com/imapio/webmail/v0.4.2
+base=https://raw.githubusercontent.com/imapio/webmail/v0.5.0
 curl -fsSLO "$base/compose.prod.yaml"
 curl -fsSLO "$base/.env.prod.example"
 curl -fsSLO "$base/backend/imapio.example.yaml"
@@ -51,7 +51,7 @@ The database and Caddy's certificates live in named volumes (`pgdata`, `caddy-da
 To run an image you built, clone the repository, check out the release, and build it:
 
 ```sh
-docker build -f docker/backend.Dockerfile -t imapio-webmail:0.4.2 .
+docker build -f docker/backend.Dockerfile -t imapio-webmail:0.5.0 .
 ```
 
 Then set `IMAPIO_IMAGE=imapio-webmail` in `.env.prod`. The tag must match `IMAPIO_VERSION`.
@@ -65,7 +65,7 @@ chmod 600 .env.prod
 
 Fill in `.env.prod` ([every setting](configuration.md#environment-envprod)):
 
-- `IMAPIO_VERSION`: the release you downloaded the files from, without the `v` (`0.4.2`).
+- `IMAPIO_VERSION`: the release you downloaded the files from, without the `v` (`0.5.0`).
 - `POSTGRES_PASSWORD`: a long random password (`openssl rand -hex 24`). Put the same one in
   `IMAPIO_DATABASE_URL`.
 - `IMAPIO_MASTER_KEY`: `openssl rand -base64 32`. Set it once and keep it.
@@ -196,7 +196,7 @@ If sign-in fails with "Mail server not responding" and the mail server runs on t
 
 ## Podman notes
 
-- The image is a standard OCI image; `podman pull ghcr.io/imapio/webmail:0.4.2` needs no sign-in.
+- The image is a standard OCI image; `podman pull ghcr.io/imapio/webmail:0.5.0` needs no sign-in.
 - `podman compose` runs an installed compose provider, `docker-compose` or `podman-compose`. The file
   uses `depends_on` conditions and `extra_hosts: host-gateway`; use a provider recent enough for both.
 - Rootless Podman can't bind ports below 1024. The default `127.0.0.1:8090` is fine. The bundled Caddy

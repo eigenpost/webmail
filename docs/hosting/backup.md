@@ -66,7 +66,7 @@ docker exec imapio-restore-test psql -U postgres -d imapio -c 'SELECT count(*) F
 docker run --rm --network container:imapio-restore-test --user 0 \
   -v "$PWD/restore-test/keys:/k:ro" -e IMAPIO_KEYSET_FILE=/k/keyset.json \
   -e IMAPIO_DATABASE_URL='postgres://postgres:test@localhost:5432/imapio?sslmode=disable' \
-  ghcr.io/imapio/webmail:0.4.2 keys rotate
+  ghcr.io/imapio/webmail:0.5.0 keys rotate
 
 docker rm -f imapio-restore-test && sudo rm -rf restore-test
 ```

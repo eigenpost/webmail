@@ -132,6 +132,9 @@ type structureResponse struct {
 	Parts   []structurePartResponse `json:"parts"`
 	// SenderVerified: the receiving server confirmed the sender's domain.
 	SenderVerified bool `json:"senderVerified,omitempty"`
+	// MadeBy is the assistant connection that wrote this draft; absent
+	// for every other message.
+	MadeBy *madeByResponse `json:"madeBy,omitempty"`
 }
 
 type structureHeaders struct {
@@ -185,7 +188,7 @@ func newStructureResponse(st imap.MessageStructure) structureResponse {
 // The optional uidValidity query
 // parameter is checked like the action routes' body field:
 // a mismatch is 409 uid_validity_changed.
-func handleFetchStructure(resolve ImapResolver, authservFor func(*http.Request, string) string) http.HandlerFunc {
+func handleFetchStructure(resolve ImapResolver, authservFor func(*http.Request, string) string, authors DraftAuthors) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
 		uid, ok := parseUID(w, r)
@@ -207,6 +210,9 @@ func handleFetchStructure(resolve ImapResolver, authservFor func(*http.Request, 
 			if authservFor != nil {
 				out.SenderVerified = SenderVerified(st.ServerVerdict, authservFor(r, r.PathValue("accountID")), st.Headers.From)
 			}
+			// The structure carries no flags, so whether this is a draft is
+			// known only from the rows.
+			out.MadeBy = loadDraftMarks(r, authors, true).madeByMessage(folder, uidValidity, uid, st.Headers.MessageID)
 			writeJSON(w, http.StatusOK, out)
 		})
 	}

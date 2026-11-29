@@ -122,6 +122,9 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 	if err := s.store.DeleteOtherSessions(ctx, userID, keepSession); err != nil {
 		log.ErrorContext(ctx, "auth: password changed, but ending other sessions failed", "error", err)
 	}
+	if err := s.store.RevokeAllAssistantConnections(ctx, userID, s.now()); err != nil {
+		log.ErrorContext(ctx, "auth: password changed, but revoking assistant connections failed", "error", err)
+	}
 	if s.closer != nil {
 		s.closeConnections(ctx, "change password", func() error { return s.closer.CloseAccount(ctx, account.ID) })
 	}

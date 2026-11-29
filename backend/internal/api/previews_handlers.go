@@ -19,6 +19,8 @@ type imapHandlersConfig struct {
 	previewParallelism func(accountID string) int
 	// authservFor names the server whose sender verdicts count for an account; nil means none do.
 	authservFor func(r *http.Request, accountID string) string
+	// draftAuthors marks the drafts assistants wrote; nil marks none.
+	draftAuthors DraftAuthors
 }
 
 // WithAuthservID lets message structures report senderVerified, against the name for(r, accountID)

@@ -72,6 +72,21 @@ Bulk actions answer `200` with one result per target. A failed target's `error` 
 `two_factor_required` is also a login `status` value, and `needs_update` an account's `credentialStatus`; neither
 is an error code there.
 
+## Assistant routes
+
+| Code | Status | When |
+|---|---|---|
+| `assistants_off` | 404 | The operator turned assistant connections off for this person |
+| `invalid_name` | 400 | A connection name that is empty or over 80 characters after trimming; with `field` |
+| `invalid_permission` | 400 | A permission other than `read` or `draft`; with `field` |
+| `invalid_accounts` | 400 | No account, or one that isn't the person's; with `field` |
+| `revoked` | 409 | Changing the accounts or permission of a revoked connection |
+| `request_expired` | 404 | A web assistant's sign-in request that expired or was already answered |
+
+The sign-in routes outside `/api/v1` answer in OAuth's own `{error, error_description}` form; see
+[assistants.md](assistants.md#signing-in-from-a-web-assistant). Tool refusals on `/mcp` are listed in
+[mcp.md](mcp.md#refusal-reasons).
+
 ## Contacts and push
 
 | Code | Status | When |

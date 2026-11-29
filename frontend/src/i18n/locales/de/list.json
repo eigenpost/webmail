@@ -37,6 +37,7 @@
   "list.row.hasAttachments": "Mit Anhängen",
   "list.row.answered": "Beantwortet",
   "list.row.forwarded": "Weitergeleitet",
+  "list.row.draftBy": "Entwurf von {{name}}",
   "list.body.selectFolder": "Ordner auswählen",
   "list.body.searching": "Suche läuft…",
   "list.body.noMatches": "Keine Nachrichten zu „{{query}}“",

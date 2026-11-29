@@ -39,5 +39,14 @@
   "push.newMessages_other": "{{count}} yeni ileti",
   "push.reauth.title": "Yeniden oturum açın",
   "push.reauth.body": "{{address}} için posta bildirimleri almak üzere yeniden oturum açın",
-  "push.scheduled.notSent": "Gönderilmedi"
+  "push.scheduled.notSent": "Gönderilmedi",
+  "compose.reply.attribution": "{{date}} tarihinde {{name}} şunu yazdı:",
+  "compose.reply.attributionNoDate": "{{name}} şunu yazdı:",
+  "compose.reply.unknownSender": "(bilinmeyen gönderen)",
+  "compose.forward.header": "---------- İletilen ileti ----------",
+  "compose.forward.from": "Kimden: {{value}}",
+  "compose.forward.date": "Tarih: {{value}}",
+  "compose.forward.subject": "Konu: {{value}}",
+  "compose.forward.to": "Kime: {{value}}",
+  "compose.forward.cc": "Bilgi: {{value}}"
 }

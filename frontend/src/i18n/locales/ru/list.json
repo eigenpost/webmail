@@ -41,6 +41,7 @@
   "list.row.hasAttachments": "Есть вложения",
   "list.row.answered": "Отвечено",
   "list.row.forwarded": "Переслано",
+  "list.row.draftBy": "Черновик от {{name}}",
   "list.body.selectFolder": "Выберите папку",
   "list.body.searching": "Поиск…",
   "list.body.noMatches": "Нет сообщений по запросу «{{query}}»",

@@ -39,6 +39,7 @@
   "list.row.hasAttachments": "Tiene adjuntos",
   "list.row.answered": "Respondido",
   "list.row.forwarded": "Reenviado",
+  "list.row.draftBy": "Borrador de {{name}}",
   "list.body.selectFolder": "Selecciona una carpeta",
   "list.body.searching": "Buscando…",
   "list.body.noMatches": "Ningún mensaje coincide con \"{{query}}\"",

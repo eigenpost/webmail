@@ -9,6 +9,7 @@ How to use Imapio webmail in your browser. If you host Imapio for others, see th
 - [Organising mail](organising.md): archive, delete, spam, move, flags, folders, filters, auto-reply, undo.
 - [Notifications and the app](notifications-and-app.md): new-mail notifications, push on phones, installing the app.
 - [Phones](phones.md): the phone layout, the bottom bar, swipes and long press.
+- [AI assistants](assistants.md): connecting Claude, ChatGPT or another assistant to search, read and draft.
 - [Settings](settings.md): every section of Settings.
 - [Keyboard shortcuts](keyboard-shortcuts.md): every key.
 

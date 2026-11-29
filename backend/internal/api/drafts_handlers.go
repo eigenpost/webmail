@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/compose"
 	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/smtp"
 )
@@ -142,8 +143,7 @@ func composeDraft(w http.ResponseWriter, r *http.Request, engine imap.Engine, re
 	defer extras.release()
 	extras.add(r.Context(), &msg)
 
-	messageID = smtp.GenerateMessageID(msg.From)
-	raw, err := smtp.ComposeStored(msg, messageID, time.Now())
+	messageID, raw, err := compose.Stored(msg, time.Now())
 	if err != nil {
 		writeComposeError(w, r, &extras, "draft", err)
 		return "", nil, false
@@ -151,7 +151,7 @@ func composeDraft(w http.ResponseWriter, r *http.Request, engine imap.Engine, re
 	return messageID, raw, true
 }
 
-// writeComposeError answers a failed smtp.ComposeStored of what ("draft",
+// writeComposeError answers a failed compose of what ("draft",
 // "message"): the IMAP failure behind a streamed part, 413 past the size
 // limit, else 400.
 func writeComposeError(w http.ResponseWriter, r *http.Request, extras *composeExtras, what string, err error) {

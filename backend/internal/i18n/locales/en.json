@@ -39,5 +39,14 @@
   "push.newMessages_other": "{{count}} new messages",
   "push.reauth.title": "Sign in again",
   "push.reauth.body": "Sign in again to get mail notifications for {{address}}",
-  "push.scheduled.notSent": "Not sent"
+  "push.scheduled.notSent": "Not sent",
+  "compose.reply.attribution": "On {{date}}, {{name}} wrote:",
+  "compose.reply.attributionNoDate": "{{name}} wrote:",
+  "compose.reply.unknownSender": "(unknown sender)",
+  "compose.forward.header": "---------- Forwarded message ----------",
+  "compose.forward.from": "From: {{value}}",
+  "compose.forward.date": "Date: {{value}}",
+  "compose.forward.subject": "Subject: {{value}}",
+  "compose.forward.to": "To: {{value}}",
+  "compose.forward.cc": "Cc: {{value}}"
 }

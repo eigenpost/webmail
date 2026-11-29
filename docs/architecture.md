@@ -621,6 +621,37 @@ Traps:
 - `until` is inclusive: it's sent as `BEFORE` the next day. Dates are pinned to their calendar day in UTC,
   because go-imap writes the value's own time zone.
 
+## Assistants (MCP)
+
+AI assistants reach a person's mail through `/mcp`, with a connection made in Settings or by signing in from a
+web assistant. The routes and tools are in [api/assistants.md](api/assistants.md) and [api/mcp.md](api/mcp.md).
+
+- **Its own credential.** A connection secret is `imapio_ac_` plus 32 random bytes; only its SHA-256 is stored,
+  looked up by hash on every call, so a revoke stops the next call. `/mcp` accepts nothing else, and the app's
+  API never accepts a secret. Password change and reset revoke them where they end sessions.
+- **Narrow by type.** `internal/mcp` holds a `MailReader`, the read methods of the engine plus `SaveDraft` and
+  `ReplaceDraft`. No tool can move, flag or delete, because nothing it holds can. Sessions come from the same
+  pool as the app's, opened for the connection's user.
+- **Same results as the app.** Search builds its query through `internal/searchfilter`, shared with the REST
+  search, and drafts through `internal/compose`, shared with the drafts handlers, so an assistant finds and
+  writes what the app would.
+- **Stateless.** The official Go SDK runs in stateless Streamable HTTP, so any instance answers any call. The
+  rate limiter is per instance and in memory: a guard against loops, not an exact quota.
+- **Own drafts by UID.** `assistant_drafts` records the UID each connection wrote. An edit in the app saves a new
+  UID, so the draft stops being the assistant's, and the `madeBy` marker goes with it.
+- **Sign-in.** `internal/oauth` is the authorization server for `/mcp`. The issuer is the webmail address
+  configured for the request's host; pending requests and codes are in memory, registered clients in
+  `oauth_clients`. The token is an ordinary connection secret.
+
+Traps:
+
+- A host with no configured webmail address has no sign-in (404): the issuer must be exactly the origin the
+  assistant connected to, and the Host header is never echoed.
+- The SDK's localhost protection is off: behind a proxy on loopback it refuses every request, and `/mcp` never
+  reads cookies anyway.
+- Message text is cut at about 100,000 characters per call; `fullLength` counts at most the first 4 MiB of a
+  body.
+
 ## Stored secrets
 
 Mailbox passwords (IMAP, SMTP, Sieve), two-factor secrets and the push key are sealed by
