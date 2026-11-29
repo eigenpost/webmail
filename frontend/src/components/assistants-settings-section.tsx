@@ -4,7 +4,7 @@
  * Imapio keeps only its hash, so it can't be shown again.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { CopyIcon, PencilIcon, ShieldOffIcon, Trash2Icon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, CopyIcon, PencilIcon, ShieldOffIcon, Trash2Icon } from 'lucide-react'
 import { ActionMenu } from '@/components/action-menu'
 import { ChoiceGroup } from '@/components/preference-choice-group'
 import {
@@ -47,8 +47,12 @@ import type {
 } from '@/lib/api-types'
 import { formatFullDate, formatMessageDate } from '@/lib/format-date'
 import { t as translate, useT, type TranslationKey } from '@/i18n'
+import { cn } from '@/lib/utils'
 
 const NAME_MAX = 80
+
+/** The quiet tag beside a name, the same look as the draft marker in the list. */
+const TAG = 'rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground'
 
 const permissionLabel: Record<AssistantPermission, TranslationKey> = {
   read: 'settings.assistants.permission.read',
@@ -152,12 +156,16 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
       )}
 
       {data === null && error !== null && (
-        <div role="alert" className="flex items-center gap-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-          <span className="flex-1">{t('settings.assistants.loadFailed')}</span>
-          <Button type="button" variant="outline" size="sm" onClick={refetch}>
-            {t('settings.shared.retry')}
-          </Button>
-        </div>
+        <Notice
+          tone="danger"
+          action={
+            <Button type="button" variant="outline" size="sm" onClick={refetch}>
+              {t('settings.shared.retry')}
+            </Button>
+          }
+        >
+          {t('settings.assistants.loadFailed')}
+        </Notice>
       )}
 
       {data !== null && data.connections.length === 0 && (
@@ -175,25 +183,23 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
                 key={connection.id}
                 groups={[
                   [{ id: 'edit', label: t('settings.assistants.edit'), icon: <PencilIcon />, run: () => setEditing(connection) }],
+                  // A live connection is revoked first, so a mistaken Delete can't also wipe its activity.
                   [
-                    ...(revoked
-                      ? []
-                      : [
-                          {
-                            id: 'revoke',
-                            label: t('settings.assistants.revoke'),
-                            icon: <ShieldOffIcon />,
-                            destructive: true,
-                            run: () => setRevoking(connection),
-                          },
-                        ]),
-                    {
-                      id: 'delete',
-                      label: t('settings.shared.deleteEllipsis'),
-                      icon: <Trash2Icon />,
-                      destructive: true,
-                      run: () => setDeleting(connection),
-                    },
+                    revoked
+                      ? {
+                          id: 'delete',
+                          label: t('settings.shared.deleteEllipsis'),
+                          icon: <Trash2Icon />,
+                          destructive: true,
+                          run: () => setDeleting(connection),
+                        }
+                      : {
+                          id: 'revoke',
+                          label: t('settings.assistants.revoke'),
+                          icon: <ShieldOffIcon />,
+                          destructive: true,
+                          run: () => setRevoking(connection),
+                        },
                   ],
                 ]}
               >
@@ -201,12 +207,9 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                        <span className="min-w-0 break-words">{connection.name}</span>
-                        {revoked && (
-                          <span className="rounded bg-muted-foreground/10 px-1.5 py-0.5 text-xs font-normal">
-                            {t('settings.assistants.revoked')}
-                          </span>
-                        )}
+                        <span className={cn('min-w-0 break-words', revoked && 'text-muted-foreground')}>{connection.name}</span>
+                        {connection.origin === 'sign_in' && <span className={TAG}>{t('settings.assistants.origin.signIn')}</span>}
+                        {revoked && <span className={TAG}>{t('settings.assistants.revoked')}</span>}
                       </span>
                       <span className="text-xs break-words text-muted-foreground">
                         {connection.accounts.map((account) => account.address).join(', ') || t('settings.assistants.noAccounts')}
@@ -223,20 +226,27 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
                     <div className="flex shrink-0 flex-wrap gap-2">
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
                         aria-expanded={open}
                         aria-controls={open ? activityId : undefined}
                         onClick={() => toggleActivity(connection.id)}
                       >
                         {t('settings.assistants.activity')}
+                        <ChevronDownIcon
+                          data-icon="inline-end"
+                          aria-hidden="true"
+                          className={cn('transition-transform duration-(--motion-fast) ease-motion', open && 'rotate-180')}
+                        />
                       </Button>
-                      <Button type="button" variant="outline" size="sm" onClick={() => setEditing(connection)}>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(connection)}>
                         {t('settings.assistants.edit')}
                       </Button>
                     </div>
                   </div>
-                  {open && <ActivityList id={activityId} connectionId={connection.id} />}
+                  {open && (
+                    <ActivityList id={activityId} connectionId={connection.id} showAccount={connection.accounts.length > 1} />
+                  )}
                 </li>
               </ActionMenu>
             )
@@ -348,6 +358,8 @@ function AssistantDialog({
   const [pending, setPending] = useState(false)
   // Held only while the dialog is open; closing it drops the secret for good.
   const [secret, setSecret] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [confirmingClose, setConfirmingClose] = useState(false)
 
   useEffect(() => {
     setName(connection?.name ?? '')
@@ -355,6 +367,8 @@ function AssistantDialog({
     setAccountIds(new Set(connection?.accounts.map((account) => account.id) ?? []))
     setError(null)
     setSecret(null)
+    setCopied(false)
+    setConfirmingClose(false)
   }, [editing, connection])
 
   // With one account there's nothing to choose, so a new connection starts with it.
@@ -371,6 +385,13 @@ function AssistantDialog({
       else next.delete(accountId)
       return next
     })
+    if (on && error?.field === 'accounts') setError(null)
+  }
+
+  // An uncopied secret is lost on close, so closing asks first.
+  function requestClose() {
+    if (secret !== null && !copied) setConfirmingClose(true)
+    else onClose()
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -411,7 +432,12 @@ function AssistantDialog({
     }
   }
 
-  const title = secret !== null || connection === null ? t('settings.assistants.addTitle') : t('settings.assistants.editTitle')
+  const title =
+    secret !== null
+      ? t('settings.assistants.addedTitle')
+      : connection === null
+        ? t('settings.assistants.addTitle')
+        : t('settings.assistants.editTitle')
 
   return (
     <Dialog
@@ -419,7 +445,7 @@ function AssistantDialog({
       // A stray click beside the secret would lose it for good; Done, Esc and the close button still close.
       disablePointerDismissal={secret !== null}
       onOpenChange={(open) => {
-        if (!open) onClose()
+        if (!open) requestClose()
       }}
     >
       <DialogContent>
@@ -427,7 +453,22 @@ function AssistantDialog({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         {secret !== null ? (
-          <SecretStep secret={secret} address={address} onDone={onClose} />
+          <>
+            <SecretStep secret={secret} address={address} copied={copied} onCopied={() => setCopied(true)} onDone={requestClose} />
+            <AlertDialog open={confirmingClose} onOpenChange={setConfirmingClose}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{t('settings.assistants.closeUncopied')}</AlertDialogTitle>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                  <AlertDialogAction variant="destructive" onClick={onClose}>
+                    {t('settings.assistants.closeUncopiedAction')}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </>
         ) : (
           <>
             {error?.field === 'form' && <Notice tone="danger">{error.text}</Notice>}
@@ -468,6 +509,7 @@ function AssistantDialog({
                             <Label className="min-h-8 cursor-pointer font-normal pointer-coarse:min-h-11">
                               <Checkbox
                                 checked={accountIds.has(account.id)}
+                                aria-invalid={error?.field === 'accounts'}
                                 onCheckedChange={(on) => toggleAccount(account.id, on)}
                               />
                               <span className="min-w-0 break-all">{accountAddress(account)}</span>
@@ -497,30 +539,26 @@ function AssistantDialog({
             <DialogFooter>
               {connection !== null && (
                 <span className="flex gap-2 sm:me-auto">
-                  {!revoked && (
+                  {/* Live: Revoke only. Delete comes once it's revoked. */}
+                  <UnavailableIf reason={offlineReason}>
                     <Button
                       type="button"
                       variant="ghost"
-                      className="hover:text-destructive"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                       disabled={pending}
-                      onClick={() => onRevoke(connection)}
+                      focusableWhenDisabled
+                      onClick={() => (revoked ? onDelete(connection) : onRevoke(connection))}
                     >
-                      {t('settings.assistants.revoke')}
+                      {revoked ? t('settings.shared.deleteEllipsis') : t('settings.assistants.revoke')}
                     </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="hover:text-destructive"
-                    disabled={pending}
-                    onClick={() => onDelete(connection)}
-                  >
-                    {t('settings.shared.deleteEllipsis')}
-                  </Button>
+                  </UnavailableIf>
                 </span>
               )}
+              <Button type="button" variant="outline" onClick={onClose}>
+                {t('common.cancel')}
+              </Button>
               <UnavailableIf reason={offlineReason}>
-                <Button type="submit" form={`${id}-form`} disabled={pending}>
+                <Button type="submit" form={`${id}-form`} disabled={pending} focusableWhenDisabled>
                   {pending
                     ? t('settings.shared.saving')
                     : connection === null
@@ -536,7 +574,19 @@ function AssistantDialog({
   )
 }
 
-function SecretStep({ secret, address, onDone }: { secret: string; address: string; onDone: () => void }) {
+function SecretStep({
+  secret,
+  address,
+  copied,
+  onCopied,
+  onDone,
+}: {
+  secret: string
+  address: string
+  copied: boolean
+  onCopied: () => void
+  onDone: () => void
+}) {
   const t = useT()
   const id = useId()
   const copy = useCopyText()
@@ -552,9 +602,17 @@ function SecretStep({ secret, address, onDone }: { secret: string; address: stri
             value={secret}
             onFocus={(event) => event.target.select()}
           />
-          <Button type="button" variant="outline" onClick={() => void copy(secret)}>
-            <CopyIcon />
-            {t('settings.assistants.copySecret')}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              void copy(secret).then((done) => {
+                if (done) onCopied()
+              })
+            }
+          >
+            {copied ? <CheckIcon /> : <CopyIcon />}
+            {copied ? t('settings.assistants.copied') : t('settings.assistants.copySecret')}
           </Button>
         </div>
         <p className="text-sm text-muted-foreground">{t('settings.assistants.secretOnce')}</p>
@@ -598,7 +656,7 @@ function entryResult(entry: AssistantActivityEntry): string {
 }
 
 /** A connection's calls, newest first, a page at a time. */
-function ActivityList({ id, connectionId }: { id: string; connectionId: string }) {
+function ActivityList({ id, connectionId, showAccount }: { id: string; connectionId: string; showAccount: boolean }) {
   const t = useT()
   const clock = useClock()
   const [entries, setEntries] = useState<AssistantActivityEntry[] | null>(null)
@@ -633,7 +691,7 @@ function ActivityList({ id, connectionId }: { id: string; connectionId: string }
       setEntries((prev) => [...(prev ?? []), ...page.entries])
       setNext(page.next)
     } catch (err) {
-      setError(err instanceof ApiError && err.message ? err.message : t('settings.assistants.activityLoadFailed'))
+      setError(err instanceof ApiError && err.message ? err.message : translate('settings.assistants.activityLoadFailed'))
     } finally {
       setLoadingMore(false)
     }
@@ -655,7 +713,8 @@ function ActivityList({ id, connectionId }: { id: string; connectionId: string }
         <ol className="flex flex-col divide-y rounded-md bg-muted/40 text-sm">
           {entries.map((entry) => {
             const toolKey = toolLabel[entry.tool]
-            const where = [entry.account?.address, entry.folder].filter((part) => part !== null && part !== undefined && part !== '')
+            // With one account every entry is on it; naming it each time is noise.
+            const where = [showAccount ? entry.account?.address : null, entry.folder].filter((part) => part !== null && part !== undefined && part !== '')
             return (
               <li key={entry.id} className="flex flex-col gap-0.5 px-3 py-2">
                 <span className="flex flex-wrap items-baseline justify-between gap-x-3">

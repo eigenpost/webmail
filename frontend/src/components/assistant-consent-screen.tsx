@@ -12,9 +12,12 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useAccounts } from '@/hooks/use-accounts'
+import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'
-import { ApiError, approveConsentRequest, denyConsentRequest, getConsentRequest } from '@/lib/api'
+import { ApiError, approveConsentRequest, denyConsentRequest, getConsentRequest, logout } from '@/lib/api'
 import type { AssistantPermission, ConsentAnswer, ConsentRequest } from '@/lib/api-types'
+import { signOutDevice } from '@/lib/push'
 
 type Load =
   | { state: 'loading' }
@@ -32,6 +35,16 @@ function isWebAddress(address: string): boolean {
     return protocol === 'https:' || protocol === 'http:'
   } catch {
     return false
+  }
+}
+
+/** The host of the client's own site, or null when it gave none we can read. */
+function siteHost(uri: string): string | null {
+  try {
+    const { host } = new URL(uri)
+    return host === '' ? null : host
+  } catch {
+    return null
   }
 }
 
@@ -79,7 +92,7 @@ export function AssistantConsentScreen() {
         <div className="flex flex-col gap-4">
           <Notice tone="neutral">{t(load.state === 'expired' ? 'auth.consent.expired' : 'auth.consent.off')}</Notice>
           <Link to="/" className={buttonVariants({ variant: 'outline', className: 'w-full' })}>
-            {t('auth.recovery.openMail')}
+            {t('auth.consent.openMail')}
           </Link>
         </div>
       )}
@@ -111,6 +124,7 @@ function ConsentForm({
   const t = useT()
   const id = useId()
   const { client, accounts } = request
+  const clientHost = siteHost(client.uri)
   // With one account there's nothing to choose.
   const [accountIds, setAccountIds] = useState<ReadonlySet<string>>(
     () => new Set(accounts.length === 1 ? [accounts[0].id] : []),
@@ -127,6 +141,7 @@ function ConsentForm({
       else next.delete(accountId)
       return next
     })
+    if (on && error?.field === 'accounts') setError(null)
   }
 
   async function answer(kind: 'approve' | 'deny') {
@@ -159,7 +174,7 @@ function ConsentForm({
   }
 
   return (
-    <AuthShell title={t('auth.consent.title', { name: client.name })}>
+    <AuthShell title={t('auth.consent.title', { name: client.name })} subtitle={clientHost ?? undefined}>
       <form
         className="flex flex-col gap-5"
         onSubmit={(event) => {
@@ -167,9 +182,9 @@ function ConsentForm({
           void answer('approve')
         }}
       >
-        <p className="text-sm break-all text-muted-foreground">
-          {t('auth.consent.redirectHost', { host: client.redirectHost })}
-        </p>
+        <p className="text-sm break-all">{t('auth.consent.redirectHost', { host: client.redirectHost })}</p>
+
+        <SignedInAs disabled={pending !== null} />
 
         {error?.field === 'form' && <Notice tone="danger">{error.text}</Notice>}
 
@@ -233,7 +248,53 @@ function ConsentForm({
             {pending === 'approve' ? t('auth.consent.approving') : t('auth.consent.approve')}
           </Button>
         </div>
+        {/* A changed button label isn't announced, so the wait is said here too. */}
+        <p role="status" aria-live="polite" className="sr-only">
+          {pending === 'approve' ? t('auth.consent.approving') : pending === 'deny' ? t('auth.consent.denying') : ''}
+        </p>
       </form>
     </AuthShell>
+  )
+}
+
+/**
+ * Who is about to give the assistant access, and a way to be someone else: signing out sends the
+ * browser to sign-in, which comes back to this request afterwards.
+ */
+function SignedInAs({ disabled }: { disabled: boolean }) {
+  const t = useT()
+  const { setUnauthenticated } = useSession()
+  const accounts = useAccounts()
+  const [signingOut, setSigningOut] = useState(false)
+  const primary = accounts.data?.find((account) => account.isPrimary) ?? accounts.data?.[0]
+  const address = primary === undefined ? null : (primary.address ?? primary.imapUsername)
+
+  async function switchUser() {
+    setSigningOut(true)
+    // First, while the session still lets the server drop this device; it never throws.
+    await signOutDevice()
+    try {
+      await logout()
+    } catch (err) {
+      // Signed out here regardless; sign-in follows either way.
+      console.warn('Sign-out request failed; signed out locally', err)
+    } finally {
+      setUnauthenticated()
+    }
+  }
+
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+      {address !== null && <span className="min-w-0 break-all">{t('auth.consent.signedInAs', { address })}</span>}
+      <Button
+        type="button"
+        variant="link"
+        className="h-auto px-0"
+        disabled={disabled || signingOut}
+        onClick={() => void switchUser()}
+      >
+        {t('auth.consent.switchUser')}
+      </Button>
+    </p>
   )
 }
