@@ -143,7 +143,9 @@ type Config struct {
 	// unless they do.
 	pushOff    bool
 	assistants Assistants
-	warnings   []string
+	// providers holds the configured sign-in providers by name.
+	providers map[string]*Provider
+	warnings  []string
 }
 
 // Assistants is the operator's switch and limits for assistant connections.
@@ -179,6 +181,9 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	if err := cfg.loadBrandFiles(filepath.Dir(path)); err != nil {
+		return nil, fmt.Errorf("config: %s: %w", path, err)
+	}
+	if err := cfg.loadProviderSecrets(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	return cfg, nil
@@ -507,6 +512,7 @@ type rawConfig struct {
 	SystemMail *rawSystem     `yaml:"systemMail"`
 	Push       *yBool         `yaml:"push"`
 	Assistants *rawAssistants `yaml:"assistants"`
+	Providers  *rawProviders  `yaml:"providers"`
 }
 
 type rawAssistants struct {
@@ -648,6 +654,9 @@ func (r rawConfig) build() (*Config, error) {
 	}
 	c.pushOff = r.Push != nil && !r.Push.val
 	if c.assistants, err = buildAssistants(r.Assistants); err != nil {
+		return nil, err
+	}
+	if c.providers, err = buildProviders(r.Providers); err != nil {
 		return nil, err
 	}
 

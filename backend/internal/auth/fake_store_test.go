@@ -228,6 +228,9 @@ func (f *fakeStore) createUser(ctx context.Context, account MailAccount, signInA
 	if account.CredentialStatus == "" {
 		account.CredentialStatus = CredentialStatusOK
 	}
+	if account.SignInKind == "" {
+		account.SignInKind = SignInPassword
+	}
 
 	user := User{
 		ID:               userID,
@@ -370,6 +373,9 @@ func (f *fakeStore) InsertMailAccount(ctx context.Context, account MailAccount) 
 	account.IsPrimary = false
 	if account.CredentialStatus == "" {
 		account.CredentialStatus = CredentialStatusOK
+	}
+	if account.SignInKind == "" {
+		account.SignInKind = SignInPassword
 	}
 	f.mailAccounts[account.ID] = account
 	return account, nil
@@ -555,6 +561,39 @@ func (f *fakeStore) SetMailAccountCredentialStatus(ctx context.Context, ownerUse
 		return fmt.Errorf("auth: fakeStore: mail account %q not found for user %q", accountID, ownerUserID)
 	}
 	existing.CredentialStatus = status
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SetProviderGrant(ctx context.Context, ownerUserID string, accountID string, grant []byte, renewedAt time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || !existing.IsProvider() {
+		return fmt.Errorf("auth: fakeStore: provider account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.ProviderGrantEncrypted = append([]byte(nil), grant...)
+	existing.ProviderGrantRenewedAt = &renewedAt
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SetProviderGrantRenewedAt(ctx context.Context, ownerUserID string, accountID string, renewedAt time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || !existing.IsProvider() {
+		return fmt.Errorf("auth: fakeStore: provider account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.ProviderGrantRenewedAt = &renewedAt
 	f.mailAccounts[accountID] = existing
 	return nil
 }

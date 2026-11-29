@@ -83,6 +83,7 @@ func TestSealedColumnAssociatedData(t *testing.T) {
 		{string(IMAPSecretColumn.AD("A")), "mail_accounts.imap_secret_encrypted:A"},
 		{string(SMTPSecretColumn.AD("A")), "mail_accounts.smtp_secret_encrypted:A"},
 		{string(SieveSecretColumn.AD("A")), "mail_accounts.sieve_secret_encrypted:A"},
+		{string(ProviderGrantColumn.AD("A")), "mail_accounts.provider_grant_encrypted:A"},
 		{string(TOTPSecretColumn.AD("U")), "two_factor_credentials.totp_secret_encrypted:U"},
 		{string(PendingTOTPSecretColumn.AD("U")), "two_factor_credentials.pending_secret_encrypted:U"},
 		{string(grantAD("U")), "grant:U"},
@@ -91,8 +92,8 @@ func TestSealedColumnAssociatedData(t *testing.T) {
 			t.Errorf("AD = %q, want %q", tc.got, tc.want)
 		}
 	}
-	if n := len(SealedColumns()); n != 5 {
-		t.Fatalf("SealedColumns() has %d columns, want 5", n)
+	if n := len(SealedColumns()); n != 6 {
+		t.Fatalf("SealedColumns() has %d columns, want 6", n)
 	}
 }
 

@@ -99,6 +99,9 @@ type legacyData struct {
 	accountIDs []string
 	userID     string
 	passwords  map[string]string // account id -> IMAP password
+	// providerUserID and providerAccountID are a provider account's, whose
+	// sealed value is its grant.
+	providerUserID, providerAccountID string
 }
 
 func storeLegacyData(t *testing.T, pool *pgxpool.Pool, master []byte, accounts int, imapHost string, imapPort int, imapUser, imapPass string) legacyData {
@@ -138,6 +141,14 @@ func storeLegacyData(t *testing.T, pool *pgxpool.Pool, master []byte, accounts i
 			}
 		}
 	}
+	providerUser, providerAccount, err := store.CreateUserWithPrimaryAccount(ctx, auth.MailAccount{
+		IMAPHost: "outlook.office365.com", IMAPPort: 993, IMAPTLSMode: imap.TLSModeTLS, IMAPUsername: "bob@example.net",
+		SignInKind: auth.SignInMicrosoft, ProviderGrantEncrypted: seal("refresh-legacy"),
+	})
+	if err != nil {
+		t.Fatalf("provider account: %v", err)
+	}
+	d.providerUserID, d.providerAccountID = providerUser.ID, providerAccount.ID
 	if _, err := pool.Exec(ctx, `INSERT INTO push_keys (id, public_key, private_key_encrypted) VALUES (1, $1, $2)`,
 		[]byte("public"), seal("vapid-private")); err != nil {
 		t.Fatalf("push keys: %v", err)
@@ -222,6 +233,11 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 		check("smtp "+id, a.SMTPSecretEncrypted, auth.SMTPSecretColumn.AD(id), d.passwords[id])
 		check("sieve "+id, a.SieveSecretEncrypted, auth.SieveSecretColumn.AD(id), d.passwords[id])
 	}
+	provider, err := store.GetMailAccount(ctx, d.providerUserID, d.providerAccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("grant", provider.ProviderGrantEncrypted, auth.ProviderGrantColumn.AD(provider.ID), "refresh-legacy")
 	cred, ok, err := store.GetTwoFactorCredential(ctx, d.userID)
 	if err != nil || !ok {
 		t.Fatalf("two-factor: %v %v", ok, err)
@@ -327,7 +343,7 @@ func connectAccount(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := imapSessionConfig(keyring, directDial, account)
+	cfg, err := imapSessionConfig(mailCredentials{keyring: keyring}, directDial, account)
 	if err != nil {
 		t.Fatalf("%s: imapSessionConfig: %v", what, err)
 	}
@@ -406,7 +422,7 @@ func TestKeys_Integration_InterruptedRotateFinishes(t *testing.T) {
 	}
 
 	moved, left := 0, 0
-	rows, err := pool.Query(context.Background(), `SELECT id::text, imap_secret_encrypted FROM mail_accounts`)
+	rows, err := pool.Query(context.Background(), `SELECT id::text, imap_secret_encrypted FROM mail_accounts WHERE imap_secret_encrypted IS NOT NULL`)
 	if err != nil {
 		t.Fatal(err)
 	}

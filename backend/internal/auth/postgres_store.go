@@ -73,10 +73,10 @@ func (s *PostgresStore) createUser(ctx context.Context, account MailAccount, sig
 	var accountID string
 	if err := tx.QueryRow(ctx, insertMailAccountSQL,
 		rowID, account.OwnerUserID, account.IsPrimary,
-		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, account.IMAPSecretEncrypted,
+		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, imapSecretOrNull(account.IMAPSecretEncrypted),
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
-		credentialStatusOrDefault(account.CredentialStatus),
+		credentialStatusOrDefault(account.CredentialStatus), signInKindOrDefault(account.SignInKind), account.ProviderGrantEncrypted,
 	).Scan(&accountID); err != nil {
 		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create primary mail account: %w", err)
 	}
@@ -188,7 +188,8 @@ const mailAccountColumns = `
 	imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 	smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_secret_encrypted,
 	sieve_host, sieve_port, sieve_tls_mode, sieve_username, sieve_secret_encrypted,
-	credential_status, created_at, updated_at, new_signature_id, reply_signature_id`
+	credential_status, created_at, updated_at, new_signature_id, reply_signature_id,
+	sign_in_kind, provider_grant_encrypted, provider_grant_renewed_at`
 
 func (s *PostgresStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
 	rows, err := s.pool.Query(ctx,
@@ -226,6 +227,7 @@ func scanMailAccountRow(row pgx.Row) (MailAccount, error) {
 		&m.SMTPHost, &m.SMTPPort, &smtpTLS, &m.SMTPUsername, &m.SMTPSecretEncrypted,
 		&m.SieveHost, &m.SievePort, &sieveTLS, &m.SieveUsername, &m.SieveSecretEncrypted,
 		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt, &m.NewSignatureID, &m.ReplySignatureID,
+		&m.SignInKind, &m.ProviderGrantEncrypted, &m.ProviderGrantRenewedAt,
 	); err != nil {
 		return MailAccount{}, err
 	}
@@ -262,8 +264,8 @@ const insertMailAccountSQL = `
 		imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 		smtp_tls_mode, smtp_host, smtp_port, smtp_username, smtp_secret_encrypted,
 		sieve_tls_mode, sieve_host, sieve_port, sieve_username, sieve_secret_encrypted,
-		credential_status
-	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+		credential_status, sign_in_kind, provider_grant_encrypted
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 	RETURNING id`
 
 // accountRowID is the id a new account row gets: the one its secrets were
@@ -291,6 +293,23 @@ func credentialStatusOrDefault(status string) string {
 	return status
 }
 
+func signInKindOrDefault(kind string) string {
+	if kind == "" {
+		return SignInPassword
+	}
+	return kind
+}
+
+// imapSecretOrNull stores a provider account's absent IMAP password as NULL:
+// pgx writes an empty, non-nil slice as an empty value, which the row check
+// refuses.
+func imapSecretOrNull(secret []byte) []byte {
+	if len(secret) == 0 {
+		return nil
+	}
+	return secret
+}
+
 func (s *PostgresStore) InsertMailAccount(ctx context.Context, account MailAccount) (MailAccount, error) {
 	rowID, err := accountRowID(account)
 	if err != nil {
@@ -299,10 +318,10 @@ func (s *PostgresStore) InsertMailAccount(ctx context.Context, account MailAccou
 	var accountID string
 	err = s.pool.QueryRow(ctx, insertMailAccountSQL,
 		rowID, account.OwnerUserID, false,
-		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, account.IMAPSecretEncrypted,
+		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, imapSecretOrNull(account.IMAPSecretEncrypted),
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
-		credentialStatusOrDefault(account.CredentialStatus),
+		credentialStatusOrDefault(account.CredentialStatus), signInKindOrDefault(account.SignInKind), account.ProviderGrantEncrypted,
 	).Scan(&accountID)
 	if err != nil {
 		return MailAccount{}, fmt.Errorf("auth: postgres: insert mail account: %w", err)
@@ -370,6 +389,39 @@ func (s *PostgresStore) UpdateMailAccountServers(ctx context.Context, ownerUserI
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("auth: postgres: update mail account servers: no matching account %q for user %q", accountID, ownerUserID)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SetProviderGrant(ctx context.Context, ownerUserID string, accountID string, grant []byte, renewedAt time.Time) error {
+	if len(grant) == 0 {
+		return errors.New("auth: postgres: set provider grant: the grant is empty")
+	}
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET provider_grant_encrypted = $1, provider_grant_renewed_at = $2, updated_at = now()
+		 WHERE owner_user_id = $3 AND id = $4 AND sign_in_kind <> 'password'`,
+		grant, renewedAt, ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set provider grant: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set provider grant: provider account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SetProviderGrantRenewedAt(ctx context.Context, ownerUserID string, accountID string, renewedAt time.Time) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET provider_grant_renewed_at = $1
+		 WHERE owner_user_id = $2 AND id = $3 AND sign_in_kind <> 'password'`,
+		renewedAt, ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set provider grant renewal time: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set provider grant renewal time: provider account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
 	}
 	return nil
 }

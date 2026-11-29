@@ -2,6 +2,7 @@ package imaptest
 
 import (
 	"bufio"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -32,7 +33,10 @@ type Server struct {
 	mu          sync.Mutex
 	rejectLogin bool
 	// password, when set, is the only secret LOGIN accepts (SetPassword).
-	password     string
+	password string
+	// token, when set, is the only access token AUTHENTICATE XOAUTH2
+	// accepts (SetToken); XOAUTH2 is refused while it is empty.
+	token        string
 	hangCmds     map[string]bool
 	folders      []Folder
 	capabilities []string
@@ -529,35 +533,72 @@ func (s *Server) handleConn(conn net.Conn) {
 	}
 }
 
-// handleAuthenticate implements just enough of SASL AUTHENTICATE PLAIN to
-// let a client that prefers AUTHENTICATE over LOGIN complete a handshake:
-// server issues a continuation ("+ \r\n"), client sends one base64 line,
-// server accepts/rejects.
+// handleAuthenticate implements just enough of SASL AUTHENTICATE PLAIN and
+// XOAUTH2 to let a client that prefers AUTHENTICATE over LOGIN complete a
+// handshake: an initial response given on the command line (SASL-IR) or
+// after a continuation ("+ "), then accept or reject.
 func (s *Server) handleAuthenticate(r *bufio.Reader, w *bufio.Writer, tag, rest string) {
-	mechanism := strings.ToUpper(strings.TrimSpace(rest))
-	if mechanism != "" && mechanism != "PLAIN" {
+	fields := strings.Fields(rest)
+	mechanism := ""
+	if len(fields) > 0 {
+		mechanism = strings.ToUpper(fields[0])
+	}
+	if mechanism != "" && mechanism != "PLAIN" && mechanism != "XOAUTH2" {
 		writeLine(w, tag+" NO unsupported SASL mechanism")
 		w.Flush()
 		return
 	}
 
-	writeLine(w, "+ ")
-	w.Flush()
-
-	// Consume the client's single-line SASL response.
-	if _, err := r.ReadString('\n'); err != nil {
-		return
+	var response string
+	if len(fields) > 1 {
+		response = fields[1]
+	} else {
+		writeLine(w, "+ ")
+		w.Flush()
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		response = strings.TrimRight(line, "\r\n")
 	}
 
 	s.mu.Lock()
 	reject := s.rejectLogin
+	token := s.token
 	s.mu.Unlock()
+	if mechanism == "XOAUTH2" && !reject {
+		reject = token == "" || xoauth2Token(response) != token
+		if reject {
+			// As Gmail and Microsoft do: a JSON status as a challenge, an
+			// empty answer from the client, then the refusal.
+			writeLine(w, "+ "+base64.StdEncoding.EncodeToString([]byte(`{"status":"401","schemes":"bearer"}`)))
+			w.Flush()
+			if _, err := r.ReadString('\n'); err != nil {
+				return
+			}
+		}
+	}
 	if reject {
 		writeLine(w, tag+" NO [AUTHENTICATIONFAILED] AUTHENTICATE failed")
 	} else {
 		writeLine(w, tag+" OK [CAPABILITY IMAP4rev1] AUTHENTICATE completed")
 	}
 	w.Flush()
+}
+
+// xoauth2Token is the bearer token in a base64 XOAUTH2 initial response,
+// "" when it has none.
+func xoauth2Token(response string) string {
+	raw, err := base64.StdEncoding.DecodeString(response)
+	if err != nil {
+		return ""
+	}
+	for _, part := range strings.Split(string(raw), "\x01") {
+		if t, ok := strings.CutPrefix(part, "auth=Bearer "); ok {
+			return t
+		}
+	}
+	return ""
 }
 
 // defaultFolder is the single-INBOX topology used when no WithFolders

@@ -198,6 +198,17 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 	default:
 		return nil, fmt.Errorf("smtp: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
+
+	// The token comes first: without one there is nothing to sign in with,
+	// so no connection is opened.
+	var token string
+	if cfg.Token != nil {
+		t, err := cfg.Token(hctx)
+		if err != nil {
+			return nil, tokenErr(ctx, err)
+		}
+		token = t
+	}
 	dial := cfg.Dial
 	if dial == nil {
 		dial = (&net.Dialer{}).DialContext
@@ -238,9 +249,12 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 	}
 	if err == nil && cfg.Username != "" {
 		step = "auth"
-		if cfg.TokenAuth {
+		switch {
+		case cfg.Token != nil:
+			err = client.Auth(imap.NewXOAuth2Client(cfg.Username, token))
+		case cfg.TokenAuth:
 			err = client.Auth(sasl.NewOAuthBearerClient(&sasl.OAuthBearerOptions{Username: cfg.Username, Token: cfg.Secret}))
-		} else {
+		default:
 			err = client.Auth(sasl.NewPlainClient("", cfg.Username, cfg.Secret))
 		}
 	}
@@ -264,6 +278,17 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 		return nil, handshakeError(ctx, step, err)
 	}
 	return client, nil
+}
+
+// tokenErr classifies a failure to get an access token: the caller's own
+// cancellation stays a ctx error and a withdrawn grant *ErrReauthRequired;
+// anything else, the handshake deadline included, is *ErrUnavailable.
+func tokenErr(ctx context.Context, err error) error {
+	var reauth *ErrReauthRequired
+	if errors.As(err, &reauth) {
+		return fmt.Errorf("smtp: connect: access token: %w", err)
+	}
+	return handshakeError(ctx, "access token", err)
 }
 
 // handshakeError classifies a dial/handshake failure: the caller's own

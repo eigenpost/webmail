@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/secrets"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -79,12 +80,18 @@ type connectionCloser struct {
 	// its connections are closed: the auth service closes them after every
 	// change it makes to the stored password or status.
 	statuses *credentialStatuses
+	// grants, when set, drops a provider account's access token likewise, so
+	// a new grant is read at the next sign-in.
+	grants *provider.Tokens
 }
 
 func (c *connectionCloser) CloseAccount(ctx context.Context, accountID string) error {
 	err := c.close(func(cc auth.ConnectionCloser) error { return cc.CloseAccount(ctx, accountID) })
 	if c.statuses != nil {
 		c.statuses.forget(accountID)
+	}
+	if c.grants != nil {
+		c.grants.Forget(accountID)
 	}
 	return err
 }

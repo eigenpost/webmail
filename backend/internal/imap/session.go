@@ -187,6 +187,20 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 		return fmt.Errorf("imap: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
 
+	// The token comes first: without one there is nothing to sign in with,
+	// so no connection is opened. Waiting for it is bounded like the setup,
+	// since s.mu is held meanwhile.
+	var token string
+	if cfg.Token != nil {
+		tctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
+		t, err := cfg.Token(tctx)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("imap: connect: access token: %w", tokenErr(ctx, err))
+		}
+		token = t
+	}
+
 	// The whole setup (dial, TLS, greeting, STARTTLS, LOGIN, CAPABILITY)
 	// must finish by this deadline; s.mu is held throughout, so without it a
 	// server that accepts TCP and goes silent would hold this session (and
@@ -204,6 +218,9 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	}
 
 	if err := s.awaitLocked(ctx, client, func(c *imapclient.Client) error {
+		if cfg.Token != nil {
+			return c.Authenticate(NewXOAuth2Client(cfg.Username, token))
+		}
 		return c.Login(cfg.Username, cfg.Secret).Wait()
 	}); err != nil {
 		closeClient(s.logger(), client, "imap: connect: close after failed setup", "accountID", cfg.AccountID)
@@ -265,6 +282,20 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	s.logger().Info("imap: connected", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "capabilityCount", len(caps))
 
 	return nil
+}
+
+// tokenErr classifies a failure to get an access token: the caller's own
+// cancellation stays a context error and a withdrawn grant stays
+// *ErrReauthRequired; anything else is the provider out of reach.
+func tokenErr(ctx context.Context, err error) error {
+	var reauth *ErrReauthRequired
+	if errors.As(err, &reauth) {
+		return err
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	return &ErrUnavailable{Err: err}
 }
 
 // Close releases the underlying connection. Safe to call on an
