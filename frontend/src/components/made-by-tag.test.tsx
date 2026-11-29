@@ -122,6 +122,17 @@ describe('the draft marker', () => {
       expect(within(screen.getByRole('listitem')).getByText('Draft by Claude')).toBeInTheDocument()
     })
 
+    it('keeps a long name whole for assistive tech, cutting it only on screen', () => {
+      const name = 'Research assistant for the quarterly planning team'
+      renderRow(draftRow({ connectionId: 'c9', name }))
+
+      const tag = screen.getByText(`Draft by ${name}`)
+      expect(tag).toHaveAttribute('title', `Draft by ${name}`)
+      expect(tag).toHaveClass('truncate')
+      // The row's accessible name carries it too.
+      expect(screen.getByRole('button', { name: new RegExp(`Draft by ${name}`) })).toBeInTheDocument()
+    })
+
     it.each([
       ['null', null],
       ['absent', undefined],

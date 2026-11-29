@@ -8,10 +8,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 export interface AuthShellProps {
   title: string
+  /** One muted line under the title, e.g. the site of an app asking for access. */
+  subtitle?: ReactNode
   children: ReactNode
 }
 
-export function AuthShell({ title, children }: AuthShellProps) {
+export function AuthShell({ title, subtitle, children }: AuthShellProps) {
   return (
     <div className="relative flex min-h-app flex-col items-center justify-center gap-6 bg-background p-4 text-foreground sm:p-6">
       <BrandLogo className="text-sm" />
@@ -21,6 +23,7 @@ export function AuthShell({ title, children }: AuthShellProps) {
           <CardTitle>
             <h1>{title}</h1>
           </CardTitle>
+          {subtitle !== undefined && <p className="text-sm break-all text-muted-foreground">{subtitle}</p>}
         </CardHeader>
         <CardContent>{children}</CardContent>
       </Card>

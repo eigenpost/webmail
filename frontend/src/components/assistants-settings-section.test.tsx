@@ -3,6 +3,7 @@ import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AssistantsSettingsSection } from '@/components/assistants-settings-section'
 import { NotifyProvider } from '@/components/notice-host'
+import { AppConnectionContext } from '@/context/connection-context'
 import { useAssistants } from '@/hooks/use-assistants'
 import { ApiError } from '@/lib/api'
 import type { AccountListItem, AssistantActivityEntry, AssistantConnection } from '@/lib/api-types'
@@ -36,6 +37,7 @@ import {
 } from '@/lib/api'
 
 const ADDRESS = 'https://mail.example.com/mcp'
+const writeText = vi.fn<(text: string) => Promise<void>>()
 const SECRET = `imapio_ac_${'A'.repeat(43)}`
 
 function account(id: string, address: string): AccountListItem {
@@ -103,6 +105,12 @@ async function renderListed(connections: AssistantConnection[]) {
   await screen.findByRole('button', { name: 'Add assistant…' })
 }
 
+/** A connection's row once the list has loaded. */
+async function screenRow(name: string): Promise<HTMLElement> {
+  await screen.findByText(name)
+  return row(name)
+}
+
 /** A connection's row, found by its name. */
 function row(name: string): HTMLElement {
   const item = screen.getByText(name).closest('li')
@@ -119,6 +127,10 @@ describe('AssistantsSettingsSection', () => {
     vi.mocked(deleteAssistant).mockReset()
     vi.mocked(listAssistantActivity).mockReset()
     vi.mocked(useAccounts).mockReturnValue({ data: ACCOUNTS, error: null, loading: false, refetch: vi.fn() } satisfies UseAccountsResult)
+    writeText.mockReset()
+    writeText.mockResolvedValue(undefined)
+    // jsdom has no clipboard; Copy secret writes to this one.
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
   })
 
   describe('the list', () => {
@@ -133,6 +145,16 @@ describe('AssistantsSettingsSection', () => {
       expect(rows[0]).toHaveTextContent(/Read and draft · Last used: \S/)
       expect(rows[1]).toHaveTextContent('Read · Never used')
       expect(within(rows[0]).queryByText('Revoked')).not.toBeInTheDocument()
+      // Connected by signing in from a web assistant, so tagged; a pasted secret isn't.
+      expect(within(rows[0]).getByText('Signed in')).toBeInTheDocument()
+      expect(within(rows[1]).queryByText('Signed in')).not.toBeInTheDocument()
+    })
+
+    it('mutes a revoked connection and tags it Revoked', async () => {
+      await renderListed([{ ...helper, revokedAt: '2026-11-29T10:00:00Z' }])
+
+      expect(screen.getByText('Helper')).toHaveClass('text-muted-foreground')
+      expect(within(row('Helper')).getByText('Revoked')).toBeInTheDocument()
     })
 
     it('says so when there are none', async () => {
@@ -148,6 +170,7 @@ describe('AssistantsSettingsSection', () => {
 
       const alert = await screen.findByRole('alert')
       expect(alert).toHaveTextContent('Could not load assistants')
+      expect(alert).toHaveAttribute('data-slot', 'notice')
       fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
 
       expect(await screen.findByText('Helper')).toBeInTheDocument()
@@ -179,7 +202,8 @@ describe('AssistantsSettingsSection', () => {
   })
 
   describe('adding', () => {
-    it('sends the trimmed name, permission and accounts, shows the secret and address once, and drops the secret on close', async () => {
+    /** Opens Add, fills it in and adds it; resolves with the dialog showing the secret. */
+    async function addClaude() {
       const created = connection({ id: 'c3', name: 'Claude', permission: 'draft', createdAt: '2026-11-29T10:00:00Z' })
       vi.mocked(createAssistant).mockResolvedValue({ connection: created, secret: SECRET })
       await renderListed([helper])
@@ -191,14 +215,24 @@ describe('AssistantsSettingsSection', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Read and draft' }))
       fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
 
-      await waitFor(() =>
-        expect(createAssistant).toHaveBeenCalledWith({ name: 'Claude', permission: 'draft', accountIds: ['acc-1'] }),
-      )
-      expect(await within(dialog).findByLabelText('Secret')).toHaveValue(SECRET)
+      return screen.findByRole('dialog', { name: 'Assistant added' })
+    }
+
+    it('sends the trimmed name, permission and accounts, shows the secret and address once, and drops the secret on close', async () => {
+      const dialog = await addClaude()
+
+      expect(createAssistant).toHaveBeenCalledWith({ name: 'Claude', permission: 'draft', accountIds: ['acc-1'] })
+      expect(within(dialog).getByLabelText('Secret')).toHaveValue(SECRET)
       expect(within(dialog).getByLabelText('Address')).toHaveValue(ADDRESS)
 
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Copy secret' }))
+      expect(await within(dialog).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+      expect(writeText).toHaveBeenCalledWith(SECRET)
+
+      // Copied, so Done closes at once.
       fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
       expect(screen.queryByDisplayValue(SECRET)).not.toBeInTheDocument()
 
       // The new connection goes first, as the server would list it.
@@ -211,6 +245,68 @@ describe('AssistantsSettingsSection', () => {
       expect(within(again).queryByLabelText('Secret')).not.toBeInTheDocument()
       expect(within(again).getByLabelText('Name')).toHaveValue('')
       expect(screen.queryByDisplayValue(SECRET)).not.toBeInTheDocument()
+    })
+
+    it('asks before Done closes an uncopied secret, and Cancel keeps it', async () => {
+      const dialog = await addClaude()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+      const confirm = await screen.findByRole('alertdialog', { name: 'Close without copying the secret?' })
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      expect(screen.getByDisplayValue(SECRET)).toBeInTheDocument()
+    })
+
+    it('asks before the close button drops an uncopied secret, then closes', async () => {
+      const dialog = await addClaude()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+      const confirm = await screen.findByRole('alertdialog', { name: 'Close without copying the secret?' })
+      expect(screen.getByDisplayValue(SECRET)).toBeInTheDocument()
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Close' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(screen.queryByDisplayValue(SECRET)).not.toBeInTheDocument()
+    })
+
+    it('a failed copy still counts as not copied', async () => {
+      writeText.mockRejectedValue(new Error('denied'))
+      const dialog = await addClaude()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Copy secret' }))
+      await waitFor(() => expect(writeText).toHaveBeenCalled())
+      expect(within(dialog).getByRole('button', { name: 'Copy secret' })).toBeInTheDocument()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+
+      expect(await screen.findByRole('alertdialog', { name: 'Close without copying the secret?' })).toBeInTheDocument()
+    })
+
+    it('shows each account once to assistive tech, and ticking one clears the accounts error', async () => {
+      await renderListed([])
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add assistant…' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Add assistant' })
+      expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2)
+
+      fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Claude' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Choose at least one account.')
+
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'bob@example.org' }))
+      await waitFor(() => expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument())
+      expect(createAssistant).not.toHaveBeenCalled()
+    })
+
+    it('Cancel closes the form without saving', async () => {
+      await renderListed([])
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add assistant…' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Add assistant' })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(createAssistant).not.toHaveBeenCalled()
     })
 
     it('shows invalid_name from the server on the name field and keeps the dialog open', async () => {
@@ -255,6 +351,9 @@ describe('AssistantsSettingsSection', () => {
 
       fireEvent.click(within(row('Claude')).getByRole('button', { name: 'Edit…' }))
       const dialog = await screen.findByRole('dialog', { name: 'Edit assistant' })
+      // While it's live, Delete isn't offered: it's revoked first.
+      expect(within(dialog).queryByRole('button', { name: 'Delete…' })).not.toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
       fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke…' }))
 
       const confirm = await screen.findByRole('alertdialog', { name: 'Revoke Claude?' })
@@ -276,9 +375,17 @@ describe('AssistantsSettingsSection', () => {
       expect(revokeAssistant).not.toHaveBeenCalled()
     })
 
-    it('deletes after its confirmation and drops the row', async () => {
+    it('a live connection offers Revoke, not Delete, in its menu', async () => {
+      await renderListed([claude])
+
+      fireEvent.contextMenu(screen.getByText('Claude'))
+      const items = await screen.findAllByRole('menuitem')
+      expect(items.map((item) => item.textContent)).toEqual(['Edit…', 'Revoke…'])
+    })
+
+    it('deletes a revoked connection after its confirmation and drops the row', async () => {
       vi.mocked(deleteAssistant).mockResolvedValue(undefined)
-      await renderListed([claude, helper])
+      await renderListed([claude, { ...helper, revokedAt: '2026-11-29T10:00:00Z' }])
 
       fireEvent.click(within(row('Helper')).getByRole('button', { name: 'Edit…' }))
       fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete…' }))
@@ -290,6 +397,27 @@ describe('AssistantsSettingsSection', () => {
       await waitFor(() => expect(deleteAssistant).toHaveBeenCalledWith('c1'))
       await waitFor(() => expect(screen.queryByText('Helper')).not.toBeInTheDocument())
       expect(screen.getByText('Claude')).toBeInTheDocument()
+    })
+
+    it('offline, Revoke and Save stay in view but do nothing', async () => {
+      vi.mocked(listAssistants).mockResolvedValue({ address: ADDRESS, connections: [claude] })
+      render(
+        <AppConnectionContext
+          value={{ offline: true, imapioDown: false, mailDown: false, setImapioDown: () => {}, setMailDown: () => {} }}
+        >
+          <Section />
+        </AppConnectionContext>,
+      )
+
+      fireEvent.click(within(await screenRow('Claude')).getByRole('button', { name: 'Edit…' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Edit assistant' })
+      for (const name of ['Revoke…', 'Save']) {
+        const button = within(dialog).getByRole('button', { name })
+        expect(button).toHaveAttribute('aria-disabled', 'true')
+        expect(button).toHaveAttribute('aria-description', 'Offline')
+      }
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke…' }))
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     })
 
     it('a revoked connection offers only rename and delete', async () => {
@@ -329,7 +457,12 @@ describe('AssistantsSettingsSection', () => {
         .mockResolvedValueOnce({ entries: [entry({ id: 12, tool: 'read_message' })], next: null })
       await renderListed([claude])
 
-      fireEvent.click(within(row('Claude')).getByRole('button', { name: 'Activity' }))
+      const toggle = within(row('Claude')).getByRole('button', { name: 'Activity' })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      fireEvent.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      // Seen as well as announced: the chevron turns.
+      expect(toggle.querySelector('svg')).toHaveClass('rotate-180')
 
       const activity = await screen.findByRole('region', { name: 'Activity' })
       expect(listAssistantActivity).toHaveBeenCalledWith('c2')
@@ -345,6 +478,18 @@ describe('AssistantsSettingsSection', () => {
       expect(await within(activity).findByText('Read message')).toBeInTheDocument()
       expect(within(activity).getByText('Search')).toBeInTheDocument()
       expect(within(activity).queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
+    })
+
+    it('leaves the account off entries when the connection has only one', async () => {
+      vi.mocked(listAssistantActivity).mockResolvedValue({ entries: [entry({ count: 2 })], next: null })
+      await renderListed([helper])
+
+      fireEvent.click(within(row('Helper')).getByRole('button', { name: 'Activity' }))
+
+      const activity = await screen.findByRole('region', { name: 'Activity' })
+      expect(await within(activity).findByText('2 messages')).toBeInTheDocument()
+      expect(within(activity).getByText('INBOX')).toBeInTheDocument()
+      expect(within(activity).queryByText(/alice@example\.com/)).not.toBeInTheDocument()
     })
 
     it('says so when there is none', async () => {
