@@ -71,6 +71,14 @@ export interface MessageSummary {
    * it has not been fetched yet (fill it in with `fetchPreviews`), not because the
    * message has no text. Absent otherwise. */
   previewPending?: boolean
+  /** On a draft an assistant connection wrote: that connection. `null` or absent otherwise. */
+  madeBy?: MadeBy | null
+}
+
+/** The assistant connection that wrote a draft. */
+export interface MadeBy {
+  connectionId: string
+  name: string
 }
 
 /** Mirrors `PATCH .../messages/{uid}/flags`'s request body (message-actions plan). */
@@ -629,6 +637,8 @@ export interface MessageStructure {
   /** Path of the HTML body to show, if any. */
   html?: string
   parts: MessagePart[]
+  /** On a draft an assistant connection wrote: that connection. `null` or absent otherwise. */
+  madeBy?: MadeBy | null
 }
 
 /** One entry of `GET /api/v1/trusted-senders`: a
