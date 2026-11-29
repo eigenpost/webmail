@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/compose"
 	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/schedule"
-	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // scheduledFolder is the folder scheduled messages wait in, found by name:
@@ -171,7 +171,7 @@ func composeScheduled(w http.ResponseWriter, r *http.Request, engine imap.Engine
 		writeSmtpError(w, r, err)
 		return nil, false
 	}
-	raw, err := smtp.ComposeStored(msg, smtp.GenerateMessageID(msg.From), time.Now())
+	_, raw, err := compose.Stored(msg, time.Now())
 	if err != nil {
 		writeComposeError(w, r, &extras, "message", err)
 		return nil, false
