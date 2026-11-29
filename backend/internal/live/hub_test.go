@@ -374,16 +374,18 @@ func TestHub_ReplaysMissedEvents(t *testing.T) {
 
 	// Two changes while the stream is gone.
 	e.waitIdle(t)
+	// The inbox count updates that go with each change come as events of their own, sometimes
+	// before the change's event under load; this test is about new and removed, so they're skipped.
 	uid2 := e.srv.AppendFromOutside("INBOX", imaptest.Message{Body: "two"})
 	e.srv.PushUnilateral("* 4 EXISTS")
-	next(t, keep, EventFlagsMayHaveChanged)
+	next(t, keep, EventFlagsMayHaveChanged, EventInbox)
 	e.waitIdle(t)
 	e.srv.RemoveFromOutside("INBOX", 1)
 	e.srv.PushUnilateral("* 1 EXPUNGE")
-	next(t, keep, EventFlagsMayHaveChanged)
+	next(t, keep, EventFlagsMayHaveChanged, EventInbox)
 
 	again := e.subscribe(t, "INBOX", strconv.FormatUint(seen.ID, 10))
-	got := []Event{next(t, again, EventFlagsMayHaveChanged), next(t, again, EventFlagsMayHaveChanged)}
+	got := []Event{next(t, again, EventFlagsMayHaveChanged, EventInbox), next(t, again, EventFlagsMayHaveChanged, EventInbox)}
 	if got[0].Type != EventNew || !reflect.DeepEqual(got[0].Data.(UIDsData).UIDs, []uint32{uid2}) ||
 		got[1].Type != EventRemoved || !reflect.DeepEqual(got[1].Data.(UIDsData).UIDs, []uint32{1}) {
 		t.Fatalf("replayed %+v, want new [%d] then removed [1]", got, uid2)

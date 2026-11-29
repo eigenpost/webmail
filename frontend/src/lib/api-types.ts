@@ -71,6 +71,14 @@ export interface MessageSummary {
    * it has not been fetched yet (fill it in with `fetchPreviews`), not because the
    * message has no text. Absent otherwise. */
   previewPending?: boolean
+  /** On a draft an assistant connection wrote: that connection. `null` or absent otherwise. */
+  madeBy?: MadeBy | null
+}
+
+/** The assistant connection that wrote a draft. */
+export interface MadeBy {
+  connectionId: string
+  name: string
 }
 
 /** Mirrors `PATCH .../messages/{uid}/flags`'s request body (message-actions plan). */
@@ -292,6 +300,14 @@ export type ApiErrorCode =
   | 'push_endpoint_refused'
   | 'push_disabled'
   | 'schedule_busy'
+  // Assistant connections
+  | 'assistants_off'
+  | 'invalid_name'
+  | 'invalid_permission'
+  | 'invalid_accounts'
+  | 'revoked'
+  // Assistant sign-in consent
+  | 'request_expired'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -621,6 +637,8 @@ export interface MessageStructure {
   /** Path of the HTML body to show, if any. */
   html?: string
   parts: MessagePart[]
+  /** On a draft an assistant connection wrote: that connection. `null` or absent otherwise. */
+  madeBy?: MadeBy | null
 }
 
 /** One entry of `GET /api/v1/trusted-senders`: a
@@ -764,4 +782,64 @@ export interface ScheduledList {
 /** `POST /api/v1/accounts/{id}/scheduled/{uid}/cancel` 200: the message is back in Drafts. */
 export interface CancelScheduledResponse {
   draftUid: number
+}
+
+export type AssistantPermission = 'read' | 'draft'
+
+/** One assistant connection; its secret is never part of it. Times are RFC 3339. */
+export interface AssistantConnection {
+  id: string
+  name: string
+  permission: AssistantPermission
+  accounts: Array<{ id: string; address: string }>
+  origin: 'secret' | 'sign_in'
+  createdAt: string
+  lastUsedAt: string | null
+  revokedAt: string | null
+}
+
+/** `GET /api/v1/assistants`: `address` is where an assistant connects. */
+export interface AssistantList {
+  address: string
+  connections: AssistantConnection[]
+}
+
+/** `POST /api/v1/assistants` 201: the only answer that carries the secret. */
+export interface CreatedAssistant {
+  connection: AssistantConnection
+  secret: string
+}
+
+export type AssistantOutcome = 'ok' | 'refused' | 'failed'
+
+/** One call an assistant made. No mail content. */
+export interface AssistantActivityEntry {
+  id: number
+  at: string
+  tool: string
+  account: { id: string; address: string } | null
+  folder: string | null
+  count: number | null
+  draftUid: number | null
+  outcome: AssistantOutcome
+  reason: string | null
+}
+
+/** `GET /api/v1/assistants/{id}/activity`: newest first; `next` is the `before` of the next page,
+ * `null` on the last. */
+export interface AssistantActivityPage {
+  entries: AssistantActivityEntry[]
+  next: number | null
+}
+
+/** `GET /api/v1/oauth/requests/{id}`: an assistant asking to connect by sign-in, and the accounts
+ * the person can give it. */
+export interface ConsentRequest {
+  client: { name: string; uri: string; redirectHost: string }
+  accounts: Array<{ id: string; address: string }>
+}
+
+/** Approve and deny both answer where to send the browser back to the assistant. */
+export interface ConsentAnswer {
+  redirect: string
 }

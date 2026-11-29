@@ -36,10 +36,19 @@
   "mail.securityNotice.foot": "Это были не вы? Обратитесь к своему провайдеру.",
   "push.newMail": "Новая почта",
   "push.newMessages_one": "{{count}} новое сообщение",
-  "push.newMessages_few": "{{count}} новых сообщения",
-  "push.newMessages_many": "{{count}} новых сообщений",
   "push.newMessages_other": "{{count}} нового сообщения",
   "push.reauth.title": "Войдите снова",
   "push.reauth.body": "Войдите снова, чтобы получать уведомления о почте для {{address}}",
-  "push.scheduled.notSent": "Не отправлено"
+  "push.scheduled.notSent": "Не отправлено",
+  "compose.reply.attribution": "{{date}} {{name}} пишет:",
+  "compose.reply.attributionNoDate": "{{name}} пишет:",
+  "compose.reply.unknownSender": "(неизвестный отправитель)",
+  "compose.forward.header": "---------- Пересылаемое сообщение ----------",
+  "compose.forward.from": "От: {{value}}",
+  "compose.forward.date": "Дата: {{value}}",
+  "compose.forward.subject": "Тема: {{value}}",
+  "compose.forward.to": "Кому: {{value}}",
+  "compose.forward.cc": "Копия: {{value}}",
+  "push.newMessages_few": "{{count}} новых сообщения",
+  "push.newMessages_many": "{{count}} новых сообщений"
 }

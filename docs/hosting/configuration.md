@@ -114,6 +114,21 @@ Which further mailboxes a signed-in person may add.
 
 Mailboxes already added aren't checked again.
 
+### `assistants`
+
+AI assistants connected through the MCP endpoint ([user's guide](../guide/assistants.md)). On by default.
+
+| Key | Default | What it does |
+|---|---|---|
+| `assistants.enabled` | `true` | `false` turns assistant connections off for everyone: no Settings section, no `/mcp`, no sign-in. Existing connections are refused, not deleted. |
+| `assistants.allow` | empty | Patterns of sign-in addresses who may connect assistants. Empty means everyone the other lists let in. |
+| `assistants.block` | empty | Patterns refused; wins over `allow`. `block: ["example.org"]` turns it off for one domain. |
+| `assistants.callsPerMinute` | `60` | Each connection's average rate, in bursts of up to 10. |
+| `assistants.keepActivity` | `720h` | How long each connection's activity list is kept. A Go duration. |
+
+Web assistants sign in at the webmail address configured for the domain (`webmail` here or in its `servers`
+entry); a host with no address of its own offers no sign-in. Read at start: restart after a change.
+
 ### `servers`
 
 The mail server per domain. The first entry whose `domains` match wins. A matching entry replaces a

@@ -9,7 +9,8 @@
  * hover-menu placement, see that file's doc comment), two-factor authentication
  * (`security-settings.tsx`), new-mail notifications
  * (`notification-settings-section.tsx`), trusted senders
- * (`trusted-senders-section.tsx`), and — for administrators only — account recovery
+ * (`trusted-senders-section.tsx`), assistant connections (`assistants-settings-section.tsx`,
+ * absent when the operator turned assistants off), and — for administrators only — account recovery
  * (`account-recovery-section.tsx`), gated inline on `session.isAdministrator` (real
  * enforcement stays server-side; this is UX, as the former `/admin` route
  * was). Quick account switching stays in `nav-user.tsx`'s account menu for
@@ -23,6 +24,7 @@ import { useEffect, useRef } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { ArrowLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { AccountRecoverySection } from '@/components/account-recovery-section'
+import { AssistantsSettingsSection } from '@/components/assistants-settings-section'
 import { InvitationsSection } from '@/components/invitations-section'
 import { ActionsSettingsSection } from '@/components/actions-settings-section'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
@@ -37,6 +39,7 @@ import { TrustedSendersSection } from '@/components/trusted-senders-section'
 import { ContactsSettingsSection } from '@/components/contacts-settings-section'
 import { SecuritySettings } from '@/components/security-settings'
 import { buttonVariants } from '@/components/ui/button'
+import { useAssistants } from '@/hooks/use-assistants'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useSession } from '@/hooks/use-session'
 import { useT, type TranslationKey } from '@/i18n'
@@ -46,7 +49,7 @@ type SettingsTab =
   | 'appearance'
   | 'reading'
   | 'actions'
-  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'contacts' | 'trusted-senders' | 'security' | 'recovery' | 'invitations'
+  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'contacts' | 'trusted-senders' | 'security' | 'assistants' | 'recovery' | 'invitations'
 
 type SettingsGroup = 'mail' | 'people' | 'account' | 'app'
 
@@ -66,6 +69,10 @@ export function SettingsView() {
   const requested = accountId !== undefined ? 'accounts' : section
   const currentTabRef = useRef<HTMLAnchorElement>(null)
   const phone = useLayoutMode() === 'phone'
+  const assistants = useAssistants()
+  // Listed once the server has answered with connections, so an install with assistants turned
+  // off never shows the tab; opened directly, the section shows while that answer is pending.
+  const showAssistants = assistants.data !== null || (!assistants.off && requested === 'assistants')
 
   const t = useT()
 
@@ -82,6 +89,9 @@ export function SettingsView() {
     { id: 'contacts', label: 'settings.section.contacts', group: 'people' },
     { id: 'trusted-senders', label: 'settings.section.trustedSenders', group: 'people' },
     { id: 'security', label: 'settings.section.security', group: 'account' },
+    ...(showAssistants
+      ? [{ id: 'assistants' as const, label: 'settings.section.assistants' as const, group: 'account' as const }]
+      : []),
     ...(isAdministrator
       ? [
           { id: 'invitations' as const, label: 'settings.section.invitations' as const, group: 'account' as const },
@@ -153,6 +163,7 @@ export function SettingsView() {
       {tab === 'contacts' && <ContactsSettingsSection />}
       {tab === 'trusted-senders' && <TrustedSendersSection />}
       {tab === 'security' && <SecuritySettings />}
+      {tab === 'assistants' && <AssistantsSettingsSection assistants={assistants} />}
       {tab === 'invitations' && isAdministrator && <InvitationsSection />}
       {tab === 'recovery' && isAdministrator && <AccountRecoverySection />}
     </main>

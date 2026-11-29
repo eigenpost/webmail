@@ -38,5 +38,14 @@
   "push.newMessages_other": "新着メッセージ{{count}}件",
   "push.reauth.title": "もう一度サインインしてください",
   "push.reauth.body": "{{address}}のメール通知を受け取るには、もう一度サインインしてください",
-  "push.scheduled.notSent": "未送信"
+  "push.scheduled.notSent": "未送信",
+  "compose.reply.attribution": "{{date}}、{{name}}さんは次のように書きました:",
+  "compose.reply.attributionNoDate": "{{name}}さんは次のように書きました:",
+  "compose.reply.unknownSender": "(差出人不明)",
+  "compose.forward.header": "---------- 転送メッセージ ----------",
+  "compose.forward.from": "差出人: {{value}}",
+  "compose.forward.date": "日付: {{value}}",
+  "compose.forward.subject": "件名: {{value}}",
+  "compose.forward.to": "宛先: {{value}}",
+  "compose.forward.cc": "Cc: {{value}}"
 }

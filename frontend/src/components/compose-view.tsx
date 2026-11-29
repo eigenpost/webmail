@@ -67,7 +67,8 @@ import { AddressField } from '@/components/compose/address-field'
 import type { ComposeChrome } from '@/components/compose/compose-window'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
 import { cancelScheduled, deleteDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
-import type { MessageOrigin, MessageRef, Signature } from '@/lib/api-types'
+import type { MadeBy, MessageOrigin, MessageRef, Signature } from '@/lib/api-types'
+import { MadeByTag } from '@/components/made-by-tag'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { dataUrlBytes } from '@/lib/mime'
 import { EditorBoundary } from '@/components/compose/editor-boundary'
@@ -135,7 +136,7 @@ export interface ComposeInitialValues {
   /** A reopened draft's formatted body, with the quote placeholder where its quote was. */
   html?: string
   /** The draft this compose reopens: saves replace it, and its attachments stay by path. */
-  draft?: { uid: number; folder: string; kept: DraftAttachmentItem[] }
+  draft?: { uid: number; folder: string; kept: DraftAttachmentItem[]; madeBy?: MadeBy | null }
 }
 
 /** A reply's or forward's original: HTML shown framed and sent as `blockquote.imapio-quote`;
@@ -345,6 +346,7 @@ export function ComposeView({
   }, [form, bodyHtml, attachments, kept, original, edited, markChanged])
 
   const title = form.subject.trim() || t('compose.newMessage')
+  const madeBy = initialValues?.draft?.madeBy
   const saveStatusKey = SAVE_STATUS[autosave.state]
   const saveStatus = saveStatusKey === undefined ? undefined : t(saveStatusKey)
   // The latest report callbacks: App passes new ones each render, and a report is due
@@ -726,7 +728,10 @@ export function ComposeView({
         className={cn('flex items-center justify-between gap-2 border-b bg-muted/30 p-3', chrome?.titleBarProps.className)}
       >
         {/* h2: the page keeps one h1, and several composes can be open beside a message. */}
-        <h2 dir="auto" className="min-w-0 truncate text-sm font-semibold">{title}</h2>
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 dir="auto" className="min-w-0 truncate text-sm font-semibold">{title}</h2>
+          {madeBy && <MadeByTag name={madeBy.name} />}
+        </div>
         <div className="flex shrink-0 items-center gap-1">
           {saveStatus && (
             <span role="status" className="me-1 text-xs text-muted-foreground">

@@ -16,6 +16,7 @@ import {
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
 import { Button } from '@/components/ui/button'
 import { Unavailable } from '@/components/unavailable'
+import { MadeByTag } from '@/components/made-by-tag'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useClock } from '@/hooks/use-clock'
 import { useTimePassed } from '@/hooks/use-time-passed'
@@ -652,12 +653,15 @@ export function MessageRow({
                 </span>
               )}
             </span>
-            <span
-              title={subjectLabel}
-              dir="auto"
-              className={cn('bidi-start w-full min-w-0 truncate', isUnread ? 'font-semibold text-foreground' : 'text-muted-foreground')}
-            >
-              {subjectLabel}
+            <span className="flex w-full min-w-0 items-center gap-1.5">
+              <span
+                title={subjectLabel}
+                dir="auto"
+                className={cn('bidi-start min-w-0 flex-1 truncate', isUnread ? 'font-semibold text-foreground' : 'text-muted-foreground')}
+              >
+                {subjectLabel}
+              </span>
+              {message.madeBy && <MadeByTag name={message.madeBy.name} />}
             </span>
             {!previewLine ? null : message.previewPending ? (
               // The preview is on its way (previews come after the rows): hold its

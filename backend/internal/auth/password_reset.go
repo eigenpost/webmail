@@ -219,6 +219,9 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 	if err := s.EndSessions(ctx, user.ID); err != nil {
 		log.ErrorContext(ctx, "auth: password reset, but ending sessions failed", "error", err)
 	}
+	if err := s.store.RevokeAllAssistantConnections(ctx, user.ID, s.now()); err != nil {
+		log.ErrorContext(ctx, "auth: password reset, but revoking assistant connections failed", "error", err)
+	}
 	notice := resetNoticeMessage(s.personLanguage(ctx, user.ID, user.SignInSubject()))
 	notice.Account = user.SignInSubject()
 	if err := s.mailer.SendSystemMail(ctx, user.SignInSubject(), notice); err != nil {

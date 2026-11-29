@@ -306,3 +306,82 @@ func TestParseErrorsHideInternalTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestAssistantsDefaults(t *testing.T) {
+	for _, y := range []string{"", "assistants: {}\n"} {
+		c := mustParse(t, y)
+		got := c.Assistants()
+		if !got.Enabled || got.CallsPerMinute != 60 || got.KeepActivity != 720*time.Hour {
+			t.Errorf("Parse(%q).Assistants() = %+v, want on, 60 a minute, 720h", y, got)
+		}
+		if !c.AssistantsAllowed("alice@example.com") {
+			t.Errorf("Parse(%q): assistants refused with no lists", y)
+		}
+	}
+}
+
+func TestAssistantsAllowed(t *testing.T) {
+	c := mustParse(t, `assistants:
+  allow: ["example.com", "*.example.net"]
+  block: ["bob@example.com", "sales.example.net"]
+  callsPerMinute: 10
+  keepActivity: 48h
+`)
+	for addr, want := range map[string]bool{
+		"alice@example.com":       true,
+		"ALICE@Example.com":       true,
+		"bob@example.com":         false,
+		"alice@eu.example.net":    true,
+		"alice@sales.example.net": false,
+		"alice@example.org":       false,
+	} {
+		if got := c.AssistantsAllowed(addr); got != want {
+			t.Errorf("AssistantsAllowed(%q) = %v, want %v", addr, got, want)
+		}
+	}
+	if got := c.Assistants(); got.CallsPerMinute != 10 || got.KeepActivity != 48*time.Hour {
+		t.Errorf("Assistants() = %+v, want 10 a minute, 48h", got)
+	}
+	// The assistants lists are their own: the sign-in lists are not consulted.
+	if !c.SignInAllowed("alice@example.org") {
+		t.Error("the assistants lists changed who may sign in")
+	}
+}
+
+func TestAssistantsOffRefusesEveryone(t *testing.T) {
+	c := mustParse(t, "assistants: {enabled: false, allow: [\"example.com\"]}\n")
+	if c.AssistantsAllowed("alice@example.com") {
+		t.Error("assistants allowed with enabled: false")
+	}
+	if c.Assistants().Enabled {
+		t.Error("Assistants().Enabled = true with enabled: false")
+	}
+}
+
+func TestAssistantsInvalid(t *testing.T) {
+	for _, tc := range []struct{ yaml, want string }{
+		{"assistants: {enabled: maybe}\n", "true or false"},
+		{"assistants: {callsPerMinute: 0}\n", "assistants.callsPerMinute (line 1): 0 must be at least 1"},
+		{"assistants: {callsPerMinute: many}\n", "whole number"},
+		{"assistants: {keepActivity: 30d}\n", "assistants.keepActivity (line 1): \"30d\" is not a duration"},
+		{"assistants: {keepActivity: -1h}\n", "must be longer than zero"},
+		{"assistants: {allow: [\"a@b@c\"]}\n", "assistants.allow[0]"},
+		{"assistants: {deny: []}\n", "field deny not found"},
+	} {
+		_, err := Parse([]byte(tc.yaml))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Parse(%q) error = %v, want one containing %q", tc.yaml, err, tc.want)
+		}
+	}
+}
+
+func TestLoadExampleFileAssistants(t *testing.T) {
+	c, err := Load(filepath.Join("..", "..", "imapio.example.yaml"))
+	if err != nil {
+		t.Fatalf("Load example: %v", err)
+	}
+	want := Assistants{Enabled: true, CallsPerMinute: 60, KeepActivity: 720 * time.Hour}
+	if got := c.Assistants(); got.Enabled != want.Enabled || got.CallsPerMinute != want.CallsPerMinute || got.KeepActivity != want.KeepActivity {
+		t.Errorf("example Assistants() = %+v, want %+v", got, want)
+	}
+}

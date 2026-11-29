@@ -201,6 +201,39 @@ receives).
 Rule: the list is the original's References followed by its Message-Id; when it has more than 11 ids, keep the first
 and the last 10. The frontend builds the list; the backend enforces the same trim on whatever it receives.
 
+### Test vectors: reply recipients
+
+Both sides: the frontend for the app's replies, the backend for drafts an assistant writes. Own addresses are the
+account's `address` (and the person's other accounts' addresses). Comparison ignores case; nobody appears twice.
+
+| Original | Own | Reply | Reply all |
+|---|---|---|---|
+| From `alice@example.com`, To `me@example.org` | `me@example.org` | To `alice@example.com` | To `alice@example.com` |
+| From `alice@example.com`, Reply-To `list@example.net`, To `me@example.org` | `me@example.org` | To `list@example.net` | To `list@example.net` |
+| From `alice@example.com`, To `me@example.org, bob@example.com`, Cc `carol@example.net` | `me@example.org` | To `alice@example.com` | To `alice@example.com`, Cc `bob@example.com, carol@example.net` |
+| From `me@example.org`, To `alice@example.com`, Cc `bob@example.com` | `me@example.org` | To `alice@example.com` | To `alice@example.com`, Cc `bob@example.com` |
+| From `me@example.org`, To `me@example.org` | `me@example.org` | To `me@example.org` | To `me@example.org` |
+| From `Alice <ALICE@example.com>`, To `me@example.org`, Cc `alice@example.com` | `me@example.org` | To `Alice <ALICE@example.com>` | To `Alice <ALICE@example.com>` |
+
+Rule: Reply goes to every Reply-To address, else From; to the original To when From is one of the own addresses.
+Reply all adds the original To and Cc (only Cc for one's own mail) as Cc. Own addresses never appear, except that a
+reply whose only recipient is oneself goes to oneself.
+
+### Test vectors: plain-text quote (assistant drafts)
+
+Drafts an assistant writes are plain text. The backend builds the body; the attribution and forward lines use the
+person's language (the English strings shown), and the Date header as the original carries it.
+
+| Kind | Written text | Original | Body |
+|---|---|---|---|
+| reply | `Sure.` | Date `Mon, 2 Nov 2026 10:00:00 +0100`, From `Alice <alice@example.com>`, text `Lunch?\n\nAt 12` | `Sure.\n\nOn Mon, 2 Nov 2026 10:00:00 +0100, Alice wrote:\n> Lunch?\n>\n> At 12` |
+| reply | `Sure.` | no Date, From `alice@example.com`, text `Lunch?` | `Sure.\n\nalice@example.com wrote:\n> Lunch?` |
+| forward | `FYI` | From `alice@example.com`, Date `Mon, 2 Nov 2026 10:00:00 +0100`, Subject `Lunch`, To `me@example.org`, text `Lunch?` | `FYI\n\n---------- Forwarded message ----------\nFrom: alice@example.com\nDate: Mon, 2 Nov 2026 10:00:00 +0100\nSubject: Lunch\nTo: me@example.org\n\nLunch?` |
+
+A signature (the account's default for new messages or for replies) goes after the written text as `\n\n-- \n` and the
+signature's text, before the quote; its HTML becomes text by the HTML-to-text vectors below. Subjects and References
+follow the vectors above. Original text has trailing whitespace on each line kept and ends without a final newline.
+
 ## Inline pictures
 
 An attachment may carry `contentId`:

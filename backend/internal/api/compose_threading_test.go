@@ -12,6 +12,7 @@ import (
 
 	"github.com/emersion/go-message/mail"
 
+	"github.com/imapio/webmail/backend/internal/compose"
 	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/smtp"
 )
@@ -66,10 +67,10 @@ func TestThreading_InvalidRejected(t *testing.T) {
 		{"empty string", `"inReplyTo":""`, "inReplyTo"},
 		{"non-ASCII", `"inReplyTo":"<café@example.com>"`, "inReplyTo"},
 		{"control char", `"inReplyTo":"<a\u0000@x>"`, "inReplyTo"},
-		{"too long", `"inReplyTo":"<` + strings.Repeat("a", maxMessageIDLen) + `@x>"`, "inReplyTo"},
+		{"too long", `"inReplyTo":"<` + strings.Repeat("a", compose.MaxMessageIDLen) + `@x>"`, "inReplyTo"},
 		{"reference injection", `"references":["<r1@x>","<a@x>\r\nBcc: evil@example.net"]`, "references[1]"},
 		{"reference without brackets", `"references":["r1@x"]`, "references[0]"},
-		{"references over the cap", refsJSON(numberedIDs("r", 1, maxReferencesInput+1)), "references"},
+		{"references over the cap", refsJSON(numberedIDs("r", 1, compose.MaxReferencesInput+1)), "references"},
 	}
 
 	endpoints := []struct {
@@ -126,7 +127,7 @@ func TestThreading_SendPassesHeaders(t *testing.T) {
 		{"15 references plus parent trimmed to 11", `"inReplyTo":"<a@x>",` + refsJSON(sixteen), "<a@x>", trimmed},
 		{"exactly 11 kept", refsJSON(numberedIDs("r", 1, 11)), "", numberedIDs("r", 1, 11)},
 		{"12 trimmed", refsJSON(numberedIDs("r", 1, 12)), "", append([]string{"<r1@x>"}, numberedIDs("r", 3, 12)...)},
-		{"100 accepted and trimmed", refsJSON(numberedIDs("r", 1, maxReferencesInput)), "", append([]string{"<r1@x>"}, numberedIDs("r", 91, 100)...)},
+		{"100 accepted and trimmed", refsJSON(numberedIDs("r", 1, compose.MaxReferencesInput)), "", append([]string{"<r1@x>"}, numberedIDs("r", 91, 100)...)},
 		{"in-reply-to alone", `"inReplyTo":"<orig-123@example.com>"`, "<orig-123@example.com>", nil},
 	}
 

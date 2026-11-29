@@ -35,6 +35,7 @@ type fakeStore struct {
 	links         map[string]AccountLink          // by token
 	nextLink      int
 	passwordAt    map[string]time.Time
+	assistants    fakeAssistantData
 }
 
 type fakeSignature struct {
@@ -389,6 +390,7 @@ func (f *fakeStore) DeleteMailAccount(ctx context.Context, ownerUserID string, a
 		return fmt.Errorf("auth: fakeStore: cannot delete primary mail account %q", accountID)
 	}
 	delete(f.mailAccounts, accountID)
+	f.assistants.dropAccount(accountID)
 	return nil
 }
 

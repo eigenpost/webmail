@@ -36,9 +36,18 @@
   "mail.securityNotice.foot": "Ce n’était pas vous ? Contactez votre fournisseur.",
   "push.newMail": "Nouveau message",
   "push.newMessages_one": "{{count}} nouveau message",
-  "push.newMessages_many": "{{count}} nouveaux messages",
   "push.newMessages_other": "{{count}} nouveaux messages",
   "push.reauth.title": "Reconnectez-vous",
   "push.reauth.body": "Reconnectez-vous pour recevoir les notifications de {{address}}",
-  "push.scheduled.notSent": "Non envoyé"
+  "push.scheduled.notSent": "Non envoyé",
+  "compose.reply.attribution": "Le {{date}}, {{name}} a écrit :",
+  "compose.reply.attributionNoDate": "{{name}} a écrit :",
+  "compose.reply.unknownSender": "(expéditeur inconnu)",
+  "compose.forward.header": "---------- Message transféré ----------",
+  "compose.forward.from": "De : {{value}}",
+  "compose.forward.date": "Date : {{value}}",
+  "compose.forward.subject": "Objet : {{value}}",
+  "compose.forward.to": "À : {{value}}",
+  "compose.forward.cc": "Cc : {{value}}",
+  "push.newMessages_many": "{{count}} nouveaux messages"
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/imapio/webmail/backend/internal/compose"
 	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
@@ -132,48 +133,37 @@ type composeAttachmentRequest struct {
 	ContentID *string `json:"contentId,omitempty"`
 }
 
-// maxContentIDLength bounds an inline attachment's Content-ID.
-const maxContentIDLength = 250
-
 // validateContentIDs returns the field and reason of the first invalid
-// contentId, or "" when all are absent or valid: 1-250 printable ASCII
-// characters without "<", ">" or a space.
+// contentId, or "" when all are absent or valid (compose.ContentIDProblem).
 func validateContentIDs(attachments []composeAttachmentRequest) (field, reason string) {
 	for i, a := range attachments {
 		if a.ContentID == nil {
 			continue
 		}
-		field = fmt.Sprintf("attachments[%d].contentId", i)
-		id := *a.ContentID
-		if id == "" || len(id) > maxContentIDLength {
-			return field, field + " must be 1-250 characters"
-		}
-		for _, c := range []byte(id) {
-			if c <= ' ' || c > '~' || c == '<' || c == '>' {
-				return field, field + " must be printable ASCII without <, > or spaces"
-			}
+		if problem := compose.ContentIDProblem(*a.ContentID); problem != "" {
+			field = fmt.Sprintf("attachments[%d].contentId", i)
+			return field, field + " " + problem
 		}
 	}
 	return "", ""
 }
 
-// validateRecipients returns the field and reason of the first to, cc or
-// bcc entry that is not one address, bare or with a display name, or ""
-// when all are. Refused before anything is composed or saved, so a draft
-// is never stored with a recipient it cannot read back.
-func validateRecipients(req *composeRequestBody) (field, reason string) {
-	for _, list := range []struct {
-		name  string
-		items []string
-	}{{"to", req.To}, {"cc", req.Cc}, {"bcc", req.Bcc}} {
-		for i, s := range list.items {
-			if _, err := smtp.ParseRecipient(s); err != nil {
-				field = fmt.Sprintf("%s[%d]", list.name, i)
-				return field, field + " is not a valid address"
-			}
-		}
+// validateThreading checks req's inReplyTo and references and trims
+// references to the first id plus the last 10 when more than 11 are given.
+// It returns a message naming the offending field, or "" when the fields
+// are valid (or absent).
+func validateThreading(req *composeRequestBody) string {
+	if reason := compose.ThreadingProblem(req.InReplyTo, req.References); reason != "" {
+		return reason
 	}
-	return "", ""
+	req.References = compose.TrimReferences(req.References)
+	return ""
+}
+
+// validateRecipients returns the field and reason of the first to, cc or
+// bcc entry that is not one address (compose.RecipientProblem).
+func validateRecipients(req *composeRequestBody) (field, reason string) {
+	return compose.RecipientProblem(req.To, req.Cc, req.Bcc)
 }
 
 // decodeComposeBody decodes r's JSON body into dst, enforcing
@@ -248,27 +238,27 @@ func rejectKeepAttachments(w http.ResponseWriter, req *composeRequestBody) bool 
 	return false
 }
 
-// toOutgoingMessage maps the request body onto smtp.OutgoingMessage. Each
+// toDraft maps the request body onto the draft it describes. Each
 // attachment's base64 content is wrapped in a streaming decoder rather than
 // decoded up front; an invalid encoding surfaces when the content is read.
 // attachOriginal is not included: the handlers add it (attach_original.go)
 // once the original is checked.
-func toOutgoingMessage(req composeRequestBody) smtp.OutgoingMessage {
-	msg := smtp.OutgoingMessage{
-		From:     req.From,
-		To:       req.To,
-		Cc:       req.Cc,
-		Bcc:      req.Bcc,
-		Subject:  req.Subject,
-		TextBody: req.TextBody,
+func toDraft(req composeRequestBody) compose.Draft {
+	d := compose.Draft{
+		From:       req.From,
+		To:         req.To,
+		Cc:         req.Cc,
+		Bcc:        req.Bcc,
+		Subject:    req.Subject,
+		TextBody:   req.TextBody,
+		References: req.References,
 	}
 	if req.HTMLBody != nil {
-		msg.HTMLBody = *req.HTMLBody
+		d.HTMLBody = *req.HTMLBody
 	}
 	if req.InReplyTo != nil {
-		msg.InReplyTo = *req.InReplyTo
+		d.InReplyTo = *req.InReplyTo
 	}
-	msg.References = req.References
 	for _, a := range req.Attachments {
 		att := smtp.Attachment{
 			Filename: a.Filename,
@@ -279,7 +269,12 @@ func toOutgoingMessage(req composeRequestBody) smtp.OutgoingMessage {
 		if a.ContentID != nil {
 			att.ContentID = *a.ContentID
 		}
-		msg.Attachments = append(msg.Attachments, att)
+		d.Attachments = append(d.Attachments, att)
 	}
-	return msg
+	return d
+}
+
+// toOutgoingMessage is the request body as the smtp package's message.
+func toOutgoingMessage(req composeRequestBody) smtp.OutgoingMessage {
+	return toDraft(req).Message()
 }

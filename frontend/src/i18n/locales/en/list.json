@@ -71,6 +71,7 @@
   "list.row.hasAttachments": "Has attachments",
   "list.row.answered": "Answered",
   "list.row.forwarded": "Forwarded",
+  "list.row.draftBy": "Draft by {{name}}",
   "list.body.selectFolder": "Select a folder",
   "list.body.searching": "Searching…",
   "list.body.noMatches": "No messages match \"{{query}}\"",

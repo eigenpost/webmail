@@ -89,3 +89,14 @@ trustProxy: ["172.16.0.0/12"]
 #   tls: "tls"
 #   username: "no-reply@example.com"
 #   auth: token     # the secret is an API key, not a password. Default: password
+
+# Assistants (MCP): people connect an AI assistant to their mail in Settings. On unless enabled: false.
+# allow and block match the person's sign-in address, as the signin lists do; an empty allow list means
+# everyone who may sign in. callsPerMinute is per connection; keepActivity is how long each connection's
+# activity log is kept, a duration such as 720h (30 days). These are the defaults.
+assistants:
+  enabled: true
+  allow: []
+  block: []
+  callsPerMinute: 60
+  keepActivity: 720h
