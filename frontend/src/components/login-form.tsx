@@ -8,16 +8,23 @@
  * (`TwoFactorChallenge` then takes over). On `ok`, fetches the full session (the login
  * result lacks `isAdministrator`/`twoFactorEnabled`), transitions to `authenticated` and
  * navigates to the `returnTo` query param if present or `/` otherwise.
+ *
+ * With providers configured, their buttons sit under the form; an address that belongs to one
+ * (`useProviderMatch`) swaps the password field for that provider's button, and submitting the
+ * form then starts that provider's sign-in.
  */
 import { safeReturnTo } from '@/lib/mail-route'
 import { useId, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { AuthShell } from '@/components/auth-shell'
+import { ProviderButton, ProviderButtons } from '@/components/provider-buttons'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { useSession } from '@/hooks/use-session'
+import { useProviderMatch, useSignInProviders } from '@/hooks/use-sign-in-providers'
+import { startProviderFlow } from '@/lib/provider-sign-in'
 import { useT, type Translate } from '@/i18n'
 import { ApiError, getSession, login, setAccessToken } from '@/lib/api'
 import type { LoginRequest } from '@/lib/api-types'
@@ -56,9 +63,11 @@ function SignInAt({ t, href }: { t: Translate; href: string }) {
 export interface LoginFormProps {
   /** Shown until the next submit: why the user is back at this step (a cancelled 2FA step). */
   initialError?: string | null
+  /** Where this mailbox signs in, when a provider sign-in came back with `wrong_address`. */
+  initialSignInAt?: string | null
 }
 
-export function LoginForm({ initialError = null }: LoginFormProps = {}) {
+export function LoginForm({ initialError = null, initialSignInAt = null }: LoginFormProps = {}) {
   const { setAuthenticated, setTwoFactorPending } = useSession()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -68,10 +77,16 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
   const [form, setForm] = useState(initialFormState)
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError)
-  const [signInAt, setSignInAt] = useState<string | null>(null)
+  const [signInAt, setSignInAt] = useState<string | null>(initialSignInAt)
+  const providers = useSignInProviders()
+  const matched = useProviderMatch(form.email, providers)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (matched !== null) {
+      startProviderFlow(matched, { intent: 'signin', email: form.email })
+      return
+    }
     setErrorMessage(null)
     setSignInAt(null)
     setSubmitting(true)
@@ -126,26 +141,47 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
             autoComplete="username"
           />
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-password`}>{t('auth.fields.password')}</Label>
-          <Input
-            id={`${formId}-password`}
-            type="password"
-            required
-            value={form.password}
-            onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))}
-            disabled={submitting}
-            autoComplete="current-password"
+        {matched !== null ? (
+          <ProviderButton
+            provider={matched}
+            intent="signin"
+            email={form.email}
+            variant="default"
+            className="mt-2 w-full"
           />
-        </div>
+        ) : (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${formId}-password`}>{t('auth.fields.password')}</Label>
+              <Input
+                id={`${formId}-password`}
+                type="password"
+                required
+                value={form.password}
+                onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))}
+                disabled={submitting}
+                autoComplete="current-password"
+              />
+            </div>
 
-        <Button type="submit" disabled={submitting} className="mt-2 w-full">
-          {submitting ? t('auth.actions.signingIn') : t('auth.actions.signIn')}
-        </Button>
+            <Button type="submit" disabled={submitting} className="mt-2 w-full">
+              {submitting ? t('auth.actions.signingIn') : t('auth.actions.signIn')}
+            </Button>
+          </>
+        )}
       </form>
-      <Link to="/forgot-password" className={buttonVariants({ variant: 'link', className: 'mt-2 w-full' })}>
-        {t('auth.login.forgotPassword')}
-      </Link>
+      {matched === null && (
+        <>
+          {providers.length > 0 && (
+            <div className="mt-4">
+              <ProviderButtons providers={providers} intent="signin" email={form.email} disabled={submitting} />
+            </div>
+          )}
+          <Link to="/forgot-password" className={buttonVariants({ variant: 'link', className: 'mt-2 w-full' })}>
+            {t('auth.login.forgotPassword')}
+          </Link>
+        </>
+      )}
     </AuthShell>
   )
 }

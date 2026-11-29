@@ -11,9 +11,13 @@
  * keeps the server's message. The dialog never closes on an error.
  *
  * The password lives only in this component's state and the outgoing request body.
+ *
+ * With providers configured, their buttons sit under the fields (`intent=add`); an address
+ * that belongs to one swaps the password field and Advanced for that provider's button.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
+import { ProviderButton, ProviderButtons } from '@/components/provider-buttons'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
@@ -27,6 +31,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useProviderMatch, useSignInProviders } from '@/hooks/use-sign-in-providers'
+import { startProviderFlow } from '@/lib/provider-sign-in'
 import { addAccount, addAccountByEmail, ApiError } from '@/lib/api'
 import type { AccountConfigRequest, AccountListItem } from '@/lib/api-types'
 import { t, useT } from '@/i18n'
@@ -198,6 +204,8 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const formId = useId()
+  const providers = useSignInProviders(open)
+  const matched = useProviderMatch(form.email, providers)
 
   // Any advanced field filled means the incoming host is needed to send the full shape.
   const advancedTouched =
@@ -227,6 +235,10 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (matched !== null) {
+      startProviderFlow(matched, { intent: 'add', email: form.email })
+      return
+    }
     setErrorMessage(null)
     setSubmitting(true)
 
@@ -275,75 +287,84 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
               spellCheck={false}
             />
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${formId}-password`}>{t('shell.addAccount.password')}</Label>
-            <Input
-              id={`${formId}-password`}
-              type="password"
-              required
-              value={form.password}
-              onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))}
-              disabled={submitting}
-              autoComplete="new-password"
-            />
-          </div>
-
-          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-            <CollapsibleTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="-ms-2 self-start text-muted-foreground [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
-                />
-              }
-            >
-              <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
-              {t('shell.addAccount.advanced')}
-            </CollapsibleTrigger>
-            <CollapsibleContent keepMounted className="flex flex-col gap-5 pt-3">
-              <ServerFieldset
-                id={`${formId}-incoming`}
-                legend={t('shell.addAccount.incoming')}
-                kind="incoming"
-                value={form.incoming}
-                onChange={(incoming) => setForm((prev) => ({ ...prev, incoming }))}
-                hostRequired={advancedTouched}
-                disabled={submitting}
-              />
-              <ServerFieldset
-                id={`${formId}-outgoing`}
-                legend={t('shell.addAccount.outgoing')}
-                kind="outgoing"
-                value={form.outgoing}
-                onChange={(outgoing) => setForm((prev) => ({ ...prev, outgoing }))}
-                hostRequired={false}
-                disabled={submitting}
-              />
+          {matched !== null ? (
+            <ProviderButton provider={matched} intent="add" email={form.email} variant="default" className="w-full" />
+          ) : (
+            <>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor={`${formId}-username`}>{t('shell.addAccount.username')}</Label>
+                <Label htmlFor={`${formId}-password`}>{t('shell.addAccount.password')}</Label>
                 <Input
-                  id={`${formId}-username`}
-                  placeholder={form.email.trim() || undefined}
-                  value={form.username}
-                  onChange={(event) => setForm((prev) => ({ ...prev, username: event.target.value }))}
+                  id={`${formId}-password`}
+                  type="password"
+                  required
+                  value={form.password}
+                  onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))}
                   disabled={submitting}
-                  autoComplete="off"
-                  spellCheck={false}
+                  autoComplete="new-password"
                 />
               </div>
-            </CollapsibleContent>
-          </Collapsible>
+
+              <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                <CollapsibleTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="-ms-2 self-start text-muted-foreground [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
+                    />
+                  }
+                >
+                  <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+                  {t('shell.addAccount.advanced')}
+                </CollapsibleTrigger>
+                <CollapsibleContent keepMounted className="flex flex-col gap-5 pt-3">
+                  <ServerFieldset
+                    id={`${formId}-incoming`}
+                    legend={t('shell.addAccount.incoming')}
+                    kind="incoming"
+                    value={form.incoming}
+                    onChange={(incoming) => setForm((prev) => ({ ...prev, incoming }))}
+                    hostRequired={advancedTouched}
+                    disabled={submitting}
+                  />
+                  <ServerFieldset
+                    id={`${formId}-outgoing`}
+                    legend={t('shell.addAccount.outgoing')}
+                    kind="outgoing"
+                    value={form.outgoing}
+                    onChange={(outgoing) => setForm((prev) => ({ ...prev, outgoing }))}
+                    hostRequired={false}
+                    disabled={submitting}
+                  />
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor={`${formId}-username`}>{t('shell.addAccount.username')}</Label>
+                    <Input
+                      id={`${formId}-username`}
+                      placeholder={form.email.trim() || undefined}
+                      value={form.username}
+                      onChange={(event) => setForm((prev) => ({ ...prev, username: event.target.value }))}
+                      disabled={submitting}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+              <ProviderButtons providers={providers} intent="add" email={form.email} disabled={submitting} />
+            </>
+          )}
         </form>
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form={formId} disabled={submitting}>
-            {submitting ? t('shell.addAccount.adding') : t('shell.addAccount.add')}
-          </Button>
+          {matched === null && (
+            <Button type="submit" form={formId} disabled={submitting}>
+              {submitting ? t('shell.addAccount.adding') : t('shell.addAccount.add')}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
