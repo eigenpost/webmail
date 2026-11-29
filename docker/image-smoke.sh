@@ -27,8 +27,10 @@ trap cleanup EXIT INT TERM
 docker network create "$name" >/dev/null
 docker run -d --name "$name-pg" --network "$name" \
 	-e POSTGRES_USER=imapio -e POSTGRES_PASSWORD=imapio -e POSTGRES_DB=imapio postgres:16-alpine >/dev/null
+# Ask over TCP, not the socket: on first start the image runs a temporary server on the socket only, which
+# answers ready and then restarts, so a socket check can pass while the network port still refuses.
 tries=0
-until docker exec "$name-pg" pg_isready -U imapio -d imapio >/dev/null 2>&1; do
+until docker exec "$name-pg" pg_isready -h 127.0.0.1 -U imapio -d imapio >/dev/null 2>&1; do
 	tries=$((tries + 1))
 	[ "$tries" -lt 60 ] || { echo "postgres did not start"; exit 1; }
 	sleep 1
