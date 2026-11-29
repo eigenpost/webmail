@@ -652,9 +652,31 @@ Traps:
 - Message text is cut at about 100,000 characters per call; `fullLength` counts at most the first 4 MiB of a
   body.
 
+## Google and Microsoft accounts (spec 046)
+
+Accounts at Google and Microsoft hold a provider grant (a refresh token, sealed in
+`mail_accounts.provider_grant_encrypted`) instead of passwords; `sign_in_kind` says which. The backend runs the
+OAuth code flow (`internal/provider`, routes in `internal/api/provider_handlers.go`): PKCE, state and nonce in a
+sealed, 10-minute `imapio_provider_flow` cookie, which also carries the user id since the session cookie is
+SameSite=Strict and doesn't come back on the provider's redirect. The address comes from the ID token and is
+**proved by an IMAP XOAUTH2 login before anything is stored**, so an unverified claim can't take over a user.
+
+IMAP and SMTP get a `Token` source instead of a `Secret`: `provider.Tokens` keeps access tokens in memory,
+renews a minute early, one renewal per account at a time (Microsoft rotates refresh tokens, so two renewals with
+one token would spend it), and stores a rotated grant. `invalid_grant`, or a fresh token the mail server refuses,
+sets `needs_update`, as a refused password does.
+
+Traps:
+
+- Sieve and CardDAV are never tried for provider accounts; their routes answer as for an account without them.
+- Consent is forced for add, reauth and switch, never decided from the typed address at sign-in, so the consent
+  screen can't hint whether Imapio holds a grant for an address.
+- A user whose primary account is a provider account has no password: password, reset and recovery routes answer
+  `no_password`.
+
 ## Stored secrets
 
-Mailbox passwords (IMAP, SMTP, Sieve), two-factor secrets and the push key are sealed by
+Mailbox passwords (IMAP, SMTP, Sieve), provider grants, two-factor secrets and the push key are sealed by
 `internal/secrets`, a Tink AEAD keyset read from `IMAPIO_KEYSET_FILE`.
 
 - **Bound to their place.** Associated data is `<table>.<column>:<row id>`, so a value copied to another

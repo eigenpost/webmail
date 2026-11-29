@@ -29,6 +29,7 @@ second text block for clients that read text only. A refusal is a tool error wit
 | `create_draft` | draft | `account`, `kind` (`new`, `reply`, `reply_all`, `forward`), `to`, `cc`, `bcc`, `subject`, `text`; for the last three also `folder` and `uid` of the message | `{folder, uid, messageId}` |
 | `update_draft` | draft | `account`, `uid`, and the fields of `create_draft` except `kind` | `{folder, uid, messageId}` |
 
+- `to`, `cc` and `bcc` are lists of addresses, one per item: `["Bob <bob@example.org>"]`.
 - `filters`: `{unread, flagged, attachments, from, to, after, before, largerThan}`, the same filters as the app's
   search. `after` and `before` are `YYYY-MM-DD`, both inclusive; `largerThan` is whole MB, 1 to 1000. `skipped`
   lists the filters the mail server couldn't apply.

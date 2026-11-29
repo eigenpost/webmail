@@ -9,6 +9,18 @@
 Imapio finds your mail servers from your address. If your mailbox signs in somewhere else,
 the page says so and links there.
 
+### With Google or Microsoft
+
+If your mail is at Google (Gmail, Google Workspace) or Microsoft (Outlook.com, Microsoft 365), and your
+administrator set it up, typing your address shows **Continue with Google** or **Continue with Microsoft**
+instead of a password field.
+
+1. Select it, and sign in at Google or Microsoft.
+2. Allow access to your mail.
+
+You're back in Imapio, signed in. There's no Imapio password to remember: your provider handles your password and
+its second step, and filters and auto-reply are managed there too.
+
 ### With two-factor authentication
 
 After your password, the **Two-factor verification** page asks for a code.
@@ -82,6 +94,9 @@ You can read several mailboxes in one Imapio.
 If Imapio can't find the servers, open **Advanced** and fill in the **Incoming server** and
 **Outgoing server** (**Host**, **Port**, **Security**, **Username**).
 
+**Continue with Google** and **Continue with Microsoft** add those accounts the same way. A Gmail account added with
+an app password can move to Google sign-in: open it in **Settings → Accounts** and select **Use Google sign-in**.
+
 ## Switch accounts
 
 - Open the account menu at the bottom of the sidebar, then **Switch account** and pick one.
@@ -92,7 +107,8 @@ Each browser tab keeps its own account, so two tabs can show two mailboxes.
 ## When an account needs updating
 
 If an account's password changed elsewhere, it is marked **needs update** and Imapio asks for
-the new password. Enter it, or choose **Switch account** or **Sign out**.
+the new password. Enter it, or choose **Switch account** or **Sign out**. A Google or Microsoft account that lost
+access shows **Sign in again** with its provider's button instead.
 
 To change an added account's servers, go to **Settings** → **Accounts** → **Connection details**.
 
