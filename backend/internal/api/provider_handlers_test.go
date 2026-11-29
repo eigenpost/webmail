@@ -91,7 +91,6 @@ func newProviderTest(t *testing.T) *providerTest {
 	}
 	pt := &providerTest{t: t, endpoint: endpoint, now: time.Now()}
 	pt.svc = &fakeAuthService{
-		ProviderGrantWorksFunc: func(kind, address string) (bool, error) { return false, nil },
 		CurrentUserFunc: func(token string) (auth.User, error) {
 			if token == "session-alice" {
 				return auth.User{ID: "user-alice"}, nil
@@ -203,7 +202,7 @@ func TestProviderStart(t *testing.T) {
 	}
 	for key, want := range map[string]string{
 		"login_hint": "alice@gmail.com", "redirect_uri": "https://mail.example.com/api/v1/auth/providers/google/callback",
-		"code_challenge_method": "S256", "prompt": "consent", "access_type": "offline",
+		"code_challenge_method": "S256", "access_type": "offline",
 	} {
 		if got := q.Get(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -219,13 +218,17 @@ func TestProviderStart(t *testing.T) {
 		t.Error("the flow cookie isn't sealed")
 	}
 
-	// A working stored grant isn't asked for again.
-	pt.svc.ProviderGrantWorksFunc = func(kind, address string) (bool, error) { return address == "alice@gmail.com", nil }
-	if _, _, q := pt.start("intent=signin&email=alice@gmail.com"); q.Has("prompt") {
-		t.Error("consent forced although a working grant is stored")
+	// A sign-in never forces consent, whatever Imapio knows of the address:
+	// the store isn't asked.
+	if q.Has("prompt") {
+		t.Error("a sign-in forced consent")
 	}
-	if _, _, q := pt.start("intent=signin"); q.Get("prompt") != "consent" {
-		t.Error("no consent asked without an address")
+	if _, _, q := pt.start("intent=signin"); q.Has("prompt") {
+		t.Error("a sign-in without an address forced consent")
+	}
+	session := &http.Cookie{Name: auth.SessionCookieName, Value: "session-alice"}
+	if _, _, q := pt.start("intent=add", session); q.Get("prompt") != "consent" {
+		t.Error("an add did not ask for consent")
 	}
 
 	for name, tc := range map[string]struct {
@@ -378,7 +381,21 @@ func TestProviderCallback_ErrorCodes(t *testing.T) {
 		{name: "wrong_address", setup: signInError(&auth.ErrWrongAddress{SignInAt: "https://mail.example.org"}), want: "/login?error=wrong_address&signInAt=https%3A%2F%2Fmail.example.org"},
 		{name: "imap_unavailable", setup: signInError(&imap.ErrUnavailable{Err: errors.New("down")}), want: "/login?error=imap_unavailable"},
 		{name: "too_many_attempts", setup: signInError(&auth.ErrTooManyAttempts{RetryAfter: time.Minute}), want: "/login?error=too_many_attempts"},
-		{name: "provider_unavailable: no grant with consent", setup: signInError(auth.ErrProviderGrantNeeded), want: "/login?error=provider_unavailable"},
+		{name: "provider_unavailable: no grant even with consent", setup: signInError(auth.ErrProviderGrantNeeded), run: func(pt *providerTest) string {
+			// The first answer asks again with consent; the second fails.
+			retry, _ := pt.round("intent=signin")
+			loc, err := url.Parse(retry)
+			if err != nil || loc.Query().Get("prompt") != "consent" {
+				pt.t.Fatalf("first answer %q, want a retry with consent", retry)
+			}
+			_, flow, q := pt.start("intent=add", session)
+			pt.endpoint.nonce = q.Get("nonce")
+			pt.svc.AddProviderAccountFunc = func(string, auth.ProviderLogin) (auth.AccountSummary, error) {
+				return auth.AccountSummary{}, auth.ErrProviderGrantNeeded
+			}
+			got, _ := pt.callback("code=c&state="+url.QueryEscape(q.Get("state")), flow)
+			return got
+		}, want: "/settings/accounts?error=provider_unavailable"},
 		{name: "account_exists", setup: func(pt *providerTest) {
 			pt.svc.AddProviderAccountFunc = func(string, auth.ProviderLogin) (auth.AccountSummary, error) {
 				return auth.AccountSummary{}, auth.ErrAccountExists
@@ -426,7 +443,6 @@ func TestProviderCallback_ErrorCodes(t *testing.T) {
 // that needs one is sent back once, asking for consent.
 func TestProviderCallback_AsksForConsentOnce(t *testing.T) {
 	pt := newProviderTest(t)
-	pt.svc.ProviderGrantWorksFunc = func(string, string) (bool, error) { return true, nil }
 	pt.endpoint.refresh = ""
 	pt.svc.ProviderSignInFunc = func(p auth.ProviderLogin) (auth.LoginResult, error) {
 		if p.RefreshToken == "" {

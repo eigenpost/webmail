@@ -176,17 +176,12 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A grant is only skipped when one is stored and works: Google gives a
-	// refresh token only with consent.
-	flow.Consent = true
-	if flow.Intent == intentSignIn && flow.Email != "" {
-		works, err := h.Service.ProviderGrantWorks(r.Context(), name, flow.Email)
-		if err != nil {
-			writeInternalError(w, r, err)
-			return
-		}
-		flow.Consent = !works
-	}
+	// An add, reauth or switch always stores a new grant, and Google gives a
+	// refresh token only with consent, so they ask for it. A sign-in doesn't:
+	// whether the consent screen shows then depends only on what the provider
+	// remembers, never on whether Imapio knows the address. A sign-in that
+	// turns out to need a grant is asked again, with consent (refused).
+	flow.Consent = flow.Intent != intentSignIn
 	h.redirectToProvider(w, r, p, flow)
 }
 
