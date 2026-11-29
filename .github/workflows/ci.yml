@@ -1,5 +1,6 @@
 # The checks every push to main or development, and every pull request, must pass: the same as the
-# pre-push hook (make check-refs, make test, make test-integration), split so a failure names its part.
+# pre-push hook (make check-refs, make test, make test-integration), split so a failure names its part,
+# and the production image starting (make test-image).
 name: checks
 
 on:
@@ -74,3 +75,19 @@ jobs:
       # The tests run in a container on the test stack's own network, as `make test-integration` does.
       - name: Test
         run: make test-integration
+
+  # The production image builds and runs: migrate, keys, the server and the page.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/backend.Dockerfile
+          load: true
+          tags: imapio-webmail:check
+          cache-from: type=gha
+      - name: Run
+        run: docker/image-smoke.sh imapio-webmail:check

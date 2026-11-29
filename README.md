@@ -74,8 +74,10 @@ Open http://localhost:8080. `make test` and `make test-integration` run the test
   read and summarise your mail and draft replies, while you stay the one who sends.
 - **Google and Microsoft accounts**: sign in with Google and Microsoft, including Outlook and Microsoft 365,
   and more mail servers tested.
+- **Simpler setup**: one command to install, then a first-run setup in the browser.
 - **A live demo** to try it without installing anything.
-- **The rest of Imapio**: the mail server, one sign-in across the products, and an admin panel.
+- **A dashboard** to manage users, domains, brands and settings in the browser instead of files.
+- **The rest of Imapio**: the mail server and one sign-in across the products.
 
 ## Security
 

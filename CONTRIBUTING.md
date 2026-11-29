@@ -47,6 +47,7 @@ A pull request has to pass the same checks GitHub runs on it:
 ```sh
 make test              # backend tests with the race detector, the frontend tests, translation checks
 make test-integration  # backend against real mail and database servers, in containers
+make test-image        # the production image builds and starts: migrate, keys, the server
 make lint              # go vet and the frontend linter
 ```
 
