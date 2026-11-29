@@ -59,3 +59,4 @@ Three things on the machine belong to you and are never in the image:
 6. [Backup and restore](backup.md).
 7. [Upgrading](upgrading.md), and going back.
 8. [Mail servers](mail-servers.md): which ones are tested, and what works on each.
+9. [Google and Microsoft sign-in](providers.md): registering Imapio with each provider.
