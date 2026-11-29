@@ -39,6 +39,7 @@
   "list.row.hasAttachments": "Avec pièces jointes",
   "list.row.answered": "Répondu",
   "list.row.forwarded": "Transféré",
+  "list.row.draftBy": "Brouillon de {{name}}",
   "list.body.selectFolder": "Sélectionnez un dossier",
   "list.body.searching": "Recherche…",
   "list.body.noMatches": "Aucun message ne correspond à « {{query}} »",
