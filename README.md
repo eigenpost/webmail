@@ -39,7 +39,7 @@ HTTPS. The published image is `ghcr.io/imapio/webmail`, for x86 and ARM.
 
 ```sh
 mkdir -p /opt/imapio && cd /opt/imapio
-base=https://raw.githubusercontent.com/imapio/webmail/v0.4.2
+base=https://raw.githubusercontent.com/imapio/webmail/v0.5.0
 curl -fsSLO "$base/compose.prod.yaml"
 curl -fsSLO "$base/.env.prod.example"
 curl -fsSLO "$base/backend/imapio.example.yaml"
