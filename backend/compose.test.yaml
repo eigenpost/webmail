@@ -74,6 +74,7 @@ services:
       - ./migrations/0010_push.up.sql:/docker-entrypoint-initdb.d/0010.sql:ro
       - ./migrations/0011_scheduled_sends.up.sql:/docker-entrypoint-initdb.d/0011.sql:ro
       - ./migrations/0012_assistants.up.sql:/docker-entrypoint-initdb.d/0012.sql:ro
+      - ./migrations/0013_oauth_clients.up.sql:/docker-entrypoint-initdb.d/0013.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
       interval: 2s
