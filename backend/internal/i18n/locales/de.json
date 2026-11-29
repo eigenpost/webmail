@@ -39,5 +39,14 @@
   "push.newMessages_other": "{{count}} neue Nachrichten",
   "push.reauth.title": "Erneut anmelden",
   "push.reauth.body": "Melden Sie sich erneut an, um Benachrichtigungen für {{address}} zu erhalten",
-  "push.scheduled.notSent": "Nicht gesendet"
+  "push.scheduled.notSent": "Nicht gesendet",
+  "compose.reply.attribution": "Am {{date}} schrieb {{name}}:",
+  "compose.reply.attributionNoDate": "{{name}} schrieb:",
+  "compose.reply.unknownSender": "(unbekannter Absender)",
+  "compose.forward.header": "---------- Weitergeleitete Nachricht ----------",
+  "compose.forward.from": "Von: {{value}}",
+  "compose.forward.date": "Datum: {{value}}",
+  "compose.forward.subject": "Betreff: {{value}}",
+  "compose.forward.to": "An: {{value}}",
+  "compose.forward.cc": "Cc: {{value}}"
 }

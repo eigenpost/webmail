@@ -36,9 +36,18 @@
   "mail.securityNotice.foot": "¿No fuiste tú? Contacta con tu proveedor.",
   "push.newMail": "Correo nuevo",
   "push.newMessages_one": "{{count}} mensaje nuevo",
-  "push.newMessages_many": "{{count}} mensajes nuevos",
   "push.newMessages_other": "{{count}} mensajes nuevos",
   "push.reauth.title": "Inicia sesión de nuevo",
   "push.reauth.body": "Inicia sesión de nuevo para recibir notificaciones de correo de {{address}}",
-  "push.scheduled.notSent": "No enviado"
+  "push.scheduled.notSent": "No enviado",
+  "compose.reply.attribution": "El {{date}}, {{name}} escribió:",
+  "compose.reply.attributionNoDate": "{{name}} escribió:",
+  "compose.reply.unknownSender": "(remitente desconocido)",
+  "compose.forward.header": "---------- Mensaje reenviado ----------",
+  "compose.forward.from": "De: {{value}}",
+  "compose.forward.date": "Fecha: {{value}}",
+  "compose.forward.subject": "Asunto: {{value}}",
+  "compose.forward.to": "Para: {{value}}",
+  "compose.forward.cc": "Cc: {{value}}",
+  "push.newMessages_many": "{{count}} mensajes nuevos"
 }

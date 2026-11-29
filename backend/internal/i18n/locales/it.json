@@ -36,9 +36,18 @@
   "mail.securityNotice.foot": "Non sei stato tu? Contatta il tuo provider.",
   "push.newMail": "Nuova posta",
   "push.newMessages_one": "{{count}} nuovo messaggio",
-  "push.newMessages_many": "{{count}} nuovi messaggi",
   "push.newMessages_other": "{{count}} nuovi messaggi",
   "push.reauth.title": "Accedi di nuovo",
   "push.reauth.body": "Accedi di nuovo per ricevere le notifiche di posta per {{address}}",
-  "push.scheduled.notSent": "Non inviato"
+  "push.scheduled.notSent": "Non inviato",
+  "compose.reply.attribution": "Il {{date}}, {{name}} ha scritto:",
+  "compose.reply.attributionNoDate": "{{name}} ha scritto:",
+  "compose.reply.unknownSender": "(mittente sconosciuto)",
+  "compose.forward.header": "---------- Messaggio inoltrato ----------",
+  "compose.forward.from": "Da: {{value}}",
+  "compose.forward.date": "Data: {{value}}",
+  "compose.forward.subject": "Oggetto: {{value}}",
+  "compose.forward.to": "A: {{value}}",
+  "compose.forward.cc": "Cc: {{value}}",
+  "push.newMessages_many": "{{count}} nuovi messaggi"
 }

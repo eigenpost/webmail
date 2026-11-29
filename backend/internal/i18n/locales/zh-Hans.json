@@ -38,5 +38,14 @@
   "push.newMessages_other": "{{count}} 封新邮件",
   "push.reauth.title": "请重新登录",
   "push.reauth.body": "请重新登录以接收 {{address}} 的邮件通知",
-  "push.scheduled.notSent": "未发送"
+  "push.scheduled.notSent": "未发送",
+  "compose.reply.attribution": "{{date}}，{{name}} 写道：",
+  "compose.reply.attributionNoDate": "{{name}} 写道：",
+  "compose.reply.unknownSender": "（未知发件人）",
+  "compose.forward.header": "---------- 转发的邮件 ----------",
+  "compose.forward.from": "发件人：{{value}}",
+  "compose.forward.date": "日期：{{value}}",
+  "compose.forward.subject": "主题：{{value}}",
+  "compose.forward.to": "收件人：{{value}}",
+  "compose.forward.cc": "抄送：{{value}}"
 }
