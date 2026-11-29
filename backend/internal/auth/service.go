@@ -268,11 +268,6 @@ type Service interface {
 	// Changing, resetting and recovering a password are then ErrNoPassword.
 	HasPassword(ctx context.Context, userID string) (bool, error)
 
-	// ProviderGrantWorks reports whether the User signing in with address
-	// has a provider account of kind whose stored grant still works, so a
-	// sign-in need not ask the provider for a new one.
-	ProviderGrantWorks(ctx context.Context, kind, address string) (bool, error)
-
 	// ProviderSignIn signs a person in through Google or Microsoft, as
 	// Login does with a password: the sign-in limit, the address's own
 	// webmail (*ErrWrongAddress), the sign-in lists, then an IMAP sign-in

@@ -202,16 +202,6 @@ func TestProviderSignIn_ExistingUser(t *testing.T) {
 		}
 		return a
 	}
-	if works, err := svc.ProviderGrantWorks(ctx, SignInGoogle, "Alice@gmail.com"); err != nil || !works {
-		t.Fatalf("ProviderGrantWorks = %v, %v", works, err)
-	}
-	if works, _ := svc.ProviderGrantWorks(ctx, SignInMicrosoft, "alice@gmail.com"); works {
-		t.Fatal("a Google grant works for Microsoft")
-	}
-	if works, _ := svc.ProviderGrantWorks(ctx, SignInGoogle, "bob@gmail.com"); works {
-		t.Fatal("a grant works for nobody")
-	}
-
 	// Signing in again without a new grant keeps the stored one.
 	again := googleLogin("alice@gmail.com")
 	again.RefreshToken = ""
@@ -225,9 +215,6 @@ func TestProviderSignIn_ExistingUser(t *testing.T) {
 	// Withdrawn: without a new grant it can't sign in; with one it works again.
 	if err := fs.SetMailAccountCredentialStatus(ctx, user.ID, user.PrimaryAccountID, CredentialStatusNeedsUpdate); err != nil {
 		t.Fatal(err)
-	}
-	if works, _ := svc.ProviderGrantWorks(ctx, SignInGoogle, "alice@gmail.com"); works {
-		t.Fatal("a withdrawn grant works")
 	}
 	if _, err := svc.ProviderSignIn(ctx, again); !errors.Is(err, ErrProviderGrantNeeded) {
 		t.Fatalf("withdrawn, no grant: %v, want ErrProviderGrantNeeded", err)

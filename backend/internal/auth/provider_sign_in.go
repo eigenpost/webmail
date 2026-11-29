@@ -36,26 +36,6 @@ type ProviderLogin struct {
 	Host     string
 }
 
-// ProviderGrantWorks implements Service.ProviderGrantWorks.
-func (s *service) ProviderGrantWorks(ctx context.Context, kind, address string) (bool, error) {
-	addr, err := config.NormalizeAddress(address)
-	if err != nil {
-		return false, nil
-	}
-	user, err := s.store.FindUserBySignInAddress(ctx, addr)
-	if errors.Is(err, ErrUserNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("auth: provider grant: %w", err)
-	}
-	primary, err := s.store.GetMailAccount(ctx, user.ID, user.PrimaryAccountID)
-	if err != nil {
-		return false, fmt.Errorf("auth: provider grant: %w", err)
-	}
-	return primary.SignInKind == kind && len(primary.ProviderGrantEncrypted) > 0 && primary.CredentialStatus == CredentialStatusOK, nil
-}
-
 // proveMailbox signs in to the provider's IMAP server as p.Address with
 // p.AccessToken: only a token for that very mailbox opens it. A server out of
 // reach is *imap.ErrUnavailable; any refusal is ErrInvalidCredentials.

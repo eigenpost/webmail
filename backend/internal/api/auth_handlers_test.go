@@ -53,7 +53,6 @@ type fakeAuthService struct {
 	SetSignatureDefaultsFunc    func(userID, accountID string, newID, replyID *string) (auth.AccountSummary, error)
 	// NoPassword makes HasPassword answer false, as for a provider user.
 	NoPassword               bool
-	ProviderGrantWorksFunc   func(kind, address string) (bool, error)
 	ProviderSignInFunc       func(p auth.ProviderLogin) (auth.LoginResult, error)
 	AddProviderAccountFunc   func(userID string, p auth.ProviderLogin) (auth.AccountSummary, error)
 	RenewProviderAccountFunc func(userID, accountID string, p auth.ProviderLogin, switching bool) (auth.AccountSummary, error)
@@ -61,13 +60,6 @@ type fakeAuthService struct {
 
 func (f *fakeAuthService) HasPassword(ctx context.Context, userID string) (bool, error) {
 	return !f.NoPassword, nil
-}
-
-func (f *fakeAuthService) ProviderGrantWorks(ctx context.Context, kind, address string) (bool, error) {
-	if f.ProviderGrantWorksFunc != nil {
-		return f.ProviderGrantWorksFunc(kind, address)
-	}
-	panic("fakeAuthService: ProviderGrantWorksFunc not set")
 }
 
 func (f *fakeAuthService) ProviderSignIn(ctx context.Context, p auth.ProviderLogin) (auth.LoginResult, error) {
