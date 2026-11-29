@@ -18,6 +18,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/imap/pool"
 	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/mcp"
 	"github.com/imapio/webmail/backend/internal/push"
 	"github.com/imapio/webmail/backend/internal/schedule"
 	"github.com/imapio/webmail/backend/internal/secrets"
@@ -586,6 +587,55 @@ func main() {
 		mux.Handle("GET /api/v1/accounts/{accountID}/filters", filtersHandler)
 		mux.Handle("PUT /api/v1/accounts/{accountID}/filters", filtersHandler)
 		mux.Handle("POST /api/v1/accounts/{accountID}/filters/activate", filtersHandler)
+
+		// An assistant's call carries no signed-in request, so its mail session is opened for the
+		// connection's user named outright, the same way resolveIMAPEngine opens one.
+		resolveForAssistant := func(ctx context.Context, userID, accountID string) (mcp.MailReader, error) {
+			account, err := store.GetMailAccount(ctx, userID, accountID)
+			if err != nil {
+				return nil, err
+			}
+			if account.CredentialStatus == auth.CredentialStatusNeedsUpdate {
+				return nil, errStoredPasswordRefused
+			}
+			cfg, err := imapSessionConfig(keyring, dialFor, account)
+			if err != nil {
+				return nil, err
+			}
+			if imapPool != nil {
+				return imapPool.Lease(ctx, userID, cfg)
+			}
+			statuses.seed(accountID, account.CredentialStatus)
+			done, err := statuses.start(userID, cfg)
+			if err != nil {
+				return nil, err
+			}
+			sess := &imap.Session{Logger: logger}
+			err = sess.Connect(ctx, cfg)
+			if err == nil || ctx.Err() == nil {
+				done(err)
+			}
+			if err != nil {
+				return nil, err
+			}
+			return sess, nil
+		}
+		if err := mountAssistants(assistantDeps{
+			mux:      mux,
+			operator: operatorConfig,
+			service:  authService,
+			store:    store,
+			dbPool:   dbPool,
+			requireUser: func(h http.Handler) http.Handler {
+				return api.RequireAccessToken(tokens, accessCheck)(h)
+			},
+			resolve: resolveForAssistant,
+			jobs:    jobs,
+			logger:  logger,
+		}); err != nil {
+			logger.Error("could not start assistant connections", "error", err)
+			os.Exit(1)
+		}
 	}
 
 	addr := os.Getenv("IMAPIO_ADDR")
