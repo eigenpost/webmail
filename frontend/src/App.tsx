@@ -14,6 +14,7 @@ import { LoginScreen } from '@/components/login-screen'
 import { NotifyProvider } from '@/components/notice-host'
 import { Notifier } from '@/components/notifier'
 import { AcceptInvitationScreen } from '@/components/accept-invitation-screen'
+import { AssistantConsentScreen } from '@/components/assistant-consent-screen'
 import { ConfirmRecoveryScreen } from '@/components/confirm-recovery-screen'
 import { ForgotPasswordScreen } from '@/components/forgot-password-screen'
 import { ResetPasswordScreen } from '@/components/reset-password-screen'
@@ -269,6 +270,15 @@ function App() {
                       <Route path="/reset-password" element={<ResetPasswordScreen />} />
                       <Route path="/confirm-recovery" element={<ConfirmRecoveryScreen />} />
                       <Route path="/invite" element={<AcceptInvitationScreen />} />
+                      {/* A web assistant's sign-in lands here; signed out, the route signs in first and comes back. */}
+                      <Route
+                        path="/assistants/consent"
+                        element={
+                          <ProtectedRoute>
+                            <AssistantConsentScreen />
+                          </ProtectedRoute>
+                        }
+                      />
                       <Route path="/mail" element={<Navigate to="/" replace />} />
                       <Route
                         path="/settings"

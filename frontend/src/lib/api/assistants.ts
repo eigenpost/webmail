@@ -4,6 +4,8 @@ import type {
   AssistantConnection,
   AssistantList,
   AssistantPermission,
+  ConsentAnswer,
+  ConsentRequest,
   CreatedAssistant,
 } from '@/lib/api-types'
 import { DEFAULT_BASE_URL, authorizedFetch, throwApiError } from './core'
@@ -62,9 +64,34 @@ export async function deleteAssistant(id: string, baseUrl: string = DEFAULT_BASE
 /** GET /api/v1/assistants/{id}/activity, 50 a page, newest first; `before` is the last page's `next`. */
 export async function listAssistantActivity(
   id: string,
-  before?: string | number,
+  before?: number,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<AssistantActivityPage> {
-  const query = before === undefined ? '' : `?before=${encodeURIComponent(String(before))}`
+  const query = before === undefined ? '' : `?before=${String(before)}`
   return assistantRequest(`${connectionPath(id)}/activity${query}`, {}, baseUrl)
+}
+
+function consentPath(requestId: string): string {
+  return `/api/v1/oauth/requests/${encodeURIComponent(requestId)}`
+}
+
+/** GET /api/v1/oauth/requests/{id}: the pending sign-in request. 404 `request_expired` once it's gone
+ * (10 minutes, or already answered). */
+export async function getConsentRequest(requestId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<ConsentRequest> {
+  return assistantRequest(consentPath(requestId), {}, baseUrl)
+}
+
+/** POST /api/v1/oauth/requests/{id}/approve: makes the connection, named after the client. 400
+ * `invalid_accounts` or `invalid_permission` as connection create. */
+export async function approveConsentRequest(
+  requestId: string,
+  input: { accountIds: string[]; permission: AssistantPermission },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<ConsentAnswer> {
+  return assistantRequest(`${consentPath(requestId)}/approve`, { method: 'POST', body: JSON.stringify(input) }, baseUrl)
+}
+
+/** POST /api/v1/oauth/requests/{id}/deny: no connection; the answer sends the assistant `access_denied`. */
+export async function denyConsentRequest(requestId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<ConsentAnswer> {
+  return assistantRequest(`${consentPath(requestId)}/deny`, { method: 'POST' }, baseUrl)
 }

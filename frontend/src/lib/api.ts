@@ -157,4 +157,7 @@ export {
   revokeAssistant,
   deleteAssistant,
   listAssistantActivity,
+  getConsentRequest,
+  approveConsentRequest,
+  denyConsentRequest,
 } from './api/assistants'

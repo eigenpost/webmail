@@ -602,7 +602,7 @@ function ActivityList({ id, connectionId }: { id: string; connectionId: string }
   const t = useT()
   const clock = useClock()
   const [entries, setEntries] = useState<AssistantActivityEntry[] | null>(null)
-  const [next, setNext] = useState<string | number | null>(null)
+  const [next, setNext] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [version, setVersion] = useState(0)
@@ -653,11 +653,11 @@ function ActivityList({ id, connectionId }: { id: string; connectionId: string }
       )}
       {entries !== null && entries.length > 0 && (
         <ol className="flex flex-col divide-y rounded-md bg-muted/40 text-sm">
-          {entries.map((entry, index) => {
+          {entries.map((entry) => {
             const toolKey = toolLabel[entry.tool]
             const where = [entry.account?.address, entry.folder].filter((part) => part !== null && part !== undefined && part !== '')
             return (
-              <li key={`${entry.at}-${index}`} className="flex flex-col gap-0.5 px-3 py-2">
+              <li key={entry.id} className="flex flex-col gap-0.5 px-3 py-2">
                 <span className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <span className="font-medium">{toolKey === undefined ? entry.tool : t(toolKey)}</span>
                   <time dateTime={entry.at} title={formatFullDate(entry.at, undefined, clock)} className="text-xs text-muted-foreground tabular-nums">

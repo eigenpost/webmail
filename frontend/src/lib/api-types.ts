@@ -298,6 +298,8 @@ export type ApiErrorCode =
   | 'invalid_permission'
   | 'invalid_accounts'
   | 'revoked'
+  // Assistant sign-in consent
+  | 'request_expired'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -802,6 +804,7 @@ export type AssistantOutcome = 'ok' | 'refused' | 'failed'
 
 /** One call an assistant made. No mail content. */
 export interface AssistantActivityEntry {
+  id: number
   at: string
   tool: string
   account: { id: string; address: string } | null
@@ -816,5 +819,17 @@ export interface AssistantActivityEntry {
  * `null` on the last. */
 export interface AssistantActivityPage {
   entries: AssistantActivityEntry[]
-  next: string | number | null
+  next: number | null
+}
+
+/** `GET /api/v1/oauth/requests/{id}`: an assistant asking to connect by sign-in, and the accounts
+ * the person can give it. */
+export interface ConsentRequest {
+  client: { name: string; uri: string; redirectHost: string }
+  accounts: Array<{ id: string; address: string }>
+}
+
+/** Approve and deny both answer where to send the browser back to the assistant. */
+export interface ConsentAnswer {
+  redirect: string
 }
