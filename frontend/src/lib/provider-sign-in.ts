@@ -71,3 +71,8 @@ export function startProviderFlow(
 ): void {
   window.location.assign(providerStartUrl(provider, params))
 }
+
+/** The provider an account signs in through, or null for a password account. */
+export function accountProvider(account: { signIn?: string }): SignInProvider | null {
+  return account.signIn === 'google' || account.signIn === 'microsoft' ? account.signIn : null
+}

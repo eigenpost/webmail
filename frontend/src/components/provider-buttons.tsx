@@ -36,9 +36,11 @@ export interface ProviderButtonProps extends Omit<ComponentProps<typeof Button>,
   email?: string
   /** The account to renew or switch (`reauth`, `switch`). */
   account?: string
+  /** In place of "Continue with …", e.g. "Sign in again". */
+  label?: string
 }
 
-export function ProviderButton({ provider, intent, email, account, variant = 'outline', ...props }: ProviderButtonProps) {
+export function ProviderButton({ provider, intent, email, account, label, variant = 'outline', ...props }: ProviderButtonProps) {
   const t = useT()
   return (
     <Button
@@ -48,7 +50,7 @@ export function ProviderButton({ provider, intent, email, account, variant = 'ou
       onClick={() => startProviderFlow(provider, { intent, email, account })}
     >
       {provider === 'google' ? <GoogleMark /> : <MicrosoftMark />}
-      {provider === 'google' ? t('auth.provider.continueGoogle') : t('auth.provider.continueMicrosoft')}
+      {label ?? (provider === 'google' ? t('auth.provider.continueGoogle') : t('auth.provider.continueMicrosoft'))}
     </Button>
   )
 }

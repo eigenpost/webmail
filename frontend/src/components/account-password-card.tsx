@@ -3,9 +3,13 @@
  * changed elsewhere). With the password refused there's no mail, no folders and no sending, so
  * it stands alone, like the sign-in page and built the same way: the new password, tried at the
  * mail server and stored when it works, and the ways out: another account, or signing out.
+ *
+ * An account that signs in through Google or Microsoft has no password to type: when the
+ * provider withdrew its grant, the card offers that provider's sign-in again instead.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { AuthShell } from '@/components/auth-shell'
+import { ProviderButton } from '@/components/provider-buttons'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -17,7 +21,7 @@ import { useSession } from '@/hooks/use-session'
 import { useT, type Translate } from '@/i18n'
 import { accountAddress } from '@/lib/account-address'
 import { ApiError, logout, updateAccountPassword } from '@/lib/api'
-import type { AccountListItem } from '@/lib/api-types'
+import type { AccountListItem, SignInProvider } from '@/lib/api-types'
 import { tooManyAttemptsText } from '@/lib/sign-in-messages'
 
 export interface AccountPasswordCardProps {
@@ -27,6 +31,8 @@ export interface AccountPasswordCardProps {
   otherAccounts: AccountListItem[]
   /** The mail server took the password. */
   onUpdated: () => void
+  /** Set when the account signs in through a provider rather than with a password. */
+  provider?: SignInProvider | null
 }
 
 function errorText(err: unknown, t: Translate): string {
@@ -41,7 +47,7 @@ function errorText(err: unknown, t: Translate): string {
   return t('auth.errors.signInFailed')
 }
 
-export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdated }: AccountPasswordCardProps) {
+export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdated, provider = null }: AccountPasswordCardProps) {
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -91,39 +97,54 @@ export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdat
   }
 
   return (
-    <AuthShell title={t('auth.accountPassword.title')}>
+    <AuthShell
+      title={provider !== null ? t('auth.provider.signInAgain') : t('auth.accountPassword.title')}
+      subtitle={provider !== null ? address : undefined}
+    >
       {error !== null && (
         <Notice tone="danger" className="mb-4">
           {error}
         </Notice>
       )}
-      <form id={formId} className="flex flex-col gap-3" onSubmit={(event) => void submit(event)}>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-email`}>{t('auth.fields.email')}</Label>
-          {/* Read-only, but a real field: password managers pair the new password with it. */}
-          <Input id={`${formId}-email`} type="email" value={address} readOnly autoComplete="username" />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-password`}>{t('auth.fields.password')}</Label>
-          <Input
-            id={`${formId}-password`}
-            type="password"
-            required
-            autoComplete="current-password"
-            autoFocus
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value)
-              // A lockout keeps its message: it says why Sign in is off.
-              if (lockedUntil === null) setError(null)
-            }}
-            disabled={busy}
-          />
-        </div>
-        <Button type="submit" className="mt-2 w-full" disabled={busy || lockedUntil !== null}>
-          {pending ? t('auth.actions.signingIn') : t('auth.actions.signIn')}
-        </Button>
-      </form>
+      {provider !== null ? (
+        <ProviderButton
+          provider={provider}
+          intent="reauth"
+          account={accountId}
+          email={address}
+          variant="default"
+          className="w-full"
+          disabled={busy}
+        />
+      ) : (
+        <form id={formId} className="flex flex-col gap-3" onSubmit={(event) => void submit(event)}>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${formId}-email`}>{t('auth.fields.email')}</Label>
+            {/* Read-only, but a real field: password managers pair the new password with it. */}
+            <Input id={`${formId}-email`} type="email" value={address} readOnly autoComplete="username" />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${formId}-password`}>{t('auth.fields.password')}</Label>
+            <Input
+              id={`${formId}-password`}
+              type="password"
+              required
+              autoComplete="current-password"
+              autoFocus
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value)
+                // A lockout keeps its message: it says why Sign in is off.
+                if (lockedUntil === null) setError(null)
+              }}
+              disabled={busy}
+            />
+          </div>
+          <Button type="submit" className="mt-2 w-full" disabled={busy || lockedUntil !== null}>
+            {pending ? t('auth.actions.signingIn') : t('auth.actions.signIn')}
+          </Button>
+        </form>
+      )}
       <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground">
         <Separator className="flex-1" />
         {t('auth.accountPassword.or')}

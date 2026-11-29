@@ -2,7 +2,8 @@
  * Settings → Filters: one account's server-side filter scripts (`FiltersPanel`), moved
  * here from the sidebar, which kept them a click from every mail screen though few people
  * ever set one up. The account is picked as in Auto-reply: the shown mailbox's account,
- * else the primary.
+ * else the primary. An account whose server Imapio can't manage filters on (Google, Microsoft) gets one
+ * line saying where they're managed instead.
  */
 import { useId, useState } from 'react'
 import { FiltersPanel } from '@/components/filters-panel'
@@ -11,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { accountAddress } from '@/lib/account-address'
+import { accountProvider } from '@/lib/provider-sign-in'
 import { useT } from '@/i18n'
 
 export function FilterSettingsSection() {
@@ -25,6 +27,8 @@ export function FilterSettingsSection() {
     accounts?.[0]?.id ??
     ''
   const formId = useId()
+  const account = accounts?.find((a) => a.id === accountId)
+  const managedAt = account !== undefined && account.features?.filters === false ? accountProvider(account) : null
 
   return (
     <div className="flex flex-col gap-4">
@@ -63,7 +67,13 @@ export function FilterSettingsSection() {
         </div>
       )}
 
-      {accountId && <FiltersPanel key={accountId} accountId={accountId} />}
+      {managedAt !== null && (
+        <p className="text-sm text-muted-foreground">
+          {managedAt === 'google' ? t('settings.filters.managedGoogle') : t('settings.filters.managedMicrosoft')}
+        </p>
+      )}
+
+      {accountId && managedAt === null && <FiltersPanel key={accountId} accountId={accountId} />}
     </div>
   )
 }

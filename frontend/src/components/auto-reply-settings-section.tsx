@@ -2,6 +2,8 @@
  * Settings → Auto-reply: one account's out-of-office reply,
  * kept by the mail server in the account's filter script, so it answers while Imapio is
  * closed. The account is picked as in Folders: the shown mailbox's account, else the primary.
+ * An account whose server Imapio can't manage auto-reply on (Google, Microsoft) gets one line saying
+ * where it's managed, and nothing is asked of its server.
  */
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
@@ -16,6 +18,7 @@ import { useAccounts } from '@/hooks/use-accounts'
 import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useSession } from '@/hooks/use-session'
 import { accountAddress } from '@/lib/account-address'
+import { accountProvider } from '@/lib/provider-sign-in'
 import { ApiError, saveAutoReply } from '@/lib/api'
 import type { AutoReply, AutoReplyInput } from '@/lib/api-types'
 import { formatCalendarDay } from '@/lib/format-date'
@@ -39,7 +42,9 @@ export function AutoReplySettingsSection() {
     accounts?.find((a) => a.isPrimary)?.id ??
     accounts?.[0]?.id ??
     ''
-  const { data, error, setData } = useAutoReply(accountId)
+  const account = accounts?.find((a) => a.id === accountId)
+  const managedAt = account !== undefined && account.features?.autoReply === false ? accountProvider(account) : null
+  const { data, error, setData } = useAutoReply(managedAt === null ? accountId : '')
   const formId = useId()
 
   return (
@@ -79,7 +84,13 @@ export function AutoReplySettingsSection() {
         </div>
       )}
 
-      {accountId && data === null && error === null && (
+      {managedAt !== null && (
+        <p className="text-sm text-muted-foreground">
+          {managedAt === 'google' ? t('settings.autoReply.managedGoogle') : t('settings.autoReply.managedMicrosoft')}
+        </p>
+      )}
+
+      {accountId && managedAt === null && data === null && error === null && (
         <div className="flex max-w-lg flex-col gap-2" role="status">
           <span className="sr-only">{t('settings.autoReply.loading')}</span>
           <Skeleton className="h-64 rounded-lg" />

@@ -48,6 +48,7 @@ import { isUidValidityChanged, setConnectionReporter, setMessageFlags } from '@/
 import { folderGroupsConversations, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { loadDraft } from '@/lib/draft-loader'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
+import { accountProvider } from '@/lib/provider-sign-in'
 import { sameOpener } from '@/lib/compose-opener'
 import { cn } from '@/lib/utils'
 import { carries, MESSAGES_DRAG_TYPE } from '@/lib/drag'
@@ -1585,6 +1586,7 @@ function MailboxView({
           address={accountAddress(shownAccount)}
           otherAccounts={(accounts ?? []).filter((account) => account.id !== accountId)}
           onUpdated={handlePasswordTaken}
+          provider={accountProvider(shownAccount)}
         />
       </AccountSwitchContext>
     )
