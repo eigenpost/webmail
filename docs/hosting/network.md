@@ -28,6 +28,23 @@ reaches that name through the host. The mail server must accept connections from
 (`IMAPIO_SUBNET`). It sees every Imapio user coming from that one address, unless you pass on the
 client's address (next section).
 
+### The mail server's discovery on the webmail's name
+
+If the webmail's name also sends `/.well-known/` to the mail server (common when it used to be the mail server's
+own name, for phones still set to it), keep `/.well-known/oauth-protected-resource*` and
+`/.well-known/oauth-authorization-server` going to Imapio. AI assistants that sign in read those two first; sent to
+the mail server, they find its sign-in instead of Imapio's. For Caddy:
+
+```caddyfile
+@mailserver {
+	path /jmap* /.well-known/* /dav*
+	not path /.well-known/oauth-protected-resource* /.well-known/oauth-authorization-server*
+}
+handle @mailserver {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
 ## The client's address at the mail server
 
 Every connection to the mail server comes from the backend, so to the server all your users are one

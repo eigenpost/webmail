@@ -51,6 +51,13 @@ type SMTPConfig struct {
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
 	// TokenAuth sends Secret as a bearer token (OAUTHBEARER), for an API key.
 	TokenAuth bool
+	// Token, when set, gives an OAuth access token for Username, and the
+	// connection signs in with XOAUTH2 (Google's and Microsoft's mechanism)
+	// instead; Secret and TokenAuth are unused. An error that is an
+	// *ErrReauthRequired marks the grant as withdrawn; any other, other than
+	// the context's, means the token couldn't be had just now
+	// (*ErrUnavailable). Tokens are never logged.
+	Token func(ctx context.Context) (string, error)
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
 	// host the operator's configuration doesn't name. TLS

@@ -48,6 +48,9 @@ func (u User) SignInSubject() string {
 }
 
 // MailAccount is one configured IMAP/SMTP/Sieve connection profile.
+// A provider account (SignInKind google or microsoft) has no password for
+// any protocol and no Sieve settings: it holds the provider's sealed grant
+// instead, and its IMAPSecretEncrypted is empty.
 // Secret fields are always the encrypted
 // form -- Store implementations never decrypt on the caller's behalf;
 // encryption/decryption is Service's/crypto.go's responsibility, never
@@ -75,6 +78,16 @@ type MailAccount struct {
 	SieveUsername        *string
 	SieveSecretEncrypted []byte
 
+	// SignInKind is how the account signs in to its mail server: one of the
+	// SignIn* constants. Empty when writing means SignInPassword.
+	SignInKind string
+	// ProviderGrantEncrypted is a provider account's refresh token, sealed
+	// like the passwords (ProviderGrantColumn); nil for a password account.
+	ProviderGrantEncrypted []byte
+	// ProviderGrantRenewedAt is when the grant last gave an access token,
+	// nil before the first renewal.
+	ProviderGrantRenewedAt *time.Time
+
 	// CredentialStatus is "ok" or "needs_update". Use the CredentialStatus* constants
 	// below rather than string literals.
 	CredentialStatus string
@@ -95,6 +108,19 @@ const (
 	CredentialStatusOK          = "ok"
 	CredentialStatusNeedsUpdate = "needs_update"
 )
+
+// SignInKind values for MailAccount.SignInKind.
+const (
+	SignInPassword  = "password"
+	SignInGoogle    = "google"
+	SignInMicrosoft = "microsoft"
+)
+
+// IsProvider reports whether the account signs in through a provider
+// rather than with a password.
+func (a MailAccount) IsProvider() bool {
+	return a.SignInKind != "" && a.SignInKind != SignInPassword
+}
 
 // TwoFactorCredential is present only while a User has two-factor
 // authentication enabled. Exactly
@@ -275,6 +301,25 @@ type Store interface {
 	// against a stored secret succeeds or fails, independent of an
 	// explicit credential-update call).
 	SetMailAccountCredentialStatus(ctx context.Context, ownerUserID string, accountID string, status string) error
+
+	// SetProviderGrant stores accountID's (scoped to ownerUserID) sealed
+	// grant and when it was renewed, after the provider handed out a new
+	// refresh token. Only a provider account has one: for a password
+	// account, or one that isn't ownerUserID's, it is an error wrapping
+	// ErrMailAccountNotFound and nothing changes.
+	SetProviderGrant(ctx context.Context, ownerUserID string, accountID string, grant []byte, renewedAt time.Time) error
+
+	// SwitchMailAccountToProvider moves accountID's (scoped to ownerUserID)
+	// password account to provider sign-in in one write: account's sign-in
+	// kind, sealed grant, IMAP and SMTP settings; every stored password and
+	// the Sieve settings are removed; the status is ok. An account that
+	// already signs in through a provider, or isn't ownerUserID's, is an
+	// error wrapping ErrMailAccountNotFound and nothing changes.
+	SwitchMailAccountToProvider(ctx context.Context, ownerUserID string, accountID string, account MailAccount, renewedAt time.Time) error
+
+	// SetProviderGrantRenewedAt records when accountID's grant last gave an
+	// access token, when the refresh token itself didn't change.
+	SetProviderGrantRenewedAt(ctx context.Context, ownerUserID string, accountID string, renewedAt time.Time) error
 
 	// GetTwoFactorCredential returns userID's Two-Factor Credential, if
 	// any.

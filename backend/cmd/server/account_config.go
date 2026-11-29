@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -9,27 +10,79 @@ import (
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/secrets"
 	"github.com/imapio/webmail/backend/internal/sieve"
 	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
-// imapSessionConfig builds account's IMAP session settings, dialling as
-// dialFor decides for the host.
-func imapSessionConfig(keyring *secrets.Keyring, dialFor auth.DialPolicy, account auth.MailAccount) (imap.SessionConfig, error) {
-	secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
-	if err != nil {
-		return imap.SessionConfig{}, err
+// mailCredentials opens what an account signs in to its mail servers with:
+// the stored passwords through the keyring, or, for a provider account,
+// access tokens from its grant. tokens is nil when no provider is
+// configured.
+type mailCredentials struct {
+	keyring *secrets.Keyring
+	tokens  *provider.Tokens
+}
+
+// imapToken is account's access token source for IMAP: a grant the
+// provider refused is a refused sign-in, so the account is marked as
+// needing to sign in again as for a refused password.
+func (c mailCredentials) imapToken(account auth.MailAccount) (func(ctx context.Context) (string, error), error) {
+	if c.tokens == nil {
+		return nil, fmt.Errorf("account %q signs in through %s, which is not configured", account.ID, account.SignInKind)
 	}
-	return imap.SessionConfig{
+	source := c.tokens.Source(account.SignInKind, account.OwnerUserID, account.ID)
+	return func(ctx context.Context) (string, error) {
+		token, err := source(ctx)
+		if errors.Is(err, provider.ErrInvalidGrant) {
+			return "", &imap.ErrReauthRequired{Err: err}
+		}
+		return token, err
+	}, nil
+}
+
+// smtpToken is imapToken for SMTP.
+func (c mailCredentials) smtpToken(account auth.MailAccount) (func(ctx context.Context) (string, error), error) {
+	if c.tokens == nil {
+		return nil, fmt.Errorf("account %q signs in through %s, which is not configured", account.ID, account.SignInKind)
+	}
+	source := c.tokens.Source(account.SignInKind, account.OwnerUserID, account.ID)
+	return func(ctx context.Context) (string, error) {
+		token, err := source(ctx)
+		if errors.Is(err, provider.ErrInvalidGrant) {
+			return "", &smtp.ErrReauthRequired{Err: err}
+		}
+		return token, err
+	}, nil
+}
+
+// imapSessionConfig builds account's IMAP session settings, dialling as
+// dialFor decides for the host. A provider account signs in with an access
+// token; its fixed hosts still dial through the same policy.
+func imapSessionConfig(creds mailCredentials, dialFor auth.DialPolicy, account auth.MailAccount) (imap.SessionConfig, error) {
+	cfg := imap.SessionConfig{
 		AccountID: account.ID,
 		Host:      account.IMAPHost,
 		Port:      account.IMAPPort,
 		TLSMode:   account.IMAPTLSMode,
 		Username:  account.IMAPUsername,
-		Secret:    string(secret),
 		Dial:      dialFor(account.IMAPHost),
-	}, nil
+	}
+	if account.IsProvider() {
+		token, err := creds.imapToken(account)
+		if err != nil {
+			return imap.SessionConfig{}, err
+		}
+		cfg.Token = token
+		return cfg, nil
+	}
+	secret, err := creds.keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
+	if err != nil {
+		return imap.SessionConfig{}, err
+	}
+	cfg.Secret = string(secret)
+	return cfg, nil
 }
 
 // requestAccount returns the Mail Account RequireAccountOwnership resolved
@@ -51,25 +104,22 @@ func errAccountNotResolved(accountID string) error {
 // smtpConfigResolver builds the send endpoint's SMTP settings from the
 // account the ownership middleware put in the request context. An account
 // without them is config.ErrSMTPNotConfigured (409 smtp_not_configured).
-func smtpConfigResolver(keyring *secrets.Keyring, dialFor auth.DialPolicy) api.SmtpConfigResolver {
+func smtpConfigResolver(creds mailCredentials, dialFor auth.DialPolicy) api.SmtpConfigResolver {
 	return func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
 		account, ok := requestAccount(ctx, accountID)
 		if !ok {
 			return smtp.SMTPConfig{}, errAccountNotResolved(accountID)
 		}
-		return smtpConfigFor(keyring, dialFor, account)
+		return smtpConfigFor(creds, dialFor, account)
 	}
 }
 
 // smtpConfigFor is account's outgoing server settings with its secret
-// decrypted; config.ErrSMTPNotConfigured when it has none.
-func smtpConfigFor(keyring *secrets.Keyring, dialFor auth.DialPolicy, account auth.MailAccount) (smtp.SMTPConfig, error) {
-	if account.SMTPHost == nil || account.SMTPUsername == nil || account.SMTPSecretEncrypted == nil {
+// decrypted, or for a provider account its access token source;
+// config.ErrSMTPNotConfigured when it has none.
+func smtpConfigFor(creds mailCredentials, dialFor auth.DialPolicy, account auth.MailAccount) (smtp.SMTPConfig, error) {
+	if account.SMTPHost == nil || account.SMTPUsername == nil || (account.SMTPSecretEncrypted == nil && !account.IsProvider()) {
 		return smtp.SMTPConfig{}, fmt.Errorf("account %q: %w", account.ID, config.ErrSMTPNotConfigured)
-	}
-	secret, err := keyring.Open(account.SMTPSecretEncrypted, auth.SMTPSecretColumn.AD(account.ID))
-	if err != nil {
-		return smtp.SMTPConfig{}, err
 	}
 	tlsMode := account.IMAPTLSMode
 	if account.SMTPTLSMode != nil {
@@ -79,15 +129,28 @@ func smtpConfigFor(keyring *secrets.Keyring, dialFor auth.DialPolicy, account au
 	if account.SMTPPort != nil {
 		port = *account.SMTPPort
 	}
-	return smtp.SMTPConfig{
+	cfg := smtp.SMTPConfig{
 		AccountID: account.ID,
 		Host:      *account.SMTPHost,
 		Port:      port,
 		TLSMode:   tlsMode,
 		Username:  *account.SMTPUsername,
-		Secret:    string(secret),
 		Dial:      dialFor(*account.SMTPHost),
-	}, nil
+	}
+	if account.IsProvider() {
+		token, err := creds.smtpToken(account)
+		if err != nil {
+			return smtp.SMTPConfig{}, err
+		}
+		cfg.Token = token
+		return cfg, nil
+	}
+	secret, err := creds.keyring.Open(account.SMTPSecretEncrypted, auth.SMTPSecretColumn.AD(account.ID))
+	if err != nil {
+		return smtp.SMTPConfig{}, err
+	}
+	cfg.Secret = string(secret)
+	return cfg, nil
 }
 
 // sieveSources is where sieveConfigResolver finds Sieve settings besides
@@ -131,6 +194,11 @@ func sieveConfigResolver(keyring *secrets.Keyring, dialFor auth.DialPolicy, src 
 		account, ok := requestAccount(ctx, accountID)
 		if !ok {
 			return sieve.SieveConfig{}, errAccountNotResolved(accountID)
+		}
+		// Google and Microsoft offer no ManageSieve: such an account answers
+		// as one without a Sieve server, and nothing is dialled.
+		if account.IsProvider() {
+			return sieve.SieveConfig{}, config.ErrSieveNotConfigured
 		}
 		address := ""
 		if src.operator != nil || (src.finder != nil && !auth.HasSieve(account)) {

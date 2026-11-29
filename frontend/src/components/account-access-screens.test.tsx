@@ -92,7 +92,7 @@ function openLink(path: string, token: string) {
 beforeEach(() => {
   vi.clearAllMocks()
   session('unauthenticated')
-  vi.mocked(getAuthOptions).mockResolvedValue({ forgotPassword: true })
+  vi.mocked(getAuthOptions).mockResolvedValue({ forgotPassword: true, providers: [] })
   vi.mocked(logout).mockResolvedValue(undefined)
 })
 
@@ -107,7 +107,7 @@ describe('Forgot password', () => {
   })
 
   it('stays, unusable, when reset is not set up', async () => {
-    vi.mocked(getAuthOptions).mockResolvedValue({ forgotPassword: false })
+    vi.mocked(getAuthOptions).mockResolvedValue({ forgotPassword: false, providers: [] })
     render(<ForgotPasswordScreen />)
     expect(await screen.findByText("Password reset isn't set up here. Ask your provider.")).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Send link' })).toBeDisabled()

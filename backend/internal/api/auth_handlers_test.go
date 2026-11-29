@@ -51,6 +51,36 @@ type fakeAuthService struct {
 	MintAccessTokenFunc         func(user auth.User) (string, time.Time, error)
 	EndSessionsFunc             func(userID string) error
 	SetSignatureDefaultsFunc    func(userID, accountID string, newID, replyID *string) (auth.AccountSummary, error)
+	// NoPassword makes HasPassword answer false, as for a provider user.
+	NoPassword               bool
+	ProviderSignInFunc       func(p auth.ProviderLogin) (auth.LoginResult, error)
+	AddProviderAccountFunc   func(userID string, p auth.ProviderLogin) (auth.AccountSummary, error)
+	RenewProviderAccountFunc func(userID, accountID string, p auth.ProviderLogin, switching bool) (auth.AccountSummary, error)
+}
+
+func (f *fakeAuthService) HasPassword(ctx context.Context, userID string) (bool, error) {
+	return !f.NoPassword, nil
+}
+
+func (f *fakeAuthService) ProviderSignIn(ctx context.Context, p auth.ProviderLogin) (auth.LoginResult, error) {
+	if f.ProviderSignInFunc != nil {
+		return f.ProviderSignInFunc(p)
+	}
+	panic("fakeAuthService: ProviderSignInFunc not set")
+}
+
+func (f *fakeAuthService) AddProviderAccount(ctx context.Context, userID string, p auth.ProviderLogin) (auth.AccountSummary, error) {
+	if f.AddProviderAccountFunc != nil {
+		return f.AddProviderAccountFunc(userID, p)
+	}
+	panic("fakeAuthService: AddProviderAccountFunc not set")
+}
+
+func (f *fakeAuthService) RenewProviderAccount(ctx context.Context, userID, accountID string, p auth.ProviderLogin, switching bool) (auth.AccountSummary, error) {
+	if f.RenewProviderAccountFunc != nil {
+		return f.RenewProviderAccountFunc(userID, accountID, p, switching)
+	}
+	panic("fakeAuthService: RenewProviderAccountFunc not set")
 }
 
 func (f *fakeAuthService) Login(ctx context.Context, req auth.LoginRequest) (auth.LoginResult, error) {

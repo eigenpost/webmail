@@ -106,7 +106,13 @@ func (s *service) login(ctx context.Context, addr, password string) (LoginResult
 	}
 	// Bounded by discovery's own 3 s limit; never fails the sign-in.
 	s.fillSieve(ctx, user.ID, user.PrimaryAccountID, addr)
+	return s.finishSignIn(ctx, user)
+}
 
+// finishSignIn ends a sign-in whose mailbox was proved: a pending
+// two-factor login when the User has two-factor on, else a session and an
+// access token.
+func (s *service) finishSignIn(ctx context.Context, user User) (LoginResult, error) {
 	cred, hasCred, err := s.store.GetTwoFactorCredential(ctx, user.ID)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: login: %w", err)
@@ -229,6 +235,12 @@ func (s *service) existingSignIn(ctx context.Context, addr string, user User) (s
 	primary, err := s.store.GetMailAccount(ctx, user.ID, user.PrimaryAccountID)
 	if err != nil {
 		return signIn{}, fmt.Errorf("auth: login: %w", err)
+	}
+	// This User signs in through Google or Microsoft: a password is never
+	// sent to the provider's server for them.
+	if primary.IsProvider() {
+		slog.Default().InfoContext(ctx, "auth: login refused: the user signs in through a provider", "domain", domainOf(addr), "provider", primary.SignInKind)
+		return signIn{}, ErrInvalidCredentials
 	}
 	t := signIn{
 		user:    user,

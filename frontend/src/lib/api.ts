@@ -97,6 +97,8 @@ export {
   sendVerificationCode,
   verifyAction,
   getAuthOptions,
+  matchProvider,
+  providerStartUrl,
   requestPasswordReset,
   resetPassword,
   confirmRecoveryAddress,

@@ -100,3 +100,19 @@ assistants:
   block: []
   callsPerMinute: 60
   keepActivity: 720h
+
+# Sign-in through Google and Microsoft (optional): people with a Gmail, Google Workspace, Outlook.com
+# or Microsoft 365 address sign in with the provider instead of a password. Register Imapio with each
+# provider first (docs/hosting/providers.md), with the redirect address
+# <webmail>/api/v1/auth/providers/<google|microsoft>/callback for every webmail address. The client
+# secret is read from its file at start, never from this one; a relative path is beside this file. A
+# clientId without a readable secret file, or the reverse, stops start-up. tenant is common (any work,
+# school or personal account, the default), organizations, consumers, or one tenant's id or domain.
+# providers:
+#   google:
+#     clientId: "1234.apps.googleusercontent.com"
+#     clientSecretFile: /run/secrets/google-client-secret
+#   microsoft:
+#     clientId: "00000000-0000-0000-0000-000000000000"
+#     clientSecretFile: /run/secrets/microsoft-client-secret
+#     tenant: common

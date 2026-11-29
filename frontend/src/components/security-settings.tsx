@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { VerifyDialog, type VerifiedStep } from '@/components/verify-dialog'
 import { useNotify } from '@/context/notify-context'
+import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import {
   ApiError,
@@ -20,9 +21,10 @@ import {
   type PasswordStatus,
 } from '@/lib/api'
 import { formatMessageDate } from '@/lib/format-date'
+import { accountProvider } from '@/lib/provider-sign-in'
 import { useClock } from '@/hooks/use-clock'
 import { t as translate, useT } from '@/i18n'
-import { UnavailableIf } from '@/components/unavailable'
+import { Unavailable, UnavailableIf } from '@/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 
 interface RowProps {
@@ -57,29 +59,16 @@ function needsReverifying(err: unknown, step: VerifiedStep): boolean {
   return false
 }
 
-/** Settings → Security: one row per setting, each opening the verification modal. */
+/**
+ * Settings → Security: one row per setting, each opening the verification modal. A user who signs in
+ * through Google or Microsoft has no Imapio password: the password and recovery-address rows stay,
+ * disabled, saying who manages it.
+ */
 export function SecuritySettings() {
   const t = useT()
-  return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">{t('settings.section.security')}</h2>
-      <ul className="flex max-w-2xl flex-col divide-y rounded-lg border">
-        <PasswordRow />
-        <RecoveryAddressRow />
-        <TwoFactorRow />
-      </ul>
-    </div>
-  )
-}
-
-function PasswordRow() {
-  const t = useT()
   const [status, setStatus] = useState<PasswordStatus | 'unknown' | null>(null)
-  const [open, setOpen] = useState(false)
-  const clock = useClock()
-  const supported = status === null || status === 'unknown' ? status : status.supported
 
-  const load = useCallback(() => {
+  const loadStatus = useCallback(() => {
     getPasswordStatus()
       .then(setStatus)
       .catch((err: unknown) => {
@@ -88,7 +77,62 @@ function PasswordRow() {
       })
   }, [])
 
-  useEffect(load, [load])
+  useEffect(loadStatus, [loadStatus])
+
+  const hasPassword = status === null || status === 'unknown' || status.hasPassword !== false
+
+  return (
+    <div className="flex flex-col gap-4">
+      <h2 className="text-lg font-semibold">{t('settings.section.security')}</h2>
+      <ul className="flex max-w-2xl flex-col divide-y rounded-lg border">
+        {hasPassword ? (
+          <>
+            <PasswordRow status={status} onChanged={loadStatus} />
+            <RecoveryAddressRow />
+          </>
+        ) : (
+          <ManagedPasswordRows />
+        )}
+        <TwoFactorRow />
+      </ul>
+    </div>
+  )
+}
+
+/** The password and recovery-address rows of a user whose provider manages the password. */
+function ManagedPasswordRows() {
+  const t = useT()
+  const { data: accounts } = useAccounts()
+  const primary = accounts?.find((account) => account.isPrimary)
+  const provider = primary === undefined ? null : accountProvider(primary)
+  if (provider === null) return null
+  const reason =
+    provider === 'google' ? t('settings.security.passwordManaged.google') : t('settings.security.passwordManaged.microsoft')
+  return (
+    <>
+      <Row title={t('settings.security.password.title')} detail={reason}>
+        <Unavailable reason={reason}>
+          <Button type="button" variant="outline" size="sm">
+            {t('settings.security.password.change')}
+          </Button>
+        </Unavailable>
+      </Row>
+      <Row title={t('settings.security.recovery.title')} detail={reason}>
+        <Unavailable reason={reason}>
+          <Button type="button" variant="outline" size="sm">
+            {t('settings.security.recovery.add')}
+          </Button>
+        </Unavailable>
+      </Row>
+    </>
+  )
+}
+
+function PasswordRow({ status, onChanged }: { status: PasswordStatus | 'unknown' | null; onChanged: () => void }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const clock = useClock()
+  const supported = status === null || status === 'unknown' ? status : status.supported
 
   const detail =
     supported === false
@@ -110,7 +154,7 @@ function PasswordRow() {
         {t('settings.security.password.change')}
       </Button>
       <VerifyDialog open={open} onOpenChange={setOpen} action="change_password" title={t('settings.security.password.dialogTitle')}>
-        {(step) => <NewPasswordStep step={step} onChanged={load} />}
+        {(step) => <NewPasswordStep step={step} onChanged={onChanged} />}
       </VerifyDialog>
     </Row>
   )

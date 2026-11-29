@@ -39,6 +39,11 @@ func contactsSource(cfg *config.Config, accounts accountReader, keyring *secrets
 		if err != nil {
 			return nil, api.ContactsOnServer, fmt.Errorf("contacts: primary account: %w", err)
 		}
+		// An account signed in through Google or Microsoft has no password
+		// for the server's address book, so Imapio keeps it.
+		if account.IsProvider() {
+			return contacts.NewPostgresBook(pool, user.ID), api.ContactsInImapio, nil
+		}
 		secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
 		if err != nil {
 			return nil, api.ContactsOnServer, fmt.Errorf("contacts: credentials: %w", err)

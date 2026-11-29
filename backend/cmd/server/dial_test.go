@@ -228,7 +228,7 @@ func TestUnconfiguredAccountHostResolvingToLoopbackIsRefused(t *testing.T) {
 	ctx, cancel := context.WithTimeout(requestContextFor(t, enc, account), 10*time.Second)
 	defer cancel()
 
-	imapCfg, err := imapSessionConfig(keyring, policy, account)
+	imapCfg, err := imapSessionConfig(mailCredentials{keyring: keyring}, policy, account)
 	if err != nil {
 		t.Fatalf("imapSessionConfig: %v", err)
 	}
@@ -238,7 +238,7 @@ func TestUnconfiguredAccountHostResolvingToLoopbackIsRefused(t *testing.T) {
 
 	watchCfg, err := liveWatchResolver(func(context.Context, string, string) (auth.MailAccount, error) {
 		return account, nil
-	}, keyring, policy)(ctx, "user-a", "acct1")
+	}, mailCredentials{keyring: keyring}, policy)(ctx, "user-a", "acct1")
 	if err != nil {
 		t.Fatalf("liveWatchResolver: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestUnconfiguredAccountHostResolvingToLoopbackIsRefused(t *testing.T) {
 		t.Errorf("live watch connect error = %v, want ErrBlockedAddress", err)
 	}
 
-	smtpCfg, err := smtpConfigResolver(keyring, policy)(ctx, "acct1")
+	smtpCfg, err := smtpConfigResolver(mailCredentials{keyring: keyring}, policy)(ctx, "acct1")
 	if err != nil {
 		t.Fatalf("smtpConfigResolver: %v", err)
 	}
@@ -277,14 +277,14 @@ func TestAccountConnectionsTakeTheirDialerFromThePolicy(t *testing.T) {
 
 	unconfigured := accountOn(t, keyring, "mail.example.org", 1143)
 	ctx := requestContextFor(t, enc, unconfigured)
-	imapCfg, err := imapSessionConfig(keyring, policy, unconfigured)
+	imapCfg, err := imapSessionConfig(mailCredentials{keyring: keyring}, policy, unconfigured)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := (&imap.Session{}).Connect(ctx, imapCfg); err == nil {
 		t.Error("IMAP connect through the recording dialer succeeded")
 	}
-	smtpCfg, err := smtpConfigResolver(keyring, policy)(ctx, "acct1")
+	smtpCfg, err := smtpConfigResolver(mailCredentials{keyring: keyring}, policy)(ctx, "acct1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,10 +305,10 @@ func TestAccountConnectionsTakeTheirDialerFromThePolicy(t *testing.T) {
 
 	configured := accountOn(t, keyring, "greenmail", 3143)
 	ctx = requestContextFor(t, enc, configured)
-	if cfg, err := imapSessionConfig(keyring, policy, configured); err != nil || cfg.Dial != nil {
+	if cfg, err := imapSessionConfig(mailCredentials{keyring: keyring}, policy, configured); err != nil || cfg.Dial != nil {
 		t.Errorf("IMAP config for a configured host: dial set = %v, err %v", cfg.Dial != nil, err)
 	}
-	if cfg, err := smtpConfigResolver(keyring, policy)(ctx, "acct1"); err != nil || cfg.Dial != nil {
+	if cfg, err := smtpConfigResolver(mailCredentials{keyring: keyring}, policy)(ctx, "acct1"); err != nil || cfg.Dial != nil {
 		t.Errorf("SMTP config for a configured host: dial set = %v, err %v", cfg.Dial != nil, err)
 	}
 	if cfg, err := sieveConfigResolver(keyring, policy, sieveSources{})(ctx, "acct1"); err != nil || cfg.Dial != nil {
@@ -324,7 +324,7 @@ func TestSMTPResolver_NotConfigured(t *testing.T) {
 	account := accountOn(t, keyring, "mail.example.org", 993)
 	account.SMTPHost, account.SMTPPort, account.SMTPTLSMode, account.SMTPUsername, account.SMTPSecretEncrypted = nil, nil, nil, nil, nil
 	ctx := requestContextFor(t, enc, account)
-	if _, err := smtpConfigResolver(keyring, directDial)(ctx, "acct1"); !errors.Is(err, config.ErrSMTPNotConfigured) {
+	if _, err := smtpConfigResolver(mailCredentials{keyring: keyring}, directDial)(ctx, "acct1"); !errors.Is(err, config.ErrSMTPNotConfigured) {
 		t.Fatalf("error = %v, want config.ErrSMTPNotConfigured", err)
 	}
 }

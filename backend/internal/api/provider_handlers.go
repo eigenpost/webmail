@@ -1,0 +1,471 @@
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/provider"
+)
+
+// ProviderFlowCookie holds a provider sign-in in progress between start and
+// callback.
+const ProviderFlowCookie = "imapio_provider_flow"
+
+// providerFlowTTL is how long a person has at the provider before the
+// sign-in has to start over.
+const providerFlowTTL = 10 * time.Minute
+
+// providerFlowAD binds the sealed flow to its cookie.
+var providerFlowAD = []byte("cookie:" + ProviderFlowCookie)
+
+// The intents a provider sign-in starts with.
+const (
+	intentSignIn = "signin"
+	intentAdd    = "add"
+	intentReauth = "reauth"
+	intentSwitch = "switch"
+)
+
+// Sealer seals and opens the flow cookie. *secrets.Keyring implements it.
+type Sealer interface {
+	Seal(plaintext, ad []byte) ([]byte, error)
+	Open(ciphertext, ad []byte) ([]byte, error)
+}
+
+// ProviderHandlers serves signing in through Google and Microsoft.
+type ProviderHandlers struct {
+	Service auth.Service
+	// Providers are the configured providers by name.
+	Providers map[string]*provider.Provider
+	// Matcher tells from an address which provider its mail is at.
+	Matcher provider.Matcher
+	Sealer  Sealer
+	// Tokens, when set, keeps the access token a sign-in got, so the first
+	// mail connection doesn't renew at once.
+	Tokens        *provider.Tokens
+	SecureCookies bool
+	TrustProxy    []netip.Prefix
+	// Webmail is the configured webmail address served at host, for the
+	// redirect address registered with the provider.
+	Webmail func(host string) (string, bool)
+	// MatchLimit counts address lookups that need DNS, per client.
+	MatchLimit *auth.Limiter
+	Now        func() time.Time
+}
+
+// providerFlow is what the flow cookie carries, sealed: the state, PKCE
+// verifier and nonce that tie the provider's answer to this browser, and
+// what the sign-in is for.
+type providerFlow struct {
+	Provider string `json:"p"`
+	State    string `json:"s"`
+	Verifier string `json:"v"`
+	Nonce    string `json:"n"`
+	Intent   string `json:"i"`
+	Account  string `json:"a,omitempty"`
+	// User is who started an add, reauth or switch. The session cookie is
+	// SameSite=Strict, so it doesn't come back from the provider.
+	User     string    `json:"u,omitempty"`
+	Email    string    `json:"e,omitempty"`
+	Host     string    `json:"h"`
+	Redirect string    `json:"r"`
+	Consent  bool      `json:"c,omitempty"`
+	Expires  time.Time `json:"x"`
+}
+
+// Handler routes the provider endpoints.
+func (h *ProviderHandlers) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/auth/providers/match", h.match)
+	mux.HandleFunc("GET /api/v1/auth/providers/{provider}/start", h.start)
+	mux.HandleFunc("GET /api/v1/auth/providers/{provider}/callback", h.callback)
+	return mux
+}
+
+func (h *ProviderHandlers) now() time.Time {
+	if h.Now != nil {
+		return h.Now()
+	}
+	return time.Now()
+}
+
+// match answers which provider an address's mail is at, and whether the
+// operator set it up, so the app can show its button disabled when not.
+// Only lookups of unknown domains, which ask DNS, count against the
+// client's limit; with no provider set up at all, DNS isn't asked, since
+// every button is disabled anyway. The answer never depends on whether
+// anyone signs in with the address.
+func (h *ProviderHandlers) match(w http.ResponseWriter, r *http.Request) {
+	email := r.URL.Query().Get("email")
+	addr, err := config.NormalizeAddress(email)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"provider": nil, "configured": false})
+		return
+	}
+	_, domain, _ := strings.Cut(addr, "@")
+	matcher := h.Matcher
+	if len(h.Providers) == 0 {
+		matcher.Resolver = nil
+	} else if provider.KnownDomain(domain) == "" {
+		if _, wait, ok := h.MatchLimit.Acquire(clientKey(ClientIP(r, h.TrustProxy))); !ok {
+			writeTooManyAttempts(w, &auth.ErrTooManyAttempts{RetryAfter: wait})
+			return
+		}
+	}
+	name, err := matcher.Match(r.Context(), addr)
+	if err != nil {
+		// No match is the honest answer when DNS failed; the sign-in still
+		// works with a password.
+		slog.Default().InfoContext(r.Context(), "api: provider match: lookup failed", "domain", domain, "error", err)
+	}
+	if name == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"provider": nil, "configured": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"provider": name, "configured": h.Providers[name] != nil})
+}
+
+func clientKey(ip netip.Addr) string {
+	if !ip.IsValid() {
+		return ""
+	}
+	return "ip:" + ip.Unmap().String()
+}
+
+func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("provider")
+	p := h.Providers[name]
+	if p == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no such provider"})
+		return
+	}
+	q := r.URL.Query()
+	flow := providerFlow{Provider: name, Intent: q.Get("intent"), Email: strings.TrimSpace(q.Get("email")), Account: q.Get("account"), Host: r.Host}
+	switch flow.Intent {
+	case intentSignIn:
+	case intentAdd, intentReauth, intentSwitch:
+		user, ok := h.sessionUser(r)
+		if !ok {
+			http.Redirect(w, r, "/login?error=expired", http.StatusFound)
+			return
+		}
+		flow.User = user.ID
+		if flow.Intent != intentAdd {
+			account, ok, err := h.ownAccount(r.Context(), user.ID, flow.Account)
+			if err != nil {
+				writeInternalError(w, r, err)
+				return
+			}
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "account is not one of yours"})
+				return
+			}
+			if flow.Email == "" {
+				flow.Email = account.IMAPUsername
+			}
+		} else {
+			flow.Account = ""
+		}
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "intent must be signin, add, reauth or switch"})
+		return
+	}
+
+	// An add, reauth or switch always stores a new grant, and Google gives a
+	// refresh token only with consent, so they ask for it. A sign-in doesn't:
+	// whether the consent screen shows then depends only on what the provider
+	// remembers, never on whether Imapio knows the address. A sign-in that
+	// turns out to need a grant is asked again, with consent (refused).
+	flow.Consent = flow.Intent != intentSignIn
+	h.redirectToProvider(w, r, p, flow)
+}
+
+// redirectToProvider sets the flow cookie for flow, with new secrets, and
+// sends the browser to the provider.
+func (h *ProviderHandlers) redirectToProvider(w http.ResponseWriter, r *http.Request, p *provider.Provider, flow providerFlow) {
+	var err error
+	if flow.State, err = provider.NewState(); err == nil {
+		flow.Nonce, err = provider.NewState()
+	}
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	flow.Verifier = provider.NewVerifier()
+	flow.Redirect = h.redirectURI(r, flow.Provider)
+	flow.Expires = h.now().Add(providerFlowTTL)
+	value, err := h.sealFlow(flow)
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	http.SetCookie(w, h.flowCookie(value, int(providerFlowTTL/time.Second)))
+	var opts []provider.AuthOption
+	if flow.Consent {
+		opts = append(opts, provider.ForceConsent())
+	}
+	http.Redirect(w, r, p.AuthCodeURL(flow.State, flow.Verifier, flow.Nonce, flow.Email, flow.Redirect, opts...), http.StatusFound)
+}
+
+// redirectURI is the callback registered with the provider for the webmail
+// address the request came to: the configured address at that host, else
+// the host as asked, which only works if the operator registered it.
+func (h *ProviderHandlers) redirectURI(r *http.Request, name string) string {
+	base := ""
+	if h.Webmail != nil {
+		if a, ok := h.Webmail(r.Host); ok {
+			base = a
+		}
+	}
+	if base == "" {
+		scheme := "http"
+		if h.SecureCookies {
+			scheme = "https"
+		}
+		base = scheme + "://" + strings.ToLower(r.Host)
+	}
+	return base + "/api/v1/auth/providers/" + name + "/callback"
+}
+
+func (h *ProviderHandlers) flowCookie(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name:     ProviderFlowCookie,
+		Value:    value,
+		Path:     "/api/v1/auth/providers/",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   h.SecureCookies,
+		// Lax, so the cookie comes back on the provider's redirect.
+		SameSite: http.SameSiteLaxMode,
+	}
+}
+
+func (h *ProviderHandlers) sealFlow(flow providerFlow) (string, error) {
+	plain, err := json.Marshal(flow)
+	if err != nil {
+		return "", err
+	}
+	sealed, err := h.Sealer.Seal(plain, providerFlowAD)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(sealed), nil
+}
+
+func (h *ProviderHandlers) openFlow(r *http.Request) (providerFlow, bool) {
+	c, err := r.Cookie(ProviderFlowCookie)
+	if err != nil {
+		return providerFlow{}, false
+	}
+	sealed, err := base64.RawURLEncoding.DecodeString(c.Value)
+	if err != nil {
+		return providerFlow{}, false
+	}
+	plain, err := h.Sealer.Open(sealed, providerFlowAD)
+	if err != nil {
+		return providerFlow{}, false
+	}
+	var flow providerFlow
+	if err := json.Unmarshal(plain, &flow); err != nil {
+		return providerFlow{}, false
+	}
+	return flow, true
+}
+
+func (h *ProviderHandlers) sessionUser(r *http.Request) (auth.User, bool) {
+	c, err := r.Cookie(auth.SessionCookieName)
+	if err != nil || c.Value == "" {
+		return auth.User{}, false
+	}
+	user, err := h.Service.CurrentUser(r.Context(), c.Value)
+	if err != nil {
+		return auth.User{}, false
+	}
+	return user, true
+}
+
+func (h *ProviderHandlers) ownAccount(ctx context.Context, userID, accountID string) (auth.AccountSummary, bool, error) {
+	if accountID == "" {
+		return auth.AccountSummary{}, false, nil
+	}
+	accounts, err := h.Service.ListAccounts(ctx, userID)
+	if err != nil {
+		return auth.AccountSummary{}, false, err
+	}
+	for _, a := range accounts {
+		if a.ID == accountID {
+			return a, true, nil
+		}
+	}
+	return auth.AccountSummary{}, false, nil
+}
+
+// callback finishes the sign-in. Every outcome is a redirect into the app,
+// and the flow cookie is cleared whatever happens.
+func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, h.flowCookie("", -1))
+	name := r.PathValue("provider")
+	p := h.Providers[name]
+	if p == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no such provider"})
+		return
+	}
+	q := r.URL.Query()
+	flow, ok := h.openFlow(r)
+	if !ok || flow.Provider != name || !h.now().Before(flow.Expires) || !strings.EqualFold(flow.Host, r.Host) || q.Get("state") == "" || q.Get("state") != flow.State {
+		h.fail(w, r, flow, "expired")
+		return
+	}
+	if e := q.Get("error"); e != "" {
+		if e == "access_denied" {
+			h.fail(w, r, flow, "cancelled")
+		} else {
+			slog.Default().InfoContext(r.Context(), "api: provider sign-in: the provider answered with an error", "provider", name, "error", safeParam(e))
+			h.fail(w, r, flow, "provider_unavailable")
+		}
+		return
+	}
+	code := q.Get("code")
+	if code == "" {
+		h.fail(w, r, flow, "expired")
+		return
+	}
+
+	grant, err := p.Exchange(r.Context(), code, flow.Verifier, flow.Nonce, flow.Redirect)
+	if err != nil {
+		switch {
+		case errors.Is(err, provider.ErrScopeMissing):
+			h.fail(w, r, flow, "scope_missing")
+		case errors.Is(err, provider.ErrInvalidGrant):
+			h.fail(w, r, flow, "expired")
+		case errors.Is(err, provider.ErrIdentity):
+			slog.Default().InfoContext(r.Context(), "api: provider sign-in refused", "provider", name, "error", err)
+			h.fail(w, r, flow, "invalid_credentials")
+		default:
+			slog.Default().WarnContext(r.Context(), "api: provider sign-in: code exchange failed", "provider", name, "error", err)
+			h.fail(w, r, flow, "provider_unavailable")
+		}
+		return
+	}
+	mail := p.Mail()
+	login := auth.ProviderLogin{
+		Kind:         name,
+		Address:      grant.Address,
+		RefreshToken: grant.RefreshToken,
+		AccessToken:  grant.AccessToken,
+		IMAP:         auth.ProviderServer{Host: mail.IMAP.Host, Port: mail.IMAP.Port, TLSMode: mail.IMAP.TLS},
+		SMTP:         auth.ProviderServer{Host: mail.SMTP.Host, Port: mail.SMTP.Port, TLSMode: mail.SMTP.TLS},
+		ClientIP:     ClientIP(r, h.TrustProxy),
+		Host:         r.Host,
+	}
+
+	switch flow.Intent {
+	case intentSignIn:
+		result, err := h.Service.ProviderSignIn(r.Context(), login)
+		var twoFactor *auth.ErrTwoFactorRequired
+		switch {
+		case errors.As(err, &twoFactor):
+			http.Redirect(w, r, "/login?pending="+url.QueryEscape(twoFactor.PendingLoginToken), http.StatusFound)
+		case err != nil:
+			h.refused(w, r, p, flow, err)
+		default:
+			http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt, h.SecureCookies))
+			http.Redirect(w, r, "/", http.StatusFound)
+		}
+	case intentAdd, intentReauth, intentSwitch:
+		if flow.User == "" {
+			h.fail(w, r, flow, "expired")
+			return
+		}
+		var summary auth.AccountSummary
+		if flow.Intent == intentAdd {
+			summary, err = h.Service.AddProviderAccount(r.Context(), flow.User, login)
+		} else {
+			summary, err = h.Service.RenewProviderAccount(r.Context(), flow.User, flow.Account, login, flow.Intent == intentSwitch)
+		}
+		if err != nil {
+			h.refused(w, r, p, flow, err)
+			return
+		}
+		if h.Tokens != nil {
+			h.Tokens.Put(summary.ID, grant.AccessToken, grant.Expiry)
+		}
+		http.Redirect(w, r, "/settings/accounts?done="+flow.Intent, http.StatusFound)
+	default:
+		h.fail(w, r, flow, "expired")
+	}
+}
+
+// refused redirects with the code for a refused sign-in. A provider that gave
+// no grant where one is needed is asked again, with consent, once.
+func (h *ProviderHandlers) refused(w http.ResponseWriter, r *http.Request, p *provider.Provider, flow providerFlow, err error) {
+	var tooMany *auth.ErrTooManyAttempts
+	var wrong *auth.ErrWrongAddress
+	var unavailable *imap.ErrUnavailable
+	switch {
+	case errors.Is(err, auth.ErrProviderGrantNeeded) && !flow.Consent:
+		flow.Consent = true
+		h.redirectToProvider(w, r, p, flow)
+	case errors.Is(err, auth.ErrProviderGrantNeeded):
+		slog.Default().WarnContext(r.Context(), "api: provider sign-in: no refresh token even with consent", "provider", flow.Provider, "intent", flow.Intent)
+		h.fail(w, r, flow, "provider_unavailable")
+	case errors.As(err, &tooMany):
+		h.fail(w, r, flow, "too_many_attempts")
+	case errors.As(err, &wrong):
+		h.failWith(w, r, flow, "wrong_address", url.Values{"signInAt": {wrong.SignInAt}})
+	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrAccountNotAllowed):
+		h.fail(w, r, flow, "invalid_credentials")
+	case errors.As(err, &unavailable):
+		h.fail(w, r, flow, "imap_unavailable")
+	case errors.Is(err, auth.ErrAccountExists):
+		h.fail(w, r, flow, "account_exists")
+	case errors.Is(err, auth.ErrAccountMismatch), errors.Is(err, auth.ErrMailAccountNotFound):
+		h.fail(w, r, flow, "account_mismatch")
+	default:
+		// The database or the keyset failed; the person can only try again.
+		slog.Default().ErrorContext(r.Context(), "api: provider sign-in failed", "provider", flow.Provider, "intent", flow.Intent, "error", err)
+		h.fail(w, r, flow, "provider_unavailable")
+	}
+}
+
+func (h *ProviderHandlers) fail(w http.ResponseWriter, r *http.Request, flow providerFlow, code string) {
+	h.failWith(w, r, flow, code, nil)
+}
+
+// failWith redirects to where the flow started: the sign-in page, or the
+// accounts settings for an add, reauth or switch.
+func (h *ProviderHandlers) failWith(w http.ResponseWriter, r *http.Request, flow providerFlow, code string, extra url.Values) {
+	page := "/login"
+	if flow.Intent != "" && flow.Intent != intentSignIn {
+		page = "/settings/accounts"
+	}
+	v := url.Values{"error": {code}}
+	for k, vs := range extra {
+		v[k] = vs
+	}
+	http.Redirect(w, r, page+"?"+v.Encode(), http.StatusFound)
+}
+
+// safeParam keeps a provider's error code for the log: short and printable.
+func safeParam(s string) string {
+	if len(s) > 64 {
+		s = s[:64]
+	}
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e {
+			return -1
+		}
+		return r
+	}, s)
+}

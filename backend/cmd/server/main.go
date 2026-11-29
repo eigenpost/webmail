@@ -173,6 +173,17 @@ func main() {
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
 		statuses.store, statuses.keyring = store, keyring
 
+		// Accounts at Google and Microsoft sign in with access tokens renewed
+		// from their stored grant; nil when the operator configured neither.
+		providers, err := buildProviders(operatorConfig)
+		if err != nil {
+			logger.Error("could not set up sign-in through the providers (providers in IMAPIO_CONFIG)", "error", err)
+			os.Exit(1)
+		}
+		grants := providerTokens(logger, providers, store, keyring)
+		closer.grants = grants
+		creds := mailCredentials{keyring: keyring, tokens: grants}
+
 		// A user's notification stream reads their choices again after
 		// they change their preferences or accounts; hub is set below,
 		// before the server starts, and stays nil with the pool off.
@@ -227,7 +238,11 @@ func main() {
 		mux.Handle("GET /api/v1/auth/recovery-address", accountAccessHandler)
 		mux.Handle("PUT /api/v1/auth/recovery-address", accountAccessHandler)
 		// Signed out: forgetting a password, and the links Imapio mails.
-		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), operatorConfig.TrustedProxies()...)
+		// Signing in through Google and Microsoft: the routes are there only
+		// when the operator configured a provider.
+		mountProviderRoutes(mux, logger, providers, operatorConfig, authService, keyring, grants, secureCookies())
+
+		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), operatorConfig.Providers(), operatorConfig.TrustedProxies()...)
 		mux.Handle("GET /api/v1/auth/options", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/forgot", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/reset", accountRecoveryHandler)
@@ -378,7 +393,7 @@ func main() {
 					return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, err
 				}
 			}
-			cfg, err := imapSessionConfig(keyring, dialFor, account)
+			cfg, err := imapSessionConfig(creds, dialFor, account)
 			if err != nil {
 				return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, err
 			}
@@ -498,12 +513,12 @@ func main() {
 			// A notifier started for push resumes where the last one stood,
 			// and reports where it stands as it goes.
 			var resumeFor func(userID string) map[string]map[string]live.FolderPosition
-			hubOpts := []live.HubOption{live.WithResolver(liveWatchResolver(store.GetMailAccount, keyring, dialFor))}
+			hubOpts := []live.HubOption{live.WithResolver(liveWatchResolver(store.GetMailAccount, creds, dialFor))}
 			if pushManager != nil {
 				resumeFor = pushManager.ResumeFor
 				hubOpts = append(hubOpts, live.WithNotifyProgress(pushManager.Progress))
 			}
-			hubOpts = append(hubOpts, live.WithNotifySource(notifySource(authService, store, keyring, dialFor, resumeFor)))
+			hubOpts = append(hubOpts, live.WithNotifySource(notifySource(authService, store, creds, dialFor, resumeFor)))
 			hub = live.NewHub(liveCfg, imapPool, logger, hubOpts...)
 			liveEvents = hub
 			closer.hub = hub
@@ -546,7 +561,7 @@ func main() {
 		mux.Handle("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", conversationsHandler)
 		mux.Handle("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/conversation", conversationsHandler)
 
-		resolveSMTPConfig := smtpConfigResolver(keyring, dialFor)
+		resolveSMTPConfig := smtpConfigResolver(creds, dialFor)
 		sender := &smtp.Client{Logger: logger}
 		mux.Handle("POST /api/v1/accounts/{accountID}/messages", requireAuth(api.NewSmtpHandlers(sender, resolveSMTPConfig, resolveIMAPEngine, draftLocks)))
 
@@ -561,7 +576,7 @@ func main() {
 				notifier = pushManager
 			}
 			scheduleStore := schedule.NewStore(dbPool)
-			accounts := scheduleAccounts{getAccount: store.GetMailAccount, keyring: keyring, dialFor: dialFor, pool: imapPool}
+			accounts := scheduleAccounts{getAccount: store.GetMailAccount, creds: creds, dialFor: dialFor, pool: imapPool}
 			scheduler = schedule.New(scheduleStore, accounts, sender, notifier, logger)
 			scheduler.Start(context.Background())
 			scheduledHandler := requireAuth(api.NewScheduledHandlers(scheduleStore, scheduler, resolveSMTPConfig, resolveIMAPEngine, draftLocks))
@@ -604,7 +619,7 @@ func main() {
 			if account.CredentialStatus == auth.CredentialStatusNeedsUpdate {
 				return nil, errStoredPasswordRefused
 			}
-			cfg, err := imapSessionConfig(keyring, dialFor, account)
+			cfg, err := imapSessionConfig(creds, dialFor, account)
 			if err != nil {
 				return nil, err
 			}

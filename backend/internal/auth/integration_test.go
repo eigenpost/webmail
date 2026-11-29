@@ -502,3 +502,37 @@ func TestPostgresStore_Integration_Preferences(t *testing.T) {
 	store := integrationStore(t)
 	checkPreferencesStore(t, store, fmt.Sprintf("%d", time.Now().UnixNano()))
 }
+
+// TestPostgresStore_Integration_ProviderAccounts runs the provider account
+// Store contract (provider_accounts_test.go) against 0014_provider_accounts,
+// and shows the row check refusing an account that mixes a password and a
+// grant.
+func TestPostgresStore_Integration_ProviderAccounts(t *testing.T) {
+	store := integrationStore(t)
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	checkProviderAccountStore(t, store, suffix)
+
+	ctx := context.Background()
+	u, _, err := store.CreateUserWithPrimaryAccount(ctx, MailAccount{
+		IMAPHost: "imap.example.org", IMAPPort: 993, IMAPTLSMode: imap.TLSModeTLS,
+		IMAPUsername: "carol-" + suffix, IMAPSecretEncrypted: []byte{1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.InsertMailAccount(ctx, MailAccount{
+		OwnerUserID: u.ID, IMAPHost: "outlook.office365.com", IMAPPort: 993, IMAPTLSMode: imap.TLSModeTLS,
+		IMAPUsername: "carol-" + suffix + "@example.net", IMAPSecretEncrypted: []byte{1},
+		SignInKind: SignInMicrosoft, ProviderGrantEncrypted: []byte{2},
+	})
+	if err == nil {
+		t.Fatal("a provider account with a password was stored")
+	}
+	accounts, err := store.ListMailAccounts(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(accounts) != 1 {
+		t.Fatalf("%d accounts after the refused insert, want only the primary", len(accounts))
+	}
+}

@@ -91,10 +91,28 @@ type accountSummaryResponse struct {
 	// signatures, null for none.
 	NewSignatureID   *string `json:"newSignatureId"`
 	ReplySignatureID *string `json:"replySignatureId"`
+	// SignIn is how the account signs in: "password", "google" or
+	// "microsoft".
+	SignIn string `json:"signIn"`
+	// Features says which Sieve features the account can have; a provider
+	// account has neither, since Google and Microsoft offer no ManageSieve.
+	Features accountFeatures `json:"features"`
+}
+
+type accountFeatures struct {
+	Filters   bool `json:"filters"`
+	AutoReply bool `json:"autoReply"`
 }
 
 func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
+	signIn := a.SignIn
+	if signIn == "" {
+		signIn = auth.SignInPassword
+	}
+	sieve := signIn == auth.SignInPassword
 	return accountSummaryResponse{
+		SignIn:           signIn,
+		Features:         accountFeatures{Filters: sieve, AutoReply: sieve},
 		ID:               a.ID,
 		IMAPUsername:     a.IMAPUsername,
 		IsPrimary:        a.IsPrimary,
@@ -432,6 +450,10 @@ func handleUpdateCredentials(service auth.Service) http.HandlerFunc {
 		}
 
 		err := service.UpdateCredentials(r.Context(), user.ID, accountID, cfg)
+		if errors.Is(err, auth.ErrProviderAccount) {
+			writeProviderAccount(w)
+			return
+		}
 		if err != nil {
 			var invalid *auth.ErrInvalidAccount
 			if errors.As(err, &invalid) {
@@ -477,6 +499,8 @@ func handleChangeMailPassword(service auth.Service) http.HandlerFunc {
 		switch {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
+		case errors.Is(err, auth.ErrProviderAccount):
+			writeProviderAccount(w)
 		case errors.As(err, &tooMany):
 			writeTooManyAttempts(w, tooMany)
 		case errors.Is(err, auth.ErrInvalidCredentials):
@@ -489,6 +513,12 @@ func handleChangeMailPassword(service auth.Service) http.HandlerFunc {
 			writeInternalError(w, r, err)
 		}
 	}
+}
+
+// writeProviderAccount answers a password sent for an account that signs in
+// through Google or Microsoft.
+func writeProviderAccount(w http.ResponseWriter) {
+	writeJSON(w, http.StatusBadRequest, map[string]any{"error": "provider_account", "message": "This account signs in through its provider."})
 }
 
 func handleRemoveAccount(service auth.Service) http.HandlerFunc {

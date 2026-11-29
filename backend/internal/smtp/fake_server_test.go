@@ -35,6 +35,7 @@ type fakeSMTPServer struct {
 
 	mu              sync.Mutex
 	rejectAuth      bool
+	xoauth2Token    string // the one token XOAUTH2 accepts (withXOAuth2Token)
 	hangCmds        map[string]bool
 	recipientReject map[string]string // address -> rejection reason
 	lastData        []byte
@@ -60,6 +61,13 @@ type fakeServerOption func(*fakeSMTPServer)
 func withRejectAuth() fakeServerOption {
 	return func(s *fakeSMTPServer) {
 		s.rejectAuth = true
+	}
+}
+
+// withXOAuth2Token offers XOAUTH2 besides PLAIN, accepting only token.
+func withXOAuth2Token(token string) fakeServerOption {
+	return func(s *fakeSMTPServer) {
+		s.xoauth2Token = token
 	}
 }
 
@@ -181,10 +189,16 @@ type fakeSMTPSession struct {
 }
 
 func (sess *fakeSMTPSession) AuthMechanisms() []string {
+	if sess.srv.xoauth2Token != "" {
+		return []string{sasl.Plain, "XOAUTH2"}
+	}
 	return []string{sasl.Plain}
 }
 
 func (sess *fakeSMTPSession) Auth(mech string) (sasl.Server, error) {
+	if mech == "XOAUTH2" {
+		return &fakeXOAuth2Server{sess: sess}, nil
+	}
 	return sasl.NewPlainServer(func(identity, username, password string) error {
 		sess.srv.waitIfHang("AUTH")
 
@@ -293,4 +307,34 @@ func (sess *fakeSMTPSession) Reset() {}
 
 func (sess *fakeSMTPSession) Logout() error {
 	return nil
+}
+
+// fakeXOAuth2Server is the server side of XOAUTH2 as Gmail and Microsoft
+// run it: a refused token gets a JSON status challenge, and the client's
+// empty answer to it ends in the refusal.
+type fakeXOAuth2Server struct {
+	sess    *fakeSMTPSession
+	refused bool
+}
+
+func (f *fakeXOAuth2Server) Next(response []byte) ([]byte, bool, error) {
+	if f.refused {
+		return nil, true, errors.New("invalid token")
+	}
+	if response == nil {
+		return []byte{}, false, nil
+	}
+	f.sess.srv.waitIfHang("AUTH")
+	token := ""
+	for _, part := range strings.Split(string(response), "\x01") {
+		if t, ok := strings.CutPrefix(part, "auth=Bearer "); ok {
+			token = t
+		}
+	}
+	if token == "" || token != f.sess.srv.xoauth2Token {
+		f.refused = true
+		return []byte(`{"status":"401","schemes":"bearer"}`), false, nil
+	}
+	f.sess.authed = true
+	return nil, true, nil
 }

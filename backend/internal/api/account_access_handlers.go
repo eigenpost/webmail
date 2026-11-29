@@ -25,10 +25,13 @@ func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) 
 
 // NewAccountRecoveryHandlers serves the signed-out side: forgetting a password and
 // following the links Imapio mails. A link's token travels in the body, never the URL.
-func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, trustProxy ...netip.Prefix) http.Handler {
+// providers are the sign-in providers the operator configured, listed by
+// GET /api/v1/auth/options.
+func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers []string, trustProxy ...netip.Prefix) http.Handler {
 	mux := http.NewServeMux()
+	listed := append([]string{}, providers...)
 	mux.HandleFunc("GET /api/v1/auth/options", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"forgotPassword": service.PasswordResetAvailable()})
+		writeJSON(w, http.StatusOK, map[string]any{"forgotPassword": service.PasswordResetAvailable(), "providers": listed})
 	})
 	mux.HandleFunc("POST /api/v1/auth/password/forgot", handleForgotPassword(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/password/reset", handleResetPassword(service, trustProxy))
@@ -209,6 +212,8 @@ func handleConfirmRecoveryAddress(service auth.Service, trustProxy []netip.Prefi
 
 func writeAccountAccessError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, auth.ErrNoPassword):
+		writeNoPassword(w)
 	case errors.Is(err, auth.ErrSystemMailOff):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unsupported", "message": "not set up on this server"})
 	case errors.Is(err, auth.ErrVerificationRequired):
@@ -234,11 +239,26 @@ func writeAccountAccessError(w http.ResponseWriter, err error) {
 	}
 }
 
+// writeNoPassword answers a password action for a person who signs in
+// through Google or Microsoft and so has no password here.
+func writeNoPassword(w http.ResponseWriter) {
+	writeJSON(w, http.StatusBadRequest, map[string]any{"error": "no_password", "message": "You sign in through your provider."})
+}
+
 func handlePasswordSupported(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
 		if !ok {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		has, err := service.HasPassword(r.Context(), user.ID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
+			return
+		}
+		if !has {
+			writeJSON(w, http.StatusOK, map[string]any{"hasPassword": false, "supported": false, "changedAt": nil})
 			return
 		}
 		supported, err := service.PasswordChangeSupported(r.Context(), user.ID)
@@ -251,7 +271,7 @@ func handlePasswordSupported(service auth.Service) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
 			return
 		}
-		answer := map[string]any{"supported": supported, "changedAt": changedAt}
+		answer := map[string]any{"hasPassword": true, "supported": supported, "changedAt": changedAt}
 		if !supported {
 			answer["reason"] = "server"
 		}
@@ -297,6 +317,8 @@ func writeChangePasswordError(w http.ResponseWriter, err error) {
 	var rejected *mailadmin.ErrRejected
 	var unavailable *mailadmin.ErrUnavailable
 	switch {
+	case errors.Is(err, auth.ErrNoPassword):
+		writeNoPassword(w)
 	case errors.Is(err, auth.ErrPasswordChangeUnsupported):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unsupported", "message": "not supported on this mail server"})
 	case errors.As(err, &rejected):

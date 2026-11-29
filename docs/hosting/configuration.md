@@ -129,6 +129,22 @@ AI assistants connected through the MCP endpoint ([user's guide](../guide/assist
 Web assistants sign in at the webmail address configured for the domain (`webmail` here or in its `servers`
 entry); a host with no address of its own offers no sign-in. Read at start: restart after a change.
 
+### `providers`
+
+Sign-in through Google and Microsoft ([Google and Microsoft sign-in](providers.md), which has the registration
+steps). Off unless set.
+
+| Key | What it does |
+|---|---|
+| `providers.google.clientId` | The OAuth client ID from Google Cloud |
+| `providers.google.clientSecretFile` | A file holding the client secret; relative paths are from the operator file's folder |
+| `providers.microsoft.clientId` | The application (client) ID from Microsoft Entra |
+| `providers.microsoft.clientSecretFile` | A file holding the client secret value |
+| `providers.microsoft.tenant` | `common` (default: work and personal accounts), `organizations`, `consumers`, or one tenant ID |
+
+A provider with a client ID but no readable, non-empty secret file stops start-up, naming the setting. The sign-in
+and add-account lists apply to their addresses as to any other. Read at start: restart after a change.
+
 ### `servers`
 
 The mail server per domain. The first entry whose `domains` match wins. A matching entry replaces a

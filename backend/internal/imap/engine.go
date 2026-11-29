@@ -552,6 +552,14 @@ type SessionConfig struct {
 	TLSMode   TLSMode
 	Username  string
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
+	// Token, when set, gives an OAuth access token for Username, and the
+	// session signs in with XOAUTH2 instead of LOGIN; Secret is unused. It
+	// is called for every connection, so it should hand out a cached token
+	// while one is valid. An error that is an *ErrReauthRequired marks the
+	// grant as withdrawn; any other, other than the context's, means the
+	// token couldn't be had just now (*ErrUnavailable). Tokens are never
+	// logged.
+	Token func(ctx context.Context) (string, error)
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
 	// host the operator's configuration doesn't name. TLS

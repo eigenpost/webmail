@@ -1,9 +1,13 @@
 // Sign-in, two-factor, verification, recovery, invitations and password changes.
 import type {
+  AuthOptions,
   LoginRequest,
   LoginResult,
+  ProviderIntent,
+  ProviderMatch,
   RecoveryActionRow,
   RecoveryCodesResponse,
+  SignInProvider,
   TwoFactorEnrollResponse,
 } from '@/lib/api-types'
 import { DEFAULT_BASE_URL, authorizedFetch, send, throwApiError } from './core'
@@ -167,12 +171,55 @@ export async function verifyAction(
 }
 
 /** GET /api/v1/auth/options: what the sign-in screen offers. */
-export async function getAuthOptions(baseUrl: string = DEFAULT_BASE_URL): Promise<{ forgotPassword: boolean }> {
+export async function getAuthOptions(baseUrl: string = DEFAULT_BASE_URL): Promise<AuthOptions> {
   const response = await send(`${baseUrl}/api/v1/auth/options`, { method: 'GET' })
   if (!response.ok) {
     await throwApiError(response)
   }
-  return (await response.json()) as { forgotPassword: boolean }
+  const body = (await response.json()) as Partial<AuthOptions>
+  return { forgotPassword: body.forgotPassword === true, providers: knownProviders(body.providers) }
+}
+
+function knownProviders(value: unknown): SignInProvider[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((p): p is SignInProvider => p === 'google' || p === 'microsoft')
+}
+
+/**
+ * GET /api/v1/auth/providers/match: the provider that handles this address's mail, by its domain
+ * or its MX hosts (null when none), and whether the operator set that provider up here.
+ */
+export async function matchProvider(
+  email: string,
+  signal?: AbortSignal,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<ProviderMatch> {
+  const response = await send(`${baseUrl}/api/v1/auth/providers/match?email=${encodeURIComponent(email)}`, {
+    method: 'GET',
+    signal,
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const { provider, configured } = (await response.json()) as { provider: unknown; configured: unknown }
+  if (provider !== 'google' && provider !== 'microsoft') return { provider: null, configured: false }
+  return { provider, configured: configured === true }
+}
+
+/**
+ * Where a provider sign-in starts. The browser goes there as a full page load, not a fetch:
+ * the backend sets its flow cookie and sends the page on to the provider.
+ */
+export function providerStartUrl(
+  provider: SignInProvider,
+  params: { intent: ProviderIntent; email?: string; account?: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): string {
+  const query = new URLSearchParams({ intent: params.intent })
+  const email = params.email?.trim()
+  if (email) query.set('email', email)
+  if (params.account) query.set('account', params.account)
+  return `${baseUrl}/api/v1/auth/providers/${provider}/start?${query.toString()}`
 }
 
 async function postAuth(path: string, body: unknown, baseUrl: string): Promise<void> {
@@ -298,6 +345,8 @@ export async function cancelInvitation(id: string, baseUrl: string = DEFAULT_BAS
 
 export interface PasswordStatus {
   supported: boolean
+  /** False when the user signs in through a provider and has no Imapio password. */
+  hasPassword?: boolean
   /** The last change through Imapio; null when there's no record. */
   changedAt: string | null
 }

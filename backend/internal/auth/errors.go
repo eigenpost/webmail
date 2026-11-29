@@ -26,6 +26,26 @@ func (e *ErrTwoFactorRequired) Error() string {
 	return "auth: two-factor authentication required"
 }
 
+// ErrProviderAccount means the account signs in through Google or
+// Microsoft, so it has no password to set.
+var ErrProviderAccount = fmt.Errorf("auth: the account signs in through its provider and has no password")
+
+// ErrNoPassword means the User signs in through Google or Microsoft and has
+// no Imapio password to change, reset or recover.
+var ErrNoPassword = fmt.Errorf("auth: the user signs in through a provider and has no password")
+
+// ErrAccountExists means the person already has an account for the address
+// they tried to add.
+var ErrAccountExists = fmt.Errorf("auth: the user already has an account for this address")
+
+// ErrAccountMismatch means a provider sign-in meant to renew or switch an
+// account signed in as another address, or at another provider.
+var ErrAccountMismatch = fmt.Errorf("auth: the provider sign-in is not for this account")
+
+// ErrProviderGrantNeeded means the provider gave no refresh token where one
+// has to be stored; asking again with consent gets one.
+var ErrProviderGrantNeeded = fmt.Errorf("auth: the provider gave no grant to store")
+
 // ErrPrimaryAccountImmutable is returned by RemoveAccount when accountID is
 // the caller's primary Mail Account. Unconditional -- there is no
 // force/override path.

@@ -8,12 +8,18 @@
  * Connection details only corrects what Imapio has saved for the account; it never touches the
  * mail server. Change password does, and only on the primary account, so it lives in Security.
  *
+ * An account that signs in through Google or Microsoft has no password or connection details to
+ * edit: those stay, disabled with the reason; when its grant was withdrawn it offers that
+ * provider's sign-in again. A password account
+ * whose address a configured provider handles offers moving to that provider's sign-in. Those
+ * flows come back here as `?done=<intent>` or `?error=<code>`, told once as a bottom message.
+ *
  * Removal: never for the primary account (the backend also refuses with
  * `primary_account_immutable`), and removing the active account switches to the
  * primary one. A failed removal goes to the bottom message.
  */
-import { useContext, useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { ChevronDownIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
 import {
@@ -27,6 +33,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
+import { ProviderButton } from '@/components/provider-buttons'
+import { UnavailableIf } from '@/components/unavailable'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -36,12 +44,14 @@ import { PreferencesContext } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
+import { useProviderMatch, useSignInProviders } from '@/hooks/use-sign-in-providers'
 import { accountAddress } from '@/lib/account-address'
 import { ApiError, getPasswordChangeSupport, removeAccount, setSignatureDefaults } from '@/lib/api'
 import { dropAccount } from '@/lib/mail-cache/store'
-import type { AccountListItem, Signature } from '@/lib/api-types'
+import type { AccountListItem, Signature, SignInProvider } from '@/lib/api-types'
+import { accountProvider, managedAtText, providerErrorText } from '@/lib/provider-sign-in'
 import { cn } from '@/lib/utils'
-import { useT } from '@/i18n'
+import { useT, type Translate } from '@/i18n'
 
 export function AccountSettingsSection() {
   const t = useT()
@@ -52,6 +62,8 @@ export function AccountSettingsSection() {
   const { data: signatures } = useSignatures()
   const navigate = useNavigate()
   const [canChangePassword, setCanChangePassword] = useState<boolean | null>(null)
+  const providers = useSignInProviders()
+  useProviderReturn()
 
   useEffect(() => {
     let cancelled = false
@@ -103,6 +115,7 @@ export function AccountSettingsSection() {
               account={account}
               accounts={accounts}
               signatures={signatures ?? []}
+              providers={providers}
               isActive={activeAccountId === account.id}
               changePasswordReason={
                 !account.isPrimary
@@ -143,11 +156,58 @@ export function AccountSettingsSection() {
   )
 }
 
+/** Tells, once, how a provider flow started here came back (`?done=` / `?error=`), then drops it from the address. */
+function useProviderReturn() {
+  const t = useT()
+  const notify = useNotify()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const done = searchParams.get('done')
+  const error = searchParams.get('error')
+  // Strict mode runs the effect twice before the address changes; the message goes out once.
+  const told = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (done === null && error === null) return
+    const key = `${done ?? ''}|${error ?? ''}`
+    if (told.current !== key) {
+      told.current = key
+      if (error !== null) {
+        const text = providerErrorText(error)
+        if (text !== null) notify({ tone: 'danger', text })
+      } else if (done === 'add') {
+        notify({ tone: 'success', text: t('settings.accounts.done.add') })
+      } else if (done === 'reauth') {
+        notify({ tone: 'success', text: t('settings.accounts.done.reauth') })
+      } else if (done === 'switch') {
+        notify({ tone: 'success', text: t('settings.accounts.done.switch') })
+      }
+    }
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params)
+        next.delete('done')
+        next.delete('error')
+        next.delete('signInAt')
+        return next
+      },
+      { replace: true },
+    )
+  }, [done, error, notify, setSearchParams, t])
+}
+
+function signInLabel(provider: SignInProvider | null, t: Translate): string {
+  if (provider === 'google') return t('settings.accounts.signIn.google')
+  if (provider === 'microsoft') return t('settings.accounts.signIn.microsoft')
+  return t('settings.accounts.signIn.password')
+}
+
 interface AccountRowProps {
   account: AccountListItem
   accounts: AccountListItem[]
   /** The person's signatures, for the defaults. */
   signatures: Signature[]
+  /** The providers configured here (null until known), for moving a password account to one. */
+  providers: readonly SignInProvider[] | null
   isActive: boolean
   /** Why Change password can't be used here, null when it can. */
   changePasswordReason: string | null
@@ -160,7 +220,7 @@ interface AccountRowProps {
   onRemoved: (primaryId: string | null) => void
 }
 
-function AccountRow({ account, accounts, signatures, isActive, changePasswordReason, onChangePassword, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
+function AccountRow({ account, accounts, signatures, providers, isActive, changePasswordReason, onChangePassword, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
   const t = useT()
   const notify = useNotify()
   const preferences = useContext(PreferencesContext)
@@ -168,6 +228,12 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
   const [updateOpen, setUpdateOpen] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const panelId = `account-${account.id}-actions`
+  const provider = accountProvider(account)
+  const address = accountAddress(account)
+  // Only a password account can move, and only to the provider that handles its address.
+  const switchTo = useProviderMatch(provider === null && expanded ? address : '', providers)
+  // What a provider account can't change here: its provider manages it.
+  const managed = provider === null ? undefined : managedAtText(provider, t)
 
   async function handleRemove() {
     const startedAt = Date.now()
@@ -200,7 +266,7 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
         className="flex w-full items-center gap-1.5 rounded-lg p-3 text-start hover:bg-muted/50"
       >
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          <span className="min-w-0 break-all">{accountAddress(account)}</span>
+          <span className="min-w-0 break-all">{address}</span>
           {account.isPrimary && (
             <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">{t('settings.accounts.badge.primary')}</span>
           )}
@@ -219,23 +285,57 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
 
       {expanded && (
         <div id={panelId} className="flex flex-wrap gap-2 border-t p-3">
+          <p className="w-full text-xs text-muted-foreground">{signInLabel(provider, t)}</p>
           {!isActive && (
             <Button type="button" variant="outline" size="sm" onClick={onSwitch}>
               {t('settings.accounts.switchTo')}
             </Button>
           )}
-          <Button type="button" variant="outline" size="sm" disabled={changePasswordReason !== null} onClick={onChangePassword}>
-            {t('settings.accounts.changePassword')}
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => setUpdateOpen(true)}>
-            {t('settings.accounts.connectionDetails')}
-          </Button>
+          {provider !== null && account.credentialStatus === 'needs_update' && (
+            <ProviderButton
+              provider={provider}
+              intent="reauth"
+              account={account.id}
+              email={address}
+              size="sm"
+              label={t('auth.provider.signInAgain')}
+            />
+          )}
+          <UnavailableIf reason={managed}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={managed === undefined && changePasswordReason !== null}
+              onClick={onChangePassword}
+            >
+              {t('settings.accounts.changePassword')}
+            </Button>
+          </UnavailableIf>
+          <UnavailableIf reason={managed}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setUpdateOpen(true)}>
+              {t('settings.accounts.connectionDetails')}
+            </Button>
+          </UnavailableIf>
+          {switchTo !== null && (
+            <ProviderButton
+              provider={switchTo.provider}
+              intent="switch"
+              account={account.id}
+              email={address}
+              size="sm"
+              label={switchTo.provider === 'google' ? t('settings.accounts.useGoogle') : t('settings.accounts.useMicrosoft')}
+              unavailableReason={switchTo.configured ? undefined : t('auth.provider.notSetUp')}
+            />
+          )}
           {!account.isPrimary && (
             <Button type="button" variant="destructive" size="sm" disabled={removing} onClick={() => setConfirmRemove(true)}>
               {removing ? t('settings.accounts.removing') : t('settings.accounts.remove')}
             </Button>
           )}
-          {changePasswordReason !== null && <p className="w-full text-xs text-muted-foreground">{changePasswordReason}</p>}
+          {(managed ?? changePasswordReason) !== null && (
+            <p className="w-full text-xs text-muted-foreground">{managed ?? changePasswordReason}</p>
+          )}
           {signatures.length > 0 && (
             <fieldset className="mt-2 w-full">
               <legend className="mb-2 text-sm font-medium">{t('settings.accounts.signature.legend')}</legend>
@@ -251,7 +351,7 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
       <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('settings.accounts.removeTitle', { address: accountAddress(account) })}</AlertDialogTitle>
+            <AlertDialogTitle>{t('settings.accounts.removeTitle', { address })}</AlertDialogTitle>
             <AlertDialogDescription>{t('settings.accounts.removeDescription')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

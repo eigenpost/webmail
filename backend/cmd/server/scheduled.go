@@ -6,7 +6,6 @@ import (
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/imap/pool"
 	"github.com/imapio/webmail/backend/internal/schedule"
-	"github.com/imapio/webmail/backend/internal/secrets"
 	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
@@ -15,7 +14,7 @@ import (
 // time, so a changed password or a removed account applies to the next send.
 type scheduleAccounts struct {
 	getAccount func(ctx context.Context, userID, accountID string) (auth.MailAccount, error)
-	keyring    *secrets.Keyring
+	creds      mailCredentials
 	dialFor    auth.DialPolicy
 	pool       *pool.Pool
 }
@@ -29,7 +28,7 @@ func (a scheduleAccounts) Mailbox(ctx context.Context, userID, accountID string)
 	if account.CredentialStatus == auth.CredentialStatusNeedsUpdate {
 		return nil, errStoredPasswordRefused
 	}
-	cfg, err := imapSessionConfig(a.keyring, a.dialFor, account)
+	cfg, err := imapSessionConfig(a.creds, a.dialFor, account)
 	if err != nil {
 		return nil, err
 	}
@@ -45,5 +44,5 @@ func (a scheduleAccounts) Outgoing(ctx context.Context, userID, accountID string
 	if err != nil {
 		return smtp.SMTPConfig{}, err
 	}
-	return smtpConfigFor(a.keyring, a.dialFor, account)
+	return smtpConfigFor(a.creds, a.dialFor, account)
 }

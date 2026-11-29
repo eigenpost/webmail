@@ -78,6 +78,12 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 	if err != nil {
 		return fmt.Errorf("auth: change password: %w", err)
 	}
+	if has, err := s.userHasPassword(ctx, user); err != nil || !has {
+		if err != nil {
+			return err
+		}
+		return ErrNoPassword
+	}
 	admin := s.adminFor(user)
 	if admin == nil {
 		return ErrPasswordChangeUnsupported

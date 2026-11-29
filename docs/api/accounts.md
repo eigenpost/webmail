@@ -76,8 +76,82 @@ on page load and whenever a request answers `401`.
 
 ### Sign-in options
 
-`GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true}`. `false` means password reset isn't
-set up on this server.
+`GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true, "providers": ["google", "microsoft"]}`.
+`forgotPassword: false` means password reset isn't set up on this server. `providers` lists the sign-in providers the
+operator configured ([Google and Microsoft sign-in](#google-and-microsoft-sign-in)); `[]` when none.
+
+### Google and Microsoft sign-in
+
+Mailboxes at Google and Microsoft sign in through the provider (OAuth with PKCE); the mail server then proves the
+address with an XOAUTH2 login before any user or account is stored. Grants and tokens never reach the browser.
+`{provider}` is `google` or `microsoft`.
+
+#### Recognising an address
+
+`GET /api/v1/auth/providers/match?email=<address>` → `{provider: "google"|"microsoft"|null, configured: bool}`.
+No credentials needed; same sign-in rate limit as login. `provider` is `null` when the address isn't recognised;
+`configured` says whether the operator set that provider up. The answer never says whether an Imapio user exists.
+
+The sign-in screen and the add-account dialog always show both buttons. A provider the operator didn't set up is
+shown **disabled**, with the reason "Not set up on this server". An address recognised for an unconfigured
+provider keeps the password field and shows that provider's disabled button with the reason.
+
+When no provider is configured, only known domains are recognised and DNS isn't asked.
+
+Known domains (the same list on both sides): `gmail.com`, `googlemail.com`, `msn.com`, and `outlook`,
+`hotmail` or `live` followed by `.com`, a two-letter country ending, `.co.xx` or `.com.xx`.
+
+Rules, in order: a `servers` entry for the domain in the operator config → `null` (the operator decided where
+the domain's mail is); a known domain; the domain's MX hosts.
+
+##### Test vectors
+
+The frontend uses only the known-domain list, to show the button while typing; the backend decides with MX as
+well.
+
+| Address | Known-domain answer | With MX |
+|---|---|---|
+| `alice@gmail.com` | google | google |
+| `alice@googlemail.com` | google | google |
+| `alice@outlook.com`, `@hotmail.com`, `@hotmail.co.uk`, `@live.com`, `@live.nl`, `@msn.com` | microsoft | microsoft |
+| `alice@example.com`, MX `aspmx.l.google.com` | null | google |
+| `alice@example.org`, MX `example-org.mail.protection.outlook.com` | null | microsoft |
+| `alice@example.net`, MX `mail.example.net` | null | null |
+| `alice@Gmail.COM` | google | google |
+| `not-an-address` | null | null |
+
+#### Starting
+
+`GET /api/v1/auth/providers/{provider}/start?intent=<intent>&email=<address>&account=<id>`
+
+| `intent` | Needs a session | What it does |
+|---|---|---|
+| `signin` | no | signs in, creating the user the first time |
+| `add` | yes | adds the account to the signed-in user |
+| `reauth` | yes | renews the grant of `account` |
+| `switch` | yes | moves `account` (a password account at the same provider) to provider sign-in |
+
+Sets the `imapio_provider_flow` cookie (HttpOnly, Secure, SameSite=Lax, 10 minutes, sealed: state, PKCE
+verifier, nonce, intent, account, return host) and answers `302` to the provider. `email` is passed as the
+login hint. Unknown or unconfigured provider → `404`.
+
+#### Coming back
+
+`GET /api/v1/auth/providers/{provider}/callback?code=&state=` (the redirect URI registered with the provider:
+`<webmail>/api/v1/auth/providers/<provider>/callback`). Always answers `302` into the app and clears the cookie:
+
+| Outcome | Redirect |
+|---|---|
+| Signed in | `/` (session cookie set) |
+| Two-factor needed (user has Imapio two-factor) | `/login?pending=<pendingLoginToken>` |
+| Account added, renewed or switched | `/settings/accounts?done=<intent>` |
+| Refused | `/login?error=<code>` or `/settings/accounts?error=<code>` |
+
+Error codes: `cancelled` (the person cancelled, or `access_denied`), `scope_missing` (mail access unticked),
+`invalid_credentials` (lists refuse the address, or the mail server refused the token: one answer for both),
+`wrong_address` (with `&signInAt=<url-encoded webmail address>`, as at login), `account_exists`, `account_mismatch` (reauth or switch signed in
+as a different address), `imap_unavailable`, `provider_unavailable`, `expired` (state missing or over 10
+minutes), `too_many_attempts`.
 
 ### Refused users
 
@@ -115,7 +189,13 @@ mailbox in without a `Host` check.
 }
 ```
 
-- `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password).
+- `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password, or the provider withdrew
+  its grant).
+- `signIn` is `password`, `google` or `microsoft`. `features` is `{"filters": bool, "autoReply": bool}`; both are
+  `false` for Google and Microsoft accounts, whose Sieve routes answer as an account with no Sieve server
+  (`GET .../auto-reply` → `{"available": false}`, the filter routes → `404 sieve_not_configured`).
+- A Google or Microsoft account answers `400 provider_account` on `PUT .../password` and `PUT .../credentials`; a
+  withdrawn grant is renewed by signing in again (`start?intent=reauth&account=<id>`).
 - `address` is the person's sign-in address for the primary account, otherwise the account's IMAP username when it is
   an email address; omitted when unknown. A server configured to log in by local part logs in as `alice`, not
   `alice@example.com`, so clients use `address` for the person's own addresses (Reply all, From).

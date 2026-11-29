@@ -300,6 +300,15 @@ export type ApiErrorCode =
   | 'push_endpoint_refused'
   | 'push_disabled'
   | 'schedule_busy'
+  // Provider sign-in (redirect codes and account routes)
+  | 'cancelled'
+  | 'scope_missing'
+  | 'account_exists'
+  | 'account_mismatch'
+  | 'provider_unavailable'
+  | 'expired'
+  | 'provider_account'
+  | 'no_password'
   // Assistant connections
   | 'assistants_off'
   | 'invalid_name'
@@ -511,6 +520,29 @@ export type LoginResult =
   | { status: 'ok'; userId: string; accessToken: string; accessTokenExpiresAt: string }
   | { status: 'two_factor_required'; pendingLoginToken: string }
 
+/** A sign-in provider the operator can set up. */
+export type SignInProvider = 'google' | 'microsoft'
+
+/** `GET /api/v1/auth/providers/match`: who handles an address's mail, and whether it's set up here. */
+export type ProviderMatch = { provider: SignInProvider; configured: boolean } | { provider: null; configured: false }
+
+/** Why a provider sign-in flow starts: see `GET /api/v1/auth/providers/{provider}/start`. */
+export type ProviderIntent = 'signin' | 'add' | 'reauth' | 'switch'
+
+export type AccountSignIn = 'password' | SignInProvider
+
+export interface AccountFeatures {
+  filters: boolean
+  autoReply: boolean
+}
+
+/** `GET /api/v1/auth/options`: what the sign-in screen offers. */
+export interface AuthOptions {
+  forgotPassword: boolean
+  /** The providers configured for this webmail host; empty when none. */
+  providers: SignInProvider[]
+}
+
 /**
  * One entry of
  * `GET /api/v1/accounts`'s list (and `POST /api/v1/accounts`'s `201` response). Never
@@ -523,6 +555,10 @@ export interface AccountListItem {
   address?: string
   isPrimary: boolean
   credentialStatus: 'ok' | 'needs_update'
+  /** How the account signs in to its mail server: a stored password or a provider's grant. */
+  signIn?: AccountSignIn
+  /** What the account's mail server lets Imapio manage; both false for provider accounts. */
+  features?: AccountFeatures
   /** The account's default signature for new messages, `null` for none. */
   newSignatureId?: string | null
   /** The account's default signature for replies and forwards, `null` for none. */
