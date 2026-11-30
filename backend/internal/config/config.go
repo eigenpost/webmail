@@ -414,6 +414,17 @@ func (c *Config) InvitationDomains() []string {
 	return out
 }
 
+// SignInBlocked reports whether a signin.block entry refuses the address.
+func (c *Config) SignInBlocked(address string) bool { return c.signIn.Blocked(address) }
+
+// AddAccountBlocked reports whether an addAccount.block entry refuses the address.
+func (c *Config) AddAccountBlocked(address string) bool { return c.addAccount.Blocked(address) }
+
+// SignInDomainBlocked reports whether a signin.block entry shuts out the whole domain.
+func (c *Config) SignInDomainBlocked(domain string) bool {
+	return c.signIn.domainBlocked(strings.ToLower(strings.TrimSpace(domain)))
+}
+
 // SignInDomainAllowed reports whether the sign-in lists let some address in
 // the domain in: no block entry shuts out the whole domain, and the allow list
 // is empty or names it.

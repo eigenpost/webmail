@@ -113,6 +113,10 @@ func (s *service) login(ctx context.Context, addr, password string) (LoginResult
 // two-factor login when the User has two-factor on, else a session and an
 // access token.
 func (s *service) finishSignIn(ctx context.Context, user User) (LoginResult, error) {
+	user, err := s.promoteBootstrapAdmin(ctx, user)
+	if err != nil {
+		return LoginResult{}, err
+	}
 	cred, hasCred, err := s.store.GetTwoFactorCredential(ctx, user.ID)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: login: %w", err)

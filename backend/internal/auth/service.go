@@ -454,7 +454,9 @@ type service struct {
 	findMailAdmin MailAdminFinder
 	// findBundled returns the bundled server for the domains it serves, and
 	// bundledIMAPHost marks the accounts on it; both empty without one.
-	findBundled     BundledFinder
+	findBundled BundledFinder
+	// bootstrapAdmin is the address made an administrator when it signs in, "" for none.
+	bootstrapAdmin  string
 	bundledIMAPHost string
 	signInAt        SignInAtFinder
 	// mailer sends Imapio's own mail; webmailFor gives its links' address.

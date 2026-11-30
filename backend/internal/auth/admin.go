@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 )
 
@@ -83,6 +84,29 @@ func (s *service) ListRecoveryActions(ctx context.Context, adminUserID string) (
 		return nil, fmt.Errorf("auth: list recovery actions: %w", err)
 	}
 	return records, nil
+}
+
+// WithBootstrapAdmin makes address an administrator when it signs in, so a
+// fresh install's first person gets the role without a restart. The server
+// also promotes it at start, for an address that signed in before.
+func WithBootstrapAdmin(address string) ServiceOption {
+	return func(s *service) { s.bootstrapAdmin = strings.ToLower(strings.TrimSpace(address)) }
+}
+
+// promoteBootstrapAdmin gives the bootstrap address its role as it signs in.
+func (s *service) promoteBootstrapAdmin(ctx context.Context, user User) (User, error) {
+	if s.bootstrapAdmin == "" || user.IsAdministrator || user.SignInAddress == nil || *user.SignInAddress != s.bootstrapAdmin {
+		return user, nil
+	}
+	promoted, err := s.store.PromoteAdministratorByAddress(ctx, s.bootstrapAdmin)
+	if err != nil {
+		return User{}, fmt.Errorf("auth: promote the bootstrap administrator: %w", err)
+	}
+	if promoted {
+		user.IsAdministrator = true
+		slog.Default().InfoContext(ctx, "auth: the bootstrap address signed in and is an administrator now", "event", "bootstrap_admin_promoted", "userID", user.ID)
+	}
+	return user, nil
 }
 
 // RequireAdministrator implements Service.RequireAdministrator.

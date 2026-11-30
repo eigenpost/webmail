@@ -24,6 +24,9 @@ addAccount:
 refused sign-in is `401 invalid_credentials`, a refused add `403 account_not_allowed`, and a user the lists refuse
 later is signed out on their next request ([accounts.md](accounts.md#refused-users)).
 
+With a `bundled` block, every domain the bundled server serves is allowed for `signin` and `addAccount` as if
+listed in `allow`; a `block` entry still refuses it.
+
 ### Test vectors: address patterns
 
 Backend tests run these (one matcher for both lists). Address is trimmed and lower-cased first.
@@ -94,6 +97,26 @@ entry, the bundled server if it serves the domain, `default`, then discovery. Th
 start, after each dashboard change, and every 5 minutes. Accounts on it report filters and auto-reply off
 with `reason: "server"`. Invitations on its domains need no administrator key; password changes and resets
 go through the mail server's own account interface. The [administration](administration.md) routes need it.
+
+A domain added in the dashboard signs in at once: routing and the sign-in lists both read the bundled server's
+domain list. `IMAPIO_BOOTSTRAP_ADMIN_EMAIL` is made an administrator at its first sign-in, so a fresh install
+needs no restart.
+
+### Test vectors: bundled domains in the sign-in lists
+
+`signin.allow` is `example.com`; the bundled server serves `example.org`. `addAccount` follows the same rules with
+its own lists.
+
+| Address | Block entry | Sign-in |
+|---|---|---|
+| alice@example.org | none | allowed |
+| Alice@Example.ORG | none | allowed |
+| alice@sub.example.org | none | refused |
+| alice@example.net | none | refused |
+| bob@example.org | `bob@example.org` | refused |
+| alice@example.org | `bob@example.org` | allowed |
+| alice@example.org | `example.org` | refused |
+| alice@example.org | no `bundled` block | refused |
 
 ### Test vectors: bundled routing
 

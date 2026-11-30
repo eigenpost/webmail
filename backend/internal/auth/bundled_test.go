@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
@@ -167,5 +168,33 @@ func TestLastAdministratorMailbox(t *testing.T) {
 	}
 	if last, err := f.svc.LastAdministratorMailbox(ctx, f.adminID, "alice@example.com"); err != nil || last {
 		t.Errorf("own mailbox with another administrator: %v, %v", last, err)
+	}
+}
+
+// The bootstrap address becomes an administrator as it first signs in, with
+// the role in that very access token; nobody else does.
+func TestBootstrapAdminPromotedAtSignIn(t *testing.T) {
+	svc, store := newTestService(t, func(context.Context, imap.SessionConfig) error { return nil })
+	WithBootstrapAdmin(" Alice@Example.com ")(svc)
+	ctx := context.Background()
+
+	first, err := svc.Login(ctx, LoginRequest{Email: "alice@example.com", Password: "hunter2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := svc.tokens.VerifyAccessToken(first.AccessToken, time.Now())
+	if err != nil || !claims.IsAdministrator {
+		t.Fatalf("first sign-in token: administrator %v, %v", claims.IsAdministrator, err)
+	}
+	if user, err := store.GetUserByID(ctx, first.Session.UserID); err != nil || !user.IsAdministrator {
+		t.Errorf("stored user: %+v, %v", user, err)
+	}
+
+	other, err := svc.Login(ctx, LoginRequest{Email: "bob@example.com", Password: "hunter2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims, err := svc.tokens.VerifyAccessToken(other.AccessToken, time.Now()); err != nil || claims.IsAdministrator {
+		t.Errorf("another address: administrator %v, %v", claims.IsAdministrator, err)
 	}
 }

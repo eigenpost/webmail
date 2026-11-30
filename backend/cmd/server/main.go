@@ -83,6 +83,8 @@ func main() {
 	resolver := discovery.New(operatorConfig, append([]discovery.Option{discovery.WithLogger(logger)}, bundled.resolverOptions()...)...)
 	bundled.firstRefresh(resolver, logger)
 	dialFor := dialPolicy(operatorConfig, discovery.NewSafeDialer(nil).DialContext)
+	// The sign-in and add-account lists, with the bundled server's domains allowed.
+	lists := newAccessLists(operatorConfig, resolver)
 
 	// Set once the database is up, before the server starts. Without a database the
 	// server runs degraded on purpose, so only a database it has can fail this.
@@ -139,10 +141,10 @@ func main() {
 	defer stopJobs()
 	go resolver.KeepBundledFresh(jobs)
 	authOpts := []auth.ServiceOption{
-		auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithSignInLists(operatorConfig),
+		auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithSignInLists(lists),
 		// Adding a mailbox checks the add-account lists; mailboxes already
 		// added are not checked again.
-		auth.WithAddAccountLists(operatorConfig),
+		auth.WithAddAccountLists(lists),
 		// Failed sign-ins and wrong two-factor codes are slowed per address
 		// and per client IP; a limit with attempts 0 is off
 		// and was warned about when the configuration loaded.
@@ -154,6 +156,11 @@ func main() {
 	brands := brand.NewStore(operatorConfig)
 	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandFor)...)
 	authOpts = append(authOpts, bundled.authOptions(resolver)...)
+	// The bootstrap address becomes an administrator as it signs in, so a
+	// fresh install needs no restart; it is also promoted at start below.
+	if address, err := config.NormalizeAddress(os.Getenv("IMAPIO_BOOTSTRAP_ADMIN_EMAIL")); err == nil {
+		authOpts = append(authOpts, auth.WithBootstrapAdmin(address))
+	}
 	// closer ends live watches, then the pool's sessions, on logout,
 	// account removal and credential updates; its hub is set below once
 	// the hub exists, before the server starts.
@@ -229,7 +236,7 @@ func main() {
 		// Every access-token request is checked against the sign-in lists
 		// loaded at this start; a refused User's sessions end. Session
 		// lookups get the same check inside the auth service.
-		accessCheck := api.AccessCheck{Lists: operatorConfig, Service: authService, SecureCookies: secureCookies()}
+		accessCheck := api.AccessCheck{Lists: lists, Service: authService, SecureCookies: secureCookies()}
 
 		// --- Two-factor authentication wiring ---
 		//
@@ -341,7 +348,7 @@ func main() {
 		for _, pattern := range api.ProviderAdminRoutes {
 			mux.Handle(pattern, providerAdminHandler)
 		}
-		invitationsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewInvitationHandlers(authService, invitationDomains(operatorConfig, resolver)))
+		invitationsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewInvitationHandlers(authService, invitationDomains(operatorConfig, resolver, lists)))
 		mux.Handle("GET /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations/{id}/resend", invitationsHandler)
@@ -403,7 +410,7 @@ func main() {
 				if err != nil {
 					logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: failed to promote administrator", "error", err)
 				} else if !promoted {
-					logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL set but nobody has signed in with that address yet")
+					logger.Info("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: nobody has signed in with that address yet; it becomes an administrator when it does")
 				} else {
 					logger.Info("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: promoted matching User to administrator")
 				}

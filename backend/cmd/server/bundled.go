@@ -103,11 +103,11 @@ func (b *bundledServer) imapHost() string {
 
 // invitationDomains is the domains invitations can create mailboxes in: the
 // operator file's, and the bundled server's that the sign-in lists allow.
-func invitationDomains(cfg *config.Config, resolver *discovery.Resolver) func() []string {
+func invitationDomains(cfg *config.Config, resolver *discovery.Resolver, lists accessLists) func() []string {
 	return func() []string {
 		out := cfg.InvitationDomains()
 		for _, d := range resolver.BundledDomainList() {
-			if cfg.SignInDomainAllowed(d) && !slices.Contains(out, d) {
+			if lists.domainAllowed(d) && !slices.Contains(out, d) {
 				out = append(out, d)
 			}
 		}
@@ -133,4 +133,51 @@ func brandable(cfg *config.Config, resolver *discovery.Resolver) func(domain str
 		s, ok := cfg.ServerFor(domain)
 		return ok && !s.IsDefault
 	}
+}
+
+// accessLists are the operator file's sign-in and add-account lists, with
+// every domain the bundled server serves allowed too: a domain added in the
+// dashboard signs in at once, with no edit to the file. A block entry still
+// refuses it.
+type accessLists struct {
+	cfg *config.Config
+	// bundled reports whether the bundled server serves a domain, from its
+	// cached list; nil without one.
+	bundled func(domain string) bool
+}
+
+func newAccessLists(cfg *config.Config, resolver *discovery.Resolver) accessLists {
+	l := accessLists{cfg: cfg}
+	if _, ok := cfg.Bundled(); ok {
+		l.bundled = resolver.ServesBundled
+	}
+	return l
+}
+
+// onBundled reports whether address is in a domain the bundled server serves.
+func (l accessLists) onBundled(address string) bool {
+	if l.bundled == nil {
+		return false
+	}
+	normal, err := config.NormalizeAddress(address)
+	if err != nil {
+		return false
+	}
+	_, domain, _ := strings.Cut(normal, "@")
+	return l.bundled(domain)
+}
+
+// SignInAllowed implements auth.SignInLists and api's access check.
+func (l accessLists) SignInAllowed(address string) bool {
+	return l.cfg.SignInAllowed(address) || (l.onBundled(address) && !l.cfg.SignInBlocked(address))
+}
+
+// AddAccountAllowed implements auth.AddAccountLists.
+func (l accessLists) AddAccountAllowed(address string) bool {
+	return l.cfg.AddAccountAllowed(address) || (l.onBundled(address) && !l.cfg.AddAccountBlocked(address))
+}
+
+// domainAllowed reports whether some address in domain may sign in.
+func (l accessLists) domainAllowed(domain string) bool {
+	return l.cfg.SignInDomainAllowed(domain) || (l.bundled != nil && l.bundled(domain) && !l.cfg.SignInDomainBlocked(domain))
 }

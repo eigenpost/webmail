@@ -129,6 +129,27 @@ func (l AccessList) Allowed(address string) bool {
 	return false
 }
 
+// Blocked reports whether a block entry refuses the address, whatever the
+// allow list says.
+func (l AccessList) Blocked(address string) bool {
+	for _, p := range l.block {
+		if p.Match(address) {
+			return true
+		}
+	}
+	return false
+}
+
+// domainBlocked reports whether a block entry shuts out the whole domain.
+func (l AccessList) domainBlocked(domain string) bool {
+	for _, p := range l.block {
+		if strings.Trim(p.local, "*") == "" && p.matchDomain(domain) {
+			return true
+		}
+	}
+	return false
+}
+
 // domainAllowed reports whether some address in the domain may pass: no
 // block entry shuts out the whole domain, and the allow list is empty or
 // has an entry in it. An entry naming one mailbox shuts out only that one.
