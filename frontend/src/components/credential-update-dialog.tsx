@@ -30,7 +30,7 @@ import {
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
-import { useNotify } from '@/context/notify-context'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { useT } from '@/i18n'
 import { ApiError, updateAccountCredentials } from '@/lib/api'
 import type { AccountConfigRequest } from '@imapio/api/types'

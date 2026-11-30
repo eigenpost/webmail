@@ -1,11 +1,9 @@
 {
-  "notices.undo": "Rückgängig",
   "notices.open": "Öffnen",
   "notices.newMail": "Neue E-Mail",
   "notices.newMessages_one": "{{count}} neue Nachricht",
   "notices.newMessages_other": "{{count}} neue Nachrichten",
   "notices.unavailable.noInbox": "Dieses Konto hat keinen Posteingang",
-  "notices.unavailable.offline": "Offline",
   "notices.update.available": "Update verfügbar",
   "notices.update.reload": "Neu laden",
   "notices.unavailable.noFilters": "Dieses Konto hat keine Filter"

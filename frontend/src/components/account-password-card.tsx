@@ -8,8 +8,8 @@
  * provider withdrew its grant, the card offers that provider's sign-in again instead.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { AuthShell } from '@/components/auth-shell'
-import { ProviderButton } from '@/components/provider-buttons'
+import { AuthShell } from '@imapio/session/auth-shell'
+import { ProviderButton } from '@imapio/session/provider-buttons'
 import { Button } from '@imapio/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@imapio/ui/components/dropdown-menu'
 import { Input } from '@imapio/ui/components/input'
@@ -22,7 +22,7 @@ import { useT, type Translate } from '@/i18n'
 import { accountAddress } from '@/lib/account-address'
 import { ApiError, logout, updateAccountPassword } from '@/lib/api'
 import type { AccountListItem, SignInProvider } from '@imapio/api/types'
-import { tooManyAttemptsText } from '@/lib/sign-in-messages'
+import { tooManyAttemptsText } from '@imapio/session/sign-in-messages'
 
 export interface AccountPasswordCardProps {
   accountId: string

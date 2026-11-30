@@ -1,11 +1,9 @@
 {
-  "notices.undo": "Undo",
   "notices.open": "Open",
   "notices.newMail": "New mail",
   "notices.newMessages_one": "{{count}} new message",
   "notices.newMessages_other": "{{count}} new messages",
   "notices.unavailable.noInbox": "This account has no Inbox",
-  "notices.unavailable.offline": "Offline",
   "notices.unavailable.noFilters": "This account has no filters",
   "notices.update.available": "Update available",
   "notices.update.reload": "Reload"

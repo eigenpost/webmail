@@ -12,7 +12,7 @@ import {
 } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { MemoryRouter } from 'react-router'
 import { ApiError, BULK_ACTION_MAX_TARGETS } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'

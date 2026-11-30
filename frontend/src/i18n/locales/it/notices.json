@@ -1,12 +1,10 @@
 {
-  "notices.undo": "Annulla",
   "notices.open": "Apri",
   "notices.newMail": "Nuova posta",
   "notices.newMessages_one": "{{count}} nuovo messaggio",
   "notices.newMessages_many": "{{count}} di nuovi messaggi",
   "notices.newMessages_other": "{{count}} nuovi messaggi",
   "notices.unavailable.noInbox": "Questo account non ha la Posta in arrivo",
-  "notices.unavailable.offline": "Offline",
   "notices.update.available": "Aggiornamento disponibile",
   "notices.update.reload": "Ricarica",
   "notices.unavailable.noFilters": "Questo account non ha filtri"

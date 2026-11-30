@@ -81,7 +81,7 @@ import {
   markOneSpam,
 } from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
-import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
+import { useNotify, useUndoKey, type NotifyInput } from '@imapio/ui/lib/notify'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 
 /** The toolbar's actions for `App.tsx`'s keyboard shortcuts: its

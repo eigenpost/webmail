@@ -1,5 +1,4 @@
 {
-  "notices.undo": "تراجع",
   "notices.open": "فتح",
   "notices.newMail": "بريد جديد",
   "notices.newMessages_zero": "لا رسائل جديدة",
@@ -9,7 +8,6 @@
   "notices.newMessages_many": "{{count}} رسالة جديدة",
   "notices.newMessages_other": "{{count}} رسالة جديدة",
   "notices.unavailable.noInbox": "لا يحتوي هذا الحساب على صندوق وارد",
-  "notices.unavailable.offline": "غير متصل",
   "notices.update.available": "تحديث متاح",
   "notices.update.reload": "إعادة التحميل",
   "notices.unavailable.noFilters": "لا توجد مرشِّحات في هذا الحساب"

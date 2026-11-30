@@ -3,7 +3,7 @@
  * for exactly the messages it marked. Mail that arrives meanwhile stays unread (the
  * folder's `uidNext` is the line).
  */
-import { useNotify } from '@/context/notify-context'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { t } from '@/i18n'
 import { ApiError, markAllRead, setFlagsUids } from '@/lib/api'
 import type { Folder } from '@imapio/api/types'

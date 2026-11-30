@@ -20,8 +20,8 @@ import {
   DropdownMenuTrigger,
 } from '@imapio/ui/components/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
-import { Unavailable, UnavailableMenuItem } from '@/components/unavailable'
-import { useTouch } from '@/hooks/use-touch'
+import { Unavailable, UnavailableMenuItem } from '@imapio/ui/components/unavailable'
+import { useTouch } from '@imapio/ui/hooks/use-touch'
 import { useT } from '@/i18n'
 import { cn } from '@imapio/ui/lib/utils'
 import { FOLDS, paneCommand, paneMenuGroups, type LabelRoom, type PaneAction } from './pane-action'

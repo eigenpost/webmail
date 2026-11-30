@@ -61,7 +61,7 @@ import {
 import { useAccountSwitch, useTabAccount } from '@/context/account-switch-context'
 import { useShowShortcuts } from '@/context/shortcuts-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
-import { useTouch } from '@/hooks/use-touch'
+import { useTouch } from '@imapio/ui/hooks/use-touch'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'

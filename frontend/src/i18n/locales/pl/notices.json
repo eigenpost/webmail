@@ -1,5 +1,4 @@
 {
-  "notices.undo": "Cofnij",
   "notices.open": "Otwórz",
   "notices.newMail": "Nowa poczta",
   "notices.newMessages_one": "{{count}} nowa wiadomość",
@@ -7,7 +6,6 @@
   "notices.newMessages_many": "{{count}} nowych wiadomości",
   "notices.newMessages_other": "{{count}} nowej wiadomości",
   "notices.unavailable.noInbox": "To konto nie ma folderu Odebrane",
-  "notices.unavailable.offline": "Offline",
   "notices.update.available": "Dostępna aktualizacja",
   "notices.update.reload": "Odśwież",
   "notices.unavailable.noFilters": "To konto nie ma filtrów"

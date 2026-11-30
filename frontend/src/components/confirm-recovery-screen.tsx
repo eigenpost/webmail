@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { AuthShell } from '@/components/auth-shell'
+import { AuthShell } from '@imapio/session/auth-shell'
 import { buttonVariants } from '@imapio/ui/components/button'
 import { Notice } from '@imapio/ui/components/notice'
 import { useT } from '@/i18n'

@@ -27,5 +27,7 @@
   "notices.errors.verification_required": "Vérifiez à nouveau pour continuer.",
   "notices.errors.wrong_address": "Cette boîte mail se connecte avec sa propre adresse.",
   "notices.errors.schedule_busy": "Envoi en cours",
-  "notices.errors.filter_action_unavailable": "Non proposé par ce serveur de messagerie"
+  "notices.errors.filter_action_unavailable": "Non proposé par ce serveur de messagerie",
+  "notices.undo": "Annuler",
+  "notices.unavailable.offline": "Hors ligne"
 }

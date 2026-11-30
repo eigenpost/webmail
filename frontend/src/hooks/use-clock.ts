@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import { PreferencesContext } from '@/context/preferences-context'
-import type { Clock } from '@/lib/format-date'
+import type { Clock } from '@imapio/i18n/format-date'
 import { preferenceOf } from '@/lib/preferences'
 
 /**

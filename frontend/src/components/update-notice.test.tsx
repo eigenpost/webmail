@@ -2,7 +2,7 @@
 import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UpdateNotice } from '@/components/update-notice'
-import { NotifyContext, type NotifyInput } from '@/context/notify-context'
+import { NotifyContext, type NotifyInput } from '@imapio/ui/lib/notify'
 import { useSaveBeforeUpdate, type SavedForUpdate } from '@/lib/update-drafts'
 
 vi.mock('@/lib/sw-register', () => ({ useWaitingUpdate: vi.fn(), applyUpdate: vi.fn() }))

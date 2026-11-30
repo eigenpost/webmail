@@ -162,8 +162,6 @@
   "shell.copyTo.failed": "تعذّر نسخ هذه الرسالة",
   "shell.copyTo.copied": "تم النسخ إلى {{folder}}",
   "shell.copyTo.label": "نسخ إلى",
-  "shell.copyText.copied": "تم النسخ",
-  "shell.copyText.failed": "تعذّر النسخ",
   "shell.addContact.added": "تمت الإضافة إلى جهات الاتصال",
   "shell.addContact.exists": "موجود في جهات الاتصال",
   "shell.addContact.failed": "حدث خطأ ما",

@@ -134,8 +134,6 @@
   "shell.copyTo.failed": "Bu ileti kopyalanamadı",
   "shell.copyTo.copied": "Kopyalandığı klasör: {{folder}}",
   "shell.copyTo.label": "Kopyala",
-  "shell.copyText.copied": "Kopyalandı",
-  "shell.copyText.failed": "Kopyalanamadı",
   "shell.addContact.added": "Kişilere eklendi",
   "shell.addContact.exists": "Zaten kişilerde",
   "shell.addContact.failed": "Bir sorun oluştu",

@@ -20,9 +20,9 @@ import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { Textarea } from '@imapio/ui/components/textarea'
-import { useNotify } from '@/context/notify-context'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { contactsChanged } from '@/hooks/use-contacts'
-import { useCopyText } from '@/hooks/use-copy-text'
+import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
 import {
   ApiError,
   addContact,
@@ -36,7 +36,7 @@ import {
 import type { Contact, ContactsSource } from '@imapio/api/types'
 import { lowerText } from '@imapio/i18n/locale-text'
 import { t as translate, useT } from '@/i18n'
-import { UnavailableIf } from '@/components/unavailable'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 
 export type Editing = { contact: Contact | null } | null

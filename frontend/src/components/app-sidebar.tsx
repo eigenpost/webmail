@@ -11,10 +11,10 @@
  */
 import * as React from 'react'
 import { PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'
-import { BrandLogo } from '@/components/brand-logo'
+import { BrandLogo } from '@imapio/session/brand-logo'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
 import { NavUser } from '@/components/nav-user'
-import { Unavailable } from '@/components/unavailable'
+import { Unavailable } from '@imapio/ui/components/unavailable'
 import {
   Sidebar,
   SidebarContent,

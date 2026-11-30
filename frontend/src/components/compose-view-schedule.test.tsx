@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ComposeView, type ComposeViewProps } from '@/components/compose-view'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 

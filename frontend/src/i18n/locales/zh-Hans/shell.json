@@ -127,8 +127,6 @@
   "shell.copyTo.failed": "无法复制此邮件",
   "shell.copyTo.copied": "已复制到{{folder}}",
   "shell.copyTo.label": "复制到",
-  "shell.copyText.copied": "已复制",
-  "shell.copyText.failed": "无法复制",
   "shell.addContact.added": "已添加到通讯录",
   "shell.addContact.exists": "已在通讯录中",
   "shell.addContact.failed": "出错了",

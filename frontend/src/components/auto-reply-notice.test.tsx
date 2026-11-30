@@ -7,7 +7,7 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AutoReplyNotice } from '@/components/auto-reply-notice'
 import type { AutoReply } from '@imapio/api/types'
-import { formatCalendarDay } from '@/lib/format-date'
+import { formatCalendarDay } from '@imapio/i18n/format-date'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

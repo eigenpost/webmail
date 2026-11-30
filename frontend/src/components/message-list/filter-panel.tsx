@@ -12,7 +12,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@imapio/ui/compone
 import { Switch } from '@imapio/ui/components/switch'
 import { Toggle } from '@imapio/ui/components/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
-import { Unavailable } from '@/components/unavailable'
+import { Unavailable } from '@imapio/ui/components/unavailable'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useT } from '@/i18n'
 import { filterCount, filterText, MAX_FILTER_TEXT } from '@/lib/mail-route'

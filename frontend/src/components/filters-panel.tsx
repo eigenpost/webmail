@@ -18,7 +18,7 @@ import {
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { FilterScriptViewer } from '@/components/filter-editor'
 import { FilterRuleDialog } from '@/components/filter-rule-dialog'
-import { UnavailableIf } from '@/components/unavailable'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,7 +41,7 @@ import { Notice } from '@imapio/ui/components/notice'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { Switch } from '@imapio/ui/components/switch'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
-import { NotifyContext } from '@/context/notify-context'
+import { NotifyContext } from '@imapio/ui/lib/notify'
 import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useFilters } from '@/hooks/use-filters'
 import { useFolders } from '@/hooks/use-folders'

@@ -1,6 +1,6 @@
 /** "Add to contacts" for one address, with its notices: the person menu and compose chips. */
 import { useContext } from 'react'
-import { NotifyContext } from '@/context/notify-context'
+import { NotifyContext } from '@imapio/ui/lib/notify'
 import { contactsChanged } from '@/hooks/use-contacts'
 import { ApiError, addContact } from '@/lib/api'
 import { t } from '@/i18n'

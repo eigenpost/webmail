@@ -1,12 +1,10 @@
 {
-  "notices.undo": "Deshacer",
   "notices.open": "Abrir",
   "notices.newMail": "Correo nuevo",
   "notices.newMessages_one": "{{count}} mensaje nuevo",
   "notices.newMessages_many": "{{count}} de mensajes nuevos",
   "notices.newMessages_other": "{{count}} mensajes nuevos",
   "notices.unavailable.noInbox": "Esta cuenta no tiene Recibidos",
-  "notices.unavailable.offline": "Sin conexión",
   "notices.update.available": "Actualización disponible",
   "notices.update.reload": "Recargar",
   "notices.unavailable.noFilters": "Esta cuenta no tiene filtros"

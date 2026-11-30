@@ -27,5 +27,7 @@
   "notices.errors.verification_required": "Zweryfikuj ponownie, aby kontynuować.",
   "notices.errors.wrong_address": "Ta skrzynka loguje się pod własnym adresem.",
   "notices.errors.schedule_busy": "Trwa wysyłanie",
-  "notices.errors.filter_action_unavailable": "Nieobsługiwane przez ten serwer poczty"
+  "notices.errors.filter_action_unavailable": "Nieobsługiwane przez ten serwer poczty",
+  "notices.undo": "Cofnij",
+  "notices.unavailable.offline": "Offline"
 }

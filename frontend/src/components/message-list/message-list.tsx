@@ -48,9 +48,9 @@ import type {
   ScheduledItem,
 } from '@imapio/api/types'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
-import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
+import { useNotify, useUndoKey, type NotifyInput } from '@imapio/ui/lib/notify'
 import { usePreference } from '@/hooks/use-preference'
-import { useTouch } from '@/hooks/use-touch'
+import { useTouch } from '@imapio/ui/hooks/use-touch'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { startMessagesDrag } from '@/lib/drag'

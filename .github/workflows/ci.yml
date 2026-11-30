@@ -63,6 +63,11 @@ jobs:
         run: pnpm --filter frontend typecheck:packages
       - name: Lint
         run: pnpm --filter frontend lint
+      - name: Admin app
+        run: |
+          pnpm --filter admin exec tsc -b
+          pnpm --filter admin lint
+          pnpm --filter admin exec vitest run
       - name: Translations complete
         working-directory: frontend
         run: node scripts/i18n-check.ts --complete

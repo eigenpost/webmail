@@ -2,7 +2,7 @@ import { act, fireEvent, render as rtlRender, screen, within, type RenderOptions
 import { createRef, StrictMode, type ReactNode, type Ref } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { MemoryRouter } from 'react-router'
 import type { MessageListResponse, MessageSummary, SearchResult } from '@imapio/api/types'
 

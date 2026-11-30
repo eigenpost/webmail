@@ -27,5 +27,7 @@
   "notices.errors.verification_required": "Verifica de nuevo para continuar.",
   "notices.errors.wrong_address": "Este buzón inicia sesión con su propia dirección.",
   "notices.errors.schedule_busy": "Se está enviando ahora",
-  "notices.errors.filter_action_unavailable": "Este servidor de correo no lo ofrece"
+  "notices.errors.filter_action_unavailable": "Este servidor de correo no lo ofrece",
+  "notices.undo": "Deshacer",
+  "notices.unavailable.offline": "Sin conexión"
 }

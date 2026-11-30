@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { Preferences } from '@/lib/preferences'
-import { brand } from '@/lib/brand'
+import { brand } from '@imapio/session/brand'
 import { setLanguage } from '@/i18n'
 
 function renderSection(preferences: Preferences = {}) {

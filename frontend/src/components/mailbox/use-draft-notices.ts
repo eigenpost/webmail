@@ -1,5 +1,5 @@
 import type { ComposeInitialValues } from '@/components/compose-view'
-import { DEFAULT_NOTICE_MS, useNotify } from '@/context/notify-context'
+import { DEFAULT_NOTICE_MS, useNotify } from '@imapio/ui/lib/notify'
 import { useT } from '@/i18n'
 import { deleteDraft } from '@/lib/api'
 import type { Folder } from '@imapio/api/types'

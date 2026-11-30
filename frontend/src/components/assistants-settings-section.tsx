@@ -24,13 +24,13 @@ import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { Skeleton } from '@imapio/ui/components/skeleton'
-import { UnavailableIf } from '@/components/unavailable'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
-import { useNotify } from '@/context/notify-context'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import type { UseAssistantsResult } from '@/hooks/use-assistants'
 import { useClock } from '@/hooks/use-clock'
-import { useCopyText } from '@/hooks/use-copy-text'
+import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
 import {
   ApiError,
   createAssistant,
@@ -45,7 +45,7 @@ import type {
   AssistantConnection,
   AssistantPermission,
 } from '@imapio/api/types'
-import { formatFullDate, formatMessageDate } from '@/lib/format-date'
+import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
 import { t as translate, useT, type TranslationKey } from '@/i18n'
 import { cn } from '@imapio/ui/lib/utils'
 

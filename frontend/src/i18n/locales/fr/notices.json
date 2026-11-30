@@ -1,12 +1,10 @@
 {
-  "notices.undo": "Annuler",
   "notices.open": "Ouvrir",
   "notices.newMail": "Nouveau message",
   "notices.newMessages_one": "{{count}} nouveau message",
   "notices.newMessages_many": "{{count}} de nouveaux messages",
   "notices.newMessages_other": "{{count}} nouveaux messages",
   "notices.unavailable.noInbox": "Ce compte n’a pas de boîte de réception",
-  "notices.unavailable.offline": "Hors ligne",
   "notices.update.available": "Mise à jour disponible",
   "notices.update.reload": "Recharger",
   "notices.unavailable.noFilters": "Ce compte n’a aucun filtre"

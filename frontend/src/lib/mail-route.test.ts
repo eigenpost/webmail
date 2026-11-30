@@ -1,7 +1,6 @@
 /** The mailbox addresses: no account in the path, old addresses with one rewritten. */
 import { describe, expect, it } from 'vitest'
 import { filterCount, filterText, mailPath, NO_SEARCH, parseMailRoute, searchOf, withSearch } from '@/lib/mail-route'
-import { safeReturnTo } from '@/lib/mail-route'
 
 const A = '6f1c2a9e-0d4b-4a57-9c1e-2b7f3d8a1c01'
 const B = '0b9e4d72-5c3a-4f18-8e6d-9a2c1f7b3e02'
@@ -268,17 +267,4 @@ describe('filterText', () => {
     expect(filterText('a'.repeat(250))).toBe('a'.repeat(200))
     expect(filterText('\u{1F600}'.repeat(201))).toBe('\u{1F600}'.repeat(200))
   })
-})
-
-describe('safeReturnTo', () => {
-  it.each(['/', '/mail/INBOX', '/settings/security?x=1'])('keeps the path %s', (path) => {
-    expect(safeReturnTo(path)).toBe(path)
-  })
-
-  it.each([null, '', 'mail/INBOX', 'https://example.com/', '//example.com/', '/\\example.com/'])(
-    'refuses %s',
-    (value) => {
-      expect(safeReturnTo(value)).toBe('/')
-    },
-  )
 })

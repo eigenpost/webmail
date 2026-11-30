@@ -3,11 +3,10 @@ import { useEffect, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionBanner } from '@/components/connection-banner'
-import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
+import { NoticeSlot, NotifyProvider } from '@imapio/ui/components/notice-host'
 import { useConnection } from '@/context/connection-context'
 import { ConnectionProvider } from '@/context/connection-provider'
-import { useNotify, useUndoKey, type Notify, type UndoKey } from '@/context/notify-context'
-import { PreferencesContext } from '@/context/preferences-context'
+import { useNotify, useUndoKey, type Notify, type UndoKey } from '@imapio/ui/lib/notify'
 
 let notify: Notify
 
@@ -274,14 +273,11 @@ describe('Z and the Undo button', () => {
   }
 
   function renderWith({ handlesZ = true, shortcuts }: { handlesZ?: boolean; shortcuts?: boolean } = {}) {
-    const preferences = shortcuts === undefined ? {} : { shortcuts }
     return render(
-      <PreferencesContext value={{ preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
-        <NotifyProvider>
-          <Capture />
-          <Screen handlesZ={handlesZ} />
-        </NotifyProvider>
-      </PreferencesContext>,
+      <NotifyProvider shortcuts={shortcuts}>
+        <Capture />
+        <Screen handlesZ={handlesZ} />
+      </NotifyProvider>,
     )
   }
 
@@ -394,12 +390,10 @@ describe('Z and the Undo button', () => {
     expect(undoButton().querySelector('kbd')).not.toBeNull()
 
     rerender(
-      <PreferencesContext value={{ preferences: {}, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
-        <NotifyProvider>
-          <Capture />
-          <Screen handlesZ={false} />
-        </NotifyProvider>
-      </PreferencesContext>,
+      <NotifyProvider>
+        <Capture />
+        <Screen handlesZ={false} />
+      </NotifyProvider>,
     )
 
     expect(undoButton().querySelector('kbd')).toBeNull()

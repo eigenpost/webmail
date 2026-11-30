@@ -29,8 +29,8 @@ const push = vi.hoisted(() => ({
   turnOff: vi.fn<() => Promise<void>>(),
 }))
 
-vi.mock('@/context/notify-context', async () => ({
-  ...(await vi.importActual<typeof import('@/context/notify-context')>('@/context/notify-context')),
+vi.mock('@imapio/ui/lib/notify', async () => ({
+  ...(await vi.importActual<typeof import('@imapio/ui/lib/notify')>('@imapio/ui/lib/notify')),
   useNotify: () => notify,
 }))
 vi.mock('@/lib/push', () => ({

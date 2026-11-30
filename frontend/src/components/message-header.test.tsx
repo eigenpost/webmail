@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageHeader, type HeaderAddress, type MessageHeaderProps } from '@/components/message-header'
-import { formatFullDate, formatMessageDate } from '@/lib/format-date'
+import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
 import { PreferencesContext } from '@/context/preferences-context'
 
 const me: HeaderAddress = { name: '', email: 'me@example.com' }

@@ -3,7 +3,7 @@
  * moment, and Reload saves every open compose first so nothing being written is lost.
  */
 import { useEffect, useState } from 'react'
-import { useNotify } from '@/context/notify-context'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { useT } from '@/i18n'
 import { applyUpdate, useWaitingUpdate } from '@/lib/sw-register'
 import { saveOpenDraftsForUpdate, writeReopenDrafts } from '@/lib/update-drafts'

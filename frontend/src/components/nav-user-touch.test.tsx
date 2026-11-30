@@ -7,7 +7,7 @@ import { AccountSwitchContext } from '@/context/account-switch-context'
 import { ShortcutsContext } from '@/context/shortcuts-context'
 import type { SessionContextValue } from '@/context/session-context'
 
-vi.mock('@/hooks/use-touch', () => ({ useTouch: () => true }))
+vi.mock('@imapio/ui/hooks/use-touch', () => ({ useTouch: () => true }))
 vi.mock('@/hooks/use-accounts', () => ({ useAccounts: vi.fn() }))
 vi.mock('@/hooks/use-session', () => ({ useSession: vi.fn() }))
 vi.mock('@/lib/push', () => ({ signOutDevice: vi.fn(() => Promise.resolve()) }))

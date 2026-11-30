@@ -4,7 +4,7 @@ import type { SearchFilters } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useT } from '@/i18n'
-import { formatDayRange, formatShortDay } from '@/lib/format-date'
+import { formatDayRange, formatShortDay } from '@imapio/i18n/format-date'
 import { hasFilters } from '@/lib/mail-route'
 import { dateChoiceOf, patchFilters } from './filter-values'
 

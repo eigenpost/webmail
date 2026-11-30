@@ -10,10 +10,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
 import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
 import { usePreferences } from '@/context/preferences-context'
-import { formatCompactTimestamp } from '@/lib/format-date'
+import { formatCompactTimestamp } from '@imapio/i18n/format-date'
 import { preferenceOf } from '@/lib/preferences'
 import { cn } from '@imapio/ui/lib/utils'
-import { brand } from '@/lib/brand'
+import { brand } from '@imapio/session/brand'
 import { getLanguage, languages, useT } from '@/i18n'
 
 const THEMES: Array<Choice<'theme'>> = [

@@ -4,7 +4,7 @@
  * from here, so `vi.mock('@/lib/api')` replaces it in one place.
  */
 import { setRequestHooks } from '@imapio/api'
-import { setSignedInBrand } from '@/lib/brand'
+import { setSignedInBrand } from '@imapio/session/brand'
 import { beginAsking } from '@/lib/mail-cache/request-activity'
 import { noteAnswer } from '@/lib/offline-session'
 

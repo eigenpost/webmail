@@ -127,8 +127,6 @@
   "shell.copyTo.failed": "このメッセージをコピーできませんでした",
   "shell.copyTo.copied": "{{folder}}にコピーしました",
   "shell.copyTo.label": "コピー先",
-  "shell.copyText.copied": "コピーしました",
-  "shell.copyText.failed": "コピーできませんでした",
   "shell.addContact.added": "連絡先に追加しました",
   "shell.addContact.exists": "すでに連絡先にあります",
   "shell.addContact.failed": "問題が発生しました",

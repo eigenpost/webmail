@@ -1,37 +1,26 @@
 /**
  * `SettingsView` is the account settings page, routed at `/settings/:section` (and
  * `/settings/accounts/:accountId`, that account's row expanded) behind
- * `protected-route.tsx`'s `ProtectedRoute` (any authenticated person — the Recovery
- * tab below is what's administrator-gated, not the route). It's the one destination
+ * `ProtectedRoute` (any authenticated person). It's the one destination
  * everything that used to be its own rail icon/`Sheet` now lives behind: full account
  * management (`account-settings-section.tsx`), folder create/rename/delete/subscribe
  * management (`folder-settings-section.tsx` — moved here from a rejected sidebar
  * hover-menu placement, see that file's doc comment), two-factor authentication
  * (`security-settings.tsx`), new-mail notifications
  * (`notification-settings-section.tsx`), trusted senders
- * (`trusted-senders-section.tsx`), assistant connections (`assistants-settings-section.tsx`,
- * absent when the operator turned assistants off), and — for administrators only — the
- * Administration group: the bundled mail server's domains, mailboxes and addresses, brands
- * and sign-in providers (`admin/`), invitations and account recovery (`account-recovery-section.tsx`), gated inline
- * on `session.isAdministrator` (real enforcement stays server-side; this is UX, as the former
- * `/admin` route was). Quick account switching stays in `nav-user.tsx`'s account menu for
+ * (`trusted-senders-section.tsx`) and assistant connections (`assistants-settings-section.tsx`,
+ * absent when the operator turned assistants off). Administration is the admin app's, on its own
+ * host. Quick account switching stays in `nav-user.tsx`'s account menu for
  * one-click access without leaving the mailbox — this page is where "everything else"
  * lives, per that split. Appearance, Reading and Actions (`appearance-`, `reading-`,
- * `actions-settings-section.tsx`) are the first tabs. The URL names the section: an unknown one, or Recovery for someone who
- * isn't an administrator, goes to Appearance. On a phone `/settings` is the list of sections and
+ * `actions-settings-section.tsx`) are the first tabs. The URL names the section: an unknown one
+ * goes to Appearance. On a phone `/settings` is the list of sections and
  * each section page has Back to that list; wider screens send `/settings` to Appearance.
  */
-import { Fragment, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { ArrowLeftIcon, ChevronRightIcon } from 'lucide-react'
-import { AccountRecoverySection } from '@/components/account-recovery-section'
-import { AddressesSection } from '@/components/admin/addresses-section'
-import { BrandSection } from '@/components/admin/brand-section'
-import { DomainsSection } from '@/components/admin/domains-section'
-import { MailboxesSection } from '@/components/admin/mailboxes-section'
-import { ProvidersSection } from '@/components/admin/providers-section'
 import { AssistantsSettingsSection } from '@/components/assistants-settings-section'
-import { InvitationsSection } from '@/components/invitations-section'
 import { ActionsSettingsSection } from '@/components/actions-settings-section'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { AutoReplySettingsSection } from '@/components/auto-reply-settings-section'
@@ -47,7 +36,6 @@ import { SecuritySettings } from '@/components/security-settings'
 import { buttonVariants } from '@imapio/ui/components/button'
 import { useAssistants } from '@/hooks/use-assistants'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
-import { useSession } from '@/hooks/use-session'
 import { useT, type TranslationKey } from '@/i18n'
 import { cn } from '@imapio/ui/lib/utils'
 
@@ -55,10 +43,9 @@ type SettingsTab =
   | 'appearance'
   | 'reading'
   | 'actions'
-  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'contacts' | 'trusted-senders' | 'security' | 'assistants' | 'recovery' | 'invitations'
-  | 'domains' | 'mailboxes' | 'addresses' | 'brand' | 'providers'
+  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'contacts' | 'trusted-senders' | 'security' | 'assistants'
 
-type SettingsGroup = 'mail' | 'people' | 'account' | 'app' | 'admin'
+type SettingsGroup = 'mail' | 'people' | 'account' | 'app'
 
 // The phone's section list is long enough to need headings; wider screens keep the plain list
 // beside the section.
@@ -67,12 +54,9 @@ const GROUPS: Array<{ id: SettingsGroup; label: TranslationKey }> = [
   { id: 'people', label: 'settings.group.people' },
   { id: 'account', label: 'settings.group.account' },
   { id: 'app', label: 'settings.group.app' },
-  { id: 'admin', label: 'settings.group.admin' },
 ]
 
 export function SettingsView() {
-  const { session } = useSession()
-  const isAdministrator = session.status === 'authenticated' && session.isAdministrator
   const { section, accountId } = useParams()
   const requested = accountId !== undefined ? 'accounts' : section
   const currentTabRef = useRef<HTMLAnchorElement>(null)
@@ -99,17 +83,6 @@ export function SettingsView() {
     { id: 'security', label: 'settings.section.security', group: 'account' },
     ...(showAssistants
       ? [{ id: 'assistants' as const, label: 'settings.section.assistants' as const, group: 'account' as const }]
-      : []),
-    ...(isAdministrator
-      ? [
-          { id: 'domains' as const, label: 'settings.section.domains' as const, group: 'admin' as const },
-          { id: 'mailboxes' as const, label: 'settings.section.mailboxes' as const, group: 'admin' as const },
-          { id: 'addresses' as const, label: 'settings.section.addresses' as const, group: 'admin' as const },
-          { id: 'brand' as const, label: 'settings.section.brand' as const, group: 'admin' as const },
-          { id: 'providers' as const, label: 'settings.section.providers' as const, group: 'admin' as const },
-          { id: 'invitations' as const, label: 'settings.section.invitations' as const, group: 'admin' as const },
-          { id: 'recovery' as const, label: 'settings.section.recovery' as const, group: 'admin' as const },
-        ]
       : []),
   ]
   const tab = tabs.find((item) => item.id === requested)?.id
@@ -178,13 +151,6 @@ export function SettingsView() {
       {tab === 'trusted-senders' && <TrustedSendersSection />}
       {tab === 'security' && <SecuritySettings />}
       {tab === 'assistants' && <AssistantsSettingsSection assistants={assistants} />}
-      {tab === 'domains' && isAdministrator && <DomainsSection />}
-      {tab === 'mailboxes' && isAdministrator && <MailboxesSection />}
-      {tab === 'addresses' && isAdministrator && <AddressesSection />}
-      {tab === 'brand' && isAdministrator && <BrandSection />}
-      {tab === 'providers' && isAdministrator && <ProvidersSection />}
-      {tab === 'invitations' && isAdministrator && <InvitationsSection />}
-      {tab === 'recovery' && isAdministrator && <AccountRecoverySection />}
     </main>
   )
 
@@ -226,14 +192,8 @@ export function SettingsView() {
           aria-label={t('settings.view.sections')}
         >
           <ul className="flex gap-0.5 md:flex-col">
-            {tabs.map((item, index) => (
-              <Fragment key={item.id}>
-              {item.group === 'admin' && tabs[index - 1]?.group !== 'admin' && (
-                <li className="hidden px-2.5 text-xs font-medium text-muted-foreground md:mt-3 md:block md:border-t md:pt-3 md:pb-1">
-                  {t('settings.group.admin')}
-                </li>
-              )}
-              <li className="shrink-0">
+            {tabs.map((item) => (
+              <li key={item.id} className="shrink-0">
                 <Link
                   ref={tab === item.id ? currentTabRef : undefined}
                   to={`/settings/${item.id}`}
@@ -247,7 +207,6 @@ export function SettingsView() {
                   {t(item.label)}
                 </Link>
               </li>
-              </Fragment>
             ))}
           </ul>
         </nav>

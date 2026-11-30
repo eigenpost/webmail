@@ -5,7 +5,7 @@
 import { act, render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyContext, type NotifyInput } from '@/context/notify-context'
+import { NotifyContext, type NotifyInput } from '@imapio/ui/lib/notify'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { SessionContext, type SessionContextValue } from '@/context/session-context'
 import { useNotifier } from '@/hooks/use-notifier'

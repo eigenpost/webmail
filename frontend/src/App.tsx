@@ -10,15 +10,15 @@ import {
   useSearchParams,
 } from 'react-router'
 import { ConnectionBanner } from '@/components/connection-banner'
-import { LoginScreen } from '@/components/login-screen'
-import { NotifyProvider } from '@/components/notice-host'
+import { LoginScreen } from '@imapio/session/login-screen'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { Notifier } from '@/components/notifier'
 import { AcceptInvitationScreen } from '@/components/accept-invitation-screen'
 import { AssistantConsentScreen } from '@/components/assistant-consent-screen'
 import { ConfirmRecoveryScreen } from '@/components/confirm-recovery-screen'
 import { ForgotPasswordScreen } from '@/components/forgot-password-screen'
 import { ResetPasswordScreen } from '@/components/reset-password-screen'
-import { ProtectedRoute } from '@/components/protected-route'
+import { ProtectedRoute } from '@imapio/session/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { ShortcutsProvider } from '@/components/shortcuts-dialog'
 import { UpdateNotice } from '@/components/update-notice'
@@ -36,7 +36,8 @@ import { usePushOpen } from '@/hooks/use-push-open'
 import { useSession } from '@/hooks/use-session'
 import { readLastFolder } from '@/lib/last-folder'
 import { readLastMailUrl } from '@/lib/last-mail-url'
-import { mailPath, parseMailRoute, safeReturnTo } from '@/lib/mail-route'
+import { mailPath, parseMailRoute } from '@/lib/mail-route'
+import { safeReturnTo } from '@imapio/session/return-to'
 import { parseComposePath, parseReadPath } from '@/lib/read-window'
 import type { AccountListItem } from '@imapio/api/types'
 
@@ -240,6 +241,12 @@ function AccountRedirect() {
   return <Navigate to={`/settings/accounts/${encodeURIComponent(accountId)}`} replace />
 }
 
+/** Notices, with the Z keycap on Undo while keyboard shortcuts are on. */
+function Notices({ children }: { children: ReactNode }) {
+  const shortcuts = usePreference('shortcuts')
+  return <NotifyProvider shortcuts={shortcuts}>{children}</NotifyProvider>
+}
+
 /** The trusted senders of whoever is signed in, started afresh per user. */
 function UserTrustedSenders({ children }: { children: ReactNode }) {
   const { session } = useSession()
@@ -258,7 +265,7 @@ function App() {
                 by the URL (`q`), and a transition dropped keys typed faster than it settled;
                 keys pressed right after a folder click acted on the old folder (R14). */}
             <BrowserRouter useTransitions={false}>
-              <NotifyProvider>
+              <Notices>
                 <TabNotifier />
                 <PushOpen />
                 <UpdateNotice />
@@ -359,7 +366,7 @@ function App() {
                     </Routes>
                   </ShortcutsProvider>
                 </UserTrustedSenders>
-              </NotifyProvider>
+              </Notices>
             </BrowserRouter>
           </LanguageRoot>
         </PreferencesProvider>

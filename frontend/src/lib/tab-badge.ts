@@ -3,7 +3,7 @@
  * the current icon (the brand's logo, else Imapio's) with a small count drawn over it. At 0
  * both go back to what `/brand.js` sets.
  */
-import { brand } from '@/lib/brand'
+import { brand } from '@imapio/session/brand'
 
 const SIZE = 64
 const BADGE_FILL = '#e5484d'

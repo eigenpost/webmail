@@ -24,7 +24,7 @@ import {
   viewableType,
 } from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
-import { formatFullDate } from '@/lib/format-date'
+import { formatFullDate } from '@imapio/i18n/format-date'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
@@ -52,7 +52,7 @@ import type {
   OriginAction,
 } from '@imapio/api/types'
 import { rowKey } from '@/components/message-list/list-state'
-import type { NotifyInput } from '@/context/notify-context'
+import type { NotifyInput } from '@imapio/ui/lib/notify'
 import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
 import { useContacts } from '@/hooks/use-contacts'
 import { senderAddress } from '@/lib/sender-address'

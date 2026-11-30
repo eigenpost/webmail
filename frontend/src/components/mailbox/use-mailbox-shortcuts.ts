@@ -3,7 +3,7 @@ import type { MessageListHandle } from '@/components/message-list'
 import { keyOf, type ListRow } from '@/components/message-list/list-state'
 import type { RowAction } from '@/components/message-list/types'
 import type { MessageViewHandle } from '@/components/message-view'
-import { useUndoKey } from '@/context/notify-context'
+import { useUndoKey } from '@imapio/ui/lib/notify'
 import { useShowShortcuts } from '@/context/shortcuts-context'
 import { useGlobalShortcuts } from '@/hooks/use-global-shortcuts'
 

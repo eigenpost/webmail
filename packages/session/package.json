@@ -1,0 +1,53 @@
+{
+  "name": "@imapio/session",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./auth-shell": "./src/auth-shell.tsx",
+    "./brand": "./src/brand.ts",
+    "./brand-logo": "./src/brand-logo.tsx",
+    "./login-form": "./src/login-form.tsx",
+    "./login-screen": "./src/login-screen.tsx",
+    "./protected-route": "./src/protected-route.tsx",
+    "./provider-buttons": "./src/provider-buttons.tsx",
+    "./provider-sign-in": "./src/provider-sign-in.ts",
+    "./return-to": "./src/return-to.ts",
+    "./session-context": "./src/session-context.tsx",
+    "./session-state": "./src/session-state.ts",
+    "./sign-in-messages": "./src/sign-in-messages.ts",
+    "./two-factor-challenge": "./src/two-factor-challenge.tsx",
+    "./use-session": "./src/use-session.ts",
+    "./use-sign-in-providers": "./src/use-sign-in-providers.ts"
+  },
+  "scripts": {
+    "lint": "oxlint",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@imapio/api": "workspace:*",
+    "@imapio/i18n": "workspace:*",
+    "@imapio/ui": "workspace:*",
+    "lucide-react": "^1.25.0"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "react-router": "^8.3.0"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^7.0.0",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "oxlint": "^1.71.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "react-router": "^8.3.0",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.1",
+    "vitest": "^4.1.10"
+  }
+}

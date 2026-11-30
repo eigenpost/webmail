@@ -13,14 +13,18 @@ COPY frontend/package.json frontend/
 COPY packages/ui/package.json packages/ui/
 COPY packages/api/package.json packages/api/
 COPY packages/i18n/package.json packages/i18n/
+COPY packages/session/package.json packages/session/
+COPY admin/package.json admin/
 RUN pnpm install --frozen-lockfile
 COPY packages/ packages/
 COPY frontend/ frontend/
+COPY admin/ admin/
 # Same origin as the API: requests go to /api/... on the site itself.
 ENV VITE_API_BASE_URL=""
 RUN pnpm --filter frontend build
+RUN pnpm --filter admin build
 # Gzipped copies next to the text files; the backend sends them to clients that take gzip.
-RUN find frontend/dist -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.json' \) \
+RUN find frontend/dist admin/dist -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.json' \) \
       -exec sh -c 'gzip -9 -c "$1" > "$1.gz"' _ {} \;
 
 FROM --platform=$BUILDPLATFORM golang:1.25 AS build
@@ -35,6 +39,9 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/imapio /imapio
 COPY --from=web /app/frontend/dist /web
 ENV IMAPIO_WEB_DIR=/web
+# Served only on the hosts admin.hosts lists.
+COPY --from=web /app/admin/dist /web-admin
+ENV IMAPIO_ADMIN_WEB_DIR=/web-admin
 USER nonroot
 EXPOSE 8080
 ENTRYPOINT ["/imapio"]

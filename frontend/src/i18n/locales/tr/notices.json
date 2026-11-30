@@ -1,11 +1,9 @@
 {
-  "notices.undo": "Geri al",
   "notices.open": "Aç",
   "notices.newMail": "Yeni posta",
   "notices.newMessages_one": "{{count}} yeni ileti",
   "notices.newMessages_other": "{{count}} yeni ileti",
   "notices.unavailable.noInbox": "Bu hesapta Gelen kutusu yok",
-  "notices.unavailable.offline": "Çevrim dışı",
   "notices.update.available": "Güncelleme mevcut",
   "notices.update.reload": "Yeniden yükle",
   "notices.unavailable.noFilters": "Bu hesapta filtre yok"

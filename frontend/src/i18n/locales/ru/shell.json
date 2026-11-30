@@ -148,8 +148,6 @@
   "shell.copyTo.failed": "Не удалось скопировать это сообщение",
   "shell.copyTo.copied": "Скопировано в «{{folder}}»",
   "shell.copyTo.label": "Копировать в",
-  "shell.copyText.copied": "Скопировано",
-  "shell.copyText.failed": "Не удалось скопировать",
   "shell.addContact.added": "Добавлено в контакты",
   "shell.addContact.exists": "Уже есть в контактах",
   "shell.addContact.failed": "Что-то пошло не так",

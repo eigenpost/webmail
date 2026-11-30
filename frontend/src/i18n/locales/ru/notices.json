@@ -1,5 +1,4 @@
 {
-  "notices.undo": "Отменить",
   "notices.open": "Открыть",
   "notices.newMail": "Новая почта",
   "notices.newMessages_one": "{{count}} новое сообщение",
@@ -7,7 +6,6 @@
   "notices.newMessages_many": "{{count}} новых сообщений",
   "notices.newMessages_other": "{{count}} нового сообщения",
   "notices.unavailable.noInbox": "В этой учётной записи нет папки «Входящие»",
-  "notices.unavailable.offline": "Не в сети",
   "notices.update.available": "Доступно обновление",
   "notices.update.reload": "Перезагрузить",
   "notices.unavailable.noFilters": "В этой учётной записи нет фильтров"

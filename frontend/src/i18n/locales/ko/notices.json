@@ -1,10 +1,8 @@
 {
-  "notices.undo": "실행 취소",
   "notices.open": "열기",
   "notices.newMail": "새 메일",
   "notices.newMessages_other": "새 메시지 {{count}}개",
   "notices.unavailable.noInbox": "이 계정에는 받은편지함이 없습니다",
-  "notices.unavailable.offline": "오프라인",
   "notices.update.available": "업데이트 사용 가능",
   "notices.update.reload": "새로고침",
   "notices.unavailable.noFilters": "이 계정에는 필터가 없습니다"

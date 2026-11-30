@@ -27,5 +27,7 @@
   "notices.errors.verification_required": "続けるには、もう一度確認してください。",
   "notices.errors.wrong_address": "このメールボックスは、それ自身のアドレスでログインします。",
   "notices.errors.schedule_busy": "現在送信中です",
-  "notices.errors.filter_action_unavailable": "このメールサーバーでは利用できません"
+  "notices.errors.filter_action_unavailable": "このメールサーバーでは利用できません",
+  "notices.undo": "元に戻す",
+  "notices.unavailable.offline": "オフライン"
 }

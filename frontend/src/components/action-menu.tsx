@@ -12,10 +12,10 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@imapio/ui/components/context-menu'
-import { UnavailableMenuItem } from '@/components/unavailable'
+import { UnavailableMenuItem } from '@imapio/ui/components/unavailable'
 import { ActionSheet } from '@/components/action-sheet'
 import { DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@imapio/ui/components/dropdown-menu'
-import { useTouch } from '@/hooks/use-touch'
+import { useTouch } from '@imapio/ui/hooks/use-touch'
 
 export interface MenuAction {
   id: string

@@ -14,7 +14,7 @@
  * ticked until the person unticks it. A folder renamed or deleted on the server drops out of the
  * choice with the next change.
  */
-import { brand } from '@/lib/brand'
+import { brand } from '@imapio/session/brand'
 import { useId, useState } from 'react'
 import { ChoiceGroup } from '@/components/preference-choice-group'
 import { Button } from '@imapio/ui/components/button'
@@ -22,8 +22,8 @@ import { Checkbox } from '@imapio/ui/components/checkbox'
 import { Label } from '@imapio/ui/components/label'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { Switch } from '@imapio/ui/components/switch'
-import { UnavailableIf } from '@/components/unavailable'
-import { useNotify } from '@/context/notify-context'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { usePreferences } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'

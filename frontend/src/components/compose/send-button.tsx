@@ -18,10 +18,10 @@ import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
-import { UnavailableMenuItem } from '@/components/unavailable'
+import { UnavailableMenuItem } from '@imapio/ui/components/unavailable'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
-import { formatLocale, formatSendTime, type Clock } from '@/lib/format-date'
+import { formatLocale, formatSendTime, type Clock } from '@imapio/i18n/format-date'
 import { isSchedulable, mondayMorning, tomorrowMorning } from '@/lib/schedule-times'
 
 export interface SendButtonProps {

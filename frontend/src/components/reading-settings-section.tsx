@@ -16,7 +16,7 @@ import { formatBytes } from '@/lib/mime'
 import { MARK_READ_SECONDS, preferenceOf } from '@/lib/preferences'
 import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
 import { cn } from '@imapio/ui/lib/utils'
-import { brand } from '@/lib/brand'
+import { brand } from '@imapio/session/brand'
 import { useT } from '@/i18n'
 
 const AFTER_MOVE: Array<Choice<'afterMove'>> = [

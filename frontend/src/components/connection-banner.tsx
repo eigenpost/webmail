@@ -3,7 +3,7 @@ import { Notice } from '@imapio/ui/components/notice'
 import { useConnection } from '@/context/connection-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT, type Translate } from '@/i18n'
-import { formatCompactTimestamp, type Clock } from '@/lib/format-date'
+import { formatCompactTimestamp, type Clock } from '@imapio/i18n/format-date'
 import { readOfflineSession } from '@/lib/offline-session'
 
 const OFFSET = '--app-top-offset'

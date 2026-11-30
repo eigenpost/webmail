@@ -1,0 +1,195 @@
+/**
+ * `LoginForm` signs in with email and password only; the
+ * backend finds the mail servers. Errors stay inline: `invalid_credentials` is one
+ * generic message, `too_many_attempts` says when to retry (from `Retry-After`).
+ * `initialError` carries a message from a cancelled 2FA step (`LoginScreen`).
+ *
+ * On `two_factor_required`, transitions `session-context.tsx` to `two-factor-pending`
+ * (`TwoFactorChallenge` then takes over). On `ok`, fetches the full session (the login
+ * result lacks `isAdministrator`/`twoFactorEnabled`), transitions to `authenticated` and
+ * navigates to the `returnTo` query param if present or `/` otherwise.
+ *
+ * Both provider buttons sit under the form, one the operator didn't set up disabled. An address
+ * that belongs to a provider set up here (`useProviderMatch`) swaps the password field for that
+ * provider's button, and submitting the form then starts that provider's sign-in.
+ */
+import { safeReturnTo } from './return-to'
+import { useId, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { AuthShell } from './auth-shell'
+import { ProviderButton, ProviderButtons } from './provider-buttons'
+import { Button, buttonVariants } from '@imapio/ui/components/button'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
+import { useSession } from './use-session'
+import { useProviderMatch, useSignInProviders } from './use-sign-in-providers'
+import { startProviderFlow } from './provider-sign-in'
+import { useT, type Translate } from '@imapio/i18n'
+import { ApiError, getSession, login, setAccessToken } from '@imapio/api'
+import type { LoginRequest } from '@imapio/api/types'
+import { tooManyAttemptsText } from './sign-in-messages'
+
+const initialFormState = { email: '', password: '' }
+
+function loginErrorText(err: unknown, t: Translate): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'invalid_credentials':
+        return t('auth.login.wrongCredentials')
+      case 'too_many_attempts':
+        return tooManyAttemptsText(err.retryAfterSeconds)
+      case 'imap_unavailable':
+        return t('auth.errors.serverUnreachable')
+      case 'administrator_required':
+        return t('auth.errors.administratorRequired')
+    }
+  }
+  return t('auth.errors.signInFailed')
+}
+
+/** The sentence with the address as a link where the language puts it. */
+function SignInAt({ t, href }: { t: Translate; href: string }) {
+  const [before, after = ''] = t('auth.login.signInAt').split('{{link}}')
+  return (
+    <>
+      {before}
+      <a href={href} className="underline">
+        {href.replace(/^https?:\/\//, '')}
+      </a>
+      {after}
+    </>
+  )
+}
+
+export interface LoginFormProps {
+  /** Shown until the next submit: why the user is back at this step (a cancelled 2FA step). */
+  initialError?: string | null
+  /** Where this mailbox signs in, when a provider sign-in came back with `wrong_address`. */
+  initialSignInAt?: string | null
+  /** Offers "Forgot password?": the app has the screens for it. */
+  forgotPassword?: boolean
+}
+
+export function LoginForm({ initialError = null, initialSignInAt = null, forgotPassword = true }: LoginFormProps = {}) {
+  const { setAuthenticated, setTwoFactorPending } = useSession()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const formId = useId()
+  const t = useT()
+
+  const [form, setForm] = useState(initialFormState)
+  const [submitting, setSubmitting] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(initialError)
+  const [signInAt, setSignInAt] = useState<string | null>(initialSignInAt)
+  const providers = useSignInProviders()
+  // Only a provider set up here takes over; one that isn't leaves the password, its button disabled.
+  const match = useProviderMatch(form.email, providers)
+  const matched = match?.configured === true ? match.provider : null
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (matched !== null) {
+      startProviderFlow(matched, { intent: 'signin', email: form.email })
+      return
+    }
+    setErrorMessage(null)
+    setSignInAt(null)
+    setSubmitting(true)
+
+    const request: LoginRequest = { email: form.email.trim(), password: form.password }
+
+    try {
+      const result = await login(request)
+
+      if (result.status === 'two_factor_required') {
+        setTwoFactorPending(result.pendingLoginToken)
+        return
+      }
+
+      // result.status === 'ok' — fetch the full session (see module doc comment).
+      const session = await getSession()
+      setAccessToken(session.accessToken)
+      setAuthenticated(session.userId, session.isAdministrator, session.twoFactorEnabled)
+
+      navigate(safeReturnTo(searchParams.get('returnTo')), { replace: true })
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'wrong_address' && err.signInAt) setSignInAt(err.signInAt)
+      else setErrorMessage(loginErrorText(err, t))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <AuthShell title={t('auth.actions.signIn')}>
+      {signInAt !== null && (
+        <Notice tone="neutral" className="mb-4">
+          <SignInAt t={t} href={signInAt} />
+        </Notice>
+      )}
+      {errorMessage && (
+        <Notice tone="danger" className="mb-4">
+          {errorMessage}
+        </Notice>
+      )}
+
+      <form id={formId} className="flex flex-col gap-3" onSubmit={handleSubmit}>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${formId}-email`}>{t('auth.fields.email')}</Label>
+          <Input
+            id={`${formId}-email`}
+            type="email"
+            required
+            value={form.email}
+            onChange={(event) => setForm((prev) => ({ ...prev, email: event.target.value }))}
+            disabled={submitting}
+            autoComplete="username"
+          />
+        </div>
+        {matched !== null ? (
+          <ProviderButton
+            provider={matched}
+            intent="signin"
+            email={form.email}
+            variant="default"
+            className="mt-2 w-full"
+          />
+        ) : (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${formId}-password`}>{t('auth.fields.password')}</Label>
+              <Input
+                id={`${formId}-password`}
+                type="password"
+                required
+                value={form.password}
+                onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))}
+                disabled={submitting}
+                autoComplete="current-password"
+              />
+            </div>
+
+            <Button type="submit" disabled={submitting} className="mt-2 w-full">
+              {submitting ? t('auth.actions.signingIn') : t('auth.actions.signIn')}
+            </Button>
+          </>
+        )}
+      </form>
+      {matched === null && (
+        <>
+          {providers !== null && (
+            <div className="mt-4">
+              <ProviderButtons configured={providers} intent="signin" email={form.email} disabled={submitting} />
+            </div>
+          )}
+          {forgotPassword && (
+            <Link to="/forgot-password" className={buttonVariants({ variant: 'link', className: 'mt-2 w-full' })}>
+              {t('auth.login.forgotPassword')}
+            </Link>
+          )}
+        </>
+      )}
+    </AuthShell>
+  )
+}

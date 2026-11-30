@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { AuthShell } from '@/components/auth-shell'
+import { AuthShell } from '@imapio/session/auth-shell'
 import { Button, buttonVariants } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'

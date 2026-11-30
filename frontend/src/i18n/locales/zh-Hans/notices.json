@@ -1,10 +1,8 @@
 {
-  "notices.undo": "撤销",
   "notices.open": "打开",
   "notices.newMail": "新邮件",
   "notices.newMessages_other": "{{count}} 封新邮件",
   "notices.unavailable.noInbox": "此账户没有收件箱",
-  "notices.unavailable.offline": "离线",
   "notices.update.available": "有可用更新",
   "notices.update.reload": "重新加载",
   "notices.unavailable.noFilters": "此账户没有过滤规则"

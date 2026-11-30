@@ -1,7 +1,7 @@
 import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { SecuritySettings } from '@/components/security-settings'
 import { useSession } from '@/hooks/use-session'
 import {

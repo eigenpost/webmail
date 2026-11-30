@@ -27,5 +27,7 @@
   "notices.errors.verification_required": "Bestätigen Sie erneut, um fortzufahren.",
   "notices.errors.wrong_address": "Dieses Postfach meldet sich mit seiner eigenen Adresse an.",
   "notices.errors.schedule_busy": "Wird gerade gesendet",
-  "notices.errors.filter_action_unavailable": "Von diesem Mailserver nicht angeboten"
+  "notices.errors.filter_action_unavailable": "Von diesem Mailserver nicht angeboten",
+  "notices.undo": "Rückgängig",
+  "notices.unavailable.offline": "Offline"
 }

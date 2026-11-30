@@ -1,5 +1,5 @@
 import type { Dispatch, RefObject } from 'react'
-import type { useUndoKey, NotifyInput } from '@/context/notify-context'
+import type { useUndoKey, NotifyInput } from '@imapio/ui/lib/notify'
 import type { useT } from '@/i18n'
 import { ApiError, BULK_ACTION_MAX_TARGETS, bulkMessageAction, isUidValidityChanged, isUidValidityChangedResult } from '@/lib/api'
 import type { BulkTarget, MessageRef } from '@imapio/api/types'

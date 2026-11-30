@@ -171,6 +171,7 @@ test-backend:
 test-frontend:
 	cd frontend && node scripts/i18n-check.ts --complete
 	cd frontend && timeout 600 pnpm exec vitest run
+	cd admin && timeout 600 pnpm exec vitest run
 
 # Runs in backend/compose.test.yaml's own network and always tears it down.
 test-integration:

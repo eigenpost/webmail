@@ -4,13 +4,15 @@
  * `AppPhrases` (`declare module '@imapio/i18n'`). TypeScript can't glob, so each file is listed by
  * hand; a file left off a list still translates at runtime but its keys don't type-check.
  */
+import type auth from '../locales/en/auth.json'
 import type common from '../locales/en/common.json'
 import type notices from '../locales/en/notices.json'
+import type shell from '../locales/en/shell.json'
 
 /** An app's own English phrases, merged in by the app; empty in the package itself. */
 export interface AppPhrases {}
 
-type English = typeof common & typeof notices & AppPhrases
+type English = typeof auth & typeof common & typeof notices & typeof shell & AppPhrases
 
 // One suffix at a time: a pattern ending in literal text is matched from the end, so a key with
 // underscores of its own (`a_b_one`) still loses only its plural suffix.

@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { ScheduledBar, type ScheduledBarProps } from '@/components/scheduled-bar'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'

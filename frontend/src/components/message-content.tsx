@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { DownloadIcon, ExternalLinkIcon, FileArchiveIcon, FileIcon, FileTextIcon, ImageIcon, XIcon } from 'lucide-react'
 import { ActionMenu } from '@/components/action-menu'
-import { UnavailableIf } from '@/components/unavailable'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useT } from '@/i18n'
 import { formatBytes } from '@/lib/mime'
 import { buildMailDocument, type MailTheme } from '@/lib/sanitize-mail'

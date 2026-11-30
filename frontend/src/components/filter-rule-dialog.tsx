@@ -9,7 +9,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { PlusIcon, XIcon } from 'lucide-react'
 import { ChoiceGroup } from '@/components/preference-choice-group'
-import { UnavailableIf } from '@/components/unavailable'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { Button } from '@imapio/ui/components/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
 import { Input } from '@imapio/ui/components/input'

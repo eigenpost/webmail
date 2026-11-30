@@ -127,8 +127,6 @@
   "shell.copyTo.failed": "이 메시지를 복사하지 못했습니다",
   "shell.copyTo.copied": "{{folder}}(으)로 복사됨",
   "shell.copyTo.label": "복사",
-  "shell.copyText.copied": "복사됨",
-  "shell.copyText.failed": "복사하지 못했습니다",
   "shell.addContact.added": "연락처에 추가됨",
   "shell.addContact.exists": "이미 연락처에 있음",
   "shell.addContact.failed": "문제가 발생했습니다",

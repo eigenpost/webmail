@@ -141,8 +141,6 @@
   "shell.copyTo.failed": "Impossibile copiare questo messaggio",
   "shell.copyTo.copied": "Copiato in {{folder}}",
   "shell.copyTo.label": "Copia in",
-  "shell.copyText.copied": "Copiato",
-  "shell.copyText.failed": "Impossibile copiare",
   "shell.addContact.added": "Aggiunto ai contatti",
   "shell.addContact.exists": "Già nei contatti",
   "shell.addContact.failed": "Qualcosa è andato storto",

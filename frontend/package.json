@@ -17,6 +17,7 @@
   "dependencies": {
     "@imapio/api": "workspace:*",
     "@imapio/i18n": "workspace:*",
+    "@imapio/session": "workspace:*",
     "@imapio/ui": "workspace:*",
     "@base-ui/react": "^1.6.0",
     "@tailwindcss/vite": "^4.3.3",

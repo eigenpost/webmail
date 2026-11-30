@@ -2,7 +2,7 @@
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyContext, type NotifyInput } from '@/context/notify-context'
+import { NotifyContext, type NotifyInput } from '@imapio/ui/lib/notify'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { useEnsureFolder } from '@/hooks/use-ensure-folder'
 import { useFolderOrder } from '@/hooks/use-folder-order'

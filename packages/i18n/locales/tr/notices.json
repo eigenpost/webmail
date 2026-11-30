@@ -27,5 +27,7 @@
   "notices.errors.verification_required": "Devam etmek için yeniden doğrulayın.",
   "notices.errors.wrong_address": "Bu posta kutusunda kendi adresiyle oturum açılır.",
   "notices.errors.schedule_busy": "Şu anda gönderiliyor",
-  "notices.errors.filter_action_unavailable": "Bu posta sunucusu tarafından sunulmuyor"
+  "notices.errors.filter_action_unavailable": "Bu posta sunucusu tarafından sunulmuyor",
+  "notices.undo": "Geri al",
+  "notices.unavailable.offline": "Çevrim dışı"
 }

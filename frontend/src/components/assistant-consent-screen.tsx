@@ -5,7 +5,7 @@
  */
 import { useEffect, useId, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { AuthShell } from '@/components/auth-shell'
+import { AuthShell } from '@imapio/session/auth-shell'
 import { ChoiceGroup } from '@/components/preference-choice-group'
 import { Button, buttonVariants } from '@imapio/ui/components/button'
 import { Checkbox } from '@imapio/ui/components/checkbox'

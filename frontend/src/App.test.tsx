@@ -21,7 +21,7 @@ import type { MessageViewHandle, MessageViewProps } from '@/components/message-v
 import type { ConversationViewProps } from '@/components/conversation-view'
 import { useAccountSwitch } from '@/context/account-switch-context'
 import { useConnection, useMailConnection } from '@/context/connection-context'
-import { useNotify } from '@/context/notify-context'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { useSidebar } from '@imapio/ui/components/sidebar'
 import type { SessionContextValue } from '@/context/session-context'
 import type { Folder, MessageSummary, SearchResult, SendMessageResponse } from '@imapio/api/types'
@@ -41,13 +41,16 @@ vi.mock('@/context/session-context', async () => {
   return { ...actual, SessionProvider: ({ children }: { children: ReactNode }) => children }
 })
 vi.mock('@/hooks/use-session', () => ({ useSession: vi.fn() }))
+// The shared sign-in screens and route guard read the same stubbed session.
+vi.mock('@imapio/session/use-session', async () => ({ useSession: (await import('@/hooks/use-session')).useSession }))
 vi.mock('@/hooks/use-accounts', () => ({ useAccounts: vi.fn() }))
 vi.mock('@/hooks/use-folders', () => ({ useFolders: vi.fn() }))
 vi.mock('@/hooks/use-live-folder', () => ({ useLiveFolder: vi.fn() }))
 vi.mock('@/hooks/use-send-message', () => ({ useSendMessage: vi.fn() }))
 vi.mock('@/hooks/use-signatures', () => ({ useSignatures: () => ({ data: [], error: null, refetch: () => {} }) }))
-vi.mock('@/lib/api', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+// The client itself, so the shared sign-in screen's requests are stubbed too.
+vi.mock('@imapio/api', async () => {
+  const actual = await vi.importActual<typeof import('@imapio/api')>('@imapio/api')
   return {
     ...actual,
     setMessageFlags: vi.fn(),
