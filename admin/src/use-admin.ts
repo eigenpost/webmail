@@ -9,9 +9,17 @@ import { ApiError, listDomains } from '@imapio/api'
 import type { AdminDomain } from '@imapio/api/types'
 import { t as translate, type TranslationKey } from '@/i18n'
 
-/** The text for a failed admin call: the server's message, else `fallback`. */
+/** The text for a failed admin call: the server's message for a refusal, else `fallback`. */
 export function adminErrorText(err: unknown, fallback: TranslationKey): string {
-  return err instanceof ApiError && err.message ? err.message : translate(fallback)
+  if (isMailServerDown(err)) return translate('admin.mailServerUnavailable')
+  // A fault on the server's side says nothing useful ("internal error"); the page's own line does.
+  if (err instanceof ApiError && err.status < 500 && err.message) return err.message
+  return translate(fallback)
+}
+
+/** The mail server didn't answer: not a fault in what was asked, so said plainly. */
+export function isMailServerDown(err: unknown): boolean {
+  return err instanceof ApiError && err.code === 'mail_server_unavailable'
 }
 
 /** A load that answered `404 not_found`: this install has no mail server to manage. */

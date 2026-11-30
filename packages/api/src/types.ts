@@ -892,13 +892,19 @@ export interface ConsentAnswer {
 
 // Administration of the bundled mail server (docs/api/administration.md).
 
-/** `GET /api/v1/admin/domains`, one entry. */
+/** `GET /api/v1/admin/domains`, one entry. Never waits on DNS: readiness is the last check's. */
 export interface AdminDomain {
   domain: string
-  /** The domain's records are set and pass their checks. */
-  ready: boolean
-  /** How many mailboxes it has. */
+  /** The last check found the required records set; `null` when never checked. */
+  ready: boolean | null
+  /** When it was last checked; `null` when never. */
+  checkedAt: string | null
+  /** How many mailboxes have an address in it. */
   mailboxes: number
+  /** Turned off: it refuses mail in and out. */
+  disabled: boolean
+  /** The mailbox taking mail for unknown addresses, or `null`. */
+  catchAll: string | null
 }
 
 /** One area of a domain's DNS check. */
@@ -910,19 +916,169 @@ export interface DomainCheck {
   instructions: string[]
 }
 
-/** `GET /api/v1/admin/domains/{domain}/records`. */
+/** `GET /api/v1/admin/domains/{domain}/records`: no check. */
 export interface DomainRecords {
   /** Each record as it goes in the zone file. */
   records: string[]
+}
+
+/** `GET` and `POST /api/v1/admin/domains/{domain}/checks`. */
+export interface DomainChecks {
+  ready: boolean
+  checkedAt: string
   checks: DomainCheck[]
 }
 
-/** `GET /api/v1/admin/mailboxes?domain=`, one entry. */
+/** How a mail app connects: implicit TLS or STARTTLS. */
+export type ClientSecurity = 'tls' | 'starttls'
+
+export interface ClientEndpoint {
+  host: string
+  port: number
+  security: ClientSecurity
+}
+
+/** `GET /api/v1/admin/domains/{domain}/client-settings`. */
+export interface ClientSettings {
+  imap: ClientEndpoint
+  smtp: ClientEndpoint
+}
+
+/** `GET /api/v1/admin/mailboxes?domain=&q=`, one entry. */
 export interface AdminMailbox {
   address: string
   /** Its extra addresses. */
   addresses: string[]
   disabled: boolean
+}
+
+/** `GET /api/v1/admin/mailboxes/{address}`. Sizes in bytes; a limit of `0` is none. */
+export interface AdminMailboxDetail extends AdminMailbox {
+  /** `""` when unset. */
+  name: string
+  storageUsed: number
+  storageLimit: number
+  /** Messages per day. */
+  sendLimit: number
+  /** First-time recipients per day. */
+  newRecipientLimit: number
+}
+
+/** The body of `PATCH /api/v1/admin/mailboxes/{address}`: only what changes. */
+export interface MailboxLimits {
+  storageLimit?: number
+  sendLimit?: number
+  newRecipientLimit?: number
+}
+
+/**
+ * A sign-in attempt at the mail server, grouped as it groups them: `count` attempts between
+ * `firstAt` and `at`. `result` is `ok` or the server's failure (`badcreds`, `ratelimited`, …).
+ */
+export interface AdminSignIn {
+  address: string
+  result: string
+  at: string
+  firstAt: string
+  count: number
+  remoteIp: string
+  protocol: string
+  mechanism: string
+  userAgent: string
+}
+
+/** `GET /api/v1/admin/queue`, one entry. */
+export interface QueuedMessage {
+  /** The mail server's number, as a string. */
+  id: string
+  from: string
+  to: string
+  subject: string
+  size: number
+  queuedAt: string
+  attempts: number
+  maxAttempts: number
+  nextAttemptAt: string
+  lastAttemptAt: string | null
+  /** One line, or `null`. */
+  lastError: string | null
+  held: boolean
+}
+
+/** `GET /api/v1/admin/queue/history`, one entry. */
+export interface FinishedDelivery {
+  id: string
+  from: string
+  to: string
+  subject: string
+  finishedAt: string
+  delivered: boolean
+  attempts: number
+  lastError: string | null
+}
+
+/** `GET /api/v1/admin/deliverability/blocklists`, one entry. */
+export interface BlocklistStatus {
+  ip: string
+  list: string
+  listed: boolean
+  detail: string
+}
+
+/** `GET /api/v1/admin/deliverability/reports`. */
+export interface DeliverabilityReports {
+  dmarc: Array<{ reporter: string; messages: number; passed: number; failed: number }>
+  tls: Array<{ reporter: string; succeeded: number; failed: number }>
+}
+
+export type AttentionKind = 'domain_not_ready' | 'domain_unchecked' | 'queue_failing' | 'blocklisted' | 'sign_in_failures'
+
+/** Something on the server needing a look. `target` and `count` are `null` when not applicable. */
+export interface AttentionItem {
+  kind: AttentionKind
+  target: string | null
+  count: number | null
+}
+
+/** `GET /api/v1/admin/overview`. */
+export interface AdminOverview {
+  counts: { domains: number; mailboxes: number; aliases: number; administrators: number; queued: number }
+  attention: AttentionItem[]
+  version: string
+}
+
+/** `GET /api/v1/admin/app`. */
+export interface AdminAppInfo {
+  /** Where Open webmail goes; `null` when the operator file doesn't say. */
+  webmailUrl: string | null
+  /** The mail server's version; `null` without a bundled one. */
+  version: string | null
+}
+
+/** `GET /api/v1/admin/users`, one entry. */
+export interface AdminUser {
+  id: string
+  address: string
+  administrator: boolean
+  twoFactor: boolean
+  createdAt: string
+}
+
+/** One change made in the admin app. */
+export interface ActivityEntry {
+  /** The contract doesn't fix its type; it is only used as a key. */
+  id: string | number
+  at: string
+  user: { id: string; address: string }
+  action: string
+  target: string
+}
+
+/** `GET /api/v1/admin/activity`: `next` is the `before` value of the next page, or `null`. */
+export interface ActivityPage {
+  entries: ActivityEntry[]
+  /** Sent back as it came; the contract doesn't fix its type. */
+  next: string | number | null
 }
 
 /** `GET /api/v1/admin/aliases?domain=`, one entry; also the body of POST and PUT. */

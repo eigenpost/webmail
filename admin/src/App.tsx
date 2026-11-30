@@ -17,6 +17,7 @@ import { TooltipProvider } from '@imapio/ui/components/tooltip'
 import { getLanguage, subscribeLanguage } from '@/i18n'
 import { AdminShell, NotAdministrator } from '@/shell'
 import { SECTIONS } from '@/section-list'
+import { applyTheme, useTheme } from '@/device-prefs'
 
 /** `<html lang dir>` and the components' reading direction follow the language showing. */
 function LanguageRoot({ children }: { children: ReactNode }) {
@@ -25,14 +26,19 @@ function LanguageRoot({ children }: { children: ReactNode }) {
   return <DirectionProvider direction={directionOf(active)}>{children}</DirectionProvider>
 }
 
-/** Light or dark as the system is, live; `/theme-init.js` set it before the first paint. */
-function useSystemTheme() {
+/**
+ * Light or dark as chosen on this device, or as the system is, live; `/theme-init.js` set it before
+ * the first paint.
+ */
+function useDeviceTheme() {
+  const theme = useTheme()
   useEffect(() => {
+    applyTheme()
+    if (theme !== 'system') return
     const query = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => document.documentElement.classList.toggle('dark', query.matches)
-    query.addEventListener('change', apply)
-    return () => query.removeEventListener('change', apply)
-  }, [])
+    query.addEventListener('change', applyTheme)
+    return () => query.removeEventListener('change', applyTheme)
+  }, [theme])
 }
 
 /** `/login`: the sign-in screen, or once signed in the page it came from. */
@@ -54,7 +60,7 @@ function AdminGate() {
 }
 
 export function App() {
-  useSystemTheme()
+  useDeviceTheme()
   return (
     <TooltipProvider>
       <SessionProvider>
@@ -70,11 +76,14 @@ export function App() {
                     </ProtectedRoute>
                   }
                 >
-                  <Route index element={<Navigate to={`/${SECTIONS[0].path}`} replace />} />
-                  {SECTIONS.map((section) => (
-                    <Route key={section.path} path={section.path} element={<section.Component />} />
-                  ))}
-                  <Route path="*" element={<Navigate to={`/${SECTIONS[0].path}`} replace />} />
+                  {SECTIONS.map((section) =>
+                    section.path === '' ? (
+                      <Route key="" index element={<section.Component />} />
+                    ) : (
+                      <Route key={section.path} path={section.path} element={<section.Component />} />
+                    ),
+                  )}
+                  <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>
               </Routes>
             </NotifyProvider>

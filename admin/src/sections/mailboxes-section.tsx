@@ -1,10 +1,12 @@
 /**
  * The admin app's Mailboxes page: one domain's mailboxes on the bundled mail server
- * (`?domain=`). A mailbox is added with a password, or by an invitation mailed to the person's
- * current address; each can have its password reset, be disabled and enabled, or be deleted once
- * its address is typed.
+ * (`?domain=`), searchable by any of their addresses. A mailbox is added with a password, or by an
+ * invitation mailed to the person's current address; each can have its password reset, be disabled
+ * and enabled, or be deleted once its address is typed. Its address opens its detail panel.
  */
-import { useCallback, useId, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
+import { SearchIcon } from 'lucide-react'
+import { MailboxDetailSheet } from '@/sections/mailbox-detail'
 import { AdminHeader, AdminListSkeleton, AdminLoadError, DomainPicker } from '@/sections/admin-shared'
 import { adminErrorText, isNoServer, useAdminDomains, useAdminLoad, useDomainParam } from '@/use-admin'
 import { Button } from '@imapio/ui/components/button'
@@ -18,6 +20,7 @@ import { useOfflineReason } from '@/offline'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { ApiError, addMailbox, deleteMailbox, inviteMailbox, listMailboxes, setMailboxDisabled, setMailboxPassword } from '@imapio/api'
 import type { AdminMailbox } from '@imapio/api/types'
+import { cn } from '@imapio/ui/lib/utils'
 import { useT } from '@/i18n'
 
 // A dot-atom local part: the characters an address may carry unquoted, dots only between them.
@@ -31,10 +34,14 @@ export function MailboxesSection() {
   const t = useT()
   const domains = useAdminDomains()
   const [domain, setDomain] = useDomainParam(domains.data)
-  const load = useCallback(() => listMailboxes(domain), [domain])
+  const [search, setSearch] = useState('')
+  const query = useSettled(search.trim(), 250)
+  const load = useCallback(() => listMailboxes(domain, query), [domain, query])
   const mailboxes = useAdminLoad(domain ? load : null)
   const [resetting, setResetting] = useState<AdminMailbox | null>(null)
   const [deleting, setDeleting] = useState<AdminMailbox | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
+  const searchId = useId()
 
   const error = domains.error ?? mailboxes.error
   const retry = domains.error !== null ? domains.reload : mailboxes.reload
@@ -61,8 +68,31 @@ export function MailboxesSection() {
 
       {error === null && (domains.data === null || (domain && mailboxes.data === null)) && <AdminListSkeleton />}
 
+      {domain && !isNoServer(error) && (
+        <div className="flex max-w-sm flex-col gap-1.5">
+          <Label htmlFor={searchId} className="sr-only">
+            {t('admin.mailboxes.search')}
+          </Label>
+          <div className="relative">
+            <SearchIcon aria-hidden="true" className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id={searchId}
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={t('admin.mailboxes.search')}
+              className="ps-8"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
+        </div>
+      )}
+
       {mailboxes.data !== null && mailboxes.data.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t('admin.mailboxes.none')}</p>
+        <p className="text-sm text-muted-foreground" role={query ? 'status' : undefined}>
+          {query ? t('admin.mailboxes.noMatch') : t('admin.mailboxes.none')}
+        </p>
       )}
 
       {mailboxes.data !== null && mailboxes.data.length > 0 && (
@@ -72,6 +102,7 @@ export function MailboxesSection() {
               key={mailbox.address}
               mailbox={mailbox}
               onChanged={mailboxes.reload}
+              onOpen={() => setOpen(mailbox.address)}
               onReset={() => setResetting(mailbox)}
               onDelete={() => setDeleting(mailbox)}
             />
@@ -79,6 +110,7 @@ export function MailboxesSection() {
         </ul>
       )}
 
+      <MailboxDetailSheet address={open} onClose={() => setOpen(null)} onChanged={mailboxes.reload} />
       <ResetPasswordDialog mailbox={resetting} onClose={() => setResetting(null)} />
       <DeleteMailboxDialog
         mailbox={deleting}
@@ -92,14 +124,26 @@ export function MailboxesSection() {
   )
 }
 
+/** `value` once it has stopped changing for `ms`, so a search isn't sent on every key. */
+function useSettled(value: string, ms: number): string {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), ms)
+    return () => window.clearTimeout(timer)
+  }, [value, ms])
+  return settled
+}
+
 function MailboxRow({
   mailbox,
   onChanged,
+  onOpen,
   onReset,
   onDelete,
 }: {
   mailbox: AdminMailbox
   onChanged: () => void
+  onOpen: () => void
   onReset: () => void
   onDelete: () => void
 }) {
@@ -125,7 +169,17 @@ function MailboxRow({
     <li className="flex flex-col gap-2 rounded-lg border p-3 text-sm sm:flex-row sm:items-center sm:gap-3">
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex flex-wrap items-center gap-2">
-          <span className={mailbox.disabled ? 'break-all text-muted-foreground' : 'break-all'}>{mailbox.address}</span>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            className={cn(
+              'rounded-sm text-start break-all underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring',
+              mailbox.disabled && 'text-muted-foreground',
+            )}
+            onClick={onOpen}
+          >
+            {mailbox.address}
+          </button>
           {mailbox.disabled && (
             <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
               {t('admin.mailboxes.disabled')}

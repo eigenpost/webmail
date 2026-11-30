@@ -1,13 +1,27 @@
 // The administrators' dashboard of the bundled mail server: domains, mailboxes, addresses, aliases,
-// brands and sign-in providers (docs/api/administration.md).
+// brands, sign-in providers, outgoing mail, deliverability, sign-ins, administrators and activity
+// (docs/api/administration.md).
 import type {
+  ActivityPage,
   AdminAlias,
+  AdminAppInfo,
   AdminBrand,
   AdminBrandFields,
   AdminDomain,
   AdminMailbox,
+  AdminMailboxDetail,
+  AdminOverview,
   AdminProvider,
+  AdminSignIn,
+  AdminUser,
+  BlocklistStatus,
+  ClientSettings,
+  DeliverabilityReports,
+  DomainChecks,
   DomainRecords,
+  FinishedDelivery,
+  MailboxLimits,
+  QueuedMessage,
   ProviderSettings,
   ProviderTestResult,
   SignInProvider,
@@ -48,17 +62,69 @@ export async function removeDomain(domain: string, baseUrl: string = DEFAULT_BAS
   await call(`/domains/${part(domain)}`, { method: 'DELETE' }, baseUrl)
 }
 
-/** GET /api/v1/admin/domains/{domain}/records: the records to set and how each area checks out. */
+/** GET /api/v1/admin/domains/{domain}/records: the records to set, without checking them. */
 export async function getDomainRecords(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<DomainRecords> {
   const response = await call(`/domains/${part(domain)}/records`, { method: 'GET' }, baseUrl)
   const body = (await response.json()) as Partial<DomainRecords>
-  return { records: body.records ?? [], checks: body.checks ?? [] }
+  return { records: body.records ?? [] }
 }
 
-/** GET /api/v1/admin/mailboxes?domain=. */
-export async function listMailboxes(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminMailbox[]> {
-  const response = await call(`/mailboxes?domain=${part(domain)}`, { method: 'GET' }, baseUrl)
+/** GET /api/v1/admin/domains/{domain}/checks: the last result when recent, else waits for a check. */
+export async function getDomainChecks(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<DomainChecks> {
+  const response = await call(`/domains/${part(domain)}/checks`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as DomainChecks
+}
+
+/** POST /api/v1/admin/domains/{domain}/checks: checks afresh. */
+export async function recheckDomain(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<DomainChecks> {
+  const response = await call(`/domains/${part(domain)}/checks`, { method: 'POST' }, baseUrl)
+  return (await response.json()) as DomainChecks
+}
+
+/** PUT /api/v1/admin/domains/{domain}/catch-all: the mailbox for unknown addresses, or none. */
+export async function setCatchAll(domain: string, mailbox: string | null, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/domains/${part(domain)}/catch-all`, json('PUT', { mailbox }), baseUrl)
+}
+
+/** POST /api/v1/admin/domains/{domain}/disabled: turning off needs the domain typed as `confirm`. */
+export async function setDomainDisabled(
+  domain: string,
+  disabled: boolean,
+  confirm?: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  await call(`/domains/${part(domain)}/disabled`, json('POST', confirm === undefined ? { disabled } : { disabled, confirm }), baseUrl)
+}
+
+/** GET /api/v1/admin/domains/{domain}/client-settings: what a mail app needs to connect. */
+export async function getClientSettings(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<ClientSettings> {
+  const response = await call(`/domains/${part(domain)}/client-settings`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as ClientSettings
+}
+
+/** GET /api/v1/admin/mailboxes?domain=&q=: `q` matches any of a mailbox's addresses. */
+export async function listMailboxes(domain: string, q: string = '', baseUrl: string = DEFAULT_BASE_URL): Promise<AdminMailbox[]> {
+  const query = q ? `&q=${part(q)}` : ''
+  const response = await call(`/mailboxes?domain=${part(domain)}${query}`, { method: 'GET' }, baseUrl)
   return (await response.json()) as AdminMailbox[]
+}
+
+/** GET /api/v1/admin/mailboxes/{address}. */
+export async function getMailbox(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminMailboxDetail> {
+  const response = await call(`/mailboxes/${part(address)}`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as AdminMailboxDetail
+}
+
+/** PATCH /api/v1/admin/mailboxes/{address}: its storage and sending limits; answers the mailbox. */
+export async function patchMailbox(address: string, limits: MailboxLimits, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminMailboxDetail> {
+  const response = await call(`/mailboxes/${part(address)}`, json('PATCH', limits), baseUrl)
+  return (await response.json()) as AdminMailboxDetail
+}
+
+/** GET /api/v1/admin/mailboxes/{address}/sign-ins: newest first, at most 50. */
+export async function listMailboxSignIns(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminSignIn[]> {
+  const response = await call(`/mailboxes/${part(address)}/sign-ins`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as AdminSignIn[]
 }
 
 /** POST /api/v1/admin/mailboxes with a password. */
@@ -178,4 +244,95 @@ export async function putProvider(
 /** DELETE /api/v1/admin/providers/{provider}: back to the operator file's settings, or off. */
 export async function deleteProvider(provider: SignInProvider, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/providers/${part(provider)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** GET /api/v1/admin/sign-ins?result=: the mail server's sign-in attempts, failed first. */
+export async function listSignIns(result: 'failed' | 'all', baseUrl: string = DEFAULT_BASE_URL): Promise<AdminSignIn[]> {
+  const response = await call(`/sign-ins?result=${result}`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as AdminSignIn[]
+}
+
+/** GET /api/v1/admin/queue: the messages waiting to leave. */
+export async function listQueue(baseUrl: string = DEFAULT_BASE_URL): Promise<QueuedMessage[]> {
+  const response = await call('/queue', { method: 'GET' }, baseUrl)
+  return (await response.json()) as QueuedMessage[]
+}
+
+/** POST /api/v1/admin/queue/{id}/retry: tries now. */
+export async function retryQueued(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/queue/${part(id)}/retry`, { method: 'POST' }, baseUrl)
+}
+
+/** POST /api/v1/admin/queue/{id}/held: hold or release. */
+export async function setQueuedHeld(id: string, held: boolean, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/queue/${part(id)}/held`, json('POST', { held }), baseUrl)
+}
+
+/** DELETE /api/v1/admin/queue/{id}: removed without a bounce. */
+export async function removeQueued(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/queue/${part(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** GET /api/v1/admin/queue/history?days=: finished deliveries, failed first; `days` 1–30. */
+export async function listQueueHistory(days: number, baseUrl: string = DEFAULT_BASE_URL): Promise<FinishedDelivery[]> {
+  const response = await call(`/queue/history?days=${days}`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as FinishedDelivery[]
+}
+
+/** GET /api/v1/admin/deliverability/blocklists. */
+export async function listBlocklists(baseUrl: string = DEFAULT_BASE_URL): Promise<BlocklistStatus[]> {
+  const response = await call('/deliverability/blocklists', { method: 'GET' }, baseUrl)
+  return (await response.json()) as BlocklistStatus[]
+}
+
+/** GET /api/v1/admin/deliverability/reports?domain=&days=: DMARC and TLS reports per sender. */
+export async function getDeliverabilityReports(
+  domain: string,
+  days: number = 30,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<DeliverabilityReports> {
+  const response = await call(`/deliverability/reports?domain=${part(domain)}&days=${days}`, { method: 'GET' }, baseUrl)
+  const body = (await response.json()) as Partial<DeliverabilityReports>
+  return { dmarc: body.dmarc ?? [], tls: body.tls ?? [] }
+}
+
+/** GET /api/v1/admin/overview: what needs attention, the counts and the mail server's version. */
+export async function getOverview(baseUrl: string = DEFAULT_BASE_URL): Promise<AdminOverview> {
+  const response = await call('/overview', { method: 'GET' }, baseUrl)
+  return (await response.json()) as AdminOverview
+}
+
+/** GET /api/v1/admin/app: the webmail's address and the mail server's version. */
+export async function getAdminApp(baseUrl: string = DEFAULT_BASE_URL): Promise<AdminAppInfo> {
+  const response = await call('/app', { method: 'GET' }, baseUrl)
+  return (await response.json()) as AdminAppInfo
+}
+
+/** GET /api/v1/admin/users: everyone with an Imapio sign-in, administrators first. */
+export async function listUsers(baseUrl: string = DEFAULT_BASE_URL): Promise<AdminUser[]> {
+  const response = await call('/users', { method: 'GET' }, baseUrl)
+  return (await response.json()) as AdminUser[]
+}
+
+/** PUT /api/v1/admin/users/{id}/administrator: `409 last_administrator` when it would leave none. */
+export async function setAdministrator(id: string, administrator: boolean, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/users/${part(id)}/administrator`, json('PUT', { administrator }), baseUrl)
+}
+
+/** POST /api/v1/admin/users/{id}/sign-out: ends every session of that person, this one too on oneself. */
+export async function signOutUser(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/users/${part(id)}/sign-out`, { method: 'POST' }, baseUrl)
+}
+
+/** GET /api/v1/admin/activity?user=&before=: newest first, 100 a page. */
+export async function listActivity(
+  options: { user?: string; before?: string | number } = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<ActivityPage> {
+  const params = new URLSearchParams()
+  if (options.user) params.set('user', options.user)
+  if (options.before !== undefined) params.set('before', String(options.before))
+  const query = params.toString()
+  const response = await call(`/activity${query ? `?${query}` : ''}`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as ActivityPage
 }
