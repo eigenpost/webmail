@@ -39,6 +39,22 @@ neither.
 
 ## Microsoft
 
+**The quick way.** One command registers the app, writes the secret to `config/microsoft-client-secret`, and
+adds the `providers` entry to `config/imapio.yaml`. It runs Microsoft's own CLI in a container, so nothing
+is installed on the server. You need `docker/register-microsoft.sh` from the release ([Install](install.md#1-get-the-files)).
+
+```sh
+imapio run --rm microsoft https://mail.example.com
+```
+
+Name every webmail address people use, space-separated. Add `--tenant organizations` for Microsoft 365 only,
+or `--tenant single` for your own organisation only; the default also lets in Outlook.com and Hotmail. It
+shows a code to enter at microsoft.com/devicelogin, with an account allowed to register apps. The secret lasts
+two years; run the command again before it ends. Then restart the backend, and skip to the notes on admin
+consent below.
+
+**By hand**, the same in the admin center:
+
 1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), go to **App registrations → New
    registration**.
 2. **Supported account types**:

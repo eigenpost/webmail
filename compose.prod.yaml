@@ -102,6 +102,16 @@ services:
       - ./keys:/etc/imapio-keys
     entrypoint: ["/imapio", "keys"]
 
+  # `imapio run --rm microsoft https://mail.example.com`: registers the Microsoft sign-in app and writes its
+  # secret and config entry. Microsoft's own CLI image, so the webmail image needs nothing extra.
+  microsoft:
+    profiles: [tools]
+    image: mcr.microsoft.com/azure-cli:2.67.0
+    volumes:
+      - ./config:/etc/imapio
+      - ./docker/register-microsoft.sh:/register-microsoft.sh:ro
+    entrypoint: ["sh", "/register-microsoft.sh"]
+
   # Only on a server with no proxy of its own: gets the certificate and forwards to the backend.
   caddy:
     <<: *logging
