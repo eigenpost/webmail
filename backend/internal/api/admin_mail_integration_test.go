@@ -4,10 +4,15 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/emersion/go-imap/v2/imapclient"
 
@@ -25,7 +30,7 @@ func TestMailAdmin_Integration(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := &mailAdminFixture{t: t, auth: &mailAdminAuth{}}
-	f.handler = NewMailAdminHandlers(MailAdmin{Auth: f.auth, Server: server})
+	f.handler = NewMailAdminHandlers(MailAdmin{Auth: f.auth, Server: server, Background: t.Context()})
 	signsIn := func(address, password string) bool {
 		t.Helper()
 		c, err := imapclient.DialInsecure(net.JoinHostPort(live.Host, strconv.Itoa(live.IMAPPort)), nil)
@@ -47,8 +52,14 @@ func TestMailAdmin_Integration(t *testing.T) {
 	if lines, _ := records["records"].([]any); len(lines) == 0 {
 		t.Errorf("records = %v", records)
 	}
-	if checks, _ := records["checks"].([]any); len(checks) != 14 {
-		t.Errorf("checks = %v", records["checks"])
+	checks := f.expect("GET", "/api/v1/admin/domains/"+domain+"/checks", nil, 200, "")
+	if list, _ := checks["checks"].([]any); len(list) != 14 || checks["ready"] != false {
+		t.Errorf("checks = %v", checks)
+	}
+	for _, c := range checks["checks"].([]any) {
+		if c.(map[string]any)["area"] == "" {
+			t.Errorf("a check without its area: %v", c)
+		}
 	}
 
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": bob, "password": "Bob-password-1"}, 201, "")
@@ -80,5 +91,113 @@ func TestMailAdmin_Integration(t *testing.T) {
 	}
 	if status, _, _ := f.do(adminID, http.MethodGet, "/api/v1/admin/domains/"+domain+"/records", nil); status != http.StatusNotFound {
 		t.Errorf("records of the removed domain = %d", status)
+	}
+}
+
+// sendThroughMox submits a message as from through mox's web API, as a mail
+// app would, and returns its queue id.
+func sendThroughMox(t *testing.T, live *moxtest.Mox, from, password, to string) string {
+	t.Helper()
+	request, err := json.Marshal(map[string]any{"To": []map[string]string{{"Address": to}}, "Subject": "Queue test", "Text": "Hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	endpoint := "http://" + net.JoinHostPort(live.Host, "1080") + "/webapi/v0/Send"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(url.Values{"request": {string(request)}}.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth(from, password)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	defer func() {
+		if err := res.Body.Close(); err != nil {
+			t.Errorf("send: close: %v", err)
+		}
+	}()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer struct {
+		Submissions []struct{ QueueMsgID int64 }
+	}
+	if err := json.Unmarshal(body, &answer); err != nil || res.StatusCode != http.StatusOK || len(answer.Submissions) != 1 {
+		t.Fatalf("send = %d %s", res.StatusCode, body)
+	}
+	return strconv.FormatInt(answer.Submissions[0].QueueMsgID, 10)
+}
+
+// A mailbox's limits and the outgoing queue on a real mox: limits saved
+// without touching the mailbox's own password, and a message to a server
+// that isn't there held, released, retried and removed.
+func TestMailAdminQueueAndLimits_Integration(t *testing.T) {
+	live := moxtest.Real(t)
+	server, err := mailadmin.NewMox(live.AdminURL, live.AdminPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &mailAdminFixture{t: t, auth: &mailAdminAuth{}, activity: &memActivity{}}
+	f.handler = NewMailAdminHandlers(MailAdmin{Auth: f.auth, Server: server, Activity: f.activity, Background: t.Context()})
+
+	domain := moxtest.Unique("q") + ".example.org"
+	bob := "bob@" + domain
+	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": domain}, 201, "")
+	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": bob, "password": "Bob-password-1"}, 201, "")
+	defer func() {
+		f.expect("DELETE", "/api/v1/admin/mailboxes/"+bob, map[string]string{"confirm": bob}, 204, "")
+		f.expect("DELETE", "/api/v1/admin/domains/"+domain, nil, 204, "")
+	}()
+
+	got := f.expect("PATCH", "/api/v1/admin/mailboxes/"+bob, map[string]any{"storageLimit": 1 << 30, "sendLimit": 500, "newRecipientLimit": 100}, 200, "")
+	if got["storageLimit"] != float64(1<<30) || got["sendLimit"] != float64(500) || got["newRecipientLimit"] != float64(100) {
+		t.Errorf("limits = %v", got)
+	}
+	if got := f.expect("GET", "/api/v1/admin/mailboxes/"+bob, nil, 200, ""); got["sendLimit"] != float64(500) || got["storageUsed"] == nil {
+		t.Errorf("mailbox = %v", got)
+	}
+	f.expect("PATCH", "/api/v1/admin/mailboxes/"+bob, map[string]any{"sendLimit": 0}, 200, "")
+	if err := server.ChangePassword(context.Background(), bob, "Bob-password-1", "Bob-password-2"); err != nil {
+		t.Errorf("bob can't choose his own password after the limits changed: %v", err)
+	}
+
+	id := sendThroughMox(t, live, bob, "Bob-password-2", "carol@"+moxtest.Unique("nowhere")+".example.net")
+	var found map[string]any
+	for _, m := range f.list("/api/v1/admin/queue") {
+		if m.(map[string]any)["id"] == id {
+			found = m.(map[string]any)
+		}
+	}
+	if found == nil || found["from"] != bob || found["subject"] != "Queue test" {
+		t.Fatalf("queued message %s = %v", id, found)
+	}
+	held := func() bool {
+		for _, m := range f.list("/api/v1/admin/queue") {
+			if m.(map[string]any)["id"] == id {
+				return m.(map[string]any)["held"] == true
+			}
+		}
+		t.Fatalf("message %s left the queue", id)
+		return false
+	}
+	f.expect("POST", "/api/v1/admin/queue/"+id+"/held", map[string]bool{"held": true}, 204, "")
+	if !held() {
+		t.Error("not held")
+	}
+	f.expect("POST", "/api/v1/admin/queue/"+id+"/held", map[string]bool{"held": false}, 204, "")
+	if held() {
+		t.Error("still held")
+	}
+	f.expect("POST", "/api/v1/admin/queue/"+id+"/retry", nil, 204, "")
+	f.expect("DELETE", "/api/v1/admin/queue/"+id, nil, 204, "")
+	f.expect("DELETE", "/api/v1/admin/queue/"+id, nil, 404, "not_found")
+	f.list("/api/v1/admin/queue/history?days=1")
+	if signIns := f.list("/api/v1/admin/mailboxes/" + bob + "/sign-ins"); len(signIns) == 0 {
+		t.Error("bob's sign-in to send isn't listed")
 	}
 }

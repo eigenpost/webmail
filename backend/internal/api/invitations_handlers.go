@@ -13,13 +13,14 @@ import (
 
 // NewInvitationHandlers serves administrators' invitations. The service checks
 // the administrator role on every call. domains returns the domains the form
-// may offer, sorted; the operator configuration decides them.
-func NewInvitationHandlers(service auth.Service, domains func() []string) http.Handler {
+// may offer, sorted; the operator configuration decides them. Every change is
+// written to activity.
+func NewInvitationHandlers(service auth.Service, domains func() []string, activity ActivityLog) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/admin/invitations", handleListInvitations(service, domains))
-	mux.HandleFunc("POST /api/v1/admin/invitations", handleCreateInvitation(service))
-	mux.HandleFunc("POST /api/v1/admin/invitations/{id}/resend", handleInvitationAction(service.ResendInvitation))
-	mux.HandleFunc("DELETE /api/v1/admin/invitations/{id}", handleInvitationAction(service.CancelInvitation))
+	mux.HandleFunc("POST /api/v1/admin/invitations", handleCreateInvitation(service, activity))
+	mux.HandleFunc("POST /api/v1/admin/invitations/{id}/resend", handleInvitationAction(service, service.ResendInvitation, "invitation.resend", activity))
+	mux.HandleFunc("DELETE /api/v1/admin/invitations/{id}", handleInvitationAction(service, service.CancelInvitation, "invitation.remove", activity))
 	return mux
 }
 
@@ -68,7 +69,7 @@ type createInvitationBody struct {
 	RecoveryAddress string `json:"recoveryAddress"`
 }
 
-func handleCreateInvitation(service auth.Service) http.HandlerFunc {
+func handleCreateInvitation(service auth.Service, activity ActivityLog) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		caller, ok := UserFromContext(r.Context())
 		if !ok {
@@ -84,21 +85,38 @@ func handleCreateInvitation(service auth.Service) http.HandlerFunc {
 			writeInvitationError(w, err)
 			return
 		}
+		audit(r, activity, caller.ID, "invitation.add", invitation.Address)
 		writeJSON(w, http.StatusCreated, invitationJSON(invitation))
 	}
 }
 
-func handleInvitationAction(action func(ctx context.Context, by auth.Inviter, id string) error) http.HandlerFunc {
+// handleInvitationAction runs action on the path's invitation and writes
+// activityAction, naming the invitation by its address, read first since
+// removing it takes it away.
+func handleInvitationAction(service auth.Service, action func(ctx context.Context, by auth.Inviter, id string) error, activityAction string, activity ActivityLog) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		caller, ok := UserFromContext(r.Context())
 		if !ok {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
 			return
 		}
-		if err := action(r.Context(), inviter(caller), r.PathValue("id")); err != nil {
+		id := r.PathValue("id")
+		invitations, err := service.ListInvitations(r.Context(), inviter(caller))
+		if err != nil {
 			writeInvitationError(w, err)
 			return
 		}
+		target := id
+		for _, i := range invitations {
+			if i.ID == id {
+				target = i.Address
+			}
+		}
+		if err := action(r.Context(), inviter(caller), id); err != nil {
+			writeInvitationError(w, err)
+			return
+		}
+		audit(r, activity, caller.ID, activityAction, target)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

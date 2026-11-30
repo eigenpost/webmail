@@ -80,6 +80,10 @@ func (e *SignatureFieldError) Unwrap() error { return ErrSignatureNotFound }
 // administrator role.
 var ErrNotAdministrator = fmt.Errorf("auth: caller is not an administrator")
 
+// ErrLastAdministrator means a change would leave nobody with the
+// administrator role, so nothing changed.
+var ErrLastAdministrator = fmt.Errorf("auth: the last administrator")
+
 // ErrUnauthenticated is returned by CurrentUser (and, by extension, any
 // caller resolving a session) when token does not map to a live, unexpired
 // Session row. Missing and

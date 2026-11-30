@@ -37,6 +37,16 @@ type User struct {
 	TwoFactorEnabled bool
 }
 
+// UserSummary is one person in the administrators' list.
+type UserSummary struct {
+	ID string
+	// Address is the sign-in address, else the primary account's login.
+	Address         string
+	IsAdministrator bool
+	TwoFactor       bool
+	CreatedAt       time.Time
+}
+
 // SignInSubject is what the sign-in lists are checked against for this
 // User: the sign-in address, or for a User without
 // one the primary IMAP username, which may not be an address.
@@ -420,6 +430,17 @@ type Store interface {
 
 	// CountAdministrators returns how many Users have the administrator role.
 	CountAdministrators(ctx context.Context) (int, error)
+
+	// ListUsers returns every User for the administrators' list, with
+	// whether two-factor is on; Service lets only administrators call it.
+	ListUsers(ctx context.Context) ([]UserSummary, error)
+
+	// SetAdministrator gives userID the administrator role or takes it away.
+	// Taking it from the last administrator is refused with
+	// ErrLastAdministrator, decided in the same write, so two administrators
+	// removing each other at once can't leave none. An unknown userID is an
+	// error wrapping ErrUserNotFound.
+	SetAdministrator(ctx context.Context, userID string, administrator bool) error
 
 	// ListTrustedSenders returns userID's trusted senders,
 	// sorted by address. A User with none gets an empty list, not an error.

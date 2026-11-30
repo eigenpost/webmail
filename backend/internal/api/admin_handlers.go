@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -18,16 +19,17 @@ import (
 // (ErrNotAdministrator), never trusted from
 // the request here -- this handler layer only maps that sentinel to the
 // documented 403 administrator_required response.
-func NewAdminHandlers(service auth.Service) http.Handler {
+// Turning someone's two-factor off is written to activity.
+func NewAdminHandlers(service auth.Service, activity ActivityLog) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /api/v1/admin/users/{userID}/2fa/disable", handleAdminDisableTwoFactor(service))
+	mux.HandleFunc("POST /api/v1/admin/users/{userID}/2fa/disable", handleAdminDisableTwoFactor(service, activity))
 	mux.HandleFunc("GET /api/v1/admin/recovery-actions", handleListRecoveryActions(service))
 
 	return mux
 }
 
-func handleAdminDisableTwoFactor(service auth.Service) http.HandlerFunc {
+func handleAdminDisableTwoFactor(service auth.Service, activity ActivityLog) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		caller, ok := UserFromContext(r.Context())
 		if !ok {
@@ -55,6 +57,15 @@ func handleAdminDisableTwoFactor(service auth.Service) http.HandlerFunc {
 			return
 		}
 
+		// The person's address names them in the activity log; their id
+		// stands in if they can't be read back.
+		target := targetUserID
+		if user, err := service.GetUser(r.Context(), targetUserID); err != nil {
+			slog.Default().WarnContext(r.Context(), "admin: reading back the person whose two-factor was turned off failed", "userID", targetUserID, "error", err)
+		} else {
+			target = user.SignInSubject()
+		}
+		audit(r, activity, caller.ID, "user.disable_2fa", target, "userID", targetUserID)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

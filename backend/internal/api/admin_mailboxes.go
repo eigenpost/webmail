@@ -22,19 +22,26 @@ type mailboxJSON struct {
 
 // toMailbox names a mailbox by its own address: the account's name, which the
 // dashboard sets to the address it creates it with, else its first address.
-// The rest are its extra addresses.
+// The rest are its extra addresses. A catch-all ("@domain") is the domain's
+// setting, shown there, not one of the mailbox's addresses.
 func toMailbox(a mailadmin.MoxAccount) mailboxJSON {
-	main := ""
+	var addresses []string
 	for _, address := range a.Addresses {
+		if !strings.HasPrefix(address, "@") {
+			addresses = append(addresses, address)
+		}
+	}
+	main := ""
+	for _, address := range addresses {
 		if strings.EqualFold(address, a.Name) {
 			main = address
 		}
 	}
-	if main == "" && len(a.Addresses) > 0 {
-		main = a.Addresses[0]
+	if main == "" && len(addresses) > 0 {
+		main = addresses[0]
 	}
 	extra := []string{}
-	for _, address := range a.Addresses {
+	for _, address := range addresses {
 		if address != main {
 			extra = append(extra, address)
 		}
@@ -102,7 +109,23 @@ func (h *mailAdminHandlers) listMailboxes(w http.ResponseWriter, r *http.Request
 		writeMailAdminError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ownMailboxes(domain, out))
+	writeJSON(w, http.StatusOK, matching(ownMailboxes(domain, out), r.URL.Query().Get("q")))
+}
+
+// matching keeps the mailboxes with an address containing q, without case;
+// all of them for an empty q.
+func matching(mailboxes []mailboxJSON, q string) []mailboxJSON {
+	q = strings.ToLower(strings.TrimSpace(q))
+	if q == "" {
+		return mailboxes
+	}
+	out := []mailboxJSON{}
+	for _, m := range mailboxes {
+		if strings.Contains(m.Address, q) || slices.ContainsFunc(m.Addresses, func(a string) bool { return strings.Contains(strings.ToLower(a), q) }) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // ownMailboxes keeps the mailboxes whose own address is in domain, sorted: a
@@ -149,7 +172,7 @@ func (h *mailAdminHandlers) addMailbox(w http.ResponseWriter, r *http.Request, a
 			return
 		}
 		// The invitation logs itself; this says it came from the dashboard.
-		audit(r, adminID, "mailbox_invited", "address", address)
+		audit(r, h.Activity, adminID, "mailbox.invite", address)
 		writeJSON(w, http.StatusCreated, invitationJSON(invitation))
 		return
 	case body.Password == "":
@@ -160,7 +183,7 @@ func (h *mailAdminHandlers) addMailbox(w http.ResponseWriter, r *http.Request, a
 		writePasswordFieldError(w, r, err)
 		return
 	}
-	audit(r, adminID, "mailbox_added", "address", address)
+	audit(r, h.Activity, adminID, "mailbox.add", address)
 	writeJSON(w, http.StatusCreated, mailboxJSON{Address: address, Addresses: []string{}})
 }
 
@@ -196,7 +219,7 @@ func (h *mailAdminHandlers) setMailboxPassword(w http.ResponseWriter, r *http.Re
 		writePasswordFieldError(w, r, err)
 		return
 	}
-	audit(r, adminID, "mailbox_password_set", "address", address)
+	audit(r, h.Activity, adminID, "mailbox.password", address)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -217,15 +240,15 @@ func (h *mailAdminHandlers) setMailboxDisabled(w http.ResponseWriter, r *http.Re
 		writeMailAdminError(w, r, err)
 		return
 	}
-	message, event := "", "mailbox_enabled"
+	message, action := "", "mailbox.enable"
 	if *body.Disabled {
-		message, event = disabledMessage, "mailbox_disabled"
+		message, action = disabledMessage, "mailbox.disable"
 	}
 	if err := h.Server.SetLoginDisabled(r.Context(), account, message); err != nil {
 		writeMailAdminError(w, r, err)
 		return
 	}
-	audit(r, adminID, event, "address", address)
+	audit(r, h.Activity, adminID, action, address)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -260,7 +283,7 @@ func (h *mailAdminHandlers) removeMailbox(w http.ResponseWriter, r *http.Request
 		writeMailAdminError(w, r, err)
 		return
 	}
-	audit(r, adminID, "mailbox_removed", "address", address)
+	audit(r, h.Activity, adminID, "mailbox.remove", address)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -287,7 +310,7 @@ func (h *mailAdminHandlers) addExtraAddress(w http.ResponseWriter, r *http.Reque
 		writeMailAdminError(w, r, err)
 		return
 	}
-	audit(r, adminID, "address_added", "mailbox", mailbox, "address", extra)
+	audit(r, h.Activity, adminID, "address.add", extra, "mailbox", mailbox)
 	updated, err := h.Server.Account(ctx, account)
 	if err != nil {
 		writeMailAdminError(w, r, err)
@@ -329,7 +352,7 @@ func (h *mailAdminHandlers) removeExtraAddress(w http.ResponseWriter, r *http.Re
 		writeMailAdminError(w, r, err)
 		return
 	}
-	audit(r, adminID, "address_removed", "mailbox", mailbox, "address", extra)
+	audit(r, h.Activity, adminID, "address.remove", extra, "mailbox", mailbox)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -415,7 +438,7 @@ func (h *mailAdminHandlers) addAlias(w http.ResponseWriter, r *http.Request, adm
 		return
 	}
 	address := localPart + "@" + domain
-	audit(r, adminID, "alias_added", "address", address, "members", len(list), "public", body.Public)
+	audit(r, h.Activity, adminID, "alias.add", address, "members", len(list), "public", body.Public)
 	writeJSON(w, http.StatusCreated, aliasJSON{Address: address, Members: list, Public: body.Public})
 }
 
@@ -480,7 +503,7 @@ func (h *mailAdminHandlers) updateAlias(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 	}
-	audit(r, adminID, "alias_changed", "address", address, "added", len(add), "removed", len(remove), "public", body.Public)
+	audit(r, h.Activity, adminID, "alias.update", address, "added", len(add), "removed", len(remove), "public", body.Public)
 	writeJSON(w, http.StatusOK, aliasJSON{Address: address, Members: list, Public: body.Public})
 }
 
@@ -494,6 +517,6 @@ func (h *mailAdminHandlers) removeAlias(w http.ResponseWriter, r *http.Request, 
 		writeMailAdminError(w, r, err)
 		return
 	}
-	audit(r, adminID, "alias_removed", "address", localPart+"@"+domain)
+	audit(r, h.Activity, adminID, "alias.remove", localPart+"@"+domain)
 	w.WriteHeader(http.StatusNoContent)
 }

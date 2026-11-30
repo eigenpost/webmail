@@ -36,10 +36,21 @@ type Mox struct {
 	session chan string
 	// turn is held for each HTTP call, so the client never has two calls at
 	// mox at once: in testing, mox stopped answering for minutes when several
-	// clients added and removed accounts at the same time. Domain checks wait
-	// their turn too, since nothing showed them safe to run beside the others.
+	// clients added and removed accounts at the same time.
 	turn chan struct{}
+	// checks is the lane domain checks take instead of turn. A check waits
+	// seconds on DNS inside mox while changing nothing, and mox answered other
+	// calls at once beside four running checks; in turn's lane it held up
+	// every other call for as long as it took.
+	checks chan struct{}
 }
+
+// readsDNS are the calls that take the checks lane: they change nothing and
+// wait on DNS inside mox, a domain's records included (a TXT lookup each).
+var readsDNS = map[string]bool{"CheckDomain": true, "DomainRecords": true}
+
+// parallelChecks bounds the domain checks at mox at once.
+const parallelChecks = 4
 
 // NewMox returns a client for the administration interface at adminURL, such as
 // http://mox:1080/admin/, and the account interface beside it (/account/). The
@@ -59,6 +70,7 @@ func NewMox(adminURL, password string) (*Mox, error) {
 		password:   password,
 		session:    make(chan string, 1),
 		turn:       make(chan struct{}, 1),
+		checks:     make(chan struct{}, parallelChecks),
 		client:     client,
 	}
 	m.session <- ""
@@ -91,6 +103,22 @@ type MoxAccount struct {
 	Domain        string
 	Addresses     []string
 	LoginDisabled string
+	// FullName is the name mail from it is sent with, "" when unset.
+	FullName string
+	// Limits are the ones only an administrator sets.
+	Limits MoxLimits
+	// StorageUsed is the size of its mail in bytes.
+	StorageUsed int64
+}
+
+// MoxLimits are an account's limits, 0 for none.
+type MoxLimits struct {
+	// Storage is the most its mail may take, in bytes.
+	Storage int64
+	// Send is how many messages it may send a day.
+	Send int32
+	// NewRecipients is how many people it may write to for the first time a day.
+	NewRecipients int32
 }
 
 // MoxAlias is an address that delivers to several. PostPublic lets anyone
@@ -220,11 +248,19 @@ func (m *Mox) Account(ctx context.Context, name string) (MoxAccount, error) {
 		return MoxAccount{}, err
 	}
 	var account struct {
-		Domain        string
-		LoginDisabled string
-		Destinations  map[string]json.RawMessage
+		Domain                       string
+		LoginDisabled                string
+		FullName                     string
+		Destinations                 map[string]json.RawMessage
+		QuotaMessageSize             int64
+		MaxOutgoingMessagesPerDay    int32
+		MaxFirstTimeRecipientsPerDay int32
 	}
 	if err := decodeNullable(answer[0], &account); err != nil {
+		return MoxAccount{}, err
+	}
+	var used int64
+	if err := decodeNullable(answer[1], &used); err != nil {
 		return MoxAccount{}, err
 	}
 	addresses := make([]string, 0, len(account.Destinations))
@@ -232,7 +268,16 @@ func (m *Mox) Account(ctx context.Context, name string) (MoxAccount, error) {
 		addresses = append(addresses, address)
 	}
 	slices.Sort(addresses)
-	return MoxAccount{Name: name, Domain: account.Domain, Addresses: addresses, LoginDisabled: account.LoginDisabled}, nil
+	return MoxAccount{
+		Name: name, Domain: account.Domain, Addresses: addresses, LoginDisabled: account.LoginDisabled,
+		FullName: account.FullName, StorageUsed: used,
+		Limits: MoxLimits{
+			// mox reads a negative quota as unlimited, the same as none here.
+			Storage:       max(account.QuotaMessageSize, 0),
+			Send:          max(account.MaxOutgoingMessagesPerDay, 0),
+			NewRecipients: max(account.MaxFirstTimeRecipientsPerDay, 0),
+		},
+	}, nil
 }
 
 // AccountAdd creates an account whose first address is address, with no
@@ -319,12 +364,16 @@ func (m *Mox) callWithin(ctx context.Context, timeout time.Duration, function st
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	secrets = append(secrets, m.password)
+	lane := m.turn
+	if readsDNS[function] {
+		lane = m.checks
+	}
 	for attempt := 0; ; attempt++ {
 		csrf, err := m.currentSession(ctx)
 		if err != nil {
 			return err
 		}
-		refusal, err := m.post(ctx, m.client, m.api+function, csrf, params, result)
+		refusal, err := m.post(ctx, lane, m.client, m.api+function, csrf, params, result)
 		if err != nil {
 			return err
 		}
@@ -375,7 +424,7 @@ func (m *Mox) forget(csrf string) {
 func (m *Mox) login(ctx context.Context) (string, error) {
 	secrets := []string{m.password}
 	var token string
-	refusal, err := m.post(ctx, m.client, m.api+"LoginPrep", "", nil, &token)
+	refusal, err := m.post(ctx, m.turn, m.client, m.api+"LoginPrep", "", nil, &token)
 	if err != nil {
 		return "", err
 	}
@@ -383,7 +432,7 @@ func (m *Mox) login(ctx context.Context) (string, error) {
 		return "", &ErrUnavailable{Err: fmt.Errorf("LoginPrep: %s: %s", refusal.Code, redact(refusal.Message, secrets))}
 	}
 	var csrf string
-	refusal, err = m.post(ctx, m.client, m.api+"Login", "", []any{token, m.password}, &csrf)
+	refusal, err = m.post(ctx, m.turn, m.client, m.api+"Login", "", []any{token, m.password}, &csrf)
 	if err != nil {
 		return "", err
 	}
@@ -400,9 +449,10 @@ func (m *Mox) login(ctx context.Context) (string, error) {
 }
 
 // post sends one call to url, whose last part names the function, with client's
-// cookies, and decodes its result into result. A refusal is the server's
-// answer, not an error; err is set only when there is no answer.
-func (m *Mox) post(ctx context.Context, client *http.Client, url, csrf string, params []any, result any) (*moxError, error) {
+// cookies, holding a place in lane while it is at the server, and decodes its
+// result into result. A refusal is the server's answer, not an error; err is
+// set only when there is no answer.
+func (m *Mox) post(ctx context.Context, lane chan struct{}, client *http.Client, url, csrf string, params []any, result any) (*moxError, error) {
 	function := url[strings.LastIndex(url, "/")+1:]
 	if params == nil {
 		params = []any{}
@@ -420,11 +470,11 @@ func (m *Mox) post(ctx context.Context, client *http.Client, url, csrf string, p
 		req.Header.Set("x-mox-csrf", csrf)
 	}
 	select {
-	case m.turn <- struct{}{}:
+	case lane <- struct{}{}:
 	case <-ctx.Done():
 		return nil, &ErrUnavailable{Err: ctx.Err()}
 	}
-	defer func() { <-m.turn }()
+	defer func() { <-lane }()
 	res, err := client.Do(req)
 	if err != nil {
 		return nil, &ErrUnavailable{Err: err}

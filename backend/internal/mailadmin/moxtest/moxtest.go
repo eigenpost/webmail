@@ -39,10 +39,22 @@ type Server struct {
 	accounts map[string]*account
 	// addresses maps a canonical address to its account name.
 	addresses map[string]string
+
+	queue      []*Queued
+	retired    []Retired
+	lastQueued int64
+	signIns    []SignIn
+	blocklists map[string]map[string]string
+	dmarc      []report
+	tls        []report
+	// checkGate, while set, holds every domain check until it is closed.
+	checkGate     chan struct{}
+	checksWaiting int
 }
 
 type domain struct {
-	aliases map[string]*alias
+	disabled bool
+	aliases  map[string]*alias
 	// reports is the account DomainAdd named: mox sends it the domain's DMARC
 	// and TLS reports, so it can't be removed while the domain remains.
 	reports string
@@ -63,6 +75,11 @@ type account struct {
 	// ownPassword is whether the account may choose its own password; mox
 	// creates every account without.
 	ownPassword bool
+	fullName    string
+	used        int64
+	limits      Limits
+	// firstTimeSenderDelay is mox's default for a new account.
+	firstTimeSenderDelay bool
 }
 
 type personSession struct {
@@ -139,6 +156,9 @@ func userError(format string, args ...any) *refusal {
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	function := r.PathValue("function")
+	if function == "CheckDomain" {
+		s.waitForChecks(r)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls[function]++
@@ -291,14 +311,29 @@ var functions = map[string]function{
 	"AliasAddressesRemove":     {3, (*Server).aliasAddressesRemove},
 	"AccountSettingsSave":      {6, (*Server).accountSettingsSave},
 	"Logout":                   {0, (*Server).logout},
+	"LoginAttempts":            {2, (*Server).loginAttempts},
+	"QueueList":                {2, (*Server).queueList},
+	"QueueNextAttemptSet":      {2, (*Server).queueNextAttemptSet},
+	"QueueHoldSet":             {2, (*Server).queueHoldSet},
+	"QueueDrop":                {1, (*Server).queueDrop},
+	"QueueSize":                {0, (*Server).queueSize},
+	"RetiredList":              {2, (*Server).retiredList},
+	"DNSBLStatus":              {0, (*Server).dnsblStatus},
+	"DMARCReports":             {3, (*Server).dmarcReports},
+	"TLSReports":               {3, (*Server).tlsReports},
+	"ClientConfigsDomain":      {1, (*Server).clientConfigsDomain},
+	"DomainDisabledSave":       {2, (*Server).domainDisabledSave},
+	"Version":                  {0, (*Server).version},
 }
 
 // canonical is an address as mox compares it: local part and domain without case.
 func canonical(address string) string { return strings.ToLower(address) }
 
+// split splits an address; "@domain", with no local part, is mox's catch-all
+// for the domain.
 func split(address string) (localpart, domainName string, ok bool) {
 	i := strings.LastIndex(address, "@")
-	if i <= 0 || i == len(address)-1 {
+	if i < 0 || i == len(address)-1 {
 		return "", "", false
 	}
 	return address[:i], strings.ToLower(address[i+1:]), true
@@ -312,7 +347,7 @@ func (s *Server) listDomains(params) (any, *refusal) {
 	slices.Sort(names)
 	out := []map[string]any{}
 	for _, name := range names {
-		out = append(out, map[string]any{"Disabled": false, "Domain": map[string]string{"ASCII": name, "Unicode": ""}})
+		out = append(out, map[string]any{"Disabled": s.domains[name].disabled, "Domain": map[string]string{"ASCII": name, "Unicode": ""}})
 	}
 	return out, nil
 }
@@ -364,7 +399,7 @@ func (s *Server) domainAdd(p params) (any, *refusal) {
 		return nil, nil
 	}
 	address := localpart + "@" + name
-	s.accounts[accountName] = &account{domain: name, addresses: []string{address}}
+	s.accounts[accountName] = &account{domain: name, addresses: []string{address}, firstTimeSenderDelay: true}
 	s.addresses[canonical(address)] = accountName
 	return nil, nil
 }
@@ -444,10 +479,10 @@ func (s *Server) getAccount(p params) (any, *refusal) {
 		destinations[address] = map[string]any{"Mailbox": ""}
 	}
 	return []any{map[string]any{
-		"Domain": a.domain, "LoginDisabled": a.loginDisabled, "Destinations": destinations,
-		"MaxOutgoingMessagesPerDay": 0, "MaxFirstTimeRecipientsPerDay": 0, "QuotaMessageSize": 0,
-		"NoFirstTimeSenderDelay": false, "NoCustomPassword": !a.ownPassword,
-	}, 0}, nil
+		"Domain": a.domain, "LoginDisabled": a.loginDisabled, "Destinations": destinations, "FullName": a.fullName,
+		"MaxOutgoingMessagesPerDay": a.limits.Send, "MaxFirstTimeRecipientsPerDay": a.limits.NewRecipients,
+		"QuotaMessageSize": a.limits.Storage, "NoFirstTimeSenderDelay": !a.firstTimeSenderDelay, "NoCustomPassword": !a.ownPassword,
+	}, a.used}, nil
 }
 
 // addressAvailable is mox's check before an address is given to an account.
@@ -479,7 +514,7 @@ func (s *Server) accountAdd(p params) (any, *refusal) {
 		return nil, userError("adding account: bad request: %s", failed.message)
 	}
 	_, domainName, _ := split(address)
-	s.accounts[name] = &account{domain: domainName, addresses: []string{address}}
+	s.accounts[name] = &account{domain: domainName, addresses: []string{address}, firstTimeSenderDelay: true}
 	s.addresses[canonical(address)] = name
 	return nil, nil
 }
@@ -738,6 +773,18 @@ func (s *Server) accountSettingsSave(p params) (any, *refusal) {
 	if a == nil {
 		return nil, &refusal{"server:error", "open account: no such account"}
 	}
+	var limits Limits
+	if err := json.Unmarshal(p[1], &limits.Send); err != nil {
+		return nil, &refusal{"sherpa:badParams", "bad maxOutgoingMessagesPerDay"}
+	}
+	if err := json.Unmarshal(p[2], &limits.NewRecipients); err != nil {
+		return nil, &refusal{"sherpa:badParams", "bad maxFirstTimeRecipientsPerDay"}
+	}
+	if err := json.Unmarshal(p[3], &limits.Storage); err != nil {
+		return nil, &refusal{"sherpa:badParams", "bad maxMsgSize"}
+	}
+	a.limits = limits
+	a.firstTimeSenderDelay = p.boolean(4)
 	a.ownPassword = !p.boolean(5)
 	return nil, nil
 }

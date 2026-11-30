@@ -14,19 +14,43 @@ import (
 // AllowOwnPassword lets the account choose its own password, which mox turns
 // off for every account it creates. Its other settings stay as they are.
 func (m *Mox) AllowOwnPassword(ctx context.Context, name string) error {
+	return m.saveSettings(ctx, name, func(*accountSettings) {})
+}
+
+// SetLimits replaces the account's limits; its other settings stay as they
+// are, and it may still choose its own password.
+func (m *Mox) SetLimits(ctx context.Context, name string, limits MoxLimits) error {
+	if limits.Storage < 0 || limits.Send < 0 || limits.NewRecipients < 0 {
+		return &ErrRejected{Reason: "a limit can't be negative"}
+	}
+	return m.saveSettings(ctx, name, func(a *accountSettings) {
+		a.QuotaMessageSize = limits.Storage
+		a.MaxOutgoingMessagesPerDay = limits.Send
+		a.MaxFirstTimeRecipientsPerDay = limits.NewRecipients
+	})
+}
+
+// accountSettings are the settings mox's AccountSettingsSave replaces at once.
+type accountSettings struct {
+	MaxOutgoingMessagesPerDay    int32
+	MaxFirstTimeRecipientsPerDay int32
+	QuotaMessageSize             int64
+	NoFirstTimeSenderDelay       bool
+}
+
+// saveSettings reads the account's settings, applies change and saves them
+// all, since mox takes them only together. It always lets the account
+// choose its own password, as every mailbox here may.
+func (m *Mox) saveSettings(ctx context.Context, name string, change func(*accountSettings)) error {
 	var answer [2]json.RawMessage
 	if err := m.call(ctx, "Account", []any{name}, &answer); err != nil {
 		return err
 	}
-	var a struct {
-		MaxOutgoingMessagesPerDay    int32
-		MaxFirstTimeRecipientsPerDay int32
-		QuotaMessageSize             int64
-		NoFirstTimeSenderDelay       bool
-	}
+	var a accountSettings
 	if err := decodeNullable(answer[0], &a); err != nil {
 		return err
 	}
+	change(&a)
 	return m.call(ctx, "AccountSettingsSave", []any{name, a.MaxOutgoingMessagesPerDay, a.MaxFirstTimeRecipientsPerDay, a.QuotaMessageSize, !a.NoFirstTimeSenderDelay, false}, nil)
 }
 
@@ -92,7 +116,7 @@ func (m *Mox) ChangePassword(ctx context.Context, username, current, next string
 		return err
 	}
 	var token string
-	refusal, err := m.post(ctx, client, m.accountAPI+"LoginPrep", "", nil, &token)
+	refusal, err := m.post(ctx, m.turn, client, m.accountAPI+"LoginPrep", "", nil, &token)
 	if err != nil {
 		return err
 	}
@@ -100,7 +124,7 @@ func (m *Mox) ChangePassword(ctx context.Context, username, current, next string
 		return &ErrUnavailable{Err: fmt.Errorf("LoginPrep: %s: %s", refusal.Code, redact(refusal.Message, secrets))}
 	}
 	var csrf string
-	refusal, err = m.post(ctx, client, m.accountAPI+"Login", "", []any{token, username, current}, &csrf)
+	refusal, err = m.post(ctx, m.turn, client, m.accountAPI+"Login", "", []any{token, username, current}, &csrf)
 	if err != nil {
 		return err
 	}
@@ -110,7 +134,7 @@ func (m *Mox) ChangePassword(ctx context.Context, username, current, next string
 		}
 		return &ErrUnavailable{Err: fmt.Errorf("Login: %s: %s", refusal.Code, redact(refusal.Message, secrets))}
 	}
-	refusal, err = m.post(ctx, client, m.accountAPI+"SetPassword", csrf, []any{next}, nil)
+	refusal, err = m.post(ctx, m.turn, client, m.accountAPI+"SetPassword", csrf, []any{next}, nil)
 	if err != nil {
 		return err
 	}

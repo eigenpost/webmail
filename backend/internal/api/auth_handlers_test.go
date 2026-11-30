@@ -50,6 +50,8 @@ type fakeAuthService struct {
 	ListRecoveryActionsFunc     func(adminUserID string) ([]auth.RecoveryActionRecord, error)
 	MintAccessTokenFunc         func(user auth.User) (string, time.Time, error)
 	EndSessionsFunc             func(userID string) error
+	ListUsersFunc               func(adminUserID string) ([]auth.UserSummary, error)
+	SetAdministratorFunc        func(adminUserID, targetUserID string, administrator bool) (auth.User, error)
 	SetSignatureDefaultsFunc    func(userID, accountID string, newID, replyID *string) (auth.AccountSummary, error)
 	// NoPassword makes HasPassword answer false, as for a provider user.
 	NoPassword               bool
@@ -320,6 +322,20 @@ func (f *fakeAuthService) EndSessions(ctx context.Context, userID string) error 
 		return f.EndSessionsFunc(userID)
 	}
 	panic("fakeAuthService: EndSessionsFunc not set")
+}
+
+func (f *fakeAuthService) ListUsers(ctx context.Context, adminUserID string) ([]auth.UserSummary, error) {
+	if f.ListUsersFunc != nil {
+		return f.ListUsersFunc(adminUserID)
+	}
+	panic("fakeAuthService: ListUsersFunc not set")
+}
+
+func (f *fakeAuthService) SetAdministrator(ctx context.Context, adminUserID, targetUserID string, administrator bool) (auth.User, error) {
+	if f.SetAdministratorFunc != nil {
+		return f.SetAdministratorFunc(adminUserID, targetUserID, administrator)
+	}
+	panic("fakeAuthService: SetAdministratorFunc not set")
 }
 
 var _ auth.Service = (*fakeAuthService)(nil)

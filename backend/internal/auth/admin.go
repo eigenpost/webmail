@@ -1,9 +1,11 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 )
 
@@ -147,4 +149,40 @@ func (s *service) LastAdministratorMailbox(ctx context.Context, adminUserID, add
 		return false, fmt.Errorf("auth: last administrator: %w", err)
 	}
 	return n <= 1, nil
+}
+
+// ListUsers implements Service.ListUsers.
+func (s *service) ListUsers(ctx context.Context, adminUserID string) ([]UserSummary, error) {
+	if _, err := s.requireAdministrator(ctx, adminUserID); err != nil {
+		return nil, err
+	}
+	users, err := s.store.ListUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("auth: list users: %w", err)
+	}
+	slices.SortFunc(users, func(a, b UserSummary) int {
+		if a.IsAdministrator != b.IsAdministrator {
+			if a.IsAdministrator {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(strings.Compare(a.Address, b.Address), strings.Compare(a.ID, b.ID))
+	})
+	return users, nil
+}
+
+// SetAdministrator implements Service.SetAdministrator.
+func (s *service) SetAdministrator(ctx context.Context, adminUserID, targetUserID string, administrator bool) (User, error) {
+	if _, err := s.requireAdministrator(ctx, adminUserID); err != nil {
+		return User{}, err
+	}
+	if err := s.store.SetAdministrator(ctx, targetUserID, administrator); err != nil {
+		return User{}, fmt.Errorf("auth: set administrator: %w", err)
+	}
+	target, err := s.store.GetUserByID(ctx, targetUserID)
+	if err != nil {
+		return User{}, fmt.Errorf("auth: set administrator: %w", err)
+	}
+	return target, nil
 }

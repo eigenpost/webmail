@@ -253,6 +253,16 @@ type Service interface {
 	// administrator role now, read from the store rather than the token.
 	RequireAdministrator(ctx context.Context, userID string) error
 
+	// ListUsers returns everyone with an Imapio sign-in, administrators
+	// first, then by address; ErrNotAdministrator unless adminUserID is one.
+	ListUsers(ctx context.Context, adminUserID string) ([]UserSummary, error)
+
+	// SetAdministrator gives targetUserID the administrator role or takes it
+	// away, and returns the target. ErrNotAdministrator unless adminUserID is
+	// one; ErrLastAdministrator when it would leave none; an unknown target
+	// wraps ErrUserNotFound.
+	SetAdministrator(ctx context.Context, adminUserID, targetUserID string, administrator bool) (User, error)
+
 	// LastAdministratorMailbox reports whether address is adminUserID's own
 	// sign-in address while they are the only administrator: deleting that
 	// mailbox would leave nobody able to sign in to the dashboard.

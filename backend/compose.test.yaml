@@ -98,6 +98,7 @@ services:
       - ./migrations/0013_oauth_clients.up.sql:/docker-entrypoint-initdb.d/0013.sql:ro
       - ./migrations/0014_provider_accounts.up.sql:/docker-entrypoint-initdb.d/0014.sql:ro
       - ./migrations/0015_domain_brands.up.sql:/docker-entrypoint-initdb.d/0015.sql:ro
+      - ./migrations/0016_admin_activity.up.sql:/docker-entrypoint-initdb.d/0016.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
       interval: 2s

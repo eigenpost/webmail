@@ -10,7 +10,9 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
@@ -38,6 +40,16 @@ func (a *mailAdminAuth) LastAdministratorMailbox(_ context.Context, _ string, ad
 	return address == "alice@example.org", nil
 }
 
+func (a *mailAdminAuth) ListUsers(_ context.Context, adminUserID string) ([]auth.UserSummary, error) {
+	if adminUserID != adminID {
+		return nil, auth.ErrNotAdministrator
+	}
+	return []auth.UserSummary{
+		{ID: adminID, Address: "alice@example.org", IsAdministrator: true},
+		{ID: "user-2", Address: "bob@example.org"},
+	}, nil
+}
+
 func (a *mailAdminAuth) CreateInvitation(_ context.Context, by auth.Inviter, address, recovery string) (auth.Invitation, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -52,23 +64,31 @@ type mailAdminFixture struct {
 	t        *testing.T
 	fake     *moxtest.Server
 	auth     *mailAdminAuth
+	activity *memActivity
+	h        *mailAdminHandlers
 	handler  http.Handler
 	refreshs int
+	// ahead moves the handlers' clock on, for results to go stale.
+	ahead atomic.Int64
 }
 
 func newMailAdminFixture(t *testing.T) *mailAdminFixture {
 	t.Helper()
-	f := &mailAdminFixture{t: t, fake: moxtest.New(t), auth: &mailAdminAuth{}}
+	f := &mailAdminFixture{t: t, fake: moxtest.New(t), auth: &mailAdminAuth{}, activity: &memActivity{}}
 	server, err := mailadmin.NewMox(f.fake.URL, moxtest.Password)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.handler = NewMailAdminHandlers(MailAdmin{Auth: f.auth, Server: server, Refresh: func(context.Context) error {
+	clock := func() time.Time { return time.Now().Add(time.Duration(f.ahead.Load())) }
+	f.h, f.handler = newMailAdminHandlers(MailAdmin{Auth: f.auth, Server: server, Activity: f.activity, Background: t.Context(), Refresh: func(context.Context) error {
 		f.refreshs++
 		return nil
-	}})
+	}}, clock)
 	return f
 }
+
+// later moves the handlers' clock d on.
+func (f *mailAdminFixture) later(d time.Duration) { f.ahead.Add(int64(d)) }
 
 // do sends a request as userID ("" for nobody) and decodes a JSON answer.
 func (f *mailAdminFixture) do(userID, method, path string, body any) (int, map[string]any, []any) {
@@ -128,7 +148,7 @@ func TestMailAdminGate(t *testing.T) {
 	none := NewMailAdminHandlers(MailAdmin{Auth: f.auth})
 	for _, pattern := range MailAdminRoutes() {
 		method, path, _ := strings.Cut(pattern, " ")
-		path = strings.NewReplacer("{domain}", "example.org", "{address}", "bob@example.org", "{extra}", "b@example.org").Replace(path)
+		path = strings.NewReplacer("{domain}", "example.org", "{address}", "bob@example.org", "{extra}", "b@example.org", "{id}", "1").Replace(path)
 		if status, object, _ := f.do("someone-else", method, path, map[string]any{}); status != http.StatusForbidden || object["error"] != "administrator_required" {
 			t.Errorf("%s as a non-administrator = %d %v", pattern, status, object)
 		}
@@ -147,6 +167,9 @@ func TestMailAdminGate(t *testing.T) {
 
 func TestMailAdminDomains(t *testing.T) {
 	f := newMailAdminFixture(t)
+	// Adding the domain starts its check; held until the list has been seen.
+	release := f.fake.SlowChecks()
+	defer release()
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": " Example.ORG. "}, 201, "")
 	if f.refreshs != 1 {
 		t.Errorf("routing refreshed %d times after adding", f.refreshs)
@@ -156,14 +179,15 @@ func TestMailAdminDomains(t *testing.T) {
 		t.Errorf("bad domain names %v", got["field"])
 	}
 
-	// The fake's MX check fails, so the domain isn't ready; its postmaster isn't a mailbox.
-	if got := f.list("/api/v1/admin/domains"); !reflect.DeepEqual(got, []any{map[string]any{"domain": "example.org", "ready": false, "mailboxes": float64(0)}}) {
+	// Not checked yet; its postmaster isn't a mailbox.
+	unchecked := map[string]any{"domain": "example.org", "ready": nil, "checkedAt": nil, "mailboxes": float64(0), "disabled": false, "catchAll": nil}
+	if got := f.list("/api/v1/admin/domains"); !reflect.DeepEqual(got, []any{unchecked}) {
 		t.Errorf("domains = %v", got)
 	}
 
 	records := f.expect("GET", "/api/v1/admin/domains/example.org/records", nil, 200, "")
 	lines, _ := records["records"].([]any)
-	if len(lines) == 0 {
+	if len(lines) == 0 || records["checks"] != nil {
 		t.Fatalf("records = %v", records)
 	}
 	for _, l := range lines {
@@ -171,9 +195,20 @@ func TestMailAdminDomains(t *testing.T) {
 			t.Errorf("record line %q is a comment or padded", s)
 		}
 	}
-	checks, _ := records["checks"].([]any)
-	if len(checks) != 14 {
-		t.Fatalf("checks = %v", checks)
+
+	// The fake's MX check fails, so the domain isn't ready.
+	release()
+	result := f.expect("GET", "/api/v1/admin/domains/example.org/checks", nil, 200, "")
+	checks, _ := result["checks"].([]any)
+	if len(checks) != 14 || result["ready"] != false || result["checkedAt"] == nil {
+		t.Fatalf("checks = %v", result)
+	}
+	areas := map[string]bool{}
+	for _, c := range checks {
+		areas[c.(map[string]any)["area"].(string)] = true
+	}
+	if len(areas) != 14 || areas[""] {
+		t.Errorf("areas = %v", areas)
 	}
 	mx := checks[2].(map[string]any)
 	if mx["area"] != "mx" || mx["ok"] != false || len(mx["errors"].([]any)) == 0 || len(mx["instructions"].([]any)) == 0 {
@@ -183,6 +218,10 @@ func TestMailAdminDomains(t *testing.T) {
 		t.Errorf("dnssec check = %v", dnssec)
 	}
 	f.expect("GET", "/api/v1/admin/domains/example.com/records", nil, 404, "not_found")
+	f.expect("GET", "/api/v1/admin/domains/example.com/checks", nil, 404, "not_found")
+	if got := f.list("/api/v1/admin/domains"); got[0].(map[string]any)["ready"] != false || got[0].(map[string]any)["checkedAt"] == nil {
+		t.Errorf("domains after the check = %v", got)
+	}
 
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "bob@example.org", "password": "Bob-password-1"}, 201, "")
 	if got := f.list("/api/v1/admin/domains"); got[0].(map[string]any)["mailboxes"] != float64(1) {
@@ -348,17 +387,31 @@ func TestMailAdminAudit(t *testing.T) {
 	f.expect("GET", "/api/v1/admin/domains", nil, 503, "mail_server_unavailable")
 
 	logs := buf.String()
-	for _, event := range []string{"admin_domain_added", "admin_mailbox_added", "admin_mailbox_password_set", "admin_mailbox_disabled", "admin_alias_added", "admin_alias_removed", "admin_mailbox_removed", "admin_domain_removed"} {
+	for _, event := range []string{"admin.domain.add", "admin.mailbox.add", "admin.mailbox.password", "admin.mailbox.disable", "admin.alias.add", "admin.alias.remove", "admin.mailbox.remove", "admin.domain.remove"} {
 		if !strings.Contains(logs, "event="+event) {
 			t.Errorf("no %s in the log", event)
 		}
 	}
-	if !strings.Contains(logs, "adminUserID="+adminID) || !strings.Contains(logs, "address=bob@example.org") {
+	if !strings.Contains(logs, "adminUserID="+adminID) || !strings.Contains(logs, "target=bob@example.org") {
 		t.Errorf("the log doesn't say who and what:\n%s", logs)
 	}
+	f.activity.expect(t,
+		adminID+" domain.add example.org",
+		adminID+" mailbox.add bob@example.org",
+		adminID+" mailbox.password bob@example.org",
+		adminID+" mailbox.disable bob@example.org",
+		adminID+" alias.add team@example.org",
+		adminID+" alias.remove team@example.org",
+		adminID+" mailbox.remove bob@example.org",
+		adminID+" domain.remove example.org",
+	)
+	stored := strings.Join(f.activity.lines(), "\n")
 	for _, secret := range []string{mailboxPassword, newPassword, "Sh0rt!x", moxtest.Password} {
 		if strings.Contains(logs, secret) {
 			t.Errorf("the log holds a password (%s):\n%s", secret, logs)
+		}
+		if strings.Contains(stored, secret) {
+			t.Errorf("the activity log holds a password (%s):\n%s", secret, stored)
 		}
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/auth"
@@ -20,6 +19,7 @@ type MailAdminAuth interface {
 	RequireAdministrator(ctx context.Context, userID string) error
 	LastAdministratorMailbox(ctx context.Context, adminUserID, address string) (bool, error)
 	CreateInvitation(ctx context.Context, by auth.Inviter, address, recoveryAddress string) (auth.Invitation, error)
+	ListUsers(ctx context.Context, adminUserID string) ([]auth.UserSummary, error)
 }
 
 // MailAdmin is what the dashboard's mail routes act on.
@@ -31,6 +31,12 @@ type MailAdmin struct {
 	// Refresh reads the bundled server's domains again for routing, after the
 	// dashboard adds or removes one. Nil does nothing.
 	Refresh func(ctx context.Context) error
+	// Activity is the activity log every change is written to; nil writes
+	// only the server log.
+	Activity ActivityLog
+	// Background is what checks run under once their request has its answer;
+	// they stop when it ends. Nil runs them until they finish.
+	Background context.Context
 }
 
 // NewMailAdminHandlers serves the dashboard's domains, mailboxes, addresses and
@@ -38,12 +44,29 @@ type MailAdmin struct {
 // needs an access token, which only a session that finished two-factor gets,
 // and the administrator role, read again from the store on each call.
 func NewMailAdminHandlers(d MailAdmin) http.Handler {
-	h := &mailAdminHandlers{MailAdmin: d, checks: map[string]domainCheck{}, now: time.Now}
+	_, mux := newMailAdminHandlers(d, time.Now)
+	return mux
+}
+
+// newMailAdminHandlers is NewMailAdminHandlers with its clock, returning the
+// handlers too for tests.
+func newMailAdminHandlers(d MailAdmin, now func() time.Time) (*mailAdminHandlers, http.Handler) {
+	h := &mailAdminHandlers{MailAdmin: d, now: now}
+	h.checks = newRefresher(d.Background, parallelChecks, checkFresh, now, func(ctx context.Context, domain string) ([]mailadmin.MoxCheck, error) {
+		return d.Server.CheckDomain(ctx, domain)
+	})
+	h.blocklists = newRefresher(d.Background, 1, checkFresh, now, func(ctx context.Context, _ string) ([]mailadmin.MoxBlocklist, error) {
+		return d.Server.Blocklists(ctx)
+	})
+	h.records = newRefresher(d.Background, parallelChecks, recordsFresh, now, func(ctx context.Context, domain string) ([]string, error) {
+		records, err := d.Server.DomainRecords(ctx, domain)
+		return dnsRecords(records), err
+	})
 	mux := http.NewServeMux()
 	for _, route := range mailAdminRoutes {
 		mux.Handle(route.pattern, h.gate(route.handler(h)))
 	}
-	return mux
+	return h, mux
 }
 
 // MailAdminRoutes are the patterns NewMailAdminHandlers serves, for mounting.
@@ -63,7 +86,24 @@ var mailAdminRoutes = []struct {
 	{"POST /api/v1/admin/domains", func(h *mailAdminHandlers) adminHandlerFunc { return h.addDomain }},
 	{"DELETE /api/v1/admin/domains/{domain}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeDomain }},
 	{"GET /api/v1/admin/domains/{domain}/records", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainRecords }},
+	{"GET /api/v1/admin/domains/{domain}/checks", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainChecks(false) }},
+	{"POST /api/v1/admin/domains/{domain}/checks", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainChecks(true) }},
+	{"PUT /api/v1/admin/domains/{domain}/catch-all", func(h *mailAdminHandlers) adminHandlerFunc { return h.setCatchAll }},
+	{"POST /api/v1/admin/domains/{domain}/disabled", func(h *mailAdminHandlers) adminHandlerFunc { return h.setDomainDisabled }},
+	{"GET /api/v1/admin/domains/{domain}/client-settings", func(h *mailAdminHandlers) adminHandlerFunc { return h.clientSettings }},
 	{"GET /api/v1/admin/mailboxes", func(h *mailAdminHandlers) adminHandlerFunc { return h.listMailboxes }},
+	{"GET /api/v1/admin/mailboxes/{address}", func(h *mailAdminHandlers) adminHandlerFunc { return h.getMailbox }},
+	{"PATCH /api/v1/admin/mailboxes/{address}", func(h *mailAdminHandlers) adminHandlerFunc { return h.setMailboxLimits }},
+	{"GET /api/v1/admin/mailboxes/{address}/sign-ins", func(h *mailAdminHandlers) adminHandlerFunc { return h.mailboxSignIns }},
+	{"GET /api/v1/admin/sign-ins", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSignIns }},
+	{"GET /api/v1/admin/queue", func(h *mailAdminHandlers) adminHandlerFunc { return h.listQueue }},
+	{"POST /api/v1/admin/queue/{id}/retry", func(h *mailAdminHandlers) adminHandlerFunc { return h.retryQueued }},
+	{"POST /api/v1/admin/queue/{id}/held", func(h *mailAdminHandlers) adminHandlerFunc { return h.holdQueued }},
+	{"DELETE /api/v1/admin/queue/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeQueued }},
+	{"GET /api/v1/admin/queue/history", func(h *mailAdminHandlers) adminHandlerFunc { return h.queueHistory }},
+	{"GET /api/v1/admin/deliverability/blocklists", func(h *mailAdminHandlers) adminHandlerFunc { return h.listBlocklists }},
+	{"GET /api/v1/admin/deliverability/reports", func(h *mailAdminHandlers) adminHandlerFunc { return h.deliverabilityReports }},
+	{"GET /api/v1/admin/overview", func(h *mailAdminHandlers) adminHandlerFunc { return h.overview }},
 	{"POST /api/v1/admin/mailboxes", func(h *mailAdminHandlers) adminHandlerFunc { return h.addMailbox }},
 	{"POST /api/v1/admin/mailboxes/{address}/password", func(h *mailAdminHandlers) adminHandlerFunc { return h.setMailboxPassword }},
 	{"POST /api/v1/admin/mailboxes/{address}/disabled", func(h *mailAdminHandlers) adminHandlerFunc { return h.setMailboxDisabled }},
@@ -79,23 +119,24 @@ var mailAdminRoutes = []struct {
 type mailAdminHandlers struct {
 	MailAdmin
 	now func() time.Time
-
-	mu     sync.Mutex
-	checks map[string]domainCheck
-}
-
-// domainCheck is a domain's last readiness, kept briefly so listing domains
-// doesn't run every domain's DNS check each time.
-type domainCheck struct {
-	ready bool
-	at    time.Time
+	// checks keeps each domain's last DNS check, and blocklists the server's
+	// last blocklist status, both looked up off the request path.
+	checks     *refresher[[]mailadmin.MoxCheck]
+	blocklists *refresher[[]mailadmin.MoxBlocklist]
+	// records keeps each domain's records: mox looks up DNS for them, and
+	// they change only with the domain, so they are fetched once and ahead.
+	records *refresher[[]string]
 }
 
 const (
-	// checkFresh is how long a domain's readiness is reused in the list; the
-	// records route always checks again.
+	// checkFresh is how long a domain's check, or the blocklist status, is
+	// shown before it is looked up again.
 	checkFresh = 5 * time.Minute
-	// parallelChecks bounds the checks the list runs at once.
+	// recordsFresh is how long a domain's records are kept; they change only
+	// when the domain does, which drops them at once.
+	recordsFresh = time.Hour
+	// parallelChecks bounds the domain checks at the mail server at once,
+	// and the mail server calls a listing makes at once.
 	parallelChecks = 4
 	// disabledMessage is what mox tells a disabled mailbox that tries to sign in.
 	disabledMessage = "Disabled by an administrator."
@@ -123,13 +164,6 @@ func (h *mailAdminHandlers) gate(fn adminHandlerFunc) http.Handler {
 		}
 		fn(w, r, caller.ID)
 	})
-}
-
-// audit logs a change: who made it, what it was and what it was made to. No
-// caller passes a password.
-func audit(r *http.Request, adminID, event string, attrs ...any) {
-	slog.Default().InfoContext(r.Context(), "admin: "+strings.ReplaceAll(event, "_", " "),
-		append([]any{"event", "admin_" + event, "adminUserID", adminID}, attrs...)...)
 }
 
 // refreshRouting reads the bundled server's domains again after a domain
@@ -182,11 +216,12 @@ func normalDomain(d string) string {
 func postmaster(domain string) string { return "postmaster@" + domain }
 
 // domainMailboxes returns the accounts with an address in domain, its own
-// postmaster aside, sorted.
+// postmaster aside, sorted. The catch-all alone doesn't put a mailbox in the
+// domain: it goes with the domain.
 func domainMailboxes(domain string, localparts map[string]string) []string {
 	var out []string
-	for _, account := range localparts {
-		if account != postmaster(domain) && !slices.Contains(out, account) {
+	for localpart, account := range localparts {
+		if localpart != "" && account != postmaster(domain) && !slices.Contains(out, account) {
 			out = append(out, account)
 		}
 	}
@@ -203,7 +238,7 @@ var requiredAreas = []string{"IPRev", "MX", "TLS", "SPF", "DKIM", "DMARC"}
 var checkAreas = map[string]string{
 	"DNSSEC": "dnssec", "IPRev": "reverse_dns", "MX": "mx", "TLS": "tls", "DANE": "dane", "SPF": "spf",
 	"DKIM": "dkim", "DMARC": "dmarc", "HostTLSRPT": "host_tls_rpt", "DomainTLSRPT": "domain_tls_rpt",
-	"MTASTS": "mta_sts", "SRVConf": "srv", "Autoconfig": "autoconfig", "Autodiscover": "autodiscover",
+	"MTASTS": "mta_sts", "SRVConf": "srv", "Autoconf": "autoconfig", "Autodiscover": "autodiscover",
 }
 
 func ready(checks []mailadmin.MoxCheck) bool {
@@ -215,31 +250,35 @@ func ready(checks []mailadmin.MoxCheck) bool {
 	return true
 }
 
-func (h *mailAdminHandlers) remember(domain string, isReady bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.checks[domain] = domainCheck{ready: isReady, at: h.now()}
+// domainJSON is a domain as the contract shows it, with its last check.
+func (h *mailAdminHandlers) domainJSON(name string, mailboxes int, disabled bool, catchAll string) map[string]any {
+	out := map[string]any{"domain": name, "ready": nil, "checkedAt": nil, "mailboxes": mailboxes, "disabled": disabled, "catchAll": nil}
+	if last, ok := h.checks.last(name); ok {
+		out["ready"], out["checkedAt"] = ready(last.value), last.at.UTC().Format(time.RFC3339)
+	}
+	if catchAll != "" {
+		out["catchAll"] = catchAll
+	}
+	return out
 }
 
-// readiness returns whether domain is ready, checking it when the last
-// check is stale. A check that fails to run counts as not ready and is not kept.
-func (h *mailAdminHandlers) readiness(ctx context.Context, domain string) bool {
-	h.mu.Lock()
-	c, ok := h.checks[domain]
-	h.mu.Unlock()
-	if ok && h.now().Sub(c.at) < checkFresh {
-		return c.ready
+// catchAll returns the address of the mailbox taking mail for unknown
+// addresses at domain, "" for none.
+func (h *mailAdminHandlers) catchAll(ctx context.Context, localparts map[string]string) (string, error) {
+	account, ok := localparts[""]
+	if !ok {
+		return "", nil
 	}
-	checks, err := h.Server.CheckDomain(ctx, domain)
+	a, err := h.Server.Account(ctx, account)
 	if err != nil {
-		slog.Default().WarnContext(ctx, "admin: checking a domain failed", "domain", domain, "error", err)
-		return false
+		return "", err
 	}
-	isReady := ready(checks)
-	h.remember(domain, isReady)
-	return isReady
+	return toMailbox(a).Address, nil
 }
 
+// listDomains answers from what the mail server lists and each domain's last
+// check; it never waits on DNS. Domains whose check is missing or stale are
+// checked in the background for the next listing.
 func (h *mailAdminHandlers) listDomains(w http.ResponseWriter, r *http.Request, _ string) {
 	ctx := r.Context()
 	domains, err := h.Server.Domains(ctx)
@@ -247,30 +286,24 @@ func (h *mailAdminHandlers) listDomains(w http.ResponseWriter, r *http.Request, 
 		writeMailAdminError(w, r, err)
 		return
 	}
-	type row struct {
-		Domain    string `json:"domain"`
-		Ready     bool   `json:"ready"`
-		Mailboxes int    `json:"mailboxes"`
-	}
-	out := make([]row, len(domains))
+	out := make([]map[string]any, len(domains))
+	names := make([]string, len(domains))
 	for i, d := range domains {
 		localparts, _, err := h.Server.DomainLocalparts(ctx, d.Name)
 		if err != nil {
 			writeMailAdminError(w, r, err)
 			return
 		}
-		out[i] = row{Domain: d.Name, Mailboxes: len(domainMailboxes(d.Name, localparts))}
+		catchAll, err := h.catchAll(ctx, localparts)
+		if err != nil {
+			writeMailAdminError(w, r, err)
+			return
+		}
+		out[i] = h.domainJSON(d.Name, len(domainMailboxes(d.Name, localparts)), d.Disabled, catchAll)
+		names[i] = d.Name
 	}
-	var wg sync.WaitGroup
-	limit := make(chan struct{}, parallelChecks)
-	for i := range out {
-		wg.Go(func() {
-			limit <- struct{}{}
-			defer func() { <-limit }()
-			out[i].Ready = h.readiness(ctx, out[i].Domain)
-		})
-	}
-	wg.Wait()
+	h.checks.refreshStale(names...)
+	h.records.refreshStale(names...)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -291,8 +324,10 @@ func (h *mailAdminHandlers) addDomain(w http.ResponseWriter, r *http.Request, ad
 		return
 	}
 	h.refreshRouting(r)
-	audit(r, adminID, "domain_added", "domain", domain)
-	writeJSON(w, http.StatusCreated, map[string]any{"domain": domain, "ready": false, "mailboxes": 0})
+	audit(r, h.Activity, adminID, "domain.add", domain)
+	h.checks.refreshStale(domain)
+	h.records.refreshStale(domain)
+	writeJSON(w, http.StatusCreated, h.domainJSON(domain, 0, false, ""))
 }
 
 // writeDomainFieldError is writeMailAdminError, naming the domain field when
@@ -327,6 +362,13 @@ func (h *mailAdminHandlers) removeDomain(w http.ResponseWriter, r *http.Request,
 		writeMailAdminError(w, r, err)
 		return
 	}
+	// A catch-all held by a mailbox elsewhere goes with the domain.
+	if holder, ok := localparts[""]; ok && holder != postmaster(domain) {
+		if err := h.Server.AddressRemove(ctx, "@"+domain); err != nil && !errors.Is(err, mailadmin.ErrNotFound) {
+			writeMailAdminError(w, r, err)
+			return
+		}
+	}
 	var elsewhere []string
 	for _, address := range own.Addresses {
 		if !strings.HasSuffix(strings.ToLower(address), "@"+domain) {
@@ -343,10 +385,9 @@ func (h *mailAdminHandlers) removeDomain(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	h.refreshRouting(r)
-	h.mu.Lock()
-	delete(h.checks, domain)
-	h.mu.Unlock()
-	audit(r, adminID, "domain_removed", "domain", domain)
+	h.checks.forget(domain)
+	h.records.forget(domain)
+	audit(r, h.Activity, adminID, "domain.remove", domain)
 	if hasOwn && len(elsewhere) == 0 {
 		// The domain is gone already, so a postmaster left behind is only
 		// tidied later by hand; that's logged, and the removal stands.
@@ -386,35 +427,60 @@ func dnsRecords(lines []string) []string {
 	return out
 }
 
+// domainRecords answers the records the domain needs, without checking them.
 func (h *mailAdminHandlers) domainRecords(w http.ResponseWriter, r *http.Request, _ string) {
-	ctx := r.Context()
 	domain := normalDomain(r.PathValue("domain"))
-	records, err := h.Server.DomainRecords(ctx, domain)
+	if domain == "" {
+		writeMailAdminError(w, r, mailadmin.ErrNotFound)
+		return
+	}
+	records, err := h.records.get(r.Context(), domain, false)
+	if r.Context().Err() != nil {
+		// Nobody is waiting for the answer; the lookup carries on for the next.
+		return
+	}
 	if err != nil {
 		writeMailAdminError(w, r, err)
 		return
 	}
-	checks, err := h.Server.CheckDomain(ctx, domain)
-	if err != nil {
-		writeMailAdminError(w, r, err)
-		return
+	writeJSON(w, http.StatusOK, map[string]any{"records": records.value})
+}
+
+// domainChecks answers the domain's DNS checks: the last while fresh, else
+// new ones, waited for; afresh always checks again. Requests for the same
+// domain share one check.
+func (h *mailAdminHandlers) domainChecks(afresh bool) adminHandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request, _ string) {
+		domain := normalDomain(r.PathValue("domain"))
+		if domain == "" {
+			writeMailAdminError(w, r, mailadmin.ErrNotFound)
+			return
+		}
+		result, err := h.checks.get(r.Context(), domain, afresh)
+		if r.Context().Err() != nil {
+			// Nobody is waiting for the answer; the check carries on for the next.
+			return
+		}
+		if err != nil {
+			writeMailAdminError(w, r, err)
+			return
+		}
+		type check struct {
+			Area         string   `json:"area"`
+			OK           bool     `json:"ok"`
+			Errors       []string `json:"errors"`
+			Warnings     []string `json:"warnings"`
+			Instructions []string `json:"instructions"`
+		}
+		out := make([]check, 0, len(result.value))
+		for _, c := range result.value {
+			out = append(out, check{
+				Area: checkAreas[c.Area], OK: len(c.Errors) == 0,
+				Errors: nonNil(c.Errors), Warnings: nonNil(c.Warnings), Instructions: nonNil(c.Instructions),
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ready": ready(result.value), "checkedAt": result.at.UTC().Format(time.RFC3339), "checks": out})
 	}
-	h.remember(domain, ready(checks))
-	type check struct {
-		Area         string   `json:"area"`
-		OK           bool     `json:"ok"`
-		Errors       []string `json:"errors"`
-		Warnings     []string `json:"warnings"`
-		Instructions []string `json:"instructions"`
-	}
-	out := make([]check, 0, len(checks))
-	for _, c := range checks {
-		out = append(out, check{
-			Area: checkAreas[c.Area], OK: len(c.Errors) == 0,
-			Errors: nonNil(c.Errors), Warnings: nonNil(c.Warnings), Instructions: nonNil(c.Instructions),
-		})
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"records": dnsRecords(records), "checks": out})
 }
 
 func nonNil(s []string) []string {

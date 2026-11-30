@@ -42,6 +42,8 @@ type BrandAdmin struct {
 	// Brandable reports whether a domain may have a brand: one the bundled
 	// server serves or a `servers` entry names.
 	Brandable func(domain string) bool
+	// Activity is the activity log changes are written to; nil for none.
+	Activity ActivityLog
 }
 
 // BrandAdminRoutes are the patterns NewBrandAdminHandlers serves.
@@ -165,7 +167,7 @@ func (d BrandAdmin) put(w http.ResponseWriter, r *http.Request, adminID string) 
 		writeInternalError(w, r, err)
 		return
 	}
-	audit(r, adminID, "brand_saved", "domain", domain, "logo", len(row.Logo) > 0)
+	audit(r, d.Activity, adminID, "brand.set", domain, "logo", len(row.Logo) > 0)
 	writeJSON(w, http.StatusOK, d.brandJSON(domain))
 }
 
@@ -183,7 +185,7 @@ func (d BrandAdmin) remove(w http.ResponseWriter, r *http.Request, adminID strin
 		writeInternalError(w, r, err)
 		return
 	}
-	audit(r, adminID, "brand_removed", "domain", domain)
+	audit(r, d.Activity, adminID, "brand.remove", domain)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -193,6 +195,8 @@ type ProviderAdmin struct {
 	Providers *provider.Store
 	// Webmails is every webmail address, for the redirect addresses.
 	Webmails func() []string
+	// Activity is the activity log changes are written to; nil for none.
+	Activity ActivityLog
 }
 
 // ProviderAdminRoutes are the patterns NewProviderAdminHandlers serves.
@@ -320,7 +324,7 @@ func (d ProviderAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 		writeInternalError(w, r, err)
 		return
 	}
-	audit(r, adminID, "provider_saved", "provider", name, "clientId", body.ClientID, "newSecret", body.Secret != "")
+	audit(r, d.Activity, adminID, "provider.set", name, "clientId", body.ClientID, "newSecret", body.Secret != "")
 	writeJSON(w, http.StatusOK, d.providerJSON(d.Providers.View(name)))
 }
 
@@ -335,6 +339,6 @@ func (d ProviderAdmin) remove(w http.ResponseWriter, r *http.Request, adminID st
 		writeInternalError(w, r, err)
 		return
 	}
-	audit(r, adminID, "provider_removed", "provider", name)
+	audit(r, d.Activity, adminID, "provider.remove", name)
 	w.WriteHeader(http.StatusNoContent)
 }

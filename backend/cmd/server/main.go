@@ -325,32 +325,44 @@ func main() {
 		// so no separate "require administrator" middleware exists --
 		// admin_handlers.go's own error mapping is the only enforcement
 		// point needed at this layer.
-		adminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewAdminHandlers(authService))
+		// What administrators change in the admin app, kept 90 days.
+		activity := auth.NewAdminActivityLog(dbPool)
+		go pruneAdminActivity(jobs, activity, logger)
+		adminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewAdminHandlers(authService, activity))
 		mux.Handle("POST /api/v1/admin/users/{userID}/2fa/disable", adminHandler)
 		mux.Handle("GET /api/v1/admin/recovery-actions", adminHandler)
 		// The dashboard's domains, mailboxes and aliases on the bundled mail
 		// server. The handlers check the administrator role on every call; an
 		// access token exists only once two-factor is done.
+		// DNS checks run in the background and stop with the server.
 		mailAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewMailAdminHandlers(api.MailAdmin{
-			Auth: authService, Server: bundled.server(), Refresh: resolver.Refresh,
+			Auth: authService, Server: bundled.server(), Refresh: resolver.Refresh, Activity: activity, Background: jobs,
 		}))
 		for _, pattern := range api.MailAdminRoutes() {
 			mux.Handle(pattern, mailAdminHandler)
 		}
+		// Administrators, the activity log and the admin app's own settings,
+		// which need no mail server.
+		peopleAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewPeopleAdminHandlers(api.PeopleAdmin{
+			Auth: authService, Activity: activity, Webmail: operatorConfig.Webmail(), Server: bundled.server(),
+		}))
+		for _, pattern := range api.PeopleAdminRoutes {
+			mux.Handle(pattern, peopleAdminHandler)
+		}
 		// Brands and sign-in providers in the dashboard, for administrators.
 		brandAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewBrandAdminHandlers(api.BrandAdmin{
-			Auth: authService, Brands: brands, Brandable: brandable(operatorConfig, resolver),
+			Auth: authService, Brands: brands, Brandable: brandable(operatorConfig, resolver), Activity: activity,
 		}))
 		for _, pattern := range api.BrandAdminRoutes {
 			mux.Handle(pattern, brandAdminHandler)
 		}
 		providerAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewProviderAdminHandlers(api.ProviderAdmin{
-			Auth: authService, Providers: providerSettings, Webmails: operatorConfig.WebmailAddresses,
+			Auth: authService, Providers: providerSettings, Webmails: operatorConfig.WebmailAddresses, Activity: activity,
 		}))
 		for _, pattern := range api.ProviderAdminRoutes {
 			mux.Handle(pattern, providerAdminHandler)
 		}
-		invitationsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewInvitationHandlers(authService, invitationDomains(operatorConfig, resolver, lists)))
+		invitationsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewInvitationHandlers(authService, invitationDomains(operatorConfig, resolver, lists), activity))
 		mux.Handle("GET /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations/{id}/resend", invitationsHandler)

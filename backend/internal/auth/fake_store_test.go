@@ -804,6 +804,51 @@ func (f *fakeStore) CountAdministrators(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+func (f *fakeStore) ListUsers(ctx context.Context) ([]UserSummary, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []UserSummary
+	for _, u := range f.users {
+		u = f.withPrimary(u)
+		address := u.PrimaryIMAPUsername
+		if u.SignInAddress != nil {
+			address = *u.SignInAddress
+		}
+		cred, ok := f.twoFactor[u.ID]
+		out = append(out, UserSummary{ID: u.ID, Address: address, IsAdministrator: u.IsAdministrator, TwoFactor: ok && len(cred.TOTPSecretEncrypted) > 0, CreatedAt: u.CreatedAt})
+	}
+	return out, nil
+}
+
+func (f *fakeStore) SetAdministrator(ctx context.Context, userID string, administrator bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u, ok := f.users[userID]
+	if !ok {
+		return fmt.Errorf("auth: fakeStore: %w", ErrUserNotFound)
+	}
+	if !administrator {
+		others := 0
+		for id, o := range f.users {
+			if id != userID && o.IsAdministrator {
+				others++
+			}
+		}
+		if others == 0 {
+			return ErrLastAdministrator
+		}
+	}
+	u.IsAdministrator = administrator
+	f.users[userID] = u
+	return nil
+}
+
 func (f *fakeStore) PromoteAdministratorByAddress(ctx context.Context, address string) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
