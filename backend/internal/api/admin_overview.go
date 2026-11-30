@@ -49,7 +49,7 @@ func (h *mailAdminHandlers) overview(w http.ResponseWriter, r *http.Request, adm
 		case !ok:
 			items = append(items, attention{Kind: "domain_unchecked", Target: d.Name})
 		case !ready(last.value):
-			items = append(items, attention{Kind: "domain_not_ready", Target: d.Name})
+			items = append(items, attention{Kind: "domain_not_ready", Target: d.Name, Count: failingAreas(last.value)})
 		}
 	}
 	h.checks.refreshStale(names...)

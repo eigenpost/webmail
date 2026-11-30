@@ -76,6 +76,43 @@ func TestMoxQueue(t *testing.T) {
 	}
 }
 
+func TestMoxQueueApply(t *testing.T) {
+	fake := moxtest.New(t)
+	m := newMox(t, fake.URL, moxtest.Password)
+	ctx := context.Background()
+	a := fake.Enqueue(moxtest.Queued{From: "alice@example.org", To: "bob@example.net"})
+	b := fake.Enqueue(moxtest.Queued{From: "alice@example.org", To: "carol@example.net"})
+	c := fake.Enqueue(moxtest.Queued{From: "alice@example.org", To: "dave@example.net"})
+
+	done, err := m.QueueApply(ctx, mailadmin.QueueHoldBack, []int64{a, c, 99})
+	must(t, "hold", err)
+	if !reflect.DeepEqual(done, []int64{a, c}) || fake.Calls("QueueHoldSet") != 1 {
+		t.Errorf("held %v in %d calls", done, fake.Calls("QueueHoldSet"))
+	}
+	if got, _ := fake.Message(b); got.Held {
+		t.Error("held one not asked for")
+	}
+	done, err = m.QueueApply(ctx, mailadmin.QueueRemove, []int64{a, b})
+	must(t, "remove", err)
+	if !reflect.DeepEqual(done, []int64{a, b}) {
+		t.Errorf("removed %v", done)
+	}
+	// Ids none of which are queued, or none at all, leave the queue alone.
+	for _, ids := range [][]int64{{a, b}, nil} {
+		done, err = m.QueueApply(ctx, mailadmin.QueueRemove, ids)
+		must(t, "remove nothing", err)
+		if len(done) != 0 {
+			t.Errorf("removed %v", done)
+		}
+	}
+	if _, ok := fake.Message(c); !ok || fake.Calls("QueueDrop") != 1 {
+		t.Errorf("removing nothing reached mox: %d calls", fake.Calls("QueueDrop"))
+	}
+	if _, err := m.QueueApply(ctx, "bounce", []int64{c}); err == nil {
+		t.Error("an unknown action was made")
+	}
+}
+
 func TestMoxRetired(t *testing.T) {
 	fake := moxtest.New(t)
 	m := newMox(t, fake.URL, moxtest.Password)

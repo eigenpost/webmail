@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
 )
 
@@ -260,6 +262,14 @@ func TestMailAdminMailboxDetail(t *testing.T) {
 		t.Errorf("failed sign-ins = %v", failed)
 	}
 	f.expect("GET", "/api/v1/admin/sign-ins?result=some", nil, 400, "invalid_request")
+	f.fake.RecordSignIn(moxtest.SignIn{Account: "carol@example.net", Address: "carol@example.net", Result: "badpassword", Last: now})
+	byDomain := f.list("/api/v1/admin/sign-ins?domain=example.net")
+	if len(byDomain) != 1 || byDomain[0].(map[string]any)["address"] != "carol@example.net" {
+		t.Errorf("example.net's sign-ins = %v", byDomain)
+	}
+	if got := f.list("/api/v1/admin/sign-ins?domain=example.org&result=failed"); len(got) != 1 || got[0].(map[string]any)["address"] != "bob@example.org" {
+		t.Errorf("example.org's failed sign-ins = %v", got)
+	}
 
 	f.activity.expect(t,
 		adminID+" domain.add example.org", adminID+" mailbox.add alice@example.org", adminID+" mailbox.add bob@example.org",
@@ -321,7 +331,122 @@ func TestMailAdminQueue(t *testing.T) {
 	for _, d := range []string{"0", "31", "x"} {
 		f.expect("GET", "/api/v1/admin/queue/history?days="+d, nil, 400, "invalid_request")
 	}
+	if got := f.list("/api/v1/admin/queue/history?domain=example.net&days=30"); len(got) != 3 {
+		t.Errorf("history to example.net = %v", got)
+	}
+	if got := f.list("/api/v1/admin/queue/history?domain=example.com"); len(got) != 0 {
+		t.Errorf("history at example.com = %v", got)
+	}
 	f.activity.expect(t, adminID+" queue.hold 1", adminID+" queue.release 1", adminID+" queue.retry 1", adminID+" queue.remove 2")
+}
+
+func TestMailAdminQueueByDomain(t *testing.T) {
+	f := newMailAdminFixture(t)
+	f.fake.Enqueue(moxtest.Queued{From: "alice@example.org", To: "bob@example.net"})
+	f.fake.Enqueue(moxtest.Queued{From: "carol@Example.com", To: "alice@example.org"})
+	f.fake.Enqueue(moxtest.Queued{From: "dave@example.com", To: "erin@notexample.org"})
+	ids := func(list []any) []string {
+		out := []string{}
+		for _, q := range list {
+			out = append(out, q.(map[string]any)["id"].(string))
+		}
+		return out
+	}
+	for domain, want := range map[string][]string{
+		"": {"1", "2", "3"}, "example.org": {"1", "2"}, "EXAMPLE.COM": {"2", "3"}, "example.net": {"1"}, "example.edu": {},
+	} {
+		if got := ids(f.list("/api/v1/admin/queue?domain=" + domain)); !reflect.DeepEqual(got, want) {
+			t.Errorf("queue at %q = %v, want %v", domain, got, want)
+		}
+	}
+
+	now := time.Now()
+	f.fake.Retire(moxtest.Retired{From: "alice@example.org", To: "bob@example.net", Finished: now.Add(-time.Hour), Delivered: true})
+	f.fake.Retire(moxtest.Retired{From: "dave@example.com", To: "alice@example.org", Finished: now.Add(-2 * time.Hour), Delivered: true})
+	if got := ids(f.list("/api/v1/admin/queue/history?domain=example.com")); !reflect.DeepEqual(got, []string{"5"}) {
+		t.Errorf("history at example.com = %v", got)
+	}
+}
+
+func TestMailAdminQueueActions(t *testing.T) {
+	f := newMailAdminFixture(t)
+	var ids []int64
+	for _, to := range []string{"bob@example.net", "carol@example.net", "dave@example.net"} {
+		ids = append(ids, f.fake.Enqueue(moxtest.Queued{From: "alice@example.org", To: to, Attempts: 1, LastError: "421 try later"}))
+	}
+	act := func(action string, ids ...string) map[string]any {
+		f.t.Helper()
+		return f.expect("POST", "/api/v1/admin/queue/actions", map[string]any{"action": action, "ids": ids}, 200, "")
+	}
+
+	// One call to the mail server makes the change to all of them; the
+	// unknown, malformed and repeated ids are answered as gone, once.
+	before := f.fake.Calls("QueueHoldSet")
+	got := act("hold", "1", "2", "9", "x", "2")
+	if want := map[string]any{"done": []any{"1", "2"}, "gone": []any{"x", "9"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("hold = %v", got)
+	}
+	if calls := f.fake.Calls("QueueHoldSet") - before; calls != 1 {
+		t.Errorf("hold made %d calls", calls)
+	}
+	for i, want := range []bool{true, true, false} {
+		if m, _ := f.fake.Message(ids[i]); m.Held != want {
+			t.Errorf("message %d held %v", ids[i], m.Held)
+		}
+	}
+
+	act("release", "1")
+	if m, _ := f.fake.Message(ids[0]); m.Held {
+		t.Error("still held after release")
+	}
+	act("retry", "3")
+	if m, _ := f.fake.Message(ids[2]); m.NextAttempt.After(time.Now()) {
+		t.Errorf("not retried: %+v", m)
+	}
+	if got := act("remove", "2", "3"); !reflect.DeepEqual(got["done"], []any{"2", "3"}) {
+		t.Errorf("remove = %v", got)
+	}
+	if _, ok := f.fake.Message(ids[1]); ok {
+		t.Error("2 still queued")
+	}
+	if _, ok := f.fake.Message(ids[0]); !ok {
+		t.Error("1 removed too")
+	}
+
+	// None still queued changes nothing: mox would read an empty filter as
+	// the whole queue.
+	before = f.fake.Calls("QueueDrop")
+	if got := act("remove", "2", "3"); !reflect.DeepEqual(got, map[string]any{"done": []any{}, "gone": []any{"2", "3"}}) {
+		t.Errorf("remove again = %v", got)
+	}
+	if got := act("remove"); !reflect.DeepEqual(got, map[string]any{"done": []any{}, "gone": []any{}}) {
+		t.Errorf("remove none = %v", got)
+	}
+	if calls := f.fake.Calls("QueueDrop") - before; calls != 0 {
+		t.Errorf("removing nothing made %d calls", calls)
+	}
+	if _, ok := f.fake.Message(ids[0]); !ok {
+		t.Error("removing nothing removed 1")
+	}
+
+	if got := f.expect("POST", "/api/v1/admin/queue/actions", map[string]any{"action": "bounce", "ids": []string{"1"}}, 400, "invalid_request"); got["field"] != "action" {
+		t.Errorf("unknown action names %v", got["field"])
+	}
+	many := make([]string, 501)
+	for i := range many {
+		many[i] = strconv.Itoa(i + 1)
+	}
+	if got := f.expect("POST", "/api/v1/admin/queue/actions", map[string]any{"action": "retry", "ids": many}, 400, "invalid_request"); got["field"] != "ids" {
+		t.Errorf("too many ids names %v", got["field"])
+	}
+	if got := f.expect("POST", "/api/v1/admin/queue/actions", map[string]any{"action": "retry", "ids": many[:500]}, 200, ""); len(got["done"].([]any)) != 1 || len(got["gone"].([]any)) != 499 {
+		t.Errorf("500 ids: %d done, %d gone", len(got["done"].([]any)), len(got["gone"].([]any)))
+	}
+
+	f.activity.expect(t,
+		adminID+" queue.hold 1", adminID+" queue.hold 2", adminID+" queue.release 1", adminID+" queue.retry 3",
+		adminID+" queue.remove 2", adminID+" queue.remove 3", adminID+" queue.retry 1",
+	)
 }
 
 func TestMailAdminDeliverability(t *testing.T) {
@@ -407,7 +532,7 @@ func TestMailAdminOverview(t *testing.T) {
 	})
 	got = f.expect("GET", "/api/v1/admin/overview", nil, 200, "")
 	wantAttention = []any{
-		map[string]any{"kind": "domain_not_ready", "target": "example.org", "count": nil},
+		map[string]any{"kind": "domain_not_ready", "target": "example.org", "count": float64(1)},
 		map[string]any{"kind": "queue_failing", "target": nil, "count": float64(1)},
 		map[string]any{"kind": "blocklisted", "target": "bl.example.net", "count": nil},
 		map[string]any{"kind": "sign_in_failures", "target": nil, "count": float64(25)},
@@ -418,4 +543,23 @@ func TestMailAdminOverview(t *testing.T) {
 
 	f.fake.SetDown(true)
 	f.expect("GET", "/api/v1/admin/overview", nil, 503, "mail_server_unavailable")
+}
+
+func TestFailingAreas(t *testing.T) {
+	fail := func(area string) mailadmin.MoxCheck { return mailadmin.MoxCheck{Area: area, Errors: []string{"wrong"}} }
+	for _, tc := range []struct {
+		name   string
+		checks []mailadmin.MoxCheck
+		want   int
+	}{
+		{"none", nil, 0},
+		{"passing", []mailadmin.MoxCheck{{Area: "MX"}, {Area: "SPF"}}, 0},
+		{"optional only", []mailadmin.MoxCheck{fail("DANE"), fail("MTASTS")}, 0},
+		{"required and optional", []mailadmin.MoxCheck{fail("MX"), fail("SPF"), fail("DANE"), {Area: "DKIM"}}, 2},
+		{"an area twice", []mailadmin.MoxCheck{fail("DMARC"), fail("DMARC")}, 1},
+	} {
+		if got := failingAreas(tc.checks); got != tc.want {
+			t.Errorf("%s: %d failing, want %d", tc.name, got, tc.want)
+		}
+	}
 }

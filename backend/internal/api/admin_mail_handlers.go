@@ -100,6 +100,7 @@ var mailAdminRoutes = []struct {
 	{"POST /api/v1/admin/queue/{id}/retry", func(h *mailAdminHandlers) adminHandlerFunc { return h.retryQueued }},
 	{"POST /api/v1/admin/queue/{id}/held", func(h *mailAdminHandlers) adminHandlerFunc { return h.holdQueued }},
 	{"DELETE /api/v1/admin/queue/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeQueued }},
+	{"POST /api/v1/admin/queue/actions", func(h *mailAdminHandlers) adminHandlerFunc { return h.queueAction }},
 	{"GET /api/v1/admin/queue/history", func(h *mailAdminHandlers) adminHandlerFunc { return h.queueHistory }},
 	{"GET /api/v1/admin/deliverability/blocklists", func(h *mailAdminHandlers) adminHandlerFunc { return h.listBlocklists }},
 	{"GET /api/v1/admin/deliverability/reports", func(h *mailAdminHandlers) adminHandlerFunc { return h.deliverabilityReports }},
@@ -241,13 +242,17 @@ var checkAreas = map[string]string{
 	"MTASTS": "mta_sts", "SRVConf": "srv", "Autoconf": "autoconfig", "Autodiscover": "autodiscover",
 }
 
-func ready(checks []mailadmin.MoxCheck) bool {
+func ready(checks []mailadmin.MoxCheck) bool { return failingAreas(checks) == 0 }
+
+// failingAreas counts the required areas with an error.
+func failingAreas(checks []mailadmin.MoxCheck) int {
+	var failing []string
 	for _, c := range checks {
-		if slices.Contains(requiredAreas, c.Area) && len(c.Errors) > 0 {
-			return false
+		if slices.Contains(requiredAreas, c.Area) && len(c.Errors) > 0 && !slices.Contains(failing, c.Area) {
+			failing = append(failing, c.Area)
 		}
 	}
-	return true
+	return len(failing)
 }
 
 // domainJSON is a domain as the contract shows it, with its last check.

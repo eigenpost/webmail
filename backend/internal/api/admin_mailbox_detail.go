@@ -136,7 +136,8 @@ func (h *mailAdminHandlers) mailboxSignIns(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, out)
 }
 
-// listSignIns answers the mail server's sign-ins, failed first, then newest.
+// listSignIns answers the mail server's sign-ins, with an address at the
+// domain when one is asked for, failed first, then newest.
 func (h *mailAdminHandlers) listSignIns(w http.ResponseWriter, r *http.Request, _ string) {
 	result := r.URL.Query().Get("result")
 	if result != "" && result != "all" && result != "failed" {
@@ -149,6 +150,9 @@ func (h *mailAdminHandlers) listSignIns(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	found = signIns(found)
+	if domain := normalDomain(r.URL.Query().Get("domain")); domain != "" {
+		found = slices.DeleteFunc(found, func(in mailadmin.MoxSignIn) bool { return !atDomain(in.Address, domain) })
+	}
 	if result == "failed" {
 		found = slices.DeleteFunc(found, func(in mailadmin.MoxSignIn) bool { return in.Result == "ok" })
 	}

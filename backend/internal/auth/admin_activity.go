@@ -50,15 +50,25 @@ func (l *AdminActivityLog) RecordAdminActivity(ctx context.Context, userID, acti
 	return nil
 }
 
+// ActivityFilter narrows the activity log; empty fields match every entry.
+type ActivityFilter struct {
+	// UserID is the person who made the change.
+	UserID string
+	// Domain, lower case, matches entries whose target is the domain or an
+	// address at it.
+	Domain string
+}
+
 // ListAdminActivity returns up to limit entries newest first: those before
-// the entry before (0 for the newest), of userID ("" for everyone).
-func (l *AdminActivityLog) ListAdminActivity(ctx context.Context, userID string, before int64, limit int) ([]AdminActivity, error) {
-	if userID != "" && !isRowID(userID) {
+// the entry before (0 for the newest) that filter matches. The filter is
+// applied in the query, so a page is always full while entries remain.
+func (l *AdminActivityLog) ListAdminActivity(ctx context.Context, filter ActivityFilter, before int64, limit int) ([]AdminActivity, error) {
+	if filter.UserID != "" && !isRowID(filter.UserID) {
 		return []AdminActivity{}, nil
 	}
 	var who *string
-	if userID != "" {
-		who = &userID
+	if filter.UserID != "" {
+		who = &filter.UserID
 	}
 	var until *int64
 	if before > 0 {
@@ -70,8 +80,9 @@ func (l *AdminActivityLog) ListAdminActivity(ctx context.Context, userID string,
 		JOIN users u ON u.id = a.user_id
 		LEFT JOIN mail_accounts p ON p.id = u.primary_account_id
 		WHERE ($1::uuid IS NULL OR a.user_id = $1) AND ($2::bigint IS NULL OR a.id < $2)
+			AND ($4::text = '' OR lower(a.target) = $4::text OR right(lower(a.target), length($4::text) + 1) = '@' || $4::text)
 		ORDER BY a.id DESC
-		LIMIT $3`, who, until, limit)
+		LIMIT $3`, who, until, limit, filter.Domain)
 	if err != nil {
 		return nil, fmt.Errorf("auth: postgres: list admin activity: %w", err)
 	}

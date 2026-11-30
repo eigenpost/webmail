@@ -13,7 +13,7 @@ import (
 // ActivityLog keeps the admin app's activity log.
 type ActivityLog interface {
 	RecordAdminActivity(ctx context.Context, userID, action, target string) error
-	ListAdminActivity(ctx context.Context, userID string, before int64, limit int) ([]auth.AdminActivity, error)
+	ListAdminActivity(ctx context.Context, filter auth.ActivityFilter, before int64, limit int) ([]auth.AdminActivity, error)
 }
 
 // audit records a change the admin app made: who made it, the action (one of
@@ -55,7 +55,8 @@ func listActivity(log ActivityLog) adminHandlerFunc {
 			before = n
 		}
 		// One more than a page tells whether there is a next one.
-		entries, err := log.ListAdminActivity(r.Context(), query.Get("user"), before, activityPage+1)
+		filter := auth.ActivityFilter{UserID: query.Get("user"), Domain: normalDomain(query.Get("domain"))}
+		entries, err := log.ListAdminActivity(r.Context(), filter, before, activityPage+1)
 		if err != nil {
 			writeInternalError(w, r, err)
 			return

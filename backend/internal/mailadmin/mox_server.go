@@ -188,6 +188,62 @@ func (m *Mox) QueueDrop(ctx context.Context, id int64) error {
 	return m.queueChange(ctx, "QueueDrop", id)
 }
 
+// QueueAction is a change made to many queued messages at once.
+type QueueAction string
+
+const (
+	// QueueRetryNow tries the messages again now.
+	QueueRetryNow QueueAction = "retry"
+	// QueueHoldBack stops the messages being tried until they are released.
+	QueueHoldBack QueueAction = "hold"
+	// QueueRelease lets held messages be tried again.
+	QueueRelease QueueAction = "release"
+	// QueueRemove removes the messages without telling their senders.
+	QueueRemove QueueAction = "remove"
+)
+
+// QueueApply makes action to those of ids still queued, in one call to mox,
+// and returns them. mox reads a filter without ids as every message, so the
+// ids are first narrowed to those queued and nothing is changed when none are.
+// A message that leaves the queue between the two calls is still returned.
+func (m *Mox) QueueApply(ctx context.Context, action QueueAction, ids []int64) ([]int64, error) {
+	var function string
+	var args []any
+	switch action {
+	case QueueRetryNow:
+		function, args = "QueueNextAttemptSet", []any{0}
+	case QueueHoldBack:
+		function, args = "QueueHoldSet", []any{true}
+	case QueueRelease:
+		function, args = "QueueHoldSet", []any{false}
+	case QueueRemove:
+		function = "QueueDrop"
+	default:
+		return nil, fmt.Errorf("mailadmin: no queue action %q", action)
+	}
+	if len(ids) == 0 {
+		return []int64{}, nil
+	}
+	var answer []struct{ ID int64 }
+	if err := m.call(ctx, "QueueList", []any{moxFilter{IDs: ids}, moxSort{Asc: true, Field: "Queued"}}, &answer); err != nil {
+		return nil, err
+	}
+	queued := make([]int64, 0, len(answer))
+	for _, q := range answer {
+		if slices.Contains(ids, q.ID) {
+			queued = append(queued, q.ID)
+		}
+	}
+	if len(queued) == 0 {
+		return queued, nil
+	}
+	var affected int
+	if err := m.call(ctx, function, append([]any{moxFilter{IDs: queued}}, args...), &affected); err != nil {
+		return nil, err
+	}
+	return queued, nil
+}
+
 // MoxRetired is a message that left the queue, delivered or not.
 type MoxRetired struct {
 	ID        int64

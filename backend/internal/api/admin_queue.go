@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/mailadmin"
@@ -25,7 +26,14 @@ func queuedJSON(q mailadmin.MoxQueued) map[string]any {
 	}
 }
 
+// atDomain reports whether address is at domain, which is "" for every
+// domain.
+func atDomain(address, domain string) bool {
+	return domain == "" || strings.HasSuffix(strings.ToLower(address), "@"+domain)
+}
+
 func (h *mailAdminHandlers) listQueue(w http.ResponseWriter, r *http.Request, _ string) {
+	domain := normalDomain(r.URL.Query().Get("domain"))
 	queue, err := h.Server.Queue(r.Context())
 	if err != nil {
 		writeMailAdminError(w, r, err)
@@ -33,7 +41,9 @@ func (h *mailAdminHandlers) listQueue(w http.ResponseWriter, r *http.Request, _ 
 	}
 	out := make([]map[string]any, 0, len(queue))
 	for _, q := range queue {
-		out = append(out, queuedJSON(q))
+		if atDomain(q.From, domain) || atDomain(q.To, domain) {
+			out = append(out, queuedJSON(q))
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -102,6 +112,72 @@ func (h *mailAdminHandlers) removeQueued(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// queueActionsMost is how many messages one queue action may name.
+const queueActionsMost = 500
+
+// queueActions are the changes queue/actions makes, with the activity log's
+// action for each message changed.
+var queueActions = map[string]struct {
+	action mailadmin.QueueAction
+	log    string
+}{
+	"retry":   {mailadmin.QueueRetryNow, "queue.retry"},
+	"hold":    {mailadmin.QueueHoldBack, "queue.hold"},
+	"release": {mailadmin.QueueRelease, "queue.release"},
+	"remove":  {mailadmin.QueueRemove, "queue.remove"},
+}
+
+// queueAction makes one change to many queued messages in one call to the
+// mail server. Messages no longer queued, and ids that never could be, are
+// answered as gone rather than failing the rest.
+func (h *mailAdminHandlers) queueAction(w http.ResponseWriter, r *http.Request, adminID string) {
+	var body struct {
+		Action string   `json:"action"`
+		IDs    []string `json:"ids"`
+	}
+	if !decodeJSON(w, r, &body, invalidRequestBody) {
+		return
+	}
+	change, ok := queueActions[body.Action]
+	if !ok {
+		writeInvalid(w, "action", "action is retry, hold, release or remove")
+		return
+	}
+	if len(body.IDs) > queueActionsMost {
+		writeInvalid(w, "ids", "at most "+strconv.Itoa(queueActionsMost)+" ids at once")
+		return
+	}
+	gone := []string{}
+	ids := make([]int64, 0, len(body.IDs))
+	for _, v := range body.IDs {
+		id, err := strconv.ParseInt(v, 10, 64)
+		switch {
+		case err != nil || id <= 0:
+			if !slices.Contains(gone, v) {
+				gone = append(gone, v)
+			}
+		case !slices.Contains(ids, id):
+			ids = append(ids, id)
+		}
+	}
+	changed, err := h.Server.QueueApply(r.Context(), change.action, ids)
+	if err != nil {
+		writeMailAdminError(w, r, err)
+		return
+	}
+	done := make([]string, 0, len(changed))
+	for _, id := range ids {
+		s := strconv.FormatInt(id, 10)
+		if !slices.Contains(changed, id) {
+			gone = append(gone, s)
+			continue
+		}
+		done = append(done, s)
+		audit(r, h.Activity, adminID, change.log, s)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"done": done, "gone": gone})
+}
+
 // days is the query's days between 1 and most, fallback when absent, or
 // false after answering 400.
 func days(w http.ResponseWriter, r *http.Request, fallback, most int) (int, bool) {
@@ -117,18 +193,22 @@ func days(w http.ResponseWriter, r *http.Request, fallback, most int) (int, bool
 	return n, true
 }
 
-// queueHistory answers the messages that finished in the last days, failed
-// first, then newest.
+// queueHistory answers the messages that finished in the last days, sent
+// from or to the domain when one is asked for, failed first, then newest.
 func (h *mailAdminHandlers) queueHistory(w http.ResponseWriter, r *http.Request, _ string) {
 	n, ok := days(w, r, 7, 30)
 	if !ok {
 		return
 	}
+	domain := normalDomain(r.URL.Query().Get("domain"))
 	retired, err := h.Server.Retired(r.Context(), h.now().AddDate(0, 0, -n))
 	if err != nil {
 		writeMailAdminError(w, r, err)
 		return
 	}
+	retired = slices.DeleteFunc(retired, func(m mailadmin.MoxRetired) bool {
+		return !atDomain(m.From, domain) && !atDomain(m.To, domain)
+	})
 	slices.SortStableFunc(retired, func(a, b mailadmin.MoxRetired) int {
 		failed := func(m mailadmin.MoxRetired) int {
 			if m.Delivered {
