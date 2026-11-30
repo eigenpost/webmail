@@ -14,6 +14,12 @@ code where it has one, else `message`.
 | `bad_request` | 400 | Malformed path or query parameter (UID, `limit`, cursor, flags, previews, events, search filters), or a malformed body on the message and folder routes |
 | `invalid_request` | 400 | A send, draft, schedule, signature, preference, filter, auto-reply, contact or push body fails validation; usually with `field` |
 | `not_found` | 404 | Folder, message UID, part, Sieve script, schedule, signature or contact does not exist, or the account isn't the caller's. **Only** for these |
+| `mail_server_unavailable` | 503 | The bundled mail server didn't answer an administration call; nothing is known to have changed |
+| `exists` | 409 | A domain, mailbox, address or alias being added is already there |
+| `domain_not_empty` | 409 | Removing a domain that still has mailboxes |
+| `last_administrator` | 409 | Deleting the caller's own mailbox when it is the last administrator's |
+| `confirm_mismatch` | 400 | Deleting a mailbox without its address typed as `confirm` |
+| `provider_test_failed` | 422 | Saving sign-in provider settings that the provider refuses; `problem` is `client_id`, `secret` or `unreachable` |
 | `unsupported_extension` | 404 | The server lacks a capability the action needs (for example no UIDPLUS for a safe single-message delete, no ManageSieve, live updates turned off). `422` on `PUT .../auto-reply` |
 | `sieve_not_configured` | 404 | The account has no Sieve server |
 | `draft_gone` | 409 | The draft being replaced, or a draft named by `draftUid` with `keepAttachments`, no longer exists |

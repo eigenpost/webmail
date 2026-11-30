@@ -191,7 +191,9 @@ mailbox in without a `Host` check.
 
 - `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password, or the provider withdrew
   its grant).
-- `signIn` is `password`, `google` or `microsoft`. `features` is `{"filters": bool, "autoReply": bool}`; both are
+- `signIn` is `password`, `google` or `microsoft`. `features` is `{"filters": bool, "autoReply": bool, "reason"?:
+  "server"}`. Accounts on the bundled mail server answer `{"filters": false, "autoReply": false, "reason":
+  "server"}` (shown disabled as "Not available on this server"); `reason` is absent otherwise. Both are
   `false` for Google and Microsoft accounts, whose Sieve routes answer as an account with no Sieve server
   (`GET .../auto-reply` → `{"available": false}`, the filter routes → `404 sieve_not_configured`).
 - A Google or Microsoft account answers `400 provider_account` on `PUT .../password` and `PUT .../credentials`; a

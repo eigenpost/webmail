@@ -76,6 +76,34 @@ default:                       # optional; used when no servers entry matches
 - An entry may also name its address book (`contacts`) and the authserv-id its server writes in
   `Authentication-Results` (`authservId`), which decides [`senderVerified`](messages.md#test-vectors-sender-verification).
 
+### The bundled mail server
+
+An install that runs its own mail server (mox) names it once, and every domain that server serves is reached
+through it with no `servers` entry:
+
+```yaml
+bundled:
+  imap:  {host: "mail.example.com", port: 993, tls: "tls"}
+  smtp:  {host: "mail.example.com", port: 465, tls: "tls"}
+  admin: "http://mail.example.com:1080/admin/"   # mox's admin interface, on the private network only
+  adminPasswordFile: mox-admin-password          # beside the operator file, or an absolute path
+```
+
+All four keys are required once the block is there. An address is served by, in order: its `servers`
+entry, the bundled server if it serves the domain, `default`, then discovery. The domain list is read at
+start, after each dashboard change, and every 5 minutes. Accounts on it report filters and auto-reply off
+with `reason: "server"`. Invitations on its domains need no administrator key; password changes and resets
+go through the mail server's own account interface. The [administration](administration.md) routes need it.
+
+### Test vectors: bundled routing
+
+| `servers` | Bundled domains | Address | Served by |
+|---|---|---|---|
+| `example.com` → mail.example.com | `example.com` | alice@example.com | the `servers` entry |
+| none | `example.org` | bob@example.org | bundled |
+| none | `example.org` | bob@sub.example.org | discovery |
+| none | `example.org` | BOB@Example.ORG | bundled |
+
 ### Sieve discovery
 
 `sieve` is optional in `servers` and `default`. When the config names no Sieve server:
