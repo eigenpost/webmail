@@ -46,12 +46,21 @@ func WithMailAdmin(find MailAdminFinder) ServiceOption {
 	return func(s *service) { s.findMailAdmin = find }
 }
 
-// adminFor returns the adapter for user's mail server, or nil.
-func (s *service) adminFor(user User) MailAdmin {
+// adminFor returns what changes passwords on user's mail server, or nil: the
+// bundled server for a domain it serves, else the operator's adapter.
+func (s *service) adminFor(user User) passwordAdmin {
+	domain := domainOf(user.SignInSubject())
+	if bundled := s.bundledFor(domain); bundled != nil {
+		return bundledPasswords{bundled}
+	}
 	if s.findMailAdmin == nil {
 		return nil
 	}
-	return s.findMailAdmin(domainOf(user.SignInSubject()))
+	// A nil adapter in the interface would read as one.
+	if admin := s.findMailAdmin(domain); admin != nil {
+		return admin
+	}
+	return nil
 }
 
 // PasswordChangeSupported implements Service.PasswordChangeSupported.

@@ -19,6 +19,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/imap/pool"
 	"github.com/imapio/webmail/backend/internal/live"
 	"github.com/imapio/webmail/backend/internal/mcp"
+	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/push"
 	"github.com/imapio/webmail/backend/internal/schedule"
 	"github.com/imapio/webmail/backend/internal/secrets"
@@ -72,7 +73,15 @@ func main() {
 	// One resolver (configuration, then discovery, cached per domain) for
 	// every sign-in, and one dial policy for every mail-server connection:
 	// hosts the configuration doesn't name go through the guarded dialer.
-	resolver := discovery.New(operatorConfig, discovery.WithLogger(logger))
+	// The bundled mail server's domains are routed to it ahead of `default` and
+	// discovery, from a list read now and every few minutes after.
+	bundled, err := newBundled(operatorConfig)
+	if err != nil {
+		logger.Error("could not set up the bundled mail server", "error", err)
+		os.Exit(1)
+	}
+	resolver := discovery.New(operatorConfig, append([]discovery.Option{discovery.WithLogger(logger)}, bundled.resolverOptions()...)...)
+	bundled.firstRefresh(resolver, logger)
 	dialFor := dialPolicy(operatorConfig, discovery.NewSafeDialer(nil).DialContext)
 
 	// Set once the database is up, before the server starts. Without a database the
@@ -128,6 +137,7 @@ func main() {
 	// Work that outlives its request, such as mailing a reset link, stops with the server.
 	jobs, stopJobs := context.WithCancel(context.Background())
 	defer stopJobs()
+	go resolver.KeepBundledFresh(jobs)
 	authOpts := []auth.ServiceOption{
 		auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithSignInLists(operatorConfig),
 		// Adding a mailbox checks the add-account lists; mailboxes already
@@ -139,7 +149,11 @@ func main() {
 		auth.WithLimits(operatorConfig.Limits()),
 		auth.WithBackground(jobs),
 	}
-	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger)...)
+	// Each domain's brand: the dashboard's over the operator file's, read
+	// again on each change; the file's alone until the database is up.
+	brands := brand.NewStore(operatorConfig)
+	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandFor)...)
+	authOpts = append(authOpts, bundled.authOptions(resolver)...)
 	// closer ends live watches, then the pool's sessions, on logout,
 	// account removal and credential updates; its hub is set below once
 	// the hub exists, before the server starts.
@@ -172,15 +186,25 @@ func main() {
 		// dbPool is closed explicitly at the end of main, after the HTTP
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
 		statuses.store, statuses.keyring = store, keyring
+		if err := brands.Open(context.Background(), &brand.PostgresRows{Pool: dbPool}); err != nil {
+			logger.Error("could not read the dashboard's brands; the operator file's are served", "error", err)
+		}
 
 		// Accounts at Google and Microsoft sign in with access tokens renewed
-		// from their stored grant; nil when the operator configured neither.
+		// from their stored grant. The set is the operator file's
+		// registrations with the dashboard's over them, swapped when an
+		// administrator changes one.
 		providers, err := buildProviders(operatorConfig)
 		if err != nil {
 			logger.Error("could not set up sign-in through the providers (providers in IMAPIO_CONFIG)", "error", err)
 			os.Exit(1)
 		}
-		grants := providerTokens(logger, providers, store, keyring)
+		providerSet := provider.NewSet(providers)
+		providerSettings := provider.NewStore(operatorConfig, keyring, providerSet)
+		if err := providerSettings.Open(context.Background(), &provider.PostgresSettings{Pool: dbPool}); err != nil {
+			logger.Error("could not read the dashboard's sign-in providers; the operator file's are used", "error", err)
+		}
+		grants := providerTokens(logger, providerSet, store, keyring)
 		closer.grants = grants
 		creds := mailCredentials{keyring: keyring, tokens: grants}
 
@@ -200,7 +224,7 @@ func main() {
 
 		// The client IP the limits count comes from X-Forwarded-For only on
 		// connections from a trustProxy range.
-		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies(), api.WithTrustedProxies(operatorConfig.TrustedProxies()), api.WithBrands(operatorConfig.BrandFor)))
+		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies(), api.WithTrustedProxies(operatorConfig.TrustedProxies()), api.WithBrands(brands.BrandFor)))
 
 		// Every access-token request is checked against the sign-in lists
 		// loaded at this start; a refused User's sessions end. Session
@@ -240,9 +264,9 @@ func main() {
 		// Signed out: forgetting a password, and the links Imapio mails.
 		// Signing in through Google and Microsoft: the routes are there only
 		// when the operator configured a provider.
-		mountProviderRoutes(mux, logger, providers, operatorConfig, authService, keyring, grants, secureCookies())
+		mountProviderRoutes(mux, logger, providerSet, operatorConfig, authService, keyring, grants, secureCookies())
 
-		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), operatorConfig.Providers(), operatorConfig.TrustedProxies()...)
+		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), providerSet.Names, operatorConfig.TrustedProxies()...)
 		mux.Handle("GET /api/v1/auth/options", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/forgot", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/reset", accountRecoveryHandler)
@@ -295,7 +319,29 @@ func main() {
 		adminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewAdminHandlers(authService))
 		mux.Handle("POST /api/v1/admin/users/{userID}/2fa/disable", adminHandler)
 		mux.Handle("GET /api/v1/admin/recovery-actions", adminHandler)
-		invitationsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewInvitationHandlers(authService, operatorConfig.InvitationDomains))
+		// The dashboard's domains, mailboxes and aliases on the bundled mail
+		// server. The handlers check the administrator role on every call; an
+		// access token exists only once two-factor is done.
+		mailAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewMailAdminHandlers(api.MailAdmin{
+			Auth: authService, Server: bundled.server(), Refresh: resolver.Refresh,
+		}))
+		for _, pattern := range api.MailAdminRoutes() {
+			mux.Handle(pattern, mailAdminHandler)
+		}
+		// Brands and sign-in providers in the dashboard, for administrators.
+		brandAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewBrandAdminHandlers(api.BrandAdmin{
+			Auth: authService, Brands: brands, Brandable: brandable(operatorConfig, resolver),
+		}))
+		for _, pattern := range api.BrandAdminRoutes {
+			mux.Handle(pattern, brandAdminHandler)
+		}
+		providerAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewProviderAdminHandlers(api.ProviderAdmin{
+			Auth: authService, Providers: providerSettings, Webmails: operatorConfig.WebmailAddresses,
+		}))
+		for _, pattern := range api.ProviderAdminRoutes {
+			mux.Handle(pattern, providerAdminHandler)
+		}
+		invitationsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewInvitationHandlers(authService, invitationDomains(operatorConfig, resolver)))
 		mux.Handle("GET /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations/{id}/resend", invitationsHandler)
@@ -492,7 +538,7 @@ func main() {
 				logger.Warn("push notifications off: reading the push keys failed", "error", err)
 				break
 			}
-			pushManager = push.NewManager(pushStore, push.NewSender(logger), keys, pushPreferences(store, operatorConfig), logger)
+			pushManager = push.NewManager(pushStore, push.NewSender(logger), keys, pushPreferences(store, brands.BrandFor), logger)
 			pushConfig.Enabled, pushConfig.PublicKey, pushConfig.Watcher = true, keys.PublicKeyString(), pushManager
 			statuses.push = pushManager
 		}
@@ -589,9 +635,10 @@ func main() {
 		}
 
 		resolveSieveConfig := sieveConfigResolver(keyring, dialFor, sieveSources{
-			operator: operatorConfig,
-			finder:   sieveFinder,
-			user:     store.GetUserByID,
+			operator:        operatorConfig,
+			finder:          sieveFinder,
+			user:            store.GetUserByID,
+			bundledIMAPHost: bundled.imapHost(),
 		})
 		manager := &sieve.Client{Logger: logger}
 		mux.Handle("/api/v1/accounts/{accountID}/sieve/", requireAuth(api.NewSieveHandlers(manager, resolveSieveConfig)))
@@ -642,11 +689,13 @@ func main() {
 			return sess, nil
 		}
 		if err := mountAssistants(assistantDeps{
-			mux:      mux,
-			operator: operatorConfig,
-			service:  authService,
-			store:    store,
-			dbPool:   dbPool,
+			brandFor:     brands.BrandFor,
+			brandForHost: brands.BrandForHost,
+			mux:          mux,
+			operator:     operatorConfig,
+			service:      authService,
+			store:        store,
+			dbPool:       dbPool,
 			requireUser: func(h http.Handler) http.Handler {
 				return api.RequireAccessToken(tokens, accessCheck)(h)
 			},
@@ -671,7 +720,7 @@ func main() {
 	// The manifest and app icons depend on the address, so they are the brand's and not files of
 	// the frontend; mounted here, neither the built files nor the dev proxy ever answers them.
 	webDir, devFrontend := os.Getenv("IMAPIO_WEB_DIR"), os.Getenv("IMAPIO_DEV_FRONTEND")
-	brandHandler := brand.Handler(operatorConfig, webDir)
+	brandHandler := brand.Handler(brands, webDir)
 	mux.Handle("GET /brand.js", brandHandler)
 	mux.Handle("GET /brand/logo/{hash}", brandHandler)
 	mux.Handle("GET /brand/icon/{hash}", brandHandler)

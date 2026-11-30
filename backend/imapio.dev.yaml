@@ -1,7 +1,7 @@
 # Development configuration: the dev Greenmail serves example.com, so the
 # seeded user signs in as test@example.com. See imapio.example.yaml for every key.
 signin:
-  allow: ["example.com", "example.org"]
+  allow: ["example.com", "example.org", "example.net"]
 
 servers:
   - domains: ["example.com"]
@@ -22,6 +22,16 @@ servers:
     # Its address book, so contacts live on the server.
     contacts: {type: carddav, url: "http://stalwart:8080/dav/card/"}
     authservId: "mail.example.org"
+
+# The dev mox (mail/compose.yaml) as the bundled server: every domain added to it is served
+# from it, unless a servers entry above names the domain, so add example.net rather than
+# example.com or example.org. It starts empty on every start. Ports are its usual ones plus
+# 1000. The password file holds localserve's fixed, published moxadmin: nothing secret.
+bundled:
+  imap: {host: "mox", port: 1143, tls: "none"}
+  smtp: {host: "mox", port: 1587, tls: "none"}
+  admin: "http://mox:1080/admin/"
+  adminPasswordFile: dev-mox-admin-password
 
 # Imapio's own mail (reset and confirmation links) goes through Greenmail, so it is read by
 # signing in as test@example.com. Use that as the recovery address.

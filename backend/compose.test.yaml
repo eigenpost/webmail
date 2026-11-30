@@ -55,6 +55,27 @@ services:
       interval: 2s
       retries: 60
 
+  # mox as installed beside Imapio, in its development mode: one fixed
+  # administrator password (moxadmin), every port the usual one plus 1000 (IMAP
+  # 1143, submission 1587, administration on HTTP 1080), and a new server every
+  # start. localserve refuses a -dir that already exists, so it gets one inside
+  # the empty tmpfs. mox answers its web interfaces only to its own host name,
+  # localhost or an IP, so its host name becomes the service's, as the install
+  # makes it the mail host's.
+  mox:
+    image: r.xmox.nl/mox:v0.0.15
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mox localserve -dir /mox/localserve -ip 0.0.0.0 -initonly &&
+        sed -i 's/^Hostname: localhost$$/Hostname: mox/' /mox/localserve/mox.conf &&
+        exec mox localserve -dir /mox/localserve
+    tmpfs: [/mox]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:1080/admin/"]
+      interval: 2s
+      retries: 30
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -76,6 +97,7 @@ services:
       - ./migrations/0012_assistants.up.sql:/docker-entrypoint-initdb.d/0012.sql:ro
       - ./migrations/0013_oauth_clients.up.sql:/docker-entrypoint-initdb.d/0013.sql:ro
       - ./migrations/0014_provider_accounts.up.sql:/docker-entrypoint-initdb.d/0014.sql:ro
+      - ./migrations/0015_domain_brands.up.sql:/docker-entrypoint-initdb.d/0015.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
       interval: 2s
@@ -94,6 +116,8 @@ services:
     environment:
       IMAPIO_TEST_STALWART_HOST: stalwart
       IMAPIO_TEST_STALWART_ADMIN_FILE: /stalwart-shared/admin-secret
+      IMAPIO_TEST_MOX_HOST: mox
+      IMAPIO_TEST_MOX_ADMIN_PASSWORD: moxadmin
       IMAPIO_TEST_IMAP_HOST: greenmail
       IMAPIO_TEST_IMAP_PORT: "3143"
       IMAPIO_TEST_IMAP_USER: test
@@ -119,6 +143,8 @@ services:
       postgres:
         condition: service_healthy
       stalwart:
+        condition: service_healthy
+      mox:
         condition: service_healthy
 
 volumes:

@@ -16,7 +16,7 @@ import (
 // match is always there, so the app can show a recognised provider's
 // button disabled; start and callback answer 404 for a provider that isn't
 // configured.
-func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers map[string]*provider.Provider, cfg *config.Config,
+func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers *provider.Set, cfg *config.Config,
 	service auth.Service, keyring *secrets.Keyring, tokens *provider.Tokens, secureCookies bool) {
 	h := &api.ProviderHandlers{
 		Service:   service,
@@ -32,7 +32,7 @@ func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers map[
 	}
 	handler := h.Handler()
 	mux.Handle("GET /api/v1/auth/providers/", handler)
-	if len(providers) > 0 {
-		logger.Info("sign-in through providers on", "providers", cfg.Providers())
+	if !providers.Empty() {
+		logger.Info("sign-in through providers on", "providers", providers.Names())
 	}
 }

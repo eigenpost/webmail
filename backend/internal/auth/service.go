@@ -49,7 +49,10 @@ type AccountSummary struct {
 	CredentialStatus string // "ok" | "needs_update"
 	// SignIn is how the account signs in: SignInPassword, SignInGoogle or
 	// SignInMicrosoft.
-	SignIn           string
+	SignIn string
+	// NoServerSieve means the account's mail server offers no filters or
+	// auto-reply, as the bundled server doesn't.
+	NoServerSieve    bool
 	NewSignatureID   *string
 	ReplySignatureID *string
 }
@@ -246,6 +249,15 @@ type Service interface {
 	// administrators (ErrNotAdministrator otherwise).
 	ListRecoveryActions(ctx context.Context, adminUserID string) ([]RecoveryActionRecord, error)
 
+	// RequireAdministrator returns ErrNotAdministrator unless userID has the
+	// administrator role now, read from the store rather than the token.
+	RequireAdministrator(ctx context.Context, userID string) error
+
+	// LastAdministratorMailbox reports whether address is adminUserID's own
+	// sign-in address while they are the only administrator: deleting that
+	// mailbox would leave nobody able to sign in to the dashboard.
+	LastAdministratorMailbox(ctx context.Context, adminUserID, address string) (bool, error)
+
 	// MintAccessToken mints a fresh, short-lived (AccessTokenTTL) bearer
 	// access token embedding user's identity/administrator role -- the
 	// two-tier auth design's second tier (access_token.go). Called by Login/
@@ -440,7 +452,11 @@ type service struct {
 	// signInLimit/twoFactorLimit slow repeated failures.
 	// nil limits nothing.
 	findMailAdmin MailAdminFinder
-	signInAt      SignInAtFinder
+	// findBundled returns the bundled server for the domains it serves, and
+	// bundledIMAPHost marks the accounts on it; both empty without one.
+	findBundled     BundledFinder
+	bundledIMAPHost string
+	signInAt        SignInAtFinder
 	// mailer sends Imapio's own mail; webmailFor gives its links' address.
 	mailer     SystemMailer
 	webmailFor WebmailFinder

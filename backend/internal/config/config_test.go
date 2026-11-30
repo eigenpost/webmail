@@ -114,6 +114,9 @@ func TestLoadDevFile(t *testing.T) {
 	if _, ok := c.ServerFor("example.net"); ok {
 		t.Error("dev: no default, but example.net got a server")
 	}
+	if b, ok := c.Bundled(); !ok || b.AdminURL != "http://mox:1080/admin/" || b.AdminPassword != "moxadmin" {
+		t.Errorf("dev: bundled = %+v, %v", b, ok)
+	}
 }
 
 func TestServerForOrder(t *testing.T) {

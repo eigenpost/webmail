@@ -418,6 +418,9 @@ type Store interface {
 	// has signed in with this address yet.
 	PromoteAdministratorByAddress(ctx context.Context, address string) (promoted bool, err error)
 
+	// CountAdministrators returns how many Users have the administrator role.
+	CountAdministrators(ctx context.Context) (int, error)
+
 	// ListTrustedSenders returns userID's trusted senders,
 	// sorted by address. A User with none gets an empty list, not an error.
 	ListTrustedSenders(ctx context.Context, userID string) ([]TrustedSender, error)

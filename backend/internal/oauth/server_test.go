@@ -932,3 +932,24 @@ func TestCodeRefusedAtAnotherOrigin(t *testing.T) {
 		t.Error("the connection of a code spent at the wrong origin wasn't revoked")
 	}
 }
+
+// The metadata names the brand of the site's host from the store every page uses, so a
+// brand set in the dashboard shows here too.
+func TestMetadataNamesTheDashboardBrand(t *testing.T) {
+	h := newHarness(t, "")
+	dashboard, err := config.DashboardBrand("example.com", "Dashboard Co", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.s.brandFor = func(host string) *config.Brand {
+		if host == "mail.example.com" {
+			return dashboard
+		}
+		return nil
+	}
+	w := h.do(h.public, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource", nil))
+	var got map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got["resource_name"] != "Dashboard Co" {
+		t.Errorf("resource_name = %v (%v): %s", got["resource_name"], err, w.Body)
+	}
+}

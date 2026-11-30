@@ -46,14 +46,20 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "invalid operator configuration: %v\n", err)
 		return 1
 	}
-	resolver := discovery.New(cfg, discovery.WithLogger(logger))
+	bundled, err := newBundled(cfg)
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
+	resolver := discovery.New(cfg, append([]discovery.Option{discovery.WithLogger(logger)}, bundled.resolverOptions()...)...)
+	bundled.firstRefresh(resolver, logger)
 	dialFor := dialPolicy(cfg, discovery.NewSafeDialer(nil).DialContext)
 	keyring, err := secrets.FromEnv()
 	if err != nil {
 		fmt.Fprintf(stderr, "could not load the keyset: %v\n", err)
 		return 1
 	}
-	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, accountAccessOptions(cfg, dialFor, logger)...)
+	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, cfg.BrandFor), bundled.authOptions(resolver)...)...)
 	if !ok {
 		fmt.Fprintln(stderr, "could not reach the database (IMAPIO_DATABASE_URL, IMAPIO_MASTER_KEY)")
 		return 1

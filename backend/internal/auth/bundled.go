@@ -1,0 +1,66 @@
+package auth
+
+import (
+	"context"
+	"strings"
+
+	"github.com/imapio/webmail/backend/internal/mailadmin"
+)
+
+// BundledServer is the mail server installed beside Imapio, which Imapio
+// administers with a password of its own rather than a key from the operator.
+// internal/mailadmin's *Mox is the one.
+type BundledServer interface {
+	// ChangePassword changes a mailbox's password as that mailbox, so the
+	// server checks current.
+	ChangePassword(ctx context.Context, username, current, next string) error
+	MailboxExists(ctx context.Context, address string) (bool, error)
+	CreateMailbox(ctx context.Context, address, password string) error
+}
+
+// BundledFinder returns the bundled server when it serves domain, nil when
+// it doesn't.
+type BundledFinder func(domain string) BundledServer
+
+// WithBundled names the bundled server: find decides which domains it serves,
+// for invitations and password changes, and imapHost marks the accounts on it,
+// which have no filters or auto-reply since it has no ManageSieve.
+func WithBundled(imapHost string, find BundledFinder) ServiceOption {
+	return func(s *service) {
+		s.bundledIMAPHost = normalHost(imapHost)
+		s.findBundled = find
+	}
+}
+
+// bundledFor returns the bundled server for domain, or nil.
+func (s *service) bundledFor(domain string) BundledServer {
+	if s.findBundled == nil {
+		return nil
+	}
+	return s.findBundled(domain)
+}
+
+// onBundled reports whether the account's mail is on the bundled server.
+func (s *service) onBundled(a MailAccount) bool {
+	return s.bundledIMAPHost != "" && !a.IsProvider() && normalHost(a.IMAPHost) == s.bundledIMAPHost
+}
+
+func normalHost(host string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+}
+
+// passwordAdmin is what changing and resetting a person's password needs from
+// their mail server.
+type passwordAdmin interface {
+	ChangePassword(ctx context.Context, username, current, next string) error
+	HasAccountPower(ctx context.Context, credential mailadmin.Credential) (bool, error)
+}
+
+// bundledPasswords changes passwords on the bundled server.
+type bundledPasswords struct{ BundledServer }
+
+// HasAccountPower is always false: a mailbox on the bundled server can't
+// administer it, which takes a password of its own that only Imapio holds.
+func (bundledPasswords) HasAccountPower(context.Context, mailadmin.Credential) (bool, error) {
+	return false, nil
+}

@@ -145,7 +145,9 @@ type Config struct {
 	assistants Assistants
 	// providers holds the configured sign-in providers by name.
 	providers map[string]*Provider
-	warnings  []string
+	// bundled is the mail server installed beside Imapio, nil for none.
+	bundled  *Bundled
+	warnings []string
 }
 
 // Assistants is the operator's switch and limits for assistant connections.
@@ -184,6 +186,9 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	if err := cfg.loadProviderSecrets(filepath.Dir(path)); err != nil {
+		return nil, fmt.Errorf("config: %s: %w", path, err)
+	}
+	if err := cfg.loadBundledPassword(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	return cfg, nil
@@ -285,7 +290,8 @@ func (c *Config) ServerFor(domain string) (Server, bool) {
 }
 
 // TrustedHost reports whether host is named in the configuration: the IMAP,
-// SMTP or Sieve host of any `servers` entry or of `default`. Connections to a trusted
+// SMTP or Sieve host of any `servers` entry or of `default`, the system mailbox's
+// host, or the bundled server's IMAP or SMTP host. Connections to a trusted
 // host may reach private addresses (e.g. a mail server on the same network);
 // every other host is dialled through the guarded dialer.
 // The comparison ignores case, surrounding space and a trailing dot. A nil
@@ -310,6 +316,9 @@ func (c *Config) TrustedHost(host string) bool {
 		}
 	}
 	if c.systemMail != nil && strings.TrimSuffix(c.systemMail.Server.Host, ".") == h {
+		return true
+	}
+	if c.bundledHost(h) {
 		return true
 	}
 	return c.def != nil && named(*c.def)
@@ -343,6 +352,22 @@ func (c *Config) WebmailAtHost(host string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// WebmailAddresses returns every configured webmail address, the default first, without
+// repeats: where a sign-in provider must be told to send people back to.
+func (c *Config) WebmailAddresses() []string {
+	all := []string{c.webmail}
+	for _, e := range c.servers {
+		all = append(all, e.server.Webmail)
+	}
+	out := []string{}
+	for _, a := range all {
+		if a != "" && !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // WebmailFor returns the webmail address for a domain's links: its own, else the
@@ -387,6 +412,13 @@ func (c *Config) InvitationDomains() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// SignInDomainAllowed reports whether the sign-in lists let some address in
+// the domain in: no block entry shuts out the whole domain, and the allow list
+// is empty or names it.
+func (c *Config) SignInDomainAllowed(domain string) bool {
+	return c.signIn.domainAllowed(strings.ToLower(strings.TrimSpace(domain)))
 }
 
 // SystemMailbox returns the mailbox Imapio's own mail is sent from, or false.
@@ -513,6 +545,7 @@ type rawConfig struct {
 	Push       *yBool         `yaml:"push"`
 	Assistants *rawAssistants `yaml:"assistants"`
 	Providers  *rawProviders  `yaml:"providers"`
+	Bundled    *rawBundled    `yaml:"bundled"`
 }
 
 type rawAssistants struct {
@@ -657,6 +690,9 @@ func (r rawConfig) build() (*Config, error) {
 		return nil, err
 	}
 	if c.providers, err = buildProviders(r.Providers); err != nil {
+		return nil, err
+	}
+	if c.bundled, err = buildBundled(r.Bundled); err != nil {
 		return nil, err
 	}
 

@@ -277,12 +277,19 @@ func TestService_Integration(t *testing.T) {
 		t.Fatalf("CurrentUser (admin) error = %v, want nil", err)
 	}
 
+	before, err := store.CountAdministrators(ctx)
+	if err != nil {
+		t.Fatalf("CountAdministrators error = %v", err)
+	}
 	promoted, err := store.PromoteAdministratorByAddress(ctx, adminUsername)
 	if err != nil {
 		t.Fatalf("PromoteAdministratorByAddress error = %v, want nil", err)
 	}
 	if !promoted {
 		t.Fatalf("PromoteAdministratorByAddress(%q) = false, want true", adminUsername)
+	}
+	if after, err := store.CountAdministrators(ctx); err != nil || after != before+1 {
+		t.Fatalf("CountAdministrators = %d, %v; want %d", after, err, before+1)
 	}
 
 	// A non-administrator (alice) cannot perform the admin action.

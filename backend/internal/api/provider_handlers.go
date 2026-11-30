@@ -46,8 +46,9 @@ type Sealer interface {
 // ProviderHandlers serves signing in through Google and Microsoft.
 type ProviderHandlers struct {
 	Service auth.Service
-	// Providers are the configured providers by name.
-	Providers map[string]*provider.Provider
+	// Providers are the configured providers, swapped when an administrator
+	// changes them.
+	Providers *provider.Set
 	// Matcher tells from an address which provider its mail is at.
 	Matcher provider.Matcher
 	Sealer  Sealer
@@ -115,7 +116,7 @@ func (h *ProviderHandlers) match(w http.ResponseWriter, r *http.Request) {
 	}
 	_, domain, _ := strings.Cut(addr, "@")
 	matcher := h.Matcher
-	if len(h.Providers) == 0 {
+	if h.Providers.Empty() {
 		matcher.Resolver = nil
 	} else if provider.KnownDomain(domain) == "" {
 		if _, wait, ok := h.MatchLimit.Acquire(clientKey(ClientIP(r, h.TrustProxy))); !ok {
@@ -133,7 +134,7 @@ func (h *ProviderHandlers) match(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"provider": nil, "configured": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"provider": name, "configured": h.Providers[name] != nil})
+	writeJSON(w, http.StatusOK, map[string]any{"provider": name, "configured": h.Providers.Get(name) != nil})
 }
 
 func clientKey(ip netip.Addr) string {
@@ -145,7 +146,7 @@ func clientKey(ip netip.Addr) string {
 
 func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("provider")
-	p := h.Providers[name]
+	p := h.Providers.Get(name)
 	if p == nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no such provider"})
 		return
@@ -316,7 +317,7 @@ func (h *ProviderHandlers) ownAccount(ctx context.Context, userID, accountID str
 func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, h.flowCookie("", -1))
 	name := r.PathValue("provider")
-	p := h.Providers[name]
+	p := h.Providers.Get(name)
 	if p == nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no such provider"})
 		return

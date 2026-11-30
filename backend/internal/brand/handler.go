@@ -117,10 +117,18 @@ func manifestFor(b *config.Brand) manifest {
 	return m
 }
 
+// Source is where the served brands come from: the operator file
+// (*config.Config), or the Store, which puts the dashboard's over it.
+type Source interface {
+	BrandForHost(host string) *config.Brand
+	BrandLogo(hash string) (data []byte, contentType string, ok bool)
+	BrandIcon(hash string) ([]byte, bool)
+}
+
 // Handler serves GET /brand.js, GET /brand/logo/{hash}, GET /manifest.webmanifest, GET
 // /brand/icon/{hash} and GET /apple-touch-icon.png. webDir is the built frontend, whose
 // icons/apple-touch-icon.png an address without a brand icon gets; "" when there is none.
-func Handler(cfg *config.Config, webDir string) http.Handler {
+func Handler(cfg Source, webDir string) http.Handler {
 	mux := http.NewServeMux()
 	shipped := i18n.Shipped()
 	rtl := []string{}
@@ -157,7 +165,7 @@ func Handler(cfg *config.Config, webDir string) http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		// Not no-cache: a proxy that caches by file extension turns that into hours in the
-		// browser, and a brand must change on restart.
+		// browser, and a brand must change as soon as it is saved.
 		w.Header().Set("Cache-Control", "no-store")
 		fmt.Fprintf(w, "window.imapioHostLanguage=%s;\n%swindow.imapioHostBrand=%s;\n%s%s", hostLanguage, setLanguage, host, apply, load)
 	})

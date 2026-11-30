@@ -789,6 +789,21 @@ func (f *fakeStore) ListRecoveryActionRecords(ctx context.Context) ([]RecoveryAc
 	return append([]RecoveryActionRecord(nil), f.recoveryLog...), nil
 }
 
+func (f *fakeStore) CountAdministrators(ctx context.Context) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, u := range f.users {
+		if u.IsAdministrator {
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (f *fakeStore) PromoteAdministratorByAddress(ctx context.Context, address string) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err

@@ -31,10 +31,18 @@ func guardedSieveProbe(dial imap.DialFunc) SieveProbe {
 // port 4190 with STARTTLS. Discovered servers are probed through the
 // guarded dialer, all within SieveTimeout. domain may be empty (an account
 // whose login is not an address): only imapHost is tried then. false means
-// there is no Sieve server.
+// there is no Sieve server, as always for a domain on the bundled server,
+// which has no ManageSieve.
 func (r *Resolver) Sieve(ctx context.Context, domain, imapHost string) (config.Endpoint, bool) {
 	if domain != "" && r.cfg != nil {
-		if s, ok := r.cfg.ServerFor(domain); ok && s.Sieve != nil {
+		s, ok := r.cfg.ServerFor(domain)
+		if ok && !s.IsDefault && s.Sieve != nil {
+			return *s.Sieve, true
+		}
+		if _, bundled := r.bundledServer(domain); bundled {
+			return config.Endpoint{}, false
+		}
+		if ok && s.Sieve != nil {
 			return *s.Sieve, true
 		}
 	}

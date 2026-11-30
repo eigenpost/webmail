@@ -43,15 +43,15 @@ type Result struct {
 }
 
 // Overrides reports whether the result must replace an account's stored
-// settings at sign-in: only a `servers` entry does, not `default` and not
-// discovery.
-func (r Result) Overrides() bool { return r.Source == SourceConfigured }
+// settings at sign-in: a `servers` entry or the bundled server does, not
+// `default` and not discovery.
+func (r Result) Overrides() bool { return r.Source == SourceConfigured || r.Source == SourceBundled }
 
 // Discovered reports whether the result came from discovery rather than the
 // operator's configuration. Discovered servers are public by construction
 // (every discovery connection went through SafeDialer).
 func (r Result) Discovered() bool {
-	return r.Source != SourceConfigured && r.Source != SourceDefault
+	return r.Source != SourceConfigured && r.Source != SourceDefault && r.Source != SourceBundled
 }
 
 // Prober checks that a server answers, without logging in.
@@ -96,8 +96,13 @@ type Resolver struct {
 	failureTTL  time.Duration
 	intn        func(int) int
 
+	// bundledList reads the bundled server's domains; nil without one.
+	bundledList BundledDomains
+
 	mu    sync.Mutex
 	cache map[string]cacheEntry
+	// bundled is the bundled server's domains as last read.
+	bundled map[string]bool
 }
 
 type cacheEntry struct {
@@ -172,7 +177,8 @@ func New(cfg *config.Config, opts ...Option) *Resolver {
 }
 
 // ConfiguredOnly returns the operator's server for the address's domain (a
-// `servers` entry, then `default`) without any network access, or
+// `servers` entry, then the bundled server, then `default`) without any
+// network access, or
 // ErrNotFound. Callers use it when discovery must not run, e.g. a domain
 // outside a non-empty sign-in allow list.
 func (r *Resolver) ConfiguredOnly(address string) (Result, error) {
@@ -231,14 +237,18 @@ func (r *Resolver) configured(domain string) (found, bool) {
 		return found{}, false
 	}
 	s, ok := r.cfg.ServerFor(domain)
+	if ok && !s.IsDefault {
+		return found{imap: s.IMAP, smtp: s.SMTP, username: s.Username, source: SourceConfigured}, true
+	}
+	// The operator named the bundled server's domains by creating them on it,
+	// so they come before `default`, which is for domains nobody named.
+	if f, ok := r.bundledServer(domain); ok {
+		return f, true
+	}
 	if !ok {
 		return found{}, false
 	}
-	src := SourceConfigured
-	if s.IsDefault {
-		src = SourceDefault
-	}
-	return found{imap: s.IMAP, smtp: s.SMTP, username: s.Username, source: src}, true
+	return found{imap: s.IMAP, smtp: s.SMTP, username: s.Username, source: SourceDefault}, true
 }
 
 func (f found) result(addr string) Result {

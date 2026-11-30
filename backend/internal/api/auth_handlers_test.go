@@ -221,6 +221,14 @@ func (f *fakeAuthService) InvitationsAvailable(ctx context.Context, by auth.Invi
 	panic("fakeAuthService: InvitationsAvailable not set")
 }
 
+func (f *fakeAuthService) RequireAdministrator(ctx context.Context, userID string) error {
+	panic("fakeAuthService: RequireAdministrator not set")
+}
+
+func (f *fakeAuthService) LastAdministratorMailbox(ctx context.Context, adminUserID, address string) (bool, error) {
+	panic("fakeAuthService: LastAdministratorMailbox not set")
+}
+
 func (f *fakeAuthService) CreateInvitation(ctx context.Context, by auth.Inviter, address, recoveryAddress string) (auth.Invitation, error) {
 	panic("fakeAuthService: CreateInvitation not set")
 }

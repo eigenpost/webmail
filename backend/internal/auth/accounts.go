@@ -25,7 +25,7 @@ func (s *service) fillSieve(ctx context.Context, userID, accountID, address stri
 		slog.Default().WarnContext(ctx, "auth: reading the account for its sieve settings failed", "accountID", accountID, "error", err)
 		return
 	}
-	if account.IsProvider() {
+	if account.IsProvider() || s.onBundled(account) {
 		return
 	}
 	s.sieve.Fill(ctx, account, address)
@@ -33,13 +33,14 @@ func (s *service) fillSieve(ctx context.Context, userID, accountID, address stri
 
 // toAccountSummary maps a Store-level MailAccount to the caller-facing
 // AccountSummary -- never carries a Secret field.
-func toAccountSummary(a MailAccount) AccountSummary {
+func (s *service) toAccountSummary(a MailAccount) AccountSummary {
 	return AccountSummary{
 		ID:               a.ID,
 		IMAPUsername:     a.IMAPUsername,
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
 		SignIn:           signInKindOrDefault(a.SignInKind),
+		NoServerSieve:    s.onBundled(a),
 		NewSignatureID:   a.NewSignatureID,
 		ReplySignatureID: a.ReplySignatureID,
 	}
@@ -74,7 +75,7 @@ func (s *service) SetAccountSignatureDefaults(ctx context.Context, userID string
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: set signature defaults: %w", err)
 	}
-	return toAccountSummary(account), nil
+	return s.toAccountSummary(account), nil
 }
 
 // ListAccounts implements Service.ListAccounts: scoped to
@@ -91,7 +92,7 @@ func (s *service) ListAccounts(ctx context.Context, userID string) ([]AccountSum
 
 	out := make([]AccountSummary, 0, len(accounts))
 	for _, a := range accounts {
-		out = append(out, toAccountSummary(a))
+		out = append(out, s.toAccountSummary(a))
 	}
 	return out, nil
 }
@@ -261,7 +262,7 @@ func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConf
 		s.sieve.Fill(ctx, created, address)
 	}
 
-	return toAccountSummary(created), nil
+	return s.toAccountSummary(created), nil
 }
 
 // RemoveAccount implements Service.RemoveAccount: the

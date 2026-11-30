@@ -162,3 +162,7 @@ func (c *Config) loadProviderSecrets(dir string) error {
 	}
 	return nil
 }
+
+// TenantValid reports whether tenant can name a Microsoft directory: common, organizations,
+// consumers, or one tenant's id or domain.
+func TenantValid(tenant string) bool { return tenantPattern.MatchString(tenant) }

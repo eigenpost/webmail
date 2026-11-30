@@ -194,6 +194,14 @@ func (s *PostgresStore) ListRecoveryActionRecords(ctx context.Context) ([]Recove
 	return records, nil
 }
 
+func (s *PostgresStore) CountAdministrators(ctx context.Context) (int, error) {
+	var n int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE is_administrator`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("auth: postgres: count administrators: %w", err)
+	}
+	return n, nil
+}
+
 func (s *PostgresStore) PromoteAdministratorByAddress(ctx context.Context, address string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE users SET is_administrator = true WHERE sign_in_address = $1`, address)
 	if err != nil {

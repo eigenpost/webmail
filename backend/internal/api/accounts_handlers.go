@@ -95,13 +95,17 @@ type accountSummaryResponse struct {
 	// "microsoft".
 	SignIn string `json:"signIn"`
 	// Features says which Sieve features the account can have; a provider
-	// account has neither, since Google and Microsoft offer no ManageSieve.
+	// account has neither, since Google and Microsoft offer no ManageSieve,
+	// and nor does an account on the bundled server, which says why.
 	Features accountFeatures `json:"features"`
 }
 
 type accountFeatures struct {
 	Filters   bool `json:"filters"`
 	AutoReply bool `json:"autoReply"`
+	// Reason is "server" when the account's mail server offers neither, so
+	// the screens show them disabled with that reason; omitted otherwise.
+	Reason string `json:"reason,omitempty"`
 }
 
 func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
@@ -109,10 +113,14 @@ func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
 	if signIn == "" {
 		signIn = auth.SignInPassword
 	}
-	sieve := signIn == auth.SignInPassword
+	sieve := signIn == auth.SignInPassword && !a.NoServerSieve
+	features := accountFeatures{Filters: sieve, AutoReply: sieve}
+	if a.NoServerSieve {
+		features.Reason = "server"
+	}
 	return accountSummaryResponse{
 		SignIn:           signIn,
-		Features:         accountFeatures{Filters: sieve, AutoReply: sieve},
+		Features:         features,
 		ID:               a.ID,
 		IMAPUsername:     a.IMAPUsername,
 		IsPrimary:        a.IsPrimary,

@@ -25,12 +25,16 @@ func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) 
 
 // NewAccountRecoveryHandlers serves the signed-out side: forgetting a password and
 // following the links Imapio mails. A link's token travels in the body, never the URL.
-// providers are the sign-in providers the operator configured, listed by
-// GET /api/v1/auth/options.
-func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers []string, trustProxy ...netip.Prefix) http.Handler {
+// providers returns the sign-in providers set up now, listed by
+// GET /api/v1/auth/options; nil for none. An administrator can change them
+// at any time, so they are read on every request.
+func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers func() []string, trustProxy ...netip.Prefix) http.Handler {
 	mux := http.NewServeMux()
-	listed := append([]string{}, providers...)
 	mux.HandleFunc("GET /api/v1/auth/options", func(w http.ResponseWriter, r *http.Request) {
+		listed := []string{}
+		if providers != nil {
+			listed = append(listed, providers()...)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"forgotPassword": service.PasswordResetAvailable(), "providers": listed})
 	})
 	mux.HandleFunc("POST /api/v1/auth/password/forgot", handleForgotPassword(service, trustProxy))

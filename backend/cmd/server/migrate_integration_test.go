@@ -276,3 +276,55 @@ func TestMigrateProviderAccounts(t *testing.T) {
 		t.Fatalf("password account after down: %x, %v", secret, err)
 	}
 }
+
+// Dashboard brands and provider settings: whole rows go in, half ones are refused, and down takes
+// both tables away.
+func TestMigrateDomainBrands(t *testing.T) {
+	cfg, conn := emptySchema(t)
+	ctx := context.Background()
+	if _, _, err := migrateUp(cfg, nil); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	ok := map[string]string{
+		"brand without a logo":      `INSERT INTO domain_brands (domain, name, accent) VALUES ('example.org', 'Example', '#0a66c2')`,
+		"brand with a logo":         `INSERT INTO domain_brands (domain, name, logo, logo_type) VALUES ('example.net', 'Example', '\x89'::bytea, 'image/png')`,
+		"google without a tenant":   `INSERT INTO provider_settings (provider, client_id, secret_sealed) VALUES ('google', 'id', '\x01'::bytea)`,
+		"microsoft with its tenant": `INSERT INTO provider_settings (provider, client_id, secret_sealed, tenant) VALUES ('microsoft', 'id', '\x01'::bytea, 'common')`,
+	}
+	for name, sql := range ok {
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Each refusal below must be its own rule's, not the primary key's.
+	if _, err := conn.Exec(ctx, `DELETE FROM provider_settings`); err != nil {
+		t.Fatal(err)
+	}
+	for name, sql := range map[string]string{
+		"upper-case domain":      `INSERT INTO domain_brands (domain, name) VALUES ('Example.com', 'Example')`,
+		"empty name":             `INSERT INTO domain_brands (domain, name) VALUES ('example.com', '')`,
+		"bad accent":             `INSERT INTO domain_brands (domain, name, accent) VALUES ('example.com', 'Example', 'blue')`,
+		"logo without its type":  `INSERT INTO domain_brands (domain, name, logo) VALUES ('example.com', 'Example', '\x89'::bytea)`,
+		"logo of another type":   `INSERT INTO domain_brands (domain, name, logo, logo_type) VALUES ('example.com', 'Example', '\x89'::bytea, 'image/gif')`,
+		"logo over 256 KB":       `INSERT INTO domain_brands (domain, name, logo, logo_type) VALUES ('example.com', 'Example', decode(repeat('00', 262145), 'hex'), 'image/png')`,
+		"unknown provider":       `INSERT INTO provider_settings (provider, client_id, secret_sealed) VALUES ('yahoo', 'id', '\x01'::bytea)`,
+		"google with a tenant":   `INSERT INTO provider_settings (provider, client_id, secret_sealed, tenant) VALUES ('google', 'id', '\x01'::bytea, 'common')`,
+		"microsoft without one":  `INSERT INTO provider_settings (provider, client_id, secret_sealed) VALUES ('microsoft', 'id', '\x01'::bytea)`,
+		"provider without an id": `INSERT INTO provider_settings (provider, client_id, secret_sealed) VALUES ('google', '', '\x01'::bytea)`,
+	} {
+		if _, err := conn.Exec(ctx, sql); err == nil || !strings.Contains(err.Error(), "SQLSTATE 23514") {
+			t.Errorf("%s: %v, want a check violation", name, err)
+		}
+	}
+	down, err := migrations.Files.ReadFile("0015_domain_brands.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, string(down)); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	var n int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM information_schema.tables WHERE table_name IN ('domain_brands', 'provider_settings') AND table_schema = current_schema()`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("tables left after down: %d, %v", n, err)
+	}
+}

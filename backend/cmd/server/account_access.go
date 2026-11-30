@@ -40,7 +40,8 @@ func (a *adapters) forManage(m *config.Manage) auth.MailAdmin {
 
 // accountAccessOptions connects the auth service to what the operator configured:
 // each domain's adapter and address, the invitations key, and the system mailbox.
-func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *slog.Logger) []auth.ServiceOption {
+// brandFor gives each mail domain's brand, the dashboard's over the file's.
+func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *slog.Logger, brandFor func(domain string) *config.Brand) []auth.ServiceOption {
 	all := &adapters{byAddr: map[string]auth.MailAdmin{}}
 	opts := []auth.ServiceOption{
 		auth.WithSignInAddresses(cfg.SignInAt),
@@ -76,10 +77,10 @@ func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *s
 				Dial:      dialFor(mailbox.Server.Host),
 			},
 			From:      mailbox.From,
-			BrandLook: func(domain string) auth.MailLook { return mailLook(cfg.BrandFor(domain)) },
+			BrandLook: func(domain string) auth.MailLook { return mailLook(brandFor(domain)) },
 		}, cfg.WebmailFor))
 		opts = append(opts, auth.WithBrandLanguage(func(domain string) string {
-			if b := cfg.BrandFor(domain); b != nil {
+			if b := brandFor(domain); b != nil {
 				return b.Language
 			}
 			return ""

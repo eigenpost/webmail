@@ -132,7 +132,7 @@ func TestProviderAccountSessions(t *testing.T) {
 
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	tokens := provider.NewTokens(map[string]*provider.Provider{provider.Microsoft: p}, sealedGrants{store: store, keyring: keyring}, logger)
+	tokens := provider.NewTokens(provider.NewSet(map[string]*provider.Provider{provider.Microsoft: p}), sealedGrants{store: store, keyring: keyring}, logger)
 	creds := mailCredentials{keyring: keyring, tokens: tokens}
 	statuses := newCredentialStatuses(logger)
 	statuses.store, statuses.keyring = store, keyring
@@ -231,8 +231,9 @@ func TestProviderTokensSetup(t *testing.T) {
 	if err != nil || len(providers) != 0 {
 		t.Fatalf("without providers: %v, %v; want none", providers, err)
 	}
-	if tokens := providerTokens(slog.Default(), providers, nil, secretstest.Keyring(t)); tokens != nil {
-		t.Fatal("a token cache without providers")
+	// The cache is there anyway: an administrator can set a provider up later.
+	if tokens := providerTokens(slog.Default(), provider.NewSet(providers), nil, secretstest.Keyring(t)); tokens == nil {
+		t.Fatal("no token cache without providers")
 	}
 	// Parse reads no secret files, so the secret is missing and set-up fails.
 	parsed, err := config.Parse([]byte("providers:\n  google: {clientId: g, clientSecretFile: g}\n"))
@@ -355,7 +356,7 @@ func TestMountProviderRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mountProviderRoutes(mux, slog.Default(), map[string]*provider.Provider{provider.Google: p}, cfg, nil, secretstest.Keyring(t), nil, true)
+	mountProviderRoutes(mux, slog.Default(), provider.NewSet(map[string]*provider.Provider{provider.Google: p}), cfg, nil, secretstest.Keyring(t), nil, true)
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://mail.example.com/api/v1/auth/providers/google/start?intent=signin", nil))
 	if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), "https://accounts.google.com/") ||

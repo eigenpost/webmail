@@ -35,7 +35,7 @@ func pushKeys(ctx context.Context, store *push.Store, keyring *secrets.Keyring) 
 // pushPreferences reads, for each push, the language it is worded in (the
 // person's choice, else their address's brand language, else English) and
 // their notifyDetail choice.
-func pushPreferences(store auth.Store, operator *config.Config) push.PreferencesFunc {
+func pushPreferences(store auth.Store, brandFor func(domain string) *config.Brand) push.PreferencesFunc {
 	return func(ctx context.Context, userID string) (string, string, error) {
 		prefs, _, err := store.GetPreferences(ctx, userID)
 		if err != nil {
@@ -52,7 +52,7 @@ func pushPreferences(store auth.Store, operator *config.Config) push.Preferences
 		}
 		brandLanguage := ""
 		if _, domain, ok := strings.Cut(user.SignInSubject(), "@"); ok {
-			if b := operator.BrandFor(domain); b != nil {
+			if b := brandFor(domain); b != nil {
 				brandLanguage = b.Language
 			}
 		}

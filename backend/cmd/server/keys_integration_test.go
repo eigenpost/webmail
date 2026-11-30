@@ -24,6 +24,7 @@ import (
 
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/push"
 	"github.com/imapio/webmail/backend/internal/secrets"
 	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
@@ -153,6 +154,10 @@ func storeLegacyData(t *testing.T, pool *pgxpool.Pool, master []byte, accounts i
 		[]byte("public"), seal("vapid-private")); err != nil {
 		t.Fatalf("push keys: %v", err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO provider_settings (provider, client_id, secret_sealed, tenant) VALUES ('microsoft', 'app-id', $1, 'common')`,
+		seal("provider-secret")); err != nil {
+		t.Fatalf("provider settings: %v", err)
+	}
 	return d
 }
 
@@ -233,11 +238,11 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 		check("smtp "+id, a.SMTPSecretEncrypted, auth.SMTPSecretColumn.AD(id), d.passwords[id])
 		check("sieve "+id, a.SieveSecretEncrypted, auth.SieveSecretColumn.AD(id), d.passwords[id])
 	}
-	provider, err := store.GetMailAccount(ctx, d.providerUserID, d.providerAccountID)
+	providerAccount, err := store.GetMailAccount(ctx, d.providerUserID, d.providerAccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	check("grant", provider.ProviderGrantEncrypted, auth.ProviderGrantColumn.AD(provider.ID), "refresh-legacy")
+	check("grant", providerAccount.ProviderGrantEncrypted, auth.ProviderGrantColumn.AD(providerAccount.ID), "refresh-legacy")
 	cred, ok, err := store.GetTwoFactorCredential(ctx, d.userID)
 	if err != nil || !ok {
 		t.Fatalf("two-factor: %v %v", ok, err)
@@ -249,6 +254,11 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 		t.Fatal(err)
 	}
 	check("vapid", vapid, push.PrivateKeyColumn.AD("1"), "vapid-private")
+	var providerSecret []byte
+	if err := pool.QueryRow(ctx, `SELECT secret_sealed FROM provider_settings WHERE provider = 'microsoft'`).Scan(&providerSecret); err != nil {
+		t.Fatal(err)
+	}
+	check("provider secret", providerSecret, provider.SecretColumn.AD("microsoft"), "provider-secret")
 }
 
 // greenmail is the test IMAP server's login, when the suite has one.

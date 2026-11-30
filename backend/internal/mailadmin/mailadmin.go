@@ -8,19 +8,25 @@ import "errors"
 // ErrWrongPassword means the server refused the password given as the current one.
 var ErrWrongPassword = errors.New("mailadmin: wrong password")
 
-// ErrAddressTaken means a mailbox with that address already exists.
+// ErrAddressTaken means a mailbox with that address already exists, or, on a
+// server that administers more, the domain, account, address or alias asked
+// for is already there.
 var ErrAddressTaken = errors.New("mailadmin: address taken")
 
 // ErrForbidden means the credential may not do what was asked.
 var ErrForbidden = errors.New("mailadmin: not allowed for this credential")
 
-// ErrRejected means the server refused the new password. Reason is the server's
-// own explanation, meant for the person who chose it.
+// ErrNotFound means the domain, account, address or alias named isn't there.
+var ErrNotFound = errors.New("mailadmin: not found")
+
+// ErrRejected means the server refused the new password, or another change it
+// judged wrong. Reason is the server's own explanation, meant for the person
+// who asked for it.
 type ErrRejected struct {
 	Reason string
 }
 
-func (e *ErrRejected) Error() string { return "mailadmin: new password rejected: " + e.Reason }
+func (e *ErrRejected) Error() string { return "mailadmin: rejected: " + e.Reason }
 
 // ErrUnavailable means the server gave no usable answer, so nothing is known to
 // have changed.

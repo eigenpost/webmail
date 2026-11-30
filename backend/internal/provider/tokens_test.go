@@ -63,7 +63,7 @@ func newTestTokens(t *testing.T, grants GrantStore) (*Tokens, *fakeProvider, *by
 	f := newFakeProvider(t)
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(&syncWriter{w: logs}, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return NewTokens(map[string]*Provider{Microsoft: f.provider(t, Microsoft)}, grants, logger), f, logs
+	return NewTokens(NewSet(map[string]*Provider{Microsoft: f.provider(t, Microsoft)}), grants, logger), f, logs
 }
 
 type syncWriter struct {

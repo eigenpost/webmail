@@ -462,3 +462,52 @@ func (c *Config) BrandIcon(hash string) ([]byte, bool) {
 	}
 	return icon.data, true
 }
+
+// DashboardBrand builds the brand an administrator set for domain in the dashboard, its colours
+// derived and contrast-checked as a file brand's are. The caller has checked each field; logoURL
+// is where its logo is served, "" for none. A dashboard brand has no icon, dark surfaces or
+// language: those stay the operator file's.
+func DashboardBrand(domain, name, accent, radius, logoURL string) (*Brand, error) {
+	r := &rawBrand{Name: yString{val: name, set: true}}
+	if accent != "" {
+		r.Accent = yString{val: accent, set: true}
+	}
+	if radius != "" {
+		r.Radius = yString{val: radius, set: true}
+	}
+	b, err := buildBrand("brand", domain, r)
+	if err != nil {
+		return nil, err
+	}
+	b.LogoURL = logoURL
+	return b, nil
+}
+
+// BrandFieldsValid checks a dashboard brand's fields as the file's are checked, naming the first
+// that fails, or "".
+func BrandFieldsValid(name, accent, radius string) (field, message string) {
+	switch {
+	case strings.TrimSpace(name) == "":
+		return "name", "Enter a name."
+	case utf8.RuneCountInString(name) > maxBrandName || strings.ContainsAny(name, "\r\n"):
+		return "name", fmt.Sprintf("Use one line of at most %d characters.", maxBrandName)
+	case accent != "" && !accentPattern.MatchString(accent):
+		return "accent", "Use a colour like #0a66c2."
+	case radius != "" && !radiusPattern.MatchString(radius):
+		return "radius", "Use a length like 0.375rem, at most 2rem."
+	}
+	return "", ""
+}
+
+// BrandAccent is the accent a brand was given, "" for none.
+func (b *Brand) BrandAccent() string {
+	switch {
+	case b == nil:
+		return ""
+	case b.Light != nil:
+		return b.Light.Brand
+	case b.Dark != nil:
+		return b.Dark.Brand
+	}
+	return ""
+}

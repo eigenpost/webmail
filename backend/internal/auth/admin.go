@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // requireAdministrator resolves adminUserID and confirms it currently has
@@ -82,4 +83,26 @@ func (s *service) ListRecoveryActions(ctx context.Context, adminUserID string) (
 		return nil, fmt.Errorf("auth: list recovery actions: %w", err)
 	}
 	return records, nil
+}
+
+// RequireAdministrator implements Service.RequireAdministrator.
+func (s *service) RequireAdministrator(ctx context.Context, userID string) error {
+	_, err := s.requireAdministrator(ctx, userID)
+	return err
+}
+
+// LastAdministratorMailbox implements Service.LastAdministratorMailbox.
+func (s *service) LastAdministratorMailbox(ctx context.Context, adminUserID, address string) (bool, error) {
+	admin, err := s.requireAdministrator(ctx, adminUserID)
+	if err != nil {
+		return false, err
+	}
+	if admin.SignInAddress == nil || !strings.EqualFold(*admin.SignInAddress, strings.TrimSpace(address)) {
+		return false, nil
+	}
+	n, err := s.store.CountAdministrators(ctx)
+	if err != nil {
+		return false, fmt.Errorf("auth: last administrator: %w", err)
+	}
+	return n <= 1, nil
 }

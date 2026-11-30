@@ -164,6 +164,9 @@ type sieveSources struct {
 	// user reads the stored User: a primary account's address is the
 	// User's sign-in address.
 	user func(ctx context.Context, userID string) (auth.User, error)
+	// bundledIMAPHost marks the accounts on the bundled server, which has no
+	// ManageSieve; "" without one.
+	bundledIMAPHost string
 }
 
 // address is the account's address: the User's sign-in address for the
@@ -198,6 +201,10 @@ func sieveConfigResolver(keyring *secrets.Keyring, dialFor auth.DialPolicy, src 
 		// Google and Microsoft offer no ManageSieve: such an account answers
 		// as one without a Sieve server, and nothing is dialled.
 		if account.IsProvider() {
+			return sieve.SieveConfig{}, config.ErrSieveNotConfigured
+		}
+		// Nor does the bundled server.
+		if src.bundledIMAPHost != "" && sameMailHost(account.IMAPHost, src.bundledIMAPHost) {
 			return sieve.SieveConfig{}, config.ErrSieveNotConfigured
 		}
 		address := ""

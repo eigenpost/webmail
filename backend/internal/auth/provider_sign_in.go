@@ -260,7 +260,7 @@ func (s *service) AddProviderAccount(ctx context.Context, userID string, p Provi
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: add provider account: %w", err)
 	}
-	return toAccountSummary(created), nil
+	return s.toAccountSummary(created), nil
 }
 
 // accountAddress is the address an account is for: the User's sign-in
@@ -333,7 +333,7 @@ func (s *service) RenewProviderAccount(ctx context.Context, userID, accountID st
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: renew provider account: %w", err)
 	}
-	return toAccountSummary(updated), nil
+	return s.toAccountSummary(updated), nil
 }
 
 func hostEqual(a, b string) bool {

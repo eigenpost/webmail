@@ -51,6 +51,29 @@ services:
       interval: 2s
       retries: 60
 
+  # mox, the mail server Imapio's own install bundles: its admin interface for the dashboard, admin password
+  # moxadmin, a mailbox mox@localhost / moxmoxmox. A new server every start. Published on loopback only, to
+  # look at its own admin pages in the browser.
+  mox:
+    image: r.xmox.nl/mox:v0.0.15
+    # The image already has /mox, and localserve wants a folder that doesn't exist yet. mox answers its admin
+    # interface only to its own host name (or localhost or an IP), so it is named after the service the
+    # backend calls it by.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mox localserve -dir /mox/localserve -ip 0.0.0.0 -initonly &&
+        sed -i 's/^Hostname: localhost$$/Hostname: mox/' /mox/localserve/mox.conf &&
+        exec mox localserve -dir /mox/localserve
+    tmpfs: [/mox]
+    ports:
+      - "127.0.0.1:1080:1080"
+    networks: [imapio]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:1080/admin/"]
+      interval: 2s
+      retries: 30
+
   # Sample folders and mail (`make seed`); idempotent.
   seed:
     profiles: [tools]

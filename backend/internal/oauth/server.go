@@ -68,8 +68,11 @@ type Options struct {
 	// webmail addresses, so it is read per request; it must come from the configured addresses,
 	// never from the raw Host header. "" means no webmail is served there.
 	Site func(r *http.Request) string
-	// Config holds the assistants switch and lists, and the brand named in the metadata.
+	// Config holds the assistants switch and lists.
 	Config *config.Config
+	// BrandForHost names the brand in the metadata: the dashboard's over the operator file's.
+	// Nil reads only the file's.
+	BrandForHost func(host string) *config.Brand
 	// Connections makes the connection an approval stands for.
 	Connections Connections
 	// People reads the person behind a consent request: their stored sign-in address, which
@@ -93,6 +96,7 @@ type Options struct {
 type Server struct {
 	site        func(r *http.Request) string
 	cfg         *config.Config
+	brandFor    func(host string) *config.Brand
 	connections Connections
 	people      People
 	clients     ClientStore
@@ -120,9 +124,14 @@ func New(opts Options) (*Server, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	brandFor := opts.BrandForHost
+	if brandFor == nil {
+		brandFor = opts.Config.BrandForHost
+	}
 	return &Server{
 		site:        opts.Site,
 		cfg:         opts.Config,
+		brandFor:    brandFor,
 		connections: opts.Connections,
 		people:      opts.People,
 		clients:     opts.Clients,
@@ -240,7 +249,7 @@ func (s *Server) authorizationServer(w http.ResponseWriter, r *http.Request) {
 // brandName is the brand of the site's own host, else Imapio.
 func (s *Server) brandName(site string) string {
 	host := strings.TrimPrefix(strings.TrimPrefix(site, "https://"), "http://")
-	if b := s.cfg.BrandForHost(host); b != nil && b.Name != "" {
+	if b := s.brandFor(host); b != nil && b.Name != "" {
 		return b.Name
 	}
 	return "Imapio"
