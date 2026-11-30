@@ -5,6 +5,8 @@ mailbox password, and Imapio talks to their mail server for them. The mail stays
 Imapio keeps only its own users, sessions, settings and the mailbox passwords, sealed with keys only
 your machine holds.
 
+Starting with no mail server at all? [Imapio with its own mail server](server.md) installs one with the webmail.
+
 ## What you need
 
 - **A mail server** that speaks IMAP and SMTP (submission), with TLS. ManageSieve (port 4190) is

@@ -1,0 +1,58 @@
+# Imapio with its own mail server
+
+The rest of these pages put the webmail in front of a mail server you already run. This one is for
+starting from nothing: one script installs the mail server too, and the webmail's Administration area
+manages it.
+
+The script lives in its own repository, [imapio/server](https://github.com/imapio/server). It installs:
+
+- [mox](https://github.com/mjl-/mox), the mail server: SMTP, IMAP, DKIM, SPF, DMARC, MTA-STS, and HTTPS
+  certificates over ACME;
+- the webmail, served by mox at `https://<mail host>`;
+- Postgres for the webmail.
+
+## What you need
+
+- **A Linux server with a public address,** and Docker or rootful Podman.
+- **A domain you control,** for the mail and the mail host (`mail.<domain>` by default).
+- **Outgoing port 25 open.** Many hosting providers block it on new accounts or ask you to request it;
+  without it, mail to other servers waits.
+- **Reverse DNS** of the server's address set to the mail host, at your server provider.
+
+## Install
+
+As root, on the server:
+
+```sh
+sh install.sh
+```
+
+It asks for the mail domain, the mail host and the administrator's address, checks port 25 and reverse
+DNS and says what it found, then prints the DNS records to set and the administrator's one-time password.
+Set the records at your DNS provider; certificates follow within a minute of them resolving.
+
+Sign in at `https://<mail host>` with the administrator's address. **Settings → Administration** then has:
+
+- **Domains:** add more, with each domain's records split into type, name and value, and the server's
+  checks of what's set.
+- **Mailboxes:** add with a password or by invitation, reset passwords, disable, delete.
+- **Addresses:** extra addresses for a mailbox, and aliases.
+- **Brand:** name, logo and colour per domain.
+- **Sign-in providers:** Google and Microsoft sign-in ([Providers](providers.md)).
+
+A domain added there signs in at once. Filters and auto-reply show as not available: mox has no
+interface for Imapio to manage them.
+
+## Upgrade
+
+Run `install.sh` again from a newer release. It updates the pinned versions and restarts; everything it
+generated stays.
+
+## Limits
+
+- mox is not yet 1.0.
+- mox sees every webmail sign-in as coming from the server itself, so its slowdown after failed sign-ins
+  applies to everyone together.
+- One server; no quotas; no import from another mail server yet.
+
+How the install is built and why is in the repository's README, under **Decisions**.
