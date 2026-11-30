@@ -6,7 +6,7 @@ import { ScheduledBar, type ScheduledBarProps } from '@/components/scheduled-bar
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
-import type { ScheduledFailure, ScheduledItem } from '@/lib/api-types'
+import type { ScheduledFailure, ScheduledItem } from '@imapio/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

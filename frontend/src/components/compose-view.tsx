@@ -37,7 +37,7 @@ import {
 import type { Editor } from '@tiptap/react'
 import { useNavigate } from 'react-router'
 import { FileIcon, MailIcon, PaperclipIcon, SignatureIcon, SaveIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import { ActionMenu } from '@/components/action-menu'
 import {
   DropdownMenu,
@@ -45,13 +45,13 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { cn } from '@/lib/utils'
-import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Textarea } from '@/components/ui/textarea'
+} from '@imapio/ui/components/dropdown-menu'
+import { cn } from '@imapio/ui/lib/utils'
+import { Input } from '@imapio/ui/components/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
+import { Textarea } from '@imapio/ui/components/textarea'
 import { useNotify } from '@/context/notify-context'
 import { useT } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
@@ -67,7 +67,7 @@ import { AddressField } from '@/components/compose/address-field'
 import type { ComposeChrome } from '@/components/compose/compose-window'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
 import { cancelScheduled, deleteDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
-import type { MadeBy, MessageOrigin, MessageRef, Signature } from '@/lib/api-types'
+import type { MadeBy, MessageOrigin, MessageRef, Signature } from '@imapio/api/types'
 import { MadeByTag } from '@/components/made-by-tag'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { dataUrlBytes } from '@/lib/mime'

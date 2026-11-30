@@ -18,9 +18,9 @@ import {
   Undo2Icon,
   XIcon,
 } from 'lucide-react'
-import type { Folder, SearchFilters, SearchScope, SpecialFolders } from '@/lib/api-types'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import type { Folder, SearchFilters, SearchScope, SpecialFolders } from '@imapio/api/types'
+import { Button } from '@imapio/ui/components/button'
+import { Checkbox } from '@imapio/ui/components/checkbox'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,11 +29,11 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+} from '@imapio/ui/components/dropdown-menu'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Switch } from '@imapio/ui/components/switch'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
 import { useOfflineReason } from '@/context/connection-context'
 import { useTouch } from '@/hooks/use-touch'
 import { useT } from '@/i18n'

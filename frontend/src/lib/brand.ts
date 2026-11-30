@@ -3,32 +3,9 @@
  * `/brand.js` before the app starts, then the signed-in person's once the session says.
  */
 import { useSyncExternalStore } from 'react'
+import type { Brand } from '@imapio/api/types'
 
-export interface BrandPair {
-  brand: string
-  foreground: string
-  text: string
-}
-
-export interface Brand {
-  name: string
-  logoUrl?: string
-  light: BrandPair | null
-  dark: BrandPair | null
-  radius?: string
-  surfaces?: {
-    background?: string
-    card?: string
-    sidebar?: string
-    muted?: string
-    highlight?: string
-    foreground?: string
-    mutedForeground?: string
-    sidebarForeground?: string
-    border?: string
-    input?: string
-  }
-}
+export type { Brand, BrandPair } from '@imapio/api/types'
 
 declare global {
   interface Window {

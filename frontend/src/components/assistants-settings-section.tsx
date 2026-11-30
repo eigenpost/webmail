@@ -16,14 +16,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Skeleton } from '@/components/ui/skeleton'
+} from '@imapio/ui/components/alert-dialog'
+import { Button } from '@imapio/ui/components/button'
+import { Checkbox } from '@imapio/ui/components/checkbox'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { UnavailableIf } from '@/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
@@ -44,10 +44,10 @@ import type {
   AssistantActivityEntry,
   AssistantConnection,
   AssistantPermission,
-} from '@/lib/api-types'
+} from '@imapio/api/types'
 import { formatFullDate, formatMessageDate } from '@/lib/format-date'
 import { t as translate, useT, type TranslationKey } from '@/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 
 const NAME_MAX = 80
 

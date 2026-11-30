@@ -46,7 +46,7 @@ import type {
   Folder,
   MessageSummary,
   ScheduledItem,
-} from '@/lib/api-types'
+} from '@imapio/api/types'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'

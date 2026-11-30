@@ -12,7 +12,7 @@ import {
   ReplyAllIcon,
   ReplyIcon,
 } from 'lucide-react'
-import type { ConversationMember, Folder } from '@/lib/api-types'
+import type { ConversationMember, Folder } from '@imapio/api/types'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
@@ -32,7 +32,7 @@ import { ActionMenu } from '@/components/action-menu'
 import { useFilterLikeThisAction } from '@/components/filter-like-this-action'
 import { useCopyTo } from '@/hooks/use-copy-to'
 import type { ComposeMode } from '@/components/message-list/types'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import type { NotifyInput } from '@/context/notify-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT, type Translate } from '@/i18n'
@@ -41,7 +41,7 @@ import { formatAddressName } from '@/lib/format-address'
 import { formatFullDate, formatMessageDate } from '@/lib/format-date'
 import { snippetBeforeQuote } from '@/lib/quoted-history'
 import { formatAddress } from '@/lib/reply'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { lastReference, memberKey, normalizeId } from './helpers'
 
 /** Reply, Reply all and Forward of one expanded card, for the R, A and F keys. */

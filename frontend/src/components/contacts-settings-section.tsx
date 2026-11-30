@@ -13,13 +13,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
+} from '@imapio/ui/components/alert-dialog'
+import { Button } from '@imapio/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Skeleton } from '@imapio/ui/components/skeleton'
+import { Textarea } from '@imapio/ui/components/textarea'
 import { useNotify } from '@/context/notify-context'
 import { contactsChanged } from '@/hooks/use-contacts'
 import { useCopyText } from '@/hooks/use-copy-text'
@@ -33,8 +33,8 @@ import {
   listContacts,
   updateContact,
 } from '@/lib/api'
-import type { Contact, ContactsSource } from '@/lib/api-types'
-import { lowerText } from '@/lib/locale-text'
+import type { Contact, ContactsSource } from '@imapio/api/types'
+import { lowerText } from '@imapio/i18n/locale-text'
 import { t as translate, useT } from '@/i18n'
 import { UnavailableIf } from '@/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'

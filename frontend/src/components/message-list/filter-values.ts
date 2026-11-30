@@ -1,6 +1,6 @@
 /** Changing the list's filters, and the date filter's choices. A preset is stored as its dates, so
  * an address means the same days whenever it's opened; the choice is read back from the dates. */
-import type { SearchFilters } from '@/lib/api-types'
+import type { SearchFilters } from '@imapio/api/types'
 import { hasFilters } from '@/lib/mail-route'
 
 /** `filters` with `patch` applied, or `undefined` once nothing is left on. */

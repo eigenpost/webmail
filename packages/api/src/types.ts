@@ -1,0 +1,1017 @@
+/**
+ * Types mirroring the JSON shapes of the REST contract (rest-api.md and its amendments).
+ * Do not add fields here that aren't in that contract.
+ */
+
+export interface Folder {
+  name: string
+  delimiter: string
+  attributes: string[]
+  uidValidity: number
+  exists: number
+  unseen: number
+  /** The folder's UIDNEXT; 0 when the server didn't answer it. Bounds Delete all to what was there. */
+  uidNext: number
+}
+
+/**
+ * Mirrors `GET .../folders`'s `specialFolders` field (message-actions plan) — the
+ * real folder name to use as a move destination for "Trash"/"Archive", or `null` when
+ * the server has neither a SPECIAL-USE nor name-fallback candidate for that role. The
+ * frontend uses this to decide whether to show the Archive/Delete actions at all
+ * (hide, not disable) rather than re-deriving the resolution logic client-side.
+ */
+export interface SpecialFolders {
+  trash: string | null
+  archive: string | null
+}
+
+/** Mirrors `GET .../folders`'s full `200 OK` response shape. */
+export interface FoldersResponse {
+  folders: Folder[]
+  specialFolders: SpecialFolders
+  /** True when the server reported subscription state; when false, a missing
+   * `\Subscribed` does not mean "not subscribed". */
+  subscriptionKnown: boolean
+}
+
+/** One parsed From/To/Cc entry (`GET .../messages`'s envelope address shape). */
+export interface EnvelopeAddress {
+  name: string
+  mailbox: string
+  host: string
+  email: string
+}
+
+export interface Envelope {
+  from: EnvelopeAddress[]
+  to: EnvelopeAddress[]
+  cc?: EnvelopeAddress[]
+  subject: string
+  date: string
+}
+
+export interface MessageSummary {
+  uid: number
+  envelope: Envelope
+  flags: string[]
+  size: number
+  /** Best-effort plain-text body preview (backend's `internal/imap/snippet.go`),
+   * fetched via a small budget-bounded partial `BODY.PEEK[TEXT]` alongside the rest
+   * of this summary — never a second request, never the full body. `''` is a normal
+   * "no preview available" outcome (e.g. deeply nested MIME structure), not an
+   * error — render it as an absent preview, not a failure state. */
+  snippet: string
+  /** Whether any MIME part in the message qualifies as an attachment — computed
+   * server-side from BODYSTRUCTURE alongside the rest of this summary, never a
+   * second request. Drives the row list's attachment indicator. */
+  hasAttachments: boolean
+  /** Set when the list was requested with `deferPreviews`: `snippet` is empty because
+   * it has not been fetched yet (fill it in with `fetchPreviews`), not because the
+   * message has no text. Absent otherwise. */
+  previewPending?: boolean
+  /** On a draft an assistant connection wrote: that connection. `null` or absent otherwise. */
+  madeBy?: MadeBy | null
+}
+
+/** The assistant connection that wrote a draft. */
+export interface MadeBy {
+  connectionId: string
+  name: string
+}
+
+/** Mirrors `PATCH .../messages/{uid}/flags`'s request body (message-actions plan). */
+export interface SetFlagsRequest {
+  add: string[]
+  remove: string[]
+  /** The folder's UIDVALIDITY when the UID was listed; a mismatch is a 409
+   * `uid_validity_changed` and nothing changes. */
+  uidValidity?: number
+}
+
+/**
+ * Mirrors `POST .../messages/{uid}/move`'s `200 OK` response body (message-actions
+ * plan). `newUid` is the moved message's UID in `destFolder` — IMAP UIDs are unique
+ * only within one mailbox, so this is *not* the same as the UID passed in the
+ * request path — or `null` when the server doesn't support UIDPLUS and so never told
+ * us the new UID.
+ */
+export interface MoveMessageResult {
+  newUid: number | null
+  /** `destFolder`'s UIDVALIDITY, present when `newUid` is not null. */
+  uidValidity?: number
+}
+
+/**
+ * Mirrors the search contract's `GET .../search` query parameters. `folder` is required server-side when `scope` is
+ * `'folder'` or omitted, ignored when `scope` is `'all_folders'`.
+ */
+export type SearchScope = 'folder' | 'all_folders'
+
+/** Narrowing filters on a search, ANDed with each other and with the words. An absent field is off. */
+export interface SearchFilters {
+  unread?: boolean
+  flagged?: boolean
+  attachments?: boolean
+  /** Sender text, 1–200 characters. */
+  from?: string
+  /** To or Cc text, 1–200 characters. */
+  to?: string
+  /** `YYYY-MM-DD`, inclusive. */
+  since?: string
+  /** `YYYY-MM-DD`, inclusive. */
+  until?: string
+  /** Whole MB, 1–1000. */
+  largerMb?: number
+}
+
+export interface SearchParams {
+  /** May be empty when `filters` has one on. */
+  q: string
+  scope?: SearchScope
+  folder?: string
+  limit?: number
+  before?: number
+  filters?: SearchFilters
+}
+
+/** One entry of `GET .../search`'s `results` array — `message` reuses the existing
+ * `MessageSummary` shape unchanged, alongside the folder it was found in (always
+ * meaningful, but only rendered in the UI when `scope: 'all_folders'`). */
+export interface SearchResult {
+  folder: string
+  /** `folder`'s UIDVALIDITY. */
+  uidValidity: number
+  message: MessageSummary
+}
+
+/** `GET .../folders/{folder}/messages`'s `200 OK` body. */
+export interface MessageListResponse {
+  messages: MessageSummary[]
+  uidValidity: number
+}
+
+/** Mirrors `GET .../search`'s full `200 OK` response shape. An empty `results: []` is
+ * a valid response representing "no matches," not an error. */
+export interface SearchResponse {
+  results: SearchResult[]
+  /** The filters' parameter names the server refused, which were dropped; present only then. */
+  skipped?: string[]
+}
+
+/**
+ * Mirrors the folder contract's `POST .../folders/{folder}/messages/{uid}/copy` `200 OK`
+ * response body.
+ * `newUid` is the copy's UID in the destination folder — the same nullable-when-no-
+ * UIDPLUS contract as `MoveMessageResult`. Permanent-delete and empty-trash have no
+ * response body of their own (`204 No Content`), so no type is needed for those.
+ */
+export interface CopyMessageResponse {
+  newUid: number | null
+  /** The destination's UIDVALIDITY, present when `newUid` is not null. */
+  uidValidity?: number
+}
+
+/**
+ * Mirrors the folder contract's `POST .../messages/bulk` request/response shapes
+ * (docs/api/messages.md#bulk-actions). One entry of a `BulkActionRequest`'s `targets` array — a message address
+ * spanning both `folder` and `uid` since bulk targets (especially from an all-folders
+ * search) can live in different folders, unlike the single-message endpoints which take
+ * `folder` as a separate path segment.
+ */
+export interface BulkTarget {
+  folder: string
+  uid: number
+  /** `folder`'s UIDVALIDITY when the UID was listed; a mismatch fails this target with
+   * an `error` starting `uid_validity_changed`. Omitted when unknown. */
+  uidValidity?: number
+}
+
+/** Mirrors `POST .../messages/bulk`'s request body — a discriminated union on
+ * `action`. `'delete'` moves each target to Trash (the existing move-to-Trash
+ * semantics, resolved server-side); it is not the permanent-delete endpoint. */
+export type BulkActionRequest =
+  | { action: 'set_flags'; targets: BulkTarget[]; add: string[]; remove: string[] }
+  | { action: 'move'; targets: BulkTarget[]; destFolder: string }
+  | { action: 'delete'; targets: BulkTarget[] }
+  /** Trash only: a target elsewhere fails with `not_in_trash`. No Undo. */
+  | { action: 'permanent_delete'; targets: BulkTarget[] }
+  /** Keywords where the server allows them, then a move to the junk-role folder
+   * (`spam`) or INBOX (`not_spam`). */
+  | { action: 'spam'; targets: BulkTarget[] }
+  | { action: 'not_spam'; targets: BulkTarget[] }
+
+/** One entry of `POST .../messages/bulk`'s `200 OK` `results` array — per-target
+ * outcome, never inferred from the overall HTTP status (a `200 OK` is returned even
+ * when every target's `error` is non-null). `newUid` is present for `action: 'move'`
+ * and `action: 'delete'` results (delete is a move to Trash server-side, so the same
+ * new-UID contract applies), mirroring `MoveMessageResult`'s nullable-when-no-UIDPLUS
+ * contract — absent for `set_flags` results, which move nothing. */
+export interface BulkActionResultItem {
+  folder: string
+  uid: number
+  error: string | null
+  newUid?: number | null
+  /** The destination's UIDVALIDITY, next to a non-null `newUid`. */
+  uidValidity?: number
+  /** `spam`/`not_spam` only: whether this target moved, and where to. */
+  ok?: boolean
+  destFolder?: string
+}
+
+/** Mirrors `POST .../folders/{folder}/delete-all`'s `200 OK`. */
+export interface DeleteAllResponse {
+  count: number
+  result: 'moved' | 'deleted'
+  /** Where a move put the messages, as `[first, last]` UID ranges; absent when the server
+   * reported no COPYUID. What Undo moves back. */
+  moved?: MovedUids
+}
+
+/** Mirrors `POST .../folders/{folder}/mark-all-read`'s `200 OK`. */
+export interface MarkAllReadResponse {
+  count: number
+  /** The UIDs marked read, as `[first, last]` ranges: what Undo marks unread again. */
+  uids?: [number, number][]
+}
+
+/** A set of messages in `folder`. */
+export interface MovedUids {
+  folder: string
+  uidValidity: number
+  uids: [number, number][]
+}
+
+/** Mirrors `POST .../messages/bulk`'s full `200 OK` response shape. */
+export interface BulkActionResponse {
+  results: BulkActionResultItem[]
+}
+
+/** Mirrors the contract's error code table. */
+export type ApiErrorCode =
+  // Contacts
+  | 'contact_exists'
+  | 'contacts_unavailable'
+  // Mail, folder, send, draft and Sieve routes
+  | 'bad_request'
+  | 'invalid_request'
+  | 'not_found'
+  | 'draft_gone'
+  | 'unsupported_extension'
+  | 'conflict'
+  | 'uid_validity_changed'
+  | 'protected_folder'
+  | 'reauth_required'
+  | 'batch_too_large'
+  | 'payload_too_large'
+  | 'send_rejected'
+  | 'script_rejected'
+  | 'sieve_not_configured'
+  | 'sieve_unsupported'
+  | 'filter_action_unavailable'
+  | 'smtp_not_configured'
+  | 'imap_unavailable'
+  | 'internal_error'
+  | 'no_junk_folder'
+  // Auth and account routes
+  | 'invalid_credentials'
+  | 'invalid_account'
+  | 'invalid_code'
+  | 'invalid_password'
+  | 'password_rejected'
+  | 'unsupported'
+  | 'link_invalid'
+  | 'two_factor_required'
+  | 'reset_unavailable'
+  | 'invalid_address'
+  | 'address_taken'
+  | 'domain_not_allowed'
+  | 'wrong_address'
+  | 'verification_required'
+  | 'password_needed'
+  | 'no_recovery_address'
+  | 'administrator_required'
+  | 'unauthenticated'
+  | 'primary_account_immutable'
+  | 'too_many_attempts'
+  | 'account_not_allowed'
+  | 'discovery_failed'
+  | 'push_endpoint_refused'
+  | 'push_disabled'
+  | 'schedule_busy'
+  // Provider sign-in (redirect codes and account routes)
+  | 'cancelled'
+  | 'scope_missing'
+  | 'account_exists'
+  | 'account_mismatch'
+  | 'provider_unavailable'
+  | 'expired'
+  | 'provider_account'
+  | 'no_password'
+  // Assistant connections
+  | 'assistants_off'
+  | 'invalid_name'
+  | 'invalid_permission'
+  | 'invalid_accounts'
+  | 'revoked'
+  // Assistant sign-in consent
+  | 'request_expired'
+  // Administration of the bundled mail server
+  | 'mail_server_unavailable'
+  | 'exists'
+  | 'domain_not_empty'
+  | 'last_administrator'
+  | 'confirm_mismatch'
+  | 'provider_test_failed'
+
+export interface ApiErrorBody {
+  error: ApiErrorCode
+  message: string
+  /** Only present on a 422 `send_rejected` body — per-recipient rejection reasons. */
+  rejected?: Record<string, string>
+  /** Only on `wrong_address`: where this mailbox signs in. */
+  signInAt?: string
+  /** Only on `provider_test_failed`: what the provider refused. */
+  problem?: ProviderProblem
+}
+
+/** Mirrors the send request shape (docs/api/compose-and-drafts.md#send). */
+export interface SendMessageAttachment {
+  filename: string
+  mimeType: string
+  contentBase64: string
+  /** Makes it an inline part the HTML references as `cid:`. */
+  contentId?: string
+}
+
+export interface SendMessageRequest {
+  from: string
+  to?: string[]
+  cc?: string[]
+  bcc?: string[]
+  subject: string
+  textBody?: string
+  htmlBody?: string | null
+  attachments?: SendMessageAttachment[]
+  /** UID of the draft this send replaces; removed from Drafts after a successful send. */
+  draftUid?: number
+  /** The original's Message-Id, for a reply or forward. */
+  inReplyTo?: string
+  /** The conversation chain: the original's References, then its Message-Id. */
+  references?: string[]
+  /** Send only: the message replied to or forwarded, marked after the send. */
+  origin?: MessageOrigin
+  /** Send and drafts: the original attached whole as `message/rfc822` (forward as attachment). */
+  attachOriginal?: MessageRef
+  /** PUT /drafts/{uid}, or send with `draftUid`: part paths of that draft to keep. */
+  keepAttachments?: string[]
+}
+
+/** One message by its identity: its folder, UID and the folder's UIDVALIDITY. */
+export interface MessageRef {
+  folder: string
+  uid: number
+  uidValidity: number
+}
+
+/** `reply` marks the original `\Answered`, `forward` marks it `$Forwarded`. */
+export type OriginAction = 'reply' | 'forward'
+
+export interface MessageOrigin extends MessageRef {
+  action: OriginAction
+}
+
+/** Mirrors `SendResult` — note `rejected` may be non-empty on a 200 (partial success). */
+/** `POST /api/v1/accounts/{accountID}/drafts` 201. */
+export interface SavedDraftResponse {
+  uid: number
+  folder: string
+  /** PUT only: whether the replaced draft was removed. */
+  previousRemoved?: boolean
+  /** The saved draft's attachment and inline parts, for the next save's `keepAttachments`. */
+  attachments: DraftAttachment[]
+}
+
+/** One attachment or inline part of a saved draft. */
+export interface DraftAttachment {
+  path: string
+  filename: string
+  mimeType: string
+  size: number
+  contentId: string | null
+}
+
+/** One person from the account's recent mail, for address suggestions. */
+export interface Correspondent {
+  name: string
+  address: string
+  sent: number
+  received: number
+}
+
+export interface SendMessageResponse {
+  accepted: string[]
+  rejected: Record<string, string>
+  messageId: string
+  sentCopy: SentCopyOutcome
+  /** Present only when `sentCopy` is `'failed'`. */
+  sentCopyError?: string
+  /** `null` when the request had no `draftUid`. */
+  draftRemoved: boolean | null
+  /** Present when the request had an `origin`: whether the server kept the mark. */
+  originMarked?: boolean
+}
+
+/** The drafts contract's `sentCopy` values. */
+export type SentCopyOutcome = 'saved' | 'server' | 'failed'
+
+/** Mirrors the `GET .../sieve/scripts` list entries (docs/api/filters-and-auto-reply.md#list-scripts). */
+export interface ScriptSummary {
+  name: string
+  active: boolean
+  /** Imapio's own script, which holds its rules: shown as the rules, not as a script. */
+  imapio?: boolean
+}
+
+/** Mirrors the `GET .../sieve/scripts/{name}` response (docs/api/filters-and-auto-reply.md#read-a-script). */
+export interface SieveScript {
+  name: string
+  content: string
+  active: boolean
+}
+
+/** What a filter condition looks at. `to_cc` is either of To and Cc; `list` is the List-Id. */
+export type ConditionField = 'from' | 'to_cc' | 'subject' | 'list'
+export type ConditionOp = 'contains' | 'not_contains' | 'is'
+
+export interface Condition {
+  field: ConditionField
+  op: ConditionOp
+  value: string
+}
+
+/** One thing a rule does. `folder` is the server's folder name. */
+export type Action =
+  | { type: 'move'; folder: string }
+  | { type: 'read' }
+  | { type: 'flag' }
+  | { type: 'delete' }
+  | { type: 'forward'; address: string }
+  | { type: 'stop' }
+
+export type ActionType = Action['type']
+
+/** One filter rule, kept in the account's own filter script on the mail server. */
+export interface Rule {
+  id: string
+  name: string
+  on: boolean
+  match: 'all' | 'any'
+  conditions: Condition[]
+  actions: Action[]
+}
+
+/** What the server's filter language offers beyond filing into a folder. */
+export interface FilterExtensions {
+  /** Moving into a folder that doesn't exist yet creates it. */
+  mailbox: boolean
+  /** Needed for mark as read and flag. */
+  imap4flags: boolean
+  /** A forward can keep the original without a second action. */
+  copy: boolean
+}
+
+/** `GET`, `PUT` and `POST activate` on `.../filters`. */
+export interface FiltersResponse {
+  rules: Rule[]
+  extensions: FilterExtensions
+  /** Imapio's script is the active one. */
+  active: boolean
+  /** Another script is active instead, so Imapio's rules don't run. */
+  otherActive: string | null
+}
+
+/**
+ * The response shape of `GET /api/v1/auth/session`.
+ */
+export interface SessionResponse {
+  userId: string
+  isAdministrator: boolean
+  twoFactorEnabled: boolean
+  /** Short-lived (10-minute) signed bearer token, presented as `Authorization: Bearer
+   * <accessToken>` on every resource endpoint (folders/messages/sieve, accounts CRUD,
+   * 2FA management, admin) — see backend/internal/auth/access_token.go. Held only in
+   * the client's (`@imapio/api`) in-memory token store, never persisted client-side. */
+  accessToken: string
+  /** RFC3339 timestamp of `accessToken`'s expiry. */
+  accessTokenExpiresAt: string
+  /** The primary account's domain's brand, `null` for none. */
+  brand?: Brand | null
+}
+
+/**
+ * The request shape of `POST /api/v1/auth/login`. `imapPassword` is
+ * write-only: it is never echoed back in any response type, and it is held only in
+ * transient component-local form state, never persisted client-side.
+ */
+/** Mirrors `POST /api/v1/auth/login`'s body. */
+export interface LoginRequest {
+  email: string
+  password: string
+}
+
+/**
+ * Mirrors `POST /api/v1/auth/login` and `POST /api/v1/auth/login/2fa`'s `200 OK`
+ * response shapes — a discriminated union on `status`.
+ */
+export type LoginResult =
+  | { status: 'ok'; userId: string; accessToken: string; accessTokenExpiresAt: string }
+  | { status: 'two_factor_required'; pendingLoginToken: string }
+
+/** A sign-in provider the operator can set up. */
+export type SignInProvider = 'google' | 'microsoft'
+
+/** `GET /api/v1/auth/providers/match`: who handles an address's mail, and whether it's set up here. */
+export type ProviderMatch = { provider: SignInProvider; configured: boolean } | { provider: null; configured: false }
+
+/** Why a provider sign-in flow starts: see `GET /api/v1/auth/providers/{provider}/start`. */
+export type ProviderIntent = 'signin' | 'add' | 'reauth' | 'switch'
+
+export type AccountSignIn = 'password' | SignInProvider
+
+export interface AccountFeatures {
+  filters: boolean
+  autoReply: boolean
+  /** `server`: the account's mail server doesn't offer what's off. Absent otherwise. */
+  reason?: 'server'
+}
+
+/** `GET /api/v1/auth/options`: what the sign-in screen offers. */
+export interface AuthOptions {
+  forgotPassword: boolean
+  /** The providers configured for this webmail host; empty when none. */
+  providers: SignInProvider[]
+}
+
+/**
+ * One entry of
+ * `GET /api/v1/accounts`'s list (and `POST /api/v1/accounts`'s `201` response). Never
+ * carries a secret field, per data-model.md's cross-entity invariant.
+ */
+export interface AccountListItem {
+  id: string
+  imapUsername: string
+  /** The account's email address, omitted when unknown. */
+  address?: string
+  isPrimary: boolean
+  credentialStatus: 'ok' | 'needs_update'
+  /** How the account signs in to its mail server: a stored password or a provider's grant. */
+  signIn?: AccountSignIn
+  /** What the account's mail server lets Imapio manage; both false for provider accounts. */
+  features?: AccountFeatures
+  /** The account's default signature for new messages, `null` for none. */
+  newSignatureId?: string | null
+  /** The account's default signature for replies and forwards, `null` for none. */
+  replySignatureId?: string | null
+}
+
+/** One of the person's named signatures.
+ * Pictures are `data:` URLs inside `html`. */
+export interface Signature {
+  id: string
+  name: string
+  html: string
+  updatedAt: string
+}
+
+/**
+ * The request shape of `POST /api/v1/accounts`,
+ * `DELETE /api/v1/accounts/{accountID}`'s counterpart add, and
+ * `PUT /api/v1/accounts/{accountID}/credentials`. `secret` fields are write-only:
+ * never echoed back in any response type, held only in transient component-local form
+ * state, never persisted client-side.
+ */
+export interface AccountConfigRequest {
+  imap: { host: string; port: number; tlsMode: string; username: string; secret: string }
+  smtp?: { host: string; port: number; tlsMode: string; username: string; secret: string } | null
+  sieve?: { host: string; port: number; tlsMode: string; username: string; secret: string } | null
+}
+
+/**
+ * `POST /api/v1/accounts` by address:
+ * the backend finds the servers. 403 `account_not_allowed`, 422 `discovery_failed`.
+ */
+export interface AddAccountByEmailRequest {
+  email: string
+  password: string
+}
+
+/**
+ * The response shape of `POST /api/v1/auth/2fa/enroll`. The
+ * `otpauth://` URI is rendered client-side into a QR code — never
+ * sent anywhere but this app's own backend.
+ */
+export interface TwoFactorEnrollResponse {
+  provisioningUri: string
+}
+
+/**
+ * The response shape of both `POST /api/v1/auth/2fa/verify` and
+ * `POST /api/v1/auth/2fa/recovery-codes/regenerate`. Recovery codes are displayed
+ * exactly once — never persisted client-side.
+ */
+export interface RecoveryCodesResponse {
+  recoveryCodes: string[]
+}
+
+/**
+ * One entry of
+ * `GET /api/v1/admin/recovery-actions`'s list. Read-only from the interface's
+ * perspective — no edit/delete UI exists or is needed for this type.
+ */
+export interface RecoveryActionRow {
+  id: string
+  administratorUserId: string
+  affectedUserId: string
+  action: string
+  createdAt: string
+}
+
+/** Decoded (RFC 2047) headers of `GET .../messages/{uid}/structure`; absent headers are
+ * omitted. */
+export interface MessageStructureHeaders {
+  from?: string
+  to?: string
+  cc?: string
+  subject?: string
+  date?: string
+  messageId?: string
+  inReplyTo?: string
+  references?: string
+  replyTo?: string
+  /** Only on stored copies (drafts, Sent): a reopened draft keeps its Bcc. */
+  bcc?: string
+}
+
+/** `text`/`html`: the body to show; `inline`: an embedded image; `attachment`: the rest. */
+export type MessagePartRole = 'text' | 'html' | 'inline' | 'attachment'
+
+/** One leaf part of a message's MIME tree (containers are not listed). */
+export interface MessagePart {
+  /** IMAP section path ("1", "2.1"), used with `.../parts/{path}`. */
+  path: string
+  /** Lower-cased MIME type. */
+  type: string
+  charset?: string
+  /** The encoded size the server reports (approximate for display). */
+  size: number
+  disposition?: 'inline' | 'attachment'
+  filename?: string
+  /** The Content-ID without angle brackets. */
+  contentId?: string
+  role: MessagePartRole
+}
+
+/** `GET .../messages/{uid}/structure`'s `200` body. */
+export interface MessageStructure {
+  /** The receiving server confirmed the sender's domain; absent means no. */
+  senderVerified?: boolean
+  headers: MessageStructureHeaders
+  size: number
+  /** Path of the text body to show, if any. */
+  text?: string
+  /** Path of the HTML body to show, if any. */
+  html?: string
+  parts: MessagePart[]
+  /** On a draft an assistant connection wrote: that connection. `null` or absent otherwise. */
+  madeBy?: MadeBy | null
+}
+
+/** One entry of `GET /api/v1/trusted-senders`: a
+ * sender whose remote content the signed-in user always loads. */
+export interface TrustedSender {
+  /** Lower-cased. */
+  address: string
+  createdAt: string
+}
+
+/** `GET`/`PATCH /api/v1/preferences`'s `200` body. The
+ * document is as stored; `lib/preferences.ts` parses it. */
+export interface PreferencesResponse {
+  preferences: Record<string, unknown>
+  /** `null` when nothing is saved. */
+  updatedAt: string | null
+}
+
+/** One row of `GET .../conversations`. */
+export interface ConversationRow {
+  /** The newest member in the folder read, as `GET .../messages` returns it. */
+  latest: MessageSummary
+  count: number
+  participants: { name: string; address: string }[]
+  unread: boolean
+  flagged: boolean
+  hasAttachments: boolean
+  /** Oldest first, Sent included. */
+  members: MessageRef[]
+}
+
+export interface ConversationListResponse {
+  uidValidity: number
+  conversations: ConversationRow[]
+  /** Opaque cursor for the next page; absent on the last. */
+  nextBefore?: string
+}
+
+/** One member of `GET .../messages/{uid}/conversation`. */
+export interface ConversationMember extends MessageRef {
+  envelope: Envelope
+  flags: string[]
+  snippet: string
+  hasAttachments: boolean
+  messageId: string
+  inReplyTo: string
+}
+
+export interface ConversationResponse {
+  members: ConversationMember[]
+  /** Only the newest 200 members came back. */
+  truncated?: boolean
+}
+
+/** What an auto-reply sends. Days are `YYYY-MM-DD`. */
+export interface AutoReplyInput {
+  on: boolean
+  subject: string
+  body: string
+  start?: string
+  end?: string
+  /** Each sender is answered at most once in this many days, 1–30. */
+  days: number
+}
+
+/** `GET`/`PUT .../auto-reply`. Unavailable: the account has no Sieve server, or no vacation. */
+export type AutoReply =
+  | { available: false }
+  | (AutoReplyInput & {
+      available: true
+      /** First and last days are supported. */
+      dates: boolean
+      /** On, but its last day has passed (UTC, Imapio's clock). */
+      ended: boolean
+      /** On, but its first day is still ahead. */
+      scheduled: boolean
+    })
+
+/** One contact. */
+export interface Contact {
+  id: string
+  name: string
+  addresses: string[]
+  note: string
+}
+
+/** Where the person's contacts are kept, and whether they can be reached now. */
+export interface ContactsSource {
+  kind: 'server' | 'imapio'
+  available: boolean
+  reason?: 'server_unreachable'
+}
+
+export interface ContactInput {
+  name: string
+  addresses: string[]
+  note: string
+}
+
+/** `GET /api/v1/push/key`: the server's VAPID key, unless the operator
+ * turned push off. */
+export type PushKey = { enabled: true; publicKey: string } | { enabled: false }
+
+/** `PUT /api/v1/push/devices`: one browser's push subscription, keys in base64url. */
+export interface PushDevice {
+  endpoint: string
+  keys: { p256dh: string; auth: string }
+}
+
+/** `POST /api/v1/accounts/{id}/scheduled` 201: the message waiting in the Scheduled folder. */
+export interface ScheduledMessageResponse {
+  uid: number
+  uidValidity: number
+  /** RFC 3339. */
+  sendAt: string
+  /** `null` when the request had no `draftUid`. */
+  draftRemoved: boolean | null
+}
+
+export type ScheduledState = 'waiting' | 'sending' | 'failed'
+
+export type ScheduledFailure = 'rejected' | 'auth' | 'unreachable' | 'uncertain'
+
+/** One message waiting in the Scheduled folder. */
+export interface ScheduledItem {
+  uid: number
+  uidValidity: number
+  /** RFC 3339. */
+  sendAt: string
+  state: ScheduledState
+  failure: ScheduledFailure | null
+}
+
+/** `GET /api/v1/accounts/{id}/scheduled`: `folder` is `null` until the account has one; items
+ * earliest `sendAt` first. */
+export interface ScheduledList {
+  folder: string | null
+  items: ScheduledItem[]
+}
+
+/** `POST /api/v1/accounts/{id}/scheduled/{uid}/cancel` 200: the message is back in Drafts. */
+export interface CancelScheduledResponse {
+  draftUid: number
+}
+
+export type AssistantPermission = 'read' | 'draft'
+
+/** One assistant connection; its secret is never part of it. Times are RFC 3339. */
+export interface AssistantConnection {
+  id: string
+  name: string
+  permission: AssistantPermission
+  accounts: Array<{ id: string; address: string }>
+  origin: 'secret' | 'sign_in'
+  createdAt: string
+  lastUsedAt: string | null
+  revokedAt: string | null
+}
+
+/** `GET /api/v1/assistants`: `address` is where an assistant connects. */
+export interface AssistantList {
+  address: string
+  connections: AssistantConnection[]
+}
+
+/** `POST /api/v1/assistants` 201: the only answer that carries the secret. */
+export interface CreatedAssistant {
+  connection: AssistantConnection
+  secret: string
+}
+
+export type AssistantOutcome = 'ok' | 'refused' | 'failed'
+
+/** One call an assistant made. No mail content. */
+export interface AssistantActivityEntry {
+  id: number
+  at: string
+  tool: string
+  account: { id: string; address: string } | null
+  folder: string | null
+  count: number | null
+  draftUid: number | null
+  outcome: AssistantOutcome
+  reason: string | null
+}
+
+/** `GET /api/v1/assistants/{id}/activity`: newest first; `next` is the `before` of the next page,
+ * `null` on the last. */
+export interface AssistantActivityPage {
+  entries: AssistantActivityEntry[]
+  next: number | null
+}
+
+/** `GET /api/v1/oauth/requests/{id}`: an assistant asking to connect by sign-in, and the accounts
+ * the person can give it. */
+export interface ConsentRequest {
+  client: { name: string; uri: string; redirectHost: string }
+  accounts: Array<{ id: string; address: string }>
+}
+
+/** Approve and deny both answer where to send the browser back to the assistant. */
+export interface ConsentAnswer {
+  redirect: string
+}
+
+// Administration of the bundled mail server (docs/api/administration.md).
+
+/** `GET /api/v1/admin/domains`, one entry. */
+export interface AdminDomain {
+  domain: string
+  /** The domain's records are set and pass their checks. */
+  ready: boolean
+  /** How many mailboxes it has. */
+  mailboxes: number
+}
+
+/** One area of a domain's DNS check. */
+export interface DomainCheck {
+  area: string
+  ok: boolean
+  errors: string[]
+  warnings: string[]
+  instructions: string[]
+}
+
+/** `GET /api/v1/admin/domains/{domain}/records`. */
+export interface DomainRecords {
+  /** Each record as it goes in the zone file. */
+  records: string[]
+  checks: DomainCheck[]
+}
+
+/** `GET /api/v1/admin/mailboxes?domain=`, one entry. */
+export interface AdminMailbox {
+  address: string
+  /** Its extra addresses. */
+  addresses: string[]
+  disabled: boolean
+}
+
+/** `GET /api/v1/admin/aliases?domain=`, one entry; also the body of POST and PUT. */
+export interface AdminAlias {
+  address: string
+  members: string[]
+  /** Anyone may post to it, not only its members. */
+  public: boolean
+}
+
+/** Where a brand's or provider's settings come from. */
+export type AdminSettingSource = 'dashboard' | 'file' | 'none'
+
+/** `GET /api/v1/admin/brands/{domain}`. */
+export interface AdminBrand {
+  name: string
+  /** `null` when the brand sets none. */
+  accent: string | null
+  /** `null` when the brand sets none. */
+  radius: string | null
+  logoUrl: string | null
+  source: AdminSettingSource
+}
+
+/** The fields of `PUT /api/v1/admin/brands/{domain}`, sent as multipart with an optional `logo`. */
+export interface AdminBrandFields {
+  name: string
+  accent: string
+  /** A CSS length; left out for the default. */
+  radius?: string
+  /** Drops the stored logo. */
+  removeLogo?: boolean
+}
+
+/** `GET /api/v1/admin/providers`, one entry. */
+export interface AdminProvider {
+  provider: SignInProvider
+  configured: boolean
+  source: AdminSettingSource
+  /** `null` when the provider is not set up. */
+  clientId: string | null
+  /** Microsoft's tenant; null for Google. */
+  tenant: string | null
+  /** When the stored secret was set; null without one. */
+  secretSetAt: string | null
+  redirectUris: string[]
+  consoleUrl: string
+}
+
+/** What a provider refused: the client id, the secret, or it couldn't be reached. */
+export type ProviderProblem = 'client_id' | 'secret' | 'unreachable'
+
+/** `POST /api/v1/admin/providers/{provider}/test`. */
+export interface ProviderTestResult {
+  ok: boolean
+  problem: ProviderProblem | null
+}
+
+/** The body of `POST .../test` and `PUT /api/v1/admin/providers/{provider}`; `secret` left out keeps the stored one. */
+export interface ProviderSettings {
+  clientId: string
+  secret?: string
+  /** Microsoft's tenant; null for Google. */
+  tenant: string | null
+}
+
+/** A domain's look: the brand object of docs/api/pages-and-branding.md. */
+export interface BrandPair {
+  brand: string
+  foreground: string
+  text: string
+}
+
+export interface Brand {
+  name: string
+  logoUrl?: string
+  light: BrandPair | null
+  dark: BrandPair | null
+  radius?: string
+  surfaces?: {
+    background?: string
+    card?: string
+    sidebar?: string
+    muted?: string
+    highlight?: string
+    foreground?: string
+    mutedForeground?: string
+    sidebarForeground?: string
+    border?: string
+    input?: string
+  }
+}

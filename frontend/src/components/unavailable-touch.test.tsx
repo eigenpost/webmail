@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { NotifyProvider } from '@/components/notice-host'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import { Unavailable } from '@/components/unavailable'
 
 // A finger has no hover to show the tooltip, so the tap has to report the reason.

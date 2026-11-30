@@ -5,7 +5,7 @@ import { MessageView } from '@/components/message-view'
 import { NotifyProvider } from '@/components/notice-host'
 import { FilterLikeThisContext } from '@/context/filter-like-this-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
-import type { Folder, SpecialFolders } from '@/lib/api-types'
+import type { Folder, SpecialFolders } from '@imapio/api/types'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 
 // A phone is touch: the header's More opens as the action sheet, whose rows can be read in order.

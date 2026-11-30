@@ -4,8 +4,8 @@
  */
 import { useEffect, useState } from 'react'
 import { fetchCorrespondents } from '@/lib/api'
-import type { Correspondent } from '@/lib/api-types'
-import { lowerText } from '@/lib/locale-text'
+import type { Correspondent } from '@imapio/api/types'
+import { lowerText } from '@imapio/i18n/locale-text'
 
 const byAccount = new Map<string, Promise<Correspondent[]>>()
 

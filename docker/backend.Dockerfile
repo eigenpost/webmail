@@ -9,7 +9,12 @@ WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@11.1.2 --activate
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY frontend/package.json frontend/
+# The webmail and the admin app share these workspace packages.
+COPY packages/ui/package.json packages/ui/
+COPY packages/api/package.json packages/api/
+COPY packages/i18n/package.json packages/i18n/
 RUN pnpm install --frozen-lockfile
+COPY packages/ packages/
 COPY frontend/ frontend/
 # Same origin as the API: requests go to /api/... on the site itself.
 ENV VITE_API_BASE_URL=""

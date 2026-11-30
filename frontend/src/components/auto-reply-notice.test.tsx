@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AutoReplyNotice } from '@/components/auto-reply-notice'
-import type { AutoReply } from '@/lib/api-types'
+import type { AutoReply } from '@imapio/api/types'
 import { formatCalendarDay } from '@/lib/format-date'
 
 vi.mock('@/lib/api', async () => {

@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from 'react'
 import { getAuthOptions, matchProvider } from '@/lib/api'
-import type { SignInProvider } from '@/lib/api-types'
+import type { SignInProvider } from '@imapio/api/types'
 import { knownDomainProvider, looksLikeAddress } from '@/lib/provider-sign-in'
 
 const MATCH_DELAY_MS = 400

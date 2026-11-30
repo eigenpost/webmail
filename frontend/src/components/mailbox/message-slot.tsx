@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { useTileMotion } from '@/hooks/use-tile-motion'
 import { whileDragging } from '@/lib/drag-cancel'
 import type { Rect } from '@/lib/tiling'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import type { TileCarry, TileOwner } from './tiles'
 
 /** How far the pointer moves before a press on a tile's bar is a drag, not a click. */

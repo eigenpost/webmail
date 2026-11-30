@@ -5,7 +5,7 @@
  * and search but not the account: that is the tab's (see `tab-account.ts`), so a shared or bookmarked
  * address carries no account identifier.
  */
-import type { SearchFilters, SearchScope } from '@/lib/api-types'
+import type { SearchFilters, SearchScope } from '@imapio/api/types'
 
 /**
  * Where to go after signing in: `returnTo` when it is a path on this site, else `/`.

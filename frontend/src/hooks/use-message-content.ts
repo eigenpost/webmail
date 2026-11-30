@@ -50,7 +50,7 @@ import type {
   MessagePart,
   MessageStructure,
   OriginAction,
-} from '@/lib/api-types'
+} from '@imapio/api/types'
 import { rowKey } from '@/components/message-list/list-state'
 import type { NotifyInput } from '@/context/notify-context'
 import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'

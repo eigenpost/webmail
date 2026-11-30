@@ -4,14 +4,23 @@
  */
 import { describe, expect, it } from 'vitest'
 
-const files = import.meta.glob<unknown>('./locales/*/*.json', { eager: true, import: 'default' })
-
-// Every source file but the tests and the phrase files, as text, to find the keys the code uses.
-const sources = import.meta.glob<string>(['../**/*.{ts,tsx}', '!../**/*.test.{ts,tsx}', '!../i18n/locales/**'], {
+// The webmail's phrases and the shared ones in @imapio/i18n: one language's area may be split
+// between the two, and is checked as one.
+const files = import.meta.glob<unknown>(['./locales/*/*.json', '../../../packages/i18n/locales/*/*.json'], {
   eager: true,
-  query: '?raw',
   import: 'default',
 })
+
+// Every source file but the tests and the phrase files, as text, to find the keys the code uses:
+// the webmail's and the shared packages'.
+const sources = import.meta.glob<string>(
+  ['../**/*.{ts,tsx}', '!../**/*.test.{ts,tsx}', '!../i18n/locales/**', '../../../packages/*/src/**/*.{ts,tsx}', '!../../../packages/*/src/**/*.test.{ts,tsx}'],
+  {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  },
+)
 
 const SOURCE = 'en'
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/
@@ -19,11 +28,17 @@ const PLACEHOLDER = /\{\{\s*([^}\s,]+)[^}]*\}\}/g
 
 /** code → area → key → phrase */
 const catalogs = new Map<string, Map<string, Record<string, unknown>>>()
+/** Keys both the webmail and the shared files define for one language. */
+const doubled: string[] = []
 for (const [path, file] of Object.entries(files)) {
-  // './locales/<code>/<area>.json'
-  const [, , code, name] = path.split('/')
+  // '…/locales/<code>/<area>.json'
+  const [code, name] = path.split('/').slice(-2)
   const areas = catalogs.get(code) ?? new Map<string, Record<string, unknown>>()
-  areas.set(name.slice(0, -'.json'.length), file as Record<string, unknown>)
+  const area = name.slice(0, -'.json'.length)
+  const phrases = file as Record<string, unknown>
+  const existing = areas.get(area) ?? {}
+  doubled.push(...Object.keys(phrases).filter((key) => key in existing).map((key) => `${code}: ${key}`))
+  areas.set(area, { ...existing, ...phrases })
   catalogs.set(code, areas)
 }
 
@@ -96,6 +111,12 @@ function expectedKeys(code: string): string[] {
 function allKeys(code: string): string[] {
   return [...catalogs.get(code)!.values()].flatMap((phrases) => Object.keys(phrases)).sort()
 }
+
+describe('the webmail and the shared phrases', () => {
+  it('never both define a key', () => {
+    expect(doubled).toEqual([])
+  })
+})
 
 describe('English', () => {
   it('is well formed', () => {

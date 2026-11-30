@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { useNotify } from '@/context/notify-context'
 import type { PaneAction } from '@/components/pane-action'
 import { ApiError, copyMessage, isUidValidityChanged } from '@/lib/api'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@imapio/api/types'
 import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
 import { t } from '@/i18n'
 

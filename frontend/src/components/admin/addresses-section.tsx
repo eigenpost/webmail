@@ -15,15 +15,15 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Switch } from '@/components/ui/switch'
-import { Textarea } from '@/components/ui/textarea'
+} from '@imapio/ui/components/alert-dialog'
+import { Button } from '@imapio/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import { Switch } from '@imapio/ui/components/switch'
+import { Textarea } from '@imapio/ui/components/textarea'
 import { UnavailableIf } from '@/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
@@ -36,7 +36,7 @@ import {
   removeMailboxAddress,
   updateAlias,
 } from '@/lib/api'
-import type { AdminAlias, AdminMailbox } from '@/lib/api-types'
+import type { AdminAlias, AdminMailbox } from '@imapio/api/types'
 import { useT } from '@/i18n'
 
 export function AddressesSection() {

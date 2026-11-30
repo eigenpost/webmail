@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Button } from '@/components/ui/button'
-import { Notice } from '@/components/ui/notice'
+import { Button } from '@imapio/ui/components/button'
+import { Notice } from '@imapio/ui/components/notice'
 import {
   DEFAULT_NOTICE_MS,
   isPersistent,
@@ -16,7 +16,7 @@ import {
 } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
 import { t, useT } from '@/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 
 /**
  * Holds the one bottom message and draws it. Mount once above

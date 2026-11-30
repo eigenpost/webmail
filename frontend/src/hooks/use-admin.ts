@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ApiError, listDomains } from '@/lib/api'
-import type { AdminDomain } from '@/lib/api-types'
+import type { AdminDomain } from '@imapio/api/types'
 import { t as translate, type TranslationKey } from '@/i18n'
 
 /** The text for a failed admin call: the server's message, else `fallback`. */

@@ -6,7 +6,7 @@
 import { useNotify } from '@/context/notify-context'
 import { t } from '@/i18n'
 import { ApiError, markAllRead, setFlagsUids } from '@/lib/api'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@imapio/api/types'
 
 function describe(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {

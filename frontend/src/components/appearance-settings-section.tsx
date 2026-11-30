@@ -5,14 +5,14 @@
  * reading pane, and "Reset layout" for the pane widths).
  */
 import { useId } from 'react'
-import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Button } from '@imapio/ui/components/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
 import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
 import { usePreferences } from '@/context/preferences-context'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { preferenceOf } from '@/lib/preferences'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { brand } from '@/lib/brand'
 import { getLanguage, languages, useT } from '@/i18n'
 

@@ -16,13 +16,13 @@
  * opened and, on closing, a still copy of it shrinks back there.
  */
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { whileDragging } from '@/lib/drag-cancel'
 import { useTileMotion } from '@/hooks/use-tile-motion'
 import type { Rect } from '@/lib/tiling'
 import { ChevronUpIcon, ExternalLinkIcon, Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Button } from '@imapio/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { useT } from '@/i18n'
 

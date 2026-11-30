@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ListRow } from '@/components/message-list/list-state'
-import type { MessageStructure } from '@/lib/api-types'
+import type { MessageStructure } from '@imapio/api/types'
 import { cacheAvailable, keepsMail, readCache, setCacheUser, setKeepsMail, wipeCaches } from './db'
 import {
   CACHE_PART_MAX_BYTES,

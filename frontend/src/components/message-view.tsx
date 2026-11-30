@@ -54,15 +54,15 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
+} from '@imapio/ui/components/alert-dialog'
+import { Button } from '@imapio/ui/components/button'
 import { formatAddress } from '@/lib/reply'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { useCopyTo } from '@/hooks/use-copy-to'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useT } from '@/i18n'
 import type { ComposeInitialValues } from '@/components/compose-view'
-import type { Envelope, Folder, SpecialFolders } from '@/lib/api-types'
+import type { Envelope, Folder, SpecialFolders } from '@imapio/api/types'
 import {
   folderDisplayName,
   folderIgnoresReadState,

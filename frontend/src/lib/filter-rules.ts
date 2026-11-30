@@ -4,7 +4,7 @@
  * before saving.
  */
 import { getLanguage, type Translate, type TranslationKey } from '@/i18n'
-import type { Action, ActionType, Condition, ConditionField, ConditionOp, FilterExtensions, Folder, Rule } from '@/lib/api-types'
+import type { Action, ActionType, Condition, ConditionField, ConditionOp, FilterExtensions, Folder, Rule } from '@imapio/api/types'
 import { folderDisplayName, folderRole } from '@/lib/folder-role'
 
 export const MAX_CONDITIONS = 10

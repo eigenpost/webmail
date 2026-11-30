@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { MessageSummary } from '@/lib/api-types'
+import type { MessageSummary } from '@imapio/api/types'
 import {
   displayMessage,
   initialListState,

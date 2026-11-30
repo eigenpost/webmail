@@ -28,7 +28,7 @@
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { listFolders } from '@/lib/api'
-import type { Folder, SpecialFolders } from '@/lib/api-types'
+import type { Folder, SpecialFolders } from '@imapio/api/types'
 import { ApiError } from '@/lib/api'
 import { sortFolders } from '@/lib/folder-role'
 import { folderOrderOf } from '@/lib/preferences'

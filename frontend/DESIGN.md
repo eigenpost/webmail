@@ -8,7 +8,7 @@ description: A self-hosted IMAP webmail client.
 ## Overview
 
 One look across the whole app, including the signed-out screens: shadcn/ui (`base-nova`
-style, neutral base colour) on its default tokens from `src/index.css`. Light and dark
+style, neutral base colour) on its default tokens from `packages/ui/src/styles.css` (`@imapio/ui`). Light and dark
 follow `use-theme.ts` / `theme-toggle.tsx` everywhere. No per-screen token overrides.
 
 ## Colours
@@ -23,7 +23,7 @@ A client brand is set per domain in the operator file ([brand settings](../docs/
 optionally dark-mode surfaces, text, borders, a highlight and the radius. It reaches the page through
 `/brand.js`, which sets these tokens:
 
-- **The brand pair** `--brand` / `--brand-foreground` per theme (`src/index.css`; default
+- **The brand pair** `--brand` / `--brand-foreground` per theme (`packages/ui/src/styles.css`; default
   light `oklch(0.205 0 0)` / `oklch(0.985 0 0)`, dark `oklch(0.922 0 0)` / `oklch(0.205 0 0)`).
   `--primary`, `--ring`, `--sidebar-primary` (and their foregrounds; `--sidebar-ring` reads
   `--ring`) read from it, so primary buttons, checked/selected states and focus rings follow.
@@ -90,7 +90,7 @@ Monospace only for values the user reads as codes (2FA codes, recovery codes).
 
 ## Rules
 
-- Compose from `src/components/ui/`; no reskinned controls or decorative ornaments.
+- Compose from `@imapio/ui` (`packages/ui/src/components/`); no reskinned controls or decorative ornaments.
 - Full-height screens use `h-app` / `min-h-app`, not `h-svh` (connection banner offset).
 
 ## Pane bars

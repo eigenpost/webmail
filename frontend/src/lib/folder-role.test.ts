@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@imapio/api/types'
 import {
   folderDisplayName,
   folderGroupsConversations,

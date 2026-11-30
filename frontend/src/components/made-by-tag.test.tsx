@@ -7,7 +7,7 @@ import { MessageRow, type MessageRowProps } from '@/components/message-list/row'
 import { NotifyProvider } from '@/components/notice-host'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { loadDraft } from '@/lib/draft-loader'
-import type { MadeBy, MessageStructure, MessageSummary } from '@/lib/api-types'
+import type { MadeBy, MessageStructure, MessageSummary } from '@imapio/api/types'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
 
 vi.mock('@/hooks/use-send-message', () => ({

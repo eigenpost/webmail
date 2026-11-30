@@ -1,7 +1,7 @@
 import { useLayoutEffect, type Dispatch } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useMessageSearch } from '@/hooks/use-message-search'
-import type { SearchFilters, SearchScope } from '@/lib/api-types'
+import type { SearchFilters, SearchScope } from '@imapio/api/types'
 import { hasFilters, searchOf, withSearch } from '@/lib/mail-route'
 import type { ListEvent } from './list-state'
 

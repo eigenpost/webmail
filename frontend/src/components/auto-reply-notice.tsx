@@ -6,7 +6,7 @@
  */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useT } from '@/i18n'
 import { formatCalendarDay } from '@/lib/format-date'

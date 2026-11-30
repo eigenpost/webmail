@@ -7,12 +7,12 @@ import { NotifyProvider } from '@/components/notice-host'
 import type { UseFoldersResult } from '@/hooks/use-folders'
 import type { SessionContextValue } from '@/context/session-context'
 import { ApiError } from '@/lib/api'
-import type { ApiErrorCode, Folder } from '@/lib/api-types'
+import type { ApiErrorCode, Folder } from '@imapio/api/types'
 
 /**
  * The folder contract defines
  * `protected_folder`/`conflict` as real server error codes for the folder-mutation
- * endpoints, but `api-types.ts`'s `ApiErrorCode` union (out of scope for this feature
+ * endpoints, but `@imapio/api/types`'s `ApiErrorCode` union (out of scope for this feature
  * to extend — see `use-folder-actions.test.ts`'s matching note) predates them. This
  * narrow cast is test-only scaffolding to construct a realistic `ApiError` for these
  * codes without widening the shared type.

@@ -4,7 +4,7 @@
  * embedded images the HTML references.
  */
 import { t } from '@/i18n'
-import type { MessagePart, MessageStructure } from '@/lib/api-types'
+import type { MessagePart, MessageStructure } from '@imapio/api/types'
 import { normalizeCid } from '@/lib/sanitize-mail'
 
 /** Embedded images per message, and their total encoded size. */

@@ -26,11 +26,11 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from '@/components/ui/sidebar'
+} from '@imapio/ui/components/sidebar'
 import { useOfflineReason } from '@/context/connection-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useT } from '@/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 
 export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   folders: FolderListProps['folders']

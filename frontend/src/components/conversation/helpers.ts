@@ -1,5 +1,5 @@
 // The conversation pane's pieces that need no React: member keys, threading ids and the card fold.
-import type { ConversationMember, Envelope, MessageRef } from '@/lib/api-types'
+import type { ConversationMember, Envelope, MessageRef } from '@imapio/api/types'
 import { rowKey } from '@/components/message-list/list-state'
 
 /** Cards shown at first, and how many more "Show N earlier" adds. */

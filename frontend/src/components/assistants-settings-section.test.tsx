@@ -6,7 +6,7 @@ import { NotifyProvider } from '@/components/notice-host'
 import { AppConnectionContext } from '@/context/connection-context'
 import { useAssistants } from '@/hooks/use-assistants'
 import { ApiError } from '@/lib/api'
-import type { AccountListItem, AssistantActivityEntry, AssistantConnection } from '@/lib/api-types'
+import type { AccountListItem, AssistantActivityEntry, AssistantConnection } from '@imapio/api/types'
 import type { UseAccountsResult } from '@/hooks/use-accounts'
 
 vi.mock('@/hooks/use-accounts', () => ({

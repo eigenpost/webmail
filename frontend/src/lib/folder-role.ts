@@ -2,7 +2,7 @@
  * (many servers, Greenmail included, report no attributes). `null` is a folder of the
  * person's own. */
 import { t, type TranslationKey } from '@/i18n'
-import type { Folder, SpecialFolders } from '@/lib/api-types'
+import type { Folder, SpecialFolders } from '@imapio/api/types'
 
 export type FolderRole =
   | 'inbox'

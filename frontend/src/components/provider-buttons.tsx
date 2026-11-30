@@ -3,10 +3,10 @@
  * always show: one the operator didn't set up is disabled with the reason, not hidden.
  */
 import type { ComponentProps } from 'react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import { UnavailableIf } from '@/components/unavailable'
 import { useT } from '@/i18n'
-import type { ProviderIntent, SignInProvider } from '@/lib/api-types'
+import type { ProviderIntent, SignInProvider } from '@imapio/api/types'
 import { SIGN_IN_PROVIDERS, startProviderFlow } from '@/lib/provider-sign-in'
 
 // The providers' own marks, in their own colours: both providers' sign-in branding rules ask for them,

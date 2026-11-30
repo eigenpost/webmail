@@ -6,7 +6,7 @@
  */
 import { t } from '@/i18n'
 import { providerStartUrl } from '@/lib/api'
-import type { ProviderIntent, SignInProvider } from '@/lib/api-types'
+import type { ProviderIntent, SignInProvider } from '@imapio/api/types'
 
 /** Every provider Imapio can sign in through, in the order their buttons show. */
 export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = ['google', 'microsoft']

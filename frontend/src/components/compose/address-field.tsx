@@ -12,11 +12,11 @@ import { CopyIcon, PencilIcon, UserPlusIcon, XIcon } from 'lucide-react'
 import { ActionMenu } from '@/components/action-menu'
 import { useAddContact } from '@/hooks/use-add-contact'
 import { useCopyText } from '@/hooks/use-copy-text'
-import type { Contact, Correspondent } from '@/lib/api-types'
+import type { Contact, Correspondent } from '@imapio/api/types'
 import { ContactsPicker } from '@/components/compose/contacts-picker'
 import { formatAddress, formatAddressList, parseAddressList, type Address } from '@/lib/reply'
 import { suggest } from '@/hooks/use-correspondents'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { useT } from '@/i18n'
 
 export interface AddressFieldProps {

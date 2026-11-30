@@ -38,7 +38,7 @@ import { readLastFolder } from '@/lib/last-folder'
 import { readLastMailUrl } from '@/lib/last-mail-url'
 import { mailPath, parseMailRoute, safeReturnTo } from '@/lib/mail-route'
 import { parseComposePath, parseReadPath } from '@/lib/read-window'
-import type { AccountListItem } from '@/lib/api-types'
+import type { AccountListItem } from '@imapio/api/types'
 
 import { Mailbox } from '@/components/mailbox-view'
 import { MessageWindow } from '@/components/message-window'

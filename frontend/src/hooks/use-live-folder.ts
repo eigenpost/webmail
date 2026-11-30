@@ -20,7 +20,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { LIST_BY_UID_MAX, listMessages, listMessagesByUid } from '@/lib/api'
-import type { MessageSummary } from '@/lib/api-types'
+import type { MessageSummary } from '@imapio/api/types'
 import { connectLiveFolder, type LiveStatus, type StreamEvent } from '@/lib/event-stream'
 import { fetchAllPreviews } from '@/hooks/use-messages'
 

@@ -9,7 +9,7 @@
  * kept whole as `original.html`.
  */
 import { fetchMessagePart, fetchStructure } from '@/lib/api'
-import type { MessagePart, MessageStructure } from '@/lib/api-types'
+import type { MessagePart, MessageStructure } from '@imapio/api/types'
 import { charsetOf, decodePartText } from '@/lib/mime'
 import {
   attachmentName,

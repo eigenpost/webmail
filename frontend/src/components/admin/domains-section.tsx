@@ -18,20 +18,20 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Skeleton } from '@/components/ui/skeleton'
+} from '@imapio/ui/components/alert-dialog'
+import { Button } from '@imapio/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { UnavailableIf } from '@/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 import { useCopyText } from '@/hooks/use-copy-text'
 import { addDomain, getDomainRecords, removeDomain } from '@/lib/api'
-import type { AdminDomain, DomainCheck } from '@/lib/api-types'
+import type { AdminDomain, DomainCheck } from '@imapio/api/types'
 import { parseRecordLine, type RecordLine } from '@/lib/dns-record'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { useT, type TranslationKey } from '@/i18n'
 
 export function DomainsSection() {

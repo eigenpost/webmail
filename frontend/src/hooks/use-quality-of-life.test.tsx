@@ -8,7 +8,7 @@ import { useEnsureFolder } from '@/hooks/use-ensure-folder'
 import { useFolderOrder } from '@/hooks/use-folder-order'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { folderOrderKey } from '@/lib/preferences'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@imapio/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

@@ -12,11 +12,11 @@ import {
   type ReactNode,
   useContext,
 } from 'react'
-import { ContextMenuItem } from '@/components/ui/context-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ContextMenuItem } from '@imapio/ui/components/context-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
 import { NotifyContext } from '@/context/notify-context'
 import { useTouch } from '@/hooks/use-touch'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 
 interface ControlProps {
   className?: string

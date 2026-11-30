@@ -31,14 +31,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+} from '@imapio/ui/components/alert-dialog'
 import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
 import { ProviderButton } from '@/components/provider-buttons'
 import { UnavailableIf } from '@/components/unavailable'
-import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@imapio/ui/components/button'
+import { Label } from '@imapio/ui/components/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { useNotify } from '@/context/notify-context'
 import { PreferencesContext } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
@@ -48,9 +48,9 @@ import { useProviderMatch, useSignInProviders } from '@/hooks/use-sign-in-provid
 import { accountAddress } from '@/lib/account-address'
 import { ApiError, getPasswordChangeSupport, removeAccount, setSignatureDefaults } from '@/lib/api'
 import { dropAccount } from '@/lib/mail-cache/store'
-import type { AccountListItem, Signature, SignInProvider } from '@/lib/api-types'
+import type { AccountListItem, Signature, SignInProvider } from '@imapio/api/types'
 import { accountProvider, managedAtText, providerErrorText } from '@/lib/provider-sign-in'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { useT, type Translate } from '@/i18n'
 
 export function AccountSettingsSection() {

@@ -4,7 +4,7 @@
  * server sync lives in `context/preferences-provider.tsx`.
  */
 
-import { isShipped } from '@/i18n/languages'
+import { isShipped } from '@/i18n'
 
 export type Theme = 'light' | 'dark' | 'system'
 export type Density = 'comfortable' | 'compact'
@@ -414,19 +414,19 @@ export function followSystemTheme(): () => void {
 
 // --- Density on <html> -------------------------------------------------------------
 
-/** Sets `data-density` on `<html>`; the `compact:` variant in `index.css` reads it. */
+/** Sets `data-density` on `<html>`; the `compact:` variant in the shared theme (`@imapio/ui` styles.css) reads it. */
 export function applyDensity(density: Density): void {
   document.documentElement.dataset.density = density
 }
 
 // --- Text size, contrast and motion on <html> ---------------------
 
-/** Sets `data-text-size` on `<html>`; `index.css` scales the root font size from it. */
+/** Sets `data-text-size` on `<html>`; the shared theme scales the root font size from it. */
 export function applyTextSize(textSize: TextSize): void {
   document.documentElement.dataset.textSize = textSize
 }
 
-/** Sets `data-contrast` on `<html>`; `index.css` raises the muted and border tokens for `high`. */
+/** Sets `data-contrast` on `<html>`; the shared theme raises the muted and border tokens for `high`. */
 export function applyContrast(contrast: Contrast): void {
   document.documentElement.dataset.contrast = contrast
 }

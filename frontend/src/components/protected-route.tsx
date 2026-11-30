@@ -9,8 +9,8 @@
  */
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@imapio/ui/components/button'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'
 

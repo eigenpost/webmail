@@ -23,14 +23,14 @@ import { useSignatures } from '@/hooks/use-signatures'
 import { useT, type Translate } from '@/i18n'
 import { accountAddress } from '@/lib/account-address'
 import { ApiError, isUidValidityChanged, listMessagesByUid, setMessageFlags } from '@/lib/api'
-import type { AccountListItem } from '@/lib/api-types'
+import type { AccountListItem } from '@imapio/api/types'
 import { brand } from '@/lib/brand'
 import { folderGroupsConversations, folderIgnoresReadState } from '@/lib/folder-role'
 import { loadFailureCode } from '@/lib/load-failure'
 import { readCachedRow } from '@/lib/mail-cache/store'
 import { mailPath } from '@/lib/mail-route'
 import { rememberedUidValidity, rememberUidValidity } from '@/lib/opened-uidvalidity'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 
 export interface MessageWindowProps {
   /** The person's accounts, loaded by the entry above. */

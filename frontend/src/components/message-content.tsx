@@ -20,11 +20,11 @@ import type { MessageContent } from '@/hooks/use-message-content'
 import { linkify } from '@/lib/linkify'
 import { quoteBlocks } from '@/lib/quote-blocks'
 import { splitHtmlQuote, splitPlainQuote } from '@/lib/quoted-history'
-import { Button } from '@/components/ui/button'
-import { Notice } from '@/components/ui/notice'
+import { Button } from '@imapio/ui/components/button'
+import { Notice } from '@imapio/ui/components/notice'
 import { useOfflineReason } from '@/context/connection-context'
-import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
+import { Skeleton } from '@imapio/ui/components/skeleton'
+import { cn } from '@imapio/ui/lib/utils'
 
 /** A plain-text body with its URLs and addresses as links opening a new tab. Each line
  * takes the direction of its own first letter (`unicode-bidi: plaintext`), so a reply in
@@ -420,7 +420,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                     >
                     <li className="flex w-56 items-center rounded-lg border bg-muted/40 hover:bg-muted/70">
                       {/* Buttons, not links: the part URL needs the `Authorization`
-                          header (see `downloadAuthorizedFile` in lib/api.ts). The parts
+                          header (see `downloadAuthorizedFile` in `@imapio/api`). The parts
                           aren't kept on this device, so offline they wait. */}
                       <UnavailableIf reason={offlineReason}>
                         <button

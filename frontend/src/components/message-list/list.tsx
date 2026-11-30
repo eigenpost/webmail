@@ -29,7 +29,7 @@ import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState,
 import { loadFailureCode } from '@/lib/load-failure'
 import { getLanguage, t as translate, useT } from '@/i18n'
 import { formatMessages } from '@/lib/format-count'
-import type { MessageSummary, ScheduledItem, SearchScope, SpecialFolders } from '@/lib/api-types'
+import type { MessageSummary, ScheduledItem, SearchScope, SpecialFolders } from '@imapio/api/types'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -54,7 +54,7 @@ import {
 } from 'lucide-react'
 import { useFilterLikeThis } from '@/context/filter-like-this-context'
 import { LOCAL_MESSAGE_ACTIONS } from '@/components/pane-action'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,15 +64,15 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { ActionSheet } from '@/components/ui/action-sheet'
-import { Skeleton } from '@/components/ui/skeleton'
+} from '@imapio/ui/components/dropdown-menu'
+import { ActionSheet } from '@/components/action-sheet'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useTouch } from '@/hooks/use-touch'
 import { usePreference } from '@/hooks/use-preference'
 import type { SwipeAction } from '@/lib/preferences'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { UnavailableMenuItem } from '@/components/unavailable'
 import { describeSearchError } from './helpers'
 import { rowKey, type ConversationInfo, type ListRow } from './list-state'

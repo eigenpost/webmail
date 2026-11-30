@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { Button } from '@/components/ui/button'
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@imapio/ui/components/context-menu'
+import { Button } from '@imapio/ui/components/button'
 import { Unavailable, UnavailableMenuItem } from '@/components/unavailable'
 
 const REASON = 'This account has no Inbox'

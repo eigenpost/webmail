@@ -10,16 +10,16 @@
 import { useId, useState, type ReactNode } from 'react'
 import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
 import { PersonMenu } from '@/components/person-menu'
-import { Button } from '@/components/ui/button'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@imapio/ui/components/button'
+import { Avatar, AvatarFallback } from '@imapio/ui/components/avatar'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { useClock } from '@/hooks/use-clock'
 import { usePreference } from '@/hooks/use-preference'
 import { formatInitials } from '@/lib/format-address'
 import { formatFullDate, formatMessageDate } from '@/lib/format-date'
 import { useT, type Translate } from '@/i18n'
 import { decodeEncodedWords } from '@/lib/mime'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 
 /** One mailbox as the header shows it; `name` is decoded and empty when there was none. */
 export interface HeaderAddress {

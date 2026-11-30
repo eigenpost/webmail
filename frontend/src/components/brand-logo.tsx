@@ -5,7 +5,7 @@
  * highlights, not the logo.
  */
 import { brand as currentBrand, useBrand } from '@/lib/brand'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 
 export function BrandLogo({ compact = false, className }: { compact?: boolean; className?: string }) {
   useBrand()

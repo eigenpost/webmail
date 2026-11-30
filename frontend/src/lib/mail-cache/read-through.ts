@@ -4,7 +4,7 @@
  * UIDVALIDITY there is no key to keep it under, and the server is asked as before.
  */
 import { fetchMessagePart, fetchStructure, type FetchedPart } from '@/lib/api'
-import type { MessagePart, MessageStructure } from '@/lib/api-types'
+import type { MessagePart, MessageStructure } from '@imapio/api/types'
 import { readPart, readStructure, savePart, saveStructure, type CachedMessage } from './store'
 
 export interface MessageIdentity {

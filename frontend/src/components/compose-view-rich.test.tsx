@@ -13,7 +13,7 @@ import { NotifyProvider } from '@/components/notice-host'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
 import type { OutgoingComposeMessage } from '@/lib/api'
-import type { Signature } from '@/lib/api-types'
+import type { Signature } from '@imapio/api/types'
 
 vi.mock('@/hooks/use-send-message', () => ({ useSendMessage: vi.fn() }))
 vi.mock('@/lib/api', async () => {

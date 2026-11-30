@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { listAccounts } from '@/lib/api'
-import type { AccountListItem } from '@/lib/api-types'
+import type { AccountListItem } from '@imapio/api/types'
 import { ApiError } from '@/lib/api'
 import { readAccounts, saveAccounts } from '@/lib/mail-cache/store'
 

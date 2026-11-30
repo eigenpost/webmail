@@ -4,13 +4,13 @@
  * as a failure.
  */
 import { useId } from 'react'
-import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@imapio/ui/components/button'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { adminErrorText, isNoServer } from '@/hooks/use-admin'
-import type { AdminDomain } from '@/lib/api-types'
+import type { AdminDomain } from '@imapio/api/types'
 import { useT, type TranslationKey } from '@/i18n'
 
 export function DomainPicker({ domains, value, onChange }: { domains: AdminDomain[]; value: string; onChange: (domain: string) => void }) {

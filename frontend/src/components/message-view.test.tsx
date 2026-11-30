@@ -10,7 +10,7 @@ import { installMatchMedia } from '@/test-utils/match-media'
 import { NotifyProvider } from '@/components/notice-host'
 import { useUndoKey, type UndoKey } from '@/context/notify-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
-import type { MessagePart, MessageStructureHeaders, SpecialFolders } from '@/lib/api-types'
+import type { MessagePart, MessageStructureHeaders, SpecialFolders } from '@imapio/api/types'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { attributionLine } from '@/lib/reply'
 
@@ -39,7 +39,7 @@ import {
   setMessageFlags,
   trustSender,
 } from '@/lib/api'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@imapio/api/types'
 
 function Providers({ children }: { children: ReactNode }) {
   return (

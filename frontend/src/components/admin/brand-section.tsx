@@ -13,17 +13,17 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
+} from '@imapio/ui/components/alert-dialog'
+import { Button } from '@imapio/ui/components/button'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
 import { UnavailableIf } from '@/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
 import { adminErrorText, isNoServer, useAdminDomains, useAdminLoad, useDomainParam } from '@/hooks/use-admin'
 import { deleteBrand, getBrand, putBrand } from '@/lib/api'
-import type { AdminBrand, AdminSettingSource } from '@/lib/api-types'
+import type { AdminBrand, AdminSettingSource } from '@imapio/api/types'
 import { useT, type TranslationKey } from '@/i18n'
 
 const LOGO_MAX_BYTES = 256 * 1024

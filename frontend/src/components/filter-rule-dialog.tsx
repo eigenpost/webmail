@@ -10,12 +10,12 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 import { PlusIcon, XIcon } from 'lucide-react'
 import { ChoiceGroup } from '@/components/preference-choice-group'
 import { UnavailableIf } from '@/components/unavailable'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Button } from '@imapio/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { useOfflineReason } from '@/context/connection-context'
 import { useFolders } from '@/hooks/use-folders'
 import { useT, type TranslationKey } from '@/i18n'
@@ -29,7 +29,7 @@ import type {
   FilterExtensions,
   Folder,
   Rule,
-} from '@/lib/api-types'
+} from '@imapio/api/types'
 import {
   ACTION_LABELS,
   ACTION_TYPES,

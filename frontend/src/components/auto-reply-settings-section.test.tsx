@@ -5,7 +5,7 @@ import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AutoReplySettingsSection } from '@/components/auto-reply-settings-section'
 import { NotifyProvider } from '@/components/notice-host'
-import type { AccountListItem, AutoReply } from '@/lib/api-types'
+import type { AccountListItem, AutoReply } from '@imapio/api/types'
 import { ApiError } from '@/lib/api'
 import { formatCalendarDay } from '@/lib/format-date'
 

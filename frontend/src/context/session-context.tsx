@@ -5,11 +5,11 @@
  * (`unauthenticated -> two-factor-pending`, `-> authenticated`, `authenticated ->
  * unauthenticated`, etc.) — this module itself only performs the bootstrap call.
  *
- * Also owns keeping `lib/api.ts`'s module-level access-token store in sync with this
+ * Also owns keeping the API client's (`@imapio/api`) module-level access-token store in sync with this
  * React state (per the access-token hardening amendment): calls `setAccessToken` on
  * every successful/failed `getSession` bootstrap and on `setUnauthenticated`, and
  * registers itself via `setSessionRefreshHandlers` so `authorizedFetch`'s silent
- * refresh-on-401 logic elsewhere in `lib/api.ts` can update this state too.
+ * refresh-on-401 logic in `@imapio/api` can update this state too.
  */
 import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError, getSession, setAccessToken, setSessionRefreshHandlers } from '@/lib/api'
@@ -87,7 +87,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [bootstrapAttempt, setBootstrapAttempt] = useState(0)
 
   // Registers with api.ts's module-level refresh-handler mechanism (see
-  // lib/api.ts's `setSessionRefreshHandlers` doc comment) so a silent token refresh
+  // `@imapio/api`'s `setSessionRefreshHandlers` doc comment) so a silent token refresh
   // happening deep inside an `authorizedFetch` call elsewhere in the app can still
   // update this provider's React state — either refreshing `isAdministrator`/
   // `twoFactorEnabled` in place, or discovering the session is altogether gone and

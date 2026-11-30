@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useOffline } from '@/context/connection-context'
 import { listScheduled } from '@/lib/api'
-import type { ScheduledList } from '@/lib/api-types'
+import type { ScheduledList } from '@imapio/api/types'
 
 export interface UseScheduledResult {
   /** `null` until a read for this account succeeds. */

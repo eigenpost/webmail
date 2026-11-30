@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Notice } from '@/components/ui/notice'
+import { Notice } from '@imapio/ui/components/notice'
 import { useConnection } from '@/context/connection-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT, type Translate } from '@/i18n'
@@ -24,7 +24,7 @@ function offlineText(t: Translate, clock: Clock | undefined): string {
 /**
  * A bar across the top, in flow above the app. While shown it publishes its
  * height as `--app-top-offset` on the document root, which the fixed sidebar and every
- * full-height screen (`h-app`, `min-h-app` in index.css) subtract, so it pushes the app
+ * full-height screen (`h-app`, `min-h-app` in the shared theme, `@imapio/ui` styles.css) subtract, so it pushes the app
  * down instead of covering it. Hidden, it renders nothing and the offset is 0.
  * When a problem clears it shows "Back online" for 3 s; a new problem replaces it.
  */

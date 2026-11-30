@@ -1,7 +1,7 @@
 /** Pure helpers shared by the `message-list/` modules. */
 import { t } from '@/i18n'
 import { ApiError, bulkMessageAction } from '@/lib/api'
-import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult, ScheduledItem } from '@/lib/api-types'
+import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult, ScheduledItem } from '@imapio/api/types'
 import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import type { BulkActionKind, MoveKind, PendingBulkUndo, PendingUndo } from './types'
 

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import { useFilters } from '@/hooks/use-filters'
-import type { ApiErrorCode, FiltersResponse, Rule } from '@/lib/api-types'
+import type { ApiErrorCode, FiltersResponse, Rule } from '@imapio/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

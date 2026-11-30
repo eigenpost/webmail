@@ -6,7 +6,7 @@
  * this device for good; Settings keeps the full controls.
  */
 import { useContext, useState } from 'react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import { PreferencesContext } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'
 import { useT } from '@/i18n'

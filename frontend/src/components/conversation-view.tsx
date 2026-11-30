@@ -51,7 +51,7 @@ import {
   isUidValidityChangedResult,
   setMessageFlags,
 } from '@/lib/api'
-import type { ApiErrorCode, ConversationMember, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
+import type { ApiErrorCode, ConversationMember, Envelope, Folder, SpecialFolders } from '@imapio/api/types'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import type { MessageViewHandle } from '@/components/message-view'
 import { PaneBottomBar, PaneToolbar } from '@/components/pane-toolbar'
@@ -73,8 +73,8 @@ import { rowKey } from '@/components/message-list/list-state'
 import type { MoveKind } from '@/components/message-list/types'
 import { loadFailureCode } from '@/lib/load-failure'
 import { readConversation, saveConversation } from '@/lib/mail-cache/store'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@imapio/ui/components/button'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
@@ -82,7 +82,7 @@ import { useT } from '@/i18n'
 import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { decodeEncodedWords } from '@/lib/mime'
 import { baseSubject } from '@/lib/subject'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { CollapsedCard, ExpandedCard, type CardHandle } from '@/components/conversation/cards'
 import {
   CARDS_SHOWN,

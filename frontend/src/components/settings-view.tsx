@@ -44,12 +44,12 @@ import { SignaturesSettingsSection } from '@/components/signatures-settings-sect
 import { TrustedSendersSection } from '@/components/trusted-senders-section'
 import { ContactsSettingsSection } from '@/components/contacts-settings-section'
 import { SecuritySettings } from '@/components/security-settings'
-import { buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@imapio/ui/components/button'
 import { useAssistants } from '@/hooks/use-assistants'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useSession } from '@/hooks/use-session'
 import { useT, type TranslationKey } from '@/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 
 type SettingsTab =
   | 'appearance'

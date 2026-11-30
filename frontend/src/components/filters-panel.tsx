@@ -27,19 +27,19 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+} from '@imapio/ui/components/alert-dialog'
+import { Button } from '@imapio/ui/components/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Notice } from '@/components/ui/notice'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
+} from '@imapio/ui/components/dropdown-menu'
+import { Notice } from '@imapio/ui/components/notice'
+import { Skeleton } from '@imapio/ui/components/skeleton'
+import { Switch } from '@imapio/ui/components/switch'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { NotifyContext } from '@/context/notify-context'
 import { useAutoReply } from '@/hooks/use-auto-reply'
@@ -47,11 +47,11 @@ import { useFilters } from '@/hooks/use-filters'
 import { useFolders } from '@/hooks/use-folders'
 import { useSieveScripts } from '@/hooks/use-sieve-scripts'
 import { useT } from '@/i18n'
-import type { Folder, Rule, ScriptSummary } from '@/lib/api-types'
+import type { Folder, Rule, ScriptSummary } from '@imapio/api/types'
 import { whileDragging } from '@/lib/drag-cancel'
 import { carries, dragsWith } from '@/lib/drag'
 import { actionUnavailable, filterFolderLabel, MAX_RULES, ruleSentence } from '@/lib/filter-rules'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 
 /** A private type, so other drop zones and apps ignore a rule's drag. */
 const RULE_DRAG_TYPE = 'application/x-imapio-filter-rule'

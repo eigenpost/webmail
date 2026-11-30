@@ -52,9 +52,9 @@
  */
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { MoreHorizontalIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
-import { ActionSheet } from '@/components/ui/action-sheet'
+import { ActionSheet } from '@/components/action-sheet'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,12 +64,12 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+} from '@imapio/ui/components/dropdown-menu'
 import { folderLabel, folderMenuGroups, isSystemFolder, useFolderDialogs } from '@/components/folder-dialogs'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
+import { Label } from '@imapio/ui/components/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import { Skeleton } from '@imapio/ui/components/skeleton'
+import { Switch } from '@imapio/ui/components/switch'
 import { useNotify } from '@/context/notify-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolderActions } from '@/hooks/use-folder-actions'
@@ -78,7 +78,7 @@ import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
 import { formatMessages } from '@/lib/format-count'
-import type { AccountListItem } from '@/lib/api-types'
+import type { AccountListItem } from '@imapio/api/types'
 import { useTouch } from '@/hooks/use-touch'
 import { useT } from '@/i18n'
 

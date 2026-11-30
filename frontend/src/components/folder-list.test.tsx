@@ -4,10 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { Fragment, type ComponentType, type ReactNode } from 'react'
 import { NotifyProvider } from '@/components/notice-host'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
-import { SidebarProvider } from '@/components/ui/sidebar'
+import { SidebarProvider } from '@imapio/ui/components/sidebar'
 import { ApiError } from '@/lib/api'
 import { PreferencesContext } from '@/context/preferences-context'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@imapio/api/types'
 
 // FolderList's rows are SidebarMenuButtons, which require the sidebar context they
 // get from app-sidebar.tsx in the real app.

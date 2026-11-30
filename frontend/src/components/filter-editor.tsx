@@ -3,8 +3,8 @@
  * its own rules; another app's script is that app's to change, so there is no save here.
  */
 import { useEffect, useId, useState } from 'react'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
+import { Skeleton } from '@imapio/ui/components/skeleton'
+import { Textarea } from '@imapio/ui/components/textarea'
 import { ApiError, getScript } from '@/lib/api'
 import { useT } from '@/i18n'
 

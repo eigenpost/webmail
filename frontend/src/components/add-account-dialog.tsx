@@ -18,23 +18,23 @@
 import { useId, useState, type FormEvent } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
 import { ProviderButton, ProviderButtons } from '@/components/provider-buttons'
-import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Button } from '@imapio/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+} from '@imapio/ui/components/dialog'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { useProviderMatch, useSignInProviders } from '@/hooks/use-sign-in-providers'
 import { startProviderFlow } from '@/lib/provider-sign-in'
 import { addAccount, addAccountByEmail, ApiError } from '@/lib/api'
-import type { AccountConfigRequest, AccountListItem } from '@/lib/api-types'
+import type { AccountConfigRequest, AccountListItem } from '@imapio/api/types'
 import { t, useT } from '@/i18n'
 
 export interface AddAccountDialogProps {

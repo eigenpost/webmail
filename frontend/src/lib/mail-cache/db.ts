@@ -6,7 +6,7 @@
  * failure is logged once.
  */
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { AccountListItem, ConversationResponse, FoldersResponse, MessageStructure } from '@/lib/api-types'
+import type { AccountListItem, ConversationResponse, FoldersResponse, MessageStructure } from '@imapio/api/types'
 import type { ListRow } from '@/components/message-list/list-state'
 
 /** The two kinds of first page a folder has. */

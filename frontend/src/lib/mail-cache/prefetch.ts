@@ -9,7 +9,7 @@
  * down. A message is tried once per session; a failure logs once per run and never shows.
  */
 import { ApiError, isUidValidityChanged, type FetchedPart } from '@/lib/api'
-import type { MessagePart, MessageStructure } from '@/lib/api-types'
+import type { MessagePart, MessageStructure } from '@imapio/api/types'
 import { approxDecodedSize, pickInlineImages } from '@/lib/message-parts'
 import { charsetOf, decodePartText } from '@/lib/mime'
 import { findCidReferences } from '@/lib/sanitize-mail'

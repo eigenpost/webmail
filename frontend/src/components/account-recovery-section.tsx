@@ -25,10 +25,10 @@
  * which is about the User ID field and stays next to it.
  */
 import { useId, useState, type FormEvent } from 'react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@imapio/ui/components/button'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { useNotify } from '@/context/notify-context'
 import { useRecoveryActions } from '@/hooks/use-recovery-actions'
 import { adminDisableTwoFactor, ApiError } from '@/lib/api'

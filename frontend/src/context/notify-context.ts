@@ -3,7 +3,7 @@
  * slot; components report a result with `useNotify()`.
  */
 import { createContext, useContext } from 'react'
-import type { NoticeTone } from '@/components/ui/notice'
+import type { NoticeTone } from '@imapio/ui/components/notice'
 
 export interface NoticeAction {
   label: string

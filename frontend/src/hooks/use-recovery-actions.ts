@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { listRecoveryActions } from '@/lib/api'
-import type { RecoveryActionRow } from '@/lib/api-types'
+import type { RecoveryActionRow } from '@imapio/api/types'
 import { ApiError } from '@/lib/api'
 
 export interface UseRecoveryActionsResult {

@@ -8,7 +8,7 @@ import type { MessageViewHandle } from '@/components/message-view'
 import { NotifyProvider } from '@/components/notice-host'
 import { PreferencesContext } from '@/context/preferences-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
-import type { ConversationMember, Folder, MessageStructure } from '@/lib/api-types'
+import type { ConversationMember, Folder, MessageStructure } from '@imapio/api/types'
 import type { Preferences } from '@/lib/preferences'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 

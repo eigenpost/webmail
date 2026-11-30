@@ -39,8 +39,8 @@ import {
   UserPlusIcon,
 } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Avatar, AvatarFallback } from '@imapio/ui/components/avatar'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,14 +50,14 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Separator } from '@/components/ui/separator'
+} from '@imapio/ui/components/dropdown-menu'
+import { Separator } from '@imapio/ui/components/separator'
 import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from '@/components/ui/sidebar'
+} from '@imapio/ui/components/sidebar'
 import { useAccountSwitch, useTabAccount } from '@/context/account-switch-context'
 import { useShowShortcuts } from '@/context/shortcuts-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
@@ -68,10 +68,10 @@ import { useT } from '@/i18n'
 import { formatInitials } from '@/lib/format-address'
 import { useInstallPrompt } from '@/lib/install-prompt'
 import { accountAddress } from '@/lib/account-address'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { logout } from '@/lib/api'
 import { signOutDevice } from '@/lib/push'
-import type { AccountListItem } from '@/lib/api-types'
+import type { AccountListItem } from '@imapio/api/types'
 
 /** Cosmetic-only display label derived from an email's local-part — not a real name
  * field (Imapio's `User` has none). "alice.smith@example.com" -> "Alice Smith". */

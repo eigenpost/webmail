@@ -5,7 +5,7 @@
  * RFC 2047 decoded.
  */
 
-import type { MessageStructureHeaders } from '@/lib/api-types'
+import type { MessageStructureHeaders } from '@imapio/api/types'
 import { type Clock, timeOptions } from '@/lib/format-date'
 import { t, type TranslationKey } from '@/i18n'
 

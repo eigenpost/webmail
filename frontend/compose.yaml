@@ -15,6 +15,10 @@ services:
       - ..:/app
       - node-modules:/app/node_modules
       - frontend-node-modules:/app/frontend/node_modules
+      # The shared packages' links point into the container's store, so they stay off the host too.
+      - ui-node-modules:/app/packages/ui/node_modules
+      - api-node-modules:/app/packages/api/node_modules
+      - i18n-node-modules:/app/packages/i18n/node_modules
       - pnpm-store:/pnpm-store
     # Installing on start keeps node_modules in step with the lockfile.
     command: ["sh", "-c", "corepack enable && pnpm install --frozen-lockfile --store-dir /pnpm-store && exec pnpm exec vite --host 0.0.0.0"]
@@ -30,4 +34,7 @@ networks:
 volumes:
   node-modules:
   frontend-node-modules:
+  ui-node-modules:
+  api-node-modules:
+  i18n-node-modules:
   pnpm-store:

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
 import { NotifyProvider } from '@/components/notice-host'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
-import type { EnvelopeAddress, MessageListResponse, MessageSummary, ScheduledItem } from '@/lib/api-types'
+import type { EnvelopeAddress, MessageListResponse, MessageSummary, ScheduledItem } from '@imapio/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
