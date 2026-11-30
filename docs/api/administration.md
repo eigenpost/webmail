@@ -154,4 +154,13 @@ first, 100 a page. `id` is a string; `next` is the `before` value for the next p
 `user.sign_out`, `invitation.add`, `invitation.resend`, `invitation.remove`. `target` is the address,
 domain, provider, queue id or person's address. Never a password, secret or message content.
 
+## Design pass amendments (after the Impeccable critique)
+
+- `GET queue`, `GET queue/history`, `GET sign-ins` and `GET activity` take `domain=`: only messages whose
+  sender or recipient is at that domain, sign-ins whose address is, entries whose target is the domain or an
+  address at it. Absent: all.
+- `POST queue/actions` `{action: "retry"|"hold"|"release"|"remove", ids: [id]}` → `{done: [id], gone: [id]}`;
+  at most 500 ids; ids no longer queued are listed in `gone`, not an error. The single-message routes stay.
+- Overview's `domain_not_ready` item carries `count`: how many of the required areas fail.
+
 Which server serves an address, with its test vectors: [server-config.md](server-config.md#the-bundled-mail-server).
