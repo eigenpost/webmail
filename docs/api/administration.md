@@ -126,8 +126,8 @@ attempt is grouped as the mail server groups it, so `count` attempts between `fi
 
 An attention item: `{kind, target, count}`, `kind` one of `domain_not_ready` (target the domain),
 `domain_unchecked`, `queue_failing` (count of messages with a last error), `blocklisted` (target the list),
-`sign_in_failures` (count of failed sign-ins in the last hour, when at least 20). `target` is `null` when
-not applicable. Overview never waits on DNS: domain items come from the last results.
+`sign_in_failures` (count of failed sign-ins in the last hour, when at least 20). `target` and `count`
+are `null` when not applicable. Overview never waits on DNS: domain items come from the last results.
 
 `webmailUrl` is the operator file's top-level `webmail` address, or `null` when unset.
 
@@ -143,7 +143,8 @@ not applicable. Overview never waits on DNS: domain items come from the last res
 ## Activity
 
 `GET activity?user=&before=` → `{entries: [{id, at, user: {id, address}, action, target}], next}`, newest
-first, 100 a page; `next` is the `before` value for the next page, or `null`. Kept 90 days.
+first, 100 a page. `id` is a string; `next` is the `before` value for the next page (an opaque string), or
+`null`. Kept 90 days.
 
 `action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`,
 `mailbox.add`, `mailbox.invite`, `mailbox.password`, `mailbox.disable`, `mailbox.enable`, `mailbox.remove`,
