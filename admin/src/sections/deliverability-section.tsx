@@ -1,139 +1,145 @@
 /**
- * The admin app's Deliverability page: whether the server's address is on a blocklist, then for one
- * domain (`?domain=`) the DMARC and TLS reports other servers sent in the last 30 days, as passed and
- * failed per sender.
+ * The admin app's Deliverability page: whether the server's address is on a blocklist, then the DMARC
+ * and TLS reports other servers sent in the last 30 days, as passed and failed per sender: for the
+ * domain chosen in the top bar, or added up over every domain.
  */
 import { useCallback } from 'react'
 import { CheckIcon, CircleAlertIcon } from 'lucide-react'
 import { getDeliverabilityReports, listBlocklists } from '@imapio/api'
-import { Button } from '@imapio/ui/components/button'
-import { Notice } from '@imapio/ui/components/notice'
+import type { DeliverabilityReports } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
-import {
-  AdminHeader,
-  AdminListSkeleton,
-  AdminLoadError,
-  Cell,
-  ColumnHeads,
-  DomainPicker,
-  EmptyLine,
-  StatusBadge,
-} from '@/sections/admin-shared'
-import { adminErrorText, useAdminDomains, useAdminLoad, useDomainParam } from '@/use-admin'
+import { AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, SectionHeading, StatusBadge } from '@/sections/admin-shared'
+import { DataCell, DataRow, DataTable } from '@/data-table'
+import { useAdminLoad } from '@/use-admin'
+import { useDomains, useScope } from '@/scope-state'
 import { formatCount } from '@/format'
 import { useT } from '@/i18n'
 
 const REPORT_DAYS = 30
 
+/** Reports from several domains as one: each sender's counts added up. */
+function addUp(all: DeliverabilityReports[]): DeliverabilityReports {
+  const dmarc = new Map<string, { reporter: string; messages: number; passed: number; failed: number }>()
+  const tls = new Map<string, { reporter: string; succeeded: number; failed: number }>()
+  for (const reports of all) {
+    for (const row of reports.dmarc) {
+      const sum = dmarc.get(row.reporter) ?? { reporter: row.reporter, messages: 0, passed: 0, failed: 0 }
+      dmarc.set(row.reporter, { ...sum, messages: sum.messages + row.messages, passed: sum.passed + row.passed, failed: sum.failed + row.failed })
+    }
+    for (const row of reports.tls) {
+      const sum = tls.get(row.reporter) ?? { reporter: row.reporter, succeeded: 0, failed: 0 }
+      tls.set(row.reporter, { ...sum, succeeded: sum.succeeded + row.succeeded, failed: sum.failed + row.failed })
+    }
+  }
+  return { dmarc: [...dmarc.values()], tls: [...tls.values()] }
+}
+
+const BLOCKLIST_COLUMNS = '@3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_8rem]'
+
 export function DeliverabilitySection() {
   const t = useT()
   const blocklists = useAdminLoad(listBlocklists)
-  const domains = useAdminDomains()
-  const [domain, setDomain] = useDomainParam(domains.data)
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
-      <AdminHeader title="admin.section.deliverability" />
+    <Page width="wide">
+      <PageHeader title={t('admin.section.deliverability')} />
 
       <section className="flex flex-col gap-3" aria-labelledby="deliverability-blocklists">
-        <h3 id="deliverability-blocklists" className="text-sm font-medium">
-          {t('admin.deliverability.blocklists')}
-        </h3>
+        <SectionHeading id="deliverability-blocklists" title={t('admin.deliverability.blocklists')} />
         {blocklists.error !== null && (
           <AdminLoadError error={blocklists.error} fallback="admin.deliverability.blocklistsFailed" onRetry={blocklists.reload} />
         )}
         {blocklists.data === null && blocklists.error === null && <AdminListSkeleton rows={2} />}
-        {blocklists.data !== null && blocklists.data.length === 0 && <EmptyLine>{t('admin.deliverability.noBlocklists')}</EmptyLine>}
+        {blocklists.data !== null && blocklists.data.length === 0 && (
+          // The check exists but has nothing to look at: said as unavailable, with why.
+          <p aria-disabled="true" className="flex items-center gap-2 rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
+            <span className="opacity-60">{t('admin.deliverability.blocklistCheck')}</span>
+            <span aria-hidden="true">·</span>
+            <span>{t('admin.deliverability.noBlocklists')}</span>
+          </p>
+        )}
         {blocklists.data !== null && blocklists.data.length > 0 && (
-          <ul className="flex flex-col divide-y rounded-lg border text-sm">
+          <DataTable
+            label={t('admin.deliverability.blocklists')}
+            columns={BLOCKLIST_COLUMNS}
+            heads={[t('admin.deliverability.list'), t('admin.deliverability.ip'), t('admin.status')]}
+          >
             {/* Listed first: that is what needs doing something about. */}
             {[...blocklists.data]
               .sort((a, b) => Number(b.listed) - Number(a.listed))
               .map((entry) => (
-                <li key={`${entry.ip}-${entry.list}`} className="flex flex-col gap-1 px-3 py-2.5 sm:flex-row sm:items-start sm:gap-3">
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="font-medium break-all">{entry.list}</span>
-                    <code dir="ltr" className="font-mono text-xs break-all text-muted-foreground">
+                <DataRow key={`${entry.ip}-${entry.list}`} columns={BLOCKLIST_COLUMNS}>
+                  <DataCell kind="main">
+                    <span className="flex flex-col">
+                      <span className="font-medium break-all">{entry.list}</span>
+                      {entry.listed && entry.detail && <span className="text-xs break-words text-muted-foreground">{entry.detail}</span>}
+                    </span>
+                  </DataCell>
+                  <DataCell label={t('admin.deliverability.ip')}>
+                    <code dir="ltr" className="font-mono text-xs break-all">
                       {entry.ip}
                     </code>
-                    {entry.listed && entry.detail && <span className="text-xs break-words text-destructive">{entry.detail}</span>}
-                  </span>
-                  {entry.listed ? (
-                    <StatusBadge tone="bad" icon={<CircleAlertIcon aria-hidden="true" />}>
-                      {t('admin.deliverability.listed')}
-                    </StatusBadge>
-                  ) : (
-                    <StatusBadge tone="good" icon={<CheckIcon aria-hidden="true" />}>
-                      {t('admin.deliverability.notListed')}
-                    </StatusBadge>
-                  )}
-                </li>
+                  </DataCell>
+                  <DataCell label={t('admin.status')}>
+                    {entry.listed ? (
+                      <StatusBadge tone="bad" icon={<CircleAlertIcon aria-hidden="true" />}>
+                        {t('admin.deliverability.listed')}
+                      </StatusBadge>
+                    ) : (
+                      <StatusBadge tone="good" icon={<CheckIcon aria-hidden="true" />}>
+                        {t('admin.deliverability.notListed')}
+                      </StatusBadge>
+                    )}
+                  </DataCell>
+                </DataRow>
               ))}
-          </ul>
+          </DataTable>
         )}
       </section>
 
-      <section className="mt-4 flex flex-col gap-3" aria-labelledby="deliverability-reports">
-        <h3 id="deliverability-reports" className="text-sm font-medium">
-          {t('admin.deliverability.reports', { count: REPORT_DAYS })}
-        </h3>
-        {domains.error !== null && <AdminLoadError error={domains.error} fallback="admin.domains.loadFailed" onRetry={domains.reload} />}
-        {domains.data === null && domains.error === null && <AdminListSkeleton rows={2} />}
-        {domains.data !== null && domains.data.length === 0 && <EmptyLine>{t('admin.domains.none')}</EmptyLine>}
-        {domains.data !== null && domains.data.length > 0 && (
-          <>
-            <DomainPicker domains={domains.data} value={domain} onChange={setDomain} />
-            {domain && <Reports domain={domain} />}
-          </>
-        )}
-      </section>
-    </div>
+      <Reports />
+    </Page>
   )
 }
 
-function Reports({ domain }: { domain: string }) {
+function Reports() {
   const t = useT()
-  const load = useCallback(() => getDeliverabilityReports(domain, REPORT_DAYS), [domain])
-  const { data, error, reload } = useAdminLoad(load)
+  const domains = useDomains()
+  const { domain } = useScope()
+  const names = (domains.data ?? []).map((item) => item.domain).join(',')
+  const load = useCallback(async () => {
+    if (domain !== null) return getDeliverabilityReports(domain, REPORT_DAYS)
+    const all = names === '' ? [] : names.split(',')
+    return addUp(await Promise.all(all.map((name) => getDeliverabilityReports(name, REPORT_DAYS))))
+  }, [domain, names])
+  const { data, error, reload } = useAdminLoad(domains.data === null ? null : load)
 
-  if (error !== null) {
-    return (
-      <Notice
-        tone="danger"
-        className="max-w-2xl"
-        action={
-          <Button type="button" variant="outline" size="sm" onClick={reload}>
-            {t('admin.retry')}
-          </Button>
-        }
-      >
-        {adminErrorText(error, 'admin.deliverability.reportsFailed')}
-      </Notice>
-    )
-  }
-  if (data === null) {
-    return (
-      <div className="flex flex-col gap-2" role="status">
-        <span className="sr-only">{t('admin.loading')}</span>
-        <Skeleton className="h-24 w-full" />
-      </div>
-    )
-  }
   return (
-    <div className="flex flex-col gap-6">
-      <ReportTable
-        title={t('admin.deliverability.dmarc')}
-        empty={t('admin.deliverability.noReports')}
-        rows={data.dmarc.map((row) => ({ reporter: row.reporter, extra: row.messages, passed: row.passed, failed: row.failed }))}
-        heads={[t('admin.deliverability.reporter'), t('admin.deliverability.messages'), t('admin.deliverability.passed'), t('admin.deliverability.failed')]}
-      />
-      <ReportTable
-        title={t('admin.deliverability.tls')}
-        empty={t('admin.deliverability.noReports')}
-        rows={data.tls.map((row) => ({ reporter: row.reporter, extra: null, passed: row.succeeded, failed: row.failed }))}
-        heads={[t('admin.deliverability.reporter'), t('admin.deliverability.succeeded'), t('admin.deliverability.failed')]}
-      />
-    </div>
+    <>
+      {error !== null && <AdminLoadError error={error} fallback="admin.deliverability.reportsFailed" onRetry={reload} />}
+      {data === null && error === null && (
+        <div className="flex flex-col gap-2" role="status">
+          <span className="sr-only">{t('admin.loading')}</span>
+          <Skeleton className="h-24 w-full" />
+        </div>
+      )}
+      {data !== null && (
+        <>
+          <ReportTable
+            id="deliverability-dmarc"
+            title={t('admin.deliverability.dmarc', { count: REPORT_DAYS })}
+            rows={data.dmarc.map((row) => ({ reporter: row.reporter, extra: row.messages, passed: row.passed, failed: row.failed }))}
+            heads={[t('admin.deliverability.reporter'), t('admin.deliverability.messages'), t('admin.deliverability.passed'), t('admin.deliverability.failed')]}
+          />
+          <ReportTable
+            id="deliverability-tls"
+            title={t('admin.deliverability.tls', { count: REPORT_DAYS })}
+            rows={data.tls.map((row) => ({ reporter: row.reporter, extra: null, passed: row.succeeded, failed: row.failed }))}
+            heads={[t('admin.deliverability.reporter'), t('admin.deliverability.succeeded'), t('admin.deliverability.failed')]}
+          />
+        </>
+      )}
+    </>
   )
 }
 
@@ -148,44 +154,40 @@ interface ReportRow {
 const WITH_EXTRA = '@3xl:grid-cols-[minmax(0,2fr)_7rem_7rem_7rem]'
 const WITHOUT_EXTRA = '@3xl:grid-cols-[minmax(0,2fr)_7rem_7rem]'
 
-function ReportTable({ title, empty, rows, heads }: { title: string; empty: string; rows: ReportRow[]; heads: string[] }) {
+function ReportTable({ id, title, rows, heads }: { id: string; title: string; rows: ReportRow[]; heads: string[] }) {
+  const t = useT()
   const hasExtra = heads.length === 4
   const columns = hasExtra ? WITH_EXTRA : WITHOUT_EXTRA
   // Senders with failures first: those are the ones to look into.
   const sorted = [...rows].sort((a, b) => b.failed - a.failed || a.reporter.localeCompare(b.reporter))
-  const [reporterHead, ...countHeads] = heads
+  const [, ...countHeads] = heads
   return (
-    <div className="flex flex-col gap-2">
-      <h4 className="text-xs font-medium text-muted-foreground">{title}</h4>
+    <section className="mt-4 flex flex-col gap-3" aria-labelledby={id}>
+      <SectionHeading id={id} title={title} count={formatCount(sorted.length)} />
       {sorted.length === 0 ? (
-        <EmptyLine>{empty}</EmptyLine>
+        <EmptyLine>{t('admin.deliverability.noReports')}</EmptyLine>
       ) : (
-        <div className="flex flex-col gap-1">
-          <ColumnHeads columns={heads} className={columns} />
-          <ul className="flex flex-col gap-1">
-            {sorted.map((row) => {
-              const counts = hasExtra ? [row.extra ?? 0, row.passed, row.failed] : [row.passed, row.failed]
-              return (
-                <li key={row.reporter} className={`grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border p-3 text-sm @3xl:items-center ${columns}`}>
-                  <Cell label={reporterHead ?? ''} className="col-span-2 @3xl:col-span-1">
-                    <span className="break-all">{row.reporter}</span>
-                  </Cell>
-                  {counts.map((value, index) => {
-                    const isFailed = index === counts.length - 1
-                    return (
-                      <Cell key={index} label={countHeads[index] ?? ''}>
-                        <span className={isFailed && value > 0 ? 'font-medium text-destructive tabular-nums' : 'tabular-nums'}>
-                          {formatCount(value)}
-                        </span>
-                      </Cell>
-                    )
-                  })}
-                </li>
-              )
-            })}
-          </ul>
-        </div>
+        <DataTable label={title} columns={columns} heads={heads}>
+          {sorted.map((row) => {
+            const counts = hasExtra ? [row.extra ?? 0, row.passed, row.failed] : [row.passed, row.failed]
+            return (
+              <DataRow key={row.reporter} columns={columns}>
+                <DataCell kind="main">
+                  <span className="break-all">{row.reporter}</span>
+                </DataCell>
+                {counts.map((value, index) => {
+                  const isFailed = index === counts.length - 1
+                  return (
+                    <DataCell key={index} label={countHeads[index]}>
+                      <span className={isFailed && value > 0 ? 'font-medium text-destructive tabular-nums' : 'tabular-nums'}>{formatCount(value)}</span>
+                    </DataCell>
+                  )
+                })}
+              </DataRow>
+            )
+          })}
+        </DataTable>
       )}
-    </div>
+    </section>
   )
 }

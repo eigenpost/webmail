@@ -1,22 +1,25 @@
 /**
  * The admin app's frame, in the webmail's look: a sidebar with the sections in groups, collapsing to
- * icons on a desktop and a sheet on a phone, ending in the signed-in person's menu; the open section
- * beside it.
+ * icons on a desktop and a sheet on a phone, ending in the signed-in person's menu; beside it a top bar
+ * with the page's name, the domain being looked at and the command menu, then the open page.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import {
+  ChevronRightIcon,
   ChevronsUpDownIcon,
   ExternalLinkIcon,
   LanguagesIcon,
   LogOutIcon,
   MonitorIcon,
   MoonIcon,
+  ServerIcon,
   SunIcon,
 } from 'lucide-react'
 import { getAdminApp, listAccounts, logout } from '@imapio/api'
 import type { AdminAppInfo } from '@imapio/api/types'
 import { AuthShell } from '@imapio/session/auth-shell'
+import { brand, useBrand } from '@imapio/session/brand'
 import { BrandLogo } from '@imapio/session/brand-logo'
 import { useSession } from '@imapio/session/use-session'
 import { Avatar, AvatarFallback } from '@imapio/ui/components/avatar'
@@ -54,7 +57,10 @@ import {
 } from '@imapio/ui/components/sidebar'
 import { getLanguage, languages, setLanguage, subscribeLanguage, useT } from '@/i18n'
 import { keepLanguage, setTheme, useTheme, type ThemeChoice } from '@/device-prefs'
-import { SECTION_GROUPS } from '@/section-list'
+import { SECTION_GROUPS, sectionAt } from '@/section-list'
+import { DomainScope, DomainsProvider, ScopeSync } from '@/scope'
+import { useScopedPath } from '@/scope-state'
+import { CommandMenu } from '@/command-menu'
 
 /** Ends the session here, even when the request fails: the screen must not stay signed in. */
 function useSignOut(): { signOut: () => void; signingOut: boolean } {
@@ -92,7 +98,7 @@ function usePrimaryAddress(): string | null {
   return address
 }
 
-/** Where Open webmail goes; `undefined` until known, `null` when the install doesn't say. */
+/** Where Open webmail goes and the mail server's version; `undefined` until known. */
 function useAppInfo(): AdminAppInfo | undefined {
   const [info, setInfo] = useState<AdminAppInfo | undefined>(undefined)
   useEffect(() => {
@@ -210,12 +216,9 @@ function NavUser() {
                 {t('admin.theme')}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup
-                  value={theme}
-                  onValueChange={(value: ThemeChoice) => setTheme(value)}
-                >
+                <DropdownMenuRadioGroup value={theme} onValueChange={(value: ThemeChoice) => setTheme(value)}>
                   {themes.map(({ value, label, Icon }) => (
-                    <DropdownMenuRadioItem key={value} value={value}>
+                    <DropdownMenuRadioItem key={value} value={value} closeOnClick>
                       <Icon />
                       {label}
                     </DropdownMenuRadioItem>
@@ -231,7 +234,7 @@ function NavUser() {
               <DropdownMenuSubContent className="max-h-80">
                 <DropdownMenuRadioGroup value={language} onValueChange={(value: string) => chooseLanguage(value)}>
                   {languages.map((item) => (
-                    <DropdownMenuRadioItem key={item.code} value={item.code} lang={item.code}>
+                    <DropdownMenuRadioItem key={item.code} value={item.code} lang={item.code} closeOnClick>
                       {item.name}
                     </DropdownMenuRadioItem>
                   ))}
@@ -243,6 +246,15 @@ function NavUser() {
               <LogOutIcon className="rtl:-scale-x-100" />
               {t('admin.signOut')}
             </DropdownMenuItem>
+            {app?.version && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="flex items-center gap-2 px-1.5 py-1 text-xs font-normal">
+                  <ServerIcon aria-hidden="true" className="size-3.5" />
+                  <span className="truncate">{t('admin.serverVersion', { version: app.version })}</span>
+                </DropdownMenuLabel>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
@@ -254,62 +266,117 @@ function isActive(pathname: string, path: string): boolean {
   return path === '' ? pathname === '/' : pathname === `/${path}` || pathname.startsWith(`/${path}/`)
 }
 
-export function AdminShell() {
+function Navigation() {
   const t = useT()
   const { pathname } = useLocation()
-
+  const scoped = useScopedPath()
   return (
-    <SidebarProvider className="h-app">
-      <CloseMenuOnNavigate />
-      <Sidebar collapsible="icon">
-        <SidebarHeader className="h-pane-bar flex-row items-center border-b px-3 group-data-[collapsible=icon]:px-2">
+    // One landmark for the whole sidebar, the brand and the account menu included.
+    <nav aria-label={t('admin.title')} className="flex min-h-0 flex-1 flex-col">
+      <SidebarHeader className="h-pane-bar flex-row items-center border-b px-3 group-data-[collapsible=icon]:px-2">
+        <Link to={scoped('/')} aria-label={t('admin.section.overview')} className="flex min-w-0 rounded-md text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <BrandLogo className="text-sm group-data-[collapsible=icon]:hidden" />
-        </SidebarHeader>
-        <SidebarContent>
-          <nav aria-label={t('admin.title')}>
-            {SECTION_GROUPS.map((group, index) => (
-              <SidebarGroup key={group.label ?? index}>
-                {group.label !== null && <SidebarGroupLabel>{t(group.label)}</SidebarGroupLabel>}
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {group.sections.map((section) => {
-                      const label = t(section.label)
-                      return (
-                        <SidebarMenuItem key={section.path}>
-                          <SidebarMenuButton
-                            isActive={isActive(pathname, section.path)}
-                            tooltip={label}
-                            render={<NavLink to={`/${section.path}`} end={section.path === ''} />}
-                          >
-                            <section.icon />
-                            <span>{label}</span>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      )
-                    })}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            ))}
-          </nav>
-        </SidebarContent>
-        <SidebarFooter className="border-t">
-          <NavUser />
-        </SidebarFooter>
-        <SidebarRail />
-      </Sidebar>
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <header className="flex h-pane-bar shrink-0 items-center gap-2 border-b px-3">
-          <SidebarTrigger />
-          <h1 className="text-sm font-semibold">{t('admin.title')}</h1>
-        </header>
-        {/* A size container: the pages' tables turn into stacked rows by the room they have, which the
-            sidebar's width changes as much as the screen's. */}
-        <div className="@container min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
-          <Outlet />
-        </div>
-      </SidebarInset>
-    </SidebarProvider>
+          <BrandLogo compact className="hidden group-data-[collapsible=icon]:flex" />
+        </Link>
+      </SidebarHeader>
+      <SidebarContent>
+        {SECTION_GROUPS.map((group, index) => (
+          <SidebarGroup key={group.label ?? index}>
+            {group.label !== null && <SidebarGroupLabel>{t(group.label)}</SidebarGroupLabel>}
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {group.sections.map((section) => {
+                  const label = t(section.label)
+                  return (
+                    <SidebarMenuItem key={section.path}>
+                      <SidebarMenuButton
+                        isActive={isActive(pathname, section.path)}
+                        tooltip={label}
+                        render={<NavLink to={scoped(`/${section.path}`)} end={section.path === ''} />}
+                      >
+                        <section.icon />
+                        <span>{label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  )
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
+      </SidebarContent>
+      <SidebarFooter className="border-t">
+        <NavUser />
+      </SidebarFooter>
+    </nav>
+  )
+}
+
+/** The tab's title follows the page: "Mailboxes · Imapio admin". */
+function useDocumentTitle(section: string) {
+  const t = useT()
+  useBrand()
+  const name = brand.name
+  useEffect(() => {
+    document.title = t('admin.documentTitle', { section, brand: name })
+  }, [t, section, name])
+}
+
+function TopBar() {
+  const t = useT()
+  const { pathname } = useLocation()
+  const at = sectionAt(pathname)
+  const title = at ? t(at.section.label) : t('admin.title')
+  useDocumentTitle(title)
+  const kind = at?.section.scope ?? 'none'
+  return (
+    <header className="flex h-pane-bar shrink-0 items-center gap-2 border-b px-3">
+      <ScopeSync kind={kind} />
+      <SidebarTrigger />
+      <p className="flex min-w-0 items-center gap-1 text-sm max-sm:hidden">
+        {at?.group.label && (
+          <>
+            <span className="truncate text-muted-foreground">{t(at.group.label)}</span>
+            <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+          </>
+        )}
+        <span className="truncate font-medium">{title}</span>
+      </p>
+      <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border max-sm:hidden" />
+      <DomainScope kind={kind} />
+      <span className="ms-auto flex shrink-0 items-center">
+        <CommandMenu />
+      </span>
+    </header>
+  )
+}
+
+export function AdminShell() {
+  const t = useT()
+  return (
+    <DomainsProvider>
+      <SidebarProvider className="h-app">
+        <a
+          href="#content"
+          className="fixed start-2 top-2 z-[60] -translate-y-16 rounded-md bg-background px-3 py-2 text-sm font-medium shadow-md ring-1 ring-foreground/10 focus-visible:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {t('admin.skipToContent')}
+        </a>
+        <CloseMenuOnNavigate />
+        <Sidebar collapsible="icon">
+          <Navigation />
+          <SidebarRail />
+        </Sidebar>
+        <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+          <TopBar />
+          {/* A size container: the pages' tables turn into stacked rows by the room they have, which the
+              sidebar's width changes as much as the screen's. */}
+          <div id="content" tabIndex={-1} className="@container min-h-0 min-w-0 flex-1 overflow-y-auto p-4 outline-none sm:p-6">
+            <Outlet />
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
+    </DomainsProvider>
   )
 }
 

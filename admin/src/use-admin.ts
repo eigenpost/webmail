@@ -1,12 +1,10 @@
 /**
- * The administration sections' data: loads that drop answers a newer one has overtaken, the
- * domain list, and the domain picked in the URL (`?domain=`). Without a mail server of its own the
- * install answers the mail routes `404 not_found`.
+ * The administration pages' data: loads that drop answers a newer one has overtaken, and the error
+ * text for a failed call. Without a mail server of its own the install answers the mail routes
+ * `404 not_found`.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router'
-import { ApiError, listDomains } from '@imapio/api'
-import type { AdminDomain } from '@imapio/api/types'
+import { ApiError } from '@imapio/api'
 import { t as translate, type TranslationKey } from '@/i18n'
 
 /** The text for a failed admin call: the server's message for a refusal, else `fallback`. */
@@ -31,18 +29,31 @@ export interface Loaded<T> {
   data: T | null
   error: unknown
   reload: () => void
+  /** A load is on its way; the last answer still shows meanwhile. */
+  loading: boolean
+  /** When the shown answer arrived. */
+  loadedAt: Date | null
 }
 
-/** Runs `load` now and on `reload`, dropping answers that a newer load has overtaken. */
+/**
+ * Runs `load` now and on `reload`, dropping answers that a newer load has overtaken. A reload keeps
+ * the last answer showing until the new one is in; a new `load` starts empty, so one domain's list
+ * never shows under another's name.
+ */
 export function useAdminLoad<T>(load: (() => Promise<T>) | null): Loaded<T> {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null)
   const [round, setRound] = useState(0)
+  const [loading, setLoading] = useState(load !== null)
   const [shown, setShown] = useState<{ load: typeof load; round: number }>({ load, round })
-  // A new source starts empty, so one domain's list never shows under another's name.
   if (shown.load !== load || shown.round !== round) {
-    if (shown.load !== load) setData(null)
+    if (shown.load !== load) {
+      setData(null)
+      setLoadedAt(null)
+    }
     setError(null)
+    setLoading(load !== null)
     setShown({ load, round })
   }
 
@@ -51,11 +62,16 @@ export function useAdminLoad<T>(load: (() => Promise<T>) | null): Loaded<T> {
     let current = true
     load()
       .then((value) => {
-        if (current) setData(value)
+        if (!current) return
+        setData(value)
+        setLoadedAt(new Date())
+        setLoading(false)
       })
       .catch((err: unknown) => {
         console.warn('Administration load failed', err)
-        if (current) setError(err)
+        if (!current) return
+        setError(err)
+        setLoading(false)
       })
     return () => {
       current = false
@@ -63,32 +79,5 @@ export function useAdminLoad<T>(load: (() => Promise<T>) | null): Loaded<T> {
   }, [load, round])
 
   const reload = useCallback(() => setRound((value) => value + 1), [])
-  return { data, error, reload }
-}
-
-export function useAdminDomains(): Loaded<AdminDomain[]> {
-  return useAdminLoad(listDomains)
-}
-
-/**
- * The domain the section shows: `?domain=` when it's one of `domains`, else the first. Changing it
- * replaces the URL entry, so Back leaves the section rather than stepping through domains.
- */
-export function useDomainParam(domains: AdminDomain[] | null): [string, (domain: string) => void] {
-  const [params, setParams] = useSearchParams()
-  const asked = params.get('domain')
-  const domain = domains?.some((item) => item.domain === asked) ? (asked ?? '') : (domains?.[0]?.domain ?? '')
-  const pick = useCallback(
-    (next: string) =>
-      setParams(
-        (previous) => {
-          const updated = new URLSearchParams(previous)
-          updated.set('domain', next)
-          return updated
-        },
-        { replace: true },
-      ),
-    [setParams],
-  )
-  return [domain, pick]
+  return { data, error, reload, loading, loadedAt }
 }

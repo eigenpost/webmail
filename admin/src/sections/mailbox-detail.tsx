@@ -1,12 +1,11 @@
 /**
- * One mailbox in a panel at the side (the whole screen on a phone): its name, storage used against
- * its limit, the storage and daily sending limits to change, its extra addresses and its recent
- * sign-ins. Extra addresses are changed on the Addresses page.
+ * One mailbox in a panel at the side (the whole screen on a phone), opened from the Mailboxes page and
+ * kept in the address (`?mailbox=`): its actions, its name, storage used against its limit, the
+ * storage and daily sending limits, its extra addresses to add and remove, and its recent sign-ins.
  */
 import { useCallback, useId, useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
-import { getMailbox, listMailboxSignIns, patchMailbox } from '@imapio/api'
-import type { AdminMailboxDetail, MailboxLimits } from '@imapio/api/types'
+import { addMailboxAddress, getMailbox, listMailboxSignIns, patchMailbox, removeMailboxAddress, setMailboxDisabled } from '@imapio/api'
+import type { AdminMailbox, AdminMailboxDetail, MailboxLimits } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
@@ -17,8 +16,9 @@ import { Skeleton } from '@imapio/ui/components/skeleton'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { cn } from '@imapio/ui/lib/utils'
-import { AdminLoadError, EmptyLine, StatusBadge } from '@/sections/admin-shared'
-import { SignInRows } from '@/sections/sign-ins-section'
+import { AdminLoadError, ConfirmDialog, StatusBadge } from '@/sections/admin-shared'
+import type { MailboxAction } from '@/sections/mailboxes-section'
+import { SignInList } from '@/sections/sign-ins-section'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
 import { useOfflineReason } from '@/offline'
 import { formatSize } from '@/format'
@@ -26,12 +26,17 @@ import { useT } from '@/i18n'
 
 export function MailboxDetailSheet({
   address,
+  round,
   onClose,
   onChanged,
+  onAct,
 }: {
   address: string | null
+  /** Changes after anything changed the mailbox, so the panel loads it again. */
+  round: number
   onClose: () => void
   onChanged: () => void
+  onAct: (action: MailboxAction) => void
 }) {
   // The address stays while the panel animates closed.
   const [kept, setKept] = useState(address)
@@ -44,28 +49,74 @@ export function MailboxDetailSheet({
         if (!open) onClose()
       }}
     >
-      <SheetContent
-        side="end"
-        className="gap-0 overflow-y-auto data-[side=end]:w-full data-[side=end]:sm:max-w-lg"
-      >
-        {kept !== null && <MailboxDetail key={kept} address={kept} onChanged={onChanged} />}
+      <SheetContent side="end" className="gap-0 overflow-y-auto data-[side=end]:w-full data-[side=end]:sm:max-w-lg">
+        {kept !== null && <MailboxDetail key={`${kept}-${round}`} address={kept} onChanged={onChanged} onAct={onAct} />}
       </SheetContent>
     </Sheet>
   )
 }
 
-function MailboxDetail({ address, onChanged }: { address: string; onChanged: () => void }) {
+function MailboxDetail({ address, onChanged, onAct }: { address: string; onChanged: () => void; onAct: (action: MailboxAction) => void }) {
   const t = useT()
+  const notify = useNotify()
+  const offlineReason = useOfflineReason()
   const load = useCallback(() => getMailbox(address), [address])
   const { data, error, reload } = useAdminLoad(load)
   const [saved, setSaved] = useState<AdminMailboxDetail | null>(null)
   const mailbox = saved ?? data
+  const summary: AdminMailbox | null = mailbox === null ? null : { address: mailbox.address, addresses: mailbox.addresses, disabled: mailbox.disabled }
+
+  function changed() {
+    onChanged()
+  }
+
+  async function turnOn() {
+    const startedAt = Date.now()
+    try {
+      await setMailboxDisabled(address, false)
+      changed()
+    } catch (err) {
+      notify({ tone: 'danger', text: adminErrorText(err, 'admin.mailboxes.updateFailed'), startedAt })
+    }
+  }
 
   return (
     <>
-      <SheetHeader className="border-b pe-12">
+      <SheetHeader className="gap-2 border-b pe-12">
         <SheetTitle className="break-all">{address}</SheetTitle>
         <SheetDescription className={cn(!mailbox?.name && 'sr-only')}>{mailbox?.name || t('admin.mailboxes.detail')}</SheetDescription>
+        {summary !== null && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {summary.disabled ? (
+              <StatusBadge tone="warning">{t('admin.mailboxes.off')}</StatusBadge>
+            ) : (
+              <StatusBadge tone="good">{t('admin.mailboxes.active')}</StatusBadge>
+            )}
+            <span className="ms-auto flex flex-wrap gap-1.5">
+              <UnavailableIf reason={offlineReason}>
+                <Button type="button" variant="outline" size="sm" onClick={() => onAct({ kind: 'reset', mailbox: summary })}>
+                  {t('admin.mailboxes.resetPassword')}
+                </Button>
+              </UnavailableIf>
+              <UnavailableIf reason={offlineReason}>
+                {summary.disabled ? (
+                  <Button type="button" variant="outline" size="sm" onClick={() => void turnOn()}>
+                    {t('admin.turnOn')}
+                  </Button>
+                ) : (
+                  <Button type="button" variant="outline" size="sm" onClick={() => onAct({ kind: 'turnOff', mailbox: summary })}>
+                    {t('admin.turnOffEllipsis')}
+                  </Button>
+                )}
+              </UnavailableIf>
+              <UnavailableIf reason={offlineReason}>
+                <Button type="button" variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => onAct({ kind: 'delete', mailbox: summary })}>
+                  {t('admin.deleteEllipsis')}
+                </Button>
+              </UnavailableIf>
+            </span>
+          </div>
+        )}
       </SheetHeader>
       <div className="flex flex-col gap-8 p-4">
         {error !== null && <AdminLoadError error={error} fallback="admin.mailboxes.detailFailed" onRetry={reload} />}
@@ -78,9 +129,6 @@ function MailboxDetail({ address, onChanged }: { address: string; onChanged: () 
         )}
         {mailbox !== null && (
           <>
-            {mailbox.disabled && (
-              <StatusBadge tone="neutral">{t('admin.mailboxes.disabled')}</StatusBadge>
-            )}
             <StorageMeter used={mailbox.storageUsed} limit={mailbox.storageLimit} />
             <LimitsForm
               mailbox={mailbox}
@@ -89,38 +137,105 @@ function MailboxDetail({ address, onChanged }: { address: string; onChanged: () 
                 onChanged()
               }}
             />
-            <section className="flex flex-col gap-2" aria-labelledby="mailbox-extra">
-              <div className="flex items-center justify-between gap-2">
-                <h3 id="mailbox-extra" className="text-sm font-medium">
-                  {t('admin.extra.title')}
-                </h3>
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="h-auto px-0"
-                  nativeButton={false}
-                  render={<Link to={`/addresses?domain=${encodeURIComponent(address.split('@')[1] ?? '')}`} />}
-                >
-                  {t('admin.mailboxes.manageAddresses')}
-                </Button>
-              </div>
-              {mailbox.addresses.length === 0 ? (
-                <EmptyLine>{t('admin.extra.none')}</EmptyLine>
-              ) : (
-                <ul className="flex flex-col gap-1 text-sm">
-                  {mailbox.addresses.map((extra) => (
-                    <li key={extra} className="break-all">
-                      {extra}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            <ExtraAddresses mailbox={mailbox} onChanged={changed} />
           </>
         )}
         <RecentSignIns address={address} />
       </div>
     </>
+  )
+}
+
+function ExtraAddresses({ mailbox, onChanged }: { mailbox: AdminMailboxDetail; onChanged: () => void }) {
+  const t = useT()
+  const id = useId()
+  const offlineReason = useOfflineReason()
+  const domain = mailbox.address.split('@')[1] ?? ''
+  const [extra, setExtra] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<string | null>(null)
+
+  async function handleAdd(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const typed = extra.trim()
+    if (!typed) return
+    const address = typed.includes('@') ? typed : `${typed}@${domain}`
+    setBusy(true)
+    setError(null)
+    try {
+      await addMailboxAddress(mailbox.address, address)
+      setExtra('')
+      onChanged()
+    } catch (err) {
+      setError(adminErrorText(err, 'admin.extra.addFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2" aria-labelledby={`${id}-title`}>
+      <h3 id={`${id}-title`} className="text-sm font-semibold">
+        {t('admin.extra.title')}
+      </h3>
+      {mailbox.addresses.length > 0 && (
+        <ul className="flex flex-col divide-y rounded-lg border text-sm">
+          {mailbox.addresses.map((address) => (
+            <li key={address} className="flex items-center gap-2 py-1 ps-3 pe-1">
+              <span className="min-w-0 flex-1 break-all">{address}</span>
+              <UnavailableIf reason={offlineReason}>
+                <Button type="button" variant="ghost" size="sm" aria-label={t('admin.extra.removeNamed', { address })} onClick={() => setRemoving(address)}>
+                  {t('admin.removeEllipsis')}
+                </Button>
+              </UnavailableIf>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="flex flex-col gap-1.5" onSubmit={(event) => void handleAdd(event)}>
+        <Label htmlFor={`${id}-address`} className="sr-only">
+          {t('admin.extra.new')}
+        </Label>
+        <div className="flex gap-2">
+          <Input
+            id={`${id}-address`}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={`hello@${domain}`}
+            className="min-w-0 flex-1"
+            value={extra}
+            disabled={busy}
+            aria-invalid={error !== null}
+            aria-describedby={error !== null ? `${id}-error` : undefined}
+            onChange={(event) => setExtra(event.target.value)}
+          />
+          <UnavailableIf reason={offlineReason}>
+            <Button type="submit" variant="outline" disabled={busy || extra.trim() === ''}>
+              {t('admin.extra.add')}
+            </Button>
+          </UnavailableIf>
+        </div>
+        {error !== null && (
+          <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+      </form>
+      <ConfirmDialog
+        open={removing !== null}
+        title={t('admin.extra.removeTitle', { address: removing ?? '' })}
+        body={t('admin.extra.removeWarning')}
+        confirm={t('admin.remove')}
+        failed="admin.extra.removeFailed"
+        onConfirm={async () => {
+          if (removing === null) return
+          await removeMailboxAddress(mailbox.address, removing)
+          onChanged()
+        }}
+        onClose={() => setRemoving(null)}
+      />
+    </section>
   )
 }
 
@@ -130,7 +245,7 @@ function StorageMeter({ used, limit }: { used: number; limit: number }) {
   const text = limit > 0 ? t('admin.mailboxes.storageOf', { used: formatSize(used), limit: formatSize(limit) }) : t('admin.mailboxes.storageUsed', { used: formatSize(used) })
   return (
     <section className="flex flex-col gap-2" aria-labelledby="mailbox-storage">
-      <h3 id="mailbox-storage" className="text-sm font-medium">
+      <h3 id="mailbox-storage" className="text-sm font-semibold">
         {t('admin.mailboxes.storage')}
       </h3>
       <p className="text-sm tabular-nums">{text}</p>
@@ -145,7 +260,7 @@ function StorageMeter({ used, limit }: { used: number; limit: number }) {
           className="h-2 w-full overflow-hidden rounded-full bg-muted"
         >
           <div
-            className={cn('h-full rounded-full', share >= 0.9 ? 'bg-destructive' : share >= 0.75 ? 'bg-amber-500' : 'bg-primary')}
+            className={cn('h-full rounded-full', share >= 0.9 ? 'bg-destructive' : share >= 0.75 ? 'bg-warning' : 'bg-primary')}
             style={{ width: `${share * 100}%` }}
           />
         </div>
@@ -221,7 +336,7 @@ function LimitsForm({ mailbox, onSaved }: { mailbox: AdminMailboxDetail; onSaved
 
   return (
     <form className="flex flex-col gap-4" aria-labelledby={`${id}-title`} onSubmit={(event) => void handleSubmit(event)}>
-      <h3 id={`${id}-title`} className="text-sm font-medium">
+      <h3 id={`${id}-title`} className="text-sm font-semibold">
         {t('admin.mailboxes.limits')}
       </h3>
       <div className="flex flex-col gap-1.5">
@@ -292,8 +407,8 @@ function LimitsForm({ mailbox, onSaved }: { mailbox: AdminMailboxDetail; onSaved
         </p>
       )}
       <UnavailableIf reason={offlineReason}>
-        <Button type="submit" disabled={busy} className="self-start">
-          {busy ? t('admin.saving') : t('admin.aliases.save')}
+        <Button type="submit" variant="outline" disabled={busy} className="self-start">
+          {busy ? t('admin.saving') : t('admin.mailboxes.saveLimits')}
         </Button>
       </UnavailableIf>
     </form>
@@ -306,7 +421,7 @@ function RecentSignIns({ address }: { address: string }) {
   const { data, error, reload } = useAdminLoad(load)
   return (
     <section className="flex flex-col gap-2" aria-labelledby="mailbox-sign-ins">
-      <h3 id="mailbox-sign-ins" className="text-sm font-medium">
+      <h3 id="mailbox-sign-ins" className="text-sm font-semibold">
         {t('admin.mailboxes.recentSignIns')}
       </h3>
       {error !== null && (
@@ -322,9 +437,9 @@ function RecentSignIns({ address }: { address: string }) {
         </Notice>
       )}
       {data === null && error === null && <Skeleton className="h-16 w-full" />}
-      {data !== null && data.length === 0 && <EmptyLine>{t('admin.signIns.none')}</EmptyLine>}
+      {data !== null && data.length === 0 && <p className="text-sm text-muted-foreground">{t('admin.signIns.none')}</p>}
       {/* The panel is narrow at any width, so the rows stay stacked. */}
-      {data !== null && data.length > 0 && <SignInRows signIns={data} showAddress={false} stacked />}
+      {data !== null && data.length > 0 && <SignInList signIns={data.slice(0, 10)} />}
     </section>
   )
 }

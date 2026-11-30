@@ -1,29 +1,24 @@
 /**
- * The admin app's Brand page, for one domain (`?domain=`): the name, logo and accent the
- * sign-in screen and webmail show on that domain, with a small sign-in card in that brand. A brand
- * set here wins over the operator file's; "Use the file's brand" drops it.
+ * The admin app's Brand page, for the domain chosen in the top bar: the name, logo and accent the
+ * sign-in screen and webmail show on that domain, with a small sign-in card in that brand, its button
+ * and focus ring in the accent. A brand set here wins over the operator file's; "Use the file's
+ * brand" drops it.
  */
-import { useCallback, useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react'
-import { AdminHeader, AdminListSkeleton, AdminLoadError, DomainPicker } from '@/sections/admin-shared'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { UploadIcon } from 'lucide-react'
+import { deleteBrand, getBrand, putBrand } from '@imapio/api'
+import type { AdminBrand, AdminSettingSource } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { useOfflineReason } from '@/offline'
 import { useNotify } from '@imapio/ui/lib/notify'
-import { adminErrorText, isNoServer, useAdminDomains, useAdminLoad, useDomainParam } from '@/use-admin'
-import { deleteBrand, getBrand, putBrand } from '@imapio/api'
-import type { AdminBrand, AdminSettingSource } from '@imapio/api/types'
+import { cn } from '@imapio/ui/lib/utils'
+import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Page, PageHeader, StatusBadge } from '@/sections/admin-shared'
+import { adminErrorText, isNoServer, useAdminLoad } from '@/use-admin'
+import { useDomains, useScope } from '@/scope-state'
+import { useOfflineReason } from '@/offline'
 import { useT, type TranslationKey } from '@/i18n'
 
 const LOGO_MAX_BYTES = 256 * 1024
@@ -49,17 +44,17 @@ function textOn(hex: string): string {
 
 export function BrandSection() {
   const t = useT()
-  const domains = useAdminDomains()
-  const [domain, setDomain] = useDomainParam(domains.data)
-  const load = useCallback(() => getBrand(domain), [domain])
+  const domains = useDomains()
+  const { domain } = useScope()
+  const load = useCallback(() => getBrand(domain ?? ''), [domain])
   const brand = useAdminLoad(domain ? load : null)
   const error = domains.error ?? brand.error
 
   return (
-    <div className="flex flex-col gap-6">
-      <AdminHeader title="admin.section.brand" />
-
-      {domains.data !== null && <DomainPicker domains={domains.data} value={domain} onChange={setDomain} />}
+    <Page width="form">
+      <PageHeader title={t('admin.section.brand')}>
+        {brand.data !== null && <StatusBadge tone={brand.data.source === 'dashboard' ? 'good' : 'neutral'}>{t(SOURCE_TEXT[brand.data.source])}</StatusBadge>}
+      </PageHeader>
 
       {error !== null && (
         <AdminLoadError
@@ -68,17 +63,13 @@ export function BrandSection() {
           onRetry={domains.error !== null ? domains.reload : brand.reload}
         />
       )}
+      {domains.data !== null && domains.data.length === 0 && <EmptyLine>{t('admin.domains.none')}</EmptyLine>}
+      {error === null && domain !== null && brand.data === null && <AdminListSkeleton rows={3} />}
 
-      {domains.data !== null && domains.data.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t('admin.domains.none')}</p>
-      )}
-
-      {error === null && (domains.data === null || (domain && brand.data === null)) && <AdminListSkeleton rows={3} />}
-
-      {brand.data !== null && !isNoServer(error) && (
+      {domain !== null && brand.data !== null && !isNoServer(error) && (
         <BrandForm key={`${domain}-${JSON.stringify(brand.data)}`} domain={domain} brand={brand.data} onSaved={brand.reload} />
       )}
-    </div>
+    </Page>
   )
 }
 
@@ -87,15 +78,15 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
   const id = useId()
   const notify = useNotify()
   const offlineReason = useOfflineReason()
+  const fileInput = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(brand.name)
   const [accent, setAccent] = useState(brand.accent ?? '')
   const [logo, setLogo] = useState<File | null>(null)
   const [removeLogo, setRemoveLogo] = useState(false)
   const [logoError, setLogoError] = useState<string | null>(null)
-  const [error, setError] = useState<{ field: 'name' | 'accent' | 'form'; text: string } | null>(null)
+  const [error, setError] = useState<{ field: 'accent' | 'form'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
-  const [fileKey, setFileKey] = useState(0)
 
   // A picked file previews from memory until it is saved.
   const [logoPreview, setLogoPreview] = useState<string | null>(null)
@@ -111,19 +102,24 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
 
   const shownLogo = logoPreview ?? (removeLogo ? null : brand.logoUrl)
   const accentValid = HEX.test(accent.trim())
+  const accentEmpty = accent.trim() === ''
   const hasLogo = shownLogo !== null
+
+  function clearFileInput() {
+    if (fileInput.current !== null) fileInput.current.value = ''
+  }
 
   function pickLogo(file: File | undefined) {
     setLogoError(null)
     if (file === undefined) return
     if (!LOGO_TYPES.includes(file.type)) {
       setLogoError(t('admin.brand.logoType'))
-      setFileKey((key) => key + 1)
+      clearFileInput()
       return
     }
     if (file.size > LOGO_MAX_BYTES) {
       setLogoError(t('admin.brand.logoSize'))
-      setFileKey((key) => key + 1)
+      clearFileInput()
       return
     }
     setLogo(file)
@@ -133,7 +129,7 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
   function dropLogo() {
     setLogo(null)
     setRemoveLogo(brand.logoUrl !== null)
-    setFileKey((key) => key + 1)
+    clearFileInput()
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -160,29 +156,15 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
     }
   }
 
-  async function applyFileBrand() {
-    const startedAt = Date.now()
-    try {
-      await deleteBrand(domain)
-      setResetOpen(false)
-      onSaved()
-    } catch (err) {
-      setResetOpen(false)
-      notify({ tone: 'danger', text: adminErrorText(err, 'admin.brand.resetFailed'), startedAt })
-    }
-  }
-
-  const previewAccent = accentValid ? accent.trim() : DEFAULT_ACCENT
-  const previewStyle = {
-    '--primary': previewAccent,
-    '--primary-foreground': textOn(previewAccent),
-  } as CSSProperties
+  // Without an accent the preview keeps the theme's own, as the sign-in screen would.
+  const previewStyle = (
+    accentValid ? { '--primary': accent.trim(), '--primary-foreground': textOn(accent.trim()), '--ring': accent.trim() } : {}
+  ) as CSSProperties
+  const fromDashboard = brand.source === 'dashboard'
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-      <form className="flex w-full max-w-sm flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
-        <p className="text-sm text-muted-foreground">{t(SOURCE_TEXT[brand.source])}</p>
-
+    <div className="flex flex-col gap-8 @2xl:flex-row @2xl:items-start">
+      <form className="flex w-full max-w-sm flex-col gap-5" onSubmit={(event) => void handleSubmit(event)}>
         {error?.field === 'form' && <Notice tone="danger">{error.text}</Notice>}
 
         <div className="flex flex-col gap-1.5">
@@ -192,37 +174,44 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
 
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-logo`}>{t('admin.brand.logo')}</Label>
-          <Input
-            key={fileKey}
+          {/* The browser's own file field can't be styled; it stays for the label and keyboard, out of sight. */}
+          <input
+            ref={fileInput}
             id={`${id}-logo`}
             type="file"
             accept=".svg,.png,image/svg+xml,image/png"
+            className="sr-only"
             aria-invalid={logoError !== null}
             aria-describedby={logoError !== null ? `${id}-logo-error` : `${id}-logo-hint`}
             onChange={(event) => pickLogo(event.target.files?.[0])}
           />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
+              <UploadIcon data-icon="inline-start" />
+              {t('admin.brand.chooseLogo')}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!hasLogo}
+              aria-describedby={hasLogo ? undefined : `${id}-no-logo`}
+              onClick={dropLogo}
+            >
+              {t('admin.brand.removeLogo')}
+            </Button>
+            {!hasLogo && (
+              <span id={`${id}-no-logo`} className="text-xs text-muted-foreground">
+                {t('admin.brand.noLogo')}
+              </span>
+            )}
+          </div>
           <p id={`${id}-logo-hint`} className="text-xs text-muted-foreground">
-            {t('admin.brand.logoHint')}
+            {logo !== null ? logo.name : t('admin.brand.logoHint')}
           </p>
           {logoError !== null && (
             <p id={`${id}-logo-error`} role="alert" className="text-sm text-destructive">
               {logoError}
-            </p>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="self-start"
-            disabled={!hasLogo}
-            aria-describedby={hasLogo ? undefined : `${id}-no-logo`}
-            onClick={dropLogo}
-          >
-            {t('admin.brand.removeLogo')}
-          </Button>
-          {!hasLogo && (
-            <p id={`${id}-no-logo`} className="text-xs text-muted-foreground">
-              {t('admin.brand.noLogo')}
             </p>
           )}
         </div>
@@ -230,21 +219,25 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-accent`}>{t('admin.brand.accent')}</Label>
           <div className="flex items-center gap-2">
-            <input
-              type="color"
-              aria-label={t('admin.brand.accent')}
-              value={accentValid ? accent.trim().toLowerCase() : DEFAULT_ACCENT}
-              onChange={(event) => setAccent(event.target.value)}
-              className="h-8 w-10 shrink-0 cursor-pointer rounded-lg border border-input bg-transparent p-0.5"
-            />
+            <span className="relative flex">
+              <input
+                type="color"
+                aria-label={t('admin.brand.accentPicker')}
+                value={accentValid ? accent.trim().toLowerCase() : DEFAULT_ACCENT}
+                onChange={(event) => setAccent(event.target.value)}
+                className={cn('h-8 w-10 shrink-0 cursor-pointer rounded-lg border border-input bg-transparent p-0.5', accentEmpty && 'opacity-0')}
+              />
+              {/* No accent yet: an empty swatch, so nothing reads as a colour already chosen. */}
+              {accentEmpty && <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-lg border border-dashed border-input" />}
+            </span>
             <Input
               id={`${id}-accent`}
               required
               autoComplete="off"
               spellCheck={false}
               dir="ltr"
-              placeholder="#0a66c2"
-              className="min-w-0 flex-1 font-mono"
+              placeholder="#rrggbb"
+              className="min-w-0 flex-1 font-mono placeholder:font-sans placeholder:italic"
               value={accent}
               aria-invalid={error?.field === 'accent'}
               aria-describedby={error?.field === 'accent' ? `${id}-accent-error` : undefined}
@@ -258,61 +251,57 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
           )}
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <UnavailableIf reason={offlineReason}>
             <Button type="submit" disabled={busy}>
-              {busy ? t('admin.saving') : t('common.save')}
+              {busy ? t('admin.saving') : t('admin.save')}
             </Button>
           </UnavailableIf>
           <Button
             type="button"
             variant="outline"
-            disabled={brand.source !== 'dashboard'}
-            aria-describedby={brand.source !== 'dashboard' ? `${id}-file-reason` : undefined}
+            disabled={!fromDashboard}
+            aria-describedby={fromDashboard ? undefined : `${id}-file-reason`}
             onClick={() => setResetOpen(true)}
           >
             {t('admin.brand.useFile')}
           </Button>
+          {!fromDashboard && (
+            <span id={`${id}-file-reason`} className="text-xs text-muted-foreground">
+              {t('admin.notFromDashboard')}
+            </span>
+          )}
         </div>
-        {brand.source !== 'dashboard' && (
-          <p id={`${id}-file-reason`} className="-mt-2 text-xs text-muted-foreground">
-            {t('admin.notFromDashboard')}
-          </p>
-        )}
       </form>
 
       <BrandPreview name={name.trim() || domain} logoUrl={shownLogo} style={previewStyle} />
 
-      <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('admin.brand.useFileTitle')}</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void applyFileBrand()}>{t('admin.brand.useFile')}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={resetOpen}
+        title={t('admin.brand.useFileTitle')}
+        confirm={t('admin.brand.useFile')}
+        destructive={false}
+        failed="admin.brand.resetFailed"
+        onConfirm={async () => {
+          await deleteBrand(domain)
+          onSaved()
+        }}
+        onClose={() => setResetOpen(false)}
+      />
     </div>
   )
 }
 
 /**
  * The sign-in screen in miniature, as `AuthShell` draws it: the logo (or the name's mark and the
- * name) above a card whose button is in the accent. Not interactive.
+ * name) above a card whose button, focused field and link are in the accent. Not interactive.
  */
 function BrandPreview({ name, logoUrl, style }: { name: string; logoUrl: string | null; style: CSSProperties }) {
   const t = useT()
   return (
     <figure className="flex w-full max-w-xs flex-col gap-2">
       <figcaption className="text-xs font-medium text-muted-foreground">{t('admin.brand.preview')}</figcaption>
-      <div
-        aria-hidden="true"
-        inert
-        style={style}
-        className="flex flex-col items-center gap-4 rounded-xl border bg-background p-5 text-foreground"
-      >
+      <div aria-hidden="true" inert style={style} className="flex flex-col items-center gap-4 rounded-xl border bg-background p-5 text-foreground">
         {logoUrl !== null ? (
           <img src={logoUrl} alt="" className="h-6 w-auto max-w-40 object-contain" />
         ) : (
@@ -325,7 +314,8 @@ function BrandPreview({ name, logoUrl, style }: { name: string; logoUrl: string 
         )}
         <div className="flex w-full flex-col gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
           <span className="text-sm font-medium">{t('auth.actions.signIn')}</span>
-          <span className="h-8 rounded-lg border border-input" />
+          {/* The field as it looks with focus: the ring is the accent. */}
+          <span className="h-8 rounded-lg border border-ring ring-2 ring-ring/40" />
           <span className="h-8 rounded-lg border border-input" />
           <span className="flex h-8 items-center justify-center rounded-lg bg-primary text-sm font-medium text-primary-foreground">
             {t('auth.actions.signIn')}

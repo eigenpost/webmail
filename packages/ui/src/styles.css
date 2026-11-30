@@ -48,6 +48,10 @@
     --color-input: var(--input);
     --color-border: var(--border);
     --color-destructive: var(--destructive);
+    --color-success: var(--success);
+    --color-success-foreground: var(--success-foreground);
+    --color-warning: var(--warning);
+    --color-warning-foreground: var(--warning-foreground);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);
@@ -112,6 +116,12 @@
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);
     --destructive: oklch(0.5 0.22 27);
+    /* States beside destructive: a check passed, a warning. As text they read on the page (>= 4.5:1);
+       the foreground is for text on a solid fill of the colour. */
+    --success: oklch(0.508 0.118 165.6);
+    --success-foreground: oklch(0.985 0 0);
+    --warning: oklch(0.555 0.163 49);
+    --warning-foreground: oklch(0.985 0 0);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
     --ring: var(--brand);
@@ -152,6 +162,10 @@
     --accent: oklch(0.269 0 0);
     --accent-foreground: oklch(0.985 0 0);
     --destructive: oklch(0.75 0.17 22);
+    --success: oklch(0.765 0.177 163.2);
+    --success-foreground: oklch(0.205 0 0);
+    --warning: oklch(0.828 0.189 84.4);
+    --warning-foreground: oklch(0.205 0 0);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
     --ring: var(--brand);
@@ -280,7 +294,32 @@
         transition-property: opacity !important;
         transition-duration: min(var(--tw-duration, 150ms), 150ms) !important;
       }
+      /* Dialogs and sheets keep a short fade without the zoom or slide, so opening one still reads
+         as something arriving rather than a jump. */
+      & :is([data-slot=dialog-content], [data-slot=alert-dialog-content], [data-slot=dialog-overlay], [data-slot=alert-dialog-overlay], [data-slot=command-content])[data-open] {
+        animation: motion-fade-in 120ms var(--motion-ease) !important;
+      }
+      & :is([data-slot=dialog-content], [data-slot=alert-dialog-content], [data-slot=dialog-overlay], [data-slot=alert-dialog-overlay], [data-slot=command-content])[data-closed] {
+        animation: motion-fade-out 120ms var(--motion-ease) !important;
+      }
+      & :is([data-slot=sheet-content], [data-slot=sheet-overlay]) {
+        transition-property: opacity !important;
+        transition-duration: 150ms !important;
+        translate: none !important;
+      }
     }
+  }
+}
+
+@keyframes motion-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes motion-fade-out {
+  to {
+    opacity: 0;
   }
 }
 

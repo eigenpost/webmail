@@ -1,27 +1,38 @@
 /**
  * The admin app's first page: what needs attention, each linking to the page where it's fixed, then
- * the counts and the mail server's version. The server answers from what it already knows, so this
- * never waits on DNS.
+ * the counts, each a link to its page. The server answers from what it already knows, so this never
+ * waits on DNS. With a domain chosen in the top bar, the domain items are only that domain's; the rest
+ * concern the whole server.
  */
 import { Link } from 'react-router'
 import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon } from 'lucide-react'
 import { getOverview } from '@imapio/api'
-import type { AttentionItem } from '@imapio/api/types'
+import type { AdminDomain, AttentionItem } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
-import { AdminHeader, AdminLoadError } from '@/sections/admin-shared'
+import { cn } from '@imapio/ui/lib/utils'
+import { AdminLoadError, Page, PageHeader, SectionHeading, StatusBadge } from '@/sections/admin-shared'
+import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
+import { RefreshButton } from '@/data-table'
 import { useAdminLoad } from '@/use-admin'
+import { useDomains, useScope, useScopedPath } from '@/scope-state'
 import { formatCount } from '@/format'
 import { useT, type Translate } from '@/i18n'
+
+const DOMAIN_KINDS = new Set(['domain_not_ready', 'domain_unchecked'])
 
 /** The page an item is fixed on, and its line. An unknown kind still links somewhere sensible. */
 function describe(item: AttentionItem, t: Translate): { to: string; text: string } {
   const target = item.target ?? ''
+  const domainPage = `/domains?domain=${encodeURIComponent(target)}`
   switch (item.kind) {
     case 'domain_not_ready':
-      return { to: `/domains?domain=${encodeURIComponent(target)}`, text: t('admin.attention.domainNotReady', { domain: target }) }
+      return {
+        to: domainPage,
+        text: item.count ? t('admin.attention.domainFailing', { domain: target, count: item.count }) : t('admin.attention.domainNotReady', { domain: target }),
+      }
     case 'domain_unchecked':
       return {
-        to: target ? `/domains?domain=${encodeURIComponent(target)}` : '/domains',
+        to: target ? domainPage : '/domains',
         text: target ? t('admin.attention.domainUnchecked', { domain: target }) : t('admin.attention.domainsUnchecked'),
       }
     case 'queue_failing':
@@ -29,7 +40,7 @@ function describe(item: AttentionItem, t: Translate): { to: string; text: string
     case 'blocklisted':
       return { to: '/deliverability', text: t('admin.attention.blocklisted', { list: target }) }
     case 'sign_in_failures':
-      return { to: '/sign-ins', text: t('admin.attention.signInFailures', { count: item.count ?? 0 }) }
+      return { to: '/sign-ins?show=failed', text: t('admin.attention.signInFailures', { count: item.count ?? 0 }) }
     default:
       return { to: '/', text: item.kind }
   }
@@ -37,31 +48,40 @@ function describe(item: AttentionItem, t: Translate): { to: string; text: string
 
 export function OverviewSection() {
   const t = useT()
-  const { data, error, reload } = useAdminLoad(getOverview)
+  const overview = useAdminLoad(getOverview)
+  const { data: domains } = useDomains()
+  const { domain } = useScope()
+  const scoped = useScopedPath()
+  const { data, error, reload } = overview
+
+  const attention = (data?.attention ?? []).filter((item) => domain === null || !DOMAIN_KINDS.has(item.kind) || item.target === domain)
+  const failing = data?.attention.find((item) => item.kind === 'queue_failing')?.count ?? 0
 
   const counts = data
     ? [
         { label: t('admin.section.domains'), value: data.counts.domains, to: '/domains' },
         { label: t('admin.section.mailboxes'), value: data.counts.mailboxes, to: '/mailboxes' },
         { label: t('admin.overview.aliases'), value: data.counts.aliases, to: '/addresses' },
-        { label: t('admin.section.administrators'), value: data.counts.administrators, to: '/administrators' },
-        { label: t('admin.overview.waiting'), value: data.counts.queued, to: '/outgoing' },
+        { label: t('admin.overview.administrators'), value: data.counts.administrators, to: '/people?role=administrators' },
+        { label: t('admin.overview.waiting'), value: data.counts.queued, to: '/outgoing', failing },
       ]
     : []
 
   return (
-    <div className="flex max-w-3xl flex-col gap-8">
-      <AdminHeader title="admin.section.overview" />
+    <Page width="wide">
+      <PageHeader title={t('admin.section.overview')}>
+        <RefreshButton loadedAt={overview.loadedAt} loading={overview.loading} onRefresh={reload} />
+      </PageHeader>
 
       {error !== null && <AdminLoadError error={error} fallback="admin.overview.loadFailed" onRetry={reload} />}
 
       {data === null && error === null && (
         <div className="flex flex-col gap-6" role="status">
           <span className="sr-only">{t('admin.loading')}</span>
-          <Skeleton className="h-14 w-full" />
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <Skeleton className="h-24 w-full" />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} className="h-16" />
+              <Skeleton key={i} className="h-20" />
             ))}
           </div>
         </div>
@@ -69,59 +89,74 @@ export function OverviewSection() {
 
       {data !== null && (
         <>
-          <section aria-labelledby="overview-attention" className="flex flex-col gap-2">
-            <h3 id="overview-attention" className="text-sm font-medium">
-              {t('admin.overview.attention')}
-            </h3>
-            {data.attention.length === 0 ? (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <CircleCheckIcon aria-hidden="true" className="size-4 text-emerald-700 dark:text-emerald-400" />
+          <section aria-labelledby="overview-attention" className="flex flex-col gap-3">
+            <SectionHeading id="overview-attention" title={t('admin.overview.attention')} count={attention.length > 0 ? formatCount(attention.length) : undefined} />
+            {attention.length === 0 ? (
+              <p className="flex items-center gap-2 rounded-lg border px-3 py-3 text-sm text-muted-foreground">
+                <CircleCheckIcon aria-hidden="true" className="size-4 text-success" />
                 {t('admin.overview.allClear')}
               </p>
             ) : (
-              <ul className="flex flex-col divide-y rounded-lg border">
-                {data.attention.map((item, index) => {
-                  const { to, text } = describe(item, t)
-                  return (
-                    <li key={`${item.kind}-${item.target ?? index}`}>
-                      <Link
-                        to={to}
-                        className="flex items-center gap-3 px-3 py-2.5 text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
-                        <span className="min-w-0 flex-1 break-words">{text}</span>
-                        <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
-                      </Link>
-                    </li>
-                  )
-                })}
+              <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
+                {attention.map((item, index) => (
+                  <AttentionRow key={`${item.kind}-${item.target ?? index}`} item={item} domains={domains} to={scoped} />
+                ))}
               </ul>
             )}
           </section>
 
-          <section aria-labelledby="overview-counts" className="flex flex-col gap-2">
-            <h3 id="overview-counts" className="sr-only">
+          <section aria-labelledby="overview-counts" className="flex flex-col gap-3">
+            <h2 id="overview-counts" className="sr-only">
               {t('admin.overview.counts')}
-            </h3>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-5">
+            </h2>
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {counts.map((count) => (
-                <div key={count.to} className="flex flex-col-reverse gap-0.5">
-                  <dt className="text-xs text-muted-foreground">
-                    <Link to={count.to} className="hover:text-foreground hover:underline focus-visible:underline">
+                <li key={count.to}>
+                  {/* The whole tile is the link, so it is a large target on any screen. */}
+                  <Link
+                    to={scoped(count.to)}
+                    className="flex min-h-20 flex-col justify-between gap-2 rounded-lg border p-3 outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                       {count.label}
-                    </Link>
-                  </dt>
-                  <dd className="text-2xl font-semibold tabular-nums">{formatCount(count.value)}</dd>
-                </div>
+                      <ChevronRightIcon aria-hidden="true" className="size-3.5 rtl:-scale-x-100" />
+                    </span>
+                    <span className="flex flex-wrap items-baseline gap-2">
+                      <span className="text-2xl font-semibold tabular-nums">{formatCount(count.value)}</span>
+                      {count.failing !== undefined && count.failing > 0 && (
+                        <StatusBadge tone="warning">{t('admin.overview.failing', { count: count.failing })}</StatusBadge>
+                      )}
+                    </span>
+                  </Link>
+                </li>
               ))}
-            </dl>
+            </ul>
           </section>
-
-          {data.version && (
-            <p className="text-xs text-muted-foreground">{t('admin.overview.version', { version: data.version })}</p>
-          )}
         </>
       )}
-    </div>
+    </Page>
+  )
+}
+
+function AttentionRow({ item, domains, to }: { item: AttentionItem; domains: AdminDomain[] | null; to: (path: string) => string }) {
+  const t = useT()
+  const { to: path, text } = describe(item, t)
+  const checkedAt = DOMAIN_KINDS.has(item.kind) ? (domains?.find((domain) => domain.domain === item.target)?.checkedAt ?? null) : null
+  const severe = item.kind === 'domain_not_ready' || item.kind === 'blocklisted' || item.kind === 'queue_failing'
+  // A domain link names its domain already; other links keep the domain chosen in the top bar.
+  const href = path.includes('?domain=') ? path : to(path)
+  return (
+    <li>
+      <Link to={href} className="flex min-h-11 items-center gap-3 px-3 py-2.5 text-sm outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+        <CircleAlertIcon aria-hidden="true" className={cn('size-4 shrink-0', severe ? 'text-destructive' : 'text-warning')} />
+        <span className="min-w-0 flex-1 break-words">{text}</span>
+        {checkedAt !== null && (
+          <time dateTime={checkedAt} title={formatFullDate(checkedAt)} className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">
+            {t('admin.checkedAt', { time: formatMessageDate(checkedAt) })}
+          </time>
+        )}
+        <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+      </Link>
+    </li>
   )
 }

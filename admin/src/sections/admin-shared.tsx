@@ -1,44 +1,72 @@
 /**
- * What the administration sections show alike: the domain picker, the heading, loading rows, and
- * a failed load, where `404 not_found` reads as there being no mail server to manage rather than
- * as a failure.
+ * What the administration pages share: the page frame and heading, loading rows, a failed load (where
+ * `404 not_found` reads as there being no mail server to manage rather than as a failure), state
+ * badges, the one way to fold something away, copying, the confirmations, and a searchable select.
  */
-import { useId, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox'
+import { ChevronRightIcon, ChevronsUpDownIcon, CopyIcon } from 'lucide-react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@imapio/ui/components/alert-dialog'
 import { Button } from '@imapio/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from '@imapio/ui/components/combobox'
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { Skeleton } from '@imapio/ui/components/skeleton'
-import { adminErrorText, isMailServerDown, isNoServer } from '@/use-admin'
+import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
 import { cn } from '@imapio/ui/lib/utils'
-import type { AdminDomain } from '@imapio/api/types'
+import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
+import { adminErrorText, isMailServerDown, isNoServer } from '@/use-admin'
+import { formatCount } from '@/format'
 import { useT, type TranslationKey } from '@/i18n'
 
-export function DomainPicker({ domains, value, onChange }: { domains: AdminDomain[]; value: string; onChange: (domain: string) => void }) {
-  const t = useT()
-  const id = useId()
-  if (domains.length < 2) return null
+/**
+ * A page's frame. Lists take the room the screen has (up to a wide limit), forms keep a reading width;
+ * every page of a kind is as wide as the others.
+ */
+export function Page({ width, children }: { width: 'wide' | 'form'; children: ReactNode }) {
+  return <div className={cn('flex w-full flex-col gap-6', width === 'wide' ? 'max-w-7xl' : 'max-w-3xl')}>{children}</div>
+}
+
+/** The page's heading, with a count beside it and the page's own controls at the end. */
+export function PageHeader({ title, count, children }: { title: string; count?: number; children?: ReactNode }) {
   return (
-    <div className="flex max-w-lg flex-col gap-1.5">
-      <Label htmlFor={id}>{t('admin.domain')}</Label>
-      <Select
-        value={value}
-        onValueChange={(next) => {
-          if (next) onChange(next)
-        }}
-        items={domains.map((item) => ({ value: item.domain, label: item.domain }))}
-      >
-        <SelectTrigger id={id} className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {domains.map((item) => (
-            <SelectItem key={item.domain} value={item.domain}>
-              <span className="truncate">{item.domain}</span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <h1 className="flex min-w-0 items-baseline gap-2 text-xl font-semibold tracking-tight text-balance break-words">
+        <span className="min-w-0 break-words">{title}</span>
+        {count !== undefined && <span className="text-base font-normal text-muted-foreground tabular-nums">{formatCount(count)}</span>}
+      </h1>
+      {children !== undefined && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+    </header>
+  )
+}
+
+/** A part of a page: its heading, a count, and its own controls. */
+export function SectionHeading({ id, title, count, children }: { id: string; title: string; count?: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <h2 id={id} className="flex items-baseline gap-2 text-base font-semibold">
+        {title}
+        {count !== undefined && <span className="text-sm font-normal text-muted-foreground tabular-nums">{count}</span>}
+      </h2>
+      {children !== undefined && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
   )
 }
@@ -68,34 +96,31 @@ export function AdminLoadError({ error, fallback, onRetry }: { error: unknown; f
   )
 }
 
-export function AdminListSkeleton({ rows = 2 }: { rows?: number }) {
+/** Loading rows in the shape of a list. */
+export function AdminListSkeleton({ rows = 3 }: { rows?: number }) {
   const t = useT()
   return (
-    <div className="flex max-w-2xl flex-col gap-1.5" role="status">
+    <div className="flex flex-col divide-y overflow-hidden rounded-lg border" role="status">
       <span className="sr-only">{t('admin.loading')}</span>
       {Array.from({ length: rows }).map((_, i) => (
-        <Skeleton key={i} className="h-12 w-full" />
+        <div key={i} className="px-3 py-2.5">
+          <Skeleton className="h-4 w-2/3 max-w-80" />
+        </div>
       ))}
     </div>
   )
 }
 
-/** The section's heading, as every Settings section has it, with the page's own controls beside it. */
-export function AdminHeader({ title, children }: { title: TranslationKey; children?: ReactNode }) {
-  const t = useT()
-  return (
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-lg font-semibold">{t(title)}</h2>
-      {children}
-    </header>
-  )
+/** A short line where a list would be, when there is nothing in it. */
+export function EmptyLine({ children }: { children: ReactNode }) {
+  return <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">{children}</p>
 }
 
 export type StatusTone = 'good' | 'warning' | 'bad' | 'neutral'
 
 const STATUS_TONES: Record<StatusTone, string> = {
-  good: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-  warning: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  good: 'bg-success/10 text-success',
+  warning: 'bg-warning/10 text-warning',
   bad: 'bg-destructive/10 text-destructive',
   neutral: 'bg-muted text-muted-foreground',
 }
@@ -116,38 +141,9 @@ export function StatusBadge({ tone, icon, children }: { tone: StatusTone; icon?:
 }
 
 /**
- * The column names over a list of rows laid out as a table where there's room (`@3xl`). Hidden from screen
- * readers: each cell names itself (`Cell`), so a row reads the same in both layouts.
+ * A few choices of which one shows (Failed / All, 1 / 7 / 30 days), as pressed buttons. The pressed one
+ * is a raised tile on the muted track, so it stands out in both themes.
  */
-export function ColumnHeads({ columns, className }: { columns: string[]; className: string }) {
-  return (
-    <div aria-hidden="true" className={cn('hidden gap-x-4 px-3 text-xs font-medium text-muted-foreground @3xl:grid', className)}>
-      {columns.map((column, index) => (
-        <span key={index}>{column}</span>
-      ))}
-    </div>
-  )
-}
-
-/**
- * One cell of a row: in a narrow page its label shows above it; where the row is a table row (the
- * page's container at least 48rem), only screen readers hear it.
- */
-export function Cell({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
-  return (
-    <div className={cn('flex min-w-0 flex-col', className)}>
-      <span className="text-xs text-muted-foreground @3xl:sr-only">{label}</span>
-      <div className="min-w-0">{children}</div>
-    </div>
-  )
-}
-
-/** A short line where a list would be, when there is nothing in it. */
-export function EmptyLine({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted-foreground">{children}</p>
-}
-
-/** A few choices of which one shows (Failed / All, 1 / 7 / 30 days), as pressed buttons. */
 export function Segmented<T extends string | number>({
   label,
   value,
@@ -160,19 +156,309 @@ export function Segmented<T extends string | number>({
   onChange: (value: T) => void
 }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex w-fit gap-0.5 rounded-lg border p-0.5">
-      {options.map((option) => (
-        <Button
-          key={String(option.value)}
-          type="button"
-          size="sm"
-          variant={option.value === value ? 'secondary' : 'ghost'}
-          aria-pressed={option.value === value}
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-        </Button>
-      ))}
+    <div role="group" aria-label={label} className="inline-flex w-fit gap-0.5 rounded-lg bg-muted p-0.5">
+      {options.map((option) => {
+        const pressed = option.value === value
+        return (
+          <Button
+            key={String(option.value)}
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-pressed={pressed}
+            className={cn(
+              'text-muted-foreground hover:text-foreground',
+              pressed && 'bg-background text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-background dark:bg-foreground/15 dark:hover:bg-foreground/15',
+            )}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </Button>
+        )
+      })}
     </div>
+  )
+}
+
+/** The one way something folds away on these pages: a quiet button with a turning chevron. */
+export function Disclosure({ label, defaultOpen = false, children }: { label: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
+  return (
+    <Collapsible defaultOpen={defaultOpen}>
+      <CollapsibleTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="-ms-2 text-muted-foreground hover:text-foreground [&[data-panel-open]>svg:first-child]:rotate-90 rtl:[&[data-panel-open]>svg:first-child]:-rotate-90"
+          />
+        }
+      >
+        <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+        {label}
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pt-1.5">{children}</CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const copy = useCopyText()
+  return (
+    <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" aria-label={label} onClick={() => void copy(text)}>
+      <CopyIcon />
+    </Button>
+  )
+}
+
+/** A time as the message list writes it, the full date on hover. */
+export function Time({ at, className }: { at: string; className?: string }) {
+  return (
+    <time dateTime={at} title={formatFullDate(at)} className={cn('tabular-nums', className)}>
+      {formatMessageDate(at)}
+    </time>
+  )
+}
+
+/**
+ * Asks before something that stops mail or can't be taken back by one click. The dialog stays while
+ * the change is on its way and shows a refusal in place.
+ */
+export function ConfirmDialog({
+  open,
+  title,
+  body,
+  confirm,
+  destructive = true,
+  failed,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean
+  title: string
+  body?: string
+  confirm: string
+  destructive?: boolean
+  /** The line when the change fails without a reason of its own. */
+  failed: TranslationKey
+  onConfirm: () => Promise<void>
+  onClose: () => void
+}) {
+  const t = useT()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // The words stay while the dialog animates closed.
+  const [kept, setKept] = useState({ title, body, confirm })
+  if (open && (kept.title !== title || kept.body !== body || kept.confirm !== confirm)) {
+    setKept({ title, body, confirm })
+    setError(null)
+  }
+
+  async function handleConfirm() {
+    setPending(true)
+    setError(null)
+    try {
+      await onConfirm()
+      onClose()
+    } catch (err) {
+      setError(adminErrorText(err, failed))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !pending) onClose()
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="break-words">{kept.title}</AlertDialogTitle>
+        </AlertDialogHeader>
+        {kept.body && <p className="text-sm text-muted-foreground">{kept.body}</p>}
+        {error !== null && <Notice tone="danger">{error}</Notice>}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending}>{t('common.cancel')}</AlertDialogCancel>
+          <AlertDialogAction
+            variant={destructive ? 'destructive' : 'default'}
+            disabled={pending}
+            focusableWhenDisabled
+            onClick={() => void handleConfirm()}
+          >
+            {kept.confirm}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+/**
+ * Asks for the name to be typed before a delete or anything else hard to undo, so it never happens by
+ * a slip. `expected` is compared without case.
+ */
+export function TypeToConfirmDialog({
+  open,
+  title,
+  body,
+  expected,
+  typeLabel,
+  confirm,
+  failed,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean
+  title: string
+  body?: string
+  expected: string
+  typeLabel: string
+  confirm: string
+  failed: TranslationKey
+  /** Gets what was typed, for routes that want it sent back. */
+  onConfirm: (typed: string) => Promise<void>
+  onClose: () => void
+}) {
+  const t = useT()
+  const id = useId()
+  const [typed, setTyped] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [kept, setKept] = useState({ title, body, expected })
+  if (open && kept.expected !== expected) {
+    setKept({ title, body, expected })
+    setTyped('')
+    setError(null)
+  }
+  const matches = typed.trim().toLowerCase() === kept.expected.toLowerCase()
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!matches) return
+    setPending(true)
+    setError(null)
+    try {
+      await onConfirm(typed.trim())
+      setTyped('')
+      onClose()
+    } catch (err) {
+      setError(adminErrorText(err, failed))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !pending) onClose()
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="break-all">{kept.title}</DialogTitle>
+        </DialogHeader>
+        {kept.body && <p className="text-sm text-muted-foreground">{kept.body}</p>}
+        {error !== null && <Notice tone="danger">{error}</Notice>}
+        <form id={`${id}-form`} className="flex flex-col gap-1.5" onSubmit={(event) => void handleSubmit(event)}>
+          <Label htmlFor={`${id}-confirm`}>{typeLabel}</Label>
+          <Input
+            id={`${id}-confirm`}
+            required
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={kept.expected}
+            value={typed}
+            disabled={pending}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </form>
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>{t('common.cancel')}</DialogClose>
+          <Button type="submit" form={`${id}-form`} variant="destructive" disabled={pending || !matches}>
+            {confirm}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** A Cancel button for a dialog's footer. */
+export function CancelButton({ disabled }: { disabled?: boolean }) {
+  const t = useT()
+  return <DialogClose render={<Button type="button" variant="outline" disabled={disabled} />}>{t('common.cancel')}</DialogClose>
+}
+
+export interface Choice {
+  value: string
+  label: string
+}
+
+/** A select whose list can be searched by typing, for lists that grow: mailboxes, domains. */
+export function SearchableSelect({
+  id,
+  label,
+  choices,
+  value,
+  onChange,
+  disabled,
+  placeholder,
+  searchLabel,
+  noMatch,
+}: {
+  id?: string
+  /** Its name for a screen reader when no label element names it. */
+  label?: string
+  choices: readonly Choice[]
+  value: string | null
+  onChange: (value: string) => void
+  disabled?: boolean
+  placeholder?: string
+  searchLabel: string
+  noMatch: string
+}) {
+  const labelOf = (item: string) => choices.find((choice) => choice.value === item)?.label ?? item
+  return (
+    <Combobox
+      items={choices.map((choice) => choice.value)}
+      value={value}
+      disabled={disabled}
+      itemToStringLabel={labelOf}
+      onValueChange={(next: string | null) => {
+        if (next !== null) onChange(next)
+      }}
+    >
+      <ComboboxPrimitive.Trigger
+        id={id}
+        aria-label={label === undefined ? undefined : `${label}, ${value === null ? (placeholder ?? '') : labelOf(value)}`}
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full min-w-0 justify-between px-2.5 font-normal data-popup-open:bg-muted dark:bg-input/30"
+          />
+        }
+      >
+        <span className={cn('min-w-0 truncate', value === null && 'text-muted-foreground')}>{value === null ? placeholder : labelOf(value)}</span>
+        <ChevronsUpDownIcon data-icon="inline-end" className="text-muted-foreground" />
+      </ComboboxPrimitive.Trigger>
+      <ComboboxContent align="start">
+        <ComboboxInput showTrigger={false} placeholder={searchLabel} aria-label={searchLabel} />
+        <ComboboxEmpty>{noMatch}</ComboboxEmpty>
+        <ComboboxList>
+          {(item: string) => (
+            <ComboboxItem key={item} value={item}>
+              <span className="min-w-0 truncate">{labelOf(item)}</span>
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   )
 }

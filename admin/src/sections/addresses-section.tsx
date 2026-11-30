@@ -1,231 +1,257 @@
 /**
- * The admin app's Addresses page, for one domain (`?domain=`): extra addresses that
- * deliver to a mailbox and that its owner can send from, and aliases that deliver to several
- * mailboxes, each saying whether anyone may post to it or only its members.
+ * The admin app's Addresses page, for the domain chosen in the top bar: extra addresses that deliver to
+ * a mailbox and that its owner can send from, and aliases that deliver to several mailboxes, each
+ * saying whether anyone may post to it or only its members. Both are made from the buttons in the
+ * page's heading; removing an address and deleting an alias ask first.
  */
 import { useCallback, useId, useState, type FormEvent } from 'react'
 import { PlusIcon } from 'lucide-react'
-import { AdminHeader, AdminListSkeleton, AdminLoadError, DomainPicker } from '@/sections/admin-shared'
-import { adminErrorText, isNoServer, useAdminDomains, useAdminLoad, useDomainParam } from '@/use-admin'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
+import { addAlias, addMailboxAddress, deleteAlias, listAliases, listMailboxes, removeMailboxAddress, updateAlias } from '@imapio/api'
+import type { AdminAlias, AdminMailbox } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { DropdownMenuItem, DropdownMenuSeparator } from '@imapio/ui/components/dropdown-menu'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { Switch } from '@imapio/ui/components/switch'
 import { Textarea } from '@imapio/ui/components/textarea'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { useOfflineReason } from '@/offline'
-import { useNotify } from '@imapio/ui/lib/notify'
 import {
-  addAlias,
-  addMailboxAddress,
-  deleteAlias,
-  listAliases,
-  listMailboxes,
-  removeMailboxAddress,
-  updateAlias,
-} from '@imapio/api'
-import type { AdminAlias, AdminMailbox } from '@imapio/api/types'
+  AdminListSkeleton,
+  AdminLoadError,
+  CancelButton,
+  ConfirmDialog,
+  EmptyLine,
+  Page,
+  PageHeader,
+  SearchableSelect,
+  SectionHeading,
+  StatusBadge,
+  TypeToConfirmDialog,
+} from '@/sections/admin-shared'
+import { DataCell, DataRow, DataTable, Pager, RowMenu, SearchField } from '@/data-table'
+import { matches, usePaged } from '@/list-state'
+import { adminErrorText, isNoServer, useAdminLoad, type Loaded } from '@/use-admin'
+import { useDomains, useScope } from '@/scope-state'
+import { useOfflineReason } from '@/offline'
+import { formatCount } from '@/format'
 import { useT } from '@/i18n'
 
 export function AddressesSection() {
   const t = useT()
-  const domains = useAdminDomains()
-  const [domain, setDomain] = useDomainParam(domains.data)
+  const domains = useDomains()
+  const { domain } = useScope()
+  const offlineReason = useOfflineReason()
+  const loadMailboxes = useCallback(() => listMailboxes(domain ?? ''), [domain])
+  const mailboxes = useAdminLoad(domain ? loadMailboxes : null)
+  const loadAliases = useCallback(() => listAliases(domain ?? ''), [domain])
+  const aliases = useAdminLoad(domain ? loadAliases : null)
+  const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<AdminAlias | 'new' | null>(null)
   const noServer = isNoServer(domains.error)
 
   return (
-    <div className="flex flex-col gap-6">
-      <AdminHeader title="admin.section.addresses" />
+    <Page width="wide">
+      <PageHeader title={t('admin.section.addresses')}>
+        {domain !== null && !noServer && (
+          <>
+            <UnavailableIf reason={offlineReason ?? (mailboxes.data?.length === 0 ? t('admin.mailboxes.none') : undefined)}>
+              <Button type="button" variant="outline" disabled={mailboxes.data === null} onClick={() => setAdding(true)}>
+                <PlusIcon data-icon="inline-start" />
+                {t('admin.extra.add')}
+              </Button>
+            </UnavailableIf>
+            <UnavailableIf reason={offlineReason}>
+              <Button type="button" onClick={() => setEditing('new')}>
+                <PlusIcon data-icon="inline-start" />
+                {t('admin.aliases.new')}
+              </Button>
+            </UnavailableIf>
+          </>
+        )}
+      </PageHeader>
 
-      {domains.error !== null && (
-        <AdminLoadError error={domains.error} fallback="admin.domains.loadFailed" onRetry={domains.reload} />
-      )}
+      {domains.error !== null && <AdminLoadError error={domains.error} fallback="admin.domains.loadFailed" onRetry={domains.reload} />}
+      {domains.data !== null && domains.data.length === 0 && <EmptyLine>{t('admin.domains.none')}</EmptyLine>}
 
-      {domains.data === null && domains.error === null && <AdminListSkeleton />}
-
-      {domains.data !== null && domains.data.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t('admin.domains.none')}</p>
-      )}
-
-      {domains.data !== null && <DomainPicker domains={domains.data} value={domain} onChange={setDomain} />}
-
-      {domain && !noServer && (
+      {domain !== null && !noServer && (
         <>
-          <ExtraAddresses key={`extra-${domain}`} domain={domain} />
-          <Aliases key={`aliases-${domain}`} domain={domain} />
+          <ExtraAddresses mailboxes={mailboxes} />
+          <Aliases aliases={aliases} onEdit={setEditing} />
+          {mailboxes.data !== null && (
+            <AddAddressDialog open={adding} domain={domain} mailboxes={mailboxes.data} onClose={() => setAdding(false)} onAdded={mailboxes.reload} />
+          )}
+          <AliasDialog domain={domain} alias={editing} onClose={() => setEditing(null)} onSaved={aliases.reload} />
         </>
       )}
-    </div>
+    </Page>
   )
 }
 
-function ExtraAddresses({ domain }: { domain: string }) {
+const EXTRA_COLUMNS = '@3xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_2.25rem]'
+
+function ExtraAddresses({ mailboxes }: { mailboxes: Loaded<AdminMailbox[]> }) {
+  const t = useT()
+  const [search, setSearch] = useState('')
+  const [removing, setRemoving] = useState<{ address: string; mailbox: string } | null>(null)
+  const extras = (mailboxes.data ?? []).flatMap((mailbox) => mailbox.addresses.map((address) => ({ address, mailbox: mailbox.address })))
+  const rows = extras.filter((item) => matches(search, item.address, item.mailbox))
+  const { page, pager } = usePaged(rows, search)
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="addresses-extra">
+      <SectionHeading id="addresses-extra" title={t('admin.extra.title')} count={mailboxes.data !== null ? formatCount(extras.length) : undefined} />
+      {mailboxes.error !== null && <AdminLoadError error={mailboxes.error} fallback="admin.mailboxes.loadFailed" onRetry={mailboxes.reload} />}
+      {mailboxes.data === null && mailboxes.error === null && <AdminListSkeleton rows={2} />}
+      {mailboxes.data !== null && extras.length === 0 && <EmptyLine>{t('admin.extra.none')}</EmptyLine>}
+      {extras.length > 0 && (
+        <>
+          <SearchField label={t('admin.extra.search')} value={search} onChange={setSearch} />
+          {rows.length === 0 ? (
+            <EmptyLine>{t('admin.noMatch')}</EmptyLine>
+          ) : (
+            <DataTable
+              label={t('admin.extra.title')}
+              columns={EXTRA_COLUMNS}
+              heads={[t('admin.address'), t('admin.extra.mailbox'), <span key="actions" className="sr-only">{t('admin.actions')}</span>]}
+            >
+              {page.map((item) => (
+                <DataRow key={item.address} columns={EXTRA_COLUMNS}>
+                  <DataCell kind="main">
+                    <span className="font-medium break-all">{item.address}</span>
+                  </DataCell>
+                  <DataCell label={t('admin.extra.mailbox')}>
+                    <span className="break-all text-muted-foreground">{item.mailbox}</span>
+                  </DataCell>
+                  <DataCell kind="actions">
+                    <RowMenu label={t('admin.actionsFor', { name: item.address })}>
+                      <DropdownMenuItem variant="destructive" onClick={() => setRemoving(item)}>
+                        {t('admin.removeEllipsis')}
+                      </DropdownMenuItem>
+                    </RowMenu>
+                  </DataCell>
+                </DataRow>
+              ))}
+            </DataTable>
+          )}
+          <Pager state={pager} />
+        </>
+      )}
+      <ConfirmDialog
+        open={removing !== null}
+        title={t('admin.extra.removeTitle', { address: removing?.address ?? '' })}
+        body={t('admin.extra.removeWarning')}
+        confirm={t('admin.remove')}
+        failed="admin.extra.removeFailed"
+        onConfirm={async () => {
+          if (removing === null) return
+          await removeMailboxAddress(removing.mailbox, removing.address)
+          mailboxes.reload()
+        }}
+        onClose={() => setRemoving(null)}
+      />
+    </section>
+  )
+}
+
+function AddAddressDialog({
+  open,
+  domain,
+  mailboxes,
+  onClose,
+  onAdded,
+}: {
+  open: boolean
+  domain: string
+  mailboxes: AdminMailbox[]
+  onClose: () => void
+  onAdded: () => void
+}) {
   const t = useT()
   const id = useId()
-  const notify = useNotify()
-  const offlineReason = useOfflineReason()
-  const load = useCallback(() => listMailboxes(domain), [domain])
-  const { data: mailboxes, error, reload } = useAdminLoad(load)
-  const [picked, setPicked] = useState('')
+  const [picked, setPicked] = useState<string | null>(null)
   const [extra, setExtra] = useState('')
   const [busy, setBusy] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
-  const [removing, setRemoving] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const owner = mailboxes.some((mailbox) => mailbox.address === picked) ? picked : (mailboxes[0]?.address ?? null)
 
-  const owner = mailboxes?.some((mailbox) => mailbox.address === picked) ? picked : (mailboxes?.[0]?.address ?? '')
-  const extras = (mailboxes ?? []).flatMap((mailbox) => mailbox.addresses.map((address) => ({ address, mailbox: mailbox.address })))
-
-  async function handleAdd(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const address = extra.trim()
-    if (!owner || !address) return
+    const typed = extra.trim()
+    if (owner === null || !typed) return
+    const address = typed.includes('@') ? typed : `${typed}@${domain}`
     setBusy(true)
-    setFormError(null)
+    setError(null)
     try {
       await addMailboxAddress(owner, address)
       setExtra('')
-      reload()
+      onClose()
+      onAdded()
     } catch (err) {
-      setFormError(adminErrorText(err, 'admin.extra.addFailed'))
+      setError(adminErrorText(err, 'admin.extra.addFailed'))
     } finally {
       setBusy(false)
     }
   }
 
-  async function handleRemove(mailbox: string, address: string) {
-    const startedAt = Date.now()
-    setRemoving(address)
-    try {
-      await removeMailboxAddress(mailbox, address)
-      reload()
-    } catch (err) {
-      notify({ tone: 'danger', text: adminErrorText(err, 'admin.extra.removeFailed'), startedAt })
-    } finally {
-      setRemoving(null)
-    }
-  }
-
   return (
-    <section className="flex flex-col gap-3" aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`} className="text-base font-semibold">
-        {t('admin.extra.title')}
-      </h3>
-
-      {error !== null && <AdminLoadError error={error} fallback="admin.mailboxes.loadFailed" onRetry={reload} />}
-      {mailboxes === null && error === null && <AdminListSkeleton rows={1} />}
-
-      {mailboxes !== null && mailboxes.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t('admin.mailboxes.none')}</p>
-      )}
-
-      {mailboxes !== null && mailboxes.length > 0 && (
-        <>
-          <form className="flex max-w-2xl flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => void handleAdd(event)}>
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <Label htmlFor={`${id}-address`}>{t('admin.address')}</Label>
-              <Input
-                id={`${id}-address`}
-                type="email"
-                required
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={`hello@${domain}`}
-                value={extra}
-                aria-invalid={formError !== null}
-                aria-describedby={formError !== null ? `${id}-error` : undefined}
-                onChange={(event) => setExtra(event.target.value)}
-              />
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <Label htmlFor={`${id}-mailbox`}>{t('admin.extra.mailbox')}</Label>
-              <MailboxSelect id={`${id}-mailbox`} mailboxes={mailboxes} value={owner} onChange={setPicked} />
-            </div>
-            <UnavailableIf reason={offlineReason}>
-              <Button type="submit" disabled={busy} className="self-start sm:self-auto">
-                {t('admin.extra.add')}
-              </Button>
-            </UnavailableIf>
-          </form>
-          {formError !== null && (
-            <p id={`${id}-error`} role="alert" className="-mt-1.5 text-sm text-destructive">
-              {formError}
-            </p>
-          )}
-
-          {extras.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('admin.extra.none')}</p>
-          ) : (
-            <ul className="flex max-w-2xl flex-col gap-1">
-              {extras.map((item) => (
-                <li key={item.address} className="flex items-center gap-3 rounded-lg border p-3 text-sm">
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="break-all">{item.address}</span>
-                    <span className="text-xs break-all text-muted-foreground">{item.mailbox}</span>
-                  </span>
-                  <UnavailableIf reason={offlineReason}>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-label={t('admin.extra.removeNamed', { address: item.address })}
-                      disabled={removing === item.address}
-                      onClick={() => void handleRemove(item.mailbox, item.address)}
-                    >
-                      {t('admin.extra.remove')}
-                    </Button>
-                  </UnavailableIf>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </section>
-  )
-}
-
-function MailboxSelect({
-  id,
-  mailboxes,
-  value,
-  onChange,
-}: {
-  id: string
-  mailboxes: AdminMailbox[]
-  value: string
-  onChange: (address: string) => void
-}) {
-  return (
-    <Select
-      value={value}
-      onValueChange={(next) => {
-        if (next) onChange(next)
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) {
+          setError(null)
+          onClose()
+        }
       }}
-      items={mailboxes.map((mailbox) => ({ value: mailbox.address, label: mailbox.address }))}
     >
-      <SelectTrigger id={id} className="w-full">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {mailboxes.map((mailbox) => (
-          <SelectItem key={mailbox.address} value={mailbox.address}>
-            <span className="truncate">{mailbox.address}</span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t('admin.extra.newTitle')}</DialogTitle>
+        </DialogHeader>
+        <form id={`${id}-form`} className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-address`}>{t('admin.address')}</Label>
+            <Input
+              id={`${id}-address`}
+              required
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={`hello@${domain}`}
+              value={extra}
+              disabled={busy}
+              aria-invalid={error !== null}
+              aria-describedby={error !== null ? `${id}-error` : undefined}
+              onChange={(event) => setExtra(event.target.value)}
+            />
+            {error !== null && (
+              <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-mailbox`}>{t('admin.extra.mailbox')}</Label>
+            <SearchableSelect
+              id={`${id}-mailbox`}
+              choices={mailboxes.map((mailbox) => ({ value: mailbox.address, label: mailbox.address }))}
+              value={owner}
+              disabled={busy}
+              searchLabel={t('admin.mailboxes.search')}
+              noMatch={t('admin.noMatch')}
+              onChange={setPicked}
+            />
+          </div>
+        </form>
+        <DialogFooter>
+          <CancelButton disabled={busy} />
+          <Button type="submit" form={`${id}-form`} disabled={busy}>
+            {t('admin.extra.add')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -234,101 +260,78 @@ function parseMembers(text: string): string[] {
   return [...new Set(text.split(/[\s,;]+/).map((item) => item.trim()).filter(Boolean))]
 }
 
-function Aliases({ domain }: { domain: string }) {
-  const t = useT()
-  const id = useId()
-  const notify = useNotify()
-  const offlineReason = useOfflineReason()
-  const load = useCallback(() => listAliases(domain), [domain])
-  const { data: aliases, error, reload } = useAdminLoad(load)
-  // null: closed; 'new': a new alias; else the alias edited.
-  const [editing, setEditing] = useState<AdminAlias | 'new' | null>(null)
-  const [deleting, setDeleting] = useState<AdminAlias | null>(null)
-  const [switching, setSwitching] = useState<string | null>(null)
+const ALIAS_COLUMNS = '@3xl:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_9rem_2.25rem]'
 
-  async function setPublic(alias: AdminAlias, value: boolean) {
-    const startedAt = Date.now()
-    setSwitching(alias.address)
-    try {
-      await updateAlias({ ...alias, public: value })
-      reload()
-    } catch (err) {
-      notify({ tone: 'danger', text: adminErrorText(err, 'admin.aliases.saveFailed'), startedAt })
-    } finally {
-      setSwitching(null)
-    }
-  }
+function Aliases({ aliases, onEdit }: { aliases: Loaded<AdminAlias[]>; onEdit: (alias: AdminAlias) => void }) {
+  const t = useT()
+  const [search, setSearch] = useState('')
+  const [deleting, setDeleting] = useState<AdminAlias | null>(null)
+  const rows = (aliases.data ?? []).filter((alias) => matches(search, alias.address, ...alias.members))
+  const { page, pager } = usePaged(rows, search)
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby={`${id}-title`}>
-      <div className="flex max-w-2xl items-center justify-between gap-2">
-        <h3 id={`${id}-title`} className="text-base font-semibold">
-          {t('admin.aliases.title')}
-        </h3>
-        <UnavailableIf reason={offlineReason}>
-          <Button type="button" variant="outline" size="sm" onClick={() => setEditing('new')}>
-            <PlusIcon data-icon="inline-start" />
-            {t('admin.aliases.new')}
-          </Button>
-        </UnavailableIf>
-      </div>
-
-      {error !== null && <AdminLoadError error={error} fallback="admin.aliases.loadFailed" onRetry={reload} />}
-      {aliases === null && error === null && <AdminListSkeleton rows={1} />}
-
-      {aliases !== null && aliases.length === 0 && <p className="text-sm text-muted-foreground">{t('admin.aliases.none')}</p>}
-
-      {aliases !== null && aliases.length > 0 && (
-        <ul className="flex max-w-2xl flex-col gap-1">
-          {aliases.map((alias) => {
-            const switchId = `${id}-public-${alias.address}`
-            return (
-              <li key={alias.address} className="flex flex-col gap-2 rounded-lg border p-3 text-sm sm:flex-row sm:items-center sm:gap-3">
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="break-all">{alias.address}</span>
-                  <span className="text-xs break-all text-muted-foreground">{alias.members.join(', ')}</span>
-                </span>
-                <span className="flex flex-wrap items-center gap-3">
-                  <span className="flex items-center gap-2">
-                    <Switch
-                      id={switchId}
-                      size="sm"
-                      checked={alias.public}
-                      disabled={switching === alias.address || offlineReason !== undefined}
-                      onCheckedChange={(checked) => void setPublic(alias, checked)}
-                    />
-                    <Label htmlFor={switchId} className="text-xs font-normal text-muted-foreground">
-                      {t('admin.aliases.public')}
-                    </Label>
-                  </span>
-                  <span className="flex gap-2">
-                    <UnavailableIf reason={offlineReason}>
-                      <Button type="button" variant="outline" size="sm" onClick={() => setEditing(alias)}>
-                        {t('admin.aliases.edit')}
-                      </Button>
-                    </UnavailableIf>
-                    <UnavailableIf reason={offlineReason}>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="hover:text-destructive"
-                        aria-label={t('admin.aliases.deleteNamed', { address: alias.address })}
-                        onClick={() => setDeleting(alias)}
-                      >
+    <section className="mt-4 flex flex-col gap-3" aria-labelledby="addresses-aliases">
+      <SectionHeading id="addresses-aliases" title={t('admin.aliases.title')} count={aliases.data !== null ? formatCount(aliases.data.length) : undefined} />
+      {aliases.error !== null && <AdminLoadError error={aliases.error} fallback="admin.aliases.loadFailed" onRetry={aliases.reload} />}
+      {aliases.data === null && aliases.error === null && <AdminListSkeleton rows={2} />}
+      {aliases.data !== null && aliases.data.length === 0 && <EmptyLine>{t('admin.aliases.none')}</EmptyLine>}
+      {aliases.data !== null && aliases.data.length > 0 && (
+        <>
+          <SearchField label={t('admin.aliases.search')} value={search} onChange={setSearch} />
+          {rows.length === 0 ? (
+            <EmptyLine>{t('admin.noMatch')}</EmptyLine>
+          ) : (
+            <DataTable
+              label={t('admin.aliases.title')}
+              columns={ALIAS_COLUMNS}
+              heads={[t('admin.address'), t('admin.aliases.members'), t('admin.aliases.whoMayPost'), <span key="actions" className="sr-only">{t('admin.actions')}</span>]}
+            >
+              {page.map((alias) => (
+                <DataRow key={alias.address} columns={ALIAS_COLUMNS}>
+                  <DataCell kind="main">
+                    <span className="font-medium break-all">{alias.address}</span>
+                  </DataCell>
+                  <DataCell label={t('admin.aliases.members')}>
+                    <span className="break-all text-muted-foreground">{alias.members.join(', ')}</span>
+                  </DataCell>
+                  <DataCell label={t('admin.aliases.whoMayPost')}>
+                    {alias.public ? (
+                      <StatusBadge tone="neutral">{t('admin.aliases.anyone')}</StatusBadge>
+                    ) : (
+                      <StatusBadge tone="neutral">{t('admin.aliases.membersOnly')}</StatusBadge>
+                    )}
+                  </DataCell>
+                  <DataCell kind="actions">
+                    <RowMenu label={t('admin.actionsFor', { name: alias.address })}>
+                      <DropdownMenuItem onClick={() => onEdit(alias)}>{t('admin.editEllipsis')}</DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem variant="destructive" onClick={() => setDeleting(alias)}>
                         {t('admin.deleteEllipsis')}
-                      </Button>
-                    </UnavailableIf>
-                  </span>
-                </span>
-              </li>
-            )
-          })}
-        </ul>
+                      </DropdownMenuItem>
+                    </RowMenu>
+                  </DataCell>
+                </DataRow>
+              ))}
+            </DataTable>
+          )}
+          <Pager state={pager} />
+        </>
       )}
-
-      <AliasDialog domain={domain} alias={editing} onClose={() => setEditing(null)} onSaved={reload} />
-      <DeleteAliasDialog alias={deleting} onClose={() => setDeleting(null)} onDeleted={reload} />
+      <TypeToConfirmDialog
+        open={deleting !== null}
+        title={t('admin.deleteConfirm', { name: deleting?.address ?? '' })}
+        body={t('admin.aliases.deleteWarning')}
+        expected={deleting?.address ?? ''}
+        typeLabel={t('admin.mailboxes.typeAddress')}
+        confirm={t('admin.aliases.delete')}
+        failed="admin.aliases.deleteFailed"
+        onConfirm={async () => {
+          if (deleting === null) return
+          await deleteAlias(deleting.address)
+          aliases.reload()
+        }}
+        onClose={() => setDeleting(null)}
+      />
     </section>
   )
 }
@@ -393,30 +396,28 @@ function AliasDialog({
         if (!open && !pending) onClose()
       }}
     >
-      <DialogContent>
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="break-all">
-            {creating || kept === null ? t('admin.aliases.newTitle') : kept.address}
-          </DialogTitle>
+          <DialogTitle className="break-all">{creating || kept === null ? t('admin.aliases.newTitle') : kept.address}</DialogTitle>
         </DialogHeader>
         {error && <Notice tone="danger">{error}</Notice>}
         <form id={`${id}-form`} className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
           {creating && (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${id}-name`}>{t('admin.address')}</Label>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                 <Input
                   id={`${id}-name`}
                   required
                   autoFocus
                   autoComplete="off"
                   spellCheck={false}
-                  className="min-w-0 flex-1"
+                  className="min-w-32 flex-1"
                   value={name}
                   disabled={pending}
                   onChange={(event) => setName(event.target.value)}
                 />
-                <span className="max-w-[60%] truncate text-sm text-muted-foreground">@{domain}</span>
+                <span className="text-sm break-all text-muted-foreground">@{domain}</span>
               </div>
             </div>
           )}
@@ -439,59 +440,12 @@ function AliasDialog({
           </div>
         </form>
         <DialogFooter>
+          <CancelButton disabled={pending} />
           <Button type="submit" form={`${id}-form`} disabled={pending}>
-            {creating ? t('admin.aliases.create') : t('admin.aliases.save')}
+            {creating ? t('admin.aliases.create') : t('admin.save')}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
-}
-
-function DeleteAliasDialog({ alias, onClose, onDeleted }: { alias: AdminAlias | null; onClose: () => void; onDeleted: () => void }) {
-  const t = useT()
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [kept, setKept] = useState(alias)
-  if (alias !== null && alias !== kept) {
-    setKept(alias)
-    setError(null)
-  }
-
-  async function handleConfirm() {
-    if (alias === null) return
-    setPending(true)
-    setError(null)
-    try {
-      await deleteAlias(alias.address)
-      onClose()
-      onDeleted()
-    } catch (err) {
-      setError(adminErrorText(err, 'admin.aliases.deleteFailed'))
-    } finally {
-      setPending(false)
-    }
-  }
-
-  return (
-    <AlertDialog
-      open={alias !== null}
-      onOpenChange={(open) => {
-        if (!open && !pending) onClose()
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle className="break-all">{t('admin.deleteConfirm', { name: kept?.address ?? '' })}</AlertDialogTitle>
-        </AlertDialogHeader>
-        {error && <Notice tone="danger">{error}</Notice>}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>{t('common.cancel')}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" disabled={pending} focusableWhenDisabled onClick={() => void handleConfirm()}>
-            {t('admin.aliases.delete')}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   )
 }

@@ -1005,6 +1005,15 @@ export interface QueuedMessage {
   held: boolean
 }
 
+/** What `POST /api/v1/admin/queue/actions` does to the messages. */
+export type QueueAction = 'retry' | 'hold' | 'release' | 'remove'
+
+/** `POST /api/v1/admin/queue/actions`: the ids acted on, and those no longer queued. */
+export interface QueueActionResult {
+  done: string[]
+  gone: string[]
+}
+
 /** `GET /api/v1/admin/queue/history`, one entry. */
 export interface FinishedDelivery {
   id: string
@@ -1033,7 +1042,10 @@ export interface DeliverabilityReports {
 
 export type AttentionKind = 'domain_not_ready' | 'domain_unchecked' | 'queue_failing' | 'blocklisted' | 'sign_in_failures'
 
-/** Something on the server needing a look. `target` and `count` are `null` when not applicable. */
+/**
+ * Something on the server needing a look. `target` and `count` are `null` when not applicable;
+ * `domain_not_ready` counts the required areas failing.
+ */
 export interface AttentionItem {
   kind: AttentionKind
   target: string | null

@@ -1,5 +1,5 @@
 /** Sizes as people read them, in the language showing: "1.2 GB", "340 kB". */
-import { formatLocale } from '@imapio/i18n/format-date'
+import { formatLocale, timeOptions } from '@imapio/i18n/format-date'
 
 const UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const
 
@@ -21,4 +21,17 @@ export function formatSize(bytes: number): string {
 /** A count in the language showing. */
 export function formatCount(value: number): string {
   return new Intl.NumberFormat(formatLocale()).format(value)
+}
+
+/** A day with its year, in the language showing: "7 Nov 2026". */
+export function formatDay(iso: string): string {
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime())) return iso
+  return new Intl.DateTimeFormat(formatLocale(), { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed)
+}
+
+/** A clock time, "14:05" or "2:05 PM" as the language has it: when a list was last loaded. */
+export function formatClock(at: Date): string {
+  const locale = formatLocale()
+  return new Intl.DateTimeFormat(locale, timeOptions(locale)).format(at)
 }

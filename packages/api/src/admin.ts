@@ -22,6 +22,8 @@ import type {
   FinishedDelivery,
   MailboxLimits,
   QueuedMessage,
+  QueueAction,
+  QueueActionResult,
   ProviderSettings,
   ProviderTestResult,
   SignInProvider,
@@ -246,16 +248,43 @@ export async function deleteProvider(provider: SignInProvider, baseUrl: string =
   await call(`/providers/${part(provider)}`, { method: 'DELETE' }, baseUrl)
 }
 
-/** GET /api/v1/admin/sign-ins?result=: the mail server's sign-in attempts, failed first. */
-export async function listSignIns(result: 'failed' | 'all', baseUrl: string = DEFAULT_BASE_URL): Promise<AdminSignIn[]> {
-  const response = await call(`/sign-ins?result=${result}`, { method: 'GET' }, baseUrl)
+/** `?a=1&b=2` from the values set, or `''` when none is. */
+function queryString(values: Record<string, string | number | undefined>): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined && value !== '') params.set(key, String(value))
+  }
+  const query = params.toString()
+  return query ? `?${query}` : ''
+}
+
+/**
+ * GET /api/v1/admin/sign-ins?result=&domain=: the mail server's sign-in attempts, failed first;
+ * `domain` keeps those whose address is at it.
+ */
+export async function listSignIns(
+  result: 'failed' | 'all',
+  domain?: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AdminSignIn[]> {
+  const response = await call(`/sign-ins${queryString({ result, domain })}`, { method: 'GET' }, baseUrl)
   return (await response.json()) as AdminSignIn[]
 }
 
-/** GET /api/v1/admin/queue: the messages waiting to leave. */
-export async function listQueue(baseUrl: string = DEFAULT_BASE_URL): Promise<QueuedMessage[]> {
-  const response = await call('/queue', { method: 'GET' }, baseUrl)
+/** GET /api/v1/admin/queue?domain=: the messages waiting to leave, from or to `domain` when given. */
+export async function listQueue(domain?: string, baseUrl: string = DEFAULT_BASE_URL): Promise<QueuedMessage[]> {
+  const response = await call(`/queue${queryString({ domain })}`, { method: 'GET' }, baseUrl)
   return (await response.json()) as QueuedMessage[]
+}
+
+/**
+ * POST /api/v1/admin/queue/actions: one action on several messages, at most 500. Messages no longer
+ * queued come back in `gone`, not as an error.
+ */
+export async function queueAction(action: QueueAction, ids: string[], baseUrl: string = DEFAULT_BASE_URL): Promise<QueueActionResult> {
+  const response = await call('/queue/actions', json('POST', { action, ids }), baseUrl)
+  const body = (await response.json()) as Partial<QueueActionResult>
+  return { done: body.done ?? [], gone: body.gone ?? [] }
 }
 
 /** POST /api/v1/admin/queue/{id}/retry: tries now. */
@@ -273,9 +302,9 @@ export async function removeQueued(id: string, baseUrl: string = DEFAULT_BASE_UR
   await call(`/queue/${part(id)}`, { method: 'DELETE' }, baseUrl)
 }
 
-/** GET /api/v1/admin/queue/history?days=: finished deliveries, failed first; `days` 1–30. */
-export async function listQueueHistory(days: number, baseUrl: string = DEFAULT_BASE_URL): Promise<FinishedDelivery[]> {
-  const response = await call(`/queue/history?days=${days}`, { method: 'GET' }, baseUrl)
+/** GET /api/v1/admin/queue/history?days=&domain=: finished deliveries, failed first; `days` 1–30. */
+export async function listQueueHistory(days: number, domain?: string, baseUrl: string = DEFAULT_BASE_URL): Promise<FinishedDelivery[]> {
+  const response = await call(`/queue/history${queryString({ days, domain })}`, { method: 'GET' }, baseUrl)
   return (await response.json()) as FinishedDelivery[]
 }
 
@@ -324,15 +353,15 @@ export async function signOutUser(id: string, baseUrl: string = DEFAULT_BASE_URL
   await call(`/users/${part(id)}/sign-out`, { method: 'POST' }, baseUrl)
 }
 
-/** GET /api/v1/admin/activity?user=&before=: newest first, 100 a page. */
+/**
+ * GET /api/v1/admin/activity?user=&domain=&before=: newest first, 100 a page; `domain` keeps changes to
+ * the domain or an address at it.
+ */
 export async function listActivity(
-  options: { user?: string; before?: string | number } = {},
+  options: { user?: string; domain?: string; before?: string | number } = {},
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<ActivityPage> {
-  const params = new URLSearchParams()
-  if (options.user) params.set('user', options.user)
-  if (options.before !== undefined) params.set('before', String(options.before))
-  const query = params.toString()
-  const response = await call(`/activity${query ? `?${query}` : ''}`, { method: 'GET' }, baseUrl)
+  const query = queryString({ user: options.user, domain: options.domain, before: options.before })
+  const response = await call(`/activity${query}`, { method: 'GET' }, baseUrl)
   return (await response.json()) as ActivityPage
 }

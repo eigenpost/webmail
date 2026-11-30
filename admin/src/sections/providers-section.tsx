@@ -1,12 +1,13 @@
 /**
- * The admin app's Sign-in providers page: Google and Microsoft sign-in set up from here.
- * Each card has the redirect addresses to paste into the provider's console, a link to it, and the
- * client id and secret pasted back. Save tests first; a refused id or secret is named on its field.
- * The secret is write-only: once set, the card says when, with Replace.
+ * The admin app's Sign-in providers page: Google and Microsoft sign-in set up from here. A provider
+ * not set up is one line with Set up; open, its card has the redirect address to paste into the
+ * provider's console, a link to it, and the client id and secret pasted back. Save tests first; a
+ * refused id or secret is named on its field. The secret is write-only: once set, the card says when,
+ * with Replace. Every button that can't be used says why beside it.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { CopyIcon, ExternalLinkIcon } from 'lucide-react'
-import { AdminHeader, AdminListSkeleton, AdminLoadError } from '@/sections/admin-shared'
+import { AdminListSkeleton, AdminLoadError, Page, PageHeader, StatusBadge } from '@/sections/admin-shared'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,24 +53,32 @@ export function ProvidersSection() {
   const { data, error, reload } = useAdminLoad(listProviders)
 
   return (
-    <div className="flex flex-col gap-6">
-      <AdminHeader title="admin.section.providers" />
+    <Page width="form">
+      <PageHeader title={t('admin.section.providers')} />
 
       {error !== null && <AdminLoadError error={error} fallback="admin.providers.loadFailed" onRetry={reload} />}
       {data === null && error === null && <AdminListSkeleton rows={2} />}
 
       {data !== null && (
-        <div className="flex max-w-2xl flex-col gap-4">
+        <div className="flex flex-col gap-4">
           {SIGN_IN_PROVIDERS.map((provider) => {
             const settings = data.find((item) => item.provider === provider)
             if (settings === undefined) {
               return (
                 <Card key={provider}>
-                  <CardHeader>
+                  <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
                     <CardTitle>
-                      <h3>{t(PROVIDER_NAME[provider])}</h3>
+                      <h2>{t(PROVIDER_NAME[provider])}</h2>
                     </CardTitle>
-                    <p className="text-sm text-muted-foreground">{t('admin.source.none')}</p>
+                    <StatusBadge tone="neutral">{t('admin.source.none')}</StatusBadge>
+                    <span className="ms-auto flex items-center gap-2">
+                      <span id={`${provider}-unavailable`} className="text-xs text-muted-foreground">
+                        {t('admin.providers.unavailable')}
+                      </span>
+                      <Button type="button" variant="outline" size="sm" disabled aria-describedby={`${provider}-unavailable`}>
+                        {t('admin.providers.setUp')}
+                      </Button>
+                    </span>
                   </CardHeader>
                 </Card>
               )
@@ -78,8 +87,24 @@ export function ProvidersSection() {
           })}
         </div>
       )}
-    </div>
+    </Page>
   )
+}
+
+/** Redirect addresses on this machine only mean something while developing; a live install shows its public one. */
+function shownRedirects(uris: string[]): string[] {
+  if (!import.meta.env.PROD) return uris
+  const isLocal = (uri: string) => {
+    try {
+      const host = new URL(uri).hostname
+      return host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' || host === '[::1]'
+    } catch (err) {
+      console.warn('Not a redirect address', uri, err)
+      return false
+    }
+  }
+  const outside = uris.filter((uri) => !isLocal(uri))
+  return outside.length > 0 ? outside : uris
 }
 
 function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChanged: () => void }) {
@@ -104,6 +129,9 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   const [formError, setFormError] = useState<string | null>(null)
   const [tested, setTested] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
+  // Not set up anywhere: one line with Set up until asked for.
+  const unset = settings.source === 'none' && !settings.configured
+  const [expanded, setExpanded] = useState(!unset)
 
   const hasStoredSecret = settings.secretSetAt !== null
   const typedSecret = replacing ? secret : ''
@@ -174,20 +202,36 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   ]
   const fromDashboard = settings.source === 'dashboard'
 
+  if (!expanded) {
+    return (
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
+          <CardTitle>
+            <h2>{name}</h2>
+          </CardTitle>
+          <StatusBadge tone="neutral">{t(SOURCE_TEXT[settings.source])}</StatusBadge>
+          <Button type="button" variant="outline" size="sm" className="ms-auto" onClick={() => setExpanded(true)}>
+            {t('admin.providers.setUp')}
+          </Button>
+        </CardHeader>
+      </Card>
+    )
+  }
+
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
         <CardTitle>
-          <h3>{name}</h3>
+          <h2>{name}</h2>
         </CardTitle>
-        <p className="text-sm text-muted-foreground">{t(SOURCE_TEXT[settings.source])}</p>
+        <StatusBadge tone={settings.configured ? 'good' : 'neutral'}>{t(SOURCE_TEXT[settings.source])}</StatusBadge>
       </CardHeader>
       <CardContent>
         <form className="flex flex-col gap-4" onSubmit={(event) => void handleSave(event)}>
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">{t('admin.providers.redirects')}</span>
             <ul className="flex flex-col gap-1">
-              {settings.redirectUris.map((uri) => (
+              {shownRedirects(settings.redirectUris).map((uri) => (
                 <li key={uri} className="flex items-start gap-1 rounded-md bg-muted/60 py-1 ps-2.5 pe-1">
                   <code dir="ltr" className="min-w-0 flex-1 py-1 font-mono text-xs break-all">
                     {uri}
@@ -344,45 +388,53 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
           )}
 
           {tested && (
-            <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
+            <p role="status" className="text-sm text-success">
               {t('admin.providers.works')}
             </p>
           )}
 
-          <div className="flex flex-wrap gap-2">
-            <UnavailableIf reason={offlineReason}>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy !== null || missingSecret}
-                aria-describedby={missingSecret ? `${id}-test-reason` : undefined}
-                onClick={() => void handleTest()}
-              >
-                {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
-              </Button>
-            </UnavailableIf>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+            <span className="flex items-center gap-2">
+              <UnavailableIf reason={offlineReason}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy !== null || missingSecret}
+                  aria-describedby={missingSecret ? `${id}-test-reason` : undefined}
+                  onClick={() => void handleTest()}
+                >
+                  {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
+                </Button>
+              </UnavailableIf>
+              {missingSecret && (
+                <span id={`${id}-test-reason`} className="text-xs text-muted-foreground">
+                  {t('admin.providers.enterSecret')}
+                </span>
+              )}
+            </span>
             <UnavailableIf reason={offlineReason}>
               <Button type="submit" disabled={busy !== null}>
-                {busy === 'save' ? t('admin.saving') : t('common.save')}
+                {busy === 'save' ? t('admin.saving') : t('admin.save')}
               </Button>
             </UnavailableIf>
-            <Button
-              type="button"
-              variant="ghost"
-              className="hover:text-destructive"
-              disabled={!fromDashboard}
-              aria-describedby={fromDashboard ? undefined : `${id}-remove-reason`}
-              onClick={() => setRemoveOpen(true)}
-            >
-              {t('admin.providers.remove')}
-            </Button>
+            <span className="flex items-center gap-2 sm:ms-auto">
+              {!fromDashboard && (
+                <span id={`${id}-remove-reason`} className="text-xs text-muted-foreground">
+                  {settings.source === 'none' ? t('admin.providers.nothingSet') : t('admin.notFromDashboard')}
+                </span>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                disabled={!fromDashboard}
+                aria-describedby={fromDashboard ? undefined : `${id}-remove-reason`}
+                onClick={() => setRemoveOpen(true)}
+              >
+                {t('admin.removeEllipsis')}
+              </Button>
+            </span>
           </div>
-          {(missingSecret || !fromDashboard) && (
-            <div className="-mt-2 flex flex-col gap-0.5 text-xs text-muted-foreground">
-              {missingSecret && <p id={`${id}-test-reason`}>{t('admin.providers.enterSecret')}</p>}
-              {!fromDashboard && <p id={`${id}-remove-reason`}>{t('admin.notFromDashboard')}</p>}
-            </div>
-          )}
         </form>
       </CardContent>
 
@@ -394,7 +446,7 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={() => void handleRemove()}>
-              {t('admin.providers.removeConfirm')}
+              {t('admin.remove')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

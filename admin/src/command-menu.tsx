@@ -1,0 +1,159 @@
+/**
+ * The command menu, on Ctrl+K (⌘K on a Mac) or the search button in the top bar: go to any page, any
+ * domain, or any mailbox by its address. Mailboxes are fetched when the menu first opens, one request
+ * per domain, and kept until the page reloads.
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { GlobeIcon, InboxIcon, SearchIcon } from 'lucide-react'
+import { listMailboxes } from '@imapio/api'
+import { Button } from '@imapio/ui/components/button'
+import {
+  Command,
+  CommandCollection,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandGroupLabel,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+} from '@imapio/ui/components/command'
+import type { LucideIcon } from 'lucide-react'
+import { SECTIONS } from '@/section-list'
+import { useDomains, useScopedPath } from '@/scope-state'
+import { useT } from '@/i18n'
+
+interface Entry {
+  id: string
+  label: string
+  to: string
+  icon: LucideIcon
+}
+
+interface Group {
+  value: string
+  label: string
+  items: Entry[]
+}
+
+const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent)
+
+/** Every mailbox address of every domain, once the menu has been opened. */
+function useAllMailboxes(wanted: boolean, domains: string[]): Entry[] {
+  const [entries, setEntries] = useState<Entry[]>([])
+  const key = domains.join(',')
+  useEffect(() => {
+    if (!wanted || key === '') return
+    let current = true
+    const list = key.split(',')
+    Promise.allSettled(list.map((domain) => listMailboxes(domain).then((found) => ({ domain, found })))).then((results) => {
+      if (!current) return
+      const next: Entry[] = []
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          console.warn('Loading mailboxes for the command menu failed', result.reason)
+          continue
+        }
+        for (const mailbox of result.value.found) {
+          next.push({
+            id: `mailbox:${mailbox.address}`,
+            label: mailbox.address,
+            to: `/mailboxes?domain=${encodeURIComponent(result.value.domain)}&mailbox=${encodeURIComponent(mailbox.address)}`,
+            icon: InboxIcon,
+          })
+        }
+      }
+      setEntries(next)
+    })
+    return () => {
+      current = false
+    }
+  }, [wanted, key])
+  return entries
+}
+
+export function CommandMenu() {
+  const t = useT()
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [opened, setOpened] = useState(false)
+  const { data } = useDomains()
+  const domains = useMemo(() => (data ?? []).map((item) => item.domain), [data])
+  const mailboxes = useAllMailboxes(opened, domains)
+  const scoped = useScopedPath()
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+        event.preventDefault()
+        setOpened(true)
+        setOpen((value) => !value)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  const groups: Group[] = [
+    {
+      value: 'pages',
+      label: t('admin.command.pages'),
+      items: SECTIONS.map((section) => ({ id: `page:${section.path}`, label: t(section.label), to: scoped(`/${section.path}`), icon: section.icon })),
+    },
+    {
+      value: 'domains',
+      label: t('admin.section.domains'),
+      items: domains.map((domain) => ({ id: `domain:${domain}`, label: domain, to: `/domains?domain=${encodeURIComponent(domain)}`, icon: GlobeIcon })),
+    },
+    { value: 'mailboxes', label: t('admin.section.mailboxes'), items: mailboxes },
+  ].filter((group) => group.items.length > 0)
+
+  function go(entry: Entry) {
+    setOpen(false)
+    void navigate(entry.to)
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={t('admin.command.open')}
+        aria-keyshortcuts={IS_MAC ? 'Meta+K' : 'Control+K'}
+        className="gap-2 text-muted-foreground max-sm:size-7 max-sm:border-transparent max-sm:p-0 max-sm:pointer-coarse:size-11 sm:w-48 sm:justify-start"
+        onClick={() => {
+          setOpened(true)
+          setOpen(true)
+        }}
+      >
+        <SearchIcon data-icon="inline-start" />
+        <span className="max-sm:hidden">{t('admin.command.search')}</span>
+        <CommandShortcut className="ms-auto max-sm:hidden">{IS_MAC ? '⌘K' : 'Ctrl K'}</CommandShortcut>
+      </Button>
+      <CommandDialog open={open} onOpenChange={setOpen} label={t('admin.command.label')}>
+        <Command open inline autoHighlight="always" keepHighlight items={groups} itemToStringValue={(item: Entry) => item.label}>
+          <CommandInput aria-label={t('admin.command.search')} placeholder={t('admin.command.search')} />
+          <CommandEmpty>{t('admin.command.noMatch')}</CommandEmpty>
+          <CommandList>
+            {(group: Group) => (
+              <CommandGroup key={group.value} items={group.items}>
+                <CommandGroupLabel>{group.label}</CommandGroupLabel>
+                <CommandCollection>
+                  {(entry: Entry) => (
+                    <CommandItem key={entry.id} value={entry} onClick={() => go(entry)}>
+                      <entry.icon aria-hidden="true" />
+                      <span className="min-w-0 truncate">{entry.label}</span>
+                    </CommandItem>
+                  )}
+                </CommandCollection>
+              </CommandGroup>
+            )}
+          </CommandList>
+        </Command>
+      </CommandDialog>
+    </>
+  )
+}

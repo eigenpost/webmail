@@ -1,17 +1,18 @@
 /**
- * The admin app's Activity page: every change made here, who made it, to what and when, newest first,
- * a hundred at a time with Load more, filterable by person. Kept 90 days by the server.
+ * The admin app's Activity page: every change made here, two-factor turned off for a locked-out person
+ * included, who made it, to what and when, newest first, filterable by person and by the domain chosen
+ * in the top bar. Fifty to a page; the next hundred are fetched when the pages run out. Kept 90 days
+ * by the server.
  */
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { listActivity, listUsers } from '@imapio/api'
 import type { ActivityEntry } from '@imapio/api/types'
-import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
-import { Button } from '@imapio/ui/components/button'
-import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
-import { AdminHeader, AdminListSkeleton, AdminLoadError, Cell, ColumnHeads, EmptyLine } from '@/sections/admin-shared'
+import { AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, SearchableSelect, Time } from '@/sections/admin-shared'
+import { DataCell, DataRow, DataTable, Pager, SearchField } from '@/data-table'
+import { matches, usePaged } from '@/list-state'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
+import { useScope } from '@/scope-state'
 import { useT, type TranslationKey } from '@/i18n'
 
 const ACTIONS: Record<string, TranslationKey> = {
@@ -49,30 +50,32 @@ const ACTIONS: Record<string, TranslationKey> = {
   'invitation.remove': 'admin.activity.invitation.remove',
 }
 
-const COLUMNS = '@3xl:grid-cols-[8rem_minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,1.6fr)]'
+const COLUMNS = '@3xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_8rem]'
 
 /** Everyone, as the person filter's first choice; not an id, so it can't clash with one. */
 const EVERYONE = '*'
 
 export function ActivitySection() {
   const t = useT()
-  const id = useId()
+  const { domain } = useScope()
   const users = useAdminLoad(listUsers)
   const [person, setPerson] = useState(EVERYONE)
+  const [search, setSearch] = useState('')
   const [entries, setEntries] = useState<ActivityEntry[] | null>(null)
   const [next, setNext] = useState<string | number | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [moreError, setMoreError] = useState<unknown>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [round, setRound] = useState(0)
+  const user = person === EVERYONE ? undefined : person
 
-  // The first page, again whenever the person changes; an answer a newer request overtook is dropped.
+  // The first page, again whenever a filter changes; an answer a newer request overtook is dropped.
   useEffect(() => {
     let current = true
     setEntries(null)
     setError(null)
     setMoreError(null)
-    listActivity({ user: person === EVERYONE ? undefined : person })
+    listActivity({ user, domain: domain ?? undefined })
       .then((page) => {
         if (!current) return
         setEntries(page.entries)
@@ -85,98 +88,99 @@ export function ActivitySection() {
     return () => {
       current = false
     }
-  }, [person, round])
+  }, [user, domain, round])
 
-  async function loadMore() {
-    if (next === null) return
+  async function loadMore(): Promise<boolean> {
+    if (next === null) return false
     setLoadingMore(true)
     setMoreError(null)
     try {
-      const page = await listActivity({ user: person === EVERYONE ? undefined : person, before: next })
+      const page = await listActivity({ user, domain: domain ?? undefined, before: next })
       setEntries((previous) => [...(previous ?? []), ...page.entries])
       setNext(page.next)
+      return page.entries.length > 0
     } catch (err) {
       console.warn('Loading more activity failed', err)
       setMoreError(err)
+      return false
     } finally {
       setLoadingMore(false)
     }
   }
 
+  const actionText = (entry: ActivityEntry) => (ACTIONS[entry.action] === undefined ? entry.action : t(ACTIONS[entry.action]))
+  const rows = (entries ?? []).filter((entry) => matches(search, entry.target, entry.user.address, actionText(entry)))
+  const { page, pager } = usePaged(rows, `${person}|${domain}|${search}`)
+  // Past the last page loaded, Next fetches the following hundred.
+  const pagerState = {
+    ...pager,
+    more: next !== null,
+    hasNext: pager.hasNext || (next !== null && !loadingMore),
+    next: () => {
+      if (pager.hasNext) pager.next()
+      else
+        void loadMore().then((added) => {
+          if (added) pager.next()
+        })
+    },
+  }
+
   const people = [
     { value: EVERYONE, label: t('admin.activity.everyone') },
-    ...(users.data ?? []).map((user) => ({ value: user.id, label: user.address })),
+    ...(users.data ?? []).map((item) => ({ value: item.id, label: item.address })),
   ]
 
   return (
-    <div className="flex max-w-5xl flex-col gap-6">
-      <AdminHeader title="admin.section.activity" />
+    <Page width="wide">
+      <PageHeader title={t('admin.section.activity')} />
 
-      <div className="flex max-w-sm flex-col gap-1.5">
-        <Label htmlFor={`${id}-person`}>{t('admin.activity.person')}</Label>
-        <Select
-          value={person}
-          disabled={users.data === null}
-          onValueChange={(value) => {
-            if (typeof value === 'string') setPerson(value)
-          }}
-          items={people}
-        >
-          <SelectTrigger id={`${id}-person`} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {people.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                <span className="truncate">{item.label}</span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField label={t('admin.activity.search')} value={search} onChange={setSearch} />
+        <div className="w-full sm:w-64">
+          <SearchableSelect
+            label={t('admin.activity.person')}
+            choices={people}
+            value={person}
+            disabled={users.data === null}
+            searchLabel={t('admin.people.search')}
+            noMatch={t('admin.noMatch')}
+            onChange={setPerson}
+          />
+        </div>
         {users.error !== null && <p className="text-xs text-destructive">{adminErrorText(users.error, 'admin.people.loadFailed')}</p>}
       </div>
 
       {error !== null && <AdminLoadError error={error} fallback="admin.activity.loadFailed" onRetry={() => setRound((value) => value + 1)} />}
       {entries === null && error === null && <AdminListSkeleton rows={4} />}
-      {entries !== null && entries.length === 0 && <EmptyLine>{t('admin.activity.none')}</EmptyLine>}
-      {entries !== null && entries.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <ColumnHeads
-            className={COLUMNS}
-            columns={[t('admin.activity.when'), t('admin.activity.who'), t('admin.activity.what'), t('admin.activity.target')]}
-          />
-          <ul className="flex flex-col gap-1">
-            {entries.map((entry) => (
-              <li key={entry.id} className={`grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border p-3 text-sm @3xl:items-center ${COLUMNS}`}>
-                <Cell label={t('admin.activity.when')}>
-                  <time dateTime={entry.at} title={formatFullDate(entry.at)} className="tabular-nums">
-                    {formatMessageDate(entry.at)}
-                  </time>
-                </Cell>
-                <Cell label={t('admin.activity.who')}>
-                  <span className="break-all">{entry.user.address}</span>
-                </Cell>
-                <Cell label={t('admin.activity.what')}>
-                  <span>{ACTIONS[entry.action] === undefined ? entry.action : t(ACTIONS[entry.action])}</span>
-                </Cell>
-                <Cell label={t('admin.activity.target')} className="col-span-2 @3xl:col-span-1">
+      {entries !== null && rows.length === 0 && <EmptyLine>{search ? t('admin.noMatch') : t('admin.activity.none')}</EmptyLine>}
+      {rows.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <DataTable
+            label={t('admin.section.activity')}
+            columns={COLUMNS}
+            heads={[t('admin.activity.what'), t('admin.activity.target'), t('admin.activity.who'), t('admin.activity.when')]}
+          >
+            {page.map((entry) => (
+              <DataRow key={entry.id} columns={COLUMNS}>
+                <DataCell kind="main">
+                  <span className="font-medium">{actionText(entry)}</span>
+                </DataCell>
+                <DataCell label={t('admin.activity.target')}>
                   <span className="break-all">{entry.target}</span>
-                </Cell>
-              </li>
+                </DataCell>
+                <DataCell label={t('admin.activity.who')}>
+                  <span className="break-all text-muted-foreground">{entry.user.address}</span>
+                </DataCell>
+                <DataCell label={t('admin.activity.when')}>
+                  <Time at={entry.at} className="text-xs" />
+                </DataCell>
+              </DataRow>
             ))}
-          </ul>
-          {moreError !== null && (
-            <Notice tone="danger" className="mt-2 max-w-2xl">
-              {adminErrorText(moreError, 'admin.activity.loadFailed')}
-            </Notice>
-          )}
-          {next !== null && (
-            <Button type="button" variant="outline" className="mt-2 self-start" disabled={loadingMore} onClick={() => void loadMore()}>
-              {loadingMore ? t('admin.loading') : t('admin.activity.loadMore')}
-            </Button>
-          )}
+          </DataTable>
+          {moreError !== null && <Notice tone="danger">{adminErrorText(moreError, 'admin.activity.loadFailed')}</Notice>}
+          <Pager state={pagerState} />
         </div>
       )}
-    </div>
+    </Page>
   )
 }

@@ -201,6 +201,7 @@ export {
   retryQueued,
   setQueuedHeld,
   removeQueued,
+  queueAction,
   listQueueHistory,
   listBlocklists,
   getDeliverabilityReports,

@@ -16,7 +16,7 @@ import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { TooltipProvider } from '@imapio/ui/components/tooltip'
 import { getLanguage, subscribeLanguage } from '@/i18n'
 import { AdminShell, NotAdministrator } from '@/shell'
-import { SECTIONS } from '@/section-list'
+import { MOVED, SECTIONS } from '@/section-list'
 import { applyTheme, useTheme } from '@/device-prefs'
 
 /** `<html lang dir>` and the components' reading direction follow the language showing. */
@@ -83,6 +83,9 @@ export function App() {
                       <Route key={section.path} path={section.path} element={<section.Component />} />
                     ),
                   )}
+                  {MOVED.map((move) => (
+                    <Route key={move.from} path={move.from} element={<Navigate to={move.to} replace />} />
+                  ))}
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>
               </Routes>
