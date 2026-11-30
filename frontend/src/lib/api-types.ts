@@ -317,6 +317,13 @@ export type ApiErrorCode =
   | 'revoked'
   // Assistant sign-in consent
   | 'request_expired'
+  // Administration of the bundled mail server
+  | 'mail_server_unavailable'
+  | 'exists'
+  | 'domain_not_empty'
+  | 'last_administrator'
+  | 'confirm_mismatch'
+  | 'provider_test_failed'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -325,6 +332,8 @@ export interface ApiErrorBody {
   rejected?: Record<string, string>
   /** Only on `wrong_address`: where this mailbox signs in. */
   signInAt?: string
+  /** Only on `provider_test_failed`: what the provider refused. */
+  problem?: ProviderProblem
 }
 
 /** Mirrors the send request shape (docs/api/compose-and-drafts.md#send). */
@@ -534,6 +543,8 @@ export type AccountSignIn = 'password' | SignInProvider
 export interface AccountFeatures {
   filters: boolean
   autoReply: boolean
+  /** `server`: the account's mail server doesn't offer what's off. Absent otherwise. */
+  reason?: 'server'
 }
 
 /** `GET /api/v1/auth/options`: what the sign-in screen offers. */
@@ -878,4 +889,103 @@ export interface ConsentRequest {
 /** Approve and deny both answer where to send the browser back to the assistant. */
 export interface ConsentAnswer {
   redirect: string
+}
+
+// Administration of the bundled mail server (docs/api/administration.md).
+
+/** `GET /api/v1/admin/domains`, one entry. */
+export interface AdminDomain {
+  domain: string
+  /** The domain's records are set and pass their checks. */
+  ready: boolean
+  /** How many mailboxes it has. */
+  mailboxes: number
+}
+
+/** One area of a domain's DNS check. */
+export interface DomainCheck {
+  area: string
+  ok: boolean
+  errors: string[]
+  warnings: string[]
+  instructions: string[]
+}
+
+/** `GET /api/v1/admin/domains/{domain}/records`. */
+export interface DomainRecords {
+  /** Each record as it goes in the zone file. */
+  records: string[]
+  checks: DomainCheck[]
+}
+
+/** `GET /api/v1/admin/mailboxes?domain=`, one entry. */
+export interface AdminMailbox {
+  address: string
+  /** Its extra addresses. */
+  addresses: string[]
+  disabled: boolean
+}
+
+/** `GET /api/v1/admin/aliases?domain=`, one entry; also the body of POST and PUT. */
+export interface AdminAlias {
+  address: string
+  members: string[]
+  /** Anyone may post to it, not only its members. */
+  public: boolean
+}
+
+/** Where a brand's or provider's settings come from. */
+export type AdminSettingSource = 'dashboard' | 'file' | 'none'
+
+/** `GET /api/v1/admin/brands/{domain}`. */
+export interface AdminBrand {
+  name: string
+  /** `null` when the brand sets none. */
+  accent: string | null
+  /** `null` when the brand sets none. */
+  radius: string | null
+  logoUrl: string | null
+  source: AdminSettingSource
+}
+
+/** The fields of `PUT /api/v1/admin/brands/{domain}`, sent as multipart with an optional `logo`. */
+export interface AdminBrandFields {
+  name: string
+  accent: string
+  /** A CSS length; left out for the default. */
+  radius?: string
+  /** Drops the stored logo. */
+  removeLogo?: boolean
+}
+
+/** `GET /api/v1/admin/providers`, one entry. */
+export interface AdminProvider {
+  provider: SignInProvider
+  configured: boolean
+  source: AdminSettingSource
+  /** `null` when the provider is not set up. */
+  clientId: string | null
+  /** Microsoft's tenant; null for Google. */
+  tenant: string | null
+  /** When the stored secret was set; null without one. */
+  secretSetAt: string | null
+  redirectUris: string[]
+  consoleUrl: string
+}
+
+/** What a provider refused: the client id, the secret, or it couldn't be reached. */
+export type ProviderProblem = 'client_id' | 'secret' | 'unreachable'
+
+/** `POST /api/v1/admin/providers/{provider}/test`. */
+export interface ProviderTestResult {
+  ok: boolean
+  problem: ProviderProblem | null
+}
+
+/** The body of `POST .../test` and `PUT /api/v1/admin/providers/{provider}`; `secret` left out keeps the stored one. */
+export interface ProviderSettings {
+  clientId: string
+  secret?: string
+  /** Microsoft's tenant; null for Google. */
+  tenant: string | null
 }

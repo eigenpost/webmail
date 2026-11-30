@@ -2,7 +2,7 @@
 // reporters that tell the app when Imapio or a mail server stops answering.
 import { getLanguage, t, type TranslationKey } from '@/i18n'
 import { SOURCE_LANGUAGE } from '@/i18n/languages'
-import type { ApiErrorBody, ApiErrorCode, SessionResponse } from '@/lib/api-types'
+import type { ApiErrorBody, ApiErrorCode, ProviderProblem, SessionResponse } from '@/lib/api-types'
 import { setSignedInBrand } from '@/lib/brand'
 import { beginAsking } from '@/lib/mail-cache/request-activity'
 import { noteAnswer } from '@/lib/offline-session'
@@ -19,6 +19,8 @@ export class ApiError extends Error {
   readonly retryAfterSeconds: number | undefined
   /** On `wrong_address`, where this mailbox signs in. */
   readonly signInAt: string | undefined
+  /** On `provider_test_failed`, what the provider refused. */
+  readonly problem: ProviderProblem | undefined
 
   constructor({
     status,
@@ -27,6 +29,7 @@ export class ApiError extends Error {
     rejected,
     retryAfterSeconds,
     signInAt,
+    problem,
   }: {
     status: number
     code: ApiErrorCode | undefined
@@ -34,6 +37,7 @@ export class ApiError extends Error {
     rejected?: Record<string, string>
     retryAfterSeconds?: number
     signInAt?: string
+    problem?: ProviderProblem
   }) {
     super(message)
     this.name = 'ApiError'
@@ -42,6 +46,7 @@ export class ApiError extends Error {
     this.rejected = rejected
     this.retryAfterSeconds = retryAfterSeconds
     this.signInAt = signInAt
+    this.problem = problem
   }
 }
 
@@ -408,6 +413,7 @@ export async function throwApiError(response: Response): Promise<never> {
       rejected: parsed.rejected,
       retryAfterSeconds: retryAfter,
       signInAt: parsed.signInAt,
+      problem: parsed.problem,
     })
   }
 
