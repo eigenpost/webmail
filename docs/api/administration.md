@@ -9,10 +9,11 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 
 | Method and path | Body / answer |
 |---|---|
-| `GET domains` | `[{domain, ready, mailboxes}]` |
+| `GET domains` | `[{domain, ready, checkedAt, mailboxes, disabled, catchAll}]`; never checks DNS |
 | `POST domains` | `{domain}` → 201; creates `postmaster@` |
 | `DELETE domains/{domain}` | 409 `domain_not_empty` while it has mailboxes |
-| `GET domains/{domain}/records` | `{records: [string], checks: [{area, ok, errors[], warnings[], instructions[]}]}` |
+| `GET domains/{domain}/records` | `{records: [string]}`; no check |
+| `GET domains/{domain}/checks` | `{ready, checkedAt, checks: [{area, ok, errors[], warnings[], instructions[]}]}`; `POST` checks afresh |
 | `GET mailboxes?domain=` | `[{address, addresses[], disabled}]` |
 | `POST mailboxes` | `{address, password}` → 201, or `{address, invite: email}` → 201 with the invitation |
 | `POST mailboxes/{address}/password` | `{password}` → 204 |
@@ -48,11 +49,16 @@ Answers in detail:
 - Providers: `tenant` is `null` for Google; `clientId` and `secretSetAt` are `null` when it isn't set up. `POST providers/{provider}/test` without `secret` tests the stored
   one (`problem: "secret"` when none is stored).
 - `GET domains`: `ready` is true when mox's required checks (`reverse_dns`, `mx`, `tls`, `spf`, `dkim`,
-  `dmarc`) have no errors, from a result up to 5 minutes old; `mailboxes` counts every mailbox with any
-  address in the domain (what blocks removing it), so it can exceed the domain's own list.
-- `GET domains/{domain}/records` checks afresh. `records` are record lines only, each one string (DKIM
-  joined). `checks[].area` is one of `dnssec`, `reverse_dns`, `mx`, `tls`, `dane`, `spf`, `dkim`, `dmarc`,
-  `host_tls_rpt`, `domain_tls_rpt`, `mta_sts`, `srv`, `autoconfig`, `autodiscover`.
+  `dmarc`) have no errors. `ready` and `checkedAt` are the last result, `null` when never checked; the answer
+  never waits on DNS. A domain whose result is missing or over 5 minutes old is checked in the background (at
+  most 4 at once, one per domain). `mailboxes` counts every mailbox with any address in the domain (what
+  blocks removing it), so it can exceed the domain's own list. `catchAll` is the mailbox taking mail for
+  unknown addresses, or `null`.
+- `GET domains/{domain}/checks` answers the last result when under 5 minutes old, else checks and waits;
+  requests for the same domain share one check. `POST` always checks afresh. `records` are record lines
+  only, each one string (DKIM joined). `checks[].area` is one of `dnssec`, `reverse_dns`, `mx`, `tls`,
+  `dane`, `spf`, `dkim`, `dmarc`, `host_tls_rpt`, `domain_tls_rpt`, `mta_sts`, `srv`, `autoconfig`,
+  `autodiscover`.
 - The `postmaster@` mailbox a domain is created with belongs to the domain: not listed, not counted, removed
   with it.
 - A body or path that fails validation, or a refusal from the mail server, answers `400 invalid_request` with
@@ -60,5 +66,91 @@ Answers in detail:
   `409 exists` (invitations too).
 - An install without a bundled mail server answers `404 not_found` on the domain, mailbox and alias routes;
   the dashboard shows "No mail server to manage" there.
+
+Times are RFC 3339 UTC strings. Every change is written to the activity log (below) and the server log.
+
+## Domains
+
+| Method and path | Body / answer |
+|---|---|
+| `PUT domains/{domain}/catch-all` | `{mailbox: address \| null}` → 204. The mailbox must exist (`400 invalid_request`, `field: "mailbox"`). |
+| `POST domains/{domain}/disabled` | `{disabled: bool, confirm?: domain}` → 204. Turning off needs `confirm` equal to the domain (`400 confirm_mismatch`). A domain that's off refuses mail in and out. |
+| `GET domains/{domain}/client-settings` | `{imap: {host, port, security}, smtp: {host, port, security}}`, `security` one of `tls`, `starttls` |
+
+## Mailboxes
+
+| Method and path | Body / answer |
+|---|---|
+| `GET mailboxes?domain=&q=` | as 047; `q` filters by any address containing it, case-insensitive |
+| `GET mailboxes/{address}` | `{address, addresses[], disabled, name, storageUsed, storageLimit, sendLimit, newRecipientLimit}` |
+| `PATCH mailboxes/{address}` | `{storageLimit?, sendLimit?, newRecipientLimit?}` → the mailbox |
+| `GET mailboxes/{address}/sign-ins` | `[sign-in]`, newest first, at most 50 |
+
+- Sizes in bytes. `storageLimit` `0` is none; `sendLimit` is messages per day, `newRecipientLimit` first-time
+  recipients per day, `0` none. `name` is `""` when unset (read-only here).
+
+## Sign-ins
+
+`GET sign-ins?result=failed|all` → `[sign-in]`, failed first then newest, at most 200.
+
+A sign-in: `{address, result, at, firstAt, count, remoteIp, protocol, mechanism, userAgent}`. `result` is
+`ok` or the mail server's failure (`badcreds`, `badprotocol`, `ratelimited`, `aborted`, `error`, …); the
+attempt is grouped as the mail server groups it, so `count` attempts between `firstAt` and `at`.
+
+## Outgoing mail
+
+| Method and path | Body / answer |
+|---|---|
+| `GET queue` | `[{id, from, to, subject, size, queuedAt, attempts, maxAttempts, nextAttemptAt, lastAttemptAt, lastError, held}]` |
+| `POST queue/{id}/retry` | → 204, tries now |
+| `POST queue/{id}/held` | `{held: bool}` → 204 |
+| `DELETE queue/{id}` | → 204, removed without a bounce |
+| `GET queue/history?days=7` | `[{id, from, to, subject, finishedAt, delivered, attempts, lastError}]`, failed first, then newest; `days` 1–30 |
+
+`id` is the mail server's number, as a string. `lastError` is `null` or one line. A message gone meanwhile:
+`404 not_found`.
+
+## Deliverability
+
+| Method and path | Answer |
+|---|---|
+| `GET deliverability/blocklists` | `[{ip, list, listed, detail}]`; `[]` when the server checks none |
+| `GET deliverability/reports?domain=&days=30` | `{dmarc: [{reporter, messages, passed, failed}], tls: [{reporter, succeeded, failed}]}` |
+
+## Overview and the app
+
+| Method and path | Answer |
+|---|---|
+| `GET overview` | `{counts: {domains, mailboxes, aliases, administrators, queued}, attention: [item], version}` |
+| `GET app` | `{webmailUrl, version}` — also for administrators without a bundled server; `version` `null` then |
+
+An attention item: `{kind, target, count}`, `kind` one of `domain_not_ready` (target the domain),
+`domain_unchecked`, `queue_failing` (count of messages with a last error), `blocklisted` (target the list),
+`sign_in_failures` (count of failed sign-ins in the last hour, when at least 20). `target` is `null` when
+not applicable. Overview never waits on DNS: domain items come from the last results.
+
+`webmailUrl` is the operator file's top-level `webmail` address, or `null` when unset.
+
+## Administrators
+
+| Method and path | Body / answer |
+|---|---|
+| `GET users` | `[{id, address, administrator, twoFactor, createdAt}]`, administrators first then by address |
+| `PUT users/{id}/administrator` | `{administrator: bool}` → 204; `409 last_administrator` when it would leave none |
+| `POST users/{id}/2fa/disable` | as today |
+| `POST users/{id}/sign-out` | → 204, ends every session of that person; on oneself, this session too |
+
+## Activity
+
+`GET activity?user=&before=` → `{entries: [{id, at, user: {id, address}, action, target}], next}`, newest
+first, 100 a page; `next` is the `before` value for the next page, or `null`. Kept 90 days.
+
+`action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`,
+`mailbox.add`, `mailbox.invite`, `mailbox.password`, `mailbox.disable`, `mailbox.enable`, `mailbox.remove`,
+`mailbox.limits`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
+`brand.set`, `brand.remove`, `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
+`queue.release`, `queue.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,
+`user.sign_out`, `invitation.add`, `invitation.resend`, `invitation.remove`. `target` is the address,
+domain, provider, queue id or person's address. Never a password, secret or message content.
 
 Which server serves an address, with its test vectors: [server-config.md](server-config.md#the-bundled-mail-server).

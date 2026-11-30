@@ -128,7 +128,8 @@ admin:
 The dashboard is its own app at these hosts, with its own sign-in ([pages-and-branding.md](pages-and-branding.md#the-admin-app)).
 Any host names work, on any domain: a subdomain of the mail domain or a client's own domain. Each needs a DNS
 record pointing at the server and a certificate; with the bundled server, the install adds them to mox. The
-install suggests `admin.<domain>`; the dev config uses `admin.localhost`.
+install suggests `admin.<domain>`; the dev config uses `admin.localhost`. The admin app's Open webmail goes to the top-level
+`webmail` address; without it, Open webmail shows disabled.
 
 ### Test vectors: bundled routing
 
