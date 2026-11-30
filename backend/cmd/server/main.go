@@ -231,7 +231,9 @@ func main() {
 
 		// The client IP the limits count comes from X-Forwarded-For only on
 		// connections from a trustProxy range.
-		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies(), api.WithTrustedProxies(operatorConfig.TrustedProxies()), api.WithBrands(brands.BrandFor)))
+		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies(), api.WithTrustedProxies(operatorConfig.TrustedProxies()), api.WithBrands(brands.BrandFor),
+			// Sign-in on the admin app's host admits administrators only.
+			api.WithAdminHost(operatorConfig.IsAdminHost)))
 
 		// Every access-token request is checked against the sign-in lists
 		// loaded at this start; a refused User's sessions end. Session
@@ -733,26 +735,27 @@ func main() {
 	mux.Handle("GET /brand/icon/{hash}", brandHandler)
 	mux.Handle("GET /manifest.webmanifest", brandHandler)
 	mux.Handle("GET /apple-touch-icon.png", brandHandler)
-	switch {
-	case webDir != "" && devFrontend != "":
-		logger.Error("IMAPIO_WEB_DIR and IMAPIO_DEV_FRONTEND cannot both be set")
+	webmail, err := siteHandler(logger, "the frontend", "IMAPIO_WEB_DIR", "IMAPIO_DEV_FRONTEND", webDir, devFrontend)
+	if err != nil {
+		logger.Error("cannot serve the frontend", "error", err)
 		os.Exit(1)
-	case webDir != "":
-		site, err := web.Handler(webDir)
+	}
+	// The admin app, on its own host: a session there is its own, since the
+	// session cookie names no domain.
+	var adminSite http.Handler
+	if adminHosts := operatorConfig.AdminHosts(); len(adminHosts) > 0 {
+		adminSite, err = siteHandler(logger, "the admin app", "IMAPIO_ADMIN_WEB_DIR", "IMAPIO_DEV_ADMIN_FRONTEND",
+			os.Getenv("IMAPIO_ADMIN_WEB_DIR"), os.Getenv("IMAPIO_DEV_ADMIN_FRONTEND"))
 		if err != nil {
-			logger.Error("cannot serve the frontend (IMAPIO_WEB_DIR)", "error", err)
+			logger.Error("cannot serve the admin app", "error", err)
 			os.Exit(1)
 		}
-		mux.Handle("/", site)
-		logger.Info("serving the frontend", "dir", webDir)
-	case devFrontend != "":
-		site, err := web.DevProxy(devFrontend, logger)
-		if err != nil {
-			logger.Error("cannot proxy the frontend (IMAPIO_DEV_FRONTEND)", "error", err)
-			os.Exit(1)
+		if adminSite == nil {
+			logger.Warn("admin.hosts is set but neither IMAPIO_ADMIN_WEB_DIR nor IMAPIO_DEV_ADMIN_FRONTEND is: the admin hosts have no pages", "hosts", adminHosts)
 		}
-		mux.Handle("/", site)
-		logger.Info("proxying the frontend", "target", devFrontend)
+	}
+	if webmail != nil || adminSite != nil {
+		mux.Handle("/", web.ByHost(operatorConfig.IsAdminHost, adminSite, webmail))
 	}
 
 	srv := api.NewServer(addr, web.SecurityHeaders(api.WithClientAddress(operatorConfig.TrustedProxies(), mux)))
@@ -824,4 +827,29 @@ func main() {
 		stop()
 		os.Exit(exitCode)
 	}
+}
+
+// siteHandler serves one app's pages: its build from dir, or its dev server
+// at dev; nil when neither is set. what, dirVar and devVar name it in logs
+// and errors.
+func siteHandler(logger *slog.Logger, what, dirVar, devVar, dir, dev string) (http.Handler, error) {
+	switch {
+	case dir != "" && dev != "":
+		return nil, fmt.Errorf("%s and %s cannot both be set", dirVar, devVar)
+	case dir != "":
+		site, err := web.Handler(dir)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", dirVar, err)
+		}
+		logger.Info("serving "+what, "dir", dir)
+		return site, nil
+	case dev != "":
+		site, err := web.DevProxy(dev, logger)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", devVar, err)
+		}
+		logger.Info("proxying "+what, "target", dev)
+		return site, nil
+	}
+	return nil, nil
 }

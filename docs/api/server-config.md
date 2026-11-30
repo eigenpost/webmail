@@ -118,6 +118,18 @@ its own lists.
 | alice@example.org | `example.org` | refused |
 | alice@example.org | no `bundled` block | refused |
 
+### The admin app
+
+```yaml
+admin:
+  hosts: ["admin.example.com", "manage.example.org"]   # the admin app's addresses; empty or absent = no admin app
+```
+
+The dashboard is its own app at these hosts, with its own sign-in ([pages-and-branding.md](pages-and-branding.md#the-admin-app)).
+Any host names work, on any domain: a subdomain of the mail domain or a client's own domain. Each needs a DNS
+record pointing at the server and a certificate; with the bundled server, the install adds them to mox. The
+install suggests `admin.<domain>`; the dev config uses `admin.localhost`.
+
 ### Test vectors: bundled routing
 
 | `servers` | Bundled domains | Address | Served by |

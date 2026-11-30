@@ -127,3 +127,9 @@ assistants:
 #   smtp: {host: "mox", port: 587, tls: "none"}
 #   admin: "http://mox:1080/admin/"
 #   adminPasswordFile: /run/secrets/mox-admin-password
+
+# The admin app: the dashboard for domains, mailboxes, brands and sign-in providers, at its own addresses,
+# on any domain. Only administrators sign in there, and its session is separate from the webmail's. Each
+# host needs a DNS record and a certificate. Empty or absent: no admin app.
+# admin:
+#   hosts: ["admin.example.com", "manage.example.org"]

@@ -33,6 +33,11 @@ bundled:
   admin: "http://mox:1080/admin/"
   adminPasswordFile: dev-mox-admin-password
 
+# The admin app, at http://admin.localhost:8080 (browsers send *.localhost to this machine). Only
+# administrators sign in there; its session is its own.
+admin:
+  hosts: ["admin.localhost"]
+
 # Imapio's own mail (reset and confirmation links) goes through Greenmail, so it is read by
 # signing in as test@example.com. Use that as the recovery address.
 webmail: "http://localhost:8080"

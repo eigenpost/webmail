@@ -15,6 +15,34 @@ sign-in. This file also lists what the app keeps in the browser.
 | `GET /sw.js` | The service worker built with the frontend | `no-store` |
 | `GET /healthz` | `200` while the server runs and its database answers (within 2 s), else `503`; for container health checks | |
 
+## The admin app
+
+With `admin.hosts` set ([server-config.md](server-config.md#the-admin-app)), a request whose host is one of them
+gets the admin app's page and assets; every other host gets the webmail. `/api/v1` answers the same on both.
+
+- Sessions are per host: the session cookie has no `Domain`, so signing in on one host never signs in on the
+  other.
+- Every sign-in on an admin host admits administrators only: `POST /api/v1/auth/login` and the two-factor step
+  answer anyone else `403 administrator_required`, and Google or Microsoft sign-in ends with that refusal; no
+  session is made. Adding or re-signing a mail account through a provider isn't offered there.
+- The webmail host serves no administration pages; the `/api/v1/admin/` routes still check the role, not the
+  host.
+- Without `admin.hosts`, no host serves the admin app.
+
+### Test vectors: which app a host gets
+
+`admin.hosts` is `["admin.example.com", "manage.example.org"]`.
+
+| Request host | Page |
+|---|---|
+| `admin.example.com` | admin app |
+| `ADMIN.example.com` | admin app |
+| `admin.example.com:8080` | admin app |
+| `mail.example.com` | webmail |
+| `example.com` | webmail |
+| `manage.example.org` | admin app |
+| `admin.example.org` | webmail |
+
 ## Branding
 
 An operator may give each domain a brand: a name, a logo, an accent colour, surfaces and a corner radius. The brand

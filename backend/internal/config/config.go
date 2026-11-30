@@ -146,8 +146,10 @@ type Config struct {
 	// providers holds the configured sign-in providers by name.
 	providers map[string]*Provider
 	// bundled is the mail server installed beside Imapio, nil for none.
-	bundled  *Bundled
-	warnings []string
+	bundled *Bundled
+	// adminHosts are the admin app's hosts, none for no admin app.
+	adminHosts []string
+	warnings   []string
 }
 
 // Assistants is the operator's switch and limits for assistant connections.
@@ -557,6 +559,7 @@ type rawConfig struct {
 	Assistants *rawAssistants `yaml:"assistants"`
 	Providers  *rawProviders  `yaml:"providers"`
 	Bundled    *rawBundled    `yaml:"bundled"`
+	Admin      *rawAdmin      `yaml:"admin"`
 }
 
 type rawAssistants struct {
@@ -704,6 +707,9 @@ func (r rawConfig) build() (*Config, error) {
 		return nil, err
 	}
 	if c.bundled, err = buildBundled(r.Bundled); err != nil {
+		return nil, err
+	}
+	if c.adminHosts, err = buildAdmin(r.Admin); err != nil {
 		return nil, err
 	}
 

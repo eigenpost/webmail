@@ -100,6 +100,11 @@ func (s *service) completeTwoFactorLogin(ctx context.Context, pendingLoginToken,
 	if err != nil {
 		return LoginResult{}, false, fmt.Errorf("auth: complete two-factor login: %w", err)
 	}
+	if IsAdministratorsOnly(ctx) && !user.IsAdministrator {
+		s.consumePendingLogin(pendingLoginToken)
+		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the admin app admits administrators only", "userID", userID)
+		return LoginResult{}, false, ErrNotAdministrator
+	}
 	if subject := user.SignInSubject(); !s.signInAllowed(subject) {
 		s.consumePendingLogin(pendingLoginToken)
 		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the sign-in lists do not allow the user", "domain", domainOf(subject))

@@ -29,6 +29,8 @@ func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers *pro
 		SecureCookies: secureCookies,
 		TrustProxy:    cfg.TrustedProxies(),
 		Webmail:       cfg.WebmailAtHost,
+		// On the admin app only administrators sign in, and no account is added there.
+		IsAdminHost: cfg.IsAdminHost,
 	}
 	handler := h.Handler()
 	mux.Handle("GET /api/v1/auth/providers/", handler)

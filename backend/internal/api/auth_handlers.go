@@ -29,8 +29,8 @@ func NewAuthHandlers(service auth.Service, secureCookies bool, opts ...AuthHandl
 	}
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /api/v1/auth/login", handleLogin(service, secureCookies, o.trustProxy))
-	mux.HandleFunc("POST /api/v1/auth/login/2fa", handleCompleteTwoFactorLogin(service, secureCookies, o.trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/login", o.adminOnlyOnAdminHost(handleLogin(service, secureCookies, o.trustProxy)))
+	mux.HandleFunc("POST /api/v1/auth/login/2fa", o.adminOnlyOnAdminHost(handleCompleteTwoFactorLogin(service, secureCookies, o.trustProxy)))
 	mux.HandleFunc("POST /api/v1/auth/logout", handleLogout(service, secureCookies))
 	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service, secureCookies, o.brandFor))
 
@@ -41,8 +41,31 @@ func NewAuthHandlers(service auth.Service, secureCookies bool, opts ...AuthHandl
 type AuthHandlerOption func(*authHandlerOptions)
 
 type authHandlerOptions struct {
-	trustProxy []netip.Prefix
-	brandFor   func(domain string) *config.Brand
+	trustProxy  []netip.Prefix
+	brandFor    func(domain string) *config.Brand
+	isAdminHost func(host string) bool
+}
+
+// WithAdminHost names the admin app's host: sign-in there admits
+// administrators only.
+func WithAdminHost(isAdminHost func(host string) bool) AuthHandlerOption {
+	return func(o *authHandlerOptions) { o.isAdminHost = isAdminHost }
+}
+
+// adminOnlyOnAdminHost marks a sign-in that came to the admin host as one
+// only administrators may finish.
+func (o authHandlerOptions) adminOnlyOnAdminHost(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if o.isAdminHost != nil && o.isAdminHost(r.Host) {
+			r = r.WithContext(auth.AdministratorsOnly(r.Context()))
+		}
+		next(w, r)
+	}
+}
+
+// writeAdministratorRequired answers a sign-in the admin app refuses.
+func writeAdministratorRequired(w http.ResponseWriter) {
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": "administrator_required", "message": "administrators only"})
 }
 
 // WithBrands gives the session response each mail domain's brand.
@@ -101,6 +124,8 @@ func writeLoginOutcome(w http.ResponseWriter, result auth.LoginResult, err error
 		var tooMany *auth.ErrTooManyAttempts
 		var wrongAddress *auth.ErrWrongAddress
 		switch {
+		case errors.Is(err, auth.ErrNotAdministrator):
+			writeAdministratorRequired(w)
 		case errors.As(err, &wrongAddress):
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"error": "wrong_address", "message": "This mailbox signs in at its own address.", "signInAt": wrongAddress.SignInAt,
@@ -164,6 +189,10 @@ func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool, trus
 		var tooMany *auth.ErrTooManyAttempts
 		if errors.As(err, &tooMany) {
 			writeTooManyAttempts(w, tooMany)
+			return
+		}
+		if errors.Is(err, auth.ErrNotAdministrator) {
+			writeAdministratorRequired(w)
 			return
 		}
 		if err != nil {

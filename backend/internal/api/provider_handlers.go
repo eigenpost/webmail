@@ -62,7 +62,11 @@ type ProviderHandlers struct {
 	Webmail func(host string) (string, bool)
 	// MatchLimit counts address lookups that need DNS, per client.
 	MatchLimit *auth.Limiter
-	Now        func() time.Time
+	// IsAdminHost reports whether a host is one of the admin app's, where
+	// only administrators sign in and no account is added or renewed. Nil
+	// means there is no admin app.
+	IsAdminHost func(host string) bool
+	Now         func() time.Time
 }
 
 // providerFlow is what the flow cookie carries, sealed: the state, PKCE
@@ -153,6 +157,10 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	flow := providerFlow{Provider: name, Intent: q.Get("intent"), Email: strings.TrimSpace(q.Get("email")), Account: q.Get("account"), Host: r.Host}
+	if h.onAdminHost(r) && flow.Intent != intentSignIn {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "the admin app only signs in"})
+		return
+	}
 	switch flow.Intent {
 	case intentSignIn:
 	case intentAdd, intentReauth, intentSwitch:
@@ -190,6 +198,11 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 	// turns out to need a grant is asked again, with consent (refused).
 	flow.Consent = flow.Intent != intentSignIn
 	h.redirectToProvider(w, r, p, flow)
+}
+
+// onAdminHost reports whether the request came to one of the admin app's hosts.
+func (h *ProviderHandlers) onAdminHost(r *http.Request) bool {
+	return h.IsAdminHost != nil && h.IsAdminHost(r.Host)
 }
 
 // redirectToProvider sets the flow cookie for flow, with new secrets, and
@@ -371,9 +384,17 @@ func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 		Host:         r.Host,
 	}
 
+	if h.onAdminHost(r) && flow.Intent != intentSignIn {
+		h.fail(w, r, flow, "expired")
+		return
+	}
 	switch flow.Intent {
 	case intentSignIn:
-		result, err := h.Service.ProviderSignIn(r.Context(), login)
+		ctx := r.Context()
+		if h.onAdminHost(r) {
+			ctx = auth.AdministratorsOnly(ctx)
+		}
+		result, err := h.Service.ProviderSignIn(ctx, login)
 		var twoFactor *auth.ErrTwoFactorRequired
 		switch {
 		case errors.As(err, &twoFactor):
@@ -415,6 +436,8 @@ func (h *ProviderHandlers) refused(w http.ResponseWriter, r *http.Request, p *pr
 	var wrong *auth.ErrWrongAddress
 	var unavailable *imap.ErrUnavailable
 	switch {
+	case errors.Is(err, auth.ErrNotAdministrator):
+		h.fail(w, r, flow, "administrator_required")
 	case errors.Is(err, auth.ErrProviderGrantNeeded) && !flow.Consent:
 		flow.Consent = true
 		h.redirectToProvider(w, r, p, flow)

@@ -109,6 +109,24 @@ func (s *service) promoteBootstrapAdmin(ctx context.Context, user User) (User, e
 	return user, nil
 }
 
+// administratorsOnlyKey marks a sign-in that only administrators may finish.
+type administratorsOnlyKey struct{}
+
+// AdministratorsOnly marks ctx's sign-in as one only administrators may
+// finish: the admin app's. Login and CompleteTwoFactorLogin then answer
+// anyone else ErrNotAdministrator before any session or pending sign-in
+// exists. A request-scoped mark rather than a parameter, since it is the
+// request's host that decides.
+func AdministratorsOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, administratorsOnlyKey{}, true)
+}
+
+// IsAdministratorsOnly reports whether ctx carries AdministratorsOnly's mark.
+func IsAdministratorsOnly(ctx context.Context) bool {
+	only, _ := ctx.Value(administratorsOnlyKey{}).(bool)
+	return only
+}
+
 // RequireAdministrator implements Service.RequireAdministrator.
 func (s *service) RequireAdministrator(ctx context.Context, userID string) error {
 	_, err := s.requireAdministrator(ctx, userID)
