@@ -142,12 +142,12 @@ export function ActivitySection() {
             choices={people}
             value={person}
             disabled={users.data === null}
-            searchLabel={t('admin.people.search')}
+            searchLabel={t('admin.users.search')}
             noMatch={t('admin.noMatch')}
             onChange={setPerson}
           />
         </div>
-        {users.error !== null && <p className="text-xs text-destructive">{adminErrorText(users.error, 'admin.people.loadFailed')}</p>}
+        {users.error !== null && <p className="text-xs text-destructive">{adminErrorText(users.error, 'admin.users.loadFailed')}</p>}
       </div>
 
       {error !== null && <AdminLoadError error={error} fallback="admin.activity.loadFailed" onRetry={() => setRound((value) => value + 1)} />}

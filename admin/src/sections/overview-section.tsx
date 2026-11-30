@@ -62,7 +62,7 @@ export function OverviewSection() {
         { label: t('admin.section.domains'), value: data.counts.domains, to: '/domains' },
         { label: t('admin.section.mailboxes'), value: data.counts.mailboxes, to: '/mailboxes' },
         { label: t('admin.overview.aliases'), value: data.counts.aliases, to: '/addresses' },
-        { label: t('admin.overview.administrators'), value: data.counts.administrators, to: '/people?role=administrators' },
+        { label: t('admin.overview.administrators'), value: data.counts.administrators, to: '/users?role=administrators' },
         { label: t('admin.overview.waiting'), value: data.counts.queued, to: '/outgoing', failing },
       ]
     : []

@@ -249,10 +249,12 @@ function NavUser() {
             {app?.version && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel className="flex items-center gap-2 px-1.5 py-1 text-xs font-normal">
-                  <ServerIcon aria-hidden="true" className="size-3.5" />
-                  <span className="truncate">{t('admin.serverVersion', { version: app.version })}</span>
-                </DropdownMenuLabel>
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="flex items-center gap-2 px-1.5 py-1 text-xs font-normal">
+                    <ServerIcon aria-hidden="true" className="size-3.5" />
+                    <span className="truncate">{t('admin.serverVersion', { version: app.version })}</span>
+                  </DropdownMenuLabel>
+                </DropdownMenuGroup>
               </>
             )}
           </DropdownMenuContent>

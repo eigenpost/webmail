@@ -23,7 +23,7 @@ import { DomainsSection } from '@/sections/domains-section'
 import { MailboxesSection } from '@/sections/mailboxes-section'
 import { OutgoingSection } from '@/sections/outgoing-section'
 import { OverviewSection } from '@/sections/overview-section'
-import { PeopleSection } from '@/sections/people-section'
+import { UsersSection } from '@/sections/users-section'
 import { ProvidersSection } from '@/sections/providers-section'
 import { SignInsSection } from '@/sections/sign-ins-section'
 import type { ScopeKind } from '@/scope-state'
@@ -59,9 +59,9 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
     ],
   },
   {
-    label: 'admin.group.people',
+    label: 'admin.group.access',
     sections: [
-      { path: 'people', label: 'admin.section.people', icon: UsersIcon, Component: PeopleSection, scope: 'all' },
+      { path: 'users', label: 'admin.section.users', icon: UsersIcon, Component: UsersSection, scope: 'all' },
       { path: 'providers', label: 'admin.section.providers', icon: KeyRoundIcon, Component: ProvidersSection, scope: 'none' },
     ],
   },
@@ -83,7 +83,7 @@ export const SECTIONS: readonly Section[] = SECTION_GROUPS.flatMap((group) => gr
 
 /** Old addresses of pages that moved, and where they went. */
 export const MOVED: ReadonlyArray<{ from: string; to: string }> = [
-  { from: 'administrators', to: '/people' },
+  { from: 'administrators', to: '/users' },
   { from: 'invitations', to: '/mailboxes?show=invited' },
   { from: 'recovery', to: '/activity' },
 ]

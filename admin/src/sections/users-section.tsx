@@ -1,9 +1,9 @@
 /**
- * The admin app's People page: everyone with an Imapio sign-in, whether they administer and whether
+ * The admin app's Users page: everyone with an Imapio sign-in, whether they administer and whether
  * two-factor is on, filterable by role. An administrator makes or stops someone being one (never the
  * last), turns off a person's two-factor when they are locked out, or signs them out everywhere; each
  * asks first. Signing oneself out everywhere ends this session too. With a domain chosen in the top
- * bar, only people with an address at it.
+ * bar, only users with an address at it.
  */
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -31,23 +31,23 @@ interface Pending {
 }
 
 const TITLES: Record<Action, TranslationKey> = {
-  grant: 'admin.people.grantTitle',
-  revoke: 'admin.people.revokeTitle',
-  disable2fa: 'admin.people.disable2faTitle',
-  signOut: 'admin.people.signOutTitle',
+  grant: 'admin.users.grantTitle',
+  revoke: 'admin.users.revokeTitle',
+  disable2fa: 'admin.users.disable2faTitle',
+  signOut: 'admin.users.signOutTitle',
 }
 
 const CONFIRMS: Record<Action, TranslationKey> = {
-  grant: 'admin.people.grant',
-  revoke: 'admin.people.revoke',
-  disable2fa: 'admin.people.disable2fa',
-  signOut: 'admin.people.signOut',
+  grant: 'admin.users.grant',
+  revoke: 'admin.users.revoke',
+  disable2fa: 'admin.users.disable2fa',
+  signOut: 'admin.users.signOut',
 }
 
 type Role = 'all' | 'administrators' | 'members'
 const ROLES: readonly Role[] = ['all', 'administrators', 'members']
 
-export function PeopleSection() {
+export function UsersSection() {
   const t = useT()
   const notify = useNotify()
   const { session, setUnauthenticated } = useSession()
@@ -75,7 +75,7 @@ export function PeopleSection() {
   const action = kept?.action ?? 'grant'
   const self = kept !== null && kept.user.id === selfId
   const warning: TranslationKey | null =
-    action === 'revoke' && self ? 'admin.people.revokeSelf' : action === 'signOut' && self ? 'admin.people.signOutSelf' : action === 'disable2fa' ? 'admin.people.disable2faWarning' : null
+    action === 'revoke' && self ? 'admin.users.revokeSelf' : action === 'signOut' && self ? 'admin.users.signOutSelf' : action === 'disable2fa' ? 'admin.users.disable2faWarning' : null
 
   async function confirm() {
     if (pending === null) return
@@ -86,7 +86,7 @@ export function PeopleSection() {
       else if (what === 'disable2fa') await adminDisableTwoFactor(user.id)
       else await signOutUser(user.id)
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'last_administrator') throw new ApiError({ status: 409, code: 'last_administrator', message: t('admin.people.lastAdministrator') })
+      if (err instanceof ApiError && err.code === 'last_administrator') throw new ApiError({ status: 409, code: 'last_administrator', message: t('admin.users.lastAdministrator') })
       throw err
     }
     // Signing oneself out everywhere ended this session too.
@@ -95,23 +95,23 @@ export function PeopleSection() {
       return
     }
     reload()
-    notify({ tone: 'success', text: t('admin.people.done'), startedAt })
+    notify({ tone: 'success', text: t('admin.users.done'), startedAt })
   }
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.people')} count={data !== null ? inDomain.length : undefined} />
+      <PageHeader title={t('admin.section.users')} count={data !== null ? inDomain.length : undefined} />
 
-      {error !== null && <AdminLoadError error={error} fallback="admin.people.loadFailed" onRetry={reload} />}
+      {error !== null && <AdminLoadError error={error} fallback="admin.users.loadFailed" onRetry={reload} />}
       {data === null && error === null && <AdminListSkeleton rows={3} />}
       {data !== null && (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <SearchField label={t('admin.people.search')} value={search} onChange={setSearch} />
+            <SearchField label={t('admin.users.search')} value={search} onChange={setSearch} />
             <Segmented
-              label={t('admin.people.role')}
+              label={t('admin.users.role')}
               value={role}
-              options={ROLES.map((value) => ({ value, label: t(`admin.people.roles.${value}`, { count: counts[value] }) }))}
+              options={ROLES.map((value) => ({ value, label: t(`admin.users.roles.${value}`, { count: counts[value] }) }))}
               onChange={(value) =>
                 setParams((previous) => {
                   const next = new URLSearchParams(previous)
@@ -123,12 +123,12 @@ export function PeopleSection() {
             />
           </div>
           {rows.length === 0 ? (
-            <EmptyLine>{search ? t('admin.noMatch') : t('admin.people.none')}</EmptyLine>
+            <EmptyLine>{search ? t('admin.noMatch') : t('admin.users.none')}</EmptyLine>
           ) : (
             <DataTable
-              label={t('admin.section.people')}
+              label={t('admin.section.users')}
               columns={COLUMNS}
-              heads={[t('admin.address'), t('admin.people.role'), t('admin.people.twoFactor'), t('admin.people.joined'), <span key="actions" className="sr-only">{t('admin.actions')}</span>]}
+              heads={[t('admin.address'), t('admin.users.role'), t('admin.users.twoFactor'), t('admin.users.joined'), <span key="actions" className="sr-only">{t('admin.actions')}</span>]}
             >
               {page.map((user) => (
                 <UserRow key={user.id} user={user} self={user.id === selfId} onAct={(what) => setPending({ user, action: what })} />
@@ -144,7 +144,7 @@ export function PeopleSection() {
         body={warning !== null ? t(warning) : undefined}
         confirm={t(CONFIRMS[action])}
         destructive={action !== 'grant'}
-        failed="admin.people.actionFailed"
+        failed="admin.users.actionFailed"
         onConfirm={confirm}
         onClose={() => setPending(null)}
       />
@@ -167,20 +167,20 @@ function UserRow({ user, self, onAct }: { user: AdminUser; self: boolean; onAct:
             </TooltipTrigger>
             <TooltipContent className="break-all">{user.address}</TooltipContent>
           </Tooltip>
-          {self && <StatusBadge tone="neutral">{t('admin.people.you')}</StatusBadge>}
+          {self && <StatusBadge tone="neutral">{t('admin.users.you')}</StatusBadge>}
         </span>
       </DataCell>
-      <DataCell label={t('admin.people.role')}>
+      <DataCell label={t('admin.users.role')}>
         {user.administrator ? (
-          <StatusBadge tone="good">{t('admin.people.administrator')}</StatusBadge>
+          <StatusBadge tone="good">{t('admin.users.administrator')}</StatusBadge>
         ) : (
-          <StatusBadge tone="neutral">{t('admin.people.member')}</StatusBadge>
+          <StatusBadge tone="neutral">{t('admin.users.member')}</StatusBadge>
         )}
       </DataCell>
-      <DataCell label={t('admin.people.twoFactor')}>
-        {user.twoFactor ? <StatusBadge tone="good">{t('admin.people.on')}</StatusBadge> : <StatusBadge tone="neutral">{t('admin.people.off')}</StatusBadge>}
+      <DataCell label={t('admin.users.twoFactor')}>
+        {user.twoFactor ? <StatusBadge tone="good">{t('admin.users.on')}</StatusBadge> : <StatusBadge tone="neutral">{t('admin.users.off')}</StatusBadge>}
       </DataCell>
-      <DataCell label={t('admin.people.joined')}>
+      <DataCell label={t('admin.users.joined')}>
         <time dateTime={user.createdAt} className="text-xs tabular-nums">
           {formatDay(user.createdAt)}
         </time>
@@ -188,18 +188,18 @@ function UserRow({ user, self, onAct }: { user: AdminUser; self: boolean; onAct:
       <DataCell kind="actions">
         <RowMenu label={t('admin.actionsFor', { name: user.address })}>
           {user.administrator ? (
-            <DropdownMenuItem onClick={() => onAct('revoke')}>{t('admin.people.revoke')}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onAct('revoke')}>{t('admin.users.revoke')}</DropdownMenuItem>
           ) : (
-            <DropdownMenuItem onClick={() => onAct('grant')}>{t('admin.people.grant')}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onAct('grant')}>{t('admin.users.grant')}</DropdownMenuItem>
           )}
           {user.twoFactor ? (
-            <DropdownMenuItem onClick={() => onAct('disable2fa')}>{t('admin.people.disable2fa')}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onAct('disable2fa')}>{t('admin.users.disable2fa')}</DropdownMenuItem>
           ) : (
-            <UnavailableItem reason={t('admin.people.twoFactorOff')}>{t('admin.people.disable2fa')}</UnavailableItem>
+            <UnavailableItem reason={t('admin.users.twoFactorOff')}>{t('admin.users.disable2fa')}</UnavailableItem>
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => onAct('signOut')}>
-            {t('admin.people.signOut')}
+            {t('admin.users.signOut')}
           </DropdownMenuItem>
         </RowMenu>
       </DataCell>
