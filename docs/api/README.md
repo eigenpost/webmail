@@ -26,6 +26,7 @@ the app manifest, icons) are in [pages-and-branding.md](pages-and-branding.md).
 | [assistants.md](assistants.md) | Assistant connections in Settings, and signing in from a web assistant |
 | [mcp.md](mcp.md) | The MCP endpoint assistants call: its tools, results, refusals and limits |
 | [administration.md](administration.md) | The administrators' dashboard: domains, mailboxes, addresses, aliases, brands and sign-in providers on the bundled mail server |
+| [setup-and-settings.md](setup-and-settings.md) | Setup in the browser on first start, the settings that replace the operator file, and keys |
 | [server-config.md](server-config.md) | The operator settings that change what the API answers, with their test vectors |
 | [errors.md](errors.md) | Every error code, its status and its fixed message |
 
