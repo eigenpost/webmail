@@ -53,6 +53,9 @@ type Server struct {
 	commandLog []string
 	// commandLines records every full command line (literals excluded).
 	commandLines []string
+	// plainAuths records the decoded response of every AUTHENTICATE PLAIN,
+	// "authzid\x00authcid\x00password" (Authentications).
+	plainAuths []string
 	// greeting overrides the server greeting line (WithGreeting).
 	greeting string
 	// appendFails makes APPEND respond NO (WithAppendFailure).
@@ -211,6 +214,20 @@ type Message struct {
 	// ModSeq is the message's CONDSTORE mod-sequence (RFC 7162), raised on
 	// every flag change.
 	ModSeq uint64
+	// InternalDate is reported by INTERNALDATE and set by APPEND's date;
+	// zero falls back to Date.
+	InternalDate time.Time
+}
+
+// DateTimeLayout is IMAP's date-time, as INTERNALDATE and APPEND write it.
+const DateTimeLayout = "_2-Jan-2006 15:04:05 -0700"
+
+// internalDate is the date INTERNALDATE reports for m.
+func (m Message) internalDate() time.Time {
+	if !m.InternalDate.IsZero() {
+		return m.InternalDate
+	}
+	return m.Date
 }
 
 // size returns the RFC822 size to report for m: the explicit Size override
@@ -565,6 +582,11 @@ func (s *Server) handleAuthenticate(r *bufio.Reader, w *bufio.Writer, tag, rest 
 	s.mu.Lock()
 	reject := s.rejectLogin
 	token := s.token
+	if mechanism == "PLAIN" {
+		if raw, err := base64.StdEncoding.DecodeString(response); err == nil {
+			s.plainAuths = append(s.plainAuths, string(raw))
+		}
+	}
 	s.mu.Unlock()
 	if mechanism == "XOAUTH2" && !reject {
 		reject = token == "" || xoauth2Token(response) != token
@@ -953,6 +975,14 @@ func (s *Server) MessagesIn(folder string) []Message {
 	out := make([]Message, len(s.folders[idx].Messages))
 	copy(out, s.folders[idx].Messages)
 	return out
+}
+
+// Authentications returns every AUTHENTICATE PLAIN response received so far,
+// decoded: "authzid\x00authcid\x00password".
+func (s *Server) Authentications() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.plainAuths...)
 }
 
 // commands returns a copy of every command verb received so far.

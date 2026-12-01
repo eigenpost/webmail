@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/importer"
 	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/push"
 	"github.com/imapio/webmail/backend/internal/secrets"
@@ -46,7 +47,7 @@ func sealedColumns() []sealedColumn {
 		out = append(out, sealedColumn{Column: c, idType: "uuid"})
 	}
 	return append(out, sealedColumn{Column: push.PrivateKeyColumn, idType: "smallint"}, sealedColumn{Column: provider.SecretColumn, idType: "text"},
-		sealedColumn{Column: settings.SealedColumn, idType: "text"})
+		sealedColumn{Column: settings.SealedColumn, idType: "text"}, sealedColumn{Column: importer.PasswordColumn, idType: "text"})
 }
 
 // runKeysCommand runs `server keys ...` and returns the exit status. Output

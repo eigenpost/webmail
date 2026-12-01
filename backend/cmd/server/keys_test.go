@@ -172,6 +172,7 @@ func TestSealedColumnsCoverEverySecret(t *testing.T) {
 		"push_keys.private_key_encrypted":                 true,
 		"provider_settings.secret_sealed":                 true,
 		"operator_settings.sealed":                        true,
+		"import_mailboxes.password_sealed":                true,
 	}
 	cols := sealedColumns()
 	if len(cols) != len(want) {

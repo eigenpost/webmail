@@ -50,6 +50,11 @@ func main() {
 	if len(os.Args) > 1 && isInviteCommand(os.Args[1]) {
 		os.Exit(runInviteCommand(os.Args[1:], os.Stdout, os.Stderr))
 	}
+	// `imapio import ...` copies another server's mailboxes into the bundled
+	// one, for a maintenance window, and exits.
+	if len(os.Args) > 1 && os.Args[1] == "import" {
+		os.Exit(runImportCommand(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
@@ -370,6 +375,14 @@ func main() {
 		}))
 		for _, pattern := range api.MailAdminRoutes() {
 			mux.Handle(pattern, mailAdminHandler)
+		}
+		// Moving another server's mailboxes into the bundled one, in the
+		// background until the server stops.
+		importHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewImportAdminHandlers(api.ImportAdmin{
+			Auth: authService, Runner: optionalRunner(importRunner(jobs, newImporter(bundled, dbPool, keyring, logger))), Activity: activity,
+		}))
+		for _, pattern := range api.ImportAdminRoutes {
+			mux.Handle(pattern, importHandler)
 		}
 		// The server's public addresses, for the records the admin hosts
 		// need; found at first ask and kept a while.
