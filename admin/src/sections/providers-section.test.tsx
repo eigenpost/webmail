@@ -1,4 +1,4 @@
-/** Sign-in providers: an unset one folded to Set up; a set-up one's steps under Change; Test, then Save with the refusal on its field, Remove. */
+/** Sign-in providers: an unset one folded to Set up, then a wizard; a set-up one's wizard opens at the paste step under Change; Test, then Save with the refusal on its field, Remove. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -45,6 +45,9 @@ describe('Sign-in providers', () => {
     expect(microsoft).toBeDisabled()
     expect(microsoft).toHaveAccessibleDescription('Not offered by this server')
     await user.click(within(card('Google')).getByRole('button', { name: 'Set up' }))
+    // The wizard starts at the first step; someone with a client already goes straight to pasting it.
+    expect(await within(card('Google')).findByRole('heading', { name: 'Create or pick a project' })).toBeInTheDocument()
+    await user.click(within(card('Google')).getByRole('button', { name: 'I already have a client ID and secret' }))
     expect(within(card('Google')).getByLabelText('Client ID')).toBeInTheDocument()
   })
 

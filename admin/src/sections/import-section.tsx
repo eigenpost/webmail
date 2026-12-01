@@ -1,22 +1,23 @@
 /**
  * A domain's Import mail page: copies the domain's mailboxes from another IMAP server into the one
- * Imapio runs. An import starts from a dialog; once the source server is entered it is asked what it
- * is (Stalwart, Dovecot), whether it has filters and where its contacts are, so the form fills in and
- * asks how to sign in as each mailbox only when the server can't be told. The import signs in signing in at the other server as its administrator or
- * with each mailbox's own password; the page then shows the latest job, one row per mailbox. The server
+ * Imapio runs. An import starts from a wizard: the old server, asked on Next what it is (Stalwart,
+ * Dovecot) and whether it has filters and contacts; how to sign in there, as its administrator or with
+ * each mailbox's own password, asking the server type only when it couldn't be told; the mailboxes; the
+ * contacts and filters (optional, filled from what was found); then a review and Start. The page then
+ * shows the latest job, one row per mailbox, and New import opens the wizard again from what was typed. The server
  * sends no progress of its own, so while a job runs the page asks again every few seconds and stops once
  * it has ended. Mailboxes given a new password are listed at the end, each linked to its panel, where
  * the password is set. Passwords typed here go in the request and nowhere else. The source's ManageSieve
  * server is optional: left closed, the server looks for it on the IMAP host.
  */
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ChevronRightIcon, ImportIcon, LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react'
 import { ApiError, listImports, probeImport, startImport, stopImport } from '@imapio/api'
-import type { ImportForm, ImportJob, ImportJobState, ImportMailbox, ImportMailboxState, ImportProbe, ServerEndpoint } from '@imapio/api/types'
+import type { ImportForm, ImportJob, ImportJobState, ImportMailbox, ImportMailboxState, ImportProbe, ImportRequest, ServerEndpoint } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Card, CardContent } from '@imapio/ui/components/card'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
@@ -27,9 +28,7 @@ import { cn } from '@imapio/ui/lib/utils'
 import {
   AdminListSkeleton,
   AdminLoadError,
-  CancelButton,
   ConfirmDialog,
-  EmptyLine,
   Facts,
   Page,
   PageHeader,
@@ -39,9 +38,10 @@ import {
   type StatusTone,
 } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, RefreshButton } from '@/data-table'
+import { Wizard, WizardActions, type WizardMarks } from '@/wizard'
 import { EndpointFields } from '@/server-fields'
 import { emptyEndpoint, endpointComplete } from '@/server-endpoint'
-import { adminErrorText, isNoServer, useAdminLoad } from '@/use-admin'
+import { adminErrorText, useAdminLoad } from '@/use-admin'
 import { domainPath, useRouteDomain } from '@/domains-state'
 import { useOfflineReason } from '@/offline'
 import { formatCount } from '@/format'
@@ -102,53 +102,46 @@ const SERVER_NAMES: Record<ImportProbe['server'], TranslationKey> = {
   unknown: 'admin.import.serverUnknown',
 }
 
-/** How long typing in the source server waits before it is asked what it is. */
-const PROBE_DELAY_MS = 600
-
 type Probe =
   | { status: 'idle' }
   | { status: 'probing'; key: string }
   | { status: 'done'; key: string; result: ImportProbe }
   | { status: 'failed'; key: string; unreachable: boolean }
 
-const SECURITIES = ['tls', 'starttls', 'none'] as const
-
 function probeKey(source: ServerEndpoint): string {
   return `${source.host.trim().toLowerCase()}|${source.port}|${source.tls}`
 }
 
-/**
- * Asks the source server what it is once its address is complete and has stopped changing; an answer
- * for an address since changed is dropped.
- */
-function useSourceProbe(source: ServerEndpoint, open: boolean): Probe {
-  const [probe, setProbe] = useState<Probe>({ status: 'idle' })
-  const complete = open && endpointComplete(source)
-  const key = complete ? probeKey(source) : ''
-  const shownKey = probe.status === 'idle' ? '' : probe.key
-  if (shownKey !== key) setProbe(key === '' ? { status: 'idle' } : { status: 'probing', key })
+/** What was typed last time for a domain, passwords never, so a new import starts from it. Kept for this tab. */
+interface Remembered {
+  source: ServerEndpoint
+  sieve: ServerEndpoint | null
+  kind: LoginKind
+  user: string
+  form: ImportForm
+  list: string
+  names: string[]
+  contacts: string
+}
 
-  useEffect(() => {
-    if (key === '') return
-    let current = true
-    const [host = '', port = '', tls = ''] = key.split('|')
-    const security = SECURITIES.find((item) => item === tls) ?? 'tls'
-    const timer = window.setTimeout(() => {
-      probeImport({ host, port: Number(port), tls: security })
-        .then((result) => {
-          if (current) setProbe({ status: 'done', key, result })
-        })
-        .catch((err: unknown) => {
-          console.warn('Asking the source server what it is failed', err)
-          if (current) setProbe({ status: 'failed', key, unreachable: err instanceof ApiError && err.code === 'source_unreachable' })
-        })
-    }, PROBE_DELAY_MS)
-    return () => {
-      current = false
-      window.clearTimeout(timer)
-    }
-  }, [key])
-  return probe
+const REMEMBERED_KEY = 'imapio-admin-import:'
+
+function recall(domain: string): Remembered | undefined {
+  try {
+    const kept = sessionStorage.getItem(REMEMBERED_KEY + domain)
+    return kept === null ? undefined : (JSON.parse(kept) as Remembered)
+  } catch (err) {
+    console.warn("Couldn't read the last import's settings", err)
+    return undefined
+  }
+}
+
+function keep(domain: string, value: Remembered) {
+  try {
+    sessionStorage.setItem(REMEMBERED_KEY + domain, JSON.stringify(value))
+  } catch (err) {
+    console.warn("Couldn't keep the import's settings", err)
+  }
 }
 
 export function ImportSection() {
@@ -156,6 +149,7 @@ export function ImportSection() {
   const domain = useRouteDomain()
   const offlineReason = useOfflineReason()
   const jobs = useAdminLoad(listImports)
+  // With a job showing, the wizard opens on New import; with none yet, the wizard is the page.
   const [starting, setStarting] = useState(false)
   const [stopping, setStopping] = useState(false)
   // The refresh button turns only for a refresh asked for, not for the timer's.
@@ -176,15 +170,16 @@ export function ImportSection() {
 
   const error = jobs.error
   const startReason = running || runningElsewhere ? t('admin.import.alreadyRunning') : offlineReason
+  const showWizard = domain !== null && jobs.data !== null && (job === null || starting)
 
   return (
     <Page width="wide">
       <PageHeader title={t('admin.section.import')}>
-        {domain !== null && !isNoServer(error) && (
+        {job !== null && !starting && (
           <UnavailableIf reason={startReason}>
             <Button type="button" onClick={() => setStarting(true)}>
               <ImportIcon data-icon="inline-start" />
-              {t('admin.import.start')}
+              {t('admin.import.new')}
             </Button>
           </UnavailableIf>
         )}
@@ -192,9 +187,21 @@ export function ImportSection() {
 
       {error !== null && <AdminLoadError error={error} fallback="admin.import.loadFailed" onRetry={reload} />}
       {jobs.data === null && jobs.error === null && <AdminListSkeleton rows={3} />}
-      {jobs.data !== null && job === null && <EmptyLine>{t('admin.import.none')}</EmptyLine>}
 
-      {job !== null && (
+      {showWizard && (
+        <StartWizard
+          domain={domain}
+          last={job}
+          startReason={startReason}
+          onCancel={job === null ? undefined : () => setStarting(false)}
+          onStarted={() => {
+            setStarting(false)
+            reload()
+          }}
+        />
+      )}
+
+      {job !== null && !starting && (
         <JobView
           job={job}
           loadedAt={loadedAt}
@@ -207,7 +214,6 @@ export function ImportSection() {
         />
       )}
 
-      {domain !== null && <StartDialog open={starting} domain={domain} onClose={() => setStarting(false)} onStarted={reload} />}
       <ConfirmDialog
         open={stopping}
         title={t('admin.import.stopTitle', { domain: job?.domain ?? '' })}
@@ -497,59 +503,130 @@ function FieldError({ id, text }: { id: string; text: string | null }) {
   )
 }
 
-function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; domain: string; onClose: () => void; onStarted: () => void }) {
+/** The radio-like row of choices the form uses: the pressed one raised on the muted track. */
+function ChoiceRow<T extends string>({
+  label,
+  labelledBy,
+  value,
+  options,
+  onChange,
+}: {
+  label?: string
+  labelledBy?: string
+  value: T
+  options: ReadonlyArray<{ value: T; label: string }>
+  onChange: (value: T) => void
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} aria-labelledby={labelledBy} className="grid w-full gap-0.5 rounded-lg bg-muted p-0.5 sm:inline-flex sm:w-fit">
+      {options.map((choice) => {
+        const checked = value === choice.value
+        return (
+          <Button
+            key={choice.value}
+            type="button"
+            size="sm"
+            variant="ghost"
+            role="radio"
+            aria-checked={checked}
+            className={cn(
+              'justify-start text-muted-foreground hover:text-foreground sm:justify-center',
+              checked && 'bg-background text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-background dark:bg-foreground/15 dark:hover:bg-foreground/15',
+            )}
+            onClick={() => onChange(choice.value)}
+          >
+            {choice.label}
+          </Button>
+        )
+      })}
+    </div>
+  )
+}
+
+const STEPS = ['source', 'signIn', 'mailboxes', 'extras', 'review'] as const
+type StepId = (typeof STEPS)[number]
+
+const STEP_LABELS: Record<StepId, TranslationKey> = {
+  source: 'admin.import.step.source',
+  signIn: 'admin.import.step.signIn',
+  mailboxes: 'admin.import.step.mailboxes',
+  extras: 'admin.import.step.extras',
+  review: 'admin.import.step.review',
+}
+
+/** The step that shows the field an error is about. */
+const STEP_OF: Record<ErrorAt, StepId> = {
+  source: 'source',
+  sieve: 'extras',
+  user: 'signIn',
+  password: 'signIn',
+  mailboxes: 'mailboxes',
+  passwords: 'mailboxes',
+  contacts: 'extras',
+  form: 'review',
+}
+
+/**
+ * Starting an import, one step at a time: the old server (asked what it is on Next), how to sign in
+ * there, the mailboxes, the contacts and filters (optional, filled from what the server said), then a
+ * review and Start. It starts from what was typed last time for the domain, passwords never.
+ */
+function StartWizard({
+  domain,
+  last,
+  startReason,
+  onCancel,
+  onStarted,
+}: {
+  domain: string
+  /** The domain's latest job, whose mailboxes fill the list when nothing was typed here before. */
+  last: ImportJob | null
+  /** Why Start can't be used now. */
+  startReason: string | undefined
+  onCancel?: () => void
+  onStarted: () => void
+}) {
   const t = useT()
   const id = useId()
   const notify = useNotify()
-  const [source, setSource] = useState<ServerEndpoint>(emptyEndpoint('imap'))
-  const [sieveOpen, setSieveOpen] = useState(false)
-  const [sieve, setSieve] = useState<ServerEndpoint>(emptySieve())
-  const [kind, setKind] = useState<LoginKind>('master')
-  const [user, setUser] = useState('')
+  const before = recall(domain)
+  const [source, setSource] = useState<ServerEndpoint>(before?.source ?? emptyEndpoint('imap'))
+  const [sieveOpen, setSieveOpen] = useState(before?.sieve != null)
+  const [sieve, setSieve] = useState<ServerEndpoint>(before?.sieve ?? emptySieve())
+  const [kind, setKind] = useState<LoginKind>(before?.kind ?? 'master')
+  const [user, setUser] = useState(before?.user ?? '')
   const [password, setPassword] = useState('')
-  const [form, setForm] = useState<ImportForm>('target%master')
-  const [list, setList] = useState('')
-  const [rows, setRows] = useState<MailboxPassword[]>([{ key: 0, name: '', password: '' }])
-  const [nextKey, setNextKey] = useState(1)
-  const [contacts, setContacts] = useState('')
-  const [contactsTouched, setContactsTouched] = useState(false)
+  const [form, setForm] = useState<ImportForm>(before?.form ?? 'target%master')
+  const [list, setList] = useState(before?.list ?? (last?.mailboxes.map((mailbox) => mailbox.address).join('\n') ?? ''))
+  const [rows, setRows] = useState<MailboxPassword[]>(() =>
+    (before?.names.length ? before.names : ['']).map((name, key) => ({ key, name, password: '' })),
+  )
+  const [nextKey, setNextKey] = useState(rows.length)
+  const [contacts, setContacts] = useState(before?.contacts ?? '')
+  const [contactsTouched, setContactsTouched] = useState((before?.contacts ?? '') !== '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ at: ErrorAt; text: string } | null>(null)
+  const [stepId, setStepId] = useState<StepId>('source')
+  const [marks, setMarks] = useState<WizardMarks>({})
+  const [probe, setProbe] = useState<Probe>({ status: 'idle' })
   const mailboxes = parseMailboxes(list, domain)
-  const probe = useSourceProbe(source, open)
+  const current = STEPS.indexOf(stepId)
+
+  // The probe answers for the address it was asked about; a changed address asks again.
+  const probed = probe.status !== 'idle' && probe.key === probeKey(source) ? probe : ({ status: 'idle' } as const)
   // Asked only when the source can't be told: its answer is unknown, or it couldn't be asked.
-  const askKind = (probe.status === 'done' && probe.result.server === 'unknown') || probe.status === 'failed'
+  const askKind = (probed.status === 'done' && probed.result.server === 'unknown') || probed.status === 'failed'
   const contactsUnavailable = kind === 'master' && askKind && form === 'authzid'
 
-  // The contacts address the source publishes fills the field, unless one was typed.
-  const [filledFrom, setFilledFrom] = useState('')
-  if (probe.status === 'done' && probe.key !== filledFrom) {
-    setFilledFrom(probe.key)
-    if (!contactsTouched && probe.result.contacts !== null) setContacts(probe.result.contacts)
-  }
-
-  /** Forgets everything typed, the passwords first of all. */
-  function reset() {
-    setSource(emptyEndpoint('imap'))
-    setSieveOpen(false)
-    setSieve(emptySieve())
-    setKind('master')
-    setUser('')
-    setPassword('')
-    setForm('target%master')
-    setList('')
-    setRows([{ key: 0, name: '', password: '' }])
-    setNextKey(1)
-    setContacts('')
-    setContactsTouched(false)
-    setFilledFrom('')
-    setError(null)
+  function go(step: StepId) {
+    setStepId(step)
   }
 
   function fail(at: ErrorAt, text: string) {
     setError({ at, text })
     if (at === 'sieve') setSieveOpen(true)
-    // To the field the error is about, once the error is showing beside it.
+    go(STEP_OF[at])
+    // To the field the error is about, once its step is showing.
     requestAnimationFrame(() => document.getElementById(fieldId(id, at))?.focus())
   }
 
@@ -557,83 +634,117 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
     if (error?.at === at || error?.at === 'form') setError(null)
   }
 
-  function close() {
-    reset()
-    onClose()
+  /** Asks the old server what it is; the contacts address it publishes fills the field unless one was typed. */
+  async function runProbe(): Promise<boolean> {
+    const key = probeKey(source)
+    setProbe({ status: 'probing', key })
+    try {
+      const result = await probeImport({ ...source, host: source.host.trim() })
+      setProbe({ status: 'done', key, result })
+      if (!contactsTouched && result.contacts !== null) setContacts(result.contacts)
+      return true
+    } catch (err) {
+      console.warn('Asking the source server what it is failed', err)
+      setProbe({ status: 'failed', key, unreachable: err instanceof ApiError && err.code === 'source_unreachable' })
+      return false
+    }
   }
 
-  /** The request, or null when something in the form is wrong (said beside it). */
-  function request() {
-    if (!endpointComplete(source)) {
-      fail('source', t('admin.import.sourceIncomplete'))
-      return null
+  /** Each step's own check before going on; `null` when it is fine. */
+  function problemAt(step: StepId): { at: ErrorAt; text: string } | null {
+    if (step === 'source' && !endpointComplete(source)) return { at: 'source', text: t('admin.import.sourceIncomplete') }
+    if (step === 'signIn' && kind === 'master') {
+      if (user.trim() === '') return { at: 'user', text: t('admin.import.userNeeded') }
+      if (password === '') return { at: 'password', text: t('admin.import.passwordNeeded') }
+    }
+    if (step === 'mailboxes') {
+      if (kind === 'master') {
+        const elsewhere = mailboxes.filter((address) => !address.endsWith(`@${domain}`) || !LOCAL_PART.test(address.slice(0, -domain.length - 1)))
+        if (elsewhere.length > 0) return { at: 'mailboxes', text: t('admin.import.notAtDomain', { domain, addresses: elsewhere.slice(0, 3).join(', ') }) }
+        if (mailboxes.length === 0) return { at: 'mailboxes', text: t('admin.import.mailboxesNeeded') }
+        if (mailboxes.length > MAX_MAILBOXES) return { at: 'mailboxes', text: t('admin.import.tooMany', { max: formatCount(MAX_MAILBOXES) }) }
+      } else {
+        const seen = new Set<string>()
+        for (const row of rows) {
+          const name = row.name.trim().toLowerCase()
+          if (!LOCAL_PART.test(name) || name.length > 64) return { at: 'passwords', text: t('admin.invitations.invalidName') }
+          const address = `${name}@${domain}`
+          if (seen.has(address)) return { at: 'passwords', text: t('admin.import.listedTwice', { address }) }
+          if (row.password === '') return { at: 'passwords', text: t('admin.import.rowPasswordNeeded', { address }) }
+          seen.add(address)
+        }
+        if (rows.length > MAX_MAILBOXES) return { at: 'passwords', text: t('admin.import.tooMany', { max: formatCount(MAX_MAILBOXES) }) }
+      }
+    }
+    if (step === 'extras') {
+      if (sieveOpen && sieve.host.trim() !== '' && !endpointComplete(sieve)) return { at: 'sieve', text: t('admin.import.sourceIncomplete') }
+      const typed = contacts.trim()
+      if (!contactsUnavailable && typed !== '' && !validContacts(typed)) return { at: 'contacts', text: t('admin.import.contactsInvalid') }
+    }
+    return null
+  }
+
+  async function next() {
+    const problem = problemAt(stepId)
+    if (problem !== null) {
+      fail(problem.at, problem.text)
+      return
+    }
+    setError(null)
+    // The old server is asked what it is once; one that couldn't be asked holds Next back once, to be seen.
+    if (stepId === 'source' && probed.status === 'idle') {
+      const found = await runProbe()
+      if (!found) return
+    }
+    setMarks((previous) => ({ ...previous, [stepId]: 'done' }))
+    go(STEPS[current + 1] ?? 'review')
+  }
+
+  function skip() {
+    setMarks((previous) => ({ ...previous, [stepId]: 'skipped' }))
+    go(STEPS[current + 1] ?? 'review')
+  }
+
+  /** The request, or null when a step's check fails (said on that step). */
+  function request(): ImportRequest | null {
+    for (const step of STEPS) {
+      const problem = problemAt(step)
+      if (problem !== null) {
+        fail(problem.at, problem.text)
+        return null
+      }
     }
     // Closed, or opened and left without a host: the server looks for it on its own.
     const sieveGiven = sieveOpen && sieve.host.trim() !== ''
-    if (sieveGiven && !endpointComplete(sieve)) {
-      fail('sieve', t('admin.import.sourceIncomplete'))
-      return null
-    }
     const typedContacts = contacts.trim()
-    if (!contactsUnavailable && typedContacts !== '' && !validContacts(typedContacts)) {
-      fail('contacts', t('admin.import.contactsInvalid'))
-      return null
-    }
     const base = {
       source: { ...source, host: source.host.trim(), ...(sieveGiven ? { sieve: { ...sieve, host: sieve.host.trim() } } : {}) },
-      domain, ...(typedContacts !== '' && !contactsUnavailable ? { contacts: typedContacts } : {}) }
+      domain,
+      ...(typedContacts !== '' && !contactsUnavailable ? { contacts: typedContacts } : {}),
+    }
     if (kind === 'master') {
-      if (user.trim() === '') {
-        fail('user', t('admin.import.userNeeded'))
-        return null
-      }
-      if (password === '') {
-        fail('password', t('admin.import.passwordNeeded'))
-        return null
-      }
-      const elsewhere = mailboxes.filter((address) => !address.endsWith(`@${domain}`) || !LOCAL_PART.test(address.slice(0, -domain.length - 1)))
-      if (elsewhere.length > 0) {
-        fail('mailboxes', t('admin.import.notAtDomain', { domain, addresses: elsewhere.slice(0, 3).join(', ') }))
-        return null
-      }
-      if (mailboxes.length === 0) {
-        fail('mailboxes', t('admin.import.mailboxesNeeded'))
-        return null
-      }
-      if (mailboxes.length > MAX_MAILBOXES) {
-        fail('mailboxes', t('admin.import.tooMany', { max: formatCount(MAX_MAILBOXES) }))
-        return null
-      }
       // A source that was told apart signs in the way the server reads from it.
-      return { ...base, login: { kind: 'master' as const, user: user.trim(), password, form: askKind ? form : ('auto' as const), mailboxes } }
+      return { ...base, login: { kind: 'master', user: user.trim(), password, form: askKind ? form : 'auto', mailboxes } }
     }
     const passwords: Record<string, string> = {}
-    for (const row of rows) {
-      const name = row.name.trim().toLowerCase()
-      if (!LOCAL_PART.test(name) || name.length > 64) {
-        fail('passwords', t('admin.invitations.invalidName'))
-        return null
-      }
-      const address = `${name}@${domain}`
-      if (address in passwords) {
-        fail('passwords', t('admin.import.listedTwice', { address }))
-        return null
-      }
-      if (row.password === '') {
-        fail('passwords', t('admin.import.rowPasswordNeeded', { address }))
-        return null
-      }
-      passwords[address] = row.password
-    }
-    if (rows.length > MAX_MAILBOXES) {
-      fail('passwords', t('admin.import.tooMany', { max: formatCount(MAX_MAILBOXES) }))
-      return null
-    }
-    return { ...base, login: { kind: 'per_mailbox' as const, passwords } }
+    for (const row of rows) passwords[`${row.name.trim().toLowerCase()}@${domain}`] = row.password
+    return { ...base, login: { kind: 'per_mailbox', passwords } }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function remember() {
+    keep(domain, {
+      source,
+      sieve: sieveOpen && sieve.host.trim() !== '' ? sieve : null,
+      kind,
+      user,
+      form,
+      list,
+      names: rows.map((row) => row.name),
+      contacts,
+    })
+  }
+
+  async function start() {
     const body = request()
     if (body === null) return
     const startedAt = Date.now()
@@ -641,13 +752,13 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
     setBusy(true)
     try {
       await startImport(body)
-      close()
+      remember()
       onStarted()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'import_running') {
         // Someone else started one meanwhile: that one shows instead.
         notify({ tone: 'neutral', text: t('admin.import.alreadyRunning'), startedAt })
-        close()
+        remember()
         onStarted()
         return
       }
@@ -659,362 +770,389 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
   }
 
   const described = (at: ErrorAt) => (error?.at === at ? `${id}-${at}-error` : undefined)
+  const none = <span className="text-muted-foreground">{t('admin.import.notGiven')}</span>
 
-  const kinds: Array<{ value: LoginKind; label: string }> = [
-    { value: 'master', label: t('admin.import.kind.master') },
-    { value: 'per_mailbox', label: t('admin.import.kind.perMailbox') },
-  ]
   const serverFact =
-    probe.status === 'idle'
+    probed.status === 'idle'
       ? null
-      : probe.status === 'probing'
+      : probed.status === 'probing'
         ? t('admin.import.probing')
-        : probe.status === 'failed'
-          ? probe.unreachable
+        : probed.status === 'failed'
+          ? probed.unreachable
             ? t('admin.import.sourceUnreachable')
             : t('admin.import.serverUnknown')
-          : t(SERVER_NAMES[probe.result.server])
+          : t(SERVER_NAMES[probed.result.server])
 
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && !busy) close()
-      }}
-    >
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{t('admin.import.startTitle')}</DialogTitle>
-        </DialogHeader>
-        <form id={`${id}-form`} noValidate className="flex max-h-[70dvh] flex-col gap-5 overflow-y-auto px-0.5" onSubmit={(event) => void handleSubmit(event)}>
-          {error?.at === 'form' && (
-            <Notice tone="danger" id={`${id}-form-error`} tabIndex={-1}>
-              {error.text}
-            </Notice>
-          )}
+  const found =
+    serverFact === null ? null : (
+      <Facts
+        items={[
+          {
+            label: t('admin.import.server'),
+            value: (
+              <span role="status" className="inline-flex items-center gap-1.5">
+                {probed.status === 'probing' && <LoaderCircleIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />}
+                {serverFact}
+              </span>
+            ),
+          },
+          ...(probed.status === 'done'
+            ? [
+                { label: t('admin.import.filters'), value: probed.result.sieve ? t('admin.import.filtersFound') : t('admin.import.filtersNotFound') },
+                { label: t('admin.import.contacts'), value: probed.result.contacts !== null ? t('admin.import.filtersFound') : t('admin.import.filtersNotFound') },
+              ]
+            : []),
+        ]}
+      />
+    )
 
-          <div className="flex flex-col gap-1.5">
-            <EndpointFields
-              id={`${id}-source`}
-              part="imap"
-              legend={t('admin.import.source')}
-              value={source}
-              disabled={busy}
-              invalid={error?.at === 'source'}
-              describedBy={`${id}-source-error`}
-              onChange={(next) => {
-                setSource(next)
-                clearError('source')
-              }}
-            />
-            <FieldError id={`${id}-source-error`} text={error?.at === 'source' ? error.text : null} />
-            {serverFact !== null && (
-              <Facts
-                className="mt-1"
-                items={[
-                  {
-                    label: t('admin.import.server'),
-                    value: (
-                      <span role="status" className="inline-flex items-center gap-1.5">
-                        {probe.status === 'probing' && <LoaderCircleIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />}
-                        {serverFact}
-                      </span>
-                    ),
-                  },
-                  ...(probe.status === 'done'
-                    ? [{ label: t('admin.import.filters'), value: probe.result.sieve ? t('admin.import.filtersFound') : t('admin.import.filtersNotFound') }]
-                    : []),
-                ]}
-              />
-            )}
-          </div>
-
-          <Collapsible open={sieveOpen} onOpenChange={setSieveOpen} className="flex flex-col gap-1.5">
-            <CollapsibleTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  className="-ms-2 self-start [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
+  let body: ReactNode = null
+  if (stepId === 'source') {
+    body = (
+      <div className="flex flex-col gap-3">
+        <EndpointFields
+          id={`${id}-source`}
+          part="imap"
+          legend={t('admin.import.source')}
+          legendHidden
+          value={source}
+          disabled={busy}
+          invalid={error?.at === 'source'}
+          describedBy={`${id}-source-error`}
+          onChange={(value) => {
+            setSource(value)
+            clearError('source')
+          }}
+        />
+        <FieldError id={`${id}-source-error`} text={error?.at === 'source' ? error.text : null} />
+        {found}
+      </div>
+    )
+  } else if (stepId === 'signIn') {
+    body = (
+      <div className="flex flex-col gap-4">
+        {found}
+        <ChoiceRow
+          label={t('admin.import.signIn')}
+          value={kind}
+          options={[
+            { value: 'master', label: t('admin.import.kind.master') },
+            { value: 'per_mailbox', label: t('admin.import.kind.perMailbox') },
+          ]}
+          onChange={(value) => {
+            setKind(value)
+            setError(null)
+          }}
+        />
+        {kind === 'master' && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Label htmlFor={`${id}-user`}>{t('admin.import.user')}</Label>
+                <Input
+                  id={`${id}-user`}
+                  dir="ltr"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={user}
+                  aria-invalid={error?.at === 'user' || undefined}
+                  aria-describedby={described('user')}
+                  onChange={(event) => {
+                    setUser(event.target.value)
+                    clearError('user')
+                  }}
                 />
-              }
-            >
-              <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
-              {t('admin.import.sieveAddress')}
-              <span className="font-normal text-muted-foreground">{t('admin.import.optional')}</span>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="flex flex-col gap-1.5">
-              <EndpointFields
-                id={`${id}-sieve`}
-                part="sieve"
-                legend={t('admin.import.sieveAddress')}
-                legendHidden
-                value={sieve}
-                disabled={busy}
-                invalid={error?.at === 'sieve'}
-                describedBy={`${id}-sieve-error`}
-                onChange={(next) => {
-                  setSieve(next)
-                  clearError('sieve')
-                }}
-              />
-              <FieldError id={`${id}-sieve-error`} text={error?.at === 'sieve' ? error.text : null} />
-            </CollapsibleContent>
-          </Collapsible>
-
-          <fieldset className="flex min-w-0 flex-col gap-3" disabled={busy}>
-            <legend className="mb-1.5 text-sm font-medium">{t('admin.import.signIn')}</legend>
-            <div role="radiogroup" aria-label={t('admin.import.signIn')} className="grid w-full gap-0.5 rounded-lg bg-muted p-0.5 sm:inline-flex sm:w-fit">
-              {kinds.map((choice) => {
-                const checked = kind === choice.value
-                return (
-                  <Button
-                    key={choice.value}
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    role="radio"
-                    aria-checked={checked}
-                    className={cn(
-                      'justify-start text-muted-foreground hover:text-foreground sm:justify-center',
-                      checked && 'bg-background text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-background dark:bg-foreground/15 dark:hover:bg-foreground/15',
-                    )}
-                    onClick={() => {
-                      setKind(choice.value)
-                      setError(null)
-                    }}
-                  >
-                    {choice.label}
-                  </Button>
-                )
-              })}
+                <FieldError id={`${id}-user-error`} text={error?.at === 'user' ? error.text : null} />
+              </div>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Label htmlFor={`${id}-password`}>{t('admin.password')}</Label>
+                <Input
+                  id={`${id}-password`}
+                  type="password"
+                  dir="ltr"
+                  autoComplete="off"
+                  value={password}
+                  aria-invalid={error?.at === 'password' || undefined}
+                  aria-describedby={described('password')}
+                  onChange={(event) => {
+                    setPassword(event.target.value)
+                    clearError('password')
+                  }}
+                />
+                <FieldError id={`${id}-password-error`} text={error?.at === 'password' ? error.text : null} />
+              </div>
             </div>
-
-            {kind === 'master' ? (
-              <>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <Label htmlFor={`${id}-user`}>{t('admin.import.user')}</Label>
-                    <Input
-                      id={`${id}-user`}
-                      dir="ltr"
-                      autoComplete="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      value={user}
-                      aria-invalid={error?.at === 'user' || undefined}
-                      aria-describedby={described('user')}
-                      onChange={(event) => {
-                        setUser(event.target.value)
-                        clearError('user')
-                      }}
-                    />
-                    <FieldError id={`${id}-user-error`} text={error?.at === 'user' ? error.text : null} />
-                  </div>
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <Label htmlFor={`${id}-password`}>{t('admin.password')}</Label>
-                    <Input
-                      id={`${id}-password`}
-                      type="password"
-                      dir="ltr"
-                      autoComplete="off"
-                      value={password}
-                      aria-invalid={error?.at === 'password' || undefined}
-                      aria-describedby={described('password')}
-                      onChange={(event) => {
-                        setPassword(event.target.value)
-                        clearError('password')
-                      }}
-                    />
-                    <FieldError id={`${id}-password-error`} text={error?.at === 'password' ? error.text : null} />
-                  </div>
-                </div>
-                {askKind && (
-                  <div className="flex flex-col gap-1.5">
-                    <span id={`${id}-kind`} className="text-sm font-medium">
-                      {t('admin.import.serverKind')}
-                    </span>
-                    <div role="radiogroup" aria-labelledby={`${id}-kind`} className="grid w-full gap-0.5 rounded-lg bg-muted p-0.5 sm:inline-flex sm:w-fit">
-                      {KINDS.map((choice) => {
-                        const checked = form === choice.value
-                        return (
-                          <Button
-                            key={choice.value}
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            role="radio"
-                            aria-checked={checked}
-                            className={cn(
-                              'justify-start text-muted-foreground hover:text-foreground sm:justify-center',
-                              checked && 'bg-background text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-background dark:bg-foreground/15 dark:hover:bg-foreground/15',
-                            )}
-                            onClick={() => setForm(choice.value)}
-                          >
-                            {t(choice.label)}
-                          </Button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <Label htmlFor={`${id}-mailboxes`}>{t('admin.import.mailboxes')}</Label>
-                    <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
-                      {t('admin.import.mailboxCount', { count: mailboxes.length, shown: formatCount(mailboxes.length) })}
-                    </span>
-                  </div>
-                  <Textarea
-                    id={`${id}-mailboxes`}
+            {askKind && (
+              <div className="flex flex-col gap-1.5">
+                <span id={`${id}-kind`} className="text-sm font-medium">
+                  {t('admin.import.serverKind')}
+                </span>
+                <ChoiceRow labelledBy={`${id}-kind`} value={form} options={KINDS.map((item) => ({ value: item.value, label: t(item.label) }))} onChange={setForm} />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    )
+  } else if (stepId === 'mailboxes') {
+    body =
+      kind === 'master' ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-baseline justify-between gap-3">
+            <Label htmlFor={`${id}-mailboxes`}>{t('admin.import.mailboxes')}</Label>
+            <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+              {t('admin.import.mailboxCount', { count: mailboxes.length, shown: formatCount(mailboxes.length) })}
+            </span>
+          </div>
+          <Textarea
+            id={`${id}-mailboxes`}
+            dir="ltr"
+            rows={6}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            className="max-h-72 font-mono text-xs"
+            value={list}
+            aria-invalid={error?.at === 'mailboxes' || undefined}
+            aria-describedby={[`${id}-mailboxes-hint`, described('mailboxes')].filter(Boolean).join(' ')}
+            onChange={(event) => {
+              setList(event.target.value)
+              clearError('mailboxes')
+            }}
+          />
+          <p id={`${id}-mailboxes-hint`} className="text-xs text-muted-foreground">
+            {t('admin.import.mailboxesHint')}
+          </p>
+          <FieldError id={`${id}-mailboxes-error`} text={error?.at === 'mailboxes' ? error.text : null} />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <div role="group" aria-label={t('admin.import.mailboxes')} className="flex flex-col gap-3 sm:gap-2">
+            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_2rem] gap-2 text-xs text-muted-foreground sm:grid">
+              <span>{t('admin.address')}</span>
+              <span>{t('admin.password')}</span>
+            </div>
+            {rows.map((row, index) => (
+              <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Input
+                    id={`${id}-row-${index}-name`}
                     dir="ltr"
-                    rows={4}
+                    aria-label={t('admin.import.rowAddress', { number: index + 1 })}
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    className="max-h-48 font-mono text-xs"
-                    value={list}
-                    aria-invalid={error?.at === 'mailboxes' || undefined}
-                    aria-describedby={[`${id}-mailboxes-hint`, described('mailboxes')].filter(Boolean).join(' ')}
+                    placeholder={t('admin.address')}
+                    className="min-w-20 flex-1 sm:placeholder:text-transparent"
+                    value={row.name}
+                    aria-invalid={error?.at === 'passwords' || undefined}
+                    aria-describedby={described('passwords')}
                     onChange={(event) => {
-                      setList(event.target.value)
-                      clearError('mailboxes')
+                      const name = event.target.value
+                      setRows((previous) => previous.map((item) => (item.key === row.key ? { ...item, name } : item)))
+                      clearError('passwords')
                     }}
                   />
-                  <p id={`${id}-mailboxes-hint`} className="text-xs text-muted-foreground">
-                    {t('admin.import.mailboxesHint')}
-                  </p>
-                  <FieldError id={`${id}-mailboxes-error`} text={error?.at === 'mailboxes' ? error.text : null} />
+                  <span dir="ltr" className="max-w-40 truncate text-sm text-muted-foreground" title={`@${domain}`}>
+                    @{domain}
+                  </span>
                 </div>
-              </>
-            ) : (
-              <div className="flex flex-col gap-2">
-                <div role="group" aria-label={t('admin.import.mailboxes')} className="flex flex-col gap-3 sm:gap-2">
-                  <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_2rem] gap-2 text-xs text-muted-foreground sm:grid">
-                    <span>{t('admin.address')}</span>
-                    <span>{t('admin.password')}</span>
-                  </div>
-                  {rows.map((row, index) => (
-                    <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <Input
-                          id={`${id}-row-${index}-name`}
-                          dir="ltr"
-                          aria-label={t('admin.import.rowAddress', { number: index + 1 })}
-                          autoComplete="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          placeholder={t('admin.address')}
-                          className="min-w-20 flex-1 sm:placeholder:text-transparent"
-                          value={row.name}
-                          aria-invalid={error?.at === 'passwords' || undefined}
-                          aria-describedby={described('passwords')}
-                          onChange={(event) => {
-                            const name = event.target.value
-                            setRows((previous) => previous.map((item) => (item.key === row.key ? { ...item, name } : item)))
-                            clearError('passwords')
-                          }}
-                        />
-                        <span dir="ltr" className="max-w-40 truncate text-sm text-muted-foreground" title={`@${domain}`}>
-                          @{domain}
-                        </span>
-                      </div>
-                      <Input
-                        type="password"
-                        dir="ltr"
-                        aria-label={t('admin.import.rowPassword', { number: index + 1 })}
-                        autoComplete="off"
-                        placeholder={t('admin.password')}
-                        className="order-3 col-span-2 sm:order-none sm:col-span-1 sm:placeholder:text-transparent"
-                        value={row.password}
-                        aria-invalid={error?.at === 'passwords' || undefined}
-                        aria-describedby={described('passwords')}
-                        onChange={(event) => {
-                          const value = event.target.value
-                          setRows((previous) => previous.map((item) => (item.key === row.key ? { ...item, password: value } : item)))
-                          clearError('passwords')
-                        }}
-                      />
-                      {rows.length > 1 ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="pointer-coarse:size-11"
-                          aria-label={t('admin.import.removeRow', { number: index + 1 })}
-                          onClick={() => setRows((previous) => previous.filter((item) => item.key !== row.key))}
-                        >
-                          <XIcon />
-                        </Button>
-                      ) : (
-                        <Unavailable reason={t('admin.import.lastRow')}>
-                          <Button type="button" variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label={t('admin.import.removeRow', { number: 1 })}>
-                            <XIcon />
-                          </Button>
-                        </Unavailable>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                <FieldError id={`${id}-passwords-error`} text={error?.at === 'passwords' ? error.text : null} />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="w-fit"
-                  disabled={rows.length >= MAX_MAILBOXES}
-                  onClick={() => {
-                    setRows((previous) => [...previous, { key: nextKey, name: '', password: '' }])
-                    setNextKey((value) => value + 1)
+                <Input
+                  type="password"
+                  dir="ltr"
+                  aria-label={t('admin.import.rowPassword', { number: index + 1 })}
+                  autoComplete="off"
+                  placeholder={t('admin.password')}
+                  className="order-3 col-span-2 sm:order-none sm:col-span-1 sm:placeholder:text-transparent"
+                  value={row.password}
+                  aria-invalid={error?.at === 'passwords' || undefined}
+                  aria-describedby={described('passwords')}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    setRows((previous) => previous.map((item) => (item.key === row.key ? { ...item, password: value } : item)))
+                    clearError('passwords')
                   }}
-                >
-                  <PlusIcon data-icon="inline-start" />
-                  {t('admin.import.addRow')}
-                </Button>
+                />
+                {rows.length > 1 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="pointer-coarse:size-11"
+                    aria-label={t('admin.import.removeRow', { number: index + 1 })}
+                    onClick={() => setRows((previous) => previous.filter((item) => item.key !== row.key))}
+                  >
+                    <XIcon />
+                  </Button>
+                ) : (
+                  <Unavailable reason={t('admin.import.lastRow')}>
+                    <Button type="button" variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label={t('admin.import.removeRow', { number: 1 })}>
+                      <XIcon />
+                    </Button>
+                  </Unavailable>
+                )}
               </div>
-            )}
-          </fieldset>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-contacts`}>
-              {t('admin.import.contactsAddress')}
-              <span className="font-normal text-muted-foreground">{t('admin.import.optional')}</span>
-            </Label>
-            <Input
-              id={`${id}-contacts`}
-              type="url"
-              dir="ltr"
-              inputMode="url"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={contactsUnavailable ? '' : contacts}
-              disabled={busy || contactsUnavailable}
-              aria-invalid={error?.at === 'contacts' || undefined}
-              aria-describedby={contactsUnavailable ? `${id}-contacts-reason` : described('contacts')}
-              onChange={(event) => {
-                setContacts(event.target.value)
-                setContactsTouched(true)
-                clearError('contacts')
+            ))}
+          </div>
+          <FieldError id={`${id}-passwords-error`} text={error?.at === 'passwords' ? error.text : null} />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-fit"
+            disabled={rows.length >= MAX_MAILBOXES}
+            onClick={() => {
+              setRows((previous) => [...previous, { key: nextKey, name: '', password: '' }])
+              setNextKey((value) => value + 1)
+            }}
+          >
+            <PlusIcon data-icon="inline-start" />
+            {t('admin.import.addRow')}
+          </Button>
+        </div>
+      )
+  } else if (stepId === 'extras') {
+    body = (
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-contacts`}>{t('admin.import.contactsAddress')}</Label>
+          <Input
+            id={`${id}-contacts`}
+            type="url"
+            dir="ltr"
+            inputMode="url"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={contactsUnavailable ? '' : contacts}
+            disabled={busy || contactsUnavailable}
+            aria-invalid={error?.at === 'contacts' || undefined}
+            aria-describedby={contactsUnavailable ? `${id}-contacts-reason` : described('contacts')}
+            onChange={(event) => {
+              setContacts(event.target.value)
+              setContactsTouched(true)
+              clearError('contacts')
+            }}
+          />
+          {contactsUnavailable && (
+            <p id={`${id}-contacts-reason`} className="text-xs text-muted-foreground">
+              {t('admin.import.contactsNotWithKind')}
+            </p>
+          )}
+          <FieldError id={`${id}-contacts-error`} text={error?.at === 'contacts' ? error.text : null} />
+        </div>
+        <Collapsible open={sieveOpen} onOpenChange={setSieveOpen} className="flex flex-col gap-1.5">
+          <CollapsibleTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                className="-ms-2 self-start [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
+              />
+            }
+          >
+            <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+            {t('admin.import.sieveAddress')}
+            <span className="font-normal text-muted-foreground">{t('admin.import.optional')}</span>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="flex flex-col gap-1.5">
+            <EndpointFields
+              id={`${id}-sieve`}
+              part="sieve"
+              legend={t('admin.import.sieveAddress')}
+              legendHidden
+              value={sieve}
+              disabled={busy}
+              invalid={error?.at === 'sieve'}
+              describedBy={`${id}-sieve-error`}
+              onChange={(value) => {
+                setSieve(value)
+                clearError('sieve')
               }}
             />
-            {contactsUnavailable && (
-              <p id={`${id}-contacts-reason`} className="text-xs text-muted-foreground">
-                {t('admin.import.contactsNotWithKind')}
-              </p>
-            )}
-            <FieldError id={`${id}-contacts-error`} text={error?.at === 'contacts' ? error.text : null} />
-          </div>
-        </form>
-        <DialogFooter>
-          <CancelButton disabled={busy} />
-          <Button type="submit" form={`${id}-form`} disabled={busy}>
-            {busy ? t('admin.import.starting') : t('admin.import.startButton')}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            <FieldError id={`${id}-sieve-error`} text={error?.at === 'sieve' ? error.text : null} />
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
+    )
+  } else {
+    const sieveGiven = sieveOpen && sieve.host.trim() !== ''
+    const count = kind === 'master' ? mailboxes.length : rows.length
+    body = (
+      <div className="flex flex-col gap-4">
+        {error?.at === 'form' && (
+          <Notice tone="danger" id={`${id}-form-error`} tabIndex={-1}>
+            {error.text}
+          </Notice>
+        )}
+        <Facts
+          items={[
+            { label: t('admin.import.source'), value: <span dir="ltr">{`${source.host.trim()}:${source.port}`}</span> },
+            ...(serverFact !== null ? [{ label: t('admin.import.server'), value: askKind ? t(KINDS.find((item) => item.value === form)?.label ?? 'admin.import.form.other') : serverFact }] : []),
+            { label: t('admin.import.signIn'), value: kind === 'master' ? `${t('admin.import.kind.master')} · ${user.trim()}` : t('admin.import.kind.perMailbox') },
+            { label: t('admin.import.mailboxes'), value: t('admin.import.mailboxCount', { count, shown: formatCount(count) }) },
+            { label: t('admin.import.contactsAddress'), value: contacts.trim() !== '' && !contactsUnavailable ? <span dir="ltr" className="break-all">{contacts.trim()}</span> : none },
+            { label: t('admin.import.sieveAddress'), value: sieveGiven ? <span dir="ltr">{`${sieve.host.trim()}:${sieve.port}`}</span> : none },
+          ]}
+        />
+      </div>
+    )
+  }
+
+  const step = { id: stepId, optional: stepId === 'extras' }
+  const forward =
+    stepId === 'review' ? (
+      <UnavailableIf reason={startReason}>
+        <Button type="button" disabled={busy} onClick={() => void start()}>
+          {busy ? t('admin.import.starting') : t('admin.import.startButton')}
+        </Button>
+      </UnavailableIf>
+    ) : (
+      <Button type="button" disabled={busy || probed.status === 'probing'} onClick={() => void next()}>
+        {t('admin.providers.next')}
+      </Button>
+    )
+
+  return (
+    <Card>
+      <CardContent>
+        <Wizard
+          label={t('admin.import.stepsLabel')}
+          steps={STEPS.map((item) => ({ id: item, label: t(STEP_LABELS[item]), optional: item === 'extras' }))}
+          current={current}
+          marks={marks}
+          onSelect={(index) => go(STEPS[index] ?? 'source')}
+          actions={
+            <WizardActions
+              back={
+                current > 0 ? (
+                  <Button type="button" variant="ghost" disabled={busy} onClick={() => go(STEPS[current - 1] ?? 'source')}>
+                    {t('admin.setup.back')}
+                  </Button>
+                ) : onCancel !== undefined ? (
+                  <Button type="button" variant="ghost" onClick={onCancel}>
+                    {t('common.cancel')}
+                  </Button>
+                ) : undefined
+              }
+              onSkip={step.optional ? skip : undefined}
+              skipDisabled={busy}
+            >
+              {current > 0 && onCancel !== undefined && (
+                <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
+                  {t('common.cancel')}
+                </Button>
+              )}
+              {forward}
+            </WizardActions>
+          }
+        >
+          {body}
+        </Wizard>
+      </CardContent>
+    </Card>
   )
 }

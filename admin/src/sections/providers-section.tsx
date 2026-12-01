@@ -9,7 +9,8 @@
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { CopyIcon, ExternalLinkIcon } from 'lucide-react'
-import { AdminListSkeleton, AdminLoadError, CopyButton, Disclosure, Facts, Page, PageHeader, StatusBadge } from '@/sections/admin-shared'
+import { AdminListSkeleton, AdminLoadError, CopyButton, Disclosure, Facts, Page, PageHeader, Segmented, StatusBadge } from '@/sections/admin-shared'
+import { Wizard, WizardActions, type WizardMarks } from '@/wizard'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -57,19 +58,6 @@ function adminNote(provider: SignInProvider, clientId: string, tenant: string | 
   const authority = tenant === null || tenant === 'common' || tenant === 'organizations' || tenant === '' ? 'organizations' : tenant
   const link = `https://login.microsoftonline.com/${encodeURIComponent(authority)}/adminconsent?client_id=${encodeURIComponent(clientId)}`
   return t('admin.providers.note.microsoft', { link })
-}
-
-/** One numbered step: its number, a short label, then what to do. */
-function Step({ number, label, children }: { number: number; label: string; children: ReactNode }) {
-  return (
-    <li className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 gap-y-2">
-      <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums">
-        {number}
-      </span>
-      <h3 className="self-center text-sm font-semibold">{label}</h3>
-      <div className="col-start-2 flex min-w-0 flex-col gap-3">{children}</div>
-    </li>
-  )
 }
 
 /** Text with **bold** parts (menu paths, names on screen) and `code` parts. */
@@ -162,6 +150,8 @@ function AdminNote({ text }: { text: string }) {
 export function ProvidersSection() {
   const t = useT()
   const { data, error, reload } = useAdminLoad(listProviders)
+  // The provider just saved: its card opens again at the approval step once the list is back.
+  const [justSaved, setJustSaved] = useState<SignInProvider | null>(null)
 
   return (
     <Page width="form">
@@ -194,7 +184,19 @@ export function ProvidersSection() {
                 </Card>
               )
             }
-            return <ProviderCard key={`${provider}-${JSON.stringify(settings)}`} settings={settings} onChanged={reload} />
+            return (
+              <ProviderCard
+                key={`${provider}-${JSON.stringify(settings)}`}
+                settings={settings}
+                justSaved={justSaved === provider}
+                onSaved={() => {
+                  setJustSaved(provider)
+                  reload()
+                }}
+                onFinished={() => setJustSaved(null)}
+                onChanged={reload}
+              />
+            )
           })}
         </div>
       )}
@@ -218,7 +220,30 @@ function shownRedirects(uris: string[]): string[] {
   return outside.length > 0 ? outside : uris
 }
 
-function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChanged: () => void }) {
+/** How a Microsoft app gets registered: the one command, or by hand in the admin center. */
+type RegisterMode = 'command' | 'hand'
+
+interface GuideStep {
+  id: string
+  title: TranslationKey
+  body: ReactNode
+  optional?: boolean
+}
+
+function ProviderCard({
+  settings,
+  justSaved,
+  onSaved,
+  onFinished,
+  onChanged,
+}: {
+  settings: AdminProvider
+  /** Saved a moment ago: the card opens at the approval step. */
+  justSaved: boolean
+  onSaved: () => void
+  onFinished: () => void
+  onChanged: () => void
+}) {
   const t = useT()
   const id = useId()
   const notify = useNotify()
@@ -240,9 +265,11 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   const [formError, setFormError] = useState<string | null>(null)
   const [tested, setTested] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
-  // Not set up anywhere: one line with Set up until asked for.
+  // Not set up anywhere: one line with Set up until asked for. Set up elsewhere: its facts, with Change.
   const unset = settings.source === 'none' && !settings.configured
-  const [expanded, setExpanded] = useState(!unset)
+  const [mode, setMode] = useState<RegisterMode>('hand')
+  const [marks, setMarks] = useState<WizardMarks>({})
+  const [stepId, setStepId] = useState<string | null>(justSaved ? 'approval' : settings.configured || unset ? null : 'start')
 
   const hasStoredSecret = settings.secretSetAt !== null
   const typedSecret = replacing ? secret : ''
@@ -286,7 +313,9 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
     try {
       await putProvider(settings.provider, body())
       notify({ tone: 'success', text: t('admin.providers.saved', { provider: name }), startedAt })
-      onChanged()
+      setMarks((previous) => ({ ...previous, save: 'done' }))
+      setStepId('approval')
+      onSaved()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'provider_test_failed') showProblem(err.problem)
       else setFormError(adminErrorText(err, 'admin.providers.saveFailed'))
@@ -317,22 +346,6 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
       {settings.configured ? t('admin.providers.isSetUp') : t(SOURCE_TEXT[settings.source])}
     </StatusBadge>
   )
-
-  if (!expanded) {
-    return (
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
-          <CardTitle className="text-lg font-semibold tracking-tight">
-            <h2>{name}</h2>
-          </CardTitle>
-          <StatusBadge tone="neutral">{t(SOURCE_TEXT[settings.source])}</StatusBadge>
-          <Button type="button" variant="outline" size="sm" className="ms-auto" onClick={() => setExpanded(true)}>
-            {t('admin.providers.setUp')}
-          </Button>
-        </CardHeader>
-      </Card>
-    )
-  }
 
   const typedClientId = clientId.trim()
   const note = typedClientId === '' ? null : adminNote(settings.provider, typedClientId, tenant, t)
@@ -372,41 +385,82 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   )
   const say = (key: TranslationKey) => <Say text={t(key)} />
   const copyValue = (value: string) => t('admin.providers.copyValue', { value })
+  const origins = webmailOrigins(shownRedirects(settings.redirectUris))
+  const command = `imapio run --rm microsoft ${origins.length > 0 ? origins.join(' ') : 'https://mail.example.com'}`
 
-  // Each step's title and what it holds; the numbers follow the order.
-  const guide: Array<{ key: string; title: TranslationKey; body: ReactNode }> = microsoft
+  const already = (
+    <Button type="button" variant="link" className="h-auto self-start p-0" onClick={() => jumpToSave()}>
+      {t('admin.providers.already')}
+    </Button>
+  )
+
+  // Each step's title and what it holds, in order.
+  const guide: GuideStep[] = microsoft
     ? [
-        { key: 'register', title: 'admin.providers.ms.register.title', body: <>{say('admin.providers.ms.register.body')}{consoleLink}</> },
         {
-          key: 'accounts',
-          title: 'admin.providers.ms.accounts.title',
+          id: 'start',
+          title: 'admin.providers.ms.how.title',
           body: (
             <>
-              {say('admin.providers.ms.accounts.body')}
-              <Choices items={[t('admin.providers.ms.accounts.single'), t('admin.providers.ms.accounts.any'), t('admin.providers.ms.accounts.personal')]} />
+              <Segmented
+                label={t('admin.providers.ms.how.title')}
+                value={mode}
+                options={[
+                  { value: 'command', label: t('admin.providers.ms.how.command') },
+                  { value: 'hand', label: t('admin.providers.ms.how.hand') },
+                ]}
+                onChange={setMode}
+              />
+              {already}
             </>
           ),
         },
-        { key: 'redirects', title: 'admin.providers.ms.redirects.title', body: <>{say('admin.providers.ms.redirects.body')}{redirects}</> },
-        { key: 'secret', title: 'admin.providers.ms.secret.title', body: say('admin.providers.ms.secret.body') },
-        {
-          key: 'permissions',
-          title: 'admin.providers.ms.permissions.title',
-          body: (
-            <>
-              {say('admin.providers.ms.permissions.body')}
-              <CopyList label={t('admin.providers.ms.permissions.title')} values={MICROSOFT_PERMISSIONS} copyLabel={copyValue} />
-            </>
-          ),
-        },
-        { key: 'clientId', title: 'admin.providers.ms.clientId.title', body: say('admin.providers.ms.clientId.body') },
+        ...(mode === 'command'
+          ? [
+              {
+                id: 'command',
+                title: 'admin.providers.ms.quick.title' as const,
+                body: (
+                  <>
+                    {say('admin.providers.ms.quick.body')}
+                    <CopyList label={t('admin.providers.ms.quick.title')} values={[command]} copyLabel={() => t('admin.providers.copyCommand')} />
+                  </>
+                ),
+              },
+            ]
+          : [
+              { id: 'register', title: 'admin.providers.ms.register.title' as const, body: <>{say('admin.providers.ms.register.body')}{consoleLink}</> },
+              {
+                id: 'accounts',
+                title: 'admin.providers.ms.accounts.title' as const,
+                body: (
+                  <>
+                    {say('admin.providers.ms.accounts.body')}
+                    <Choices items={[t('admin.providers.ms.accounts.single'), t('admin.providers.ms.accounts.any'), t('admin.providers.ms.accounts.personal')]} />
+                  </>
+                ),
+              },
+              { id: 'redirects', title: 'admin.providers.ms.redirects.title' as const, body: <>{say('admin.providers.ms.redirects.body')}{redirects}</> },
+              { id: 'secret', title: 'admin.providers.ms.secret.title' as const, body: say('admin.providers.ms.secret.body') },
+              {
+                id: 'permissions',
+                title: 'admin.providers.ms.permissions.title' as const,
+                body: (
+                  <>
+                    {say('admin.providers.ms.permissions.body')}
+                    <CopyList label={t('admin.providers.ms.permissions.title')} values={MICROSOFT_PERMISSIONS} copyLabel={copyValue} />
+                  </>
+                ),
+              },
+              { id: 'clientId', title: 'admin.providers.ms.clientId.title' as const, body: say('admin.providers.ms.clientId.body') },
+            ]),
       ]
     : [
-        { key: 'project', title: 'admin.providers.g.project.title', body: <>{say('admin.providers.g.project.body')}{consoleLink}</> },
-        { key: 'gmail', title: 'admin.providers.g.gmail.title', body: say('admin.providers.g.gmail.body') },
-        { key: 'branding', title: 'admin.providers.g.branding.title', body: say('admin.providers.g.branding.body') },
+        { id: 'start', title: 'admin.providers.g.project.title', body: <>{say('admin.providers.g.project.body')}{consoleLink}{already}</> },
+        { id: 'gmail', title: 'admin.providers.g.gmail.title', body: say('admin.providers.g.gmail.body') },
+        { id: 'branding', title: 'admin.providers.g.branding.title', body: say('admin.providers.g.branding.body') },
         {
-          key: 'audience',
+          id: 'audience',
           title: 'admin.providers.g.audience.title',
           body: (
             <>
@@ -418,7 +472,7 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
           ),
         },
         {
-          key: 'scopes',
+          id: 'scopes',
           title: 'admin.providers.g.scopes.title',
           body: (
             <>
@@ -427,32 +481,16 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
             </>
           ),
         },
-        { key: 'client', title: 'admin.providers.g.client.title', body: <>{say('admin.providers.g.client.body')}{redirects}</> },
+        { id: 'client', title: 'admin.providers.g.client.title', body: <>{say('admin.providers.g.client.body')}{redirects}</> },
       ]
 
-  const origins = webmailOrigins(shownRedirects(settings.redirectUris))
-  const command = `imapio run --rm microsoft ${origins.length > 0 ? origins.join(' ') : 'https://mail.example.com'}`
-
-  const steps = (
-    <form onSubmit={(event) => void handleSave(event)} className="flex flex-col gap-6">
-      {microsoft && (
-        <section aria-labelledby={`${id}-quick`} className="flex flex-col gap-2 rounded-lg border p-3">
-          <h3 id={`${id}-quick`} className="text-sm font-semibold">
-            {t('admin.providers.ms.quick.title')}
-          </h3>
-          {say('admin.providers.ms.quick.body')}
-          <CopyList label={t('admin.providers.ms.quick.title')} values={[command]} copyLabel={() => t('admin.providers.copyCommand')} />
-        </section>
-      )}
-      {microsoft && <h3 className="text-sm font-semibold">{t('admin.providers.ms.byHand')}</h3>}
-      <ol className="flex flex-col gap-6">
-        {guide.map((step, index) => (
-          <Step key={step.key} number={index + 1} label={t(step.title)}>
-            {step.body}
-          </Step>
-        ))}
-
-        <Step number={guide.length + 1} label={t('admin.providers.step.save')}>
+  const steps: GuideStep[] = [
+    ...guide,
+    {
+      id: 'save',
+      title: 'admin.providers.step.save',
+      body: (
+        <>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-client`}>{t('admin.providers.clientId')}</Label>
             <Input
@@ -583,43 +621,121 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
               {t('admin.providers.works')}
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <UnavailableIf reason={offlineReason}>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy !== null || missingSecret}
-                aria-describedby={missingSecret ? `${id}-test-reason` : undefined}
-                onClick={() => void handleTest()}
-              >
-                {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
-              </Button>
-            </UnavailableIf>
-            <UnavailableIf reason={offlineReason}>
-              <Button type="submit" disabled={busy !== null || !tested} aria-describedby={tested ? undefined : `${id}-save-reason`}>
-                {busy === 'save' ? t('admin.saving') : t('admin.save')}
-              </Button>
-            </UnavailableIf>
-            <span id={`${id}-test-reason`} className="text-xs text-muted-foreground">
-              {missingSecret ? t('admin.providers.enterSecret') : null}
-            </span>
-            {!tested && !missingSecret && (
-              <span id={`${id}-save-reason`} className="text-xs text-muted-foreground">
-                {t('admin.providers.testFirst')}
-              </span>
-            )}
-          </div>
-        </Step>
+        </>
+      ),
+    },
+    {
+      id: 'approval',
+      title: 'admin.providers.step.approval',
+      optional: true,
+      body: (
+        <>
+          {say(microsoft ? 'admin.providers.approval.microsoft' : 'admin.providers.approval.google')}
+          {note === null ? <p className="text-sm text-muted-foreground">{t('admin.providers.noteNeedsId')}</p> : <AdminNote text={note} />}
+        </>
+      ),
+    },
+  ]
+  const current = stepId === null ? -1 : Math.max(0, steps.findIndex((step) => step.id === stepId))
+  const step = steps[current]
 
-        {!settings.configured && (
-          <Step number={guide.length + 2} label={t('admin.providers.step.approval')}>
-            {say(microsoft ? 'admin.providers.approval.microsoft' : 'admin.providers.approval.google')}
-            {note === null ? <p className="text-sm text-muted-foreground">{t('admin.providers.noteNeedsId')}</p> : <AdminNote text={note} />}
-          </Step>
-        )}
-      </ol>
-    </form>
-  )
+  function go(index: number) {
+    const next = steps[index]
+    if (next !== undefined) setStepId(next.id)
+  }
+
+  function mark(id: string, how: 'done' | 'skipped') {
+    setMarks((previous) => ({ ...previous, [id]: how }))
+  }
+
+  /** Straight to pasting what is already there; the steps passed count as skipped. */
+  function jumpToSave() {
+    const target = steps.findIndex((item) => item.id === 'save')
+    setMarks((previous) => {
+      const next = { ...previous }
+      for (const item of steps.slice(0, target)) if (next[item.id] === undefined) next[item.id] = 'skipped'
+      return next
+    })
+    go(target)
+  }
+
+  function finish() {
+    setStepId(null)
+    setMarks({})
+    onFinished()
+  }
+
+  let forward: ReactNode = null
+  if (step?.id === 'save') {
+    forward = (
+      <>
+        <UnavailableIf reason={offlineReason}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy !== null || missingSecret}
+            aria-describedby={missingSecret ? `${id}-test-reason` : undefined}
+            onClick={() => void handleTest()}
+          >
+            {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
+          </Button>
+        </UnavailableIf>
+        <UnavailableIf reason={offlineReason}>
+          <Button type="submit" disabled={busy !== null || !tested} aria-describedby={tested ? undefined : `${id}-save-reason`}>
+            {busy === 'save' ? t('admin.saving') : t('admin.save')}
+          </Button>
+        </UnavailableIf>
+      </>
+    )
+  } else if (step?.id === 'approval') {
+    forward = (
+      <Button type="button" onClick={finish}>
+        {t('admin.providers.done')}
+      </Button>
+    )
+  } else if (step !== undefined) {
+    forward = (
+      <Button
+        type="button"
+        onClick={() => {
+          mark(step.id, 'done')
+          go(current + 1)
+        }}
+      >
+        {t('admin.providers.next')}
+      </Button>
+    )
+  }
+
+  const wizard =
+    step === undefined ? null : (
+      <form onSubmit={(event) => void handleSave(event)}>
+        <Wizard
+          label={t('admin.providers.stepsOf', { provider: name })}
+          steps={steps.map((item) => ({ id: item.id, label: t(item.title), optional: item.optional }))}
+          current={current}
+          marks={marks}
+          onSelect={go}
+          actions={
+            <div className="flex flex-col gap-2">
+              <WizardActions
+                onBack={current > 0 ? () => go(current - 1) : undefined}
+                onSkip={step.optional ? () => (step.id === 'approval' ? finish() : (mark(step.id, 'skipped'), go(current + 1))) : undefined}
+              >
+                {forward}
+              </WizardActions>
+              {step.id === 'save' && (missingSecret || !tested) && (
+                <p id={missingSecret ? `${id}-test-reason` : `${id}-save-reason`} className="text-end text-xs text-muted-foreground">
+                  {missingSecret ? t('admin.providers.enterSecret') : t('admin.providers.testFirst')}
+                </p>
+              )}
+            </div>
+          }
+        >
+          {step.body}
+        </Wizard>
+      </form>
+    )
 
   const remove = (
     <span className="flex items-center gap-2">
@@ -641,6 +757,22 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
     </span>
   )
 
+  if (wizard === null && !settings.configured) {
+    return (
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
+          <CardTitle className="text-lg font-semibold tracking-tight">
+            <h2>{name}</h2>
+          </CardTitle>
+          <StatusBadge tone="neutral">{t(SOURCE_TEXT[settings.source])}</StatusBadge>
+          <Button type="button" variant="outline" size="sm" className="ms-auto" onClick={() => setStepId('start')}>
+            {t('admin.providers.setUp')}
+          </Button>
+        </CardHeader>
+      </Card>
+    )
+  }
+
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
@@ -648,10 +780,17 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
           <h2>{name}</h2>
         </CardTitle>
         {sourceBadge}
-        {settings.configured && <span className="ms-auto">{remove}</span>}
+        <span className="ms-auto flex flex-wrap items-center gap-2">
+          {settings.configured && wizard !== null && stepId !== 'approval' && (
+            <Button type="button" variant="ghost" onClick={finish}>
+              {t('common.cancel')}
+            </Button>
+          )}
+          {(settings.configured || wizard === null) && remove}
+        </span>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
-        {settings.configured ? (
+        {wizard ?? (
           <>
             <Facts
               items={[
@@ -671,16 +810,14 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
                 <AdminNote text={storedNote} />
               </div>
             )}
-            <Disclosure label={t('admin.providers.change')}>
-              <div className="pt-3">{steps}</div>
-            </Disclosure>
-          </>
-        ) : (
-          <>
-            {steps}
-            <div className="flex justify-end">{remove}</div>
+            <div>
+              <Button type="button" variant="outline" onClick={() => setStepId('save')}>
+                {t('admin.providers.change')}
+              </Button>
+            </div>
           </>
         )}
+        {!settings.configured && wizard !== null && <div className="flex justify-end">{remove}</div>}
       </CardContent>
 
       <AlertDialog open={removeOpen} onOpenChange={setRemoveOpen}>

@@ -1,4 +1,4 @@
-/** Import mail: starting an import each way, what the form refuses, the running job, Stop, and the passwords to set. */
+/** Import mail: starting an import each way through the wizard, what the form refuses, the running job, Stop, and the passwords to set. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -50,19 +50,49 @@ function job(rest: Partial<ImportJob> = {}): ImportJob {
 const setup = () => userEvent.setup({ pointerEventsCheck: 0 })
 
 function fill(label: string | RegExp, value: string) {
-  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText(label), { target: { value } })
+  fireEvent.change(screen.getByLabelText(label), { target: { value } })
 }
 
-async function openDialog(user: ReturnType<typeof setup>) {
-  await user.click(await screen.findByRole('button', { name: 'Start import' }))
-  return screen.findByRole('dialog', { name: 'Start import' })
+/** The wizard, shown in place of a job when the domain has none. */
+async function openWizard() {
+  return screen.findAllByRole('list', { name: 'Import steps' }).then(() => document.body)
+}
+
+async function next(user: ReturnType<typeof setup>) {
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+}
+
+/** Through the old server's step: the host typed, the server asked on Next. */
+async function pastSource(user: ReturnType<typeof setup>, host = 'mail.example.net') {
+  fill('Host', host)
+  await next(user)
+  await screen.findByRole('heading', { name: 'Sign-in' })
+}
+
+/** Through the sign-in step as the administrator. */
+async function pastSignIn(user: ReturnType<typeof setup>) {
+  fill('Administrator', 'admin@example.net')
+  fill('Password', 'secret')
+  await next(user)
+  await screen.findByRole('heading', { name: 'Mailboxes' })
+}
+
+/** Through the mailboxes and past the optional contacts and filters, to the review. */
+async function toReview(user: ReturnType<typeof setup>, list = 'alice') {
+  fill('Mailboxes', list)
+  await next(user)
+  await screen.findByRole('heading', { name: 'Contacts and filters' })
+  await user.click(screen.getByRole('button', { name: 'Skip' }))
+  await screen.findByRole('heading', { name: 'Review and start' })
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
   vi.mocked(listDomains).mockResolvedValue([domain('example.org')])
   vi.mocked(listImports).mockResolvedValue([])
+  vi.mocked(probeImport).mockResolvedValue({ server: 'stalwart', sieve: true, contacts: null })
 })
 
 afterEach(() => {
@@ -75,17 +105,19 @@ describe('Import mail: starting', () => {
     vi.mocked(startImport).mockResolvedValue(job())
     vi.mocked(probeImport).mockResolvedValue({ server: 'unknown', sieve: false, contacts: null })
     renderPage(<ImportSection />, PATH, ROUTE)
-    expect(await screen.findByText('No imports')).toBeInTheDocument()
-    const dialog = await openDialog(user)
-    fill('Host', 'mail.example.net')
+    await openWizard()
+    await pastSource(user)
     fill('Administrator', 'admin@example.net')
     fill('Password', 'secret')
     // A source the server can't tell apart: the type is asked for in words.
-    await user.click(await within(dialog).findByRole('radio', { name: 'Dovecot' }))
+    await user.click(await screen.findByRole('radio', { name: 'Dovecot' }))
+    await next(user)
     fill('Mailboxes', 'alice\nbob@example.org, carol@example.org\nalice@example.org')
-    expect(within(dialog).getByText('3 mailboxes')).toBeInTheDocument()
+    expect(screen.getByText('3 mailboxes')).toBeInTheDocument()
+    await next(user)
     fill(/Contacts/, 'https://mail.example.net/dav/card')
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
+    await next(user)
+    await user.click(await screen.findByRole('button', { name: 'Start' }))
     await waitFor(() =>
       expect(startImport).toHaveBeenCalledWith({
         source: { host: 'mail.example.net', port: 993, tls: 'tls' },
@@ -100,23 +132,46 @@ describe('Import mail: starting', () => {
         contacts: 'https://mail.example.net/dav/card',
       }),
     )
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(listImports).toHaveBeenCalledTimes(2)
+  })
+
+  it('signs in the way a recognised server reads, filling the contacts address it publishes', async () => {
+    const user = setup()
+    vi.mocked(startImport).mockResolvedValue(job())
+    vi.mocked(probeImport).mockResolvedValue({ server: 'stalwart', sieve: true, contacts: 'https://mail.example.net/dav/card' })
+    renderPage(<ImportSection />, PATH, ROUTE)
+    await openWizard()
+    await pastSource(user)
+    expect(screen.getByText('Stalwart')).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Dovecot' })).not.toBeInTheDocument()
+    await pastSignIn(user)
+    fill('Mailboxes', 'alice')
+    await next(user)
+    expect(screen.getByLabelText(/Contacts/)).toHaveValue('https://mail.example.net/dav/card')
+    await next(user)
+    await user.click(await screen.findByRole('button', { name: 'Start' }))
+    await waitFor(() => expect(startImport).toHaveBeenCalled())
+    const body = vi.mocked(startImport).mock.calls[0]![0]
+    expect(body.login).toMatchObject({ kind: 'master', form: 'auto' })
+    expect(body.contacts).toBe('https://mail.example.net/dav/card')
   })
 
   it('starts with one password per mailbox, without contacts when none is given', async () => {
     const user = setup()
     vi.mocked(startImport).mockResolvedValue(job())
     renderPage(<ImportSection />, PATH, ROUTE)
-    const dialog = await openDialog(user)
-    fill('Host', 'mail.example.net')
-    await user.click(within(dialog).getByRole('radio', { name: 'One password per mailbox' }))
+    await openWizard()
+    await pastSource(user)
+    await user.click(screen.getByRole('radio', { name: 'One password per mailbox' }))
+    await next(user)
     fill('Mailbox 1', 'alice')
     fill('Password for mailbox 1', 'one')
-    await user.click(within(dialog).getByRole('button', { name: 'Add mailbox' }))
+    await user.click(screen.getByRole('button', { name: 'Add mailbox' }))
     fill('Mailbox 2', 'Bob')
     fill('Password for mailbox 2', 'two')
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
+    await next(user)
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Start' }))
     await waitFor(() =>
       expect(startImport).toHaveBeenCalledWith({
         source: { host: 'mail.example.net', port: 993, tls: 'tls' },
@@ -130,16 +185,17 @@ describe('Import mail: starting', () => {
     const user = setup()
     vi.mocked(startImport).mockResolvedValue(job())
     renderPage(<ImportSection />, PATH, ROUTE)
-    const dialog = await openDialog(user)
-    fill('Host', 'mail.example.net')
-    fill('Administrator', 'admin@example.net')
-    fill('Password', 'secret')
+    await openWizard()
+    await pastSource(user)
+    await pastSignIn(user)
     fill('Mailboxes', 'alice')
-    await user.click(within(dialog).getByRole('button', { name: /Filters \(ManageSieve\)/ }))
-    const sieve = within(dialog).getByRole('group', { name: 'Filters (ManageSieve)' })
+    await next(user)
+    await user.click(await screen.findByRole('button', { name: /Filters \(ManageSieve\)/ }))
+    const sieve = screen.getByRole('group', { name: 'Filters (ManageSieve)' })
     expect(within(sieve).getByLabelText('Port')).toHaveValue(4190)
     fireEvent.change(within(sieve).getByLabelText('Host'), { target: { value: 'sieve.example.net' } })
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
+    await next(user)
+    await user.click(await screen.findByRole('button', { name: 'Start' }))
     await waitFor(() => expect(startImport).toHaveBeenCalled())
     expect(vi.mocked(startImport).mock.calls[0]![0].source).toEqual({
       host: 'mail.example.net',
@@ -154,16 +210,18 @@ describe('Import mail: starting', () => {
     vi.mocked(startImport).mockResolvedValue(job())
     vi.mocked(probeImport).mockResolvedValue({ server: 'unknown', sieve: false, contacts: null })
     renderPage(<ImportSection />, PATH, ROUTE)
-    const dialog = await openDialog(user)
-    fill('Host', 'mail.example.net')
+    await openWizard()
+    await pastSource(user)
     fill('Administrator', 'admin@example.net')
     fill('Password', 'secret')
-    fill(/Contacts/, 'https://mail.example.net/dav/card')
-    await user.click(await within(dialog).findByRole('radio', { name: 'Other' }))
-    expect(within(dialog).getByLabelText(/Contacts/)).toBeDisabled()
-    expect(within(dialog).getByText('Not with this server type')).toBeInTheDocument()
+    await user.click(await screen.findByRole('radio', { name: 'Other' }))
+    await next(user)
     fill('Mailboxes', 'alice')
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
+    await next(user)
+    expect(screen.getByLabelText(/Contacts/)).toBeDisabled()
+    expect(screen.getByText('Not with this server type')).toBeInTheDocument()
+    await next(user)
+    await user.click(await screen.findByRole('button', { name: 'Start' }))
     await waitFor(() => expect(startImport).toHaveBeenCalled())
     const body = vi.mocked(startImport).mock.calls[0]![0]
     expect(body.login).toMatchObject({ kind: 'master', form: 'authzid' })
@@ -175,49 +233,50 @@ describe('Import mail: what the form refuses', () => {
   it('refuses addresses at another domain, naming them', async () => {
     const user = setup()
     renderPage(<ImportSection />, PATH, ROUTE)
-    const dialog = await openDialog(user)
-    fill('Host', 'mail.example.net')
-    fill('Administrator', 'admin@example.net')
-    fill('Password', 'secret')
+    await openWizard()
+    await pastSource(user)
+    await pastSignIn(user)
     fill('Mailboxes', 'alice, bob@example.net')
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
-    expect(await within(dialog).findByText('Not at example.org: bob@example.net')).toBeInTheDocument()
-    expect(within(dialog).getByLabelText('Mailboxes')).toHaveAttribute('aria-invalid', 'true')
+    await next(user)
+    expect(await screen.findByText('Not at example.org: bob@example.net')).toBeInTheDocument()
+    expect(screen.getByLabelText('Mailboxes')).toHaveAttribute('aria-invalid', 'true')
     expect(startImport).not.toHaveBeenCalled()
   })
 
   it('asks for the password, an empty list and a missing host each in place', async () => {
     const user = setup()
     renderPage(<ImportSection />, PATH, ROUTE)
-    const dialog = await openDialog(user)
-    const start = within(dialog).getByRole('button', { name: 'Start' })
-    await user.click(start)
-    expect(await within(dialog).findByText('Enter the host and port')).toBeInTheDocument()
-    fill('Host', 'mail.example.net')
+    await openWizard()
+    await next(user)
+    expect(await screen.findByText('Enter the host and port')).toBeInTheDocument()
+    await pastSource(user)
     fill('Administrator', 'admin@example.net')
-    await user.click(start)
-    expect(await within(dialog).findByText('Enter the password')).toBeInTheDocument()
+    await next(user)
+    expect(await screen.findByText('Enter the password')).toBeInTheDocument()
     fill('Password', 'secret')
-    await user.click(start)
-    expect(await within(dialog).findByText('Enter at least one mailbox')).toBeInTheDocument()
+    await next(user)
+    await screen.findByRole('heading', { name: 'Mailboxes' })
+    await next(user)
+    expect(await screen.findByText('Enter at least one mailbox')).toBeInTheDocument()
     expect(startImport).not.toHaveBeenCalled()
   })
 
   it('refuses a mailbox listed twice or without a password', async () => {
     const user = setup()
     renderPage(<ImportSection />, PATH, ROUTE)
-    const dialog = await openDialog(user)
-    fill('Host', 'mail.example.net')
-    await user.click(within(dialog).getByRole('radio', { name: 'One password per mailbox' }))
+    await openWizard()
+    await pastSource(user)
+    await user.click(screen.getByRole('radio', { name: 'One password per mailbox' }))
+    await next(user)
     fill('Mailbox 1', 'alice')
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
-    expect(await within(dialog).findByText('Enter the password for alice@example.org')).toBeInTheDocument()
+    await next(user)
+    expect(await screen.findByText('Enter the password for alice@example.org')).toBeInTheDocument()
     fill('Password for mailbox 1', 'one')
-    await user.click(within(dialog).getByRole('button', { name: 'Add mailbox' }))
+    await user.click(screen.getByRole('button', { name: 'Add mailbox' }))
     fill('Mailbox 2', 'alice')
     fill('Password for mailbox 2', 'two')
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
-    expect(await within(dialog).findByText('alice@example.org is listed twice')).toBeInTheDocument()
+    await next(user)
+    expect(await screen.findByText('alice@example.org is listed twice')).toBeInTheDocument()
     expect(startImport).not.toHaveBeenCalled()
   })
 
@@ -227,18 +286,17 @@ describe('Import mail: what the form refuses', () => {
       new ApiError({ status: 400, code: 'invalid_request', message: 'Not a domain this server serves', field: 'domain' }),
     )
     renderPage(<ImportSection />, PATH, ROUTE)
-    const dialog = await openDialog(user)
-    fill('Host', 'mail.example.net')
-    fill('Administrator', 'admin@example.net')
-    fill('Password', 'secret')
-    fill('Mailboxes', 'alice')
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
-    expect(await within(dialog).findByText('Not a domain this server serves')).toBeInTheDocument()
+    await openWizard()
+    await pastSource(user)
+    await pastSignIn(user)
+    await toReview(user)
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    expect(await screen.findByText('Not a domain this server serves')).toBeInTheDocument()
 
     vi.mocked(startImport).mockRejectedValue(new ApiError({ status: 400, code: 'invalid_request', message: 'Bad user', field: 'login.user' }))
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
-    expect(await within(dialog).findByText('Bad user')).toBeInTheDocument()
-    expect(within(dialog).getByLabelText('Administrator')).toHaveAccessibleDescription('Bad user')
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    expect(await screen.findByText('Bad user')).toBeInTheDocument()
+    expect(screen.getByLabelText('Administrator')).toHaveAccessibleDescription('Bad user')
   })
 
   it('opens the ManageSieve fields to show the server’s refusal of them', async () => {
@@ -247,13 +305,12 @@ describe('Import mail: what the form refuses', () => {
       new ApiError({ status: 400, code: 'invalid_request', message: 'Bad sieve host', field: 'source.sieve.host' }),
     )
     renderPage(<ImportSection />, PATH, ROUTE)
-    const dialog = await openDialog(user)
-    fill('Host', 'mail.example.net')
-    fill('Administrator', 'admin@example.net')
-    fill('Password', 'secret')
-    fill('Mailboxes', 'alice')
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
-    const sieve = await within(dialog).findByRole('group', { name: 'Filters (ManageSieve)' })
+    await openWizard()
+    await pastSource(user)
+    await pastSignIn(user)
+    await toReview(user)
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    const sieve = await screen.findByRole('group', { name: 'Filters (ManageSieve)' })
     expect(within(sieve).getByLabelText('Host')).toHaveAccessibleDescription('Bad sieve host')
   })
 
@@ -261,16 +318,15 @@ describe('Import mail: what the form refuses', () => {
     const user = setup()
     vi.mocked(startImport).mockRejectedValue(new ApiError({ status: 409, code: 'import_running', message: 'An import is running' }))
     renderPage(<ImportSection />, PATH, ROUTE)
-    const dialog = await openDialog(user)
-    fill('Host', 'mail.example.net')
-    fill('Administrator', 'admin@example.net')
-    fill('Password', 'secret')
-    fill('Mailboxes', 'alice')
+    await openWizard()
+    await pastSource(user)
+    await pastSignIn(user)
+    await toReview(user)
     vi.mocked(listImports).mockResolvedValue([job()])
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
+    await user.click(screen.getByRole('button', { name: 'Start' }))
     expect(await screen.findByRole('table', { name: 'Mailboxes' })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Start import' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryAllByRole('list', { name: 'Import steps' })).toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'New import' })).toHaveAttribute('aria-disabled', 'true')
   })
 })
 

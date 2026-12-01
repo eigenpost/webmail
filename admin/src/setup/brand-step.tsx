@@ -38,11 +38,8 @@ export function BrandStep({ address, onDone, onBack }: { address: string | null;
                 {t('admin.setup.back')}
               </Button>
             }
-          >
-            <Button type="button" variant="outline" onClick={onDone}>
-              {t('admin.setup.skip')}
-            </Button>
-          </SetupActions>
+            onSkip={onDone}
+          />
         </div>
       ) : domain === null || brand.data === null ? (
         <StepSkeleton />
@@ -151,10 +148,9 @@ function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: A
             {t('admin.setup.back')}
           </Button>
         }
+        onSkip={onDone}
+        skipDisabled={busy}
       >
-        <Button type="button" variant="outline" disabled={busy} onClick={onDone}>
-          {t('admin.setup.skip')}
-        </Button>
         <Button type="submit" disabled={busy}>
           {busy ? t('admin.saving') : t('admin.setup.continue')}
         </Button>
