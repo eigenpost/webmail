@@ -309,9 +309,10 @@ is `409 push_disabled`. Left out, push is on.
 
 ## Brands
 
-A `servers[].brand` sets the brand for that entry's domains: `name`, `logo`, `icon`, `accent`, `radius`, `surfaces` and
-`language` ([pages-and-branding.md](pages-and-branding.md#branding)). `logo` and `icon` are paths relative to the
-operator file, read at start. The `icon` must be a PNG, square, at least 512×512 and at most 512 KB; otherwise the server
+Brands are made and given in the admin app ([administration.md](administration.md)). A `servers[].brand` (`name`,
+`logo`, `icon`, `accent`, `radius`, `surfaces`, `language`; `logo` and `icon` paths relative to the operator file) is
+only read to copy it into the admin app once, at the first start that finds no brand of that name; after that it can be
+removed from the file. The `icon` must be a PNG, square, at least 512×512 and at most 512 KB; otherwise the server
 refuses to start and names the field and line, as it does for `logo`.
 
 ## Keys for stored secrets

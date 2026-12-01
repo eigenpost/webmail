@@ -143,13 +143,13 @@ func mustJSON(t *testing.T, s string) any {
 func TestSettingsFromFileAndDefault(t *testing.T) {
 	f := newFixture(t, file)
 	want := map[string]string{
-		"signIn":      `{"value":{"allow":["example.com"],"block":[]},"source":"file"}`,
-		"addAccount":  `{"value":{"allow":[],"block":[]},"source":"default"}`,
-		"assistants":  `{"value":{"enabled":true,"allow":[],"block":[]},"source":"default"}`,
-		"mailServers": `{"value":{"default":null,"domains":[{"domain":"example.com","server":{"imap":{"host":"mail.example.com","port":993,"tls":"tls"},"smtp":{"host":"mail.example.com","port":465,"tls":"tls"},"sieve":null}}]},"source":"file"}`,
-		"webmail":     `{"value":{"url":"https://mail.example.com"},"source":"file"}`,
-		"systemMail":  `{"value":{"address":"","smtp":{"host":"","port":0,"tls":"tls"},"username":"","passwordSet":false},"source":"default"}`,
-		"adminHosts":  `{"value":{"hosts":[]},"source":"default"}`,
+		"signIn":      `{"value":{"allow":["example.com"],"block":[]},"source":"file","fileSet":true}`,
+		"addAccount":  `{"value":{"allow":[],"block":[]},"source":"default","fileSet":false}`,
+		"assistants":  `{"value":{"enabled":true,"allow":[],"block":[]},"source":"default","fileSet":false}`,
+		"mailServers": `{"value":{"default":null,"domains":[{"domain":"example.com","server":{"imap":{"host":"mail.example.com","port":993,"tls":"tls"},"smtp":{"host":"mail.example.com","port":465,"tls":"tls"},"sieve":null}}]},"source":"file","fileSet":true}`,
+		"webmail":     `{"value":{"url":"https://mail.example.com"},"source":"file","fileSet":true}`,
+		"systemMail":  `{"value":{"address":"","smtp":{"host":"","port":0,"tls":"tls"},"username":"","passwordSet":false},"source":"default","fileSet":false}`,
+		"adminHosts":  `{"value":{"hosts":[]},"source":"default","fileSet":false}`,
 	}
 	all := f.store.All()
 	if len(all) != len(want) {

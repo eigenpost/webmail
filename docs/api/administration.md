@@ -22,7 +22,7 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 | `POST mailboxes/{address}/addresses` | `{address}` → 201; `DELETE mailboxes/{address}/addresses/{extra}` → 204 |
 | `GET aliases?domain=` | `[{address, members[], public}]` |
 | `POST aliases` | `{address, members[], public}` → 201; `PUT aliases/{address}` same body; `DELETE aliases/{address}` |
-| `GET brands` | `[{id, name, accent, radius, logoUrl, source: "dashboard"\|"file", hosts[], domains[], users[]}]` |
+| `GET brands` | `[{id, name, accent, accentDark, radius, logoHeight, surfaces, surfacesLight, logoUrl, logoDarkUrl, iconUrl, faviconUrl, language, hosts[], domains[], users[]}]` |
 | `POST brands` | multipart: fields + optional `logo` → 201 with the brand |
 | `PUT brands/{id}` | multipart, same fields → 200; `DELETE brands/{id}` → 204 |
 | `PUT brands/{id}/assignments` | `{hosts[], domains[], users[]}` → 200 with the brand |
@@ -52,15 +52,28 @@ Answers in detail:
 - Brands are named designs given to web addresses (`hosts`), mail domains (`domains`) and people (`users`,
   their sign-in addresses). Which one is shown is in [pages-and-branding.md](pages-and-branding.md#branding).
   `POST brands` and `PUT brands/{id}` take multipart fields `name` (required, 1–64 characters, unique, else
-  `409 brand_name_taken`), `accent`, `radius` (optional) and file `logo` (optional; `removeLogo=true` drops it).
-  `radius` is a CSS length string; `logoUrl` is a string or `null`; `accent` and `radius` are `null` when
+  `409 brand_name_taken`), `accent`, `accentDark`, `radius`, `language` (optional) and files `logo`, `logoDark`, `icon` and `favicon`
+  (each optional; `removeLogo`, `removeLogoDark`, `removeIcon`, `removeFavicon` set to `true` drop one). `favicon`
+  is an SVG or a square PNG of at least 32×32, at most 100 KB (`400 invalid_request`, `field: "favicon"`,
+  otherwise): a simpler mark for the browser tab. `logoHeight` (integer 16–64) and
+  `surfaces`, `surfacesLight` (JSON objects with the brand object's surface keys, each a `#rrggbb` colour) are optional
+  fields too; a surfaces object whose `foreground` doesn't read at 4.5:1 on its `background` (or on the mode's default
+  background) answers `400 invalid_request` with `field` naming it, e.g. `surfacesLight.foreground`. `accentDark` is the accent
+  for dark mode; without it dark mode uses `accent` where it reads, as before. `logoDark` is the logo shown in dark
+  mode; without it the `logo` shows in both. `icon` follows the operator file's rules for `icon` (square PNG,
+  at least 512×512, at most 512 KB; `400 invalid_request`, `field: "icon"`, otherwise) and is the app icon,
+  favicon and the mark where there is no room for the logo.
+  `radius` is a CSS length string; `logoUrl`, `logoDarkUrl`, `iconUrl` and `faviconUrl` are strings or `null`; `accent` and `radius` are `null` when
   unset. The `id` is opaque.
 - `PUT brands/{id}/assignments` replaces the brand's lists. A host, domain or user is given to one brand at a
   time: giving it here takes it from another brand. Hosts and domains are lower-cased names; users are
   addresses of existing Imapio users (`400 invalid_request`, `field: "users"`, otherwise).
-- Brands from the operator file (`servers[].brand`) are listed with `source: "file"` and their entry's
-  webmail hosts and domains; they can't be changed or deleted here (`409 brand_from_file`). A dashboard brand
-  given the same host or domain wins over the file's.
+- Brands live only here. At start, each `servers[].brand` in the operator file is copied in once, when no brand
+  of the same name exists yet (ignoring case): its look, logo, icon and `language`, given to the entry's webmail hosts
+  and to its domains that aren't patterns. The file's brand is not read after that; start logs a line naming each
+  entry whose `brand` can be removed from the file.
+- `language` (optional) is a language code the brand suggests ([preferences.md](preferences.md#languages)); `null`
+  when unset.
 - Brands that existed per domain before become one brand each, named after the domain and given to it.
 - Providers: `tenant` is `null` for Google; `clientId` and `secretSetAt` are `null` when it isn't set up. `POST providers/{provider}/test` without `secret` tests the stored
   one (`problem: "secret"` when none is stored).

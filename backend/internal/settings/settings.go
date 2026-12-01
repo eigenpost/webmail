@@ -51,6 +51,9 @@ const (
 type Entry struct {
 	Value  any    `json:"value"`
 	Source string `json:"source"`
+	// FileSet says the operator file sets this key, so the admin app can tell
+	// what Reset goes back to: the file's value, or the default.
+	FileSet bool `json:"fileSet"`
 }
 
 // Row is one setting as the database keeps it.
@@ -229,7 +232,7 @@ func (s *Store) entry(key string) Entry {
 			value = AdminHosts{Hosts: orEmpty(s.file.FileAdminHosts())}
 		}
 	}
-	return Entry{Value: value, Source: source}
+	return Entry{Value: value, Source: source, FileSet: s.file.FileSets(key)}
 }
 
 // Put checks body as key's new value and, when it fits, keeps it and puts it

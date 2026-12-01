@@ -70,14 +70,30 @@ brand wins is pinned by the [brand choice vectors](#test-vectors-brand-choice).
 {
   "name": "Example Co",
   "logoUrl": "/brand/logo/4f2a9c",
+  "logoDarkUrl": "/brand/logo/9b1e07",
+  "iconUrl": "/brand/icon/3c8d11",
+  "faviconUrl": "/brand/favicon/7d20aa",
   "light": { "brand": "#0a66c2", "foreground": "#ffffff", "text": "#0a66c2" },
   "dark": null,
   "radius": "0.375rem",
+  "logoHeight": 28,
+  "surfacesLight": { "background": "#fbfaf7", "card": "#ffffff", "sidebar": "#f3f1ec" },
   "surfaces": { "background": "#030303", "card": "#080b0a", "sidebar": "#030706", "muted": "#121212", "highlight": "#009d90", "foreground": "#e8e8e8", "mutedForeground": "#949494", "sidebarForeground": "#b0b0b0", "border": "#222827", "input": "#2b3230" }
 }
 ```
 
-- `logoUrl`, `radius` and `surfaces` are absent when not set, and so is any key of `surfaces`.
+- `logoUrl`, `logoDarkUrl`, `iconUrl`, `faviconUrl`, `radius`, `logoHeight`, `surfaces` and `surfacesLight` are absent when
+  not set, and so is any key of either surfaces object.
+- `surfaces` are the dark mode colours (as before); `surfacesLight`, the same keys, are light mode's. Anything unset keeps
+  the default for that mode. In light mode the accent pair and `text` are judged against `surfacesLight.background`
+  when set, instead of `#ffffff`.
+- `logoHeight` is the logo's height in CSS pixels where the full logo shows (sidebar, sign-in page, system mail), 16 to
+  64; the logo keeps its proportions and is never wider than 240. Default 24.
+- In dark mode the app shows `logoDarkUrl`, else `logoUrl`; in light mode always `logoUrl`. Where there is no room
+  for a logo (a collapsed sidebar, a phone's top bar) it shows `iconUrl`, else the logo, else the name's first letter.
+- The browser tab's icon is `faviconUrl`, else `iconUrl`, else Imapio's; never the wide logo. `/brand/favicon/{hash}`
+  is served like `/brand/logo/{hash}` (its type, the same sandboxing policy, immutable).
+- `dark` comes from the brand's dark accent when it has one, else from its accent, by the same reading rule.
 - `light` or `dark` is `null` where the default applies: an accent pair is used in a mode only when it reads there
   ([vectors](#test-vectors-accent-pair)).
 - `text` is the brand colour for use as text: the accent when it reads at 4.5:1 on that mode's page and surfaces, else

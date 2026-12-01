@@ -22,8 +22,9 @@ against the sign-in rate limit.
 
 ## Settings (administrators)
 
-`GET /api/v1/admin/settings` → every key below as `{value, source: "dashboard"|"file"|"default"}`.
-`PUT /api/v1/admin/settings/{key}` with the value → `{value, source}`; `DELETE` → back to the file's or the
+`GET /api/v1/admin/settings` → every key below as `{value, source: "dashboard"|"file"|"default", fileSet}`; `fileSet` is
+true when the operator file sets the key, whatever `source` is, so the app can say what `DELETE` goes back to.
+`PUT /api/v1/admin/settings/{key}` with the value → `{value, source, fileSet}`; `DELETE` → back to the file's or the
 default. `400 invalid_request` with `field`. Changes apply within a second, no restart.
 
 | Key | Value |
