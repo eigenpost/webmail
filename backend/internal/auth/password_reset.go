@@ -40,7 +40,7 @@ type PasswordReset struct {
 
 // PasswordResetAvailable implements Service.PasswordResetAvailable.
 func (s *service) PasswordResetAvailable() bool {
-	return s.mailer != nil && (s.findMailAdmin != nil || s.findBundled != nil)
+	return s.mailOn() && (s.findMailAdmin != nil || s.findBundled != nil)
 }
 
 // RequestPasswordReset implements Service.RequestPasswordReset.

@@ -3,6 +3,11 @@
 Imapio reads two kinds of settings, both once at start. Change one, then restart the backend
 (`imapio up -d backend`, or `imapio restart backend` for the operator file alone).
 
+The admin app's **Settings** page holds who may sign in and add mailboxes, assistants (on or off,
+allow and block), the mail servers (`servers` and `default`), `webmail`, `systemMail` (its password
+stored sealed) and the admin app's hosts. A value set there wins over the operator file's and applies
+at once, with no restart; removing it there brings the file's back. The file is optional.
+
 - **Environment variables**, in `.env.prod`. Secrets and server tuning.
 - **The operator file**, `config/imapio.yaml`. Mail servers, who may sign in, brands.
 
@@ -70,7 +75,8 @@ Don't put these in `.env.prod`; `compose.prod.yaml` and the image set them.
 |---|---|---|
 | `IMAPIO_ADDR` | `:8080` | The address the backend listens on inside the container. |
 | `IMAPIO_CONFIG` | `/etc/imapio/imapio.yaml` | The operator file, mounted from `./config`. Unset, sign-in is open to anyone and a warning is logged. |
-| `IMAPIO_KEYSET_FILE` | `/etc/imapio-keys/keyset.json` | The keyset, mounted from `./keys`. The backend refuses to start without it. |
+| `IMAPIO_KEYSET_FILE` | `/etc/imapio-keys/keyset.json` | The keyset, mounted from `./keys`. When the file doesn't exist, the backend makes it on start, as `keys init` does, and logs that it did. Unset, it's `keyset.json` in `IMAPIO_DATA_DIR`. |
+| `IMAPIO_DATA_DIR` | the keyset's folder | Where the backend keeps its own files: the keyset when `IMAPIO_KEYSET_FILE` is unset, and `setup-code`, the one-time code of a new install's setup. |
 | `IMAPIO_WEB_DIR` | `/web` | The built app inside the image, which the backend serves. |
 | `IMAPIO_DEV_FRONTEND` | unset | Development only: proxies the page to a Vite dev server instead. Can't be set with `IMAPIO_WEB_DIR`. |
 

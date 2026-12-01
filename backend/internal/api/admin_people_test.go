@@ -97,7 +97,7 @@ type peopleFixture struct {
 func newPeopleFixture(t *testing.T) *peopleFixture {
 	t.Helper()
 	f := &peopleFixture{mailAdminFixture: &mailAdminFixture{t: t}, auth: newPeopleAuth(), activity: &memActivity{}}
-	f.handler = NewPeopleAdminHandlers(PeopleAdmin{Auth: f.auth, Activity: f.activity, Webmail: "https://mail.example.com"})
+	f.handler = NewPeopleAdminHandlers(PeopleAdmin{Auth: f.auth, Activity: f.activity, Webmail: func() string { return "https://mail.example.com" }})
 	return f
 }
 
@@ -150,7 +150,7 @@ func TestPeopleAdminUsers(t *testing.T) {
 
 func TestPeopleAdminApp(t *testing.T) {
 	f := newPeopleFixture(t)
-	if got := f.expect(http.MethodGet, "/api/v1/admin/app", nil, 200, ""); !reflect.DeepEqual(got, map[string]any{"webmailUrl": "https://mail.example.com", "version": nil}) {
+	if got := f.expect(http.MethodGet, "/api/v1/admin/app", nil, 200, ""); !reflect.DeepEqual(got, map[string]any{"webmailUrl": "https://mail.example.com", "version": nil, "bundled": false}) {
 		t.Errorf("app without a mail server = %v", got)
 	}
 
@@ -160,7 +160,7 @@ func TestPeopleAdminApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.handler = NewPeopleAdminHandlers(PeopleAdmin{Auth: f.auth, Server: server})
-	if got := f.expect(http.MethodGet, "/api/v1/admin/app", nil, 200, ""); !reflect.DeepEqual(got, map[string]any{"webmailUrl": nil, "version": "v0.0.15"}) {
+	if got := f.expect(http.MethodGet, "/api/v1/admin/app", nil, 200, ""); !reflect.DeepEqual(got, map[string]any{"webmailUrl": nil, "version": "v0.0.15", "bundled": true}) {
 		t.Errorf("app = %v", got)
 	}
 	// The frame shows without the mail server.

@@ -15,6 +15,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/push"
 	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/settings"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tink-crypto/tink-go/v2/keyset"
@@ -27,7 +28,7 @@ const rotateBatch = 500
 
 const keysUsage = `usage:
   server keys init --out <file>   write a keyset holding IMAPIO_MASTER_KEY and a new primary key
-  server keys add                 add a new primary key to IMAPIO_KEYSET_FILE
+  server keys add                 add a new primary key to the keyset (IMAPIO_KEYSET_FILE)
   server keys rotate              re-seal every stored secret under the primary key
   server keys retire <id>         remove a key no stored secret uses any more`
 
@@ -44,7 +45,8 @@ func sealedColumns() []sealedColumn {
 	for _, c := range auth.SealedColumns() {
 		out = append(out, sealedColumn{Column: c, idType: "uuid"})
 	}
-	return append(out, sealedColumn{Column: push.PrivateKeyColumn, idType: "smallint"}, sealedColumn{Column: provider.SecretColumn, idType: "text"})
+	return append(out, sealedColumn{Column: push.PrivateKeyColumn, idType: "smallint"}, sealedColumn{Column: provider.SecretColumn, idType: "text"},
+		sealedColumn{Column: settings.SealedColumn, idType: "text"})
 }
 
 // runKeysCommand runs `server keys ...` and returns the exit status. Output
@@ -73,7 +75,7 @@ func runKeysCommand(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, keysUsage)
 			return 2
 		}
-		err = keysAdd(os.Getenv(secrets.KeysetFileEnvVar), stdout)
+		err = keysAdd(secrets.Path(), stdout)
 	case "rotate", "retire":
 		if (args[0] == "rotate" && len(args) != 1) || (args[0] == "retire" && len(args) != 2) {
 			fmt.Fprintln(stderr, keysUsage)
@@ -118,7 +120,7 @@ func keysInit(out string, stdout io.Writer) error {
 // loaded, so it needs a restart before it seals with the new key.
 func keysAdd(path string, stdout io.Writer) error {
 	if path == "" {
-		return fmt.Errorf("%s is not set", secrets.KeysetFileEnvVar)
+		return fmt.Errorf("neither %s nor %s is set", secrets.KeysetFileEnvVar, secrets.DataDirEnvVar)
 	}
 	h, err := secrets.ReadFile(path)
 	if err != nil {
@@ -142,7 +144,7 @@ func keysAdd(path string, stdout io.Writer) error {
 
 // withKeysDatabase loads the keyset and opens the database for rotate and retire.
 func withKeysDatabase(ctx context.Context, run func(pool *pgxpool.Pool, path string, keyring *secrets.Keyring) error) error {
-	path := os.Getenv(secrets.KeysetFileEnvVar)
+	path := secrets.Path()
 	keyring, err := secrets.FromEnv()
 	if err != nil {
 		return err

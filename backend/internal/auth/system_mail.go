@@ -148,6 +148,25 @@ type SystemMailer interface {
 	SendSystemMail(ctx context.Context, to string, msg SystemMessage) error
 }
 
+// SwitchableMailer is a SystemMailer that may be set up or taken away while
+// the server runs, as the admin app changes the sender.
+type SwitchableMailer interface {
+	SystemMailer
+	// MailOn reports whether there is a sender now.
+	MailOn() bool
+}
+
+// mailOn reports whether Imapio can send its own mail now.
+func (s *service) mailOn() bool {
+	if s.mailer == nil {
+		return false
+	}
+	if m, ok := s.mailer.(SwitchableMailer); ok {
+		return m.MailOn()
+	}
+	return true
+}
+
 // SMTPSystemMailer sends through the operator's system mailbox.
 type SMTPSystemMailer struct {
 	Client *smtp.Client
@@ -269,7 +288,7 @@ func (s *service) invitationLanguage(ctx context.Context, adminID, address strin
 // A failed read is logged and the notice goes out in the fallback language,
 // since the person must hear of the change either way.
 func (s *service) noticeLanguage(ctx context.Context, userID string) string {
-	if s.mailer == nil {
+	if !s.mailOn() {
 		return ""
 	}
 	user, err := s.store.GetUserByID(ctx, userID)
@@ -291,7 +310,7 @@ func WithBackground(ctx context.Context) ServiceOption {
 // delete a notice sent there. The change has already happened, so a failure is
 // logged and nothing more.
 func (s *service) sendSecurityNotice(ctx context.Context, userID string, msg SystemMessage) {
-	if s.mailer == nil {
+	if !s.mailOn() {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)

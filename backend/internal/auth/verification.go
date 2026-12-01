@@ -188,7 +188,7 @@ func (s *service) VerificationOptions(ctx context.Context, userID string, action
 	}
 	for _, method := range allowed {
 		switch {
-		case method == MethodEmail && (!hasRecovery || s.mailer == nil):
+		case method == MethodEmail && (!hasRecovery || !s.mailOn()):
 		case method == MethodAuthenticator && !hasAuthenticator:
 		default:
 			options.Methods = append(options.Methods, method)
@@ -207,7 +207,7 @@ func (s *service) activeTwoFactor(ctx context.Context, userID string) (TwoFactor
 
 // SendVerificationCode implements Service.SendVerificationCode.
 func (s *service) SendVerificationCode(ctx context.Context, userID string, clientIP netip.Addr) error {
-	if s.mailer == nil {
+	if !s.mailOn() {
 		return ErrSystemMailOff
 	}
 	recovery, ok, err := s.store.GetRecoveryAddress(ctx, userID)

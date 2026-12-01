@@ -49,3 +49,33 @@ default. `400 invalid_request` with `field`. Changes apply within a second, no r
 
 `GET /api/v1/admin/app` gains `bundled: bool`. The mail routes keep answering `404 not_found` without a
 bundled server.
+
+## Answers in detail
+
+- **Who sees setup:** an install with no users at all on its first start with this version, and without
+  `IMAPIO_BOOTSTRAP_ADMIN_EMAIL`. Every other install starts with `step` `done`. An administrator appearing
+  by any other route ends setup.
+- **The code** is sent as typed or pasted; case and dashes don't matter. The install's setup link carries it
+  as `?code=`, which the page takes and removes from the address.
+- **Without the setup cookie**, `GET /api/v1/setup` answers `step: "code"` while the stored step is `server`
+  or `administrator`, and those two routes answer `403 setup_code_invalid`.
+- **`409 setup_done`**: another setup finished first, or setup isn't needed; the page sends the person to
+  sign in. A setup route after setup finished answers `404 not_found`, read the same way.
+- **The steps move on by themselves:** `PUT settings/signIn` moves `signin` to `hosts`, `PUT
+  settings/adminHosts` moves `hosts` to `brand`, and `POST admin/setup/finish` ends it. Brand may be skipped.
+- **The existing-server step** saves the server as `mailServers.default` and signs in with the full address;
+  a server that wants only the local part is set up in Settings afterwards.
+- **`DELETE settings/{key}`** answers `200` with the value now in force and its `source`.
+- **Unset values keep their shape:** `webmail` is `{url: ""}`; `systemMail` is `{address: "", smtp: {host:
+  "", port: 0, tls: "tls"}, username: "", passwordSet: false}`.
+- **`mailServers`** from the admin app are merged with the file's `servers` per domain, the admin app's
+  first; a domain in both keeps the file's other fields. The admin app's `default` replaces the file's. A
+  host the file reaches with the PROXY header is refused here (`400`).
+- **An empty `signIn.allow` means anyone**, as in the file; setup requires at least one domain.
+- **`field`** in a `400` is a path into the value, as `allow[0]` or `domains[1].server.imap.host`.
+- **Key ids** are decimal strings; `createdAt` is when Imapio first saw the key. Rotating while resealing
+  adds the key and queues another pass.
+- **Admin hosts on the bundled server** get a forward in mox's web server shaped as the install writes it;
+  hosts no longer listed are removed from it. Without the install's forward to copy, `400` with `field:
+  "hosts"`.
+

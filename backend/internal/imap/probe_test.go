@@ -1,10 +1,12 @@
 package imap
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,5 +113,56 @@ func TestProbeDialError(t *testing.T) {
 	}
 	if err := Probe(context.Background(), dial, "imap.example.com", 993, "plain"); err == nil {
 		t.Fatal("Probe accepted an unknown TLS mode")
+	}
+}
+
+func TestProbeCapabilities(t *testing.T) {
+	srv := imaptest.NewServer(t)
+	defer srv.Close()
+	host, port := splitAddr(t, srv.Addr())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := ProbeCapabilities(ctx, (&net.Dialer{}).DialContext, host, port, TLSModeNone); err != nil {
+		t.Fatalf("an IMAP server: %v", err)
+	}
+
+	// A server that greets but names no IMAP version isn't one to sign in to.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := ln.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() {
+			if err := c.Close(); err != nil {
+				t.Log(err)
+			}
+		}()
+		if _, err := c.Write([]byte("* OK hello\r\n")); err != nil {
+			return
+		}
+		lines := bufio.NewScanner(c)
+		for lines.Scan() {
+			tag, command, _ := strings.Cut(lines.Text(), " ")
+			answer := tag + " OK done\r\n"
+			if strings.EqualFold(command, "CAPABILITY") {
+				answer = "* CAPABILITY SOMETHINGELSE\r\n" + answer
+			}
+			if _, err := c.Write([]byte(answer)); err != nil {
+				return
+			}
+		}
+	}()
+	host, port = splitAddr(t, ln.Addr().String())
+	if err := ProbeCapabilities(ctx, (&net.Dialer{}).DialContext, host, port, TLSModeNone); !errors.Is(err, ErrNotIMAP) {
+		t.Fatalf("err = %v, want ErrNotIMAP", err)
 	}
 }

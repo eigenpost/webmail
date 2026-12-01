@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/api"
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/discovery"
@@ -91,6 +92,24 @@ func (b *bundledServer) server() *mailadmin.Mox {
 		return nil
 	}
 	return b.mox
+}
+
+// setupServer is the bundled server for setup's administrator step, nil
+// without one.
+func (b *bundledServer) setupServer() api.SetupBundled {
+	if b == nil {
+		return nil
+	}
+	return b.mox
+}
+
+// mailServer is where people read and send mail on the bundled server, nil
+// without one. It has no ManageSieve.
+func (b *bundledServer) mailServer() *config.Server {
+	if b == nil {
+		return nil
+	}
+	return &config.Server{IMAP: b.config.IMAP, SMTP: b.config.SMTP, Username: config.UsernameEmail}
 }
 
 // imapHost is the bundled server's IMAP host, "" without one.

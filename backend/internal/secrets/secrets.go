@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/tink-crypto/tink-go/v2/aead"
 	"github.com/tink-crypto/tink-go/v2/aead/aesgcm"
@@ -67,8 +68,14 @@ func (c Column) AD(rowID string) []byte {
 func (c Column) String() string { return c.Table + "." + c.Name }
 
 // Keyring seals with the keyset's primary key and opens with any of its keys.
-// It is safe for concurrent use.
+// Its keyset can be replaced while it is in use (Replace), as when an
+// administrator adds a key. It is safe for concurrent use.
 type Keyring struct {
+	current atomic.Pointer[keyring]
+}
+
+// keyring is one keyset, ready to use.
+type keyring struct {
 	handle  *keyset.Handle
 	full    tink.AEAD
 	raw     tink.AEAD // nil when the keyset has no RAW key
@@ -81,6 +88,28 @@ type Keyring struct {
 
 // New wraps handle, which must hold AEAD keys and a primary.
 func New(handle *keyset.Handle) (*Keyring, error) {
+	k, err := build(handle)
+	if err != nil {
+		return nil, err
+	}
+	out := &Keyring{}
+	out.current.Store(k)
+	return out, nil
+}
+
+// Replace puts handle in use at once: new values are sealed with its
+// primary, and values sealed by any of its keys open. It must hold every key
+// that sealed a stored value.
+func (k *Keyring) Replace(handle *keyset.Handle) error {
+	next, err := build(handle)
+	if err != nil {
+		return err
+	}
+	k.current.Store(next)
+	return nil
+}
+
+func build(handle *keyset.Handle) (*keyring, error) {
 	if handle == nil {
 		return nil, errors.New("secrets: no keyset")
 	}
@@ -92,7 +121,7 @@ func New(handle *keyset.Handle) (*Keyring, error) {
 	if err != nil {
 		return nil, fmt.Errorf("secrets: keyset has no primary key: %w", err)
 	}
-	k := &Keyring{handle: handle, full: full, primary: primary.KeyID(), tinkIDs: map[uint32]bool{}, rawIDs: map[uint32]bool{}}
+	k := &keyring{handle: handle, full: full, primary: primary.KeyID(), tinkIDs: map[uint32]bool{}, rawIDs: map[uint32]bool{}}
 
 	// The fallback for legacy values gets a keyset of its own holding only the
 	// RAW keys, so it can't open a prefixed value without its associated data.
@@ -137,7 +166,7 @@ func (k *Keyring) Seal(plaintext, ad []byte) ([]byte, error) {
 	if len(ad) == 0 {
 		return nil, errNoAD
 	}
-	out, err := k.full.Encrypt(plaintext, ad)
+	out, err := k.current.Load().full.Encrypt(plaintext, ad)
 	if err != nil {
 		return nil, fmt.Errorf("secrets: seal: %w", err)
 	}
@@ -148,11 +177,12 @@ func (k *Keyring) Seal(plaintext, ad []byte) ([]byte, error) {
 // existed has no associated data, so when nothing opens it with ad, the RAW
 // keys are tried without any.
 func (k *Keyring) Open(ciphertext, ad []byte) ([]byte, error) {
-	if plain, err := k.full.Decrypt(ciphertext, ad); err == nil {
+	cur := k.current.Load()
+	if plain, err := cur.full.Decrypt(ciphertext, ad); err == nil {
 		return plain, nil
 	}
-	if k.raw != nil {
-		if plain, err := k.raw.Decrypt(ciphertext, nil); err == nil {
+	if cur.raw != nil {
+		if plain, err := cur.raw.Decrypt(ciphertext, nil); err == nil {
 			return plain, nil
 		}
 	}
@@ -160,13 +190,13 @@ func (k *Keyring) Open(ciphertext, ad []byte) ([]byte, error) {
 }
 
 // PrimaryID is the ID of the key new values are sealed with.
-func (k *Keyring) PrimaryID() uint32 { return k.primary }
+func (k *Keyring) PrimaryID() uint32 { return k.current.Load().primary }
 
 // Handle is the keyset the keyring was built from.
-func (k *Keyring) Handle() *keyset.Handle { return k.handle }
+func (k *Keyring) Handle() *keyset.Handle { return k.current.Load().handle }
 
 // IsRaw reports whether id names one of the keyset's RAW keys.
-func (k *Keyring) IsRaw(id uint32) bool { return k.rawIDs[id] }
+func (k *Keyring) IsRaw(id uint32) bool { return k.current.Load().rawIDs[id] }
 
 // KeyIDOf names the key that sealed ciphertext: its decimal key ID, or
 // RawKeyID for a value without a key ID. A RAW value starts with a random
@@ -176,7 +206,7 @@ func (k *Keyring) IsRaw(id uint32) bool { return k.rawIDs[id] }
 func (k *Keyring) KeyIDOf(ciphertext []byte) string {
 	if len(ciphertext) > tinkPrefixLen && ciphertext[0] == tinkPrefix {
 		id := binary.BigEndian.Uint32(ciphertext[1:tinkPrefixLen])
-		if k.tinkIDs[id] {
+		if k.current.Load().tinkIDs[id] {
 			return FormatKeyID(id)
 		}
 	}
@@ -273,11 +303,29 @@ func Generate() (*keyset.Handle, error) {
 	return h, nil
 }
 
-// FromEnv loads the keyring from the file IMAPIO_KEYSET_FILE names.
+// DataDirEnvVar names the folder the server keeps its own files in.
+const DataDirEnvVar = "IMAPIO_DATA_DIR"
+
+// KeysetName is the keyset's file name in the data folder.
+const KeysetName = "keyset.json"
+
+// Path is where the keyset is: the file IMAPIO_KEYSET_FILE names, else
+// keyset.json in IMAPIO_DATA_DIR; "" when neither is set.
+func Path() string {
+	if path := os.Getenv(KeysetFileEnvVar); path != "" {
+		return path
+	}
+	if dir := os.Getenv(DataDirEnvVar); dir != "" {
+		return filepath.Join(dir, KeysetName)
+	}
+	return ""
+}
+
+// FromEnv loads the keyring from the file Path names.
 func FromEnv() (*Keyring, error) {
-	path := os.Getenv(KeysetFileEnvVar)
+	path := Path()
 	if path == "" {
-		return nil, fmt.Errorf("secrets: %s is not set; create the keyset with `server keys init --out <file>`", KeysetFileEnvVar)
+		return nil, fmt.Errorf("secrets: neither %s nor %s is set; create the keyset with `server keys init --out <file>`", KeysetFileEnvVar, DataDirEnvVar)
 	}
 	return LoadFile(path)
 }

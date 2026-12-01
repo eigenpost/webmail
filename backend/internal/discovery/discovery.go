@@ -232,6 +232,25 @@ func (r *Resolver) Resolve(ctx context.Context, address string) (Result, error) 
 	return f.result(addr), nil
 }
 
+// Discover finds a domain's servers by discovery alone (autoconfig, SRV
+// records, the usual host names), without the configuration or the cache:
+// what setup offers for a mail server Imapio didn't install. Like every
+// discovery connection, it reaches only public addresses.
+func (r *Resolver) Discover(ctx context.Context, domain string) (Result, error) {
+	domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
+	if domain == "" || strings.ContainsAny(domain, "@/ ") {
+		return Result{}, ErrNotFound
+	}
+	f, ok := r.discover(ctx, "postmaster@"+domain, domain)
+	if err := ctx.Err(); err != nil {
+		return Result{}, fmt.Errorf("discovery: %w", err)
+	}
+	if !ok {
+		return Result{}, ErrNotFound
+	}
+	return f.result("postmaster@" + domain), nil
+}
+
 func (r *Resolver) configured(domain string) (found, bool) {
 	if r.cfg == nil {
 		return found{}, false

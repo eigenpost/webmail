@@ -302,7 +302,8 @@ Stored secrets (mail passwords, two-factor secrets, the push key) are sealed wit
 
 | Setting | Meaning |
 |---|---|
-| `IMAPIO_KEYSET_FILE` | Path to the cleartext Tink keyset (JSON). Required. The server refuses to start without it. |
+| `IMAPIO_KEYSET_FILE` | Path to the cleartext Tink keyset (JSON). Required. When the file doesn't exist, the server creates it (mode 0600) on first start; its folder must be writable for that and for rotating from the admin app. |
+| `IMAPIO_DATA_DIR` | Where the server keeps files of its own, such as the one-time setup code. Default: the keyset's folder. |
 | `IMAPIO_MASTER_KEY` | Still required. It signs access tokens, and `keys init` reads it. It no longer encrypts anything new. |
 
 ### Commands

@@ -196,7 +196,7 @@ func TestGenerateHasNoRawKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k.raw != nil {
+	if k.current.Load().raw != nil {
 		t.Fatal("generated keyset has a raw key")
 	}
 	if _, err := k.Open(legacySeal(t, masterKey(t), []byte("x")), nil); !errors.Is(err, ErrOpen) {
@@ -340,5 +340,49 @@ func TestErrorsNeverCarryValues(t *testing.T) {
 		if strings.Contains(err.Error(), s) {
 			t.Fatalf("error %q contains %q", err, s)
 		}
+	}
+}
+
+// A replaced keyset seals with its new primary at once, and what the old
+// primary sealed still opens.
+func TestReplaceKeepsOldValues(t *testing.T) {
+	h, err := Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := New(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ad := []byte("t.c:1")
+	old, err := k.Seal([]byte("secret"), ad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPrimary := k.PrimaryID()
+	m := keyset.NewManagerFromHandle(k.Handle())
+	newPrimary, err := AddPrimary(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := m.Handle()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Replace(next); err != nil {
+		t.Fatal(err)
+	}
+	if k.PrimaryID() != newPrimary || newPrimary == oldPrimary {
+		t.Fatalf("primary = %d, want the new %d", k.PrimaryID(), newPrimary)
+	}
+	if plain, err := k.Open(old, ad); err != nil || string(plain) != "secret" {
+		t.Fatalf("old value: %q, %v", plain, err)
+	}
+	sealed, err := k.Seal([]byte("again"), ad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := k.KeyIDOf(sealed); got != FormatKeyID(newPrimary) {
+		t.Fatalf("sealed by %s, want %d", got, newPrimary)
 	}
 }

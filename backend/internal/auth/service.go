@@ -515,6 +515,10 @@ func WithLimits(l config.Limits) ServiceOption {
 // IP; an unknown IP has no key.
 func addressKey(addr string) string { return "address:" + addr }
 
+// ClientKey is the key a failure limit counts a client under: its address,
+// or its /64 for IPv6.
+func ClientKey(ip netip.Addr) string { return ipKey(ip) }
+
 func ipKey(ip netip.Addr) string {
 	if !ip.IsValid() {
 		return ""

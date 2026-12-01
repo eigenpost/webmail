@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -50,6 +51,8 @@ type Server struct {
 	// checkGate, while set, holds every domain check until it is closed.
 	checkGate     chan struct{}
 	checksWaiting int
+	// webserver is the web server configuration, as mox's admin API shows it.
+	webserver json.RawMessage
 }
 
 type domain struct {
@@ -97,6 +100,7 @@ func New(t *testing.T) *Server {
 		domains:    map[string]*domain{},
 		accounts:   map[string]*account{},
 		addresses:  map[string]string{},
+		webserver:  json.RawMessage(`{"WebDNSDomainRedirects":[],"WebDomainRedirects":null,"WebHandlers":[]}`),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /admin/api/{function}", s.serve)
@@ -324,6 +328,57 @@ var functions = map[string]function{
 	"ClientConfigsDomain":      {1, (*Server).clientConfigsDomain},
 	"DomainDisabledSave":       {2, (*Server).domainDisabledSave},
 	"Version":                  {0, (*Server).version},
+	"WebserverConfig":          {0, (*Server).webserverConfig},
+	"WebserverConfigSave":      {2, (*Server).webserverConfigSave},
+}
+
+// SetWebserver replaces the web server configuration, given as mox's admin
+// API shows it.
+func (s *Server) SetWebserver(conf string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.webserver = json.RawMessage(conf)
+}
+
+// Webserver returns the web server configuration as mox's admin API shows it.
+func (s *Server) Webserver() json.RawMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append(json.RawMessage(nil), s.webserver...)
+}
+
+func (s *Server) webserverConfig(params) (any, *refusal) {
+	return s.webserver, nil
+}
+
+// webserverConfigSave saves the new configuration only when the old one is
+// what the server has, as mox does.
+func (s *Server) webserverConfigSave(p params) (any, *refusal) {
+	same, err := sameJSON(p[0], s.webserver)
+	if err != nil {
+		return nil, &refusal{"sherpa:badParams", "bad oldConf"}
+	}
+	if !same {
+		return nil, userError("config has changed")
+	}
+	var next any
+	if err := json.Unmarshal(p[1], &next); err != nil {
+		return nil, &refusal{"sherpa:badParams", "bad newConf"}
+	}
+	s.webserver = append(json.RawMessage(nil), p[1]...)
+	return s.webserver, nil
+}
+
+// sameJSON reports whether a and b hold the same value.
+func sameJSON(a, b json.RawMessage) (bool, error) {
+	var x, y any
+	if err := json.Unmarshal(a, &x); err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal(b, &y); err != nil {
+		return false, err
+	}
+	return reflect.DeepEqual(x, y), nil
 }
 
 // canonical is an address as mox compares it: local part and domain without case.

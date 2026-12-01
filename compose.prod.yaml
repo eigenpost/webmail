@@ -51,8 +51,9 @@ services:
       IMAPIO_KEYSET_FILE: /etc/imapio-keys/keyset.json
     volumes:
       - ./config:/etc/imapio:ro
-      # The keys that seal stored passwords (`make keys-init PROD=1`); back them up with the database.
-      - ./keys:/etc/imapio-keys:ro
+      # The keys that seal stored passwords; back them up with the database. Writable: the server makes
+      # them on first start and the admin app rotates them.
+      - ./keys:/etc/imapio-keys
     # Loopback by default: Docker-published ports skip the host firewall.
     ports:
       - "${IMAPIO_PUBLISH:-127.0.0.1:8090}:8080"

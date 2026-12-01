@@ -13,6 +13,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/discovery"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/settings"
 )
 
 const inviteUsage = `usage:
@@ -59,7 +60,10 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "could not load the keyset: %v\n", err)
 		return 1
 	}
-	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, cfg.BrandFor), bundled.authOptions(resolver)...)...)
+	// The admin app's settings, the sender of the invitation among them, apply
+	// here as in the server.
+	operatorSettings := settings.NewStore(cfg, keyring)
+	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, cfg.BrandFor, operatorSettings), bundled.authOptions(resolver)...)...)
 	if !ok {
 		fmt.Fprintln(stderr, "could not reach the database (IMAPIO_DATABASE_URL, IMAPIO_MASTER_KEY)")
 		return 1
@@ -67,6 +71,10 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 	defer pool.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	if err := operatorSettings.Open(ctx, &settings.PostgresRows{Pool: pool}); err != nil {
+		fmt.Fprintf(stderr, "could not read the admin app's settings: %v\n", err)
+		return 1
+	}
 	return inviteCommand(ctx, service, args, stdout, stderr)
 }
 

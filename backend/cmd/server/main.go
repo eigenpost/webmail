@@ -23,6 +23,8 @@ import (
 	"github.com/imapio/webmail/backend/internal/push"
 	"github.com/imapio/webmail/backend/internal/schedule"
 	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/settings"
+	"github.com/imapio/webmail/backend/internal/setup"
 	"github.com/imapio/webmail/backend/internal/sieve"
 	"github.com/imapio/webmail/backend/internal/smtp"
 	"github.com/imapio/webmail/backend/internal/web"
@@ -51,8 +53,14 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	// The keyset seals every stored secret. Without it nothing stored can be
-	// read or written, so the server doesn't start.
-	keyring, err := secrets.FromEnv()
+	// read or written, so the server doesn't start. A new install makes its
+	// own on the first start.
+	keysetPath, err := ensureKeyset(logger)
+	if err != nil {
+		logger.Error("could not make the keyset (IMAPIO_KEYSET_FILE, IMAPIO_DATA_DIR)", "error", err)
+		os.Exit(1)
+	}
+	keyring, err := secrets.LoadFile(keysetPath)
 	if err != nil {
 		logger.Error("could not load the keyset (IMAPIO_KEYSET_FILE)", "error", err)
 		os.Exit(1)
@@ -154,7 +162,11 @@ func main() {
 	// Each domain's brand: the dashboard's over the operator file's, read
 	// again on each change; the file's alone until the database is up.
 	brands := brand.NewStore(operatorConfig)
-	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandFor)...)
+	// The admin app's settings over the file's: the file's alone until the
+	// database is up, then put in force through operatorConfig, which every
+	// part of the server reads.
+	operatorSettings := settings.NewStore(operatorConfig, keyring)
+	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandFor, operatorSettings)...)
 	authOpts = append(authOpts, bundled.authOptions(resolver)...)
 	// The bootstrap address becomes an administrator as it signs in, so a
 	// fresh install needs no restart; it is also promoted at start below.
@@ -189,7 +201,24 @@ func main() {
 	// and an account's first Sieve request.
 	dbPool, authService, store, tokens, sieveFinder, ok := setupAuth(logger, keyring, resolver, authOpts...)
 	healthDB = dbPool
+	// setupState is the browser setup of a new install; nil without a database.
+	var setupState *setup.Service
 	if ok {
+		if err := operatorSettings.Open(context.Background(), &settings.PostgresRows{Pool: dbPool}); err != nil {
+			logger.Error("could not read the admin app's settings; the operator file's are used", "error", err)
+		}
+		var setupOpts []setup.Option
+		if _, err := config.NormalizeAddress(os.Getenv("IMAPIO_BOOTSTRAP_ADMIN_EMAIL")); err == nil {
+			setupOpts = append(setupOpts, setup.WithBootstrapAdmin())
+		}
+		setupCtx, setupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		setupState, err = setup.Start(setupCtx, &setup.PostgresStore{Pool: dbPool}, dataDir(keysetPath), logger, setupOpts...)
+		setupCancel()
+		if err != nil {
+			logger.Error("could not read the setup's state", "error", err)
+			os.Exit(1)
+		}
+
 		// dbPool is closed explicitly at the end of main, after the HTTP
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
 		statuses.store, statuses.keyring = store, keyring
@@ -344,7 +373,7 @@ func main() {
 		// Administrators, the activity log and the admin app's own settings,
 		// which need no mail server.
 		peopleAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewPeopleAdminHandlers(api.PeopleAdmin{
-			Auth: authService, Activity: activity, Webmail: operatorConfig.Webmail(), Server: bundled.server(),
+			Auth: authService, Activity: activity, Webmail: operatorConfig.Webmail, Server: bundled.server(),
 		}))
 		for _, pattern := range api.PeopleAdminRoutes {
 			mux.Handle(pattern, peopleAdminHandler)
@@ -362,6 +391,18 @@ func main() {
 		for _, pattern := range api.ProviderAdminRoutes {
 			mux.Handle(pattern, providerAdminHandler)
 		}
+		// Setup, the settings the operator file holds, and the keys.
+		keys := &keyManager{path: keysetPath, keyring: keyring, pool: dbPool, logger: logger, jobs: jobs}
+		recordCtx, recordCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := keys.record(recordCtx); err != nil {
+			logger.Warn("could not note the keys' dates", "error", err)
+		}
+		recordCancel()
+		mountSetup(mux, setupDeps{
+			cfg: operatorConfig, state: setupState, service: authService, settings: operatorSettings, bundled: bundled,
+			resolver: resolver, activity: activity, keys: keys, logger: logger,
+			requireUser: func(h http.Handler) http.Handler { return api.RequireAccessToken(tokens, accessCheck)(h) },
+		})
 		invitationsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewInvitationHandlers(authService, invitationDomains(operatorConfig, resolver, lists), activity))
 		mux.Handle("GET /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations", invitationsHandler)
@@ -752,22 +793,20 @@ func main() {
 		logger.Error("cannot serve the frontend", "error", err)
 		os.Exit(1)
 	}
-	// The admin app, on its own host: a session there is its own, since the
-	// session cookie names no domain.
-	var adminSite http.Handler
-	if adminHosts := operatorConfig.AdminHosts(); len(adminHosts) > 0 {
-		adminSite, err = siteHandler(logger, "the admin app", "IMAPIO_ADMIN_WEB_DIR", "IMAPIO_DEV_ADMIN_FRONTEND",
-			os.Getenv("IMAPIO_ADMIN_WEB_DIR"), os.Getenv("IMAPIO_DEV_ADMIN_FRONTEND"))
-		if err != nil {
-			logger.Error("cannot serve the admin app", "error", err)
-			os.Exit(1)
-		}
-		if adminSite == nil {
-			logger.Warn("admin.hosts is set but neither IMAPIO_ADMIN_WEB_DIR nor IMAPIO_DEV_ADMIN_FRONTEND is: the admin hosts have no pages", "hosts", adminHosts)
-		}
+	// The admin app, on its own hosts: a session there is its own, since the
+	// session cookie names no domain. The hosts can change in the admin app,
+	// and setup shows it on every host, so it's served whenever it's built.
+	adminSite, err := siteHandler(logger, "the admin app", "IMAPIO_ADMIN_WEB_DIR", "IMAPIO_DEV_ADMIN_FRONTEND",
+		os.Getenv("IMAPIO_ADMIN_WEB_DIR"), os.Getenv("IMAPIO_DEV_ADMIN_FRONTEND"))
+	if err != nil {
+		logger.Error("cannot serve the admin app", "error", err)
+		os.Exit(1)
+	}
+	if adminSite == nil && (len(operatorConfig.AdminHosts()) > 0 || (setupState != nil && setupState.Needed())) {
+		logger.Warn("the admin app has hosts or setup to show, but neither IMAPIO_ADMIN_WEB_DIR nor IMAPIO_DEV_ADMIN_FRONTEND is set: it has no pages", "hosts", operatorConfig.AdminHosts())
 	}
 	if webmail != nil || adminSite != nil {
-		mux.Handle("/", web.ByHost(operatorConfig.IsAdminHost, adminSite, webmail))
+		mux.Handle("/", web.ByHost(adminHere(operatorConfig, setupState), adminSite, webmail))
 	}
 
 	srv := api.NewServer(addr, web.SecurityHeaders(api.WithClientAddress(operatorConfig.TrustedProxies(), mux)))

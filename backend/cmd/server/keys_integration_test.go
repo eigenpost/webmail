@@ -28,6 +28,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/push"
 	"github.com/imapio/webmail/backend/internal/secrets"
 	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/imapio/webmail/backend/internal/settings"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -158,6 +159,10 @@ func storeLegacyData(t *testing.T, pool *pgxpool.Pool, master []byte, accounts i
 		seal("provider-secret")); err != nil {
 		t.Fatalf("provider settings: %v", err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO operator_settings (key, value, sealed) VALUES ('systemMail', '{}', $1)`,
+		seal("system-mail-secret")); err != nil {
+		t.Fatalf("operator settings: %v", err)
+	}
 	return d
 }
 
@@ -259,6 +264,11 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 		t.Fatal(err)
 	}
 	check("provider secret", providerSecret, provider.SecretColumn.AD("microsoft"), "provider-secret")
+	var systemMail []byte
+	if err := pool.QueryRow(ctx, `SELECT sealed FROM operator_settings WHERE key = 'systemMail'`).Scan(&systemMail); err != nil {
+		t.Fatal(err)
+	}
+	check("system mail password", systemMail, settings.SealedColumn.AD("systemMail"), "system-mail-secret")
 }
 
 // greenmail is the test IMAP server's login, when the suite has one.

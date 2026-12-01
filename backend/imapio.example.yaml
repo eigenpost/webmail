@@ -1,9 +1,14 @@
 # Imapio operator configuration: docs/hosting/configuration.md#operator-file-configimapioyaml
 #
-# Point IMAPIO_CONFIG at a copy of this file. It is read once at start-up:
-# edits apply on restart, and an invalid file stops the server with the error.
-# Unknown keys are an error. Without IMAPIO_CONFIG sign-in is open to anyone
-# who can log in to a mail server (a warning is logged).
+# Point IMAPIO_CONFIG at a copy of this file. It is optional, and read once at
+# start-up: edits apply on restart, and an invalid file stops the server with
+# the error. Unknown keys are an error. Without IMAPIO_CONFIG sign-in is open
+# to anyone who can log in to a mail server (a warning is logged).
+#
+# The admin app's Settings page holds signin, addAccount, assistants (on or
+# off, allow and block), servers and default, webmail, systemMail and
+# admin.hosts too. A value set there wins over this file's and applies at
+# once; removing it there brings this file's back.
 #
 # List entries are a domain or local@domain. "*" matches any run of
 # characters within its part; matching ignores case.

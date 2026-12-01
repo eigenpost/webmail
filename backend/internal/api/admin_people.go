@@ -26,8 +26,9 @@ type PeopleAdminAuth interface {
 type PeopleAdmin struct {
 	Auth     PeopleAdminAuth
 	Activity ActivityLog
-	// Webmail is the operator file's default webmail address, "" for none.
-	Webmail string
+	// Webmail is the default webmail address in force, "" for none; nil
+	// for none.
+	Webmail func() string
 	// Server is the bundled mail server, for its version; nil without one.
 	Server *mailadmin.Mox
 }
@@ -128,9 +129,9 @@ func (d PeopleAdmin) signOut(w http.ResponseWriter, r *http.Request, adminID str
 // version: the app shows without it.
 const versionWait = 3 * time.Second
 
-// app answers what the admin app's frame needs: where the webmail is and the
-// mail server's version, null when there is no mail server or it doesn't
-// answer.
+// app answers what the admin app's frame needs: where the webmail is, the
+// mail server's version (null when there is no mail server or it doesn't
+// answer), and whether Imapio installed that server.
 func (d PeopleAdmin) app(w http.ResponseWriter, r *http.Request, _ string) {
 	var version any
 	if d.Server != nil {
@@ -143,5 +144,9 @@ func (d PeopleAdmin) app(w http.ResponseWriter, r *http.Request, _ string) {
 			version = v
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"webmailUrl": orNull(d.Webmail), "version": version})
+	webmail := ""
+	if d.Webmail != nil {
+		webmail = d.Webmail()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"webmailUrl": orNull(webmail), "version": version, "bundled": d.Server != nil})
 }

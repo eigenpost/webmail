@@ -35,18 +35,22 @@ func (c *Config) AdminHosts() []string {
 	if c == nil {
 		return nil
 	}
+	if o := c.overrides(); o.AdminHosts != nil {
+		return slices.Clone(*o.AdminHosts)
+	}
 	return slices.Clone(c.adminHosts)
 }
 
 // IsAdminHost reports whether a request's host (its Host header, which may
 // carry a port) is one of the admin app's, ignoring case and port.
 func (c *Config) IsAdminHost(host string) bool {
-	if c == nil || len(c.adminHosts) == 0 {
+	hosts := c.AdminHosts()
+	if len(hosts) == 0 {
 		return false
 	}
 	h := strings.TrimSpace(host)
 	if name, _, err := net.SplitHostPort(h); err == nil {
 		h = name
 	}
-	return slices.Contains(c.adminHosts, normalHost(h))
+	return slices.Contains(hosts, normalHost(h))
 }

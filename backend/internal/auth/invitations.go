@@ -74,7 +74,7 @@ func (s *service) keyInvitations() bool {
 
 // invitationTarget returns where to create a mailbox for address, or why not.
 func (s *service) invitationTarget(address string) (invitationTarget, error) {
-	if s.mailer == nil || (!s.keyInvitations() && s.findBundled == nil) {
+	if !s.mailOn() || (!s.keyInvitations() && s.findBundled == nil) {
 		return invitationTarget{}, ErrInvitationsOff
 	}
 	if !s.signInAllowed(address) {
@@ -118,7 +118,7 @@ func (s *service) InvitationsAvailable(ctx context.Context, by Inviter) (bool, e
 	if _, err := s.inviterID(ctx, by); err != nil {
 		return false, err
 	}
-	return s.mailer != nil && (s.keyInvitations() || s.findBundled != nil), nil
+	return s.mailOn() && (s.keyInvitations() || s.findBundled != nil), nil
 }
 
 // CreateInvitation implements Service.CreateInvitation.
@@ -352,7 +352,7 @@ func (s *service) AcceptInvitation(ctx context.Context, token, password string, 
 // longer an administrator isn't told. The mailbox exists already, so a failure
 // is only logged.
 func (s *service) tellInviter(ctx context.Context, log *slog.Logger, link AccountLink) {
-	if link.CreatedBy == "" || s.mailer == nil {
+	if link.CreatedBy == "" || !s.mailOn() {
 		return
 	}
 	admin, err := s.store.GetUserByID(ctx, link.CreatedBy)

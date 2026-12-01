@@ -8,8 +8,8 @@ import (
 
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/settings"
 	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
@@ -40,8 +40,9 @@ func (a *adapters) forManage(m *config.Manage) auth.MailAdmin {
 
 // accountAccessOptions connects the auth service to what the operator configured:
 // each domain's adapter and address, the invitations key, and the system mailbox.
-// brandFor gives each mail domain's brand, the dashboard's over the file's.
-func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *slog.Logger, brandFor func(domain string) *config.Brand) []auth.ServiceOption {
+// brandFor gives each mail domain's brand, the dashboard's over the file's;
+// store the system mailbox's password.
+func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *slog.Logger, brandFor func(domain string) *config.Brand, store *settings.Store) []auth.ServiceOption {
 	all := &adapters{byAddr: map[string]auth.MailAdmin{}}
 	opts := []auth.ServiceOption{
 		auth.WithSignInAddresses(cfg.SignInAt),
@@ -64,28 +65,18 @@ func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *s
 			return all.forManage(server.Manage)
 		}))
 	}
-	if mailbox, ok := cfg.SystemMailbox(); ok {
-		opts = append(opts, auth.WithSystemMail(&auth.SMTPSystemMailer{
-			Client: &smtp.Client{Logger: logger},
-			Config: smtp.SMTPConfig{
-				Host:      mailbox.Server.Host,
-				Port:      mailbox.Server.Port,
-				TLSMode:   imap.TLSMode(mailbox.Server.TLS),
-				Username:  mailbox.Username,
-				Secret:    os.Getenv("IMAPIO_SYSTEM_MAIL_SECRET"),
-				TokenAuth: mailbox.Token,
-				Dial:      dialFor(mailbox.Server.Host),
-			},
-			From:      mailbox.From,
-			BrandLook: func(domain string) auth.MailLook { return mailLook(brandFor(domain)) },
-		}, cfg.WebmailFor))
-		opts = append(opts, auth.WithBrandLanguage(func(domain string) string {
-			if b := brandFor(domain); b != nil {
-				return b.Language
-			}
-			return ""
-		}))
-	}
+	// The sender is read at each send, so the admin app can set it up,
+	// change it or take it away without a restart.
+	opts = append(opts, auth.WithSystemMail(&systemMailer{
+		cfg: cfg, settings: store, client: &smtp.Client{Logger: logger}, dialFor: dialFor,
+		brandLook: func(domain string) auth.MailLook { return mailLook(brandFor(domain)) },
+	}, cfg.WebmailFor))
+	opts = append(opts, auth.WithBrandLanguage(func(domain string) string {
+		if b := brandFor(domain); b != nil {
+			return b.Language
+		}
+		return ""
+	}))
 	return opts
 }
 

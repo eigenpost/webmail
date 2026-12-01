@@ -151,7 +151,8 @@ first, 100 a page. `id` is a string; `next` is the `before` value for the next p
 `mailbox.limits`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
 `brand.set`, `brand.remove`, `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
 `queue.release`, `queue.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,
-`user.sign_out`, `invitation.add`, `invitation.resend`, `invitation.remove`. `target` is the address,
+`user.sign_out`, `invitation.add`, `invitation.resend`, `invitation.remove`, `settings.<key>` (the
+settings key, as `settings.signIn`), `keys.rotate`, `setup.finish`. `target` is the address,
 domain, provider, queue id or person's address. Never a password, secret or message content.
 
 ## Design pass amendments (after the Impeccable critique)
