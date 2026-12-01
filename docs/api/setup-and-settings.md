@@ -43,7 +43,9 @@ default. `400 invalid_request` with `field`. Changes apply within a second, no r
 
 ## Keys (administrators)
 
-`GET /api/v1/admin/keys` → `{keys: [{id, createdAt, active}], resealing}`.
+`GET /api/v1/admin/keys` → `{keys: [{id, createdAt, active}], resealing, resealFailed}`. `resealFailed` is true when the
+last resealing pass stopped before finishing (some secrets are still sealed with an older key); rotating again
+clears it and starts a new pass.
 `POST /api/v1/admin/keys/rotate` → 202; a new active key, stored secrets resealed in the background
 (`resealing` true meanwhile). Written to the activity log as `keys.rotate`; settings changes as
 `settings.<key>`; setup as `setup.finish`.
