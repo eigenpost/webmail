@@ -233,6 +233,7 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 		AdminHosts: adminHosts, Changed: setupSteps(d.state, d.logger), InSetup: setupNeeded(d.state), Keys: d.keys,
 		Discover: discoverServer(d.resolver), LookupHost: lookupHost, PublicAddresses: d.publicAddresses.Get,
 		MailTest: d.service, SenderFor: trialSender(d.cfg, d.dialFor, d.brandFor, d.logger),
+		Users: d.service, Bundled: bundledDomains(d.cfg, d.resolver),
 	}))
 	for _, pattern := range api.SettingsAdminRoutes {
 		mux.Handle(pattern, settingsHandler)
@@ -258,4 +259,13 @@ type setupDeps struct {
 	// publicAddresses are the server's own, shown while the admin hosts are
 	// set up.
 	publicAddresses *publicaddr.Finder
+}
+
+// bundledDomains reports whether the bundled server serves a domain; nil
+// without one.
+func bundledDomains(cfg *config.Config, resolver *discovery.Resolver) func(domain string) bool {
+	if _, ok := cfg.Bundled(); !ok {
+		return nil
+	}
+	return resolver.ServesBundled
 }
