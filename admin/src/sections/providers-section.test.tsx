@@ -1,4 +1,4 @@
-/** Sign-in providers: an overview with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field, Remove. */
+/** Sign-in providers: an overview with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then check; Remove. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -80,8 +80,28 @@ describe('Sign-in providers', () => {
     await user.click(screen.getByRole('button', { name: 'Test' }))
     await screen.findByRole('status')
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Google refused this secret.')
+    expect(await screen.findByRole('alert')).toHaveTextContent("The secret doesn't match")
     expect(screen.getByLabelText('Client secret')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('ends the one-command path at Restart, then check, with no paste step; Check reloads the list', async () => {
+    const user = setup()
+    vi.mocked(listProviders)
+      .mockResolvedValueOnce([provider({ provider: 'microsoft' })])
+      .mockResolvedValue([provider({ provider: 'microsoft', source: 'file', configured: true, clientId: 'def', tenant: 'common' })])
+    renderPage(<ProvidersSection />, '/providers')
+    await screen.findByRole('heading', { name: 'Microsoft' })
+    await user.click(within(card('Microsoft')).getByRole('button', { name: 'Set up' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Set up Microsoft' })
+    await user.click(within(dialog).getByRole('radio', { name: 'One command' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Next' }))
+    expect(await within(dialog).findByRole('heading', { name: 'One command' })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Next' }))
+    expect(await within(dialog).findByRole('heading', { name: 'Restart, then check' })).toBeInTheDocument()
+    expect(within(dialog).queryByText('Paste, test and save')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Check' }))
+    expect(await within(dialog).findByText('Set up from the server file')).toBeInTheDocument()
+    expect(listProviders).toHaveBeenCalledTimes(2)
   })
 
   it('keeps a stored secret unseen: says when it was set, with Replace', async () => {

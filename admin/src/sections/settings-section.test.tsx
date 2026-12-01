@@ -260,7 +260,7 @@ describe('Settings: the sender and the webmail address', () => {
     render()
     const sender = await card("Sender of Imapio's mail")
     expect(within(sender).getByText('Set')).toBeInTheDocument()
-    await user.click(within(sender).getByRole('button', { name: 'No sign-in' }))
+    await user.click(within(sender).getByRole('radio', { name: 'No sign-in' }))
     expect(within(sender).queryByLabelText('Username')).not.toBeInTheDocument()
     await user.click(within(sender).getByRole('button', { name: 'Save' }))
     await waitFor(() =>

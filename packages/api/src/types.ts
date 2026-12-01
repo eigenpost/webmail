@@ -1238,6 +1238,8 @@ export interface ProviderSettings {
   secret?: string
   /** Microsoft's tenant; null for Google. */
   tenant: string | null
+  /** The app's own directory, for testing a Microsoft app with a shared tenant; never stored. */
+  directoryId?: string
 }
 
 /** A domain's look: the brand object of docs/api/pages-and-branding.md. */

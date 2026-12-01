@@ -43,7 +43,7 @@ describe('Users', () => {
   it('filters by role, kept in the address', async () => {
     const user = setup()
     renderPage(<UsersSection />, '/users')
-    await user.click(await screen.findByRole('button', { name: 'Administrators (1)' }))
+    await user.click(await screen.findByRole('radio', { name: 'Administrators (1)' }))
     expect(pageLocation().searchParams.get('role')).toBe('administrators')
     const table = screen.getByRole('table', { name: 'Users' })
     expect(within(table).queryByText('bob@example.org')).not.toBeInTheDocument()

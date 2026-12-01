@@ -35,5 +35,9 @@ export function useSecurityLabel(): (security: ServerSecurity) => string {
 
 /** Every field filled in: a host and a port in range. */
 export function endpointComplete(endpoint: ServerEndpoint): boolean {
-  return endpoint.host.trim() !== '' && Number.isInteger(endpoint.port) && endpoint.port > 0 && endpoint.port < 65536
+  return endpoint.host.trim() !== '' && endpointPortValid(endpoint)
+}
+
+export function endpointPortValid(endpoint: ServerEndpoint): boolean {
+  return Number.isInteger(endpoint.port) && endpoint.port > 0 && endpoint.port < 65536
 }

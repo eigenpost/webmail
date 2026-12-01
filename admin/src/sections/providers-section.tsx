@@ -8,7 +8,7 @@
  * that can't be used says why beside it.
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { CopyIcon, ExternalLinkIcon } from 'lucide-react'
+import { ArrowRightIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
 import { AdminListSkeleton, AdminLoadError, CopyButton, Disclosure, Facts, Page, PageHeader, Segmented, StatusBadge } from '@/sections/admin-shared'
 import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import {
@@ -50,6 +50,11 @@ const SOURCE_TEXT: Record<AdminSettingSource, TranslationKey> = {
 
 /** Microsoft's shared tenants; anything else is one organization's tenant id. */
 type TenantChoice = 'common' | 'organizations' | 'id'
+
+/** The field a failed Test or Save names. */
+type FieldProblem = 'client_id' | 'secret' | 'directoryId'
+
+/** What Test and Save send: Microsoft's shared tenants also need the app's own directory, for the test only. */
 
 /** The note for a client's IT administrator, which allows the app in their organization. */
 function adminNote(provider: SignInProvider, clientId: string, tenant: string | null, t: Translate): string {
@@ -149,7 +154,7 @@ function AdminNote({ text }: { text: string }) {
 
 export function ProvidersSection() {
   const t = useT()
-  const { data, error, reload } = useAdminLoad(listProviders)
+  const { data, error, reload, loading } = useAdminLoad(listProviders)
 
   return (
     <Page width="form">
@@ -183,7 +188,7 @@ export function ProvidersSection() {
               )
             }
             return (
-              <ProviderCard key={provider} settings={settings} onChanged={reload} />
+              <ProviderCard key={provider} settings={settings} reloading={loading} onChanged={reload} />
             )
           })}
         </div>
@@ -216,9 +221,11 @@ interface GuideStep {
   title: TranslationKey
   body: ReactNode
   optional?: boolean
+  /** The id of the field to focus when the step opens. */
+  focusOnOpen?: string
 }
 
-function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChanged: () => void }) {
+function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvider; reloading: boolean; onChanged: () => void }) {
   const t = useT()
   const id = useId()
   const notify = useNotify()
@@ -236,9 +243,15 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   )
   const [tenantId, setTenantId] = useState(storedTenant === 'common' || storedTenant === 'organizations' ? '' : storedTenant)
   const [busy, setBusy] = useState<'test' | 'save' | null>(null)
-  const [problem, setProblem] = useState<ProviderProblem | null>(null)
+  const [problem, setProblem] = useState<FieldProblem | null>(null)
+  // The app's directory, needed to test with a shared tenant; never stored, so it starts empty.
+  const [directoryId, setDirectoryId] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   const [tested, setTested] = useState(false)
+  // The last Test or Save found a problem: Save then says to fix it, not just to test.
+  const [failed, setFailed] = useState(false)
+  // Check was pressed on the one-command path's last step: its result shows once the list reloads.
+  const [checked, setChecked] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
   const [mode, setMode] = useState<RegisterMode>('hand')
   const [marks, setMarks] = useState<WizardMarks>({})
@@ -254,20 +267,40 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   const typedSecret = replacing ? secret : ''
   const missingSecret = !hasStoredSecret && secret === ''
   const tenant = microsoft ? (tenantChoice === 'id' ? tenantId.trim() : tenantChoice) : null
+  // Microsoft can only test an app inside one directory, so a shared tenant needs the app's own.
+  const needsDirectory = microsoft && tenantChoice !== 'id'
+  const missingDirectory = needsDirectory && directoryId.trim() === ''
+  const cantTest = missingSecret || missingDirectory
 
   function body(): ProviderSettings {
-    return { clientId: clientId.trim(), tenant, ...(typedSecret !== '' ? { secret: typedSecret } : {}) }
+    return {
+      clientId: clientId.trim(),
+      tenant,
+      ...(typedSecret !== '' ? { secret: typedSecret } : {}),
+      ...(needsDirectory ? { directoryId: directoryId.trim() } : {}),
+    }
+  }
+
+  /** A request refused before testing names the directory field: shown on it. */
+  function directoryRefused(err: unknown): boolean {
+    if (!(err instanceof ApiError) || err.status !== 400 || err.field !== 'directoryId') return false
+    setFailed(true)
+    setProblem('directoryId')
+    return true
   }
 
   function changed() {
     setProblem(null)
     setFormError(null)
     setTested(false)
+    setFailed(false)
   }
 
   function showProblem(next: ProviderProblem | null | undefined) {
+    setFailed(true)
     if (next === 'client_id' || next === 'secret') setProblem(next)
-    else setFormError(t('admin.providers.unreachable', { provider: name }))
+    else if (next === 'unreachable') setFormError(t('admin.providers.unreachable', { provider: name }))
+    else setFormError(t('admin.providers.testFailed'))
   }
 
   async function handleTest() {
@@ -278,14 +311,23 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
       if (result.ok) setTested(true)
       else showProblem(result.problem)
     } catch (err) {
+      if (directoryRefused(err)) return
+      setFailed(true)
       setFormError(adminErrorText(err, 'admin.providers.testFailed'))
     } finally {
       setBusy(null)
     }
   }
 
-  async function handleSave(event: FormEvent<HTMLFormElement>) {
+  /** Enter in a field runs whichever comes next: Test until it passes, then Save. */
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy !== null) return
+    if (tested) void handleSave()
+    else if (!cantTest) void handleTest()
+  }
+
+  async function handleSave() {
     const startedAt = Date.now()
     changed()
     setBusy('save')
@@ -297,7 +339,10 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
       onChanged()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'provider_test_failed') showProblem(err.problem)
-      else setFormError(adminErrorText(err, 'admin.providers.saveFailed'))
+      else if (!directoryRefused(err)) {
+        setFailed(true)
+        setFormError(adminErrorText(err, 'admin.providers.saveFailed'))
+      }
     } finally {
       setBusy(null)
     }
@@ -368,76 +413,35 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   const command = `imapio run --rm microsoft ${origins.length > 0 ? origins.join(' ') : 'https://mail.example.com'}`
 
   const already = (
-    <Button type="button" variant="link" className="h-auto self-start p-0" onClick={() => jumpToSave()}>
+    <Button type="button" variant="secondary" size="sm" className="self-start" onClick={() => jumpToSave()}>
       {t('admin.providers.already')}
+      <ArrowRightIcon data-icon="inline-end" className="rtl:-scale-x-100" />
     </Button>
   )
 
-  // Each step's title and what it holds, in order.
-  const guide: GuideStep[] = microsoft
-    ? [
-        {
-          id: 'start',
-          title: 'admin.providers.ms.how.title',
-          body: (
-            <>
-              <Segmented
-                label={t('admin.providers.ms.how.title')}
-                value={mode}
-                options={[
-                  { value: 'command', label: t('admin.providers.ms.how.command') },
-                  { value: 'hand', label: t('admin.providers.ms.how.hand') },
-                ]}
-                onChange={setMode}
-              />
-              {already}
-            </>
-          ),
-        },
-        ...(mode === 'command'
-          ? [
-              {
-                id: 'command',
-                title: 'admin.providers.ms.quick.title' as const,
-                body: (
-                  <>
-                    {say('admin.providers.ms.quick.body')}
-                    <CopyList label={t('admin.providers.ms.quick.title')} values={[command]} copyLabel={() => t('admin.providers.copyCommand')} />
-                  </>
-                ),
-              },
-            ]
-          : [
-              { id: 'register', title: 'admin.providers.ms.register.title' as const, body: <>{say('admin.providers.ms.register.body')}{consoleLink}</> },
-              {
-                id: 'accounts',
-                title: 'admin.providers.ms.accounts.title' as const,
-                body: (
-                  <>
-                    {say('admin.providers.ms.accounts.body')}
-                    <Choices items={[t('admin.providers.ms.accounts.single'), t('admin.providers.ms.accounts.any'), t('admin.providers.ms.accounts.personal')]} />
-                  </>
-                ),
-              },
-              { id: 'redirects', title: 'admin.providers.ms.redirects.title' as const, body: <>{say('admin.providers.ms.redirects.body')}{redirects}</> },
-              { id: 'secret', title: 'admin.providers.ms.secret.title' as const, body: say('admin.providers.ms.secret.body') },
-              {
-                id: 'permissions',
-                title: 'admin.providers.ms.permissions.title' as const,
-                body: (
-                  <>
-                    {say('admin.providers.ms.permissions.body')}
-                    <CopyList label={t('admin.providers.ms.permissions.title')} values={MICROSOFT_PERMISSIONS} copyLabel={copyValue} />
-                  </>
-                ),
-              },
-              { id: 'clientId', title: 'admin.providers.ms.clientId.title' as const, body: say('admin.providers.ms.clientId.body') },
-            ]),
-      ]
-    : [
+  // What the list says after Check on the one-command path, once it has reloaded.
+  let checkResult: ReactNode = null
+  if (checked && reloading) {
+    checkResult = (
+      <p role="status" className="text-sm text-muted-foreground">
+        {t('admin.providers.checking')}
+      </p>
+    )
+  } else if (checked && settings.configured) {
+    checkResult = (
+      <Notice tone="success">{settings.source === 'file' ? t('admin.providers.setUpFromFile') : t('admin.providers.isSetUp')}</Notice>
+    )
+  } else if (checked) {
+    checkResult = <Notice tone="warning">{t('admin.providers.notSetUpYet')}</Notice>
+  }
+
+  /** The steps before pasting, for Microsoft's way of registering `how`; Google has one way. */
+  function guideFor(how: RegisterMode): GuideStep[] {
+    if (!microsoft) {
+      return [
         { id: 'start', title: 'admin.providers.g.project.title', body: <>{say('admin.providers.g.project.body')}{consoleLink}{already}</> },
-        { id: 'gmail', title: 'admin.providers.g.gmail.title', body: say('admin.providers.g.gmail.body') },
-        { id: 'branding', title: 'admin.providers.g.branding.title', body: say('admin.providers.g.branding.body') },
+        { id: 'gmail', title: 'admin.providers.g.gmail.title', body: <>{say('admin.providers.g.gmail.body')}{consoleLink}</> },
+        { id: 'branding', title: 'admin.providers.g.branding.title', body: <>{say('admin.providers.g.branding.body')}{consoleLink}</> },
         {
           id: 'audience',
           title: 'admin.providers.g.audience.title',
@@ -447,6 +451,7 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
               <Choices items={[t('admin.providers.g.audience.internal'), t('admin.providers.g.audience.external')]} />
               {say('admin.providers.g.audience.trust')}
               <Disclosure label={t('admin.providers.g.audience.publishing')}>{say('admin.providers.g.audience.publish')}</Disclosure>
+              {consoleLink}
             </>
           ),
         },
@@ -457,152 +462,259 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
             <>
               {say('admin.providers.g.scopes.body')}
               <CopyList label={t('admin.providers.g.scopes.title')} values={GOOGLE_SCOPES} copyLabel={copyValue} />
+              {consoleLink}
             </>
           ),
         },
-        { id: 'client', title: 'admin.providers.g.client.title', body: <>{say('admin.providers.g.client.body')}{redirects}</> },
+        { id: 'client', title: 'admin.providers.g.client.title', body: <>{say('admin.providers.g.client.body')}{redirects}{consoleLink}</> },
       ]
-
-  const steps: GuideStep[] = [
-    ...guide,
-    {
-      id: 'save',
-      title: 'admin.providers.step.save',
+    }
+    const start: GuideStep = {
+      id: 'start',
+      title: 'admin.providers.ms.how.title',
       body: (
         <>
+          <Segmented
+            label={t('admin.providers.ms.how.title')}
+            value={mode}
+            options={[
+              { value: 'command', label: t('admin.providers.ms.how.command') },
+              { value: 'hand', label: t('admin.providers.ms.how.hand') },
+            ]}
+            onChange={setMode}
+          />
+          <Choices items={[t('admin.providers.ms.how.commandNeeds'), t('admin.providers.ms.how.handNeeds')]} />
+          {already}
+        </>
+      ),
+    }
+    if (how === 'command') {
+      return [
+        start,
+        {
+          id: 'command',
+          title: 'admin.providers.ms.quick.title',
+          body: (
+            <>
+              {say('admin.providers.ms.quick.body')}
+              <CopyList label={t('admin.providers.ms.quick.title')} values={[command]} copyLabel={() => t('admin.providers.copyCommand')} />
+            </>
+          ),
+        },
+        {
+          id: 'restart',
+          title: 'admin.providers.ms.restart.title',
+          body: (
+            <>
+              {say('admin.providers.ms.restart.body')}
+              {checkResult}
+            </>
+          ),
+        },
+      ]
+    }
+    return [
+      start,
+      { id: 'register', title: 'admin.providers.ms.register.title', body: <>{say('admin.providers.ms.register.body')}{consoleLink}</> },
+      {
+        id: 'accounts',
+        title: 'admin.providers.ms.accounts.title',
+        body: (
+          <>
+            {say('admin.providers.ms.accounts.body')}
+            <Choices items={[t('admin.providers.ms.accounts.single'), t('admin.providers.ms.accounts.any'), t('admin.providers.ms.accounts.personal')]} />
+            {consoleLink}
+          </>
+        ),
+      },
+      { id: 'redirects', title: 'admin.providers.ms.redirects.title', body: <>{say('admin.providers.ms.redirects.body')}{redirects}{consoleLink}</> },
+      { id: 'secret', title: 'admin.providers.ms.secret.title', body: <>{say('admin.providers.ms.secret.body')}{consoleLink}</> },
+      {
+        id: 'permissions',
+        title: 'admin.providers.ms.permissions.title',
+        body: (
+          <>
+            {say('admin.providers.ms.permissions.body')}
+            <CopyList label={t('admin.providers.ms.permissions.title')} values={MICROSOFT_PERMISSIONS} copyLabel={copyValue} />
+            {consoleLink}
+          </>
+        ),
+      },
+      { id: 'clientId', title: 'admin.providers.ms.clientId.title', body: <>{say('admin.providers.ms.clientId.body')}{consoleLink}</> },
+    ]
+  }
+
+  // The one command writes the settings to the server file itself, so that path has no paste step.
+  const pastes = !(microsoft && mode === 'command')
+  const guide = guideFor(mode)
+  const approvalNote = pastes ? note : storedNote
+
+  // A failed Test or Save, in plain words: the field it names is marked too.
+  let problemText: string | null = formError
+  if (problem === 'client_id') problemText = t('admin.providers.wrongClientId', { provider: name })
+  else if (problem === 'secret') problemText = t('admin.providers.wrongSecret', { provider: name })
+  else if (problem === 'directoryId') problemText = t('admin.providers.wrongDirectory')
+
+  const pasteStep: GuideStep = {
+    id: 'save',
+    title: 'admin.providers.step.save',
+    focusOnOpen: `${id}-client`,
+    body: (
+      <>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-client`}>{t('admin.providers.clientId')}</Label>
+          <Input
+            id={`${id}-client`}
+            required
+            autoComplete="off"
+            spellCheck={false}
+            dir="ltr"
+            className="font-mono"
+            value={clientId}
+            aria-invalid={problem === 'client_id'}
+            aria-describedby={problem === 'client_id' ? `${id}-problem` : undefined}
+            onChange={(event) => {
+              setClientId(event.target.value)
+              changed()
+            }}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-secret`}>{t('admin.providers.secret')}</Label>
+          {replacing ? (
+            <div className="flex gap-2">
+              <Input
+                id={`${id}-secret`}
+                type="password"
+                required={!hasStoredSecret}
+                autoComplete="off"
+                spellCheck={false}
+                dir="ltr"
+                className="min-w-0 flex-1 font-mono"
+                value={secret}
+                aria-invalid={problem === 'secret'}
+                aria-describedby={problem === 'secret' ? `${id}-problem` : undefined}
+                onChange={(event) => {
+                  setSecret(event.target.value)
+                  changed()
+                }}
+              />
+              {hasStoredSecret && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setReplacing(false)
+                    setSecret('')
+                    changed()
+                  }}
+                >
+                  {t('common.cancel')}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <span id={`${id}-secret`} className="flex-1 text-sm text-muted-foreground">
+                {t('admin.providers.setOn', { date: formatFullDate(settings.secretSetAt ?? '') })}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setReplacing(true)
+                  changed()
+                }}
+              >
+                {t('admin.providers.replace')}
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {microsoft && (
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-client`}>{t('admin.providers.clientId')}</Label>
+            <Label htmlFor={`${id}-tenant`}>{t('admin.providers.tenant')}</Label>
+            <Select
+              value={tenantChoice}
+              onValueChange={(value) => {
+                if (value === 'common' || value === 'organizations' || value === 'id') {
+                  setTenantChoice(value)
+                  changed()
+                }
+              }}
+              items={tenantChoices}
+            >
+              <SelectTrigger id={`${id}-tenant`} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {tenantChoices.map((choice) => (
+                  <SelectItem key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {tenantChoice === 'id' && (
+              <Input
+                required
+                aria-label={t('admin.providers.tenantId')}
+                autoComplete="off"
+                spellCheck={false}
+                dir="ltr"
+                className="font-mono"
+                value={tenantId}
+                onChange={(event) => {
+                  setTenantId(event.target.value)
+                  changed()
+                }}
+              />
+            )}
+          </div>
+        )}
+        {needsDirectory && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-directory`}>{t('admin.providers.directoryId')}</Label>
             <Input
-              id={`${id}-client`}
+              id={`${id}-directory`}
               required
               autoComplete="off"
               spellCheck={false}
               dir="ltr"
               className="font-mono"
-              value={clientId}
-              aria-invalid={problem === 'client_id'}
-              aria-describedby={problem === 'client_id' ? `${id}-client-error` : undefined}
+              value={directoryId}
+              aria-invalid={problem === 'directoryId'}
+              aria-describedby={problem === 'directoryId' ? `${id}-directory-hint ${id}-problem` : `${id}-directory-hint`}
               onChange={(event) => {
-                setClientId(event.target.value)
+                setDirectoryId(event.target.value)
                 changed()
               }}
             />
-            {problem === 'client_id' && (
-              <p id={`${id}-client-error`} role="alert" className="text-sm text-destructive">
-                {t('admin.providers.wrongClientId', { provider: name })}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-secret`}>{t('admin.providers.secret')}</Label>
-            {replacing ? (
-              <div className="flex gap-2">
-                <Input
-                  id={`${id}-secret`}
-                  type="password"
-                  required={!hasStoredSecret}
-                  autoComplete="off"
-                  spellCheck={false}
-                  dir="ltr"
-                  className="min-w-0 flex-1 font-mono"
-                  value={secret}
-                  aria-invalid={problem === 'secret'}
-                  aria-describedby={problem === 'secret' ? `${id}-secret-error` : undefined}
-                  onChange={(event) => {
-                    setSecret(event.target.value)
-                    changed()
-                  }}
-                />
-                {hasStoredSecret && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      setReplacing(false)
-                      setSecret('')
-                      changed()
-                    }}
-                  >
-                    {t('common.cancel')}
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center gap-3">
-                <span id={`${id}-secret`} className="flex-1 text-sm text-muted-foreground">
-                  {t('admin.providers.setOn', { date: formatFullDate(settings.secretSetAt ?? '') })}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setReplacing(true)
-                    changed()
-                  }}
-                >
-                  {t('admin.providers.replace')}
-                </Button>
-              </div>
-            )}
-            {problem === 'secret' && (
-              <p id={`${id}-secret-error`} role="alert" className="text-sm text-destructive">
-                {t('admin.providers.wrongSecret', { provider: name })}
-              </p>
-            )}
-          </div>
-
-          {microsoft && (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${id}-tenant`}>{t('admin.providers.tenant')}</Label>
-              <Select
-                value={tenantChoice}
-                onValueChange={(value) => {
-                  if (value === 'common' || value === 'organizations' || value === 'id') {
-                    setTenantChoice(value)
-                    changed()
-                  }
-                }}
-                items={tenantChoices}
-              >
-                <SelectTrigger id={`${id}-tenant`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {tenantChoices.map((choice) => (
-                    <SelectItem key={choice.value} value={choice.value}>
-                      {choice.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {tenantChoice === 'id' && (
-                <Input
-                  required
-                  aria-label={t('admin.providers.tenantId')}
-                  autoComplete="off"
-                  spellCheck={false}
-                  dir="ltr"
-                  className="font-mono"
-                  value={tenantId}
-                  onChange={(event) => {
-                    setTenantId(event.target.value)
-                    changed()
-                  }}
-                />
-              )}
-            </div>
-          )}
-          {formError !== null && <Notice tone="danger">{formError}</Notice>}
-          {tested && (
-            <p role="status" className="text-sm text-success">
-              {t('admin.providers.works')}
+            <p id={`${id}-directory-hint`} className="text-xs text-muted-foreground">
+              {t('admin.providers.directoryHint')}
             </p>
-          )}
-        </>
-      ),
-    },
+          </div>
+        )}
+        {problemText !== null && (
+          <Notice tone="danger" id={`${id}-problem`}>
+            {problemText}
+          </Notice>
+        )}
+        {tested && (
+          <p role="status" className="text-sm text-success">
+            {t('admin.providers.works')}
+          </p>
+        )}
+      </>
+    ),
+  }
+
+  const steps: GuideStep[] = [
+    ...guide,
+    ...(pastes ? [pasteStep] : []),
     {
       id: 'approval',
       title: 'admin.providers.step.approval',
@@ -610,7 +722,11 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
       body: (
         <>
           {say(microsoft ? 'admin.providers.approval.microsoft' : 'admin.providers.approval.google')}
-          {note === null ? <p className="text-sm text-muted-foreground">{t('admin.providers.noteNeedsId')}</p> : <AdminNote text={note} />}
+          {approvalNote === null ? (
+            <p className="text-sm text-muted-foreground">{t('admin.providers.noteNeedsId')}</p>
+          ) : (
+            <AdminNote text={approvalNote} />
+          )}
         </>
       ),
     },
@@ -629,15 +745,20 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
     setMarks((previous) => ({ ...previous, [id]: how }))
   }
 
-  /** Straight to pasting what is already there; the steps passed count as skipped. */
+  /**
+   * Straight to pasting what is already there; the steps jumped over are marked skipped, not done.
+   * Pasting is on the by-hand path, so Microsoft switches to it.
+   */
   function jumpToSave() {
-    const target = steps.findIndex((item) => item.id === 'save')
+    const before = guideFor('hand')
+    setMode('hand')
     setMarks((previous) => {
       const next = { ...previous }
-      for (const item of steps.slice(0, target)) if (next[item.id] === undefined) next[item.id] = 'skipped'
+      for (const item of before) if (next[item.id] === undefined) next[item.id] = 'skipped'
       return next
     })
-    go(target)
+    setStepId('save')
+    setMoved(true)
   }
 
   /** Opens the wizard at `at`, the fields as the provider now stands. */
@@ -645,14 +766,19 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
     const stored = settings.tenant ?? 'common'
     setClientId(settings.clientId ?? '')
     setSecret('')
+    setDirectoryId('')
     setReplacing(settings.secretSetAt === null)
     setTenantChoice(stored === 'common' || stored === 'organizations' ? stored : 'id')
     setTenantId(stored === 'common' || stored === 'organizations' ? '' : stored)
     setProblem(null)
     setFormError(null)
     setTested(false)
+    setFailed(false)
+    setChecked(false)
     setMarks({})
     setMoved(false)
+    // Changing opens at the paste step, which only the by-hand path has.
+    if (at === 'save') setMode('hand')
     setStepId(at)
     setChanging(settings.configured)
     setDialogOpen(true)
@@ -663,30 +789,54 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   }
 
   const typedChanged =
-    clientId.trim() !== (settings.clientId ?? '') || secret !== '' || (microsoft && tenant !== (settings.tenant ?? 'common'))
+    clientId.trim() !== (settings.clientId ?? '') || secret !== '' || directoryId !== '' || (microsoft && tenant !== (settings.tenant ?? 'common'))
   const dirty = stepId !== 'approval' && (moved || typedChanged)
+
+  // Why Test or Save can't be used yet, said once under both.
+  let waitReason: string | null = null
+  if (missingSecret) waitReason = t('admin.providers.enterSecret')
+  else if (missingDirectory) waitReason = t('admin.providers.enterDirectory')
+  else if (!tested) waitReason = failed ? t('admin.providers.fixAndRetest') : t('admin.providers.testFirst')
 
   let forward: ReactNode = null
   if (step?.id === 'save') {
+    // Whichever comes next is the form's submit button, so Enter in a field runs it.
     forward = (
       <>
         <UnavailableIf reason={offlineReason}>
           <Button
-            type="button"
+            type={tested ? 'button' : 'submit'}
             variant="outline"
-            disabled={busy !== null || missingSecret}
-            aria-describedby={missingSecret ? `${id}-test-reason` : undefined}
-            onClick={() => void handleTest()}
+            disabled={busy !== null || cantTest}
+            aria-describedby={cantTest ? `${id}-wait-reason` : undefined}
+            onClick={tested ? () => void handleTest() : undefined}
           >
             {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
           </Button>
         </UnavailableIf>
         <UnavailableIf reason={offlineReason}>
-          <Button type="submit" disabled={busy !== null || !tested} aria-describedby={tested ? undefined : `${id}-save-reason`}>
+          <Button
+            type={tested ? 'submit' : 'button'}
+            disabled={busy !== null || !tested}
+            aria-describedby={tested ? undefined : `${id}-wait-reason`}
+          >
             {busy === 'save' ? t('admin.saving') : t('admin.save')}
           </Button>
         </UnavailableIf>
       </>
+    )
+  } else if (step?.id === 'restart' && !(checked && !reloading && settings.configured)) {
+    forward = (
+      <Button
+        type="button"
+        disabled={checked && reloading}
+        onClick={() => {
+          setChecked(true)
+          onChanged()
+        }}
+      >
+        {t('admin.providers.check')}
+      </Button>
     )
   } else if (step?.id === 'approval') {
     forward = (
@@ -710,32 +860,31 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
 
   const wizard =
     step === undefined ? null : (
-      <form onSubmit={(event) => void handleSave(event)}>
-        <Wizard
-          label={t('admin.providers.stepsOf', { provider: name })}
-          steps={steps.map((item) => ({ id: item.id, label: t(item.title), optional: item.optional }))}
-          current={current}
-          marks={marks}
-          onSelect={go}
-          actions={
-            <div className="flex flex-col gap-2">
-              <WizardActions
-                onBack={current > 0 ? () => go(current - 1) : undefined}
-                onSkip={step.optional ? () => (step.id === 'approval' ? finish() : (mark(step.id, 'skipped'), go(current + 1))) : undefined}
-              >
-                {forward}
-              </WizardActions>
-              {step.id === 'save' && (missingSecret || !tested) && (
-                <p id={missingSecret ? `${id}-test-reason` : `${id}-save-reason`} className="text-end text-xs text-muted-foreground">
-                  {missingSecret ? t('admin.providers.enterSecret') : t('admin.providers.testFirst')}
-                </p>
-              )}
-            </div>
-          }
-        >
-          {step.body}
-        </Wizard>
-      </form>
+      <Wizard
+        label={t('admin.providers.stepsOf', { provider: name })}
+        steps={steps.map((item) => ({ id: item.id, label: t(item.title), optional: item.optional, focusOnOpen: item.focusOnOpen }))}
+        current={current}
+        marks={marks}
+        onSelect={go}
+        onSubmit={handleSubmit}
+        actions={
+          <div className="flex flex-col gap-2">
+            <WizardActions
+              onBack={current > 0 ? () => go(current - 1) : undefined}
+              onSkip={step.optional ? () => (step.id === 'approval' ? finish() : (mark(step.id, 'skipped'), go(current + 1))) : undefined}
+            >
+              {forward}
+            </WizardActions>
+            {step.id === 'save' && waitReason !== null && (
+              <p id={`${id}-wait-reason`} className="text-end text-xs text-muted-foreground">
+                {waitReason}
+              </p>
+            )}
+          </div>
+        }
+      >
+        {step.body}
+      </Wizard>
     )
 
   const remove = (

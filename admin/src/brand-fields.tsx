@@ -1,16 +1,18 @@
 /**
  * The brand's fields, as the Brand page and setup show them: styled file pickers that check a file
- * before it is taken (the logos, the icon, the favicon), the accent and the other colours as a swatch
- * and its hex value, and the previews.
+ * before it is taken (the logos, the icons), colours as a swatch and their hex value, folded parts of
+ * the page, and the previews.
  */
-import { useRef, type CSSProperties } from 'react'
-import { UploadIcon } from 'lucide-react'
+import { useRef, type CSSProperties, type ReactNode } from 'react'
+import { ChevronRightIcon, UploadIcon, XIcon } from 'lucide-react'
 import { Button } from '@imapio/ui/components/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@imapio/ui/components/card'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { cn } from '@imapio/ui/lib/utils'
 import { useT, type Translate } from '@/i18n'
-import { DEFAULT_SURFACES, HEX, MIN_ACCENT_CONTRAST, contrast, textOn, type BrandMode } from '@/brand-colors'
+import { HEX, paletteFor, textOn, type BrandMode, type Palette } from '@/brand-colors'
 
 const DEFAULT_ACCENT = '#171717'
 
@@ -64,7 +66,11 @@ const ACCEPT: Record<BrandFileKind, string> = {
   favicon: '.svg,.png,image/svg+xml,image/png',
 }
 
-/** One file of the brand: Choose file and Remove, a line saying what is there, and a refusal in place. */
+/**
+ * One file of the brand: its label, Choose file, Remove once there is a file, a line saying what is
+ * there or what is taken, and a refusal in place. The browser's own file field stays for the label
+ * but out of the tab order: Choose file is the one stop.
+ */
 export function BrandFileField({
   id,
   kind,
@@ -78,6 +84,7 @@ export function BrandFileField({
   onPick,
   onError,
   onRemove,
+  children,
 }: {
   id: string
   kind: BrandFileKind
@@ -94,6 +101,8 @@ export function BrandFileField({
   onPick: (file: File) => void
   onError: (text: string | null) => void
   onRemove: () => void
+  /** Settings that apply once there is a file, under it. */
+  children?: ReactNode
 }) {
   const t = useT()
   const fileInput = useRef<HTMLInputElement>(null)
@@ -117,12 +126,14 @@ export function BrandFileField({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={inputId}>{label}</Label>
-      {/* The browser's own file field can't be styled; it stays for the label and keyboard, out of sight. */}
+      <Label id={`${inputId}-label`} htmlFor={inputId}>
+        {label}
+      </Label>
       <input
         ref={fileInput}
         id={inputId}
         type="file"
+        tabIndex={-1}
         accept={ACCEPT[kind]}
         className="sr-only"
         aria-invalid={error !== null}
@@ -130,25 +141,32 @@ export function BrandFileField({
         onChange={(event) => void pick(event.target.files?.[0])}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
+        <Button
+          id={`${inputId}-choose`}
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-labelledby={`${inputId}-label ${inputId}-choose`}
+          aria-describedby={error !== null ? `${inputId}-error` : `${inputId}-hint`}
+          onClick={() => fileInput.current?.click()}
+        >
           <UploadIcon data-icon="inline-start" />
           {t('admin.brand.chooseLogo')}
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={!hasFile}
-          aria-describedby={hasFile ? undefined : `${inputId}-hint`}
-          onClick={() => {
-            clearFileInput()
-            onRemove()
-          }}
-        >
-          {removeLabel}
-        </Button>
+        {hasFile && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              clearFileInput()
+              onRemove()
+            }}
+          >
+            {removeLabel}
+          </Button>
+        )}
       </div>
-      {/* One line under the buttons: the file picked, or what's there and what's taken. */}
       <p id={`${inputId}-hint`} className="text-xs text-muted-foreground">
         {fileName ?? (hasFile ? hint : emptyHint)}
       </p>
@@ -157,6 +175,7 @@ export function BrandFileField({
           {error}
         </p>
       )}
+      {children}
     </div>
   )
 }
@@ -199,67 +218,151 @@ export function LogoField({
 }
 
 /**
- * A colour of the brand: a swatch to pick it, its hex value, and Default to unset it. Empty means the
- * mode's default, shown faintly as the placeholder.
+ * One colour: a swatch, its hex value, and a small × to unset it once set. Unset, the swatch shows the
+ * colour that applies instead with a dashed edge, and the hex field shows it as its placeholder (or a
+ * word, such as "Same as light"). The swatch opens the system picker for a pointer; the keyboard types
+ * the hex, so the swatch takes no tab stop.
  */
-export function ColorField({
+export function ColourField({
   id,
   label,
+  pickerLabel,
+  resetLabel,
   value,
   fallback,
-  fallbackLabel,
+  placeholder,
   error,
+  note,
   onChange,
 }: {
   id: string
   label: string
+  /** The swatch's name: "Pick Page colour, dark". */
+  pickerLabel: string
+  /** The ×'s name: "Reset Page colour". */
+  resetLabel: string
   value: string
-  /** The colour used while unset. */
+  /** The colour that applies while unset. */
   fallback: string
-  /** The placeholder while unset: "Default", "Same as light". */
-  fallbackLabel: string
+  /** The hex field's placeholder; the fallback's hex when not given. */
+  placeholder?: string
   error?: string | null
+  /** A short word beside the field, such as "Too faint"; not a refusal. */
+  note?: string | null
   onChange: (value: string) => void
 }) {
-  const t = useT()
-  const valid = HEX.test(value.trim())
-  const empty = value.trim() === ''
+  const typed = value.trim()
+  const valid = HEX.test(typed)
+  const empty = typed === ''
+  const errorId = `${id}-error`
+  const noteId = `${id}-note`
+  const describedBy = [error ? errorId : null, note ? noteId : null].filter((item) => item !== null).join(' ') || undefined
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       <div className="flex items-center gap-2">
-        <input
-          type="color"
-          aria-label={t('admin.brand.colourPicker', { colour: label })}
-          value={valid ? value.trim().toLowerCase() : fallback}
-          onChange={(event) => onChange(event.target.value)}
-          className={cn(
-            'h-8 w-10 shrink-0 cursor-pointer rounded-lg border border-input bg-transparent p-0.5 outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11',
-            empty && 'opacity-50',
+        <span className="relative flex shrink-0">
+          <input
+            type="color"
+            tabIndex={-1}
+            aria-label={pickerLabel}
+            value={valid ? typed.toLowerCase() : fallback}
+            onChange={(event) => onChange(event.target.value)}
+            className="peer absolute inset-0 size-full cursor-pointer opacity-0"
+          />
+          <span
+            aria-hidden="true"
+            className={cn('size-8 rounded-lg border-2 pointer-coarse:size-11', empty || !valid ? 'border-dashed border-muted-foreground/60' : 'border-input')}
+            style={{ background: valid ? typed : fallback }}
+          />
+        </span>
+        <div className="relative min-w-0 flex-1">
+          <Input
+            id={id}
+            autoComplete="off"
+            spellCheck={false}
+            dir="ltr"
+            placeholder={placeholder ?? fallback}
+            className={cn('font-mono placeholder:font-sans', !empty && 'pe-8')}
+            value={value}
+            aria-invalid={Boolean(error) || (!empty && !valid) || undefined}
+            aria-describedby={describedBy}
+            onChange={(event) => onChange(event.target.value)}
+          />
+          {!empty && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={resetLabel}
+              className="absolute end-1 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              onClick={() => onChange('')}
+            >
+              <XIcon />
+            </Button>
           )}
-        />
-        <Input
-          id={id}
-          autoComplete="off"
-          spellCheck={false}
-          dir="ltr"
-          placeholder={fallbackLabel}
-          className="min-w-0 flex-1 font-mono placeholder:font-sans placeholder:italic"
-          value={value}
-          aria-invalid={(error ?? null) !== null || (!empty && !valid) || undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
-          onChange={(event) => onChange(event.target.value)}
-        />
-        <Button type="button" variant="ghost" size="sm" disabled={empty} onClick={() => onChange('')}>
-          {t('admin.brand.default')}
-        </Button>
+        </div>
+        {note && (
+          <span id={noteId} className="shrink-0 text-sm text-destructive">
+            {note}
+          </span>
+        )}
       </div>
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+        <p id={errorId} role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
     </div>
+  )
+}
+
+/** A card of the page: its title, and its fields under it. */
+export function BrandCard({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={`${id}-title`}>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg font-semibold tracking-tight">
+            <h2 id={`${id}-title`}>{title}</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-5">{children}</CardContent>
+      </Card>
+    </section>
+  )
+}
+
+/** A card folded to its title until opened; the title is the one button that opens it. */
+export function FoldCard({
+  id,
+  title,
+  open,
+  onOpenChange,
+  children,
+}: {
+  id: string
+  title: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  children: ReactNode
+}) {
+  return (
+    <section aria-labelledby={`${id}-title`}>
+      <Card className="gap-0 py-0">
+        <Collapsible open={open} onOpenChange={onOpenChange}>
+          <h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight">
+            <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-xl px-4 py-3.5 text-start outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90">
+              <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+              {title}
+            </CollapsibleTrigger>
+          </h2>
+          <CollapsibleContent>
+            <div className="flex flex-col gap-5 px-4 pt-1 pb-4">{children}</div>
+          </CollapsibleContent>
+        </Collapsible>
+      </Card>
+    </section>
   )
 }
 
@@ -361,9 +464,10 @@ export function BrandPreview({ name, logoUrl, style }: { name: string; logoUrl: 
 }
 
 /**
- * One mode of the brand in miniature: a browser tab with its icon, then the webmail's sidebar with the
- * logo at its height and the top bar with the icon and an accent button, in that mode's colours. Says
- * whether the accent is used there or too faint, so the default shows instead. Not interactive.
+ * One mode of the brand in miniature: a browser tab with its icon, the webmail's sidebar with the logo
+ * at its height, and the top bar with the compact mark (the icon, else the logo, else the first
+ * letter) and an accent button, in that mode's colours. A drawing only: what it shows in words is
+ * said beside it.
  */
 export function ModePreview({
   mode,
@@ -381,18 +485,12 @@ export function ModePreview({
   iconUrl: string | null
   tabIconUrl: string
   logoHeight: number
-  accent: string
-  surfaces: Partial<Record<keyof (typeof DEFAULT_SURFACES)['light'], string>>
+  /** The accent this mode uses, when it reads there; `null` for the default. */
+  accent: string | null
+  surfaces: Partial<Palette>
 }) {
-  const t = useT()
-  const palette = { ...DEFAULT_SURFACES[mode] }
-  for (const [key, value] of Object.entries(surfaces)) {
-    if (value !== undefined && HEX.test(value.trim()) && key in palette) palette[key as keyof typeof palette] = value.trim()
-  }
-  const accentValue = accent.trim()
-  const accentSet = HEX.test(accentValue)
-  const used = accentSet && contrast(accentValue, palette.background) >= MIN_ACCENT_CONTRAST
-  const primary = used ? accentValue : palette.highlight
+  const palette = paletteFor(mode, surfaces)
+  const primary = accent ?? palette.highlight
   const mark = iconUrl ?? logoUrl
   const letter = (
     <span className="flex size-5 shrink-0 items-center justify-center rounded text-[0.625rem] font-semibold" style={{ background: primary, color: textOn(primary) }}>
@@ -400,52 +498,43 @@ export function ModePreview({
     </span>
   )
   return (
-    <figure className="flex min-w-0 flex-col gap-2">
-      <figcaption className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
-        <span className="font-medium">{mode === 'light' ? t('admin.brand.light') : t('admin.brand.dark')}</span>
-        {accentSet && <span className="text-muted-foreground">{used ? t('admin.brand.accentUsed') : t('admin.brand.accentFaint')}</span>}
-      </figcaption>
-      <div aria-hidden="true" inert className="overflow-hidden rounded-lg border text-[0.6875rem]" style={{ background: palette.background, color: palette.foreground, borderColor: palette.border }}>
-        <div className="flex items-center gap-1.5 px-2 py-1.5" style={{ background: palette.muted }}>
-          <span className="flex min-w-0 max-w-40 items-center gap-1.5 rounded-t-md px-2 py-1" style={{ background: palette.background }}>
-            <img src={tabIconUrl} alt="" className="size-3.5 shrink-0 object-contain" />
-            <span className="truncate">{name}</span>
-          </span>
-        </div>
-        <div className="flex h-44">
-          <div className="flex w-32 shrink-0 flex-col gap-2 border-e p-2" style={{ background: palette.sidebar, color: palette.sidebarForeground, borderColor: palette.border }}>
-            <div className="flex min-h-6 items-center overflow-hidden">
-              {logoUrl !== null ? (
-                <img src={logoUrl} alt="" className="w-auto max-w-full object-contain object-left" style={{ height: logoHeight }} />
-              ) : (
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {letter}
-                  <span className="truncate font-semibold">{name}</span>
-                </span>
-              )}
-            </div>
-            <span className="h-5 rounded" style={{ background: palette.muted }} />
-            <span className="h-2 w-3/4 rounded" style={{ background: palette.border }} />
-            <span className="h-2 w-2/3 rounded" style={{ background: palette.border }} />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex items-center gap-2 border-b px-2 py-1.5" style={{ borderColor: palette.border }}>
-              {/* Where there is no room for the logo: the icon, else the logo, else the first letter. */}
-              {mark !== null ? <img src={mark} alt="" className="size-5 rounded object-contain" /> : letter}
-              <span className="h-2 flex-1 rounded" style={{ background: palette.muted }} />
-              <span className="rounded px-2 py-0.5 font-medium" style={{ background: primary, color: textOn(primary) }}>
-                {t('admin.brand.previewButton')}
+    <div aria-hidden="true" inert className="overflow-hidden rounded-lg border text-[0.6875rem]" style={{ background: palette.background, color: palette.foreground, borderColor: palette.border }}>
+      <div className="flex items-center gap-1.5 px-2 py-1.5" style={{ background: palette.muted }}>
+        <span className="flex min-w-0 max-w-40 items-center gap-1.5 rounded-t-md px-2 py-1" style={{ background: palette.background }}>
+          <img src={tabIconUrl} alt="" className="size-3.5 shrink-0 object-contain" />
+          <span className="truncate">{name}</span>
+        </span>
+      </div>
+      <div className="flex min-h-44">
+        <div className="flex w-36 shrink-0 flex-col gap-2 border-e p-2" style={{ background: palette.sidebar, color: palette.sidebarForeground, borderColor: palette.border }}>
+          <div className="flex min-h-6 items-center overflow-hidden">
+            {logoUrl !== null ? (
+              <img src={logoUrl} alt="" className="w-auto max-w-full object-contain object-left" style={{ height: logoHeight }} />
+            ) : (
+              <span className="flex min-w-0 items-center gap-1.5">
+                {letter}
+                <span className="truncate font-semibold">{name}</span>
               </span>
-            </div>
-            <div className="flex flex-1 flex-col gap-1.5 p-2">
-              <div className="flex flex-col gap-1 rounded-md border p-2" style={{ background: palette.card, borderColor: palette.border }}>
-                <span className="font-medium">{name}</span>
-                <span style={{ color: palette.mutedForeground }}>{t('admin.brand.previewText')}</span>
-              </div>
+            )}
+          </div>
+          <span className="h-5 rounded" style={{ background: palette.muted }} />
+          <span className="h-2 w-3/4 rounded" style={{ background: palette.border }} />
+          <span className="h-2 w-2/3 rounded" style={{ background: palette.border }} />
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex items-center gap-2 border-b px-2 py-1.5" style={{ borderColor: palette.border }}>
+            {mark !== null ? <img src={mark} alt="" className="size-5 rounded object-contain" /> : letter}
+            <span className="h-2 flex-1 rounded" style={{ background: palette.muted }} />
+            <span className="h-5 w-10 rounded" style={{ background: primary }} />
+          </div>
+          <div className="flex flex-1 flex-col gap-1.5 p-2">
+            <div className="flex flex-col gap-1 rounded-md border p-2" style={{ background: palette.card, borderColor: palette.border }}>
+              <span className="h-2 w-1/2 rounded" style={{ background: palette.foreground }} />
+              <span className="h-2 w-3/4 rounded" style={{ background: palette.mutedForeground }} />
             </div>
           </div>
         </div>
       </div>
-    </figure>
+    </div>
   )
 }

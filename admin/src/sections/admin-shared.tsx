@@ -3,7 +3,7 @@
  * `404 not_found` reads as there being no mail server to manage rather than as a failure), state
  * badges, the one way to fold something away, copying, the confirmations, and a searchable select.
  */
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox'
 import { ChevronRightIcon, ChevronsUpDownIcon, CopyIcon } from 'lucide-react'
 import {
@@ -184,36 +184,118 @@ export function StatusBadge({ tone, icon, children }: { tone: StatusTone; icon?:
 }
 
 /**
- * A few choices of which one shows (Failed / All, 1 / 7 / 30 days), as pressed buttons. The pressed one
- * is a raised tile on the muted track, so it stands out in both themes.
+ * A few choices of which one holds (Failed / All, 1 / 7 / 30 days), as a radio group: one tab stop, the
+ * arrow keys move the choice, Home and End go to the ends. The chosen one is a raised tile on the muted
+ * track, so it stands out in both themes. `stack` lays the choices one under another on a phone, for
+ * labels too long to sit side by side.
  */
 export function Segmented<T extends string | number>({
+  id,
   label,
+  labelledBy,
+  describedBy,
+  invalid = false,
   value,
   options,
   onChange,
+  disabled = false,
+  stack = false,
+  className,
 }: {
-  label: string
-  value: T
-  options: ReadonlyArray<{ value: T; label: string }>
+  /** The group's id. */
+  id?: string
+  /** The group's name; or `labelledBy`, the id of a visible one. */
+  label?: string
+  labelledBy?: string
+  /** The id of a line about the choice, such as its error. */
+  describedBy?: string
+  invalid?: boolean
+  /** `null`: nothing chosen yet; the first option is then the tab stop. */
+  value: T | null
+  options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>
   onChange: (value: T) => void
+  disabled?: boolean
+  stack?: boolean
+  className?: string
 }) {
+  const enabled = options.filter((option) => !disabled && !option.disabled)
+  const chosen = options.findIndex((option) => option.value === value)
+  // The one tab stop: the chosen option, or the first that can be chosen when none is.
+  const stop = chosen >= 0 && !disabled && !options[chosen]?.disabled ? options[chosen] : enabled[0]
+
+  function move(event: KeyboardEvent<HTMLDivElement>) {
+    if (enabled.length === 0) return
+    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl'
+    const at = enabled.findIndex((option) => option.value === value)
+    const last = enabled.length - 1
+    // With nothing chosen yet, forward starts at the first choice and back at the last.
+    const step = (delta: 1 | -1) => (at < 0 ? (delta > 0 ? 0 : last) : at + delta)
+    let next: number
+    switch (event.key) {
+      case 'ArrowDown':
+        next = step(1)
+        break
+      case 'ArrowUp':
+        next = step(-1)
+        break
+      case 'ArrowRight':
+        next = step(rtl ? -1 : 1)
+        break
+      case 'ArrowLeft':
+        next = step(rtl ? 1 : -1)
+        break
+      case 'Home':
+        next = 0
+        break
+      case 'End':
+        next = last
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    const target = enabled[(next + enabled.length) % enabled.length]
+    if (target === undefined) return
+    if (target.value !== value) onChange(target.value)
+    event.currentTarget.querySelectorAll<HTMLElement>('[role=radio]')[options.indexOf(target)]?.focus()
+  }
+
   return (
-    <div role="group" aria-label={label} className="inline-flex w-fit gap-0.5 rounded-lg bg-muted p-0.5">
+    <div
+      id={id}
+      role="radiogroup"
+      aria-label={label}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      aria-invalid={invalid || undefined}
+      aria-disabled={disabled || undefined}
+      className={cn(
+        'inline-flex w-fit gap-0.5 rounded-lg bg-muted p-0.5',
+        stack && 'max-sm:grid max-sm:w-full',
+        className,
+      )}
+      onKeyDown={move}
+    >
       {options.map((option) => {
-        const pressed = option.value === value
+        const checked = option.value === value
         return (
           <Button
             key={String(option.value)}
             type="button"
             size="sm"
             variant="ghost"
-            aria-pressed={pressed}
+            role="radio"
+            aria-checked={checked}
+            tabIndex={option === stop ? 0 : -1}
+            disabled={disabled || option.disabled}
             className={cn(
               'text-muted-foreground hover:text-foreground',
-              pressed && 'bg-background text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-background dark:bg-foreground/15 dark:hover:bg-foreground/15',
+              stack && 'max-sm:justify-start',
+              checked && 'bg-background text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-background dark:bg-foreground/15 dark:hover:bg-foreground/15',
             )}
-            onClick={() => onChange(option.value)}
+            onClick={() => {
+              if (!checked) onChange(option.value)
+            }}
           >
             {option.label}
           </Button>

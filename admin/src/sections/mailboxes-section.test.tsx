@@ -179,7 +179,7 @@ describe('Mailboxes: the list', () => {
     const list = await table()
     expect(within(list).getByText('carol@example.org')).toBeInTheDocument()
     expect(within(list).queryByText('alice@example.org')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Invited (1)' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('radio', { name: 'Invited (1)' })).toHaveAttribute('aria-checked', 'true')
   })
 })
 

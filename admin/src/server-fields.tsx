@@ -34,12 +34,14 @@ export function EndpointFields({
   value: ServerEndpoint
   onChange: (value: ServerEndpoint) => void
   disabled?: boolean
-  /** The server didn't answer: the fields show it. */
-  invalid?: boolean
+  /** Which fields are wrong: both (true), or only the host or the port. */
+  invalid?: boolean | 'host' | 'port'
 }) {
   const t = useT()
   const ownId = useId()
   const id = givenId ?? ownId
+  const hostInvalid = invalid === true || invalid === 'host'
+  const portInvalid = invalid === true || invalid === 'port'
   const securityLabel = useSecurityLabel()
   const choices: Array<{ value: ServerSecurity; label: string }> = (['tls', 'starttls', 'none'] as const).map((security) => ({
     value: security,
@@ -69,8 +71,8 @@ export function EndpointFields({
             spellCheck={false}
             placeholder={`${part}.example.com`}
             value={value.host}
-            aria-invalid={invalid || undefined}
-            aria-describedby={invalid ? describedBy : undefined}
+            aria-invalid={hostInvalid || undefined}
+            aria-describedby={hostInvalid ? describedBy : undefined}
             onChange={(event) => onChange({ ...value, host: event.target.value.trim() })}
           />
         </div>
@@ -88,8 +90,8 @@ export function EndpointFields({
             max={65535}
             className="tabular-nums"
             value={Number.isNaN(value.port) ? '' : String(value.port)}
-            aria-invalid={invalid || undefined}
-            aria-describedby={invalid ? describedBy : undefined}
+            aria-invalid={portInvalid || undefined}
+            aria-describedby={portInvalid ? describedBy : undefined}
             onChange={(event) => onChange({ ...value, port: event.target.value === '' ? Number.NaN : Number(event.target.value) })}
           />
         </div>

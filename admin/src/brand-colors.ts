@@ -42,8 +42,12 @@ export const MIN_ACCENT_CONTRAST = 3
 
 export type BrandMode = 'light' | 'dark'
 
-/** Each mode's default colours, as hex, for the preview and the checks. */
-export const DEFAULT_SURFACES: Record<BrandMode, Required<Record<'background' | 'card' | 'sidebar' | 'muted' | 'highlight' | 'foreground' | 'mutedForeground' | 'sidebarForeground' | 'border' | 'input', string>>> = {
+export type SurfaceKey = 'background' | 'card' | 'sidebar' | 'muted' | 'highlight' | 'foreground' | 'mutedForeground' | 'sidebarForeground' | 'border' | 'input'
+
+export type Palette = Record<SurfaceKey, string>
+
+/** Each mode's default colours as the app's theme draws them, in hex, for the fields, the preview and the checks. */
+export const DEFAULT_SURFACES: Record<BrandMode, Palette> = {
   light: {
     background: '#ffffff',
     card: '#ffffff',
@@ -51,11 +55,12 @@ export const DEFAULT_SURFACES: Record<BrandMode, Required<Record<'background' | 
     muted: '#f5f5f5',
     highlight: '#171717',
     foreground: '#0a0a0a',
-    mutedForeground: '#737373',
+    mutedForeground: '#636363',
     sidebarForeground: '#0a0a0a',
     border: '#e5e5e5',
     input: '#e5e5e5',
   },
+  // The dark border and field outline are see-through white over the page; these are what shows.
   dark: {
     background: '#0a0a0a',
     card: '#171717',
@@ -65,7 +70,27 @@ export const DEFAULT_SURFACES: Record<BrandMode, Required<Record<'background' | 
     foreground: '#fafafa',
     mutedForeground: '#a1a1a1',
     sidebarForeground: '#fafafa',
-    border: '#2e2e2e',
-    input: '#3a3a3a',
+    border: '#232323',
+    input: '#2f2f2f',
   },
+}
+
+/** A mode's colours: the brand's where set and valid, the default elsewhere. */
+export function paletteFor(mode: BrandMode, surfaces: Partial<Record<SurfaceKey, string>>): Palette {
+  const palette = { ...DEFAULT_SURFACES[mode] }
+  for (const key of Object.keys(palette) as SurfaceKey[]) {
+    const value = surfaces[key]?.trim()
+    if (value !== undefined && HEX.test(value)) palette[key] = value.toLowerCase()
+  }
+  return palette
+}
+
+/**
+ * Whether an accent is used on a page of this colour, as the server decides: `null` when there is no
+ * valid accent to judge.
+ */
+export function accentReads(accent: string, page: string): boolean | null {
+  const value = accent.trim()
+  if (!HEX.test(value)) return null
+  return contrast(value, page) >= MIN_ACCENT_CONTRAST
 }

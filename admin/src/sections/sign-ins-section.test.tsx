@@ -43,7 +43,7 @@ describe('Sign-ins', () => {
     vi.mocked(listSignIns).mockResolvedValue([])
     renderPage(<SignInsSection />, '/sign-ins')
     expect(await screen.findByText('No failed sign-ins')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'All' }))
+    await user.click(screen.getByRole('radio', { name: 'All' }))
     await waitFor(() => expect(listSignIns).toHaveBeenLastCalledWith('all'))
     expect(pageLocation().searchParams.get('show')).toBe('all')
   })

@@ -30,11 +30,10 @@ describe('Brand', () => {
     const name = await screen.findByLabelText('Name')
     await user.clear(name)
     await user.type(name, 'Acme')
-    // Light's accent; Dark's is the second.
-    const accent = screen.getAllByLabelText('Accent colour')[0]!
+    const accent = screen.getByLabelText('Accent colour')
     await user.clear(accent)
     await user.type(accent, '#112233')
-    await user.click(screen.getAllByRole('button', { name: 'Save' })[0]!)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(updateBrand).toHaveBeenCalledWith(
         'b1',
         {
@@ -60,10 +59,10 @@ describe('Brand', () => {
     const user = setup()
     vi.mocked(listBrands).mockResolvedValue([brand()])
     renderPage(<BrandEditor />, '/brands/b1', { route: '/brands/:id' })
-    const accent = (await screen.findAllByLabelText('Accent colour'))[0]!
+    const accent = await screen.findByLabelText('Accent colour')
     await user.clear(accent)
     await user.type(accent, 'blue')
-    await user.click(screen.getAllByRole('button', { name: 'Save' })[0]!)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Use a colour like #0a66c2.')
     expect(accent).toHaveAttribute('aria-invalid', 'true')
     expect(updateBrand).not.toHaveBeenCalled()
@@ -72,15 +71,16 @@ describe('Brand', () => {
   it('refuses a logo that is not SVG or PNG before it is taken', async () => {
     vi.mocked(listBrands).mockResolvedValue([brand()])
     renderPage(<BrandEditor />, '/brands/b1', { route: '/brands/:id' })
-    const input = (await screen.findAllByLabelText('Logo'))[0]!
+    const input = await screen.findByLabelText('Logo', { selector: 'input' })
     fireEvent.change(input, { target: { files: [new File(['x'], 'logo.gif', { type: 'image/gif' })] } })
     expect(await screen.findByRole('alert')).toHaveTextContent('Choose an SVG or PNG file.')
   })
 
-  it('offers Remove logo disabled when there is none', async () => {
+  it('offers Remove logo only when there is one', async () => {
     vi.mocked(listBrands).mockResolvedValue([brand()])
     renderPage(<BrandEditor />, '/brands/b1', { route: '/brands/:id' })
-    expect((await screen.findAllByRole('button', { name: 'Remove logo' }))[0]).toBeDisabled()
+    expect(await screen.findByLabelText('Logo', { selector: 'input' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove logo' })).not.toBeInTheDocument()
     expect(screen.getByText('No logo · SVG or PNG, up to 256 KB')).toBeInTheDocument()
   })
 })

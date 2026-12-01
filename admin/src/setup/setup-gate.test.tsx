@@ -200,7 +200,7 @@ describe('Setup: the mail server', () => {
     needsSetup('server', { bundled: false })
     vi.mocked(setupServer).mockRejectedValue(new ApiError({ status: 422, code: 'mail_server_unreachable', message: 'unreachable', which: 'smtp' }))
     renderApp('/')
-    await user.click(await screen.findByRole('button', { name: 'Server addresses' }))
+    await user.click(await screen.findByRole('radio', { name: 'Server addresses' }))
     const imap = screen.getByRole('group', { name: 'IMAP' })
     const smtp = screen.getByRole('group', { name: 'SMTP' })
     await user.type(within(imap).getByLabelText('Host'), 'imap.example.net')

@@ -33,6 +33,7 @@ import {
   Page,
   PageHeader,
   SectionHeading,
+  Segmented,
   StatusBadge,
   Time,
   type StatusTone,
@@ -40,7 +41,7 @@ import {
 import { DataCell, DataRow, DataTable, RefreshButton } from '@/data-table'
 import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import { EndpointFields } from '@/server-fields'
-import { emptyEndpoint, endpointComplete } from '@/server-endpoint'
+import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
 import { domainPath, useRouteDomain } from '@/domains-state'
 import { useOfflineReason } from '@/offline'
@@ -52,6 +53,9 @@ const RUNNING_REFRESH_MS = 5000
 
 /** The most addresses one import takes. */
 const MAX_MAILBOXES = 1000
+
+/** The addresses Review lists before "and N more". */
+const REVIEW_ADDRESSES = 10
 
 // A dot-atom local part, as the Mailboxes page takes one.
 const LOCAL_PART = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/
@@ -106,7 +110,7 @@ type Probe =
   | { status: 'idle' }
   | { status: 'probing'; key: string }
   | { status: 'done'; key: string; result: ImportProbe }
-  | { status: 'failed'; key: string; unreachable: boolean }
+  | { status: 'failed'; key: string; unreachable: boolean; reason: string }
 
 function probeKey(source: ServerEndpoint): string {
   return `${source.host.trim().toLowerCase()}|${source.port}|${source.tls}`
@@ -118,7 +122,7 @@ interface Remembered {
   sieve: ServerEndpoint | null
   kind: LoginKind
   user: string
-  form: ImportForm
+  form: ImportForm | null
   list: string
   names: string[]
   contacts: string
@@ -461,7 +465,7 @@ interface MailboxPassword {
 }
 
 /** Where an error is shown: next to a field, or above the form. */
-type ErrorAt = 'source' | 'sieve' | 'user' | 'password' | 'mailboxes' | 'passwords' | 'contacts' | 'form'
+type ErrorAt = 'source' | 'sieve' | 'kind' | 'user' | 'password' | 'mailboxes' | 'passwords' | 'contacts' | 'form'
 
 /** The server's `field` names, to the part of the form that shows them. */
 function errorAt(field: string | undefined): ErrorAt {
@@ -500,6 +504,12 @@ function validContacts(text: string): boolean {
 }
 
 /** The element an error about `at` moves focus to. */
+function fieldElement(id: string, at: ErrorAt): HTMLElement | null {
+  // The server type is a radio group named by its label: its first choice takes focus.
+  if (at === 'kind') return document.querySelector<HTMLElement>(`[aria-labelledby="${id}-kind"] [role=radio]`)
+  return document.getElementById(fieldId(id, at))
+}
+
 function fieldId(id: string, at: ErrorAt): string {
   if (at === 'source') return `${id}-source-host`
   if (at === 'sieve') return `${id}-sieve-host`
@@ -514,46 +524,6 @@ function FieldError({ id, text }: { id: string; text: string | null }) {
     <p id={id} role="alert" className="text-sm text-destructive">
       {text}
     </p>
-  )
-}
-
-/** The radio-like row of choices the form uses: the pressed one raised on the muted track. */
-function ChoiceRow<T extends string>({
-  label,
-  labelledBy,
-  value,
-  options,
-  onChange,
-}: {
-  label?: string
-  labelledBy?: string
-  value: T
-  options: ReadonlyArray<{ value: T; label: string }>
-  onChange: (value: T) => void
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} aria-labelledby={labelledBy} className="grid w-full gap-0.5 rounded-lg bg-muted p-0.5 sm:inline-flex sm:w-fit">
-      {options.map((choice) => {
-        const checked = value === choice.value
-        return (
-          <Button
-            key={choice.value}
-            type="button"
-            size="sm"
-            variant="ghost"
-            role="radio"
-            aria-checked={checked}
-            className={cn(
-              'justify-start text-muted-foreground hover:text-foreground sm:justify-center',
-              checked && 'bg-background text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-background dark:bg-foreground/15 dark:hover:bg-foreground/15',
-            )}
-            onClick={() => onChange(choice.value)}
-          >
-            {choice.label}
-          </Button>
-        )
-      })}
-    </div>
   )
 }
 
@@ -572,6 +542,7 @@ const STEP_LABELS: Record<StepId, TranslationKey> = {
 const STEP_OF: Record<ErrorAt, StepId> = {
   source: 'source',
   sieve: 'extras',
+  kind: 'signIn',
   user: 'signIn',
   password: 'signIn',
   mailboxes: 'mailboxes',
@@ -612,7 +583,8 @@ function StartWizard({
   const [kind, setKind] = useState<LoginKind>(before?.kind ?? 'master')
   const [user, setUser] = useState(before?.user ?? '')
   const [password, setPassword] = useState('')
-  const [form, setForm] = useState<ImportForm>(before?.form ?? 'target%master')
+  // Never assumed: asked only when the server can't be told, and then chosen by the person.
+  const [form, setForm] = useState<ImportForm | null>(before?.form ?? null)
   const [list, setList] = useState(before?.list ?? (last?.mailboxes.map((mailbox) => mailbox.address).join('\n') ?? ''))
   const [rows, setRows] = useState<MailboxPassword[]>(() =>
     (before?.names.length ? before.names : ['']).map((name, key) => ({ key, name, password: '' })),
@@ -633,6 +605,13 @@ function StartWizard({
   // Asked only when the source can't be told: its answer is unknown, or it couldn't be asked.
   const askKind = (probed.status === 'done' && probed.result.server === 'unknown') || probed.status === 'failed'
   const contactsUnavailable = kind === 'master' && askKind && form === 'authzid'
+  // A skipped step counts for nothing until it is passed with Next again.
+  const extrasSkipped = marks.extras === 'skipped'
+  // Closed, or opened and left without a host: the server looks for it on its own.
+  const sieveGiven = !extrasSkipped && sieveOpen && sieve.host.trim() !== ''
+  const contactsGiven = !extrasSkipped && !contactsUnavailable && contacts.trim() !== ''
+  // The addresses the import copies, either way of signing in.
+  const addresses = kind === 'master' ? mailboxes : rows.map((row) => `${row.name.trim().toLowerCase()}@${domain}`)
 
   function go(step: StepId) {
     setStepId(step)
@@ -643,7 +622,7 @@ function StartWizard({
     if (at === 'sieve') setSieveOpen(true)
     go(STEP_OF[at])
     // To the field the error is about, once its step is showing.
-    requestAnimationFrame(() => document.getElementById(fieldId(id, at))?.focus())
+    requestAnimationFrame(() => fieldElement(id, at)?.focus())
   }
 
   function clearError(at: ErrorAt) {
@@ -661,14 +640,28 @@ function StartWizard({
       return true
     } catch (err) {
       console.warn('Asking the source server what it is failed', err)
-      setProbe({ status: 'failed', key, unreachable: err instanceof ApiError && err.code === 'source_unreachable' })
+      if (err instanceof ApiError && err.code === 'invalid_request' && err.field?.startsWith('source.')) {
+        // Something typed is wrong: said beside the fields, and asked again once fixed.
+        setProbe({ status: 'idle' })
+        fail('source', adminErrorText(err, 'admin.import.probeFailed'))
+        return false
+      }
+      const unreachable = err instanceof ApiError && err.code === 'source_unreachable'
+      const reason = unreachable
+        ? t('admin.import.noAnswer', { address: `${source.host.trim()}:${source.port}` })
+        : adminErrorText(err, 'admin.import.probeFailed')
+      setProbe({ status: 'failed', key, unreachable, reason })
       return false
     }
   }
 
-  /** Each step's own check before going on; `null` when it is fine. */
-  function problemAt(step: StepId): { at: ErrorAt; text: string } | null {
+  /**
+   * Each step's own check before going on; `null` when it is fine. A skipped step isn't checked, unless
+   * it is being passed with Next (`passing`) and so counts again.
+   */
+  function problemAt(step: StepId, passing = false): { at: ErrorAt; text: string } | null {
     if (step === 'source' && !endpointComplete(source)) return { at: 'source', text: t('admin.import.sourceIncomplete') }
+    if (step === 'signIn' && askKind && form === null) return { at: 'kind', text: t('admin.import.chooseKind') }
     if (step === 'signIn' && kind === 'master') {
       if (user.trim() === '') return { at: 'user', text: t('admin.import.userNeeded') }
       if (password === '') return { at: 'password', text: t('admin.import.passwordNeeded') }
@@ -692,7 +685,7 @@ function StartWizard({
         if (rows.length > MAX_MAILBOXES) return { at: 'passwords', text: t('admin.import.tooMany', { max: formatCount(MAX_MAILBOXES) }) }
       }
     }
-    if (step === 'extras') {
+    if (step === 'extras' && (passing || !extrasSkipped)) {
       if (sieveOpen && sieve.host.trim() !== '' && !endpointComplete(sieve)) return { at: 'sieve', text: t('admin.import.sourceIncomplete') }
       const typed = contacts.trim()
       if (!contactsUnavailable && typed !== '' && !validContacts(typed)) return { at: 'contacts', text: t('admin.import.contactsInvalid') }
@@ -701,7 +694,7 @@ function StartWizard({
   }
 
   async function next() {
-    const problem = problemAt(stepId)
+    const problem = problemAt(stepId, true)
     if (problem !== null) {
       fail(problem.at, problem.text)
       return
@@ -730,17 +723,14 @@ function StartWizard({
         return null
       }
     }
-    // Closed, or opened and left without a host: the server looks for it on its own.
-    const sieveGiven = sieveOpen && sieve.host.trim() !== ''
-    const typedContacts = contacts.trim()
     const base = {
       source: { ...source, host: source.host.trim(), ...(sieveGiven ? { sieve: { ...sieve, host: sieve.host.trim() } } : {}) },
       domain,
-      ...(typedContacts !== '' && !contactsUnavailable ? { contacts: typedContacts } : {}),
+      ...(contactsGiven ? { contacts: contacts.trim() } : {}),
     }
     if (kind === 'master') {
       // A source that was told apart signs in the way the server reads from it.
-      return { ...base, login: { kind: 'master', user: user.trim(), password, form: askKind ? form : 'auto', mailboxes } }
+      return { ...base, login: { kind: 'master', user: user.trim(), password, form: askKind && form !== null ? form : 'auto', mailboxes } }
     }
     const passwords: Record<string, string> = {}
     for (const row of rows) passwords[`${row.name.trim().toLowerCase()}@${domain}`] = row.password
@@ -798,9 +788,18 @@ function StartWizard({
             ? t('admin.import.sourceUnreachable')
             : t('admin.import.serverUnknown')
           : t(SERVER_NAMES[probed.result.server])
+  const chosenKind = KINDS.find((item) => item.value === form)
+  // A type the person picked says so; one the server showed is just named.
+  const serverOnReview = askKind && chosenKind !== undefined ? t('admin.import.chosen', { kind: t(chosenKind.label) }) : serverFact
 
-  const found =
-    serverFact === null ? null : (
+  // Said as it happens on the first step; on the next it only stays in view.
+  const found = (announce: boolean) =>
+    serverFact === null ? null : probed.status === 'failed' ? (
+      <Notice tone="warning" role={announce ? 'alert' : 'status'}>
+        <p className="font-medium">{serverFact}</p>
+        <p className="break-words">{probed.reason}</p>
+      </Notice>
+    ) : (
       <Facts
         items={[
           {
@@ -833,7 +832,7 @@ function StartWizard({
           legendHidden
           value={source}
           disabled={busy}
-          invalid={error?.at === 'source'}
+          invalid={error?.at === 'source' && (source.host.trim() === '' ? (endpointPortValid(source) ? 'host' : true) : 'port')}
           describedBy={`${id}-source-error`}
           onChange={(value) => {
             setSource(value)
@@ -841,73 +840,93 @@ function StartWizard({
           }}
         />
         <FieldError id={`${id}-source-error`} text={error?.at === 'source' ? error.text : null} />
-        {found}
+        {found(true)}
       </div>
     )
   } else if (stepId === 'signIn') {
+    // One decision at a time: the server type first, only when it couldn't be told; then how to sign in.
+    const kindChosen = !askKind || form !== null
     body = (
-      <div className="flex flex-col gap-4">
-        {found}
-        <ChoiceRow
-          label={t('admin.import.signIn')}
-          value={kind}
-          options={[
-            { value: 'master', label: t('admin.import.kind.master') },
-            { value: 'per_mailbox', label: t('admin.import.kind.perMailbox') },
-          ]}
-          onChange={(value) => {
-            setKind(value)
-            setError(null)
-          }}
-        />
-        {kind === 'master' && (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <Label htmlFor={`${id}-user`}>{t('admin.import.user')}</Label>
-                <Input
-                  id={`${id}-user`}
-                  dir="ltr"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  value={user}
-                  aria-invalid={error?.at === 'user' || undefined}
-                  aria-describedby={described('user')}
-                  onChange={(event) => {
-                    setUser(event.target.value)
-                    clearError('user')
-                  }}
-                />
-                <FieldError id={`${id}-user-error`} text={error?.at === 'user' ? error.text : null} />
-              </div>
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <Label htmlFor={`${id}-password`}>{t('admin.password')}</Label>
-                <Input
-                  id={`${id}-password`}
-                  type="password"
-                  dir="ltr"
-                  autoComplete="off"
-                  value={password}
-                  aria-invalid={error?.at === 'password' || undefined}
-                  aria-describedby={described('password')}
-                  onChange={(event) => {
-                    setPassword(event.target.value)
-                    clearError('password')
-                  }}
-                />
-                <FieldError id={`${id}-password-error`} text={error?.at === 'password' ? error.text : null} />
-              </div>
+      <div className="flex flex-col gap-5">
+        {found(false)}
+        {askKind && (
+          <div className="flex flex-col gap-1.5">
+            <span id={`${id}-kind`} className="text-sm font-medium">
+              {t('admin.import.serverKind')}
+            </span>
+            {/* '' stands for nothing chosen yet: no choice is checked. */}
+            <Segmented<ImportForm | ''>
+              id={`${id}-kind-choice`}
+              labelledBy={`${id}-kind`}
+              value={form ?? ''}
+              options={KINDS.map((item) => ({ value: item.value, label: t(item.label) }))}
+              onChange={(value) => {
+                setForm(value === '' ? null : value)
+                clearError('kind')
+              }}
+            />
+            <FieldError id={`${id}-kind-error`} text={error?.at === 'kind' ? error.text : null} />
+          </div>
+        )}
+        {kindChosen && (
+          <div className="flex flex-col gap-1.5">
+            <span id={`${id}-login`} className="text-sm font-medium">
+              {t('admin.import.loginKind')}
+            </span>
+            <Segmented
+              id={`${id}-login-choice`}
+              labelledBy={`${id}-login`}
+              stack
+              value={kind}
+              options={[
+                { value: 'master', label: t('admin.import.kind.master') },
+                { value: 'per_mailbox', label: t('admin.import.kind.perMailbox') },
+              ]}
+              onChange={(value) => {
+                setKind(value)
+                setError(null)
+              }}
+            />
+          </div>
+        )}
+        {kindChosen && kind === 'master' && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor={`${id}-user`}>{t('admin.import.user')}</Label>
+              <Input
+                id={`${id}-user`}
+                dir="ltr"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={user}
+                aria-invalid={error?.at === 'user' || undefined}
+                aria-describedby={described('user')}
+                onChange={(event) => {
+                  setUser(event.target.value)
+                  clearError('user')
+                }}
+              />
+              <FieldError id={`${id}-user-error`} text={error?.at === 'user' ? error.text : null} />
             </div>
-            {askKind && (
-              <div className="flex flex-col gap-1.5">
-                <span id={`${id}-kind`} className="text-sm font-medium">
-                  {t('admin.import.serverKind')}
-                </span>
-                <ChoiceRow labelledBy={`${id}-kind`} value={form} options={KINDS.map((item) => ({ value: item.value, label: t(item.label) }))} onChange={setForm} />
-              </div>
-            )}
-          </>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor={`${id}-password`}>{t('admin.password')}</Label>
+              <Input
+                id={`${id}-password`}
+                type="password"
+                dir="ltr"
+                autoComplete="off"
+                value={password}
+                aria-invalid={error?.at === 'password' || undefined}
+                aria-describedby={described('password')}
+                onChange={(event) => {
+                  setPassword(event.target.value)
+                  clearError('password')
+                }}
+              />
+              <FieldError id={`${id}-password-error`} text={error?.at === 'password' ? error.text : null} />
+            </div>
+          </div>
         )}
       </div>
     )
@@ -916,7 +935,7 @@ function StartWizard({
       kind === 'master' ? (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-baseline justify-between gap-3">
-            <Label htmlFor={`${id}-mailboxes`}>{t('admin.import.mailboxes')}</Label>
+            <Label htmlFor={`${id}-mailboxes`}>{t('admin.import.addresses')}</Label>
             <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
               {t('admin.import.mailboxCount', { count: mailboxes.length, shown: formatCount(mailboxes.length) })}
             </span>
@@ -931,15 +950,12 @@ function StartWizard({
             className="max-h-72 font-mono text-xs"
             value={list}
             aria-invalid={error?.at === 'mailboxes' || undefined}
-            aria-describedby={[`${id}-mailboxes-hint`, described('mailboxes')].filter(Boolean).join(' ')}
+            aria-describedby={described('mailboxes')}
             onChange={(event) => {
               setList(event.target.value)
               clearError('mailboxes')
             }}
           />
-          <p id={`${id}-mailboxes-hint`} className="text-xs text-muted-foreground">
-            {t('admin.import.mailboxesHint')}
-          </p>
           <FieldError id={`${id}-mailboxes-error`} text={error?.at === 'mailboxes' ? error.text : null} />
         </div>
       ) : (
@@ -1044,16 +1060,20 @@ function StartWizard({
             value={contactsUnavailable ? '' : contacts}
             disabled={busy || contactsUnavailable}
             aria-invalid={error?.at === 'contacts' || undefined}
-            aria-describedby={contactsUnavailable ? `${id}-contacts-reason` : described('contacts')}
+            aria-describedby={[contactsUnavailable ? `${id}-contacts-reason` : `${id}-contacts-hint`, described('contacts')].filter(Boolean).join(' ')}
             onChange={(event) => {
               setContacts(event.target.value)
               setContactsTouched(true)
               clearError('contacts')
             }}
           />
-          {contactsUnavailable && (
+          {contactsUnavailable ? (
             <p id={`${id}-contacts-reason`} className="text-xs text-muted-foreground">
               {t('admin.import.contactsNotWithKind')}
+            </p>
+          ) : (
+            <p id={`${id}-contacts-hint`} className="text-xs text-muted-foreground">
+              {t('admin.import.contactsHint')}
             </p>
           )}
           <FieldError id={`${id}-contacts-error`} text={error?.at === 'contacts' ? error.text : null} />
@@ -1072,7 +1092,6 @@ function StartWizard({
           >
             <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
             {t('admin.import.sieveAddress')}
-            <span className="font-normal text-muted-foreground">{t('admin.import.optional')}</span>
           </CollapsibleTrigger>
           <CollapsibleContent className="flex flex-col gap-1.5">
             <EndpointFields
@@ -1095,8 +1114,8 @@ function StartWizard({
       </div>
     )
   } else {
-    const sieveGiven = sieveOpen && sieve.host.trim() !== ''
-    const count = kind === 'master' ? mailboxes.length : rows.length
+    const skipped = <span className="text-muted-foreground">{t('admin.steps.skippedWord')}</span>
+    const shown = addresses.slice(0, REVIEW_ADDRESSES)
     body = (
       <div className="flex flex-col gap-4">
         {error?.at === 'form' && (
@@ -1107,11 +1126,33 @@ function StartWizard({
         <Facts
           items={[
             { label: t('admin.import.source'), value: <span dir="ltr">{`${source.host.trim()}:${source.port}`}</span> },
-            ...(serverFact !== null ? [{ label: t('admin.import.server'), value: askKind ? t(KINDS.find((item) => item.value === form)?.label ?? 'admin.import.form.other') : serverFact }] : []),
+            ...(serverFact !== null ? [{ label: t('admin.import.server'), value: serverOnReview }] : []),
             { label: t('admin.import.signIn'), value: kind === 'master' ? `${t('admin.import.kind.master')} · ${user.trim()}` : t('admin.import.kind.perMailbox') },
-            { label: t('admin.import.mailboxes'), value: t('admin.import.mailboxCount', { count, shown: formatCount(count) }) },
-            { label: t('admin.import.contactsAddress'), value: contacts.trim() !== '' && !contactsUnavailable ? <span dir="ltr" className="break-all">{contacts.trim()}</span> : none },
-            { label: t('admin.import.sieveAddress'), value: sieveGiven ? <span dir="ltr">{`${sieve.host.trim()}:${sieve.port}`}</span> : none },
+            {
+              label: t('admin.import.mailboxes'),
+              value: (
+                <ul dir="ltr" className="flex flex-col gap-0.5">
+                  {shown.map((address) => (
+                    <li key={address} className="break-all">
+                      {address}
+                    </li>
+                  ))}
+                  {addresses.length > shown.length && (
+                    <li dir="auto" className="text-muted-foreground">
+                      {t('admin.import.andMore', { shown: formatCount(addresses.length - shown.length) })}
+                    </li>
+                  )}
+                </ul>
+              ),
+            },
+            {
+              label: t('admin.import.contactsAddress'),
+              value: extrasSkipped ? skipped : contactsGiven ? <span dir="ltr" className="break-all">{contacts.trim()}</span> : none,
+            },
+            {
+              label: t('admin.import.sieveAddress'),
+              value: extrasSkipped ? skipped : sieveGiven ? <span dir="ltr">{`${sieve.host.trim()}:${sieve.port}`}</span> : none,
+            },
           ]}
         />
       </div>
@@ -1119,18 +1160,30 @@ function StartWizard({
   }
 
   const step = { id: stepId, optional: stepId === 'extras' }
+  // The way on is the form's submit button, so Enter in a field presses it; unavailable, Enter does nothing.
   const forward =
     stepId === 'review' ? (
       <UnavailableIf reason={startReason}>
-        <Button type="button" disabled={busy} onClick={() => void start()}>
+        <Button type="submit" disabled={busy}>
           {busy ? t('admin.import.starting') : t('admin.import.startButton')}
         </Button>
       </UnavailableIf>
     ) : (
-      <Button type="button" disabled={busy || probed.status === 'probing'} onClick={() => void next()}>
-        {t('admin.providers.next')}
-      </Button>
+      <UnavailableIf reason={stepId === 'signIn' && askKind && form === null ? t('admin.import.chooseKind') : undefined}>
+        <Button type="submit" disabled={busy || probed.status === 'probing'}>
+          {/* The server didn't answer: the way on goes on all the same, and says so. */}
+          {stepId === 'source' && probed.status === 'failed' ? t('admin.import.continueAnyway') : t('admin.providers.next')}
+        </Button>
+      </UnavailableIf>
     )
+
+  // Each step opens on its first field to type in; without one, on its heading.
+  const firstField: Partial<Record<StepId, string>> = {
+    source: `${id}-source-host`,
+    signIn: askKind ? `${id}-kind-choice` : kind === 'master' ? `${id}-user` : `${id}-login-choice`,
+    mailboxes: kind === 'master' ? `${id}-mailboxes` : `${id}-row-0-name`,
+    extras: contactsUnavailable ? undefined : `${id}-contacts`,
+  }
 
   // Closing loses something once a step is passed or the address typed differs from where it started.
   const dirty = Object.keys(marks).length > 0 || stepId !== 'source' || source.host.trim() !== (before?.source.host ?? '')
@@ -1139,10 +1192,11 @@ function StartWizard({
     <WizardDialog open={open} title={t('admin.import.wizardTitle', { domain })} dirty={dirty} discardTitle={t('admin.import.discard')} onClose={onClose}>
       <Wizard
         label={t('admin.import.stepsLabel')}
-        steps={STEPS.map((item) => ({ id: item, label: t(STEP_LABELS[item]), optional: item === 'extras' }))}
+        steps={STEPS.map((item) => ({ id: item, label: t(STEP_LABELS[item]), optional: item === 'extras', focusOnOpen: firstField[item] }))}
         current={current}
         marks={marks}
         onSelect={(index) => go(STEPS[index] ?? 'source')}
+        onSubmit={() => void (stepId === 'review' ? start() : next())}
         actions={
           <WizardActions onBack={current > 0 ? () => go(STEPS[current - 1] ?? 'source') : undefined} backDisabled={busy} onSkip={step.optional ? skip : undefined} skipDisabled={busy}>
             {forward}
