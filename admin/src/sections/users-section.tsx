@@ -2,8 +2,8 @@
  * The admin app's Users page: everyone with an Imapio sign-in, whether they administer and whether
  * two-factor is on, filterable by role. An administrator makes or stops someone being one (never the
  * last), turns off a person's two-factor when they are locked out, or signs them out everywhere; each
- * asks first. Signing oneself out everywhere ends this session too. With a domain chosen in the top
- * bar, only users with an address at it.
+ * asks first. Signing oneself out everywhere ends this session too. A domain filter, all by default,
+ * keeps only users with an address at it.
  */
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -13,11 +13,11 @@ import { useSession } from '@imapio/session/use-session'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@imapio/ui/components/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
 import { useNotify } from '@imapio/ui/lib/notify'
-import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Page, PageHeader, Segmented, StatusBadge } from '@/sections/admin-shared'
+import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Page, PageHeader, SearchableSelect, Segmented, StatusBadge } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, Pager, RowMenu, SearchField, UnavailableItem } from '@/data-table'
 import { matches, usePaged } from '@/list-state'
 import { useAdminLoad } from '@/use-admin'
-import { useScope } from '@/scope-state'
+import { domainOf } from '@/patterns'
 import { formatDay } from '@/format'
 import { useT, type TranslationKey } from '@/i18n'
 
@@ -44,6 +44,9 @@ const CONFIRMS: Record<Action, TranslationKey> = {
   signOut: 'admin.users.signOut',
 }
 
+/** All domains, as the domain filter's first choice; not a domain name, so it can't clash with one. */
+const ALL_DOMAINS = '*'
+
 type Role = 'all' | 'administrators' | 'members'
 const ROLES: readonly Role[] = ['all', 'administrators', 'members']
 
@@ -52,8 +55,8 @@ export function UsersSection() {
   const notify = useNotify()
   const { session, setUnauthenticated } = useSession()
   const selfId = session.status === 'authenticated' ? session.userId : null
-  const { domain } = useScope()
   const [params, setParams] = useSearchParams()
+  const domain = params.get('domain')?.toLowerCase() || null
   const role: Role = ROLES.find((item) => item === params.get('role')) ?? 'all'
   const [search, setSearch] = useState('')
   const { data, error, reload } = useAdminLoad(listUsers)
@@ -69,6 +72,23 @@ export function UsersSection() {
     all: inDomain.length,
     administrators: inDomain.filter((user) => user.administrator).length,
     members: inDomain.filter((user) => !user.administrator).length,
+  }
+
+  const domainChoices = [
+    { value: ALL_DOMAINS, label: t('admin.scope.all') },
+    ...[...new Set([...(data ?? []).map((user) => domainOf(user.address)), ...(domain === null ? [] : [domain])])]
+      .filter((name) => name !== '')
+      .sort()
+      .map((name) => ({ value: name, label: name })),
+  ]
+
+  function setParam(key: string, value: string | null) {
+    setParams((previous) => {
+      const next = new URLSearchParams(previous)
+      if (value === null) next.delete(key)
+      else next.set(key, value)
+      return next
+    })
   }
 
   const kept = pending
@@ -112,15 +132,18 @@ export function UsersSection() {
               label={t('admin.users.role')}
               value={role}
               options={ROLES.map((value) => ({ value, label: t(`admin.users.roles.${value}`, { count: counts[value] }) }))}
-              onChange={(value) =>
-                setParams((previous) => {
-                  const next = new URLSearchParams(previous)
-                  if (value === 'all') next.delete('role')
-                  else next.set('role', value)
-                  return next
-                })
-              }
+              onChange={(value) => setParam('role', value === 'all' ? null : value)}
             />
+            <div className="w-full sm:w-56">
+              <SearchableSelect
+                label={t('admin.domain')}
+                choices={domainChoices}
+                value={domain ?? ALL_DOMAINS}
+                searchLabel={t('admin.scope.search')}
+                noMatch={t('admin.scope.noMatch')}
+                onChange={(value) => setParam('domain', value === ALL_DOMAINS ? null : value)}
+              />
+            </div>
           </div>
           {rows.length === 0 ? (
             <EmptyLine>{search ? t('admin.noMatch') : t('admin.users.none')}</EmptyLine>

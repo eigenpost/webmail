@@ -1,7 +1,7 @@
 /**
  * The admin app's Deliverability page: whether the server's address is on a blocklist, then the DMARC
- * and TLS reports other servers sent in the last 30 days, as passed and failed per sender: for the
- * domain chosen in the top bar, or added up over every domain.
+ * and TLS reports other servers sent in the last 30 days, as passed and failed per sender, added up
+ * over every domain.
  */
 import { useCallback } from 'react'
 import { CheckIcon, CircleAlertIcon } from 'lucide-react'
@@ -11,7 +11,7 @@ import { Skeleton } from '@imapio/ui/components/skeleton'
 import { AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, SectionHeading, StatusBadge } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable } from '@/data-table'
 import { useAdminLoad } from '@/use-admin'
-import { useDomains, useScope } from '@/scope-state'
+import { useDomains } from '@/domains-state'
 import { formatCount } from '@/format'
 import { useT } from '@/i18n'
 
@@ -105,13 +105,11 @@ export function DeliverabilitySection() {
 function Reports() {
   const t = useT()
   const domains = useDomains()
-  const { domain } = useScope()
   const names = (domains.data ?? []).map((item) => item.domain).join(',')
   const load = useCallback(async () => {
-    if (domain !== null) return getDeliverabilityReports(domain, REPORT_DAYS)
     const all = names === '' ? [] : names.split(',')
     return addUp(await Promise.all(all.map((name) => getDeliverabilityReports(name, REPORT_DAYS))))
-  }, [domain, names])
+  }, [names])
   const { data, error, reload } = useAdminLoad(domains.data === null ? null : load)
 
   return (

@@ -34,7 +34,7 @@ import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
 import { cn } from '@imapio/ui/lib/utils'
 import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
 import { adminErrorText, isMailServerDown, isNoServer } from '@/use-admin'
-import { formatCount } from '@/format'
+import { formatAge, formatCount } from '@/format'
 import { useT, type TranslationKey } from '@/i18n'
 
 /**
@@ -42,14 +42,20 @@ import { useT, type TranslationKey } from '@/i18n'
  * every page of a kind is as wide as the others.
  */
 export function Page({ width, children }: { width: 'wide' | 'form'; children: ReactNode }) {
-  return <div className={cn('flex w-full flex-col gap-6', width === 'wide' ? 'max-w-7xl' : 'max-w-3xl')}>{children}</div>
+  return <div className={cn('flex w-full flex-col gap-8', width === 'wide' ? 'max-w-screen-2xl' : 'max-w-3xl')}>{children}</div>
 }
+
+/*
+ * One heading scale on every page, largest first: the page's title (its name in the sidebar, word for
+ * word), a section's heading, a field's label (the form components' own), and read-only facts as quiet
+ * label and value rows (`Facts`), never dressed as a field's label.
+ */
 
 /** The page's heading, with a count beside it and the page's own controls at the end. */
 export function PageHeader({ title, count, children }: { title: string; count?: number; children?: ReactNode }) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-      <h1 className="flex min-w-0 items-baseline gap-2 text-xl font-semibold tracking-tight text-balance break-words">
+      <h1 className="flex min-w-0 items-baseline gap-2 text-2xl font-semibold tracking-tight text-balance break-words">
         <span className="min-w-0 break-words">{title}</span>
         {count !== undefined && <span className="text-base font-normal text-muted-foreground tabular-nums">{formatCount(count)}</span>}
       </h1>
@@ -58,16 +64,52 @@ export function PageHeader({ title, count, children }: { title: string; count?: 
   )
 }
 
-/** A part of a page: its heading, a count, and its own controls. */
-export function SectionHeading({ id, title, count, children }: { id: string; title: string; count?: string; children?: ReactNode }) {
+/** A part of a page: its heading, set apart by a rule, a count, and its own controls. */
+export function SectionHeading({
+  id,
+  title,
+  count,
+  level = 'h2',
+  children,
+}: {
+  id: string
+  title: string
+  count?: string
+  level?: 'h2' | 'h3'
+  children?: ReactNode
+}) {
+  const Heading = level
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <h2 id={id} className="flex items-baseline gap-2 text-base font-semibold">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b pb-2">
+      <Heading id={id} className="flex items-baseline gap-2 text-lg font-semibold tracking-tight">
         {title}
         {count !== undefined && <span className="text-sm font-normal text-muted-foreground tabular-nums">{count}</span>}
-      </h2>
+      </Heading>
       {children !== undefined && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
+  )
+}
+
+/** Read-only facts: a quiet label and its value per row, never styled as a field's label. */
+export function Facts({ items, className }: { items: ReadonlyArray<{ label: string; value: ReactNode }>; className?: string }) {
+  return (
+    <dl className={cn('grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm', className)}>
+      {items.map((item) => (
+        <div key={item.label} className="contents">
+          <dt className="text-muted-foreground">{item.label}</dt>
+          <dd className="min-w-0 break-words">{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** How long ago `at` was, in words ("5 min ago"), the full date on hover. */
+export function Age({ at, className }: { at: string; className?: string }) {
+  return (
+    <time dateTime={at} title={formatFullDate(at)} className={cn('tabular-nums', className)}>
+      {formatAge(at)}
+    </time>
   )
 }
 

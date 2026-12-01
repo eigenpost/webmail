@@ -1,4 +1,7 @@
-/** The admin app's pages, grouped as the sidebar shows them. Overview is the first page, at `/`. */
+/**
+ * The admin app's pages: the sidebar's, grouped as it shows them (Overview first, at `/`), and the
+ * pages of one domain, under `/domains/:domain/`. The top bar's trail is worked out here too.
+ */
 import type { ComponentType } from 'react'
 import {
   ActivityIcon,
@@ -7,30 +10,35 @@ import {
   ImportIcon,
   InboxIcon,
   KeyRoundIcon,
+  KeySquareIcon,
   LayoutDashboardIcon,
+  LockIcon,
   LogInIcon,
   MailCheckIcon,
+  MailIcon,
   PaletteIcon,
   SendHorizontalIcon,
-  SlidersHorizontalIcon,
+  ShieldCheckIcon,
+  ListChecksIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react'
 import type { TranslationKey } from '@/i18n'
+import { DOMAIN_HOME } from '@/domains-state'
 import { ActivitySection } from '@/sections/activity-section'
 import { AddressesSection } from '@/sections/addresses-section'
-import { BrandSection } from '@/sections/brand-section'
+import { BrandsSection } from '@/sections/brands-section'
 import { DeliverabilitySection } from '@/sections/deliverability-section'
-import { DomainsSection } from '@/sections/domains-section'
+import { DomainChecksSection, DomainsSection } from '@/sections/domains-section'
 import { ImportSection } from '@/sections/import-section'
+import { KeysSection } from '@/sections/keys-section'
 import { MailboxesSection } from '@/sections/mailboxes-section'
 import { OutgoingSection } from '@/sections/outgoing-section'
 import { OverviewSection } from '@/sections/overview-section'
 import { UsersSection } from '@/sections/users-section'
 import { ProvidersSection } from '@/sections/providers-section'
 import { SignInsSection } from '@/sections/sign-ins-section'
-import { SettingsSection } from '@/sections/settings-section'
-import type { ScopeKind } from '@/scope-state'
+import { AccessSettingsSection, AdminAppSettingsSection, MailSettingsSection } from '@/sections/settings-section'
 
 export interface Section {
   /** `''` is the index page. */
@@ -38,8 +46,6 @@ export interface Section {
   label: TranslationKey
   icon: LucideIcon
   Component: ComponentType
-  /** How the page uses the domain in the top bar. */
-  scope: ScopeKind
   /** Manages the mail server Imapio runs, so it is unavailable where Imapio doesn't run one. */
   bundledOnly?: boolean
 }
@@ -53,55 +59,89 @@ export interface SectionGroup {
 export const SECTION_GROUPS: readonly SectionGroup[] = [
   {
     label: null,
-    sections: [{ path: '', label: 'admin.section.overview', icon: LayoutDashboardIcon, Component: OverviewSection, scope: 'all' }],
+    sections: [{ path: '', label: 'admin.section.overview', icon: LayoutDashboardIcon, Component: OverviewSection }],
   },
   {
     label: 'admin.group.mail',
     sections: [
-      { path: 'domains', label: 'admin.section.domains', icon: GlobeIcon, Component: DomainsSection, scope: 'all', bundledOnly: true },
-      { path: 'mailboxes', label: 'admin.section.mailboxes', icon: InboxIcon, Component: MailboxesSection, scope: 'domain', bundledOnly: true },
-      { path: 'addresses', label: 'admin.section.addresses', icon: AtSignIcon, Component: AddressesSection, scope: 'domain', bundledOnly: true },
-      { path: 'outgoing', label: 'admin.section.outgoing', icon: SendHorizontalIcon, Component: OutgoingSection, scope: 'all', bundledOnly: true },
-      { path: 'import', label: 'admin.section.import', icon: ImportIcon, Component: ImportSection, scope: 'domain', bundledOnly: true },
+      { path: 'domains', label: 'admin.section.domains', icon: GlobeIcon, Component: DomainsSection, bundledOnly: true },
+      { path: 'outgoing', label: 'admin.section.outgoing', icon: SendHorizontalIcon, Component: OutgoingSection, bundledOnly: true },
     ],
   },
   {
     label: 'admin.group.access',
     sections: [
-      { path: 'users', label: 'admin.section.users', icon: UsersIcon, Component: UsersSection, scope: 'all' },
-      { path: 'providers', label: 'admin.section.providers', icon: KeyRoundIcon, Component: ProvidersSection, scope: 'none' },
+      { path: 'users', label: 'admin.section.users', icon: UsersIcon, Component: UsersSection },
+      { path: 'providers', label: 'admin.section.providers', icon: KeyRoundIcon, Component: ProvidersSection },
     ],
   },
   {
     label: 'admin.group.server',
     sections: [
-      { path: 'deliverability', label: 'admin.section.deliverability', icon: MailCheckIcon, Component: DeliverabilitySection, scope: 'all', bundledOnly: true },
-      { path: 'sign-ins', label: 'admin.section.signIns', icon: LogInIcon, Component: SignInsSection, scope: 'all', bundledOnly: true },
-      { path: 'activity', label: 'admin.section.activity', icon: ActivityIcon, Component: ActivitySection, scope: 'all' },
-      { path: 'settings', label: 'admin.section.settings', icon: SlidersHorizontalIcon, Component: SettingsSection, scope: 'none' },
+      { path: 'deliverability', label: 'admin.section.deliverability', icon: MailCheckIcon, Component: DeliverabilitySection, bundledOnly: true },
+      { path: 'sign-ins', label: 'admin.section.signIns', icon: LogInIcon, Component: SignInsSection, bundledOnly: true },
+      { path: 'activity', label: 'admin.section.activity', icon: ActivityIcon, Component: ActivitySection },
     ],
   },
   {
     label: 'admin.group.appearance',
-    sections: [{ path: 'brand', label: 'admin.section.brand', icon: PaletteIcon, Component: BrandSection, scope: 'domain' }],
+    sections: [{ path: 'brands', label: 'admin.section.brands', icon: PaletteIcon, Component: BrandsSection }],
+  },
+  {
+    label: 'admin.section.settings',
+    sections: [
+      { path: 'settings/access', label: 'admin.settings.group.access', icon: LockIcon, Component: AccessSettingsSection },
+      { path: 'settings/mail', label: 'admin.settings.group.mail', icon: MailIcon, Component: MailSettingsSection },
+      { path: 'settings/admin-app', label: 'admin.settings.group.adminApp', icon: ShieldCheckIcon, Component: AdminAppSettingsSection },
+      { path: 'settings/keys', label: 'admin.keys.title', icon: KeySquareIcon, Component: KeysSection },
+    ],
   },
 ]
 
 export const SECTIONS: readonly Section[] = SECTION_GROUPS.flatMap((group) => group.sections)
 
-/** Old addresses of pages that moved, and where they went. */
-export const MOVED: ReadonlyArray<{ from: string; to: string }> = [
-  { from: 'administrators', to: '/users' },
-  { from: 'invitations', to: '/mailboxes?show=invited' },
-  { from: 'recovery', to: '/activity' },
+/** The pages of one domain, under `/domains/:domain/`, in the order its tabs show them. */
+export const DOMAIN_PAGES: readonly Section[] = [
+  { path: 'mailboxes', label: 'admin.section.mailboxes', icon: InboxIcon, Component: MailboxesSection, bundledOnly: true },
+  { path: 'addresses', label: 'admin.section.addresses', icon: AtSignIcon, Component: AddressesSection, bundledOnly: true },
+  { path: 'import', label: 'admin.section.import', icon: ImportIcon, Component: ImportSection, bundledOnly: true },
+  { path: 'checks', label: 'admin.section.checks', icon: ListChecksIcon, Component: DomainChecksSection, bundledOnly: true },
 ]
 
-/** The page showing at `pathname`, or undefined for none. */
-export function sectionAt(pathname: string): { section: Section; group: SectionGroup } | undefined {
+
+/** The sidebar page showing at `pathname` (a domain's pages count as Domains), or undefined for none. */
+export function sectionAt(pathname: string): Section | undefined {
   const path = pathname.replace(/^\/+|\/+$/g, '')
-  for (const group of SECTION_GROUPS) {
-    const section = group.sections.find((item) => item.path === path)
-    if (section !== undefined) return { section, group }
+  const exact = SECTIONS.find((item) => item.path === path)
+  if (exact !== undefined) return exact
+  return SECTIONS.find((item) => item.path !== '' && path.startsWith(`${item.path}/`))
+}
+
+/** One part of the top bar's trail: a phrase or a name, and where it leads (none for the last). */
+export interface Crumb {
+  label: TranslationKey | { text: string }
+  to?: string
+}
+
+/**
+ * The trail for the page at `pathname`: the page alone, or Domains › example.org › Mailboxes for a
+ * domain's page, with the open mailbox (`?mailbox=`) after it. `tail` is a name only the page knows.
+ */
+export function trailAt(pathname: string, search: string, tail: string | null): Crumb[] {
+  const parts = pathname.replace(/^\/+|\/+$/g, '').split('/').map(decodeURIComponent)
+  if (parts[0] === 'domains' && parts.length >= 2 && parts[1] !== '') {
+    const domain = parts[1]!
+    const base = `/domains/${encodeURIComponent(domain)}`
+    const page = DOMAIN_PAGES.find((item) => item.path === parts[2])
+    const crumbs: Crumb[] = [{ label: 'admin.section.domains', to: '/domains' }, { label: { text: domain }, to: `${base}/${DOMAIN_HOME}` }]
+    if (page === undefined) return crumbs.map((crumb, index) => (index === crumbs.length - 1 ? { label: crumb.label } : crumb))
+    const mailbox = page.path === 'mailboxes' ? new URLSearchParams(search).get('mailbox') : null
+    if (mailbox) return [...crumbs, { label: page.label, to: `${base}/${page.path}` }, { label: { text: mailbox } }]
+    return [...crumbs, { label: page.label }]
   }
-  return undefined
+  if (parts[0] === 'brands' && parts.length >= 2) {
+    return [{ label: 'admin.section.brands', to: '/brands' }, { label: tail !== null ? { text: tail } : parts[1] === 'new' ? 'admin.brands.new' : 'admin.section.brands' }]
+  }
+  const section = sectionAt(pathname)
+  return section === undefined ? [] : [{ label: section.label }]
 }

@@ -1,15 +1,16 @@
-/** Move mail in: starting an import each way, what the form refuses, the running job, Stop, and the passwords to set. */
+/** Import mail: starting an import each way, what the form refuses, the running job, Stop, and the passwords to set. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, listDomains, listImports, startImport, stopImport } from '@imapio/api'
+import { ApiError, listDomains, listImports, probeImport, startImport, stopImport } from '@imapio/api'
 import type { ImportJob, ImportMailbox } from '@imapio/api/types'
 import { domain, pageLocation, renderPage } from '@/test-render'
 import { ImportSection } from '@/sections/import-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
-const PATH = '/import?domain=example.org'
+const PATH = '/domains/example.org/import'
+const ROUTE = { route: '/domains/:domain/import' }
 
 function mailbox(address: string, rest: Partial<ImportMailbox> = {}): ImportMailbox {
   return {
@@ -68,18 +69,19 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('Move mail in: starting', () => {
+describe('Import mail: starting', () => {
   it('starts with the administrator login, the pasted list completed with the domain', async () => {
     const user = setup()
     vi.mocked(startImport).mockResolvedValue(job())
-    renderPage(<ImportSection />, PATH)
+    vi.mocked(probeImport).mockResolvedValue({ server: 'unknown', sieve: false, contacts: null })
+    renderPage(<ImportSection />, PATH, ROUTE)
     expect(await screen.findByText('No imports')).toBeInTheDocument()
     const dialog = await openDialog(user)
     fill('Host', 'mail.example.net')
     fill('Administrator', 'admin@example.net')
     fill('Password', 'secret')
-    await user.click(within(dialog).getByRole('combobox', { name: 'Sign in as each mailbox' }))
-    await user.click(await screen.findByRole('option', { name: /target\*master/ }))
+    // A source the server can't tell apart: the type is asked for in words.
+    await user.click(await within(dialog).findByRole('radio', { name: 'Dovecot' }))
     fill('Mailboxes', 'alice\nbob@example.org, carol@example.org\nalice@example.org')
     expect(within(dialog).getByText('3 mailboxes')).toBeInTheDocument()
     fill(/Contacts/, 'https://mail.example.net/dav/card')
@@ -105,7 +107,7 @@ describe('Move mail in: starting', () => {
   it('starts with one password per mailbox, without contacts when none is given', async () => {
     const user = setup()
     vi.mocked(startImport).mockResolvedValue(job())
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const dialog = await openDialog(user)
     fill('Host', 'mail.example.net')
     await user.click(within(dialog).getByRole('radio', { name: 'One password per mailbox' }))
@@ -127,7 +129,7 @@ describe('Move mail in: starting', () => {
   it('sends the source’s ManageSieve only when opened and given a host', async () => {
     const user = setup()
     vi.mocked(startImport).mockResolvedValue(job())
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const dialog = await openDialog(user)
     fill('Host', 'mail.example.net')
     fill('Administrator', 'admin@example.net')
@@ -147,19 +149,19 @@ describe('Move mail in: starting', () => {
     })
   })
 
-  it('takes no contacts address with authzid, and sends none', async () => {
+  it('takes no contacts address for a source of type Other, and sends none', async () => {
     const user = setup()
     vi.mocked(startImport).mockResolvedValue(job())
-    renderPage(<ImportSection />, PATH)
+    vi.mocked(probeImport).mockResolvedValue({ server: 'unknown', sieve: false, contacts: null })
+    renderPage(<ImportSection />, PATH, ROUTE)
     const dialog = await openDialog(user)
     fill('Host', 'mail.example.net')
     fill('Administrator', 'admin@example.net')
     fill('Password', 'secret')
     fill(/Contacts/, 'https://mail.example.net/dav/card')
-    await user.click(within(dialog).getByRole('combobox', { name: 'Sign in as each mailbox' }))
-    await user.click(await screen.findByRole('option', { name: /authzid/ }))
+    await user.click(await within(dialog).findByRole('radio', { name: 'Other' }))
     expect(within(dialog).getByLabelText(/Contacts/)).toBeDisabled()
-    expect(within(dialog).getByText('Not with authzid')).toBeInTheDocument()
+    expect(within(dialog).getByText('Not with this server type')).toBeInTheDocument()
     fill('Mailboxes', 'alice')
     await user.click(within(dialog).getByRole('button', { name: 'Start' }))
     await waitFor(() => expect(startImport).toHaveBeenCalled())
@@ -169,10 +171,10 @@ describe('Move mail in: starting', () => {
   })
 })
 
-describe('Move mail in: what the form refuses', () => {
+describe('Import mail: what the form refuses', () => {
   it('refuses addresses at another domain, naming them', async () => {
     const user = setup()
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const dialog = await openDialog(user)
     fill('Host', 'mail.example.net')
     fill('Administrator', 'admin@example.net')
@@ -186,7 +188,7 @@ describe('Move mail in: what the form refuses', () => {
 
   it('asks for the password, an empty list and a missing host each in place', async () => {
     const user = setup()
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const dialog = await openDialog(user)
     const start = within(dialog).getByRole('button', { name: 'Start' })
     await user.click(start)
@@ -203,7 +205,7 @@ describe('Move mail in: what the form refuses', () => {
 
   it('refuses a mailbox listed twice or without a password', async () => {
     const user = setup()
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const dialog = await openDialog(user)
     fill('Host', 'mail.example.net')
     await user.click(within(dialog).getByRole('radio', { name: 'One password per mailbox' }))
@@ -224,7 +226,7 @@ describe('Move mail in: what the form refuses', () => {
     vi.mocked(startImport).mockRejectedValue(
       new ApiError({ status: 400, code: 'invalid_request', message: 'Not a domain this server serves', field: 'domain' }),
     )
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const dialog = await openDialog(user)
     fill('Host', 'mail.example.net')
     fill('Administrator', 'admin@example.net')
@@ -244,7 +246,7 @@ describe('Move mail in: what the form refuses', () => {
     vi.mocked(startImport).mockRejectedValue(
       new ApiError({ status: 400, code: 'invalid_request', message: 'Bad sieve host', field: 'source.sieve.host' }),
     )
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const dialog = await openDialog(user)
     fill('Host', 'mail.example.net')
     fill('Administrator', 'admin@example.net')
@@ -258,7 +260,7 @@ describe('Move mail in: what the form refuses', () => {
   it('shows the running job when another import started meanwhile, forgetting the password', async () => {
     const user = setup()
     vi.mocked(startImport).mockRejectedValue(new ApiError({ status: 409, code: 'import_running', message: 'An import is running' }))
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const dialog = await openDialog(user)
     fill('Host', 'mail.example.net')
     fill('Administrator', 'admin@example.net')
@@ -272,10 +274,10 @@ describe('Move mail in: what the form refuses', () => {
   })
 })
 
-describe('Move mail in: the job', () => {
+describe('Import mail: the job', () => {
   it('shows each mailbox’s progress, state and password', async () => {
     vi.mocked(listImports).mockResolvedValue([job()])
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const table = await screen.findByRole('table', { name: 'Mailboxes' })
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows[0]).toHaveTextContent('alice@example.org')
@@ -298,7 +300,7 @@ describe('Move mail in: the job', () => {
         mailboxes: errors.map((error, index) => mailbox(`user${index}@example.org`, { state: 'failed', error })),
       }),
     ])
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const table = await screen.findByRole('table', { name: 'Mailboxes' })
     for (const text of [
       'The other server refused the sign-in',
@@ -326,7 +328,7 @@ describe('Move mail in: the job', () => {
         ],
       }),
     ])
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const table = await screen.findByRole('table', { name: 'Mailboxes' })
     expect(within(table).getByRole('columnheader', { name: 'Filters' })).toBeInTheDocument()
     const rows = within(table).getAllByRole('row').slice(1)
@@ -342,7 +344,7 @@ describe('Move mail in: the job', () => {
     const user = setup()
     vi.mocked(listImports).mockResolvedValue([job()])
     vi.mocked(stopImport).mockResolvedValue(undefined)
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     await user.click(await screen.findByRole('button', { name: 'Stop…' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Stop the import into example.org?' })
     expect(stopImport).not.toHaveBeenCalled()
@@ -354,7 +356,7 @@ describe('Move mail in: the job', () => {
   it('asks again every five seconds while the job runs, and stops once it has ended', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.mocked(listImports).mockResolvedValue([job()])
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     await screen.findByRole('table', { name: 'Mailboxes' })
     expect(listImports).toHaveBeenCalledTimes(1)
     vi.mocked(listImports).mockResolvedValue([job({ state: 'finished', finishedAt: '2026-12-01T21:00:00Z' })])
@@ -378,19 +380,18 @@ describe('Move mail in: the job', () => {
         resetPasswords: ['bob@example.org'],
       }),
     ])
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     const section = (await screen.findByRole('heading', { name: /Passwords to set/ })).closest('section')!
     const link = within(section).getByRole('link', { name: 'bob@example.org' })
     expect(within(section).queryByText('alice@example.org')).not.toBeInTheDocument()
     await user.click(link)
-    expect(pageLocation().pathname).toBe('/mailboxes')
+    expect(pageLocation().pathname).toBe('/domains/example.org/mailboxes')
     expect(pageLocation().searchParams.get('mailbox')).toBe('bob@example.org')
-    expect(pageLocation().searchParams.get('domain')).toBe('example.org')
   })
 
   it('keeps the reset list back while the job runs', async () => {
     vi.mocked(listImports).mockResolvedValue([job({ resetPasswords: ['bob@example.org'] })])
-    renderPage(<ImportSection />, PATH)
+    renderPage(<ImportSection />, PATH, ROUTE)
     await screen.findByRole('table', { name: 'Mailboxes' })
     expect(screen.queryByRole('heading', { name: /Passwords to set/ })).not.toBeInTheDocument()
   })

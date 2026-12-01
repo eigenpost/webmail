@@ -1,7 +1,6 @@
 /**
  * The admin app's Activity page: every change made here, two-factor turned off for a locked-out person
- * included, who made it, to what and when, newest first, filterable by person and by the domain chosen
- * in the top bar. Fifty to a page; the next hundred are fetched when the pages run out. Kept 90 days
+ * included, who made it, to what and when, newest first, filterable by person. Fifty to a page; the next hundred are fetched when the pages run out. Kept 90 days
  * by the server.
  */
 import { useEffect, useState } from 'react'
@@ -12,45 +11,8 @@ import { AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, Searcha
 import { DataCell, DataRow, DataTable, Pager, SearchField } from '@/data-table'
 import { matches, usePaged } from '@/list-state'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
-import { useScope } from '@/scope-state'
-import { useT, type TranslationKey } from '@/i18n'
-
-const ACTIONS: Record<string, TranslationKey> = {
-  'domain.add': 'admin.activity.domain.add',
-  'domain.remove': 'admin.activity.domain.remove',
-  'domain.disable': 'admin.activity.domain.disable',
-  'domain.enable': 'admin.activity.domain.enable',
-  'domain.catch_all': 'admin.activity.domain.catchAll',
-  'mailbox.add': 'admin.activity.mailbox.add',
-  'mailbox.invite': 'admin.activity.mailbox.invite',
-  'mailbox.password': 'admin.activity.mailbox.password',
-  'mailbox.disable': 'admin.activity.mailbox.disable',
-  'mailbox.enable': 'admin.activity.mailbox.enable',
-  'mailbox.remove': 'admin.activity.mailbox.remove',
-  'mailbox.limits': 'admin.activity.mailbox.limits',
-  'address.add': 'admin.activity.address.add',
-  'address.remove': 'admin.activity.address.remove',
-  'alias.add': 'admin.activity.alias.add',
-  'alias.update': 'admin.activity.alias.update',
-  'alias.remove': 'admin.activity.alias.remove',
-  'brand.set': 'admin.activity.brand.set',
-  'brand.remove': 'admin.activity.brand.remove',
-  'provider.set': 'admin.activity.provider.set',
-  'provider.remove': 'admin.activity.provider.remove',
-  'queue.retry': 'admin.activity.queue.retry',
-  'queue.hold': 'admin.activity.queue.hold',
-  'queue.release': 'admin.activity.queue.release',
-  'queue.remove': 'admin.activity.queue.remove',
-  'user.grant_admin': 'admin.activity.user.grantAdmin',
-  'user.revoke_admin': 'admin.activity.user.revokeAdmin',
-  'user.disable_2fa': 'admin.activity.user.disable2fa',
-  'user.sign_out': 'admin.activity.user.signOut',
-  'invitation.add': 'admin.activity.invitation.add',
-  'invitation.resend': 'admin.activity.invitation.resend',
-  'invitation.remove': 'admin.activity.invitation.remove',
-  'import.start': 'admin.activity.import.start',
-  'import.stop': 'admin.activity.import.stop',
-}
+import { useT } from '@/i18n'
+import { activityText } from '@/sections/activity-text'
 
 const COLUMNS = '@3xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_8rem]'
 
@@ -59,7 +21,6 @@ const EVERYONE = '*'
 
 export function ActivitySection() {
   const t = useT()
-  const { domain } = useScope()
   const users = useAdminLoad(listUsers)
   const [person, setPerson] = useState(EVERYONE)
   const [search, setSearch] = useState('')
@@ -77,7 +38,7 @@ export function ActivitySection() {
     setEntries(null)
     setError(null)
     setMoreError(null)
-    listActivity({ user, domain: domain ?? undefined })
+    listActivity({ user })
       .then((page) => {
         if (!current) return
         setEntries(page.entries)
@@ -90,14 +51,14 @@ export function ActivitySection() {
     return () => {
       current = false
     }
-  }, [user, domain, round])
+  }, [user, round])
 
   async function loadMore(): Promise<boolean> {
     if (next === null) return false
     setLoadingMore(true)
     setMoreError(null)
     try {
-      const page = await listActivity({ user, domain: domain ?? undefined, before: next })
+      const page = await listActivity({ user, before: next })
       setEntries((previous) => [...(previous ?? []), ...page.entries])
       setNext(page.next)
       return page.entries.length > 0
@@ -110,9 +71,9 @@ export function ActivitySection() {
     }
   }
 
-  const actionText = (entry: ActivityEntry) => (ACTIONS[entry.action] === undefined ? entry.action : t(ACTIONS[entry.action]))
+  const actionText = (entry: ActivityEntry) => activityText(entry, t)
   const rows = (entries ?? []).filter((entry) => matches(search, entry.target, entry.user.address, actionText(entry)))
-  const { page, pager } = usePaged(rows, `${person}|${domain}|${search}`)
+  const { page, pager } = usePaged(rows, `${person}|${search}`)
   // Past the last page loaded, Next fetches the following hundred.
   const pagerState = {
     ...pager,

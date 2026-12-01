@@ -12,13 +12,14 @@ import {
   enrollTwoFactor,
   enterSetupCode,
   finishSetup,
-  getBrand,
+  createBrand,
+  listBrands,
   getSession,
   getSettings,
   getSetup,
   listAccounts,
-  putBrand,
   putSetting,
+  setBrandAssignments,
   setupAdministrator,
   setupServer,
   verifyAction,
@@ -346,28 +347,30 @@ describe('Setup: the brand', () => {
   it('saves a name without an accent, which is optional', async () => {
     const user = setup()
     needsSetup('brand')
-    vi.mocked(getBrand).mockResolvedValue({ name: '', accent: null, radius: null, logoUrl: null, source: 'none' })
-    vi.mocked(putBrand).mockResolvedValue({ name: 'Example', accent: null, radius: null, logoUrl: null, source: 'dashboard' })
+    vi.mocked(listBrands).mockResolvedValue([])
+    vi.mocked(createBrand).mockResolvedValue({ id: 'b1', name: 'Example', accent: null, radius: null, logoUrl: null, source: 'dashboard' as const, hosts: [], domains: [], users: [] })
+    vi.mocked(setBrandAssignments).mockResolvedValue({ id: 'b1', name: 'Example', accent: null, radius: null, logoUrl: null, source: 'dashboard' as const, hosts: [], domains: ['example.org'], users: [] })
     renderApp('/')
     await user.type(await screen.findByLabelText('Name'), 'Example')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(putBrand).toHaveBeenCalledWith('example.org', { name: 'Example', accent: '' }, undefined))
+    await waitFor(() => expect(createBrand).toHaveBeenCalledWith({ name: 'Example', accent: '' }, undefined))
+    await waitFor(() => expect(setBrandAssignments).toHaveBeenCalledWith('b1', { hosts: [], domains: ['example.org'], users: [] }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Two-factor' })).toBeInTheDocument()
   })
 
   it('can be skipped', async () => {
     const user = setup()
     needsSetup('brand')
-    vi.mocked(getBrand).mockResolvedValue({ name: '', accent: null, radius: null, logoUrl: null, source: 'none' })
+    vi.mocked(listBrands).mockResolvedValue([])
     renderApp('/')
     await user.click(await screen.findByRole('button', { name: 'Skip' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Two-factor' })).toBeInTheDocument()
-    expect(putBrand).not.toHaveBeenCalled()
+    expect(createBrand).not.toHaveBeenCalled()
   })
 
   it('shows a load error rather than starting empty over a brand it couldn’t read', async () => {
     needsSetup('brand')
-    vi.mocked(getBrand).mockRejectedValue(new ApiError({ status: 500, code: 'internal_error', message: 'internal' }))
+    vi.mocked(listBrands).mockRejectedValue(new ApiError({ status: 500, code: 'internal_error', message: 'internal' }))
     renderApp('/')
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()

@@ -70,7 +70,7 @@ function DnsBadge({ dns }: { dns: Dns }) {
 }
 
 /** Each host, what it points at in public DNS and whether it reaches this server yet, with Check again. */
-export function AdminHostReach({ hosts, heading: Heading }: { hosts: readonly string[]; heading: 'h2' | 'h4' }) {
+export function AdminHostReach({ hosts, heading: Heading }: { hosts: readonly string[]; heading: 'h2' | 'h3' | 'h4' }) {
   const t = useT()
   const [round, setRound] = useState(0)
   const reach = useReach(hosts, round)
@@ -132,7 +132,7 @@ export function AdminHostRecords({
   hosts: readonly string[]
   addresses: PublicAddresses | undefined
   /** The level under the screen's or card's own title. */
-  heading: 'h2' | 'h4'
+  heading: 'h2' | 'h3' | 'h4'
 }) {
   const t = useT()
   const { records, needed } = recordsFor(hosts, addresses)

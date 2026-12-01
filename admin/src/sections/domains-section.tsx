@@ -1,23 +1,23 @@
 /**
- * The admin app's Domains page. With All domains in the top bar: the mail server's domains as a table,
- * shown at once from the last known DNS check, each row's state filling in when it was never checked
- * or is out of date. With a domain chosen: that domain's page, its health first (what to fix, with the
- * records to set), then its catch-all and the settings a mail app needs; turning it off and deleting it
- * are in its menu. A domain just added that a `servers` entry still sends to another server says so on its
- * page, with the command that removes the entry; the server answers that only when the domain is added.
+ * The admin app's Domains page, the way into everything about one domain: every domain with how it
+ * stands (from the stored check, filling in while the server checks), its mailboxes, brand, when it was
+ * last checked and its catch-all. A domain opens its own pages under `/domains/:domain/` (Mailboxes,
+ * Addresses, Import mail, Checks), with tabs between them. Its Checks page shows the stored result at
+ * once with its age, what to fix with the records to set, and the settings a mail app needs. A domain
+ * just added that a `servers` entry still sends to another server says so there, with the command that
+ * removes the entry; the server answers that only when the domain is added.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
-import { ArrowLeftIcon, PlusIcon, RefreshCwIcon } from 'lucide-react'
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { LoaderCircleIcon, PlusIcon, RefreshCwIcon } from 'lucide-react'
 import {
   addDomain,
   getClientSettings,
-  listMailboxes,
+  listBrands,
   removeDomain,
-  setCatchAll,
   setDomainDisabled,
 } from '@imapio/api'
-import type { AddedDomain, AdminDomain, ClientEndpoint } from '@imapio/api/types'
+import type { AddedDomain, AdminBrand, AdminDomain, ClientEndpoint } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@imapio/ui/components/dropdown-menu'
@@ -28,17 +28,15 @@ import { Skeleton } from '@imapio/ui/components/skeleton'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { cn } from '@imapio/ui/lib/utils'
-import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
 import {
+  Age,
   AdminListSkeleton,
   AdminLoadError,
   CancelButton,
-  ConfirmDialog,
   CopyButton,
   EmptyLine,
   Page,
   PageHeader,
-  SearchableSelect,
   SectionHeading,
   StatusBadge,
   TypeToConfirmDialog,
@@ -46,64 +44,58 @@ import {
 import { DataCell, DataRow, DataTable, Pager, RowMenu, SearchField, UnavailableItem } from '@/data-table'
 import { matches, usePaged } from '@/list-state'
 import { DomainHealth } from '@/sections/domain-health'
-import { domainStatus, lastResult, useDomainChecks, type CheckState } from '@/sections/domain-checks'
+import { domainStatus, useDomainCheck } from '@/sections/domain-checks'
 import { adminErrorText, isNoServer, useAdminLoad } from '@/use-admin'
-import { useDomains, useScope } from '@/scope-state'
+import { DOMAIN_HOME, domainPath, useDomains, useRouteDomain } from '@/domains-state'
+import type { Section } from '@/section-list'
+import { useBundled } from '@/app-info-state'
 import { useOfflineReason } from '@/offline'
 import { formatCount } from '@/format'
 import { useT } from '@/i18n'
 
 type Pending = { kind: 'turnOff' | 'delete'; domain: AdminDomain } | null
 
-export function DomainsSection() {
-  const domains = useDomains()
-  const { domain } = useScope()
-  const checks = useDomainChecks(domains.data)
-  const [pending, setPending] = useState<Pending>(null)
-  // Domains added here whose mail and sign-ins still go to another server.
-  const [routedElsewhere, setRoutedElsewhere] = useState<ReadonlySet<string>>(() => new Set())
-  const open = domain === null ? undefined : domains.data?.find((item) => item.domain === domain)
+/** The brand a domain is given: one made here wins over the operator file's. */
+function brandOfDomain(brands: readonly AdminBrand[] | null, domain: string): AdminBrand | undefined {
+  const given = (brands ?? []).filter((brand) => brand.domains.includes(domain))
+  return given.find((brand) => brand.source === 'dashboard') ?? given[0]
+}
 
+/** A domain's state word, with a turning mark while the server checks it. */
+function DomainStatus({ domain }: { domain: AdminDomain }) {
+  const t = useT()
+  const status = domainStatus(domain, t)
+  return (
+    <span role={status.checking ? 'status' : undefined} className="inline-flex items-center gap-1.5">
+      <StatusBadge tone={status.tone}>{status.text}</StatusBadge>
+      {status.checking && status.text !== t('admin.domains.checking') && (
+        <LoaderCircleIcon aria-label={t('admin.domains.checking')} className="size-3.5 text-muted-foreground motion-safe:animate-spin" />
+      )}
+    </span>
+  )
+}
+
+export function DomainsSection() {
+  const [params] = useSearchParams()
+  const [pending, setPending] = useState<Pending>(null)
+  // An address from before a domain's pages lived under it.
+  const asked = params.get('domain')
+  if (asked) return <Navigate to={domainPath(asked.toLowerCase(), 'checks')} replace />
   return (
     <>
-      {open === undefined ? (
-        <DomainList
-          checks={checks.states}
-          onAct={setPending}
-          onAdded={(added) => {
-            if (added.routedElsewhere) setRoutedElsewhere((previous) => new Set(previous).add(added.domain))
-          }}
-        />
-      ) : (
-        <DomainPage
-          key={open.domain}
-          domain={open}
-          state={checks.states[open.domain]}
-          routedElsewhere={routedElsewhere.has(open.domain)}
-          onOpen={checks.ensure}
-          onRecheck={checks.recheck}
-          onAct={setPending}
-        />
-      )}
+      <DomainList onAct={setPending} />
       <DomainDialogs pending={pending} onClose={() => setPending(null)} />
     </>
   )
 }
 
-const COLUMNS = '@3xl:grid-cols-[minmax(0,2fr)_9rem_7rem_minmax(0,1.5fr)_2.25rem]'
+const COLUMNS = '@4xl:grid-cols-[minmax(0,2fr)_10rem_6rem_minmax(0,1.2fr)_7rem_minmax(0,1.5fr)_2.25rem]'
 
-function DomainList({
-  checks,
-  onAct,
-  onAdded,
-}: {
-  checks: Record<string, CheckState>
-  onAct: (pending: Pending) => void
-  onAdded: (added: AddedDomain) => void
-}) {
+function DomainList({ onAct }: { onAct: (pending: Pending) => void }) {
   const t = useT()
+  const navigate = useNavigate()
   const { data, error, reload } = useDomains()
-  const { setDomain } = useScope()
+  const brands = useAdminLoad(listBrands)
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
   const offlineReason = useOfflineReason()
@@ -137,15 +129,23 @@ function DomainList({
             <DataTable
               label={t('admin.section.domains')}
               columns={COLUMNS}
-              heads={[t('admin.domain'), t('admin.domains.status'), t('admin.section.mailboxes'), t('admin.domains.catchAll'), <span key="actions" className="sr-only">{t('admin.actions')}</span>]}
+              heads={[
+                t('admin.domain'),
+                t('admin.domains.status'),
+                t('admin.section.mailboxes'),
+                t('admin.domains.brand'),
+                t('admin.domains.lastChecked'),
+                t('admin.domains.catchAll'),
+                <span key="actions" className="sr-only">{t('admin.actions')}</span>,
+              ]}
             >
               {page.map((item) => {
-                const status = domainStatus(item, checks[item.domain], t)
+                const brand = brandOfDomain(brands.data, item.domain)
                 return (
                   <DataRow key={item.domain} columns={COLUMNS}>
                     <DataCell kind="main">
                       <Link
-                        to={`/domains?domain=${encodeURIComponent(item.domain)}`}
+                        to={domainPath(item.domain, DOMAIN_HOME)}
                         className={cn(
                           'inline-flex min-h-6 max-w-full items-center rounded-sm font-medium break-all underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
                           item.disabled && 'text-muted-foreground',
@@ -155,12 +155,24 @@ function DomainList({
                       </Link>
                     </DataCell>
                     <DataCell label={t('admin.domains.status')}>
-                      <span role={status.tone === 'neutral' && !item.disabled ? 'status' : undefined}>
-                        <StatusBadge tone={status.tone}>{status.text}</StatusBadge>
-                      </span>
+                      <Link to={domainPath(item.domain, 'checks')} aria-label={t('admin.domains.checksOf', { domain: item.domain })} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        <DomainStatus domain={item} />
+                      </Link>
                     </DataCell>
                     <DataCell label={t('admin.section.mailboxes')}>
                       <span className="tabular-nums">{formatCount(item.mailboxes)}</span>
+                    </DataCell>
+                    <DataCell label={t('admin.domains.brand')}>
+                      {brand === undefined ? (
+                        <span className="text-muted-foreground">{brands.data === null ? '' : t('admin.domains.brandDefault')}</span>
+                      ) : (
+                        <Link to={`/brands/${encodeURIComponent(brand.id)}`} className="block truncate rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title={brand.name}>
+                          {brand.name}
+                        </Link>
+                      )}
+                    </DataCell>
+                    <DataCell label={t('admin.domains.lastChecked')}>
+                      {item.checkedAt === null ? <span className="text-muted-foreground">–</span> : <Age at={item.checkedAt} className="text-xs" />}
                     </DataCell>
                     <DataCell label={t('admin.domains.catchAll')}>
                       <span className={cn('block truncate', item.catchAll === null && 'text-muted-foreground')} title={item.catchAll ?? undefined}>
@@ -168,7 +180,7 @@ function DomainList({
                       </span>
                     </DataCell>
                     <DataCell kind="actions">
-                      <DomainMenu domain={item} onOpen={() => setDomain(item.domain)} onAct={onAct} />
+                      <DomainMenu domain={item} onAct={onAct} />
                     </DataCell>
                   </DataRow>
                 )
@@ -183,9 +195,8 @@ function DomainList({
         open={adding}
         onClose={() => setAdding(false)}
         onAdded={(added) => {
-          onAdded(added)
           reload()
-          setDomain(added.domain)
+          void navigate(domainPath(added.domain, 'checks'), { state: { routedElsewhere: added.routedElsewhere } })
         }}
       />
     </Page>
@@ -193,7 +204,7 @@ function DomainList({
 }
 
 /** A domain's actions: open it, turn it off or on, delete it (not while it has mailboxes). */
-function DomainMenu({ domain, onOpen, onAct }: { domain: AdminDomain; onOpen?: () => void; onAct: (pending: Pending) => void }) {
+function DomainMenu({ domain, onAct }: { domain: AdminDomain; onAct: (pending: Pending) => void }) {
   const t = useT()
   const notify = useNotify()
   const { reload } = useDomains()
@@ -210,7 +221,7 @@ function DomainMenu({ domain, onOpen, onAct }: { domain: AdminDomain; onOpen?: (
 
   return (
     <RowMenu label={t('admin.actionsFor', { name: domain.domain })}>
-      {onOpen !== undefined && <DropdownMenuItem onClick={onOpen}>{t('admin.open')}</DropdownMenuItem>}
+      <DropdownMenuItem render={<Link to={domainPath(domain.domain, DOMAIN_HOME)} />}>{t('admin.open')}</DropdownMenuItem>
       {domain.disabled ? (
         <DropdownMenuItem onClick={() => void turnOn()}>{t('admin.turnOn')}</DropdownMenuItem>
       ) : (
@@ -233,7 +244,6 @@ function DomainMenu({ domain, onOpen, onAct }: { domain: AdminDomain; onOpen?: (
 function DomainDialogs({ pending, onClose }: { pending: Pending; onClose: () => void }) {
   const t = useT()
   const { reload } = useDomains()
-  const { setDomain } = useScope()
   const name = pending?.domain.domain ?? ''
   return (
     <>
@@ -261,7 +271,6 @@ function DomainDialogs({ pending, onClose }: { pending: Pending; onClose: () => 
         failed="admin.domains.removeFailed"
         onConfirm={async () => {
           await removeDomain(name)
-          setDomain(null)
           reload()
         }}
         onClose={onClose}
@@ -342,54 +351,94 @@ function AddDomainDialog({ open, onClose, onAdded }: { open: boolean; onClose: (
   )
 }
 
-function DomainPage({
-  domain,
-  state,
-  routedElsewhere,
-  onOpen,
-  onRecheck,
-  onAct,
-}: {
-  domain: AdminDomain
-  state: CheckState | undefined
-  routedElsewhere: boolean
-  onOpen: (domain: string) => void
-  onRecheck: (domain: string) => void
-  onAct: (pending: Pending) => void
-}) {
+/** A domain's pages: tabs between them above the open one; a domain the server doesn't have says so. */
+export function DomainLayout({ pages }: { pages: readonly Section[] }) {
   const t = useT()
-  const { setDomain } = useScope()
-  const name = domain.domain
-  useEffect(() => onOpen(name), [name, onOpen])
-  const status = domainStatus(domain, state, t)
-  const result = lastResult(state)
-  const checking = state === undefined || state.status === 'checking'
+  const bundled = useBundled()
+  const name = useRouteDomain() ?? ''
+  const { data, error, reload } = useDomains()
+  const known = data?.some((item) => item.domain === name)
+
+  if (bundled === false) {
+    return (
+      <Page width="wide">
+        <PageHeader title={name} />
+        <p className="text-sm text-muted-foreground">{t('admin.bundledOnly')}</p>
+      </Page>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-6">
+      <nav aria-label={t('admin.domains.pagesOf', { domain: name })} className="-mx-1 overflow-x-auto border-b">
+        <ul className="flex min-w-max gap-1 px-1">
+          {pages.map((page) => (
+            <li key={page.path}>
+              <NavLink
+                to={domainPath(name, page.path)}
+                className={({ isActive }) =>
+                  cn(
+                    '-mb-px flex min-h-9 items-center gap-1.5 border-b-2 px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
+                    isActive ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+                  )
+                }
+              >
+                <page.icon aria-hidden="true" className="size-4" />
+                {t(page.label)}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {error !== null && <AdminLoadError error={error} fallback="admin.domains.loadFailed" onRetry={reload} />}
+      {known === false ? (
+        <EmptyLine>
+          {t('admin.domains.unknown', { domain: name })}{' '}
+          <Link to="/domains" className="underline underline-offset-4">
+            {t('admin.section.domains')}
+          </Link>
+        </EmptyLine>
+      ) : (
+        <Outlet />
+      )}
+    </div>
+  )
+}
+
+/** A domain's Checks page: the stored result at once with its age, then what a mail app needs. */
+export function DomainChecksSection() {
+  const t = useT()
+  const name = useRouteDomain() ?? ''
+  const location = useLocation()
+  const { data, reload: reloadDomains } = useDomains()
+  const domain = data?.find((item) => item.domain === name)
+  const { state, recheck } = useDomainCheck(name)
+  const routedElsewhere = (location.state as { routedElsewhere?: boolean } | null)?.routedElsewhere === true
+  const status = domain === undefined ? null : domainStatus(domain, t, state.data)
+  const checkedAt = state.data?.checkedAt ?? domain?.checkedAt ?? null
+
+  // The domain list's state follows a finished check.
+  const checking = state.checking
+  useEffect(() => {
+    if (!checking) reloadDomains()
+  }, [checking, reloadDomains])
 
   return (
     <Page width="wide">
-      <div className="flex flex-col gap-2">
-        <Button type="button" variant="ghost" size="sm" className="-ms-2 self-start text-muted-foreground" onClick={() => setDomain(null)}>
-          <ArrowLeftIcon data-icon="inline-start" className="rtl:-scale-x-100" />
-          {t('admin.scope.all')}
+      <PageHeader title={t('admin.section.checks')}>
+        {status !== null && <StatusBadge tone={status.tone}>{status.text}</StatusBadge>}
+        {checkedAt !== null && (
+          <span className="text-xs text-muted-foreground">
+            {t('admin.domains.checkedAge')} <Age at={checkedAt} />
+          </span>
+        )}
+        <Button type="button" variant="outline" size="sm" disabled={state.checking} onClick={recheck}>
+          <RefreshCwIcon data-icon="inline-start" className={cn(state.checking && 'motion-safe:animate-spin')} />
+          {state.checking ? t('admin.domains.checking') : t('admin.records.checkAgain')}
         </Button>
-        <PageHeader title={name}>
-          <StatusBadge tone={status.tone}>{status.text}</StatusBadge>
-          {result !== null && (
-            <time dateTime={result.checkedAt} title={formatFullDate(result.checkedAt)} className="text-xs text-muted-foreground tabular-nums">
-              {t('admin.checkedAt', { time: formatMessageDate(result.checkedAt) })}
-            </time>
-          )}
-          <Button type="button" variant="outline" size="sm" disabled={checking} onClick={() => onRecheck(name)}>
-            <RefreshCwIcon data-icon="inline-start" className={cn(checking && 'motion-safe:animate-spin')} />
-            {checking ? t('admin.domains.checking') : t('admin.records.checkAgain')}
-          </Button>
-          <DomainMenu domain={domain} onAct={onAct} />
-        </PageHeader>
-      </div>
+      </PageHeader>
 
       {routedElsewhere && <RoutedElsewhere domain={name} />}
       <DomainHealth domain={name} state={state} />
-      <CatchAll domain={domain} />
       <ClientSettings domain={name} />
     </Page>
   )
@@ -413,87 +462,6 @@ function RoutedElsewhere({ domain }: { domain: string }) {
         </div>
       </div>
     </Notice>
-  )
-}
-
-// Not an address (no local part), so it can't clash with a mailbox.
-const NO_CATCH_ALL = '@'
-
-function CatchAll({ domain }: { domain: AdminDomain }) {
-  const t = useT()
-  const notify = useNotify()
-  const offlineReason = useOfflineReason()
-  const { reload: reloadDomains } = useDomains()
-  const name = domain.domain
-  const load = useCallback(() => listMailboxes(name), [name])
-  const { data, error, reload } = useAdminLoad(load)
-  const [busy, setBusy] = useState(false)
-  const [clearing, setClearing] = useState(false)
-
-  const addresses = (data ?? []).map((mailbox) => mailbox.address)
-  // The catch-all can sit on a mailbox in another domain; it still shows as chosen.
-  if (domain.catchAll !== null && !addresses.includes(domain.catchAll)) addresses.unshift(domain.catchAll)
-  const choices = [{ value: NO_CATCH_ALL, label: t('admin.domains.catchAllNone') }, ...addresses.map((address) => ({ value: address, label: address }))]
-
-  async function apply(mailbox: string | null) {
-    const startedAt = Date.now()
-    setBusy(true)
-    try {
-      await setCatchAll(name, mailbox)
-      reloadDomains()
-    } catch (err) {
-      notify({ tone: 'danger', text: adminErrorText(err, 'admin.domains.catchAllFailed'), startedAt })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <section className="flex flex-col gap-3" aria-labelledby="domain-catch-all">
-      <SectionHeading id="domain-catch-all" title={t('admin.domains.catchAll')} />
-      {error !== null ? (
-        <Notice
-          tone="danger"
-          action={
-            <Button type="button" variant="outline" size="sm" onClick={reload}>
-              {t('admin.retry')}
-            </Button>
-          }
-        >
-          {adminErrorText(error, 'admin.mailboxes.loadFailed')}
-        </Notice>
-      ) : (
-        <div className="max-w-md">
-          <SearchableSelect
-            id="domain-catch-all-select"
-            choices={choices}
-            value={domain.catchAll ?? NO_CATCH_ALL}
-            disabled={data === null || busy || offlineReason !== undefined}
-            searchLabel={t('admin.mailboxes.search')}
-            noMatch={t('admin.noMatch')}
-            onChange={(value) => {
-              const mailbox = value === NO_CATCH_ALL ? null : value
-              if (mailbox === domain.catchAll) return
-              // Clearing it stops mail to unknown addresses arriving anywhere: asked first.
-              if (mailbox === null) setClearing(true)
-              else void apply(mailbox)
-            }}
-          />
-        </div>
-      )}
-      <ConfirmDialog
-        open={clearing}
-        title={t('admin.domains.catchAllClearTitle', { domain: name })}
-        body={t('admin.domains.catchAllClearWarning')}
-        confirm={t('admin.domains.catchAllClear')}
-        failed="admin.domains.catchAllFailed"
-        onConfirm={async () => {
-          await setCatchAll(name, null)
-          reloadDomains()
-        }}
-        onClose={() => setClearing(false)}
-      />
-    </section>
   )
 }
 
@@ -526,7 +494,7 @@ function Endpoint({ title, endpoint }: { title: string; endpoint: ClientEndpoint
   ]
   return (
     <div className="flex flex-col gap-1 rounded-lg border p-3">
-      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      <h3 className="text-sm font-semibold">{title}</h3>
       <dl className="flex flex-col">
         {fields.map((field) => (
           <div key={field.label} className="flex items-center gap-2">

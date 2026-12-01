@@ -329,6 +329,9 @@ export type ApiErrorCode =
   | 'mail_server_unreachable'
   // Moving mailboxes in
   | 'import_running'
+  | 'source_unreachable'
+  | 'brand_name_taken'
+  | 'brand_from_file'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -915,6 +918,8 @@ export interface AdminDomain {
   disabled: boolean
   /** The mailbox taking mail for unknown addresses, or `null`. */
   catchAll: string | null
+  /** A check for it is running now. */
+  checking: boolean
 }
 
 /** `POST /api/v1/admin/domains`: the new domain, and whether a `servers` entry still sends it elsewhere. */
@@ -939,8 +944,12 @@ export interface DomainRecords {
 
 /** `GET` and `POST /api/v1/admin/domains/{domain}/checks`. */
 export interface DomainChecks {
-  ready: boolean
-  checkedAt: string
+  /** `null` when it was never checked. */
+  ready: boolean | null
+  /** When the stored result was made; `null` when there is none. */
+  checkedAt: string | null
+  /** A check is running now; a fresh result follows. */
+  checking: boolean
   checks: DomainCheck[]
 }
 
@@ -1126,21 +1135,32 @@ export interface AdminAlias {
   public: boolean
 }
 
-/** Where a brand's or provider's settings come from. */
+/** Where a provider's settings come from. */
 export type AdminSettingSource = 'dashboard' | 'file' | 'none'
 
-/** `GET /api/v1/admin/brands/{domain}`. */
+/** Where a brand comes from: made in the dashboard, or the operator file's (read-only). */
+export type AdminBrandSource = 'dashboard' | 'file'
+
+/** `GET /api/v1/admin/brands`, one entry: a named design and what it is given to. */
 export interface AdminBrand {
+  /** Opaque. */
+  id: string
   name: string
   /** `null` when the brand sets none. */
   accent: string | null
   /** `null` when the brand sets none. */
   radius: string | null
   logoUrl: string | null
-  source: AdminSettingSource
+  source: AdminBrandSource
+  /** Web addresses (host names). */
+  hosts: string[]
+  /** Mail domains. */
+  domains: string[]
+  /** People, by their sign-in address. */
+  users: string[]
 }
 
-/** The fields of `PUT /api/v1/admin/brands/{domain}`, sent as multipart with an optional `logo`. */
+/** The fields of `POST /api/v1/admin/brands` and `PUT /api/v1/admin/brands/{id}`, sent as multipart with an optional `logo`. */
 export interface AdminBrandFields {
   name: string
   accent: string
@@ -1148,6 +1168,13 @@ export interface AdminBrandFields {
   radius?: string
   /** Drops the stored logo. */
   removeLogo?: boolean
+}
+
+/** `PUT /api/v1/admin/brands/{id}/assignments`: replaces the lists; each item leaves any other brand. */
+export interface AdminBrandAssignments {
+  hosts: string[]
+  domains: string[]
+  users: string[]
 }
 
 /** `GET /api/v1/admin/providers`, one entry. */
@@ -1350,9 +1377,9 @@ export interface SetupServerResult {
 /** How the source's administrator signs in as each mailbox (docs/api/moving-in.md). */
 export type ImportForm = 'target%master' | 'target*master' | 'authzid'
 
-/** The sign-in to the source: its administrator's, or each mailbox's own password. */
+/** The sign-in to the source: its administrator's, or each mailbox's own password. `form` left out, or `auto`, is read from the source. */
 export type ImportLogin =
-  | { kind: 'master'; user: string; password: string; form: ImportForm; mailboxes: string[] }
+  | { kind: 'master'; user: string; password: string; form?: ImportForm | 'auto'; mailboxes: string[] }
   | { kind: 'per_mailbox'; passwords: Record<string, string> }
 
 /** `POST /api/v1/admin/import`. */
@@ -1377,6 +1404,8 @@ export type ImportError =
   | 'no_password'
   | 'rejected'
   | 'internal_error'
+  /** `form: auto` couldn't tell which server the source is. */
+  | 'form_unknown'
   /** Comes with `state: done`: the mail is in, the Sieve scripts aren't; the next run tries again. */
   | 'filters_failed'
 
@@ -1400,6 +1429,17 @@ export interface ImportMailbox {
   /** `null` before the mailbox is reached. */
   password: 'kept' | 'reset' | null
   error: ImportError | null
+  /** The sign-in form used; absent before the mailbox is reached and from older servers. */
+  form?: ImportForm
+}
+
+/** `POST /api/v1/admin/import/probe`: what the source server is, found without signing in. */
+export interface ImportProbe {
+  server: 'stalwart' | 'dovecot' | 'unknown'
+  /** ManageSieve answers where the import would look. */
+  sieve: boolean
+  /** The source's CardDAV address, when it publishes one. */
+  contacts: string | null
 }
 
 /** An import job, as `GET /api/v1/admin/import/{id}` answers it. */

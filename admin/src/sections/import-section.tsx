@@ -1,6 +1,8 @@
 /**
- * The admin app's Move mail in page: copies a domain's mailboxes from another IMAP server into the one
- * Imapio runs. An import starts from a dialog, signing in at the other server as its administrator or
+ * A domain's Import mail page: copies the domain's mailboxes from another IMAP server into the one
+ * Imapio runs. An import starts from a dialog; once the source server is entered it is asked what it
+ * is (Stalwart, Dovecot), whether it has filters and where its contacts are, so the form fills in and
+ * asks how to sign in as each mailbox only when the server can't be told. The import signs in signing in at the other server as its administrator or
  * with each mailbox's own password; the page then shows the latest job, one row per mailbox. The server
  * sends no progress of its own, so while a job runs the page asks again every few seconds and stops once
  * it has ended. Mailboxes given a new password are listed at the end, each linked to its panel, where
@@ -10,15 +12,14 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { ChevronRightIcon, ImportIcon, LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react'
-import { ApiError, listImports, startImport, stopImport } from '@imapio/api'
-import type { ImportForm, ImportJob, ImportJobState, ImportMailbox, ImportMailboxState, ServerEndpoint } from '@imapio/api/types'
+import { ApiError, listImports, probeImport, startImport, stopImport } from '@imapio/api'
+import type { ImportForm, ImportJob, ImportJobState, ImportMailbox, ImportMailboxState, ImportProbe, ServerEndpoint } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { Textarea } from '@imapio/ui/components/textarea'
 import { Unavailable, UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
@@ -29,6 +30,7 @@ import {
   CancelButton,
   ConfirmDialog,
   EmptyLine,
+  Facts,
   Page,
   PageHeader,
   SectionHeading,
@@ -40,7 +42,7 @@ import { DataCell, DataRow, DataTable, RefreshButton } from '@/data-table'
 import { EndpointFields } from '@/server-fields'
 import { emptyEndpoint, endpointComplete } from '@/server-endpoint'
 import { adminErrorText, isNoServer, useAdminLoad } from '@/use-admin'
-import { useDomains, useScope } from '@/scope-state'
+import { domainPath, useRouteDomain } from '@/domains-state'
 import { useOfflineReason } from '@/offline'
 import { formatCount } from '@/format'
 import { useT, type TranslationKey } from '@/i18n'
@@ -76,6 +78,7 @@ const ERRORS: Record<string, TranslationKey> = {
   no_password: 'admin.import.error.noPassword',
   rejected: 'admin.import.error.rejected',
   internal_error: 'admin.import.error.internal',
+  form_unknown: 'admin.import.error.formUnknown',
 }
 
 // Not a failure of the mailbox: it is done, and the Filters column says what went wrong.
@@ -86,16 +89,71 @@ function emptySieve(): ServerEndpoint {
   return { host: '', port: 4190, tls: 'starttls' }
 }
 
-const FORMS: ReadonlyArray<{ value: ImportForm; hint: TranslationKey }> = [
-  { value: 'target%master', hint: 'admin.import.form.stalwart' },
-  { value: 'target*master', hint: 'admin.import.form.dovecot' },
-  { value: 'authzid', hint: 'admin.import.form.other' },
+/** The server kinds asked for when the source can't be told, in words, and the sign-in form each uses. */
+const KINDS: ReadonlyArray<{ value: ImportForm; label: TranslationKey }> = [
+  { value: 'target%master', label: 'admin.import.form.stalwart' },
+  { value: 'target*master', label: 'admin.import.form.dovecot' },
+  { value: 'authzid', label: 'admin.import.form.other' },
 ]
+
+const SERVER_NAMES: Record<ImportProbe['server'], TranslationKey> = {
+  stalwart: 'admin.import.form.stalwart',
+  dovecot: 'admin.import.form.dovecot',
+  unknown: 'admin.import.serverUnknown',
+}
+
+/** How long typing in the source server waits before it is asked what it is. */
+const PROBE_DELAY_MS = 600
+
+type Probe =
+  | { status: 'idle' }
+  | { status: 'probing'; key: string }
+  | { status: 'done'; key: string; result: ImportProbe }
+  | { status: 'failed'; key: string; unreachable: boolean }
+
+const SECURITIES = ['tls', 'starttls', 'none'] as const
+
+function probeKey(source: ServerEndpoint): string {
+  return `${source.host.trim().toLowerCase()}|${source.port}|${source.tls}`
+}
+
+/**
+ * Asks the source server what it is once its address is complete and has stopped changing; an answer
+ * for an address since changed is dropped.
+ */
+function useSourceProbe(source: ServerEndpoint, open: boolean): Probe {
+  const [probe, setProbe] = useState<Probe>({ status: 'idle' })
+  const complete = open && endpointComplete(source)
+  const key = complete ? probeKey(source) : ''
+  const shownKey = probe.status === 'idle' ? '' : probe.key
+  if (shownKey !== key) setProbe(key === '' ? { status: 'idle' } : { status: 'probing', key })
+
+  useEffect(() => {
+    if (key === '') return
+    let current = true
+    const [host = '', port = '', tls = ''] = key.split('|')
+    const security = SECURITIES.find((item) => item === tls) ?? 'tls'
+    const timer = window.setTimeout(() => {
+      probeImport({ host, port: Number(port), tls: security })
+        .then((result) => {
+          if (current) setProbe({ status: 'done', key, result })
+        })
+        .catch((err: unknown) => {
+          console.warn('Asking the source server what it is failed', err)
+          if (current) setProbe({ status: 'failed', key, unreachable: err instanceof ApiError && err.code === 'source_unreachable' })
+        })
+    }, PROBE_DELAY_MS)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [key])
+  return probe
+}
 
 export function ImportSection() {
   const t = useT()
-  const { domain } = useScope()
-  const domains = useDomains()
+  const domain = useRouteDomain()
   const offlineReason = useOfflineReason()
   const jobs = useAdminLoad(listImports)
   const [starting, setStarting] = useState(false)
@@ -104,7 +162,9 @@ export function ImportSection() {
   const [asked, setAsked] = useState(false)
   if (asked && !jobs.loading) setAsked(false)
 
-  const job = jobs.data?.[0] ?? null
+  // One import runs at a time on the server; this page shows the domain's latest.
+  const job = jobs.data?.find((item) => item.domain === domain) ?? null
+  const runningElsewhere = jobs.data?.some((item) => item.state === 'running' && item.domain !== domain) === true
   const running = job?.state === 'running'
   const { reload, loadedAt } = jobs
 
@@ -114,8 +174,8 @@ export function ImportSection() {
     return () => window.clearTimeout(timer)
   }, [running, loadedAt, reload])
 
-  const error = domains.error ?? jobs.error
-  const startReason = running ? t('admin.import.alreadyRunning') : offlineReason
+  const error = jobs.error
+  const startReason = running || runningElsewhere ? t('admin.import.alreadyRunning') : offlineReason
 
   return (
     <Page width="wide">
@@ -130,14 +190,7 @@ export function ImportSection() {
         )}
       </PageHeader>
 
-      {error !== null && (
-        <AdminLoadError
-          error={error}
-          fallback={domains.error !== null ? 'admin.domains.loadFailed' : 'admin.import.loadFailed'}
-          onRetry={domains.error !== null ? domains.reload : reload}
-        />
-      )}
-      {domains.data !== null && domains.data.length === 0 && <EmptyLine>{t('admin.domains.none')}</EmptyLine>}
+      {error !== null && <AdminLoadError error={error} fallback="admin.import.loadFailed" onRetry={reload} />}
       {jobs.data === null && jobs.error === null && <AdminListSkeleton rows={3} />}
       {jobs.data !== null && job === null && <EmptyLine>{t('admin.import.none')}</EmptyLine>}
 
@@ -200,7 +253,7 @@ function JobView({
   return (
     <>
       <section className="flex flex-col gap-3" aria-labelledby="import-job">
-        <SectionHeading id="import-job" title={job.domain}>
+        <SectionHeading id="import-job" title={t('admin.import.latest')}>
           <RefreshButton loadedAt={loadedAt} loading={loading} onRefresh={onRefresh} />
           {job.state === 'running' && (
             <UnavailableIf reason={offlineReason}>
@@ -362,11 +415,10 @@ function ResetList({ domain, addresses }: { domain: string; addresses: string[] 
       <SectionHeading id="import-reset" title={t('admin.import.resetTitle')} count={formatCount(addresses.length)} />
       <ul className="flex flex-col divide-y overflow-hidden rounded-lg border text-sm">
         {addresses.map((address) => {
-          const params = new URLSearchParams({ domain, mailbox: address })
           return (
             <li key={address}>
               <Link
-                to={`/mailboxes?${params.toString()}`}
+                to={`${domainPath(domain, 'mailboxes')}?mailbox=${encodeURIComponent(address)}`}
                 className="flex min-h-10 items-center justify-between gap-3 px-3 py-2 outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
               >
                 <span className="min-w-0 font-medium break-all">{address}</span>
@@ -460,10 +512,21 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
   const [rows, setRows] = useState<MailboxPassword[]>([{ key: 0, name: '', password: '' }])
   const [nextKey, setNextKey] = useState(1)
   const [contacts, setContacts] = useState('')
+  const [contactsTouched, setContactsTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ at: ErrorAt; text: string } | null>(null)
   const mailboxes = parseMailboxes(list, domain)
-  const contactsUnavailable = kind === 'master' && form === 'authzid'
+  const probe = useSourceProbe(source, open)
+  // Asked only when the source can't be told: its answer is unknown, or it couldn't be asked.
+  const askKind = (probe.status === 'done' && probe.result.server === 'unknown') || probe.status === 'failed'
+  const contactsUnavailable = kind === 'master' && askKind && form === 'authzid'
+
+  // The contacts address the source publishes fills the field, unless one was typed.
+  const [filledFrom, setFilledFrom] = useState('')
+  if (probe.status === 'done' && probe.key !== filledFrom) {
+    setFilledFrom(probe.key)
+    if (!contactsTouched && probe.result.contacts !== null) setContacts(probe.result.contacts)
+  }
 
   /** Forgets everything typed, the passwords first of all. */
   function reset() {
@@ -478,6 +541,8 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
     setRows([{ key: 0, name: '', password: '' }])
     setNextKey(1)
     setContacts('')
+    setContactsTouched(false)
+    setFilledFrom('')
     setError(null)
   }
 
@@ -539,7 +604,8 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
         fail('mailboxes', t('admin.import.tooMany', { max: formatCount(MAX_MAILBOXES) }))
         return null
       }
-      return { ...base, login: { kind: 'master' as const, user: user.trim(), password, form, mailboxes } }
+      // A source that was told apart signs in the way the server reads from it.
+      return { ...base, login: { kind: 'master' as const, user: user.trim(), password, form: askKind ? form : ('auto' as const), mailboxes } }
     }
     const passwords: Record<string, string> = {}
     for (const row of rows) {
@@ -598,7 +664,16 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
     { value: 'master', label: t('admin.import.kind.master') },
     { value: 'per_mailbox', label: t('admin.import.kind.perMailbox') },
   ]
-  const formItems = FORMS.map((item) => ({ value: item.value, label: `${item.value} · ${t(item.hint)}` }))
+  const serverFact =
+    probe.status === 'idle'
+      ? null
+      : probe.status === 'probing'
+        ? t('admin.import.probing')
+        : probe.status === 'failed'
+          ? probe.unreachable
+            ? t('admin.import.sourceUnreachable')
+            : t('admin.import.serverUnknown')
+          : t(SERVER_NAMES[probe.result.server])
 
   return (
     <Dialog
@@ -633,6 +708,25 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
               }}
             />
             <FieldError id={`${id}-source-error`} text={error?.at === 'source' ? error.text : null} />
+            {serverFact !== null && (
+              <Facts
+                className="mt-1"
+                items={[
+                  {
+                    label: t('admin.import.server'),
+                    value: (
+                      <span role="status" className="inline-flex items-center gap-1.5">
+                        {probe.status === 'probing' && <LoaderCircleIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />}
+                        {serverFact}
+                      </span>
+                    ),
+                  },
+                  ...(probe.status === 'done'
+                    ? [{ label: t('admin.import.filters'), value: probe.result.sieve ? t('admin.import.filtersFound') : t('admin.import.filtersNotFound') }]
+                    : []),
+                ]}
+              />
+            )}
           </div>
 
           <Collapsible open={sieveOpen} onOpenChange={setSieveOpen} className="flex flex-col gap-1.5">
@@ -737,30 +831,35 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
                     <FieldError id={`${id}-password-error`} text={error?.at === 'password' ? error.text : null} />
                   </div>
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${id}-form-choice`}>{t('admin.import.form')}</Label>
-                  <Select
-                    value={form}
-                    items={formItems}
-                    disabled={busy}
-                    onValueChange={(next) => {
-                      const found = FORMS.find((item) => item.value === next)
-                      if (found !== undefined) setForm(found.value)
-                    }}
-                  >
-                    <SelectTrigger id={`${id}-form-choice`} className="w-full sm:w-72">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {FORMS.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          <span className="font-mono text-xs">{item.value}</span>
-                          <span className="text-muted-foreground">{t(item.hint)}</span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                {askKind && (
+                  <div className="flex flex-col gap-1.5">
+                    <span id={`${id}-kind`} className="text-sm font-medium">
+                      {t('admin.import.serverKind')}
+                    </span>
+                    <div role="radiogroup" aria-labelledby={`${id}-kind`} className="grid w-full gap-0.5 rounded-lg bg-muted p-0.5 sm:inline-flex sm:w-fit">
+                      {KINDS.map((choice) => {
+                        const checked = form === choice.value
+                        return (
+                          <Button
+                            key={choice.value}
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            role="radio"
+                            aria-checked={checked}
+                            className={cn(
+                              'justify-start text-muted-foreground hover:text-foreground sm:justify-center',
+                              checked && 'bg-background text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-background dark:bg-foreground/15 dark:hover:bg-foreground/15',
+                            )}
+                            onClick={() => setForm(choice.value)}
+                          >
+                            {t(choice.label)}
+                          </Button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-baseline justify-between gap-3">
                     <Label htmlFor={`${id}-mailboxes`}>{t('admin.import.mailboxes')}</Label>
@@ -879,13 +978,6 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
           </fieldset>
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">{t('admin.domain')}</span>
-            <span dir="ltr" className="text-sm break-all">
-              {domain}
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-contacts`}>
               {t('admin.import.contactsAddress')}
               <span className="font-normal text-muted-foreground">{t('admin.import.optional')}</span>
@@ -904,12 +996,13 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
               aria-describedby={contactsUnavailable ? `${id}-contacts-reason` : described('contacts')}
               onChange={(event) => {
                 setContacts(event.target.value)
+                setContactsTouched(true)
                 clearError('contacts')
               }}
             />
             {contactsUnavailable && (
               <p id={`${id}-contacts-reason`} className="text-xs text-muted-foreground">
-                {t('admin.import.contactsNotWithAuthzid')}
+                {t('admin.import.contactsNotWithKind')}
               </p>
             )}
             <FieldError id={`${id}-contacts-error`} text={error?.at === 'contacts' ? error.text : null} />

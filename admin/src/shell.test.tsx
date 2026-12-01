@@ -1,4 +1,4 @@
-/** The admin app's frame: grouped sidebar, the user menu, the domain scope, the command menu, and bundled-only pages. */
+/** The admin app's frame: grouped sidebar, the user menu, the trail, the command menu, and bundled-only pages. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,12 +23,8 @@ beforeEach(() => {
   vi.mocked(listUsers).mockResolvedValue([])
 })
 
-function sidebar() {
-  return screen.getByRole('navigation', { name: 'Administration' })
-}
-
 describe('Admin shell: the sidebar', () => {
-  it('groups the sections under Mail, Access, Server and Appearance, Overview first', async () => {
+  it('groups the sections under Mail, Access, Server, Appearance and Settings, Overview first', async () => {
     renderApp('/')
     const nav = await screen.findByRole('navigation', { name: 'Administration' })
     const links = within(nav).getAllByRole('link').map((link) => link.textContent)
@@ -36,19 +32,19 @@ describe('Admin shell: the sidebar', () => {
     expect(links.slice(1)).toEqual([
       'Overview',
       'Domains',
-      'Mailboxes',
-      'Addresses',
       'Outgoing mail',
-      'Move mail in',
       'Users',
       'Sign-in providers',
       'Deliverability',
       'Sign-ins',
       'Activity',
-      'Settings',
-      'Brand',
+      'Brands',
+      'Access',
+      'Mail',
+      'Admin app',
+      'Keys',
     ])
-    for (const group of ['Mail', 'Access', 'Server', 'Appearance']) {
+    for (const group of ['Server', 'Appearance', 'Settings']) {
       expect(within(nav).getByText(group)).toBeInTheDocument()
     }
   })
@@ -118,38 +114,21 @@ describe('Admin shell: the user menu', () => {
   })
 })
 
-describe('Admin shell: the domain scope', () => {
-  it('keeps the chosen domain in the address and carries it to other pages', async () => {
-    const user = userEvent.setup()
-    renderApp('/')
-    await user.click(await screen.findByRole('combobox', { name: 'Domain: All domains' }))
-    await user.click(await screen.findByRole('option', { name: 'example.net' }))
-    await waitFor(() => expect(currentUrl().searchParams.get('domain')).toBe('example.net'))
-
-    await user.click(within(sidebar()).getByRole('link', { name: 'Users' }))
-    await waitFor(() => expect(currentUrl().pathname).toBe('/users'))
-    expect(currentUrl().searchParams.get('domain')).toBe('example.net')
-    expect(screen.getByRole('combobox', { name: 'Domain: example.net' })).toBeInTheDocument()
-  })
-
-  it('remembers the domain on this device for the next visit', async () => {
-    localStorage.setItem('imapio-admin-domain', 'example.net')
-    renderApp('/users')
-    await waitFor(() => expect(currentUrl().searchParams.get('domain')).toBe('example.net'))
-  })
-
-  it('a page for one domain picks one; a domain the server lacks is dropped', async () => {
+describe('Admin shell: the trail', () => {
+  it('shows Domains › domain › page on a domain’s page, every part but the last a link', async () => {
     vi.mocked(listMailboxes).mockResolvedValue([])
-    renderApp('/mailboxes?domain=gone.example.com')
-    await waitFor(() => expect(currentUrl().searchParams.get('domain')).toBe('example.org'))
+    renderApp('/domains/example.net/mailboxes')
+    const trail = await screen.findByRole('navigation', { name: 'Breadcrumb' })
+    expect(within(trail).getByRole('link', { name: 'Domains' })).toHaveAttribute('href', '/domains')
+    expect(within(trail).getByRole('link', { name: 'example.net' })).toHaveAttribute('href', '/domains/example.net/mailboxes')
+    expect(within(trail).getByText('Mailboxes')).toHaveAttribute('aria-current', 'page')
   })
 
-  it('is not offered on a page that is the same for every domain', async () => {
-    vi.mocked(getSettings).mockReturnValue(new Promise(() => {}))
-    renderApp('/settings')
-    const scope = await screen.findByRole('button', { name: /^Domain:/ })
-    expect(scope).toHaveAttribute('aria-disabled', 'true')
-    expect(scope).toHaveAccessibleDescription('Same for every domain')
+  it('takes an old address with ?domain= to that domain’s page', async () => {
+    vi.mocked(listMailboxes).mockResolvedValue([])
+    renderApp('/mailboxes?domain=example.net&mailbox=bob%40example.net')
+    await waitFor(() => expect(currentUrl().pathname).toBe('/domains/example.net/mailboxes'))
+    expect(currentUrl().searchParams.get('mailbox')).toBe('bob@example.net')
   })
 })
 
@@ -176,9 +155,8 @@ describe('Admin shell: the command menu', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Go to' })
     await user.type(within(dialog).getByRole('combobox', { name: 'Search' }), 'bob@')
     await user.click(await within(dialog).findByRole('option', { name: 'bob@example.net' }))
-    await waitFor(() => expect(currentUrl().pathname).toBe('/mailboxes'))
+    await waitFor(() => expect(currentUrl().pathname).toBe('/domains/example.net/mailboxes'))
     expect(currentUrl().searchParams.get('mailbox')).toBe('bob@example.net')
-    expect(currentUrl().searchParams.get('domain')).toBe('example.net')
   })
 })
 
@@ -191,12 +169,12 @@ describe('Admin shell: a server Imapio did not install', () => {
   it('shows the mail-server pages in the sidebar disabled, with the reason', async () => {
     renderApp('/users')
     const nav = await screen.findByRole('navigation', { name: 'Administration' })
-    for (const name of ['Domains', 'Mailboxes', 'Addresses', 'Outgoing mail', 'Deliverability', 'Sign-ins']) {
+    for (const name of ['Domains', 'Outgoing mail', 'Deliverability', 'Sign-ins']) {
       const item = await within(nav).findByRole('button', { name })
       expect(item).toHaveAttribute('aria-disabled', 'true')
       expect(item).toHaveAccessibleDescription('Not available on this server')
     }
-    for (const name of ['Users', 'Sign-in providers', 'Activity', 'Settings', 'Brand']) {
+    for (const name of ['Users', 'Sign-in providers', 'Activity', 'Brands', 'Access', 'Keys']) {
       expect(within(nav).getByRole('link', { name })).toBeInTheDocument()
     }
   })

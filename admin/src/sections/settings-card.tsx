@@ -1,4 +1,4 @@
-/** One setting's card on the Settings page. */
+/** One setting's card on a Settings page. */
 import { useState, type ReactNode } from 'react'
 import type { SettingSource } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
@@ -47,8 +47,8 @@ export function SettingCard({
     <section aria-labelledby={`${id}-title`}>
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
-          <CardTitle>
-            <h3 id={`${id}-title`}>{title}</h3>
+          <CardTitle className="text-lg font-semibold tracking-tight">
+            <h2 id={`${id}-title`}>{title}</h2>
           </CardTitle>
           <StatusBadge tone="neutral">{unset && !fromDashboard ? t('admin.source.none') : t(SOURCE_TEXT[source])}</StatusBadge>
         </CardHeader>

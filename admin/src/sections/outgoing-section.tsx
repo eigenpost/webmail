@@ -2,7 +2,7 @@
  * The admin app's Outgoing mail page: the messages waiting to leave, to retry now, hold, release or
  * remove, one at a time or ticked together; below, the deliveries that finished in the last days,
  * failed ones first with the reason. The mail server's reasons are put in plain words where they are
- * known. With a domain chosen in the top bar, only messages from or to it.
+ * known.
  */
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -29,7 +29,6 @@ import {
 import { BulkBar, DataCell, DataRow, DataTable, Pager, RefreshButton, RowMenu, SearchField, SelectAll } from '@/data-table'
 import { matches, usePaged, useSelection } from '@/list-state'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
-import { useScope } from '@/scope-state'
 import { useOfflineReason } from '@/offline'
 import { formatCount, formatSize } from '@/format'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
@@ -92,14 +91,13 @@ function Queue() {
   const t = useT()
   const notify = useNotify()
   const offlineReason = useOfflineReason()
-  const { domain } = useScope()
-  const load = useCallback(() => listQueue(domain ?? undefined), [domain])
+  const load = useCallback(() => listQueue(), [])
   const queue = useAdminLoad(load)
   const [search, setSearch] = useState('')
   const [removing, setRemoving] = useState<PendingRemove>(null)
   const [busy, setBusy] = useState(false)
   const rows = (queue.data ?? []).filter((message) => matches(search, message.to, message.from, message.subject))
-  const { page, pager } = usePaged(rows, `${domain}|${search}`)
+  const { page, pager } = usePaged(rows, search)
   const selection = useSelection(rows.map((message) => message.id))
   const selected = [...selection.selected]
 
@@ -295,15 +293,14 @@ const HISTORY_COLUMNS = '@3xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(
 
 function History() {
   const t = useT()
-  const { domain } = useScope()
   const [params, setParams] = useSearchParams()
   const asked = Number(params.get('days'))
   const days = DAY_CHOICES.find((value) => value === asked) ?? 7
   const [search, setSearch] = useState('')
-  const load = useCallback(() => listQueueHistory(days, domain ?? undefined), [days, domain])
+  const load = useCallback(() => listQueueHistory(days), [days])
   const { data, error, reload } = useAdminLoad(load)
   const rows = (data ?? []).filter((delivery) => matches(search, delivery.to, delivery.from, delivery.subject))
-  const { page, pager } = usePaged(rows, `${days}|${domain}|${search}`)
+  const { page, pager } = usePaged(rows, `${days}|${search}`)
   const failed = (data ?? []).filter((delivery) => !delivery.delivered).length
 
   return (

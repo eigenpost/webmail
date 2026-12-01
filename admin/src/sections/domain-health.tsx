@@ -7,7 +7,7 @@
 import { useCallback, type ReactNode } from 'react'
 import { getDomainRecords } from '@imapio/api'
 import type { DomainCheck } from '@imapio/api/types'
-import { REQUIRED, failing, lastResult, type CheckState } from '@/sections/domain-checks'
+import { REQUIRED, failing, type CheckState } from '@/sections/domain-checks'
 import { Button } from '@imapio/ui/components/button'
 import { Notice } from '@imapio/ui/components/notice'
 import { Skeleton } from '@imapio/ui/components/skeleton'
@@ -81,14 +81,15 @@ function PanelSkeleton({ rows }: { rows: number }) {
 }
 
 /** The checks first, then every record. */
-export function DomainHealth({ domain, state }: { domain: string; state: CheckState | undefined }) {
+export function DomainHealth({ domain, state, status }: { domain: string; state: CheckState; status?: ReactNode }) {
   const t = useT()
   const load = useCallback(() => getDomainRecords(domain), [domain])
   const records = useAdminLoad(load)
   const lines = (records.data?.records ?? []).map((line) => parseRecordLine(line, domain)).filter((line) => line !== null)
-  const result = lastResult(state)
-  const checks = result?.checks ?? []
-  const checking = state === undefined || state.status === 'checking'
+  const checks = state.data?.checks ?? []
+  const checking = state.checking
+  // Skeletons only while there is no result at all yet.
+  const nothingYet = state.data === null || (state.data.checkedAt === null && checks.length === 0)
   // Required problems first, then the optional ones, then warnings; what passed folds into one line.
   const problems = [
     ...checks.filter((check) => failing(check) && REQUIRED.has(check.area)),
@@ -105,9 +106,11 @@ export function DomainHealth({ domain, state }: { domain: string; state: CheckSt
           id="domain-checks"
           title={t('admin.health.title')}
           count={checks.length > 0 ? t('admin.health.passedOf', { passed: formatCount(okCount), total: formatCount(checks.length) }) : undefined}
-        />
-        {state?.status === 'failed' && <Notice tone="danger">{adminErrorText(state.error, 'admin.records.checkFailed')}</Notice>}
-        {result === null && checking && <PanelSkeleton rows={3} />}
+        >
+          {status}
+        </SectionHeading>
+        {state.error !== null && <Notice tone="danger">{adminErrorText(state.error, 'admin.records.checkFailed')}</Notice>}
+        {nothingYet && checking && state.error === null && <PanelSkeleton rows={3} />}
         {checks.length > 0 && (
           <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
             {[...problems, ...warnings].map((check) => (
@@ -130,10 +133,8 @@ export function DomainHealth({ domain, state }: { domain: string; state: CheckSt
         )}
       </section>
 
-      <section className="flex flex-col gap-2" aria-labelledby="domain-records">
-        <h2 id="domain-records" className="sr-only">
-          {t('admin.records.title')}
-        </h2>
+      <section className="flex flex-col gap-3" aria-labelledby="domain-records">
+        <SectionHeading id="domain-records" title={t('admin.records.title')} />
         {records.error !== null && (
           <Notice
             tone="danger"

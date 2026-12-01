@@ -1,25 +1,28 @@
 /**
- * The admin app's first page: what needs attention, each linking to the page where it's fixed, then
- * the counts, each a link to its page. The server answers from what it already knows, so this never
- * waits on DNS. With a domain chosen in the top bar, the domain items are only that domain's; the rest
- * concern the whole server. An administrator without two-factor is one of them too: the overview
- * doesn't carry it, so it is read from the people list here.
+ * The admin app's first page, about the whole server: the counts, each a link to its page; then, side by
+ * side on a wide screen, what needs attention (each linking to where it's fixed) and the domains, beside
+ * the latest activity, failed sign-ins and the outgoing queue. The server answers from what it already
+ * knows, so this never waits on DNS. An administrator without two-factor needs attention too: the
+ * overview doesn't carry it, so it is read from the people list here.
  */
 import { Link } from 'react-router'
 import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon } from 'lucide-react'
-import { getOverview, listUsers } from '@imapio/api'
+import { listActivity, getOverview, listQueue, listSignIns, listUsers } from '@imapio/api'
 import type { AdminOverview } from '@imapio/api/types'
 import type { AdminDomain, AttentionItem } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { cn } from '@imapio/ui/lib/utils'
-import { AdminLoadError, Page, PageHeader, SectionHeading, StatusBadge } from '@/sections/admin-shared'
-import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
+import { Age, AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, SectionHeading, StatusBadge, Time } from '@/sections/admin-shared'
+import { activityText } from '@/sections/activity-text'
+import { ResultBadge } from '@/sections/sign-ins-section'
+import { domainStatus } from '@/sections/domain-checks'
 import { RefreshButton } from '@/data-table'
 import { useAdminLoad } from '@/use-admin'
 import { useBundled } from '@/app-info-state'
-import { useDomains, useScope, useScopedPath } from '@/scope-state'
+import { DOMAIN_HOME, domainPath, useDomains } from '@/domains-state'
 import { formatCount } from '@/format'
 import { useT, type Translate } from '@/i18n'
+import type { ReactNode } from 'react'
 
 const DOMAIN_KINDS = new Set(['domain_not_ready', 'domain_unchecked'])
 
@@ -39,7 +42,7 @@ async function overviewWithoutServer(): Promise<AdminOverview> {
 /** The page an item is fixed on, and its line. An unknown kind still links somewhere sensible. */
 function describe(item: AttentionItem, t: Translate): { to: string; text: string } {
   const target = item.target ?? ''
-  const domainPage = `/domains?domain=${encodeURIComponent(target)}`
+  const domainPage = domainPath(target, 'checks')
   switch (item.kind) {
     case 'domain_not_ready':
       return {
@@ -62,19 +65,22 @@ function describe(item: AttentionItem, t: Translate): { to: string; text: string
   }
 }
 
+/** How many rows each side list shows; its heading links to the whole list. */
+const SIDE_ROWS = 5
+
+const ROW_LINK = 'flex min-h-11 items-center gap-3 px-3 py-2.5 text-sm outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
+
 export function OverviewSection() {
   const t = useT()
   const bundled = useBundled()
   const overview = useAdminLoad(bundled === undefined ? null : bundled ? getOverview : overviewWithoutServer)
   const { data: domains } = useDomains()
-  const { domain } = useScope()
-  const scoped = useScopedPath()
   const { data, error, reload } = overview
   // A failed people list only costs this one item; the load logs it.
   const users = useAdminLoad(listUsers)
   const unprotected = (users.data ?? []).filter((user) => user.administrator && !user.twoFactor)
 
-  const attention = (data?.attention ?? []).filter((item) => domain === null || !DOMAIN_KINDS.has(item.kind) || item.target === domain)
+  const attention = data?.attention ?? []
   const count = attention.length + unprotected.length
   const failing = data?.attention.find((item) => item.kind === 'queue_failing')?.count ?? 0
 
@@ -82,8 +88,8 @@ export function OverviewSection() {
   const counts = data
     ? [
         { label: t('admin.section.domains'), value: data.counts.domains, to: '/domains', mail: true },
-        { label: t('admin.section.mailboxes'), value: data.counts.mailboxes, to: '/mailboxes', mail: true },
-        { label: t('admin.overview.aliases'), value: data.counts.aliases, to: '/addresses', mail: true },
+        { label: t('admin.section.mailboxes'), value: data.counts.mailboxes, to: '/domains', mail: true },
+        { label: t('admin.overview.aliases'), value: data.counts.aliases, to: '/domains', mail: true },
         { label: t('admin.overview.administrators'), value: data.counts.administrators, to: '/users?role=administrators', mail: false },
         { label: t('admin.overview.waiting'), value: data.counts.queued, to: '/outgoing', failing, mail: true },
       ].filter((count) => bundled !== false || !count.mail)
@@ -100,55 +106,27 @@ export function OverviewSection() {
       {data === null && error === null && (
         <div className="flex flex-col gap-6" role="status">
           <span className="sr-only">{t('admin.loading')}</span>
-          <Skeleton className="h-24 w-full" />
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {Array.from({ length: 5 }).map((_, i) => (
               <Skeleton key={i} className="h-20" />
             ))}
           </div>
+          <Skeleton className="h-24 w-full" />
         </div>
       )}
 
       {data !== null && (
         <>
-          <section aria-labelledby="overview-attention" className="flex flex-col gap-3">
-            <SectionHeading id="overview-attention" title={t('admin.overview.attention')} count={count > 0 ? formatCount(count) : undefined} />
-            {count === 0 ? (
-              <p className="flex items-center gap-2 rounded-lg border px-3 py-3 text-sm text-muted-foreground">
-                <CircleCheckIcon aria-hidden="true" className="size-4 text-success" />
-                {t('admin.overview.allClear')}
-              </p>
-            ) : (
-              <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
-                {attention.map((item, index) => (
-                  <AttentionRow key={`${item.kind}-${item.target ?? index}`} item={item} domains={domains} to={scoped} />
-                ))}
-                {unprotected.map((user) => (
-                  <li key={`two-factor-${user.id}`}>
-                    <Link
-                      to={scoped('/users?role=administrators')}
-                      className="flex min-h-11 items-center gap-3 px-3 py-2.5 text-sm outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                    >
-                      <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0 text-warning" />
-                      <span className="min-w-0 flex-1 break-words">{t('admin.attention.noTwoFactor', { address: user.address })}</span>
-                      <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
           <section aria-labelledby="overview-counts" className="flex flex-col gap-3">
             <h2 id="overview-counts" className="sr-only">
               {t('admin.overview.counts')}
             </h2>
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {counts.map((count) => (
-                <li key={count.to}>
+                <li key={count.label}>
                   {/* The whole tile is the link, so it is a large target on any screen. */}
                   <Link
-                    to={scoped(count.to)}
+                    to={count.to}
                     className="flex min-h-20 flex-col justify-between gap-2 rounded-lg border p-3 outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -166,28 +144,191 @@ export function OverviewSection() {
               ))}
             </ul>
           </section>
+
+          <div className="grid items-start gap-8 @5xl:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-8">
+              <section aria-labelledby="overview-attention" className="flex flex-col gap-3">
+                <SectionHeading id="overview-attention" title={t('admin.overview.attention')} count={count > 0 ? formatCount(count) : undefined} />
+                {count === 0 ? (
+                  <p className="flex items-center gap-2 rounded-lg border px-3 py-3 text-sm text-muted-foreground">
+                    <CircleCheckIcon aria-hidden="true" className="size-4 text-success" />
+                    {t('admin.overview.allClear')}
+                  </p>
+                ) : (
+                  <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
+                    {attention.map((item, index) => (
+                      <AttentionRow key={`${item.kind}-${item.target ?? index}`} item={item} domains={domains} />
+                    ))}
+                    {unprotected.map((user) => (
+                      <li key={`two-factor-${user.id}`}>
+                        <Link to="/users?role=administrators" className={ROW_LINK}>
+                          <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0 text-warning" />
+                          <span className="min-w-0 flex-1 break-words">{t('admin.attention.noTwoFactor', { address: user.address })}</span>
+                          <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+              {bundled === true && <DomainsPanel domains={domains} />}
+            </div>
+            <div className="flex min-w-0 flex-col gap-8">
+              <ActivityPanel />
+              {bundled === true && <SignInsPanel />}
+              {bundled === true && <QueuePanel />}
+            </div>
+          </div>
         </>
       )}
     </Page>
   )
 }
 
-function AttentionRow({ item, domains, to }: { item: AttentionItem; domains: AdminDomain[] | null; to: (path: string) => string }) {
+/** A side list: its heading with a link to the whole page, then a few rows. */
+function Panel({ id, title, to, loading, error, empty, children }: { id: string; title: string; to: string; loading: boolean; error: boolean; empty: string | null; children: ReactNode }) {
   const t = useT()
-  const { to: path, text } = describe(item, t)
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <SectionHeading id={id} title={title}>
+        <Link to={to} className="rounded-sm text-sm text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+          {t('admin.overview.viewAll')}
+        </Link>
+      </SectionHeading>
+      {loading && <AdminListSkeleton rows={3} />}
+      {error && <p className="text-sm text-destructive">{t('admin.overview.panelFailed')}</p>}
+      {empty !== null && <EmptyLine>{empty}</EmptyLine>}
+      {!loading && !error && empty === null && <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">{children}</ul>}
+    </section>
+  )
+}
+
+function DomainsPanel({ domains }: { domains: AdminDomain[] | null }) {
+  const t = useT()
+  return (
+    <Panel
+      id="overview-domains"
+      title={t('admin.section.domains')}
+      to="/domains"
+      loading={domains === null}
+      error={false}
+      empty={domains !== null && domains.length === 0 ? t('admin.domains.none') : null}
+    >
+      {(domains ?? []).map((domain) => {
+        const status = domainStatus(domain, t)
+        return (
+          <li key={domain.domain}>
+            <Link to={domainPath(domain.domain, DOMAIN_HOME)} className={ROW_LINK}>
+              <span className="min-w-0 flex-1 truncate font-medium">{domain.domain}</span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">
+                {t('admin.overview.mailboxCount', { count: domain.mailboxes })}
+              </span>
+              <StatusBadge tone={status.tone}>{status.text}</StatusBadge>
+              <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+            </Link>
+          </li>
+        )
+      })}
+    </Panel>
+  )
+}
+
+const loadActivity = () => listActivity()
+
+function ActivityPanel() {
+  const t = useT()
+  const { data, error } = useAdminLoad(loadActivity)
+  const entries = (data?.entries ?? []).slice(0, SIDE_ROWS)
+  return (
+    <Panel
+      id="overview-activity"
+      title={t('admin.overview.recentActivity')}
+      to="/activity"
+      loading={data === null && error === null}
+      error={error !== null}
+      empty={data !== null && entries.length === 0 ? t('admin.activity.none') : null}
+    >
+      {entries.map((entry) => (
+        <li key={entry.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2.5 text-sm">
+          <span className="font-medium">{activityText(entry, t)}</span>
+          <span className="min-w-0 flex-1 break-all text-muted-foreground">{entry.target}</span>
+          <Age at={entry.at} className="text-xs text-muted-foreground" />
+        </li>
+      ))}
+    </Panel>
+  )
+}
+
+const loadFailedSignIns = () => listSignIns('failed')
+
+function SignInsPanel() {
+  const t = useT()
+  const { data, error } = useAdminLoad(loadFailedSignIns)
+  const rows = (data ?? []).slice(0, SIDE_ROWS)
+  return (
+    <Panel
+      id="overview-sign-ins"
+      title={t('admin.overview.failedSignIns')}
+      to="/sign-ins"
+      loading={data === null && error === null}
+      error={error !== null}
+      empty={data !== null && rows.length === 0 ? t('admin.signIns.noneFailed') : null}
+    >
+      {rows.map((signIn, index) => (
+        <li key={`${signIn.address}-${signIn.at}-${index}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2.5 text-sm">
+          <span className="min-w-0 flex-1 break-all">{signIn.address || '–'}</span>
+          <ResultBadge result={signIn.result} />
+          <Time at={signIn.at} className="text-xs text-muted-foreground" />
+        </li>
+      ))}
+    </Panel>
+  )
+}
+
+const loadQueue = () => listQueue()
+
+function QueuePanel() {
+  const t = useT()
+  const { data, error } = useAdminLoad(loadQueue)
+  const rows = (data ?? []).slice(0, SIDE_ROWS)
+  return (
+    <Panel
+      id="overview-queue"
+      title={t('admin.overview.queue')}
+      to="/outgoing"
+      loading={data === null && error === null}
+      error={error !== null}
+      empty={data !== null && rows.length === 0 ? t('admin.overview.queueEmpty') : null}
+    >
+      {rows.map((message) => (
+        <li key={message.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2.5 text-sm">
+          <span className="min-w-0 flex-1 break-all">{message.to}</span>
+          {message.held ? (
+            <StatusBadge tone="neutral">{t('admin.outgoing.held')}</StatusBadge>
+          ) : message.lastError !== null ? (
+            <StatusBadge tone="warning">{t('admin.overview.retrying')}</StatusBadge>
+          ) : null}
+          <Time at={message.queuedAt} className="text-xs text-muted-foreground" />
+        </li>
+      ))}
+    </Panel>
+  )
+}
+
+function AttentionRow({ item, domains }: { item: AttentionItem; domains: AdminDomain[] | null }) {
+  const t = useT()
+  const { to, text } = describe(item, t)
   const checkedAt = DOMAIN_KINDS.has(item.kind) ? (domains?.find((domain) => domain.domain === item.target)?.checkedAt ?? null) : null
   const severe = item.kind === 'domain_not_ready' || item.kind === 'blocklisted' || item.kind === 'queue_failing'
-  // A domain link names its domain already; other links keep the domain chosen in the top bar.
-  const href = path.includes('?domain=') ? path : to(path)
   return (
     <li>
-      <Link to={href} className="flex min-h-11 items-center gap-3 px-3 py-2.5 text-sm outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+      <Link to={to} className={ROW_LINK}>
         <CircleAlertIcon aria-hidden="true" className={cn('size-4 shrink-0', severe ? 'text-destructive' : 'text-warning')} />
         <span className="min-w-0 flex-1 break-words">{text}</span>
         {checkedAt !== null && (
-          <time dateTime={checkedAt} title={formatFullDate(checkedAt)} className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">
-            {t('admin.checkedAt', { time: formatMessageDate(checkedAt) })}
-          </time>
+          <span className="shrink-0 text-xs text-muted-foreground max-sm:hidden">
+            {t('admin.domains.checkedAge')} <Age at={checkedAt} />
+          </span>
         )}
         <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
       </Link>

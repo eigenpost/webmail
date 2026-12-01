@@ -35,3 +35,19 @@ export function formatClock(at: Date): string {
   const locale = formatLocale()
   return new Intl.DateTimeFormat(locale, timeOptions(locale)).format(at)
 }
+
+const AGE_UNITS: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
+  ['day', 86_400_000],
+  ['hour', 3_600_000],
+  ['minute', 60_000],
+]
+
+/** How long ago `at` was, in words ("5 min. ago"), in the language showing. */
+export function formatAge(at: string, now: number = Date.now()): string {
+  const elapsed = Date.parse(at) - now
+  const format = new Intl.RelativeTimeFormat(formatLocale(), { numeric: 'auto', style: 'short' })
+  for (const [unit, size] of AGE_UNITS) {
+    if (Math.abs(elapsed) >= size) return format.format(Math.round(elapsed / size), unit)
+  }
+  return format.format(0, 'minute')
+}

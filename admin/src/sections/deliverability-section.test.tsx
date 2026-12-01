@@ -1,4 +1,4 @@
-/** Deliverability: blocklists, listed first; DMARC and TLS reports per sender, per domain or added up. */
+/** Deliverability: blocklists, listed first; DMARC and TLS reports per sender, added up over every domain. */
 import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDeliverabilityReports, listBlocklists, listDomains } from '@imapio/api'
@@ -35,24 +35,7 @@ describe('Deliverability', () => {
     expect(await screen.findByText('The mail server checks no blocklists')).toBeInTheDocument()
   })
 
-  it('shows the chosen domain’s DMARC reports, senders with failures first', async () => {
-    vi.mocked(getDeliverabilityReports).mockResolvedValue({
-      dmarc: [
-        { reporter: 'a.example.com', messages: 10, passed: 10, failed: 0 },
-        { reporter: 'b.example.com', messages: 5, passed: 3, failed: 2 },
-      ],
-      tls: [{ reporter: 'c.example.com', succeeded: 7, failed: 0 }],
-    })
-    renderPage(<DeliverabilitySection />, '/deliverability?domain=example.org')
-    const dmarc = await screen.findByRole('table', { name: 'DMARC reports, last 30 days' })
-    expect(getDeliverabilityReports).toHaveBeenCalledWith('example.org', 30)
-    expect(getDeliverabilityReports).toHaveBeenCalledTimes(1)
-    const rows = within(dmarc).getAllByRole('row').slice(1)
-    expect(rows[0]).toHaveTextContent('b.example.com')
-    expect(screen.getByRole('table', { name: 'TLS reports, last 30 days' })).toHaveTextContent('c.example.com')
-  })
-
-  it('adds up every domain’s reports per sender with All domains', async () => {
+  it('adds up every domain’s reports per sender', async () => {
     vi.mocked(getDeliverabilityReports).mockResolvedValue({ dmarc: [{ reporter: 'a.example.com', messages: 4, passed: 3, failed: 1 }], tls: [] })
     renderPage(<DeliverabilitySection />, '/deliverability')
     const dmarc = await screen.findByRole('table', { name: 'DMARC reports, last 30 days' })

@@ -103,13 +103,6 @@ describe('Outgoing mail: waiting', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(queueAction).toHaveBeenCalledWith('remove', ['1', '2', '3']))
   })
-
-  it('asks only for the chosen domain’s messages', async () => {
-    renderPage(<OutgoingSection />, '/outgoing?domain=example.org')
-    await waiting()
-    expect(listQueue).toHaveBeenCalledWith('example.org')
-    expect(listQueueHistory).toHaveBeenCalledWith(7, 'example.org')
-  })
 })
 
 describe('Outgoing mail: finished', () => {
@@ -133,6 +126,6 @@ describe('Outgoing mail: finished', () => {
     const user = setup()
     renderPage(<OutgoingSection />, '/outgoing')
     await user.click(await screen.findByRole('button', { name: '30 days' }))
-    await waitFor(() => expect(listQueueHistory).toHaveBeenCalledWith(30, undefined))
+    await waitFor(() => expect(listQueueHistory).toHaveBeenCalledWith(30))
   })
 })

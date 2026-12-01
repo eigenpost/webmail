@@ -47,8 +47,8 @@ describe('brand choice: address brand x person brand', () => {
   const person: Brand = { name: 'Person Co', light: null, dark: null }
   const earlier: Brand = { name: 'Earlier Co', light: null, dark: null }
 
-  // One row per line of docs/api/pages-and-branding.md#test-vectors-brand-choice. "No one signed in" is the sign-out call;
-  // at an address without a brand the page load reads the stored copy, which /brand.js covers.
+  // One row per line of docs/api/pages-and-branding.md#test-vectors-brand-choice. "No one signed in" is the sign-out call,
+  // which forgets the copy; on a page load before sign-in the stored copy is read by /brand.js, which covers those rows.
   const rows: {
     row: string
     host: Brand | null
@@ -57,7 +57,7 @@ describe('brand choice: address brand x person brand', () => {
     stored: Brand | null
   }[] = [
     { row: 'branded address, no one signed in', host, signedIn: 'none', shown: host, stored: null },
-    { row: 'branded address, person with another brand', host, signedIn: person, shown: host, stored: null },
+    { row: 'branded address, person with another brand', host, signedIn: person, shown: person, stored: person },
     { row: 'branded address, person without a brand', host, signedIn: null, shown: host, stored: null },
     { row: 'unbranded address, person with a brand', host: null, signedIn: person, shown: person, stored: person },
     { row: 'unbranded address, person without a brand', host: null, signedIn: null, shown: null, stored: null },

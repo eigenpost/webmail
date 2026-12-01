@@ -1,4 +1,4 @@
-/** Sign-in providers: an unset one folded to Set up; Test, Save with the refusal on its field, Remove. */
+/** Sign-in providers: an unset one folded to Set up; a set-up one's steps under Change; Test, then Save with the refusal on its field, Remove. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -53,33 +53,42 @@ describe('Sign-in providers', () => {
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google', source: 'file', configured: true, clientId: 'abc' })])
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
     renderPage(<ProvidersSection />, '/providers')
+    await user.click(await screen.findByRole('button', { name: 'Change' }))
     const test = await screen.findByRole('button', { name: 'Test' })
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     expect(test).toBeDisabled()
     expect(test).toHaveAccessibleDescription('Enter the client secret')
     await user.type(screen.getByLabelText('Client secret'), 's3cret')
     await user.click(test)
     await waitFor(() => expect(testProvider).toHaveBeenCalledWith('google', { clientId: 'abc', tenant: null, secret: 's3cret' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Works')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
   it('names a refused secret on its field when saving', async () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google', source: 'file', configured: true, clientId: 'abc' })])
+    vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
     vi.mocked(putProvider).mockRejectedValue(new ApiError({ status: 422, code: 'provider_test_failed', message: 'refused', problem: 'secret' }))
     renderPage(<ProvidersSection />, '/providers')
+    await user.click(await screen.findByRole('button', { name: 'Change' }))
     await user.type(await screen.findByLabelText('Client secret'), 'wrong')
+    await user.click(screen.getByRole('button', { name: 'Test' }))
+    await screen.findByRole('status')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Google refused this secret.')
     expect(screen.getByLabelText('Client secret')).toHaveAttribute('aria-invalid', 'true')
   })
 
   it('keeps a stored secret unseen: says when it was set, with Replace', async () => {
+    const user = setup()
     vi.mocked(listProviders).mockResolvedValue([
       provider({ provider: 'google', source: 'dashboard', configured: true, clientId: 'abc', secretSetAt: '2026-11-01T10:00:00Z' }),
     ])
     renderPage(<ProvidersSection />, '/providers')
     expect(await screen.findByText(/^Set on /)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Replace' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Change' }))
+    expect(await screen.findByRole('button', { name: 'Replace' })).toBeInTheDocument()
   })
 
   it('removes settings made here after asking; Remove is disabled with why when nothing is set here', async () => {

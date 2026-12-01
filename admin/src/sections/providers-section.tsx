@@ -1,13 +1,15 @@
 /**
- * The admin app's Sign-in providers page: Google and Microsoft sign-in set up from here. A provider
- * not set up is one line with Set up; open, its card has the redirect address to paste into the
- * provider's console, a link to it, and the client id and secret pasted back. Save tests first; a
- * refused id or secret is named on its field. The secret is write-only: once set, the card says when,
- * with Replace. Every button that can't be used says why beside it.
+ * The admin app's Sign-in providers page: Google and Microsoft sign-in set up from here, as numbered
+ * steps: open the provider's console, copy the redirect addresses into it, paste the client id and
+ * secret (and Microsoft's tenant) back, test, then save. Save waits for a passing test; a refused id or
+ * secret is named on its field. The last step is a note to copy for each client's IT administrator, who
+ * allows the app in their organization. A provider set up shows how it stands, the note, and the steps
+ * folded under Change. The secret is write-only: once set, the card says when, with Replace. Every button
+ * that can't be used says why beside it.
  */
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { CopyIcon, ExternalLinkIcon } from 'lucide-react'
-import { AdminListSkeleton, AdminLoadError, Page, PageHeader, StatusBadge } from '@/sections/admin-shared'
+import { AdminListSkeleton, AdminLoadError, CopyButton, Disclosure, Facts, Page, PageHeader, StatusBadge } from '@/sections/admin-shared'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,7 +34,7 @@ import { ApiError, deleteProvider, listProviders, putProvider, testProvider } fr
 import type { AdminProvider, AdminSettingSource, ProviderProblem, ProviderSettings, SignInProvider } from '@imapio/api/types'
 import { formatFullDate } from '@imapio/i18n/format-date'
 import { SIGN_IN_PROVIDERS } from '@imapio/session/provider-sign-in'
-import { useT, type TranslationKey } from '@/i18n'
+import { useT, type Translate, type TranslationKey } from '@/i18n'
 
 const PROVIDER_NAME: Record<SignInProvider, TranslationKey> = {
   google: 'admin.providers.google',
@@ -45,8 +47,41 @@ const SOURCE_TEXT: Record<AdminSettingSource, TranslationKey> = {
   none: 'admin.source.none',
 }
 
-/** Microsoft's two shared tenants; anything else is one tenant's id. */
+/** Microsoft's shared tenants; anything else is one organization's tenant id. */
 type TenantChoice = 'common' | 'organizations' | 'id'
+
+/** The note for a client's IT administrator, which allows the app in their organization. */
+function adminNote(provider: SignInProvider, clientId: string, tenant: string | null, t: Translate): string {
+  if (provider === 'google') return t('admin.providers.note.google', { clientId })
+  // A shared tenant asks any organization's administrator; a tenant id asks that one's.
+  const authority = tenant === null || tenant === 'common' || tenant === 'organizations' || tenant === '' ? 'organizations' : tenant
+  const link = `https://login.microsoftonline.com/${encodeURIComponent(authority)}/adminconsent?client_id=${encodeURIComponent(clientId)}`
+  return t('admin.providers.note.microsoft', { link })
+}
+
+/** One numbered step: its number, a short label, then what to do. */
+function Step({ number, label, children }: { number: number; label: string; children: ReactNode }) {
+  return (
+    <li className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 gap-y-2">
+      <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums">
+        {number}
+      </span>
+      <h3 className="self-center text-sm font-semibold">{label}</h3>
+      <div className="col-start-2 flex min-w-0 flex-col gap-3">{children}</div>
+    </li>
+  )
+}
+
+/** The note for the IT administrator, ready to copy. */
+function AdminNote({ text }: { text: string }) {
+  const t = useT()
+  return (
+    <div className="flex items-start gap-1 rounded-md bg-muted/60 py-1 ps-2.5 pe-1">
+      <p className="min-w-0 flex-1 py-1 text-sm break-words whitespace-pre-wrap">{text}</p>
+      <CopyButton text={text} label={t('admin.providers.copyNote')} />
+    </div>
+  )
+}
 
 export function ProvidersSection() {
   const t = useT()
@@ -116,7 +151,7 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   const microsoft = settings.provider === 'microsoft'
   const name = t(PROVIDER_NAME[settings.provider])
 
-  const storedTenant = settings.tenant ?? 'common'
+  const storedTenant = settings.tenant ?? 'organizations'
   const [clientId, setClientId] = useState(settings.clientId ?? '')
   const [secret, setSecret] = useState('')
   const [replacing, setReplacing] = useState(settings.secretSetAt === null)
@@ -196,17 +231,23 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   }
 
   const tenantChoices: Array<{ value: TenantChoice; label: string }> = [
-    { value: 'common', label: t('admin.providers.tenantCommon') },
+    // Kept as a choice only where it is already set: any work account is "organizations" now.
+    ...(storedTenant === 'common' ? [{ value: 'common' as const, label: t('admin.providers.tenantCommon') }] : []),
     { value: 'organizations', label: t('admin.providers.tenantOrganizations') },
     { value: 'id', label: t('admin.providers.tenantId') },
   ]
   const fromDashboard = settings.source === 'dashboard'
+  const sourceBadge = (
+    <StatusBadge tone={settings.configured ? 'good' : 'neutral'}>
+      {settings.configured ? t('admin.providers.isSetUp') : t(SOURCE_TEXT[settings.source])}
+    </StatusBadge>
+  )
 
   if (!expanded) {
     return (
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
-          <CardTitle>
+          <CardTitle className="text-lg font-semibold tracking-tight">
             <h2>{name}</h2>
           </CardTitle>
           <StatusBadge tone="neutral">{t(SOURCE_TEXT[settings.source])}</StatusBadge>
@@ -218,50 +259,48 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
     )
   }
 
-  return (
-    <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
-        <CardTitle>
-          <h2>{name}</h2>
-        </CardTitle>
-        <StatusBadge tone={settings.configured ? 'good' : 'neutral'}>{t(SOURCE_TEXT[settings.source])}</StatusBadge>
-      </CardHeader>
-      <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={(event) => void handleSave(event)}>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">{t('admin.providers.redirects')}</span>
-            <ul className="flex flex-col gap-1">
-              {shownRedirects(settings.redirectUris).map((uri) => (
-                <li key={uri} className="flex items-start gap-1 rounded-md bg-muted/60 py-1 ps-2.5 pe-1">
-                  <code dir="ltr" className="min-w-0 flex-1 py-1 font-mono text-xs break-all">
-                    {uri}
-                  </code>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="shrink-0"
-                    aria-label={t('admin.providers.copyRedirect')}
-                    onClick={() => void copy(uri)}
-                  >
-                    <CopyIcon />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            <a
-              href={settings.consoleUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonVariants({ variant: 'outline', size: 'sm', className: 'self-start' })}
-            >
-              {t('admin.providers.openConsole', { provider: name })}
-              <ExternalLinkIcon data-icon="inline-end" className="rtl:-scale-x-100" />
-            </a>
-          </div>
+  const typedClientId = clientId.trim()
+  const note = typedClientId === '' ? null : adminNote(settings.provider, typedClientId, tenant, t)
+  const storedNote = settings.clientId === null ? null : adminNote(settings.provider, settings.clientId, settings.tenant, t)
 
-          {formError !== null && <Notice tone="danger">{formError}</Notice>}
+  const steps = (
+    <form onSubmit={(event) => void handleSave(event)}>
+      <ol className="flex flex-col gap-6">
+        <Step number={1} label={t('admin.providers.step.console')}>
+          <a
+            href={settings.consoleUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonVariants({ variant: 'outline', size: 'sm', className: 'self-start' })}
+          >
+            {t('admin.providers.openConsole', { provider: name })}
+            <ExternalLinkIcon data-icon="inline-end" className="rtl:-scale-x-100" />
+          </a>
+        </Step>
 
+        <Step number={2} label={t('admin.providers.step.redirects')}>
+          <ul aria-label={t('admin.providers.redirects')} className="flex flex-col gap-1">
+            {shownRedirects(settings.redirectUris).map((uri) => (
+              <li key={uri} className="flex items-start gap-1 rounded-md bg-muted/60 py-1 ps-2.5 pe-1">
+                <code dir="ltr" className="min-w-0 flex-1 py-1 font-mono text-xs break-all">
+                  {uri}
+                </code>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0"
+                  aria-label={t('admin.providers.copyRedirect')}
+                  onClick={() => void copy(uri)}
+                >
+                  <CopyIcon />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Step>
+
+        <Step number={3} label={microsoft ? t('admin.providers.step.pasteMicrosoft') : t('admin.providers.step.paste')}>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-client`}>{t('admin.providers.clientId')}</Label>
             <Input
@@ -386,56 +425,111 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
               )}
             </div>
           )}
+        </Step>
 
+        <Step number={4} label={t('admin.providers.step.test')}>
+          {formError !== null && <Notice tone="danger">{formError}</Notice>}
           {tested && (
             <p role="status" className="text-sm text-success">
               {t('admin.providers.works')}
             </p>
           )}
-
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-            <span className="flex items-center gap-2">
-              <UnavailableIf reason={offlineReason}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy !== null || missingSecret}
-                  aria-describedby={missingSecret ? `${id}-test-reason` : undefined}
-                  onClick={() => void handleTest()}
-                >
-                  {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
-                </Button>
-              </UnavailableIf>
-              {missingSecret && (
-                <span id={`${id}-test-reason`} className="text-xs text-muted-foreground">
-                  {t('admin.providers.enterSecret')}
-                </span>
-              )}
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
             <UnavailableIf reason={offlineReason}>
-              <Button type="submit" disabled={busy !== null}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy !== null || missingSecret}
+                aria-describedby={missingSecret ? `${id}-test-reason` : undefined}
+                onClick={() => void handleTest()}
+              >
+                {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
+              </Button>
+            </UnavailableIf>
+            <UnavailableIf reason={offlineReason}>
+              <Button type="submit" disabled={busy !== null || !tested} aria-describedby={tested ? undefined : `${id}-save-reason`}>
                 {busy === 'save' ? t('admin.saving') : t('admin.save')}
               </Button>
             </UnavailableIf>
-            <span className="flex items-center gap-2 sm:ms-auto">
-              {!fromDashboard && (
-                <span id={`${id}-remove-reason`} className="text-xs text-muted-foreground">
-                  {settings.source === 'none' ? t('admin.providers.nothingSet') : t('admin.notFromDashboard')}
-                </span>
-              )}
-              <Button
-                type="button"
-                variant="ghost"
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                disabled={!fromDashboard}
-                aria-describedby={fromDashboard ? undefined : `${id}-remove-reason`}
-                onClick={() => setRemoveOpen(true)}
-              >
-                {t('admin.removeEllipsis')}
-              </Button>
+            <span id={`${id}-test-reason`} className="text-xs text-muted-foreground">
+              {missingSecret ? t('admin.providers.enterSecret') : null}
             </span>
+            {!tested && !missingSecret && (
+              <span id={`${id}-save-reason`} className="text-xs text-muted-foreground">
+                {t('admin.providers.testFirst')}
+              </span>
+            )}
           </div>
-        </form>
+        </Step>
+
+        {!settings.configured && (
+          <Step number={5} label={t('admin.providers.step.note')}>
+            {note === null ? <p className="text-sm text-muted-foreground">{t('admin.providers.noteNeedsId')}</p> : <AdminNote text={note} />}
+          </Step>
+        )}
+      </ol>
+    </form>
+  )
+
+  const remove = (
+    <span className="flex items-center gap-2">
+      {!fromDashboard && (
+        <span id={`${id}-remove-reason`} className="text-xs text-muted-foreground">
+          {settings.source === 'none' ? t('admin.providers.nothingSet') : t('admin.notFromDashboard')}
+        </span>
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+        disabled={!fromDashboard}
+        aria-describedby={fromDashboard ? undefined : `${id}-remove-reason`}
+        onClick={() => setRemoveOpen(true)}
+      >
+        {t('admin.removeEllipsis')}
+      </Button>
+    </span>
+  )
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
+        <CardTitle className="text-lg font-semibold tracking-tight">
+          <h2>{name}</h2>
+        </CardTitle>
+        {sourceBadge}
+        {settings.configured && <span className="ms-auto">{remove}</span>}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-6">
+        {settings.configured ? (
+          <>
+            <Facts
+              items={[
+                { label: t('admin.providers.clientId'), value: <code dir="ltr" className="font-mono text-xs break-all">{settings.clientId ?? '–'}</code> },
+                {
+                  label: t('admin.providers.secret'),
+                  value: settings.secretSetAt === null ? '–' : t('admin.providers.setOn', { date: formatFullDate(settings.secretSetAt) }),
+                },
+                ...(microsoft ? [{ label: t('admin.providers.tenant'), value: settings.tenant ?? '–' }] : []),
+                { label: t('admin.providers.source'), value: t(SOURCE_TEXT[settings.source]) },
+              ]}
+            />
+            {storedNote !== null && (
+              <div className="flex flex-col gap-1.5">
+                <h3 className="text-sm font-semibold">{t('admin.providers.step.note')}</h3>
+                <AdminNote text={storedNote} />
+              </div>
+            )}
+            <Disclosure label={t('admin.providers.change')}>
+              <div className="pt-3">{steps}</div>
+            </Disclosure>
+          </>
+        ) : (
+          <>
+            {steps}
+            <div className="flex justify-end">{remove}</div>
+          </>
+        )}
       </CardContent>
 
       <AlertDialog open={removeOpen} onOpenChange={setRemoveOpen}>

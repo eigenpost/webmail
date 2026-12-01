@@ -1,4 +1,4 @@
-/** Activity: every change, newest first as the server sends it, filtered by person and domain, paged. */
+/** Activity: every change, newest first as the server sends it, filtered by person, paged. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,14 +46,7 @@ describe('Activity', () => {
     await waitFor(() => expect(person).not.toBeDisabled())
     await user.click(person)
     await user.click(await screen.findByRole('option', { name: 'bob@example.org' }))
-    await waitFor(() => expect(listActivity).toHaveBeenLastCalledWith({ user: 'u2', domain: undefined }))
-  })
-
-  it('filters by the domain chosen in the top bar', async () => {
-    vi.mocked(listActivity).mockResolvedValue({ entries: [], next: null })
-    renderPage(<ActivitySection />, '/activity?domain=example.org')
-    expect(await screen.findByText('No activity')).toBeInTheDocument()
-    expect(listActivity).toHaveBeenCalledWith({ user: undefined, domain: 'example.org' })
+    await waitFor(() => expect(listActivity).toHaveBeenLastCalledWith({ user: 'u2' }))
   })
 
   it('fetches the next entries when the pages run out', async () => {
@@ -65,7 +58,7 @@ describe('Activity', () => {
     await screen.findByRole('table', { name: 'Activity' })
     expect(screen.getByText('1–50 of 50+')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Next page' }))
-    await waitFor(() => expect(listActivity).toHaveBeenLastCalledWith({ user: undefined, domain: undefined, before: 151 }))
+    await waitFor(() => expect(listActivity).toHaveBeenLastCalledWith({ user: undefined, before: 151 }))
     expect(await screen.findByText('51–100 of 100')).toBeInTheDocument()
     expect(screen.getByText('d150.example.org')).toBeInTheDocument()
   })

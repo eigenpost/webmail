@@ -1,7 +1,7 @@
 /**
  * The admin app's Sign-ins page: the mail server's recent sign-in attempts, failed ones first, with the
  * address, where from and how, in plain words. Attempts come grouped as the server groups them, so one
- * row can stand for several. With a domain chosen in the top bar, only addresses at it. The stacked
+ * row can stand for several. The stacked
  * list is shared with a mailbox's panel.
  */
 import { useCallback, useState } from 'react'
@@ -12,7 +12,6 @@ import { AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, Segment
 import { DataCell, DataRow, DataTable, Pager, RefreshButton, SearchField } from '@/data-table'
 import { matches, usePaged } from '@/list-state'
 import { useAdminLoad } from '@/use-admin'
-import { useScope } from '@/scope-state'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
 
 const RESULTS: Record<string, TranslationKey> = {
@@ -61,7 +60,7 @@ function agentName(signIn: AdminSignIn, t: Translate): string {
   return agent.split(/[/\s]/)[0] || agent
 }
 
-function ResultBadge({ result }: { result: string }) {
+export function ResultBadge({ result }: { result: string }) {
   const t = useT()
   const key = RESULTS[result]
   return <StatusBadge tone={result === 'ok' ? 'good' : 'bad'}>{key === undefined ? result : t(key)}</StatusBadge>
@@ -102,15 +101,14 @@ const COLUMNS = '@3xl:grid-cols-[minmax(0,2fr)_9rem_minmax(0,1fr)_minmax(0,1fr)_
 
 export function SignInsSection() {
   const t = useT()
-  const { domain } = useScope()
   const [params, setParams] = useSearchParams()
   const all = params.get('show') === 'all'
   const [search, setSearch] = useState('')
-  const load = useCallback(() => listSignIns(all ? 'all' : 'failed', domain ?? undefined), [all, domain])
+  const load = useCallback(() => listSignIns(all ? 'all' : 'failed'), [all])
   const signIns = useAdminLoad(load)
   const { data, error, reload } = signIns
   const rows = (data ?? []).filter((signIn) => matches(search, signIn.address, signIn.remoteIp, signIn.userAgent))
-  const { page, pager } = usePaged(rows, `${all}|${domain}|${search}`)
+  const { page, pager } = usePaged(rows, `${all}|${search}`)
 
   return (
     <Page width="wide">

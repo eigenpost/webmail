@@ -1,9 +1,10 @@
 /**
  * The brand of the administrator's domain: a name, and optionally a logo and an accent, with the
- * sign-in card in miniature beside them; or skipped for the default look.
+ * sign-in card in miniature beside them; or skipped for the default look. A brand already given to the
+ * domain is changed; otherwise a new one is made and given to it.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
-import { getBrand, putBrand } from '@imapio/api'
+import { createBrand, listBrands, setBrandAssignments, updateBrand } from '@imapio/api'
 import type { AdminBrand } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
@@ -22,8 +23,9 @@ import { useT } from '@/i18n'
 export function BrandStep({ address, onDone, onBack }: { address: string | null; onDone: () => void; onBack: () => void }) {
   const t = useT()
   const domain = address === null ? null : domainOf(address)
-  const load = useCallback(() => getBrand(domain ?? ''), [domain])
+  const load = useCallback(() => listBrands(), [])
   const brand = useAdminLoad(domain ? load : null)
+  const current = brand.data?.find((item) => item.source === 'dashboard' && domain !== null && item.domains.includes(domain)) ?? null
   return (
     <SetupShell screen="brand" title={t('admin.setup.brand.title')}>
       {brand.error !== null ? (
@@ -45,17 +47,17 @@ export function BrandStep({ address, onDone, onBack }: { address: string | null;
       ) : domain === null || brand.data === null ? (
         <StepSkeleton />
       ) : (
-        <BrandForm domain={domain} brand={brand.data} onDone={onDone} onBack={onBack} />
+        <BrandForm domain={domain} brand={current} onDone={onDone} onBack={onBack} />
       )}
     </SetupShell>
   )
 }
 
-function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: AdminBrand; onDone: () => void; onBack: () => void }) {
+function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: AdminBrand | null; onDone: () => void; onBack: () => void }) {
   const t = useT()
   const id = useId()
-  const [name, setName] = useState(brand.name ?? '')
-  const [accent, setAccent] = useState(brand.accent ?? '')
+  const [name, setName] = useState(brand?.name ?? '')
+  const [accent, setAccent] = useState(brand?.accent ?? '')
   const [logo, setLogo] = useState<File | null>(null)
   const [logoError, setLogoError] = useState<string | null>(null)
   const [error, setError] = useState<{ field: 'name' | 'accent' | 'form'; text: string } | null>(null)
@@ -72,7 +74,7 @@ function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: A
     setPreview(url)
     return () => URL.revokeObjectURL(url)
   }, [logo])
-  const shownLogo = preview ?? brand.logoUrl ?? null
+  const shownLogo = preview ?? brand?.logoUrl ?? null
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -88,7 +90,13 @@ function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: A
     setBusy(true)
     setError(null)
     try {
-      await putBrand(domain, { name: name.trim(), accent: accent.trim() }, logo ?? undefined)
+      const fields = { name: name.trim(), accent: accent.trim() }
+      if (brand !== null) {
+        await updateBrand(brand.id, fields, logo ?? undefined)
+      } else {
+        const made = await createBrand(fields, logo ?? undefined)
+        await setBrandAssignments(made.id, { hosts: [], domains: [domain], users: [] })
+      }
       onDone()
     } catch (err) {
       setError({ field: 'form', text: setupErrorText(err, 'admin.brand.saveFailed') })

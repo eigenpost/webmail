@@ -14,12 +14,12 @@ import { TooltipProvider } from '@imapio/ui/components/tooltip'
 import { SessionProvider } from '@imapio/session/session-context'
 import { App } from '@/App'
 import { AppInfoContext } from '@/app-info-state'
-import { DomainsProvider } from '@/scope'
+import { DomainsProvider } from '@/domains-provider'
 
 export const ADMIN_ADDRESS = 'alice@example.org'
 
 export function domain(name: string, rest: Partial<AdminDomain> = {}): AdminDomain {
-  return { domain: name, ready: true, checkedAt: '2026-11-30T10:00:00Z', mailboxes: 0, disabled: false, catchAll: null, ...rest }
+  return { domain: name, ready: true, checkedAt: '2026-11-30T10:00:00Z', mailboxes: 0, disabled: false, catchAll: null, checking: false, ...rest }
 }
 
 /** The answers behind sign-in: setup done, an administrator signed in, the app's information, domains. */
@@ -59,11 +59,16 @@ export function pageLocation(): URL {
 
 /**
  * One page at `path`, in the frame it needs (router, notices, tooltips, the app's information and the
- * shared domain list); `bundled` is whether Imapio runs the mail server.
+ * shared domain list); `bundled` is whether Imapio runs the mail server, `route` the page's route pattern
+ * (`/domains/:domain/mailboxes`) where it reads from the address.
  */
-export function renderPage(page: ReactNode, path: string, { bundled = true, app = {} }: { bundled?: boolean; app?: Partial<AdminAppInfo> } = {}) {
+export function renderPage(
+  page: ReactNode,
+  path: string,
+  { bundled = true, app = {}, route = '*' }: { bundled?: boolean; app?: Partial<AdminAppInfo>; route?: string } = {},
+) {
   const info: AdminAppInfo = { webmailUrl: null, version: null, bundled, ...app }
-  router = createMemoryRouter([{ path: '*', element: page }], { initialEntries: [path] })
+  router = createMemoryRouter([{ path: route, element: page }], { initialEntries: [path] })
   return render(
     <TooltipProvider>
       <SessionProvider>

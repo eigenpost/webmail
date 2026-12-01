@@ -189,9 +189,11 @@ export {
   addAlias,
   updateAlias,
   deleteAlias,
-  getBrand,
-  putBrand,
+  listBrands,
+  createBrand,
+  updateBrand,
   deleteBrand,
+  setBrandAssignments,
   listProviders,
   testProvider,
   putProvider,
@@ -223,5 +225,6 @@ export {
   listImports,
   getImport,
   stopImport,
+  probeImport,
 } from './admin'
 export { getSetup, enterSetupCode, setupServer, setupAdministrator, finishSetup } from './setup'

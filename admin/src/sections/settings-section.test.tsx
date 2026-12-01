@@ -20,7 +20,8 @@ import {
 } from '@imapio/api'
 import type { MailServer, OperatorSettingKey, OperatorSettings } from '@imapio/api/types'
 import { domain, openOn, renderPage } from '@/test-render'
-import { SettingsSection } from '@/sections/settings-section'
+import { AccessSettingsSection, AdminAppSettingsSection, MailSettingsSection } from '@/sections/settings-section'
+import { KeysSection } from '@/sections/keys-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
@@ -71,8 +72,20 @@ afterEach(() => {
   openOn('http://localhost:3000/')
 })
 
-function render({ bundled = false }: { bundled?: boolean } = {}) {
-  return renderPage(<SettingsSection />, '/settings', { bundled, app: { publicAddresses: { ipv4: '203.0.113.10', ipv6: null } } })
+const PAGES = { access: AccessSettingsSection, mail: MailSettingsSection, adminApp: AdminAppSettingsSection, keys: KeysSection }
+
+/** One Settings page, or all of them one after another. */
+function render({ bundled = false, page }: { bundled?: boolean; page?: keyof typeof PAGES } = {}) {
+  const shown = page === undefined ? Object.values(PAGES) : [PAGES[page]]
+  return renderPage(
+    <>
+      {shown.map((Page, index) => (
+        <Page key={index} />
+      ))}
+    </>,
+    '/settings',
+    { bundled, app: { publicAddresses: { ipv4: '203.0.113.10', ipv6: null } } },
+  )
 }
 
 function card(name: string) {
@@ -80,15 +93,16 @@ function card(name: string) {
 }
 
 describe('Settings: the cards', () => {
-  it('groups the cards under Access, Mail and Admin app', async () => {
-    render()
-    for (const [group, cards] of [
-      ['Access', ['Who may sign in', 'Mailboxes people may add', 'Assistants']],
-      ['Mail', ['Mail servers', "Sender of Imapio's mail", 'Webmail address']],
-      ['Admin app', ['Admin app addresses', 'Keys']],
+  it('puts the cards on the Access, Mail and Admin app pages', async () => {
+    for (const [page, title, cards] of [
+      ['access', 'Access', ['Who may sign in', 'Mailboxes people may add', 'Assistants']],
+      ['mail', 'Mail', ['Mail servers', "Sender of Imapio's mail", 'Webmail address']],
+      ['adminApp', 'Admin app', ['Admin app addresses']],
     ] as const) {
-      const region = await screen.findByRole('region', { name: group })
-      for (const name of cards) expect(within(region).getByRole('region', { name })).toBeInTheDocument()
+      const { unmount } = render({ page })
+      expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+      for (const name of cards) expect(await screen.findByRole('region', { name })).toBeInTheDocument()
+      unmount()
     }
   })
 
@@ -335,8 +349,8 @@ describe('Settings: the admin app’s addresses', () => {
 
 describe('Settings: keys', () => {
   it('lists the keys by when they were made, the active one marked', async () => {
-    render()
-    const keys = await card('Keys')
+    render({ page: 'keys' })
+    const keys = document.body
     const list = await within(keys).findByRole('list', { name: 'Keys' })
     const items = within(list).getAllByRole('listitem')
     expect(items[0]).toHaveTextContent(/Created.*k2.*Active/)
@@ -346,8 +360,8 @@ describe('Settings: keys', () => {
   it('rotates after a confirm that says what happens to stored secrets', async () => {
     const user = setup()
     vi.mocked(rotateKeys).mockResolvedValue(undefined)
-    render()
-    const keys = await card('Keys')
+    render({ page: 'keys' })
+    const keys = document.body
     await within(keys).findByRole('list', { name: 'Keys' })
     await user.click(within(keys).getByRole('button', { name: 'Rotate' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Rotate the keys?' })
@@ -360,8 +374,8 @@ describe('Settings: keys', () => {
 
   it('offers Rotate disabled while secrets are being resealed', async () => {
     vi.mocked(listKeys).mockResolvedValue({ keys: [{ id: 'k2', createdAt: '2026-11-30T10:00:00Z', active: true }], resealing: true })
-    render()
-    const keys = await card('Keys')
+    render({ page: 'keys' })
+    const keys = document.body
     await within(keys).findByRole('list', { name: 'Keys' })
     const rotate = within(keys).getByRole('button', { name: 'Rotate' })
     expect(rotate).toHaveAttribute('aria-disabled', 'true')

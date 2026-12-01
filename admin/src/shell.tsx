@@ -1,7 +1,7 @@
 /**
  * The admin app's frame, in the webmail's look: a sidebar with the sections in groups, collapsing to
  * icons on a desktop and a sheet on a phone, ending in the signed-in person's menu; beside it a top bar
- * with the page's name, the domain being looked at and the command menu, then the open page.
+ * with the trail to the page (each part but the last a link) and the command menu, then the open page.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
@@ -56,13 +56,14 @@ import {
 } from '@imapio/ui/components/sidebar'
 import { getLanguage, languages, setLanguage, subscribeLanguage, useT } from '@/i18n'
 import { keepLanguage, setTheme, useTheme, type ThemeChoice } from '@/device-prefs'
-import { SECTION_GROUPS, sectionAt } from '@/section-list'
-import { DomainScope, DomainsProvider, ScopeSync } from '@/scope'
-import { useScopedPath } from '@/scope-state'
+import { SECTION_GROUPS, sectionAt, trailAt } from '@/section-list'
+import { DomainsProvider } from '@/domains-provider'
+import { useTrailTail } from '@/trail'
 import { CommandMenu } from '@/command-menu'
 import { AppInfoProvider } from '@/app-info'
 import { useAppInfo, useBundled } from '@/app-info-state'
 import { Unavailable } from '@imapio/ui/components/unavailable'
+import { cn } from '@imapio/ui/lib/utils'
 
 /** Ends the session here, even when the request fails: the screen must not stay signed in. */
 function useSignOut(): { signOut: () => void; signingOut: boolean } {
@@ -247,13 +248,12 @@ function NavUser() {
 }
 
 function isActive(pathname: string, path: string): boolean {
-  return path === '' ? pathname === '/' : pathname === `/${path}` || pathname.startsWith(`/${path}/`)
+  return path === '' ? pathname === '/' : sectionAt(pathname)?.path === path
 }
 
 function Navigation() {
   const t = useT()
   const { pathname } = useLocation()
-  const scoped = useScopedPath()
   const bundled = useBundled()
   const { isMobile, state } = useSidebar()
   const iconOnly = state === 'collapsed' && !isMobile
@@ -261,7 +261,7 @@ function Navigation() {
     // One landmark for the whole sidebar, the brand and the account menu included.
     <nav aria-label={t('admin.title')} className="flex min-h-0 flex-1 flex-col">
       <SidebarHeader className="h-pane-bar flex-row items-center border-b px-3 group-data-[collapsible=icon]:px-2">
-        <Link to={scoped('/')} aria-label={t('admin.section.overview')} className="flex min-w-0 rounded-md text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Link to="/" aria-label={t('admin.section.overview')} className="flex min-w-0 rounded-md text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <BrandLogo className="text-sm group-data-[collapsible=icon]:hidden" />
           <BrandLogo compact className="hidden group-data-[collapsible=icon]:flex" />
         </Link>
@@ -292,7 +292,7 @@ function Navigation() {
                       <SidebarMenuButton
                         isActive={isActive(pathname, section.path)}
                         tooltip={label}
-                        render={<NavLink to={scoped(`/${section.path}`)} end={section.path === ''} />}
+                        render={<NavLink to={`/${section.path}`} end={section.path === ''} />}
                       >
                         <section.icon />
                         <span>{label}</span>
@@ -324,26 +324,39 @@ function useDocumentTitle(section: string) {
 
 function TopBar() {
   const t = useT()
-  const { pathname } = useLocation()
-  const at = sectionAt(pathname)
-  const title = at ? t(at.section.label) : t('admin.title')
-  useDocumentTitle(title)
-  const kind = at?.section.scope ?? 'none'
+  const { pathname, search } = useLocation()
+  const tail = useTrailTail()
+  const crumbs = trailAt(pathname, search, tail)
+  const text = (crumb: (typeof crumbs)[number]) => (typeof crumb.label === 'string' ? t(crumb.label) : crumb.label.text)
+  const last = crumbs.at(-1)
+  useDocumentTitle(last ? text(last) : t('admin.title'))
   return (
     <header className="flex h-pane-bar shrink-0 items-center gap-2 border-b px-3">
-      <ScopeSync kind={kind} />
       <SidebarTrigger />
-      <p className="flex min-w-0 items-center gap-1 text-sm max-sm:hidden">
-        {at?.group.label && (
-          <>
-            <span className="truncate text-muted-foreground">{t(at.group.label)}</span>
-            <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />
-          </>
-        )}
-        <span className="truncate font-medium">{title}</span>
-      </p>
-      <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border max-sm:hidden" />
-      <DomainScope kind={kind} />
+      <nav aria-label={t('admin.trail')} className="min-w-0">
+        <ol className="flex min-w-0 items-center gap-1 text-sm">
+          {crumbs.map((crumb, index) => {
+            const isLast = index === crumbs.length - 1
+            return (
+              <li key={index} className={cn('flex min-w-0 items-center gap-1', index < crumbs.length - 2 && 'max-sm:hidden')}>
+                {crumb.to !== undefined && !isLast ? (
+                  <Link
+                    to={crumb.to}
+                    className="truncate rounded-sm text-muted-foreground outline-none hover:text-foreground hover:underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {text(crumb)}
+                  </Link>
+                ) : (
+                  <span aria-current={isLast ? 'page' : undefined} className={cn('truncate', isLast ? 'font-medium' : 'text-muted-foreground')}>
+                    {text(crumb)}
+                  </span>
+                )}
+                {!isLast && <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />}
+              </li>
+            )
+          })}
+        </ol>
+      </nav>
       <span className="ms-auto flex shrink-0 items-center">
         <CommandMenu />
       </span>

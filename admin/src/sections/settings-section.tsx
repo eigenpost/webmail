@@ -1,12 +1,10 @@
 /**
- * The admin app's Settings page: what the operator file holds, set here instead, one card per setting,
- * in three groups the command menu links to: Access, Mail and Admin app. Each card says where its value
- * comes from; one set here wins over the file's and applies at once, and Reset goes back to the file's
- * value or the default. Passwords are only ever replaced, never shown. The keys that seal stored
- * secrets end the page, once the settings are in.
+ * The admin app's Settings pages, one per group (Access, Mail, Admin app): what the operator file
+ * holds, set here instead, one card per setting. Each card says where its value comes from; one set here
+ * wins over the file's and applies at once, and Reset goes back to the file's value or the default.
+ * Passwords are only ever replaced, never shown. Keys has a page of its own (`keys-card.tsx`).
  */
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
-import { useLocation } from 'react-router'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { getSettings, resetSetting } from '@imapio/api'
 import type {
   AccessLists,
@@ -27,8 +25,6 @@ import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
 import { SettingCard } from '@/sections/settings-card'
 import { useSettingSave } from '@/sections/settings-save'
-import { KeysCard } from '@/sections/keys-card'
-import { SETTINGS_GROUPS } from '@/sections/settings-groups'
 import { EndpointFields } from '@/server-fields'
 import { endpointComplete } from '@/server-endpoint'
 import { PatternList } from '@/pattern-list'
@@ -40,32 +36,32 @@ import { useAdminLoad } from '@/use-admin'
 import { useOfflineReason } from '@/offline'
 import { useT, type TranslationKey } from '@/i18n'
 
-function Group({ id, label, children }: { id: string; label: TranslationKey; children: ReactNode }) {
-  const t = useT()
-  return (
-    <section id={id} aria-labelledby={`${id}-heading`} className="flex scroll-mt-4 flex-col gap-4">
-      <h2 id={`${id}-heading`} className="text-base font-semibold tracking-tight">
-        {t(label)}
-      </h2>
-      {children}
-    </section>
-  )
+type SettingsGroup = 'access' | 'mail' | 'adminApp'
+
+const TITLES: Record<SettingsGroup, TranslationKey> = {
+  access: 'admin.settings.group.access',
+  mail: 'admin.settings.group.mail',
+  adminApp: 'admin.settings.group.adminApp',
 }
 
-export function SettingsSection() {
+export function AccessSettingsSection() {
+  return <SettingsPage group="access" />
+}
+
+export function MailSettingsSection() {
+  return <SettingsPage group="mail" />
+}
+
+export function AdminAppSettingsSection() {
+  return <SettingsPage group="adminApp" />
+}
+
+function SettingsPage({ group }: { group: SettingsGroup }) {
   const t = useT()
-  const { hash } = useLocation()
   const { data, error, reload } = useAdminLoad(getSettings)
   // Each card's saves land here, so one card saving never resets what another has unsaved.
   const [saved, setSaved] = useState<Partial<OperatorSettings>>({})
   const settings = data === null ? null : { ...data, ...saved }
-  const loaded = data !== null
-
-  // A link to a group (from the command menu) scrolls to it once the cards are there to scroll to.
-  useEffect(() => {
-    if (!loaded || hash === '') return
-    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ block: 'start' })
-  }, [loaded, hash])
 
   function update<K extends OperatorSettingKey>(key: K, setting: OperatorSettings[K]) {
     setSaved((previous) => ({ ...previous, [key]: setting }))
@@ -78,80 +74,80 @@ export function SettingsSection() {
     update(key, fresh[key])
   }
 
-  const [access, mail, adminApp] = SETTINGS_GROUPS
+  let cards: ReactNode = null
+  if (settings !== null && group === 'access') {
+    cards = (
+      <>
+        <AccessCard
+          key={`signIn-${JSON.stringify(settings.signIn)}`}
+          settingKey="signIn"
+          title="admin.settings.signIn.title"
+          setting={settings.signIn}
+          onSaved={(next) => update('signIn', next)}
+          onReset={() => reset('signIn')}
+        />
+        <AccessCard
+          key={`addAccount-${JSON.stringify(settings.addAccount)}`}
+          settingKey="addAccount"
+          title="admin.settings.addAccount.title"
+          setting={settings.addAccount}
+          onSaved={(next) => update('addAccount', next)}
+          onReset={() => reset('addAccount')}
+        />
+        <AssistantsCard
+          key={`assistants-${JSON.stringify(settings.assistants)}`}
+          setting={settings.assistants}
+          onSaved={(next) => update('assistants', next)}
+          onReset={() => reset('assistants')}
+        />
+      </>
+    )
+  } else if (settings !== null && group === 'mail') {
+    cards = (
+      <>
+        <MailServersCard setting={settings.mailServers} onSaved={(next) => update('mailServers', next)} onReset={() => reset('mailServers')} />
+        <SystemMailCard
+          key={`systemMail-${JSON.stringify(settings.systemMail)}`}
+          setting={settings.systemMail}
+          onSaved={(next) => update('systemMail', next)}
+          onReset={() => reset('systemMail')}
+        />
+        <WebmailCard
+          key={`webmail-${JSON.stringify(settings.webmail)}`}
+          setting={settings.webmail}
+          onSaved={(next) => update('webmail', next)}
+          onReset={() => reset('webmail')}
+        />
+      </>
+    )
+  } else if (settings !== null) {
+    cards = (
+      <AdminHostsCard
+        key={`adminHosts-${JSON.stringify(settings.adminHosts)}`}
+        setting={settings.adminHosts}
+        webmailUrl={settings.webmail.value.url}
+        onSaved={(next) => update('adminHosts', next)}
+        onReset={() => reset('adminHosts')}
+      />
+    )
+  }
 
   return (
     <Page width="form">
-      <PageHeader title={t('admin.section.settings')} />
+      <PageHeader title={t(TITLES[group])} />
 
       {error !== null && <AdminLoadError error={error} fallback="admin.settings.loadFailed" onRetry={reload} />}
 
       {settings === null && error === null && (
         <div className="flex flex-col gap-4" role="status">
           <span className="sr-only">{t('admin.loading')}</span>
-          {Array.from({ length: 3 }).map((_, i) => (
+          {Array.from({ length: 2 }).map((_, i) => (
             <Skeleton key={i} className="h-40 w-full rounded-xl" />
           ))}
         </div>
       )}
 
-      {settings !== null && (
-        <div className="flex flex-col gap-10">
-          <Group id={access.id} label={access.label}>
-            <AccessCard
-              key={`signIn-${JSON.stringify(settings.signIn)}`}
-              settingKey="signIn"
-              title="admin.settings.signIn.title"
-              setting={settings.signIn}
-              onSaved={(next) => update('signIn', next)}
-              onReset={() => reset('signIn')}
-            />
-            <AccessCard
-              key={`addAccount-${JSON.stringify(settings.addAccount)}`}
-              settingKey="addAccount"
-              title="admin.settings.addAccount.title"
-              setting={settings.addAccount}
-              onSaved={(next) => update('addAccount', next)}
-              onReset={() => reset('addAccount')}
-            />
-            <AssistantsCard
-              key={`assistants-${JSON.stringify(settings.assistants)}`}
-              setting={settings.assistants}
-              onSaved={(next) => update('assistants', next)}
-              onReset={() => reset('assistants')}
-            />
-          </Group>
-          <Group id={mail.id} label={mail.label}>
-            <MailServersCard
-              setting={settings.mailServers}
-              onSaved={(next) => update('mailServers', next)}
-              onReset={() => reset('mailServers')}
-            />
-            <SystemMailCard
-              key={`systemMail-${JSON.stringify(settings.systemMail)}`}
-              setting={settings.systemMail}
-              onSaved={(next) => update('systemMail', next)}
-              onReset={() => reset('systemMail')}
-            />
-            <WebmailCard
-              key={`webmail-${JSON.stringify(settings.webmail)}`}
-              setting={settings.webmail}
-              onSaved={(next) => update('webmail', next)}
-              onReset={() => reset('webmail')}
-            />
-          </Group>
-          <Group id={adminApp.id} label={adminApp.label}>
-            <AdminHostsCard
-              key={`adminHosts-${JSON.stringify(settings.adminHosts)}`}
-              setting={settings.adminHosts}
-              webmailUrl={settings.webmail.value.url}
-              onSaved={(next) => update('adminHosts', next)}
-              onReset={() => reset('adminHosts')}
-            />
-            <KeysCard />
-          </Group>
-        </div>
-      )}
+      {cards !== null && <div className="flex flex-col gap-6">{cards}</div>}
     </Page>
   )
 }
@@ -572,8 +568,8 @@ function AdminHostsCard({
         }
       >
         <AdminHostsField hosts={hosts} rules={rules} onChange={setHosts} disabled={busy} />
-        <AdminHostRecords hosts={hosts} addresses={addresses} heading="h4" />
-        <AdminHostReach hosts={setting.value.hosts ?? []} heading="h4" />
+        <AdminHostRecords hosts={hosts} addresses={addresses} heading="h3" />
+        <AdminHostReach hosts={setting.value.hosts ?? []} heading="h3" />
       </SettingCard>
       <LeaveOutDialog
         host={confirming}

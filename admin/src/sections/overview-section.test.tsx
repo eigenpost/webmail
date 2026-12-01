@@ -1,4 +1,4 @@
-/** Overview: what needs attention, each linking to where it's fixed, then the counts. */
+/** Overview: the counts, then what needs attention, each linking to where it's fixed. */
 import { screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, getOverview, listDomains, listUsers } from '@imapio/api'
@@ -43,7 +43,7 @@ describe('Overview', () => {
     renderPage(<OverviewSection />, '/')
 
     const domainItem = await screen.findByRole('link', { name: /example\.org: 4 checks failing/ })
-    expect(domainItem).toHaveAttribute('href', '/domains?domain=example.org')
+    expect(domainItem).toHaveAttribute('href', '/domains/example.org/checks')
     expect(screen.getByRole('link', { name: '2 messages failing to send' })).toHaveAttribute('href', '/outgoing')
     expect(screen.getByRole('link', { name: 'Listed on zen.example.com' })).toHaveAttribute('href', '/deliverability')
     expect(screen.getByRole('link', { name: '30 failed sign-ins in the last hour' })).toHaveAttribute('href', '/sign-ins?show=failed')
@@ -60,24 +60,10 @@ describe('Overview', () => {
     const counts = screen.getByRole('region', { name: 'Counts' })
     const tile = (name: RegExp) => within(counts).getByRole('link', { name })
     expect(tile(/^Domains\s*2$/)).toHaveAttribute('href', '/domains')
-    expect(tile(/^Mailboxes\s*7$/)).toHaveAttribute('href', '/mailboxes')
-    expect(tile(/^Aliases\s*3$/)).toHaveAttribute('href', '/addresses')
+    expect(tile(/^Mailboxes\s*7$/)).toHaveAttribute('href', '/domains')
+    expect(tile(/^Aliases\s*3$/)).toHaveAttribute('href', '/domains')
     expect(tile(/^Administrators\s*2$/)).toHaveAttribute('href', '/users?role=administrators')
     expect(tile(/^Waiting to send\s*4$/)).toHaveAttribute('href', '/outgoing')
-  })
-
-  it('with a domain chosen, shows only that domain’s items and keeps the domain on its links', async () => {
-    vi.mocked(getOverview).mockResolvedValue(
-      overview([
-        { kind: 'domain_not_ready', target: 'example.org', count: null },
-        { kind: 'domain_unchecked', target: 'example.net', count: null },
-        { kind: 'queue_failing', target: null, count: 1 },
-      ]),
-    )
-    renderPage(<OverviewSection />, '/?domain=example.net')
-    expect(await screen.findByRole('link', { name: /^example\.net hasn't been checked/ })).toHaveAttribute('href', '/domains?domain=example.net')
-    expect(screen.queryByText('example.org is not ready')).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '1 message failing to send' })).toHaveAttribute('href', '/outgoing?domain=example.net')
   })
 
   it('without a mail server of its own, counts only administrators and flags nothing about mail', async () => {

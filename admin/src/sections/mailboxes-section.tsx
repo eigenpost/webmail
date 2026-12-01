@@ -1,5 +1,5 @@
 /**
- * The admin app's Mailboxes page: the chosen domain's mailboxes and the invitations still waiting for
+ * A domain's Mailboxes page: its mailboxes and the invitations still waiting for
  * one, as one table. A mailbox is made with a password, or by an invitation mailed to the person's
  * current address; it opens in a panel (`?mailbox=`) that holds its settings and actions. Ticked
  * mailboxes can be turned off or on together. Anything that stops mail asks first; deleting asks for
@@ -48,7 +48,7 @@ import {
 import { BulkBar, DataCell, DataRow, DataTable, Pager, RowMenu, SearchField, SelectAll } from '@/data-table'
 import { matches, usePaged, useSelection } from '@/list-state'
 import { adminErrorText, isNoServer, useAdminLoad } from '@/use-admin'
-import { useDomains, useScope } from '@/scope-state'
+import { useDomains, useRouteDomain } from '@/domains-state'
 import { useOfflineReason } from '@/offline'
 import { formatDay } from '@/format'
 import { useT } from '@/i18n'
@@ -81,7 +81,7 @@ function useInvitations(domain: string | null) {
 
 export function MailboxesSection() {
   const t = useT()
-  const { domain } = useScope()
+  const domain = useRouteDomain()
   const domains = useDomains()
   const [params, setParams] = useSearchParams()
   const show: Show = SHOWS.find((item) => item === params.get('show')) ?? 'all'
@@ -98,7 +98,7 @@ export function MailboxesSection() {
   const mailboxes = useAdminLoad(domain ? load : null)
   const invites = useInvitations(domain)
 
-  const error = domains.error ?? mailboxes.error
+  const error = mailboxes.error
   const noServer = isNoServer(error)
 
   const rows: Row[] = useMemo(() => {
@@ -176,12 +176,11 @@ export function MailboxesSection() {
       {error !== null && (
         <AdminLoadError
           error={error}
-          fallback={domains.error !== null ? 'admin.domains.loadFailed' : 'admin.mailboxes.loadFailed'}
-          onRetry={domains.error !== null ? domains.reload : mailboxes.reload}
+          fallback="admin.mailboxes.loadFailed"
+          onRetry={mailboxes.reload}
         />
       )}
       {invites.error !== null && <AdminLoadError error={invites.error} fallback="admin.invitations.loadFailed" onRetry={invites.reload} />}
-      {domains.data !== null && domains.data.length === 0 && <EmptyLine>{t('admin.domains.none')}</EmptyLine>}
       {error === null && domain !== null && mailboxes.data === null && <AdminListSkeleton />}
 
       {mailboxes.data !== null && (

@@ -6,6 +6,7 @@ import type {
   AdminAlias,
   AdminAppInfo,
   AdminBrand,
+  AdminBrandAssignments,
   AdminBrandFields,
   AdminHostCheck,
   AddedDomain,
@@ -23,6 +24,7 @@ import type {
   DomainRecords,
   FinishedDelivery,
   ImportJob,
+  ImportProbe,
   ImportRequest,
   KeysState,
   MailServer,
@@ -36,6 +38,7 @@ import type {
   QueueActionResult,
   ProviderSettings,
   ProviderTestResult,
+  ServerEndpoint,
   SignInProvider,
 } from './types'
 import { DEFAULT_BASE_URL, authorizedFetch, throwApiError } from './core'
@@ -81,13 +84,13 @@ export async function getDomainRecords(domain: string, baseUrl: string = DEFAULT
   return { records: body.records ?? [] }
 }
 
-/** GET /api/v1/admin/domains/{domain}/checks: the last result when recent, else waits for a check. */
+/** GET /api/v1/admin/domains/{domain}/checks: the stored result at once; `checking` while a fresh one is on its way. */
 export async function getDomainChecks(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<DomainChecks> {
   const response = await call(`/domains/${part(domain)}/checks`, { method: 'GET' }, baseUrl)
   return (await response.json()) as DomainChecks
 }
 
-/** POST /api/v1/admin/domains/{domain}/checks: checks afresh. */
+/** POST /api/v1/admin/domains/{domain}/checks: checks afresh and waits. */
 export async function recheckDomain(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<DomainChecks> {
   const response = await call(`/domains/${part(domain)}/checks`, { method: 'POST' }, baseUrl)
   return (await response.json()) as DomainChecks
@@ -200,32 +203,52 @@ export async function deleteAlias(address: string, baseUrl: string = DEFAULT_BAS
   await call(`/aliases/${part(address)}`, { method: 'DELETE' }, baseUrl)
 }
 
-/** GET /api/v1/admin/brands/{domain}. */
-export async function getBrand(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminBrand> {
-  const response = await call(`/brands/${part(domain)}`, { method: 'GET' }, baseUrl)
-  return (await response.json()) as AdminBrand
+/** GET /api/v1/admin/brands: every brand, the operator file's included, and what each is given to. */
+export async function listBrands(baseUrl: string = DEFAULT_BASE_URL): Promise<AdminBrand[]> {
+  const response = await call('/brands', { method: 'GET' }, baseUrl)
+  return ((await response.json()) as AdminBrand[] | null) ?? []
 }
 
-/** PUT /api/v1/admin/brands/{domain}: multipart, the fields and an optional `logo` (`removeLogo` drops the stored one). */
-export async function putBrand(
-  domain: string,
-  fields: AdminBrandFields,
-  logo?: File,
-  baseUrl: string = DEFAULT_BASE_URL,
-): Promise<AdminBrand> {
+function brandForm(fields: AdminBrandFields, logo: File | undefined): FormData {
   const form = new FormData()
   form.set('name', fields.name)
   form.set('accent', fields.accent)
   if (fields.radius !== undefined) form.set('radius', fields.radius)
   if (fields.removeLogo) form.set('removeLogo', 'true')
   if (logo) form.set('logo', logo)
-  const response = await call(`/brands/${part(domain)}`, { method: 'PUT', body: form }, baseUrl)
+  return form
+}
+
+/** POST /api/v1/admin/brands: multipart, the fields and an optional `logo`; `409 brand_name_taken` for a name in use. */
+export async function createBrand(fields: AdminBrandFields, logo?: File, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminBrand> {
+  const response = await call('/brands', { method: 'POST', body: brandForm(fields, logo) }, baseUrl)
   return (await response.json()) as AdminBrand
 }
 
-/** DELETE /api/v1/admin/brands/{domain}: back to the operator file's brand. */
-export async function deleteBrand(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
-  await call(`/brands/${part(domain)}`, { method: 'DELETE' }, baseUrl)
+/** PUT /api/v1/admin/brands/{id}: as `createBrand`; `removeLogo` drops the stored logo. */
+export async function updateBrand(
+  id: string,
+  fields: AdminBrandFields,
+  logo?: File,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AdminBrand> {
+  const response = await call(`/brands/${part(id)}`, { method: 'PUT', body: brandForm(fields, logo) }, baseUrl)
+  return (await response.json()) as AdminBrand
+}
+
+/** DELETE /api/v1/admin/brands/{id}: `409 brand_from_file` for the operator file's. */
+export async function deleteBrand(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/brands/${part(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** PUT /api/v1/admin/brands/{id}/assignments: replaces what the brand is given to. */
+export async function setBrandAssignments(
+  id: string,
+  assignments: AdminBrandAssignments,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AdminBrand> {
+  const response = await call(`/brands/${part(id)}/assignments`, json('PUT', assignments), baseUrl)
+  return (await response.json()) as AdminBrand
 }
 
 /** GET /api/v1/admin/providers. */
@@ -450,4 +473,10 @@ export async function getImport(id: string, baseUrl: string = DEFAULT_BASE_URL):
 /** DELETE /api/v1/admin/import/{id}: answers once the job has stopped. */
 export async function stopImport(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/import/${part(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** POST /api/v1/admin/import/probe: which server the source is, without signing in; `422 source_unreachable`. */
+export async function probeImport(source: ServerEndpoint, baseUrl: string = DEFAULT_BASE_URL): Promise<ImportProbe> {
+  const response = await call('/import/probe', json('POST', { source }), baseUrl)
+  return (await response.json()) as ImportProbe
 }

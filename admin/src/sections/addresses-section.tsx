@@ -1,5 +1,5 @@
 /**
- * The admin app's Addresses page, for the domain chosen in the top bar: extra addresses that deliver to
+ * A domain's Addresses page: where mail for its unknown addresses goes (the catch-all), extra addresses that deliver to
  * a mailbox and that its owner can send from, and aliases that deliver to several mailboxes, each
  * saying whether anyone may post to it or only its members. Both are made from the buttons in the
  * page's heading; removing an address and deleting an alias ask first.
@@ -33,7 +33,8 @@ import {
 import { DataCell, DataRow, DataTable, Pager, RowMenu, SearchField } from '@/data-table'
 import { matches, usePaged } from '@/list-state'
 import { adminErrorText, isNoServer, useAdminLoad, type Loaded } from '@/use-admin'
-import { useDomains, useScope } from '@/scope-state'
+import { useDomains, useRouteDomain } from '@/domains-state'
+import { CatchAll } from '@/sections/catch-all'
 import { useOfflineReason } from '@/offline'
 import { formatCount } from '@/format'
 import { useT } from '@/i18n'
@@ -41,7 +42,8 @@ import { useT } from '@/i18n'
 export function AddressesSection() {
   const t = useT()
   const domains = useDomains()
-  const { domain } = useScope()
+  const domain = useRouteDomain()
+  const current = domains.data?.find((item) => item.domain === domain)
   const offlineReason = useOfflineReason()
   const loadMailboxes = useCallback(() => listMailboxes(domain ?? ''), [domain])
   const mailboxes = useAdminLoad(domain ? loadMailboxes : null)
@@ -72,11 +74,9 @@ export function AddressesSection() {
         )}
       </PageHeader>
 
-      {domains.error !== null && <AdminLoadError error={domains.error} fallback="admin.domains.loadFailed" onRetry={domains.reload} />}
-      {domains.data !== null && domains.data.length === 0 && <EmptyLine>{t('admin.domains.none')}</EmptyLine>}
-
       {domain !== null && !noServer && (
         <>
+          {current !== undefined && <CatchAll domain={current} />}
           <ExtraAddresses mailboxes={mailboxes} />
           <Aliases aliases={aliases} onEdit={setEditing} />
           {mailboxes.data !== null && (
