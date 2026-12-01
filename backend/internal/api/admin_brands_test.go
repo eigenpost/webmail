@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -356,11 +357,20 @@ func (m *memoryProviderSettings) DeleteSetting(_ context.Context, name string) (
 }
 
 func TestProviderAdmin(t *testing.T) {
-	// Accepts one registration; names the secret as wrong otherwise.
+	// Accepts one registration; names the secret as wrong otherwise. It
+	// keeps the directories it was asked in.
+	const directory = "11111111-2222-3333-4444-555555555555"
+	var (
+		mu    sync.Mutex
+		asked []string
+	)
 	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			t.Error(err)
 		}
+		mu.Lock()
+		asked = append(asked, r.URL.Query().Get("tenant"))
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if r.PostForm.Get("client_id") == "app-id" && r.PostForm.Get("client_secret") == "App-secret-value-1" {
 			fmt.Fprint(w, `{"access_token":"t","token_type":"Bearer"}`)
@@ -372,8 +382,9 @@ func TestProviderAdmin(t *testing.T) {
 	t.Cleanup(token.Close)
 	set := provider.NewSet(nil)
 	store := provider.NewStore(mustParseConfig(t, ""), secretstest.Keyring(t), set,
-		provider.WithTestEndpoint(func(string, string) string { return token.URL }))
-	if err := store.Open(context.Background(), &memoryProviderSettings{rows: map[string]provider.Setting{}}); err != nil {
+		provider.WithTestEndpoint(func(_, tenant string) string { return token.URL + "?tenant=" + url.QueryEscape(tenant) }))
+	settings := &memoryProviderSettings{rows: map[string]provider.Setting{}}
+	if err := store.Open(context.Background(), settings); err != nil {
 		t.Fatal(err)
 	}
 	h := NewProviderAdminHandlers(ProviderAdmin{Auth: &mailAdminAuth{}, Providers: store, Webmails: func() []string { return []string{"https://mail.example.com"} }})
@@ -398,29 +409,32 @@ func TestProviderAdmin(t *testing.T) {
 		t.Errorf("google = %v", google)
 	}
 
-	_, body, _ := serveAs(t, h, adminID, jsonReq("POST", "/api/v1/admin/providers/microsoft/test", map[string]any{"clientId": "app-id", "secret": "wrong"}))
+	_, body, _ := serveAs(t, h, adminID, jsonReq("POST", "/api/v1/admin/providers/microsoft/test", map[string]any{"clientId": "app-id", "secret": "wrong", "directoryId": directory}))
 	if body["ok"] != false || body["problem"] != "secret" {
 		t.Errorf("wrong secret test = %v", body)
 	}
-	_, body, _ = serveAs(t, h, adminID, jsonReq("POST", "/api/v1/admin/providers/microsoft/test", map[string]any{"clientId": "app-id"}))
+	_, body, _ = serveAs(t, h, adminID, jsonReq("POST", "/api/v1/admin/providers/microsoft/test", map[string]any{"clientId": "app-id", "directoryId": directory}))
 	if body["problem"] != "secret" {
 		t.Errorf("test without a stored secret = %v", body)
 	}
-	status, body, _ := serveAs(t, h, adminID, jsonReq("PUT", "/api/v1/admin/providers/microsoft", map[string]any{"clientId": "app-id", "secret": "wrong"}))
+	status, body, _ := serveAs(t, h, adminID, jsonReq("PUT", "/api/v1/admin/providers/microsoft", map[string]any{"clientId": "app-id", "secret": "wrong", "directoryId": directory}))
 	if status != 422 || body["error"] != "provider_test_failed" || body["problem"] != "secret" {
 		t.Errorf("save a wrong secret = %d %v", status, body)
 	}
-	status, body, _ = serveAs(t, h, adminID, jsonReq("PUT", "/api/v1/admin/providers/microsoft", map[string]any{"clientId": "app-id", "secret": "App-secret-value-1", "tenant": "Organizations"}))
+	status, body, _ = serveAs(t, h, adminID, jsonReq("PUT", "/api/v1/admin/providers/microsoft", map[string]any{"clientId": "app-id", "secret": "App-secret-value-1", "tenant": "Organizations", "directoryId": " " + strings.ToUpper(directory) + " "}))
 	if status != 200 || body["source"] != "dashboard" || body["tenant"] != "organizations" || body["secretSetAt"] == nil || body["clientId"] != "app-id" {
 		t.Fatalf("save = %d %v", status, body)
 	}
 	if strings.Contains(fmt.Sprint(body), "App-secret-value-1") {
 		t.Error("the answer holds the secret")
 	}
+	if row := settings.rows[provider.Microsoft]; row.Tenant != "organizations" || strings.Contains(fmt.Sprint(body, row), directory) {
+		t.Errorf("the directory was kept: %v, %+v", body, row)
+	}
 	if set.Get(provider.Microsoft) == nil {
 		t.Error("the saved provider isn't in service")
 	}
-	_, body, _ = serveAs(t, h, adminID, jsonReq("POST", "/api/v1/admin/providers/microsoft/test", map[string]any{"clientId": "app-id"}))
+	_, body, _ = serveAs(t, h, adminID, jsonReq("POST", "/api/v1/admin/providers/microsoft/test", map[string]any{"clientId": "app-id", "directoryId": directory}))
 	if body["ok"] != true || body["problem"] != nil {
 		t.Errorf("test with the stored secret = %v", body)
 	}
@@ -432,6 +446,60 @@ func TestProviderAdmin(t *testing.T) {
 			t.Errorf("%s = %d %v", name, status, body)
 		}
 	}
+	mu.Lock()
+	for _, at := range asked {
+		if at != directory {
+			t.Errorf("tested in %q; want the app's directory", at)
+		}
+	}
+	asked = nil
+	mu.Unlock()
+
+	// Which directory a Microsoft test runs in, and when one is required.
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+		// wantField is the field a 400 names; "" when the test runs.
+		wantField, wantAsked string
+	}{
+		{"common without a directory", map[string]any{"tenant": "common"}, "directoryId", ""},
+		{"no tenant without a directory", map[string]any{}, "directoryId", ""},
+		{"organizations without a directory", map[string]any{"tenant": "organizations"}, "directoryId", ""},
+		{"consumers with a blank directory", map[string]any{"tenant": "consumers", "directoryId": "  "}, "directoryId", ""},
+		{"a directory that is many", map[string]any{"tenant": "common", "directoryId": "common"}, "directoryId", ""},
+		{"a directory that can't be one", map[string]any{"tenant": "common", "directoryId": "a b"}, "directoryId", ""},
+		{"consumers in the app's directory", map[string]any{"tenant": "consumers", "directoryId": directory}, "", directory},
+		{"one directory needs none", map[string]any{"tenant": "contoso.example.com"}, "", "contoso.example.com"},
+		{"one directory ignores another", map[string]any{"tenant": "contoso.example.com", "directoryId": directory}, "", "contoso.example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, method := range []string{"POST", "PUT"} {
+				path := "/api/v1/admin/providers/microsoft"
+				if method == "POST" {
+					path += "/test"
+				}
+				req := map[string]any{"clientId": "app-id", "secret": "App-secret-value-1"}
+				for k, v := range tc.body {
+					req[k] = v
+				}
+				status, body, _ := serveAs(t, h, adminID, jsonReq(method, path, req))
+				mu.Lock()
+				got := asked
+				asked = nil
+				mu.Unlock()
+				if tc.wantField != "" {
+					if status != 400 || body["error"] != "invalid_request" || body["field"] != tc.wantField || len(got) != 0 {
+						t.Errorf("%s = %d %v, asked in %v", method, status, body, got)
+					}
+					continue
+				}
+				if status != 200 || len(got) != 1 || got[0] != tc.wantAsked {
+					t.Errorf("%s = %d %v, asked in %v; want %q", method, status, body, got, tc.wantAsked)
+				}
+			}
+		})
+	}
+
 	if status, _, _ := serveAs(t, h, adminID, jsonReq("PUT", "/api/v1/admin/providers/yahoo", map[string]any{"clientId": "x"})); status != 404 {
 		t.Errorf("unknown provider = %d", status)
 	}

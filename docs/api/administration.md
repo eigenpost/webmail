@@ -28,8 +28,8 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 | `PUT brands/{id}/assignments` | `{hosts[], domains[], users[]}` → 200 with the brand |
 
 | `GET providers` | `[{provider, configured, source: "dashboard"\|"file"\|"none", clientId, tenant, secretSetAt, redirectUris[], consoleUrl}]` |
-| `POST providers/{provider}/test` | `{clientId, secret, tenant}` → `{ok, problem: "client_id"\|"secret"\|"unreachable"\|null}` |
-| `PUT providers/{provider}` | `{clientId, secret?, tenant}` → 200; tests first, `422 provider_test_failed` with `problem` on failure; omitting `secret` keeps the stored one |
+| `POST providers/{provider}/test` | `{clientId, secret, tenant, directoryId?}` → `{ok, problem: "client_id"\|"secret"\|"unreachable"\|null}` |
+| `PUT providers/{provider}` | `{clientId, secret?, tenant, directoryId?}` → 200; tests first, `422 provider_test_failed` with `problem` on failure; omitting `secret` keeps the stored one |
 | `DELETE providers/{provider}` | back to the file's, or off |
 
 `GET /api/v1/accounts` gains nothing; accounts on the bundled server report
@@ -76,7 +76,13 @@ Answers in detail:
   when unset.
 - Brands that existed per domain before become one brand each, named after the domain and given to it.
 - Providers: `tenant` is `null` for Google; `clientId` and `secretSetAt` are `null` when it isn't set up. `POST providers/{provider}/test` without `secret` tests the stored
-  one (`problem: "secret"` when none is stored).
+  one (`problem: "secret"` when none is stored). The test asks the provider's token endpoint for a token without any user:
+  `problem` is `"client_id"` when the provider refuses the client (unknown app, directory or any other refusal of the
+  registration), `"secret"` when it knows the client but refuses the secret, and `"unreachable"` only when no OAuth
+  answer came back (network or TLS failure, timeout, 5xx, 429, or an answer that isn't an OAuth error). Microsoft can
+  only test an app inside one directory: with `tenant` `common`, `organizations` or `consumers`, the test and `PUT`
+  take `directoryId` (the app's Directory (tenant) ID, from its Overview page), used for the test only and not
+  stored; without it they answer `400 invalid_request`, `field: "directoryId"`.
 - `GET domains`: `ready` is true when mox's required checks (`reverse_dns`, `mx`, `tls`, `spf`, `dkim`,
   `dmarc`) have no errors. `ready` and `checkedAt` are the last result, `null` when never checked; the answer
   never waits on DNS. A domain whose result is missing or over 5 minutes old is checked in the background (at

@@ -58,6 +58,9 @@ var (
 	ErrUnknownProvider = errors.New("provider: unknown provider")
 	// ErrNotSet means there is no dashboard registration to remove.
 	ErrNotSet = errors.New("provider: not set in the dashboard")
+	// ErrDirectoryNeeded means a Microsoft registration that serves many
+	// directories was tested without the one directory its app lives in.
+	ErrDirectoryNeeded = errors.New("provider: a Microsoft app serving many directories is tested in its own directory")
 )
 
 // ErrTestFailed means the provider refused the registration; Problem is
@@ -236,12 +239,43 @@ func (s *Store) storedSecret(name string) (string, error) {
 	return string(secret), nil
 }
 
+// NeedsDirectory reports whether a Microsoft tenant names many directories
+// (common, organizations, consumers, or none, which is common). Microsoft
+// only hands an app a token inside one directory, so a registration with
+// such a tenant is tested in the app's own directory, given apart.
+func NeedsDirectory(tenant string) bool {
+	switch tenant {
+	case "", "common", "organizations", "consumers":
+		return true
+	}
+	return false
+}
+
+// testTenant is the directory a registration is tested in: its own tenant
+// when that is one directory, else directory. It is ErrDirectoryNeeded when
+// directory is needed and doesn't name one directory.
+func testTenant(name, tenant, directory string) (string, error) {
+	if name != Microsoft || !NeedsDirectory(tenant) {
+		return tenant, nil
+	}
+	if NeedsDirectory(directory) || !config.TenantValid(directory) {
+		return "", ErrDirectoryNeeded
+	}
+	return directory, nil
+}
+
 // Test asks the provider for a token with the registration, and returns
 // what it found wrong, "" when it worked. An empty secret tests the stored
-// one, and is ProblemSecret when none is stored. Nothing is saved.
-func (s *Store) Test(ctx context.Context, name, clientID, secret, tenant string) (string, error) {
+// one, and is ProblemSecret when none is stored. A Microsoft tenant that
+// names many directories is tested in directory, the app's own, and is
+// ErrDirectoryNeeded without it. Nothing is saved.
+func (s *Store) Test(ctx context.Context, name, clientID, secret, tenant, directory string) (string, error) {
 	if !known(name) {
 		return "", ErrUnknownProvider
+	}
+	at, err := testTenant(name, tenant, directory)
+	if err != nil {
+		return "", err
 	}
 	if secret == "" {
 		s.mu.Lock()
@@ -255,15 +289,20 @@ func (s *Store) Test(ctx context.Context, name, clientID, secret, tenant string)
 		}
 		secret = stored
 	}
-	return s.test(ctx, name, clientID, secret, tenant), nil
+	return s.test(ctx, name, clientID, secret, at), nil
 }
 
 // Put tests the registration and, if the provider takes it, saves it and
-// puts it in service at once. An empty secret keeps the stored one. It
+// puts it in service at once. An empty secret keeps the stored one. The
+// test runs in directory as Test's does; directory is never saved. It
 // returns *ErrTestFailed when the provider refuses it.
-func (s *Store) Put(ctx context.Context, name, clientID, secret, tenant, adminID string) error {
+func (s *Store) Put(ctx context.Context, name, clientID, secret, tenant, directory, adminID string) error {
 	if !known(name) {
 		return ErrUnknownProvider
+	}
+	at, err := testTenant(name, tenant, directory)
+	if err != nil {
+		return err
 	}
 	s.mu.Lock()
 	ready := s.settings != nil
@@ -280,7 +319,7 @@ func (s *Store) Put(ctx context.Context, name, clientID, secret, tenant, adminID
 		secret = stored
 	}
 	// The test waits on the provider, so it runs without holding the store.
-	if problem := s.test(ctx, name, clientID, secret, tenant); problem != "" {
+	if problem := s.test(ctx, name, clientID, secret, at); problem != "" {
 		return &ErrTestFailed{Problem: problem}
 	}
 	s.mu.Lock()
@@ -327,33 +366,41 @@ type tokenError struct {
 	Codes []int `json:"error_codes"`
 }
 
-// test makes a client-credentials request with the registration and reads
-// which part the provider refused. The codes are the providers' documented
-// ones as remembered; each is pinned in the tests so a release run against
-// real apps can confirm or correct them in one place.
+// test asks the provider's token endpoint for a token with the
+// registration and reads which part the provider refused. It never needs a
+// user: each provider checks the client and its secret before the grant.
 //
-// Microsoft gives any confidential app a token this way, so a token means
-// both parts are right. It names what's wrong: AADSTS700016 is an
-// application not found in the directory, AADSTS90002 a directory that
-// doesn't exist, AADSTS7000215 a wrong secret and AADSTS7000222 an expired
-// one.
+// Microsoft is asked with the client-credentials grant, which gives any
+// confidential app a token, so a token means both parts are right. It names
+// what's wrong in its AADSTS codes: 700016 is an application not found in
+// the directory, 90002 a directory that doesn't exist, and invalid_client
+// (7000215 a wrong secret, 7000222 an expired one) is the secret.
 //
-// Google has no client-credentials grant, but it checks the client before
-// the grant: unauthorized_client means the id and secret were accepted;
-// invalid_client means they weren't, and says the client wasn't found when
-// it's the id.
+// Google has no client-credentials grant and refuses it before looking at
+// the client, so it is asked to refresh a token that doesn't exist. It
+// checks the client first: invalid_client "The OAuth client was not found."
+// is the id, invalid_client "The provided client secret is invalid." the
+// secret, and invalid_grant means both were accepted.
+//
+// Only a missing answer, a server error, a rate limit or an answer that
+// isn't an OAuth error is ProblemUnreachable; every refusal is one part.
 func (s *Store) test(ctx context.Context, name, clientID, secret, tenant string) string {
 	if strings.TrimSpace(clientID) == "" {
 		return ProblemClientID
 	}
-	form := url.Values{"grant_type": {"client_credentials"}, "client_id": {clientID}, "client_secret": {secret}}
+	form := url.Values{"client_id": {clientID}, "client_secret": {secret}}
 	if name == Microsoft {
+		form.Set("grant_type", "client_credentials")
 		form.Set("scope", "https://graph.microsoft.com/.default")
+	} else {
+		form.Set("grant_type", "refresh_token")
+		form.Set("refresh_token", googleTestToken)
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.tokenURL(name, tenant), strings.NewReader(form.Encode()))
 	if err != nil {
+		slog.Default().WarnContext(ctx, "provider: registration test: no request", "provider", name, "error", err)
 		return ProblemUnreachable
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -369,24 +416,30 @@ func (s *Store) test(ctx context.Context, name, clientID, secret, tenant string)
 	}()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if err != nil {
+		slog.Default().WarnContext(ctx, "provider: registration test: answer cut off", "provider", name, "error", err)
 		return ProblemUnreachable
 	}
-	if res.StatusCode == http.StatusOK {
+	if res.StatusCode >= 200 && res.StatusCode < 300 {
 		return ""
 	}
 	var answer tokenError
-	if res.StatusCode >= 500 || json.Unmarshal(data, &answer) != nil || answer.Error == "" {
-		slog.Default().WarnContext(ctx, "provider: registration test: unreadable answer", "provider", name, "status", res.StatusCode)
+	if res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests || json.Unmarshal(data, &answer) != nil || answer.Error == "" {
+		slog.Default().WarnContext(ctx, "provider: registration test: no OAuth answer", "provider", name, "status", res.StatusCode)
 		return ProblemUnreachable
 	}
 	problem := readProblem(name, answer)
 	// The provider's own words, which never hold the secret, help when the
 	// mapping above turns out wrong.
-	slog.Default().InfoContext(ctx, "provider: registration test refused", "provider", name, "error", answer.Error, "codes", answer.Codes, "problem", problem)
+	slog.Default().InfoContext(ctx, "provider: registration test refused", "provider", name, "status", res.StatusCode, "error", answer.Error, "description", answer.Description, "codes", answer.Codes, "problem", problem)
 	return problem
 }
 
-// readProblem maps a provider's refusal to the part that's wrong.
+// googleTestToken is the refresh token a Google test offers. No such token
+// exists, so a client Google accepts gets invalid_grant, never a token.
+const googleTestToken = "imapio-registration-test"
+
+// readProblem maps a provider's OAuth refusal to the part that's wrong, ""
+// when the refusal shows both parts were accepted.
 func readProblem(name string, answer tokenError) string {
 	has := func(code int, text string) bool {
 		for _, c := range answer.Codes {
@@ -403,15 +456,14 @@ func readProblem(name string, answer tokenError) string {
 		case has(7000215, "AADSTS7000215"), has(7000222, "AADSTS7000222"), answer.Error == "invalid_client":
 			return ProblemSecret
 		}
-		return ProblemUnreachable
-	}
-	switch {
-	case answer.Error == "unauthorized_client":
-		return ""
-	case answer.Error == "invalid_client" && strings.Contains(strings.ToLower(answer.Description), "not found"):
 		return ProblemClientID
-	case answer.Error == "invalid_client":
+	}
+	secret := strings.Contains(strings.ToLower(answer.Description), "secret")
+	switch {
+	case answer.Error == "invalid_grant", answer.Error == "unauthorized_client":
+		return ""
+	case answer.Error == "invalid_client" && secret, answer.Error == "invalid_request" && secret:
 		return ProblemSecret
 	}
-	return ProblemUnreachable
+	return ProblemClientID
 }

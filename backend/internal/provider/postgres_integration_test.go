@@ -59,7 +59,7 @@ func TestPostgresSettings_Integration(t *testing.T) {
 		return s, set
 	}
 	s, _ := open()
-	if err := s.Put(ctx, Microsoft, rightID, rightSecret, "organizations", adminID); err != nil {
+	if err := s.Put(ctx, Microsoft, rightID, rightSecret, "organizations", appDirectory, adminID); err != nil {
 		t.Fatalf("put: %v", err)
 	}
 	var sealed []byte

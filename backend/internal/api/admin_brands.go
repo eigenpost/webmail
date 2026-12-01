@@ -468,6 +468,9 @@ type providerBody struct {
 	ClientID string  `json:"clientId"`
 	Secret   string  `json:"secret"` // never logged
 	Tenant   *string `json:"tenant"`
+	// DirectoryID is the app's own Microsoft directory, which a tenant
+	// naming many directories is tested in. It is never stored.
+	DirectoryID string `json:"directoryId"`
 }
 
 // providerRequest reads the path's provider and the body, answering any
@@ -497,8 +500,15 @@ func providerRequest(w http.ResponseWriter, r *http.Request) (string, providerBo
 			writeInvalid(w, "tenant", "Use common, organizations, consumers, or a tenant's id or domain.")
 			return "", providerBody{}, "", false
 		}
+		body.DirectoryID = strings.ToLower(strings.TrimSpace(body.DirectoryID))
 	}
 	return name, body, tenant, true
+}
+
+// writeNoDirectory answers a Microsoft registration serving many directories
+// that came without its app's own directory to test in.
+func writeNoDirectory(w http.ResponseWriter) {
+	writeInvalid(w, "directoryId", "Enter the app's directory (tenant) id.")
 }
 
 func (d ProviderAdmin) test(w http.ResponseWriter, r *http.Request, _ string) {
@@ -506,7 +516,11 @@ func (d ProviderAdmin) test(w http.ResponseWriter, r *http.Request, _ string) {
 	if !ok {
 		return
 	}
-	problem, err := d.Providers.Test(r.Context(), name, body.ClientID, body.Secret, tenant)
+	problem, err := d.Providers.Test(r.Context(), name, body.ClientID, body.Secret, tenant, body.DirectoryID)
+	if errors.Is(err, provider.ErrDirectoryNeeded) {
+		writeNoDirectory(w)
+		return
+	}
 	if err != nil {
 		writeInternalError(w, r, err)
 		return
@@ -523,7 +537,11 @@ func (d ProviderAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 	if !ok {
 		return
 	}
-	err := d.Providers.Put(r.Context(), name, body.ClientID, body.Secret, tenant, adminID)
+	err := d.Providers.Put(r.Context(), name, body.ClientID, body.Secret, tenant, body.DirectoryID, adminID)
+	if errors.Is(err, provider.ErrDirectoryNeeded) {
+		writeNoDirectory(w)
+		return
+	}
 	var failed *provider.ErrTestFailed
 	if errors.As(err, &failed) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "provider_test_failed", "problem": failed.Problem, "message": "The provider refused these settings."})
