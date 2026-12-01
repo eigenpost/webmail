@@ -132,5 +132,6 @@
   "list.errors.searchUnsupported": "Bu posta sunucusu aramayı desteklemiyor.",
   "list.errors.searchFailed": "İletileriniz aranırken bir sorun oluştu.",
   "list.errors.folderNotFound": "Klasör bulunamadı.",
-  "list.errors.loadFailed": "İletiler yüklenirken bir sorun oluştu."
+  "list.errors.loadFailed": "İletiler yüklenirken bir sorun oluştu.",
+  "list.row.yesterday": "Dün"
 }

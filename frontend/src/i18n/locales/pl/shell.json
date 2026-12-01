@@ -175,5 +175,7 @@
   "shell.folderDialogs.newSubfolderMenu": "Nowy podfolder…",
   "shell.folderDialogs.topLevel": "Najwyższy poziom",
   "shell.tiles.full": "Najpierw zamknij jeden kafelek",
-  "shell.shortcuts.newMessageInWindow": "Nowa wiadomość w nowym oknie"
+  "shell.shortcuts.newMessageInWindow": "Nowa wiadomość w nowym oknie",
+  "shell.shortcuts.nextPreviousInConversation": "Następna, poprzednia w konwersacji",
+  "shell.shortcuts.openFold": "Otwórz lub zwiń wiadomość"
 }

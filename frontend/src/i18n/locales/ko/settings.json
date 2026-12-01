@@ -410,5 +410,6 @@
   "settings.filters.unavailableAction": "이 메일 서버에서 제공하지 않습니다",
   "settings.filters.useImapio": "Imapio 필터 사용",
   "settings.filters.valueLabel": "값",
-  "settings.filters.view": "보기"
+  "settings.filters.view": "보기",
+  "settings.notOnServer": "이 서버에서는 사용할 수 없습니다"
 }

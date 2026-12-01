@@ -192,5 +192,6 @@
   "list.notices.maxMessages_zero": "الحد الأقصى: لا رسائل",
   "list.notices.maxMessages_two": "الحد الأقصى: رسالتان",
   "list.notices.maxMessages_few": "الحد الأقصى: {{count}} رسائل",
-  "list.notices.maxMessages_many": "الحد الأقصى: {{count}} رسالة"
+  "list.notices.maxMessages_many": "الحد الأقصى: {{count}} رسالة",
+  "list.row.yesterday": "أمس"
 }

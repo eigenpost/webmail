@@ -147,5 +147,6 @@
   "list.notices.notDeleted_many": "{{count}} não excluídas",
   "list.notices.notUpdated_many": "{{count}} não atualizadas",
   "list.notices.notRestored_many": "{{count}} não restauradas",
-  "list.notices.maxMessages_many": "Máximo de {{count}} de mensagens"
+  "list.notices.maxMessages_many": "Máximo de {{count}} de mensagens",
+  "list.row.yesterday": "Ontem"
 }

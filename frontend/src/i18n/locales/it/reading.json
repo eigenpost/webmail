@@ -31,7 +31,6 @@
   "reading.header.from": "Da",
   "reading.header.to": "A",
   "reading.header.cc": "Cc",
-  "reading.header.collapse": "Comprimi",
   "reading.content.frameTitle": "Contenuto del messaggio",
   "reading.content.remoteHidden": "Immagini remote nascoste.",
   "reading.content.loadImages": "Carica immagini",
@@ -92,12 +91,6 @@
   "reading.messageView.deleteForever": "Elimina definitivamente",
   "reading.conversationView.expandAll": "Espandi tutto",
   "reading.conversationView.collapseAll": "Comprimi tutto",
-  "reading.conversationView.showEarlier_one": "Mostra {{count}} precedente",
-  "reading.conversationView.showEarlier_many": "Mostra {{count}} di precedenti",
-  "reading.conversationView.showEarlier_other": "Mostra {{count}} precedenti",
-  "reading.conversationView.more_one": "{{count}} in più",
-  "reading.conversationView.more_many": "{{count}} in più",
-  "reading.conversationView.more_other": "{{count}} in più",
   "reading.conversationView.notRestored_one": "{{count}} non ripristinato",
   "reading.conversationView.notRestored_many": "{{count}} di non ripristinati",
   "reading.conversationView.notRestored_other": "{{count}} non ripristinati",
@@ -117,5 +110,11 @@
   "reading.scheduled.edit": "Modifica",
   "reading.scheduled.cancel": "Annulla programmazione",
   "reading.scheduled.movedToDrafts": "Spostato in Bozze",
-  "reading.actions.filterLike": "Filtra posta come questa"
+  "reading.actions.filterLike": "Filtra posta come questa",
+  "reading.conversationView.earlierMessages_one": "{{count}} messaggio precedente",
+  "reading.conversationView.earlierMessages_many": "{{count}} di messaggi precedenti",
+  "reading.conversationView.earlierMessages_other": "{{count}} messaggi precedenti",
+  "reading.conversationView.earlier_one": "messaggio precedente",
+  "reading.conversationView.earlier_many": "messaggi precedenti",
+  "reading.conversationView.earlier_other": "messaggi precedenti"
 }

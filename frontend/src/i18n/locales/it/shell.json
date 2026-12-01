@@ -168,5 +168,7 @@
   "shell.folderDialogs.newSubfolderMenu": "Nuova sottocartella…",
   "shell.folderDialogs.topLevel": "Livello principale",
   "shell.tiles.full": "Chiudi prima un riquadro",
-  "shell.shortcuts.newMessageInWindow": "Nuovo messaggio in una nuova finestra"
+  "shell.shortcuts.newMessageInWindow": "Nuovo messaggio in una nuova finestra",
+  "shell.shortcuts.nextPreviousInConversation": "Successivo, precedente nella conversazione",
+  "shell.shortcuts.openFold": "Apri o comprimi il messaggio"
 }

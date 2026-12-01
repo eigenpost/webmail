@@ -416,5 +416,6 @@
   "settings.assistants.reason.credentials": "la password dell'account va aggiornata",
   "settings.assistants.reason.notOwn": "non è una sua bozza",
   "settings.assistants.reason.notFound": "non trovato",
-  "settings.assistants.reason.tooLarge": "troppo grande"
+  "settings.assistants.reason.tooLarge": "troppo grande",
+  "settings.notOnServer": "Non disponibile su questo server"
 }

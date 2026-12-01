@@ -31,7 +31,6 @@
   "reading.header.from": "发件人",
   "reading.header.to": "收件人",
   "reading.header.cc": "抄送",
-  "reading.header.collapse": "收起",
   "reading.content.frameTitle": "邮件内容",
   "reading.content.remoteHidden": "已隐藏远程图片。",
   "reading.content.loadImages": "加载图片",
@@ -88,8 +87,6 @@
   "reading.messageView.deleteForever": "永久删除",
   "reading.conversationView.expandAll": "全部展开",
   "reading.conversationView.collapseAll": "全部收起",
-  "reading.conversationView.showEarlier_other": "显示更早的 {{count}} 封",
-  "reading.conversationView.more_other": "另有 {{count}} 封",
   "reading.conversationView.notRestored_other": "{{count}} 封未恢复",
   "reading.conversationView.unread": "未读",
   "reading.print.label": "{{label}}：",
@@ -107,5 +104,7 @@
   "reading.scheduled.edit": "编辑",
   "reading.scheduled.cancel": "取消定时发送",
   "reading.scheduled.movedToDrafts": "已移至草稿箱",
-  "reading.actions.filterLike": "过滤类似邮件"
+  "reading.actions.filterLike": "过滤类似邮件",
+  "reading.conversationView.earlierMessages_other": "更早的 {{count}} 封邮件",
+  "reading.conversationView.earlier_other": "更早的邮件"
 }

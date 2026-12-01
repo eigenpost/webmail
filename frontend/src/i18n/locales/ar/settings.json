@@ -425,5 +425,6 @@
   "settings.autoReply.every_zero": "الرد على كل مرسل مرة كل {{days}} يوم",
   "settings.autoReply.every_two": "الرد على كل مرسل مرة كل يومين",
   "settings.autoReply.every_few": "الرد على كل مرسل مرة كل {{days}} أيام",
-  "settings.autoReply.every_many": "الرد على كل مرسل مرة كل {{days}} يومًا"
+  "settings.autoReply.every_many": "الرد على كل مرسل مرة كل {{days}} يومًا",
+  "settings.notOnServer": "غير متاح على هذا الخادم"
 }

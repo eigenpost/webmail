@@ -410,5 +410,6 @@
   "settings.assistants.reason.credentials": "账户密码需要更新",
   "settings.assistants.reason.notOwn": "不是它的草稿",
   "settings.assistants.reason.notFound": "未找到",
-  "settings.assistants.reason.tooLarge": "太大"
+  "settings.assistants.reason.tooLarge": "太大",
+  "settings.notOnServer": "此服务器不支持"
 }

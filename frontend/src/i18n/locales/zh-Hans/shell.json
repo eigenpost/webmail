@@ -154,5 +154,7 @@
   "shell.folderDialogs.newSubfolderMenu": "新建子文件夹…",
   "shell.folderDialogs.topLevel": "顶层",
   "shell.tiles.full": "请先关闭一个窗格",
-  "shell.shortcuts.newMessageInWindow": "在新窗口中新建邮件"
+  "shell.shortcuts.newMessageInWindow": "在新窗口中新建邮件",
+  "shell.shortcuts.nextPreviousInConversation": "对话中的下一封、上一封",
+  "shell.shortcuts.openFold": "展开或折叠邮件"
 }

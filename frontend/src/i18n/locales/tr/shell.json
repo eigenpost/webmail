@@ -161,5 +161,7 @@
   "shell.folderDialogs.newSubfolderMenu": "Yeni alt klasör…",
   "shell.folderDialogs.topLevel": "En üst düzey",
   "shell.tiles.full": "Önce bir kutucuğu kapatın",
-  "shell.shortcuts.newMessageInWindow": "Yeni pencerede yeni ileti"
+  "shell.shortcuts.newMessageInWindow": "Yeni pencerede yeni ileti",
+  "shell.shortcuts.nextPreviousInConversation": "Konuşmada sonraki, önceki",
+  "shell.shortcuts.openFold": "İletiyi aç veya daralt"
 }

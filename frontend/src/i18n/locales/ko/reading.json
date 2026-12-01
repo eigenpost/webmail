@@ -31,7 +31,6 @@
   "reading.header.from": "보낸 사람",
   "reading.header.to": "받는 사람",
   "reading.header.cc": "참조",
-  "reading.header.collapse": "접기",
   "reading.content.frameTitle": "메시지 내용",
   "reading.content.remoteHidden": "원격 이미지가 숨겨졌습니다.",
   "reading.content.loadImages": "이미지 불러오기",
@@ -88,8 +87,6 @@
   "reading.messageView.deleteForever": "영구 삭제",
   "reading.conversationView.expandAll": "모두 펼치기",
   "reading.conversationView.collapseAll": "모두 접기",
-  "reading.conversationView.showEarlier_other": "이전 메시지 {{count}}개 표시",
-  "reading.conversationView.more_other": "{{count}}개 더",
   "reading.conversationView.notRestored_other": "{{count}}개 복원되지 않음",
   "reading.conversationView.unread": "읽지 않음",
   "reading.print.label": "{{label}}: ",
@@ -107,5 +104,7 @@
   "reading.scheduled.edit": "편집",
   "reading.scheduled.cancel": "예약 취소",
   "reading.scheduled.movedToDrafts": "임시 보관함으로 이동됨",
-  "reading.actions.filterLike": "이와 비슷한 메일 필터링"
+  "reading.actions.filterLike": "이와 비슷한 메일 필터링",
+  "reading.conversationView.earlierMessages_other": "이전 메시지 {{count}}개",
+  "reading.conversationView.earlier_other": "이전 메시지"
 }

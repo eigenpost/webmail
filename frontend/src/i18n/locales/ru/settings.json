@@ -419,5 +419,6 @@
   "settings.filters.unavailableAction": "Не поддерживается этим почтовым сервером",
   "settings.filters.useImapio": "Использовать фильтры Imapio",
   "settings.filters.valueLabel": "Значение",
-  "settings.filters.view": "Просмотреть"
+  "settings.filters.view": "Просмотреть",
+  "settings.notOnServer": "Недоступно на этом сервере"
 }

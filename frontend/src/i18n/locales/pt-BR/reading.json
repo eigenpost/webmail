@@ -31,7 +31,6 @@
   "reading.header.from": "De",
   "reading.header.to": "Para",
   "reading.header.cc": "Cc",
-  "reading.header.collapse": "Recolher",
   "reading.content.frameTitle": "Conteúdo da mensagem",
   "reading.content.remoteHidden": "Imagens externas ocultas.",
   "reading.content.loadImages": "Carregar imagens",
@@ -92,12 +91,6 @@
   "reading.messageView.deleteForever": "Excluir permanentemente",
   "reading.conversationView.expandAll": "Expandir tudo",
   "reading.conversationView.collapseAll": "Recolher tudo",
-  "reading.conversationView.showEarlier_one": "Mostrar {{count}} anterior",
-  "reading.conversationView.showEarlier_many": "Mostrar {{count}} de anteriores",
-  "reading.conversationView.showEarlier_other": "Mostrar {{count}} anteriores",
-  "reading.conversationView.more_one": "mais {{count}}",
-  "reading.conversationView.more_many": "mais {{count}}",
-  "reading.conversationView.more_other": "mais {{count}}",
   "reading.conversationView.notRestored_one": "{{count}} não restaurada",
   "reading.conversationView.notRestored_many": "{{count}} não restauradas",
   "reading.conversationView.notRestored_other": "{{count}} não restauradas",
@@ -117,5 +110,11 @@
   "reading.scheduled.edit": "Editar",
   "reading.scheduled.cancel": "Cancelar agendamento",
   "reading.scheduled.movedToDrafts": "Movido para Rascunhos",
-  "reading.actions.filterLike": "Filtrar e-mails como este"
+  "reading.actions.filterLike": "Filtrar e-mails como este",
+  "reading.conversationView.earlierMessages_one": "{{count}} mensagem anterior",
+  "reading.conversationView.earlierMessages_many": "{{count}} de mensagens anteriores",
+  "reading.conversationView.earlierMessages_other": "{{count}} mensagens anteriores",
+  "reading.conversationView.earlier_one": "mensagem anterior",
+  "reading.conversationView.earlier_many": "de mensagens anteriores",
+  "reading.conversationView.earlier_other": "mensagens anteriores"
 }

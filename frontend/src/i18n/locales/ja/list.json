@@ -66,6 +66,7 @@
   "list.row.selectMessageTo": "{{to}}宛てのメッセージを選択: {{subject}}",
   "list.row.selectConversation": "{{from}}からのスレッドを選択: {{subject}}",
   "list.row.unread": "未読",
+  "list.row.yesterday": "昨日",
   "list.row.hasAttachments": "添付ファイルあり",
   "list.row.answered": "返信済み",
   "list.row.forwarded": "転送済み",

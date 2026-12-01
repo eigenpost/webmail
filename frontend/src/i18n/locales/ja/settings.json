@@ -145,6 +145,7 @@
   "settings.accounts.useMicrosoft": "Microsoftでのログインを使う",
   "settings.managedAt.google": "Googleで管理されています",
   "settings.managedAt.microsoft": "Microsoftで管理されています",
+  "settings.notOnServer": "このサーバーでは利用できません",
   "settings.accounts.done.add": "アカウントを追加しました",
   "settings.accounts.done.reauth": "もう一度ログインしました",
   "settings.accounts.done.switch": "ログイン方法を切り替えました",

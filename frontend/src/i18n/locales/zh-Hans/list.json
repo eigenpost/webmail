@@ -117,5 +117,6 @@
   "list.errors.searchUnsupported": "此邮件服务器不支持搜索。",
   "list.errors.searchFailed": "搜索邮件时出错。",
   "list.errors.folderNotFound": "未找到文件夹。",
-  "list.errors.loadFailed": "加载邮件时出错。"
+  "list.errors.loadFailed": "加载邮件时出错。",
+  "list.row.yesterday": "昨天"
 }

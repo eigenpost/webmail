@@ -162,5 +162,6 @@
   "list.filters.apply": "Применить",
   "list.filters.done": "Готово",
   "list.body.noMatchesFilters": "Нет подходящих писем",
-  "list.body.filtersSkipped": "Не удалось применить: {{filters}}"
+  "list.body.filtersSkipped": "Не удалось применить: {{filters}}",
+  "list.row.yesterday": "Вчера"
 }

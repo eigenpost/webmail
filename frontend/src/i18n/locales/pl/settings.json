@@ -419,5 +419,6 @@
   "settings.assistants.reason.credentials": "hasło do konta wymaga aktualizacji",
   "settings.assistants.reason.notOwn": "to nie jego wersja robocza",
   "settings.assistants.reason.notFound": "nie znaleziono",
-  "settings.assistants.reason.tooLarge": "zbyt duże"
+  "settings.assistants.reason.tooLarge": "zbyt duże",
+  "settings.notOnServer": "Niedostępne na tym serwerze"
 }

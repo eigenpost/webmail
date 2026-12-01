@@ -189,5 +189,7 @@
   "shell.folderDialogs.newSubfolderMenu": "مجلد فرعي جديد…",
   "shell.folderDialogs.topLevel": "المستوى الأعلى",
   "shell.tiles.full": "أغلِق إحدى اللوحات أولًا",
-  "shell.shortcuts.newMessageInWindow": "رسالة جديدة في نافذة جديدة"
+  "shell.shortcuts.newMessageInWindow": "رسالة جديدة في نافذة جديدة",
+  "shell.shortcuts.nextPreviousInConversation": "التالية والسابقة في المحادثة",
+  "shell.shortcuts.openFold": "فتح الرسالة أو طيّها"
 }

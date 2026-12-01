@@ -416,5 +416,6 @@
   "settings.assistants.reason.tooLarge": "grande demais",
   "settings.reading.markRead.after_many": "Após {{seconds}} de segundos",
   "settings.actions.undo.seconds_many": "{{count}} de segundos",
-  "settings.autoReply.every_many": "Responder a cada remetente uma vez a cada {{days}} de dias"
+  "settings.autoReply.every_many": "Responder a cada remetente uma vez a cada {{days}} de dias",
+  "settings.notOnServer": "Não disponível neste servidor"
 }

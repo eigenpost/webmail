@@ -413,5 +413,6 @@
   "settings.assistants.reason.credentials": "hesap parolasının güncellenmesi gerekiyor",
   "settings.assistants.reason.notOwn": "kendi taslağı değil",
   "settings.assistants.reason.notFound": "bulunamadı",
-  "settings.assistants.reason.tooLarge": "çok büyük"
+  "settings.assistants.reason.tooLarge": "çok büyük",
+  "settings.notOnServer": "Bu sunucuda kullanılamıyor"
 }
