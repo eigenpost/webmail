@@ -1,23 +1,22 @@
 /**
- * The reading pane for a conversation: the message the URL
- * names opens with every message of its conversation (`GET .../messages/{uid}/conversation`)
- * as cards, oldest first. The newest and the unread start expanded; the rest are one line
- * (sender, preview, date) and expand on click, Enter or Space. Past 20 cards the newest 20
- * show, with "Show N earlier" above them; more than 4 collapsed cards in a row between the
- * first card and the last two fold into one "N more". Focus stays on a card's toggle as it
- * expands or collapses, and on opening the first unread card (else the newest expanded one)
- * scrolls to the top.
+ * The reading pane for a conversation: the message the URL names opens with every message of
+ * its conversation (`GET .../messages/{uid}/conversation`), newest first. A single message is a
+ * conversation of one, and every open message is the single message's component
+ * (`message-item.tsx`): its header, the hairline, its body. The newest and the unread start
+ * open; the rest are their header line with a preview in place of the recipients, and open on
+ * click, Enter or Space. Past four messages, the folded ones between the second and the last
+ * fold into one "N earlier messages". Focus stays on a message's toggle as it opens or folds,
+ * and on opening the first unread message scrolls to the top, else the pane starts at the top.
  *
- * An expanded card is one message as the single-message pane shows it (`message-content.tsx`):
- * its header, body and attachments, with Reply, Reply all, Forward and More of its own. A
- * card replying to another member hides its trailing quote behind `•••`. The
- * toolbar acts on the conversation (docs/api/conversations.md#actions): Archive, Delete
- * and Move take the members in the folder read; read state and flags take them all.
+ * Each open message has Reply, Reply all, Forward and More of its own. A reply to another
+ * member hides its trailing quote behind `•••`. The toolbar acts on the conversation
+ * (docs/api/conversations.md#actions): Archive, Delete and Move take the members in the folder
+ * read; read state and flags take them all.
  *
- * A message doesn't wait for its conversation: the row's envelope is enough
- * for the anchor's card, which loads at once. The lookup runs beside it, from the local cache
- * and then the server, and the other members join without moving the anchor. Reading marks
- * and actions wait for the members they apply to.
+ * A message doesn't wait for its conversation: the row's envelope is enough for the anchor,
+ * which loads at once. The lookup runs beside it, from the local cache and then the server,
+ * and the other members join without moving the anchor. Reading marks and actions wait for
+ * the members they apply to.
  */
 import {
   useCallback,
@@ -75,6 +74,7 @@ import { loadFailureCode } from '@/lib/load-failure'
 import { readConversation, saveConversation } from '@/lib/mail-cache/store'
 import { Button } from '@imapio/ui/components/button'
 import { Skeleton } from '@imapio/ui/components/skeleton'
+import { MessageSubject } from '@/components/message-header'
 import { useNotify, useUndoKey, type NotifyInput } from '@imapio/ui/lib/notify'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
@@ -83,10 +83,9 @@ import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName,
 import { decodeEncodedWords } from '@/lib/mime'
 import { baseSubject } from '@/lib/subject'
 import { cn } from '@imapio/ui/lib/utils'
-import { CollapsedCard, ExpandedCard, type CardHandle } from '@/components/conversation/cards'
+import { EarlierMessages, FoldedMessage, OpenMessage, type MessageHandle } from '@/components/conversation/messages'
 import {
-  CARDS_SHOWN,
-  foldMiddle,
+  foldEarlier,
   memberKey,
   normalizeId,
   rowConversation,
@@ -111,7 +110,7 @@ export interface ConversationViewProps {
   /** Every connected mailbox's address, lower-cased. */
   ownAddresses: string[]
   onReply?: (initialValues: ComposeInitialValues) => void
-  /** Reply, Reply all or Forward chosen on the row: the newest open card starts it once loaded. */
+  /** Reply, Reply all or Forward chosen on the row: the newest open message starts it once loaded. */
   composeOnLoad?: ComposeMode
   onComposeStarted?: () => void
   /** The conversation (all its member keys) moved out of the folder. */
@@ -140,7 +139,7 @@ export interface ConversationViewProps {
   onClose?: () => void
   /** Rows are ticked in the list: the selection bar owns the conversation's actions. */
   listSelecting?: boolean
-  /** "Open in new window" for the open message (More) and for each card's message. */
+  /** "Open in new window" for the open message (More) and for each message's own More. */
   onOpenInWindow?: (message: { folder: string; uid: number; uidValidity?: number }) => void
   /** Back's name; when set, Back shows at any width (a window of its own, where Back leaves for the
    * mailbox). */
@@ -190,7 +189,7 @@ export function ConversationView({
 
   const [conversation, setConversation] = useState<OpenConversation | null>(null)
   const [loadError, setLoadError] = useState<{ key: string; code: ApiErrorCode | undefined } | null>(null)
-  // The row is here: the anchor's card shows in this very render, before any answer.
+  // The row is here: the anchor shows in this very render, before any answer.
   if (
     anchorKey !== null &&
     conversation?.key !== anchorKey &&
@@ -234,28 +233,28 @@ export function ConversationView({
   const singlePane = useSinglePane()
   const compact = layoutMode === 'phone'
 
-  // Marked unread here: cards opened from now on stay unread until another opens.
+  // Marked unread here: messages opened from now on stay unread until another opens.
   const keptUnread = useRef(false)
   // Pending "after 3 seconds" marks, by member key.
   const readTimers = useRef(new Map<string, number>())
-  // The expanded cards' Reply, Reply all and Forward.
-  const cardHandles = useRef(new Map<string, CardHandle>())
+  // The open messages' Reply, Reply all and Forward.
+  const messageHandles = useRef(new Map<string, MessageHandle>())
   // The open conversation as last rendered, for handlers that resume after an `await`.
   const latest = useRef<OpenConversation | null>(open)
   useEffect(() => {
     latest.current = open
   })
-  // The cards' list items by member key, the card list's scroller, the card whose toggle
+  // The messages' list items by member key, the pane's scroller, the message whose toggle
   // takes focus after the next render, and the conversation last scrolled to on opening.
-  const cardItems = useRef(new Map<string, HTMLLIElement>())
+  const messageItems = useRef(new Map<string, HTMLLIElement>())
   const scrollerRef = useRef<HTMLDivElement>(null)
-  const focusCard = useRef<string | null>(null)
+  const focusMessage = useRef<string | null>(null)
   const scrolledFor = useRef<string | null>(null)
   // The anchor's body showed, for this conversation: from then on it is being read.
   const anchorRead = useRef<string | null>(null)
-  // Where the anchor's card stood before members joined, to put it back.
+  // Where the anchor stood before members joined, to put it back.
   const pinnedTop = useRef<number | null>(null)
-  // Cards whose bodies loaded before the server named the members and their flags.
+  // Messages whose bodies loaded before the server named the members and their flags.
   const loadedEarly = useRef(new Set<string>())
 
   const isUnread = useCallback(
@@ -265,9 +264,9 @@ export function ConversationView({
   )
 
   const reportUidValidityChanged = useEffectEvent(() => onUidValidityChanged?.())
-  /** The anchor's card, measured from the top of the card list; null when it isn't shown. */
+  /** The anchor, measured from the top of the scroller; null when it isn't shown. */
   function anchorTop(): number | null {
-    const item = anchorFolder === null || anchorUid === null ? undefined : cardItems.current.get(rowKey(anchorFolder, anchorUid))
+    const item = anchorFolder === null || anchorUid === null ? undefined : messageItems.current.get(rowKey(anchorFolder, anchorUid))
     const scroller = scrollerRef.current
     return item === undefined || scroller === null ? null : item.getBoundingClientRect().top - scroller.getBoundingClientRect().top
   }
@@ -278,7 +277,7 @@ export function ConversationView({
     if (source === 'cache' && shown !== null && shown.key === key && shown.source !== 'row') return
     if (source === 'server') setLoadError(null)
     // Someone is reading (the anchor's body showed, or they scrolled): it stays where it is,
-    // and the opening scroll is off. Before that, the card to start at can still be chosen.
+    // and the opening scroll is off. Before that, the message to start at can still be chosen.
     const reading = anchorRead.current === key || (scrollerRef.current?.scrollTop ?? 0) > 0 || scrolledFor.current === key
     if (reading) {
       pinnedTop.current = anchorTop()
@@ -300,7 +299,6 @@ export function ConversationView({
         members,
         expanded,
         known: present,
-        shown: same ? previous.shown : CARDS_SHOWN,
         revealed: same ? previous.revealed : new Set<string>(),
       }
     })
@@ -346,7 +344,7 @@ export function ConversationView({
     }
   }, [accountId, anchorKey, anchorFolder, anchorUid, anchorUidValidity, refreshKey])
 
-  // Members joined: the anchor's card goes back to where it was.
+  // Members joined: the anchor goes back to where it was.
   useLayoutEffect(() => {
     const before = pinnedTop.current
     const scroller = scrollerRef.current
@@ -356,21 +354,21 @@ export function ConversationView({
     if (now !== null && now !== before) scroller.scrollTop += now - before
   })
 
-  // The server has named the members: cards that loaded before that count as loaded now.
+  // The server has named the members: messages that loaded before that count as loaded now.
   useEffect(() => {
     if (open?.source !== 'server' || loadedEarly.current.size === 0) return
     const early = loadedEarly.current
     loadedEarly.current = new Set()
-    for (const member of open.members) if (early.has(memberKey(member))) handleCardLoaded(member)
+    for (const member of open.members) if (early.has(memberKey(member))) handleMessageLoaded(member)
   })
 
   const members = open?.members ?? []
   const memberKeys = members.map(memberKey)
-  const hiddenCount = open === null ? 0 : Math.max(0, members.length - open.shown)
-  const visible = members.slice(hiddenCount)
+  // Newest first: what was opened is at the top.
+  const newestFirst = [...members].reverse()
   const expanded = open?.expanded ?? new Set<string>()
-  const anyCollapsed = visible.some((member) => !expanded.has(memberKey(member)))
-  const slots = foldMiddle(visible, expanded, open?.revealed ?? new Set<string>())
+  const anyCollapsed = members.some((member) => !expanded.has(memberKey(member)))
+  const slots = foldEarlier(newestFirst, expanded, open?.revealed ?? new Set<string>())
   const anyUnread = members.some(isUnread)
   const anyFlagged = members.some((member) => member.flags.includes('\\Flagged'))
   const inFolder = members.filter((member) => member.folder === folder)
@@ -409,8 +407,8 @@ export function ConversationView({
     onStateChanged?.(next.map(memberKey), state)
   }
 
-  /** A card's body loaded: mark it read now, after `markReadSeconds`, or never. */
-  function handleCardLoaded(member: ConversationMember) {
+  /** A message's body loaded: mark it read now, after `markReadSeconds`, or never. */
+  function handleMessageLoaded(member: ConversationMember) {
     if (anchorKey !== null && member.folder === anchorFolder && member.uid === anchorUid) anchorRead.current = anchorKey
     if (latest.current?.source !== 'server') {
       loadedEarly.current.add(memberKey(member))
@@ -419,7 +417,7 @@ export function ConversationView({
     if (markRead === 'manual' || !isUnread(member)) return
     const key = memberKey(member)
     if (markRead === 'open') {
-      void markCardRead(key)
+      void markMessageRead(key)
       return
     }
     const timers = readTimers.current
@@ -428,14 +426,14 @@ export function ConversationView({
       key,
       window.setTimeout(() => {
         timers.delete(key)
-        void markCardRead(key)
+        void markMessageRead(key)
       }, markReadSeconds * 1000),
     )
   }
 
-  /** Marks the member `key` read if it still shows unread and expanded. Best-effort: a
+  /** Marks the member `key` read if it still shows unread and open. Best-effort: a
    * failure is logged, the message reads fine either way. */
-  async function markCardRead(key: string) {
+  async function markMessageRead(key: string) {
     const now = latest.current
     const member = now?.members.find((candidate) => memberKey(candidate) === key)
     if (!now || !member || !now.expanded.has(key) || !isUnread(member) || keptUnread.current) return
@@ -449,15 +447,15 @@ export function ConversationView({
     }
   }
 
-  function toggleCard(key: string) {
-    // The toggle is replaced (the collapsed line by the header, or back): focus follows it.
-    focusCard.current = key
+  function toggleMessage(key: string) {
+    // The toggle is replaced (the folded line by the header, or back): focus follows it.
+    focusMessage.current = key
     setConversation((previous) => {
       if (previous === null) return previous
       const next = new Set(previous.expanded)
       if (!next.has(key)) return { ...previous, expanded: next.add(key) }
       next.delete(key)
-      // A card folded by hand stays in sight (and keeps focus), never into "N more".
+      // A message folded by hand stays in sight (and keeps focus), never into "N earlier messages".
       return { ...previous, expanded: next, revealed: new Set([...previous.revealed, key]) }
     })
     const timer = readTimers.current.get(key)
@@ -473,7 +471,7 @@ export function ConversationView({
     )
   }
 
-  /** Every card but the newest folds to its one line, and the middle folds again. */
+  /** Every message but the newest folds to its line, and the earlier ones fold again. */
   function collapseAll() {
     setConversation((previous) => {
       if (previous === null || previous.members.length === 0) return previous
@@ -485,32 +483,24 @@ export function ConversationView({
     })
   }
 
-  /** "N more": its cards show (collapsed), and the first of them takes focus. */
+  /** "N earlier messages": they show (folded), and the first of them takes focus. */
   function reveal(keys: string[]) {
     if (keys.length === 0) return
-    focusCard.current = keys[0]
+    focusMessage.current = keys[0]
     setConversation((previous) =>
       previous === null ? previous : { ...previous, revealed: new Set([...previous.revealed, ...keys]) },
     )
   }
 
-  function showEarlier() {
-    setConversation((previous) => (previous === null ? previous : { ...previous, shown: previous.shown + CARDS_SHOWN }))
-  }
-
-  const registerCard = useCallback((key: string, handle: CardHandle | null) => {
-    if (handle) cardHandles.current.set(key, handle)
-    else cardHandles.current.delete(key)
+  const registerMessage = useCallback((key: string, handle: MessageHandle | null) => {
+    if (handle) messageHandles.current.set(key, handle)
+    else messageHandles.current.delete(key)
   }, [])
 
-  /** The newest expanded card shown: what R, A and F act on. */
-  const newestExpandedKey = [...visible].reverse().map(memberKey).find((key) => expanded.has(key)) ?? null
-  function newestExpanded(): CardHandle | undefined {
-    for (let index = visible.length - 1; index >= 0; index--) {
-      const key = memberKey(visible[index])
-      if (expanded.has(key)) return cardHandles.current.get(key)
-    }
-    return undefined
+  /** The newest open message: what R, A, F and the phone's bottom Reply act on. */
+  const newestExpandedKey = newestFirst.map(memberKey).find((key) => expanded.has(key)) ?? null
+  function newestExpanded(): MessageHandle | undefined {
+    return newestExpandedKey === null ? undefined : messageHandles.current.get(newestExpandedKey)
   }
 
   /** Moves the members in the folder read to `destFolder` (the person's copies stay in
@@ -706,32 +696,31 @@ export function ConversationView({
     })
   }
 
-  // A card just toggled (or revealed): its new toggle takes the focus the old one had. Kept until the
-  // card is there: a render can come before a revealed card mounts, and focus would land nowhere.
+  // A message just toggled (or revealed): its new toggle takes the focus the old one had. Kept until
+  // the message is there: a render can come before a revealed one mounts, and focus would land nowhere.
   useEffect(() => {
-    const key = focusCard.current
+    const key = focusMessage.current
     if (key === null) return
-    const toggle = cardItems.current.get(key)?.querySelector<HTMLElement>('[data-card-toggle]')
+    const toggle = messageItems.current.get(key)?.querySelector<HTMLElement>('[data-message-toggle]')
     if (!toggle) return
-    focusCard.current = null
+    focusMessage.current = null
     toggle.focus()
   })
 
-  // Once per conversation opened, not on refreshes: the first unread card, else the newest
-  // expanded one, scrolls to the top of the card list. At once, never smoothly.
+  // Once per conversation opened, not on refreshes: the first unread message scrolls to the top
+  // of the pane; without one the pane stays at its top. At once, never smoothly.
   useEffect(() => {
     const scroller = scrollerRef.current
-    // The row's one card is at the top already; the members decide once they are in.
+    // The row's one message is at the top already; the members decide once they are in.
     if (open === null || open.source === 'row' || scroller === null || scrolledFor.current === open.key) return
     scrolledFor.current = open.key
-    const target = visible.find(isUnread) ?? visible.findLast((member) => expanded.has(memberKey(member)))
-    // The first card is in view already, under the subject; scrolling to it would hide the
+    const target = newestFirst.find(isUnread)
+    // The newest is in view already, under the subject; scrolling to it would hide the
     // subject for nothing.
-    if (target === visible[0]) return
-    const item = target === undefined ? undefined : cardItems.current.get(memberKey(target))
+    if (target === undefined || target === newestFirst[0]) return
+    const item = messageItems.current.get(memberKey(target))
     if (item === undefined) return
-    const gap = Number.parseFloat(getComputedStyle(item.parentElement ?? item).paddingTop) || 0
-    scroller.scrollTop += item.getBoundingClientRect().top - scroller.getBoundingClientRect().top - gap
+    scroller.scrollTop += item.getBoundingClientRect().top - scroller.getBoundingClientRect().top
   })
 
   // Here, above the early returns, as hooks must be.
@@ -916,19 +905,9 @@ export function ConversationView({
       </div>
 
       <div ref={scrollerRef} className="@container min-h-0 flex-1 overflow-auto">
-        {/* Starts as far below the bar as the list's search does, and scrolls with the cards. */}
-        {/* Expand all sits on the subject's first line, however tall its button. */}
-        <div className={cn('flex items-baseline gap-3 px-3', compact ? 'pt-2' : 'pt-3 pb-1')}>
-          <h1
-            title={compact ? subject : undefined}
-            dir="auto"
-            className={cn(
-              'bidi-start min-w-0 flex-1 leading-snug font-semibold tracking-tight wrap-break-word',
-              compact ? 'line-clamp-2 text-lg' : 'text-2xl text-balance',
-            )}
-          >
-            {subject}
-          </h1>
+        {/* Starts as far below the bar as the list's search does, and scrolls with the messages.
+            Expand all sits on the subject's first line, however tall its button. */}
+        <MessageSubject subject={subject} compact={compact}>
           {anyCollapsed ? (
             <Button type="button" variant="ghost" size="sm" onClick={expandAll} className="shrink-0 text-muted-foreground">
               {t('reading.conversationView.expandAll')}
@@ -941,40 +920,25 @@ export function ConversationView({
               </Button>
             )
           )}
-        </div>
+        </MessageSubject>
         {open === null ? (
-          <div className="flex flex-col gap-2 p-3" role="status">
+          <div className={cn('flex items-center px-3', compact ? 'gap-2.5 pt-2' : 'gap-3 pt-3')} role="status">
             <span className="sr-only">{t('reading.message.loading')}</span>
-            <Skeleton className="h-11 w-full rounded-xl" />
-            <Skeleton className="h-40 w-full rounded-xl" />
+            <Skeleton className={cn('shrink-0 rounded-full', compact ? 'size-8' : 'size-10')} />
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <Skeleton className="h-3.5 w-40 max-w-full" />
+              <Skeleton className="h-3 w-24 max-w-full" />
+            </div>
           </div>
         ) : (
-          // Several messages are cards on the pane's edge; a lone one has no card and is
-          // laid out as the message view lays out a message (DESIGN.md "Reading pane").
-          <ol aria-label={subject} className={cn('flex flex-col gap-2', open.members.length === 1 ? 'pb-3' : 'p-3')}>
-            {hiddenCount > 0 && (
-              <li>
-                <Button type="button" variant="ghost" size="sm" onClick={showEarlier} className="text-muted-foreground">
-                  {t('reading.conversationView.showEarlier', { count: Math.min(CARDS_SHOWN, hiddenCount) })}
-                </Button>
-              </li>
-            )}
+          // One hairline between messages, the one under each open header.
+          <ol aria-label={subject} className="flex flex-col divide-y">
             {slots.map((slot) => {
               if (slot.kind === 'fold') {
                 const keys = slot.members.map(memberKey)
                 return (
-                  <li key={`fold:${keys[0]}`} className="flex items-center gap-3">
-                    <span aria-hidden className="h-px flex-1 bg-border" />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => reveal(keys)}
-                      className="rounded-full px-3 text-muted-foreground tabular-nums"
-                    >
-                      {t('reading.conversationView.more', { count: slot.members.length })}
-                    </Button>
-                    <span aria-hidden className="h-px flex-1 bg-border" />
+                  <li key={`fold:${keys[0]}`}>
+                    <EarlierMessages count={slot.members.length} compact={compact} onReveal={() => reveal(keys)} />
                   </li>
                 )
               }
@@ -984,13 +948,12 @@ export function ConversationView({
                 <li
                   key={key}
                   ref={(item) => {
-                    if (item) cardItems.current.set(key, item)
-                    else cardItems.current.delete(key)
+                    if (item) messageItems.current.set(key, item)
+                    else messageItems.current.delete(key)
                   }}
                 >
                   {expanded.has(key) ? (
-                    <ExpandedCard
-                    flat={open.members.length === 1}
+                    <OpenMessage
                       accountId={accountId}
                       member={member}
                       folder={folder}
@@ -998,23 +961,25 @@ export function ConversationView({
                       ownAddresses={ownAddresses}
                       messageIds={messageIds}
                       compact={compact}
-                      onCollapse={() => toggleCard(key)}
+                      replyInBar={key === newestExpandedKey}
+                      onCollapse={open.members.length > 1 ? () => toggleMessage(key) : undefined}
                       onReply={onReply}
                       report={report}
-                      onLoaded={() => handleCardLoaded(member)}
+                      onLoaded={() => handleMessageLoaded(member)}
                       onUidValidityChanged={onUidValidityChanged}
-                      register={registerCard}
+                      register={registerMessage}
                       composeOnLoad={key === newestExpandedKey ? composeOnLoad : undefined}
                       onComposeStarted={onComposeStarted}
                       onOpenInWindow={onOpenInWindow && (() => onOpenInWindow(member))}
                       onFoldersChanged={onFoldersChanged}
                     />
                   ) : (
-                    <CollapsedCard
+                    <FoldedMessage
                       member={member}
                       ownAddresses={ownAddresses}
                       unread={isUnread(member)}
-                      onExpand={() => toggleCard(key)}
+                      compact={compact}
+                      onExpand={() => toggleMessage(key)}
                     />
                   )}
                 </li>

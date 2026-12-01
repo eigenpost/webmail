@@ -4,8 +4,8 @@
  * and the embedded images that HTML references. Attachments are listed from the
  * structure and fetched one at a time when opened or saved; "Download original" and
  * "View raw source" fetch the whole message (`parts/-`). The content and its
- * per-message actions live in `message-content.tsx`, shared with the conversation's
- * cards; the toolbar in `pane-toolbar.tsx`.
+ * per-message actions live in `message-content.tsx`; the header and body in `message-item.tsx`,
+ * shared with the conversation view; the toolbar in `pane-toolbar.tsx`.
  *
  * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
  * scripts or same-origin, under a CSP that blocks remote loads until "Load images".
@@ -36,14 +36,13 @@ import {
 } from 'lucide-react'
 import { ApiError, isUidValidityChanged, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
 import { usePreference } from '@/hooks/use-preference'
-import { MessageHeader } from '@/components/message-header'
-import { MessageBody } from '@/components/message-content'
+import { MessageSubject } from '@/components/message-header'
+import { MessageItem } from '@/components/message-item'
 import { ScheduledBar } from '@/components/scheduled-bar'
 import { useMessageContent } from '@/hooks/use-message-content'
 import { PaneBottomBar, PaneMenu, PaneToolbar } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { FOLDS, LOCAL_MESSAGE_ACTIONS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
-import { ActionMenu } from '@/components/action-menu'
 import { useFilterLikeThisAction } from '@/components/filter-like-this-action'
 import {
   AlertDialog,
@@ -57,7 +56,6 @@ import {
 } from '@imapio/ui/components/alert-dialog'
 import { Button } from '@imapio/ui/components/button'
 import { formatAddress } from '@/lib/reply'
-import { cn } from '@imapio/ui/lib/utils'
 import { useCopyTo } from '@/hooks/use-copy-to'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useT } from '@/i18n'
@@ -841,57 +839,47 @@ export function MessageView({
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <div className={READING_COLUMN}>
-          {isScheduled && (
-            <ScheduledBar
-              accountId={accountId}
-              folder={currentFolder}
-              uid={currentUid}
-              uidValidity={uidValidity}
-              folders={folders}
-              onEdit={onReply}
-              onLeft={() => onMessageMoved?.(currentFolder, currentUid)}
-              onFoldersChanged={onFoldersChanged}
-              className="mx-3 mt-3 py-2"
-            />
-          )}
-          {/* Starts as far below the bar as the list's search does. */}
-          <div className={cn('border-b px-3', compact ? 'pt-2 pb-2' : 'pb-3')}>
-            <ActionMenu groups={listSelecting ? [] : paneMenuGroups(regroup([...toolbarGroups, ...menuGroups].flat(), MESSAGE_MENU_GROUPS))}>
-              <div>
-              <MessageHeader
-                personMenu
-                onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
-                key={currentKey}
-                subject={content.subject}
-                from={content.headerFrom}
-                to={content.headerTo}
-                cc={content.headerCc}
-                date={content.rawDate}
-                ownAddresses={ownAddresses}
-                compact={compact}
-                actions={
-                  compact && !listSelecting ? (
-                    <div className="flex shrink-0 items-center gap-0.5 self-start">
-                      {headerMenu.length > 0 && (
-                        <PaneMenu
-                          label={t('reading.actions.more')}
-                          groups={headerMenu}
-                          trigger={(props) => (
-                            <Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} {...props}>
-                              <MoreVerticalIcon />
-                            </Button>
-                          )}
-                        />
-                      )}
-                    </div>
-                  ) : undefined
-                }
-              />
-              </div>
-            </ActionMenu>
-          </div>
-
-          <MessageBody content={content} />
+          <MessageSubject subject={content.subject} compact={compact} />
+          <MessageItem
+            // A new message starts with its recipients and quote as the preferences say.
+            key={currentKey}
+            content={content}
+            ownAddresses={ownAddresses}
+            compact={compact}
+            onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
+            menu={listSelecting ? [] : paneMenuGroups(regroup([...toolbarGroups, ...menuGroups].flat(), MESSAGE_MENU_GROUPS))}
+            actions={
+              compact && !listSelecting && headerMenu.length > 0 ? (
+                <div className="flex shrink-0 items-center gap-0.5 self-start">
+                  <PaneMenu
+                    label={t('reading.actions.more')}
+                    groups={headerMenu}
+                    trigger={(props) => (
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} {...props}>
+                        <MoreVerticalIcon />
+                      </Button>
+                    )}
+                  />
+                </div>
+              ) : undefined
+            }
+            notice={
+              isScheduled && (
+                <ScheduledBar
+                  accountId={accountId}
+                  folder={currentFolder}
+                  uid={currentUid}
+                  uidValidity={uidValidity}
+                  folders={folders}
+                  onEdit={onReply}
+                  onLeft={() => onMessageMoved?.(currentFolder, currentUid)}
+                  onFoldersChanged={onFoldersChanged}
+                  className="mx-3 mt-3 py-2"
+                />
+              )
+            }
+            frame="fill"
+          />
         </div>
       </div>
       {compact && (
