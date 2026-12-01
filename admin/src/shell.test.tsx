@@ -34,7 +34,7 @@ describe('Admin shell: the sidebar', () => {
       'Domains',
       'Outgoing mail',
       'Users',
-      'Sign-in providers',
+      'External accounts',
       'Deliverability',
       'Sign-ins',
       'Activity',
@@ -167,7 +167,7 @@ describe('Admin shell: a server Imapio did not install', () => {
       expect(item).toHaveAttribute('aria-disabled', 'true')
       expect(item).toHaveAccessibleDescription('Not available on this server')
     }
-    for (const name of ['Users', 'Sign-in providers', 'Activity', 'Brands', 'Access', 'Keys']) {
+    for (const name of ['Users', 'External accounts', 'Activity', 'Brands', 'Access', 'Keys']) {
       expect(within(nav).getByRole('link', { name })).toBeInTheDocument()
     }
   })

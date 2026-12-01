@@ -585,7 +585,7 @@ interface Step {
 }
 
 /**
- * The next steps, from what the Brands, Sign-in providers, Settings, Users and Domains pages load and the
+ * The next steps, from what the Brands, External accounts, Settings, Users and Domains pages load and the
  * session; `null` until every load has answered, so the list never jumps. A load that fails drops its
  * one step. `domains` is `null` without a mail server of its own: there are no DNS checks to make.
  */

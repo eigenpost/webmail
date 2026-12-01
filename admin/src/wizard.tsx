@@ -1,5 +1,5 @@
 /**
- * One step at a time, as setup, the sign-in providers' setup and Import mail show it: the row of steps
+ * One step at a time, as setup, the external accounts' setup and Import mail show it: the row of steps
  * (each done, skipped, current or ahead), the step's heading with "Optional" beside it where it can be
  * skipped, what the step asks, and Back, Skip and the way on at the bottom. Every step reached so far
  * opens again from the row, also after going back. On a phone the row folds into segments and "Step 3

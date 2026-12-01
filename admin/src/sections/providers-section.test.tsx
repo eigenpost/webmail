@@ -1,4 +1,4 @@
-/** Sign-in providers: an overview with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then check; Remove. */
+/** External accounts: an overview with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then check; Remove. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -34,7 +34,7 @@ function card(name: string) {
   return screen.getByRole('heading', { name }).closest('[data-slot=card]') as HTMLElement
 }
 
-describe('Sign-in providers', () => {
+describe('External accounts', () => {
   it('folds a provider not set up to its name and Set up; one the server lacks shows Set up disabled, with why', async () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' })])

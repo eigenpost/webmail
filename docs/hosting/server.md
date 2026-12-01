@@ -50,7 +50,7 @@ Administrators sign in to the admin app at its addresses. More addresses are add
 - **Mailboxes:** add with a password or by invitation, reset passwords, disable, delete.
 - **Addresses:** extra addresses for a mailbox, and aliases.
 - **Brand:** name, logo and colour per domain.
-- **Sign-in providers:** Google and Microsoft sign-in ([Providers](providers.md)).
+- **External accounts:** people use their existing Google and Microsoft accounts ([Providers](providers.md)).
 
 A domain added there signs in at once. Filters and auto-reply show as not available: mox has no
 interface for Imapio to manage them.

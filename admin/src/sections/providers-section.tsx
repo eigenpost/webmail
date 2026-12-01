@@ -1,5 +1,5 @@
 /**
- * The admin app's Sign-in providers page: Google and Microsoft sign-in set up from here, as numbered
+ * The admin app's External accounts page: Google and Microsoft sign-in set up from here, as numbered
  * steps: open the provider's console, copy the redirect addresses into it, paste the client id and
  * secret (and Microsoft's tenant) back, test, then save. Save waits for a passing test; a refused id or
  * secret is named on its field. The last step is a note to copy for each client's IT administrator, who
