@@ -55,10 +55,33 @@ Administrators sign in to the admin app at its addresses. More addresses are add
 A domain added there signs in at once. Filters and auto-reply show as not available: mox has no
 interface for Imapio to manage them.
 
+## Web sites already on the server
+
+mox owns ports 80 and 443, so web sites the server already serves move into mox's web server. Name them
+at install time, each as many times as needed:
+
+```sh
+sh install.sh --forward webmail.example.net=http://127.0.0.1:8888 \
+              --redirect www.example.com=https://example.org/
+```
+
+- `--forward host=URL` forwards the host to a web server, usually on the server's loopback. It sees
+  the original `Host` and the client's address in `X-Forwarded-For`.
+- `--redirect host=URL` redirects: to `https://host/` keeping the path, or to one page when the URL has
+  a path.
+
+Each host gets its certificate through mox and its record among the printed ones. The mail host and the
+admin app's hosts can't be sites. The list is kept in `sites.conf` in the install folder; a re-run keeps
+it and adds the hosts it is given.
+
+Moving from a server with a reverse proxy (Caddy, nginx): give each host it forwards as a `--forward` to
+the same local address, each host it redirects as a `--redirect`, stop the proxy, then install. Files it
+served directly need a small web server on loopback first.
+
 ## Upgrade
 
 Run `install.sh` again from a newer release. It asks nothing, updates the pinned versions and restarts;
-everything it generated stays, and once setup is finished it prints no code.
+everything it generated stays, the sites among them, and once setup is finished it prints no code.
 
 ## Limits
 
