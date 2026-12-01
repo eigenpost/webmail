@@ -41,7 +41,7 @@ func (a *adapters) forManage(m *config.Manage) auth.MailAdmin {
 // accountAccessOptions connects the auth service to what the operator configured:
 // each domain's adapter and address, the invitations key, and the system mailbox.
 // brandFor gives the brand of the person signing in with an address (theirs,
-// else their domain's), the dashboard's over the file's; store the system
+// else their domain's), from the brands in the admin app; store the system
 // mailbox's password.
 func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *slog.Logger, brandFor func(address string) *config.Brand, store *settings.Store) []auth.ServiceOption {
 	all := &adapters{byAddr: map[string]auth.MailAdmin{}}
@@ -105,6 +105,9 @@ func mailLook(b *config.Brand) auth.MailLook {
 	}
 	if b.Dark != nil {
 		look.DarkButton, look.DarkButtonText = b.Dark.Brand, b.Dark.Foreground
+	}
+	if s := b.SurfacesLight; s != nil {
+		look.LightPage, look.LightCard, look.LightBorder = s.Background, s.Card, s.Border
 	}
 	if s := b.Surfaces; s != nil {
 		look.DarkPage, look.DarkCard, look.DarkBorder = s.Background, s.Card, s.Border

@@ -166,9 +166,8 @@ func main() {
 		auth.WithLimits(operatorConfig.Limits()),
 		auth.WithBackground(jobs),
 	}
-	// The brands given to hosts, domains and people: the dashboard's over
-	// the operator file's, read again on each change; the file's alone until
-	// the database is up.
+	// The brands given to hosts, domains and people, kept in the database
+	// and read again on each change; none until the database is up.
 	brands := brand.NewStore(operatorConfig)
 	// The admin app's settings over the file's: the file's alone until the
 	// database is up, then put in force through operatorConfig, which every
@@ -230,8 +229,11 @@ func main() {
 		// dbPool is closed explicitly at the end of main, after the HTTP
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
 		statuses.store, statuses.keyring = store, keyring
+		// Brands live in the admin app; the operator file's are copied in once.
 		if err := brands.Open(context.Background(), &brand.PostgresRows{Pool: dbPool}); err != nil {
-			logger.Error("could not read the dashboard's brands; the operator file's are served", "error", err)
+			logger.Error("could not read the brands; none is shown until a restart reads them", "error", err)
+		} else if err := brands.CopyFileBrands(context.Background(), logger); err != nil {
+			logger.Error("could not copy the operator file's brands into the admin app", "error", err)
 		}
 
 		// Accounts at Google and Microsoft sign in with access tokens renewed
@@ -809,6 +811,7 @@ func main() {
 	mux.Handle("GET /brand.js", brandHandler)
 	mux.Handle("GET /brand/logo/{hash}", brandHandler)
 	mux.Handle("GET /brand/icon/{hash}", brandHandler)
+	mux.Handle("GET /brand/favicon/{hash}", brandHandler)
 	mux.Handle("GET /manifest.webmanifest", brandHandler)
 	mux.Handle("GET /apple-touch-icon.png", brandHandler)
 	webmail, err := siteHandler(logger, "the frontend", "IMAPIO_WEB_DIR", "IMAPIO_DEV_FRONTEND", webDir, devFrontend)

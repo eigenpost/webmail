@@ -77,17 +77,18 @@ brand wins is pinned by the [brand choice vectors](#test-vectors-brand-choice).
   "dark": null,
   "radius": "0.375rem",
   "logoHeight": 28,
+  "language": "de",
   "surfacesLight": { "background": "#fbfaf7", "card": "#ffffff", "sidebar": "#f3f1ec" },
   "surfaces": { "background": "#030303", "card": "#080b0a", "sidebar": "#030706", "muted": "#121212", "highlight": "#009d90", "foreground": "#e8e8e8", "mutedForeground": "#949494", "sidebarForeground": "#b0b0b0", "border": "#222827", "input": "#2b3230" }
 }
 ```
 
-- `logoUrl`, `logoDarkUrl`, `iconUrl`, `faviconUrl`, `radius`, `logoHeight`, `surfaces` and `surfacesLight` are absent when
+- `logoUrl`, `logoDarkUrl`, `iconUrl`, `faviconUrl`, `radius`, `logoHeight`, `language`, `surfaces` and `surfacesLight` are absent when
   not set, and so is any key of either surfaces object.
 - `surfaces` are the dark mode colours (as before); `surfacesLight`, the same keys, are light mode's. Anything unset keeps
   the default for that mode. In light mode the accent pair and `text` are judged against `surfacesLight.background`
   when set, instead of `#ffffff`.
-- `logoHeight` is the logo's height in CSS pixels where the full logo shows (sidebar, sign-in page, system mail), 16 to
+- `logoHeight` is the logo's height in CSS pixels where the full logo shows (sidebar, sign-in page), 16 to
   64; the logo keeps its proportions and is never wider than 240. Default 24.
 - In dark mode the app shows `logoDarkUrl`, else `logoUrl`; in light mode always `logoUrl`. Where there is no room
   for a logo (a collapsed sidebar, a phone's top bar) it shows `iconUrl`, else the logo, else the name's first letter.

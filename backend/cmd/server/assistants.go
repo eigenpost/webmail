@@ -21,7 +21,7 @@ type assistantDeps struct {
 	mux      *http.ServeMux
 	operator *config.Config
 	// brandFor is the brand of the person signing in with an address: theirs,
-	// else their domain's, the dashboard's over the file's.
+	// else their domain's, from the brands in the admin app.
 	brandFor func(address string) *config.Brand
 	// brandForHost is the brand of the address at a host, from the same store.
 	brandForHost func(host string) *config.Brand
@@ -85,7 +85,7 @@ func mountAssistants(d assistantDeps) error {
 		// connected to, so a host with no webmail of its own has no sign-in.
 		Site:   webmailAtRequestHost(d.operator),
 		Config: d.operator,
-		// The same brands as every other page, the dashboard's over the file's.
+		// The same brands as every other page.
 		BrandForHost: d.brandForHost,
 		Connections:  assistants,
 		People:       d.service,

@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"mime/multipart"
@@ -209,36 +210,20 @@ func TestBrandAdmin(t *testing.T) {
 		}
 	}
 
-	// The file's brand is listed, read-only, with its entry's host and domains.
-	_, _, list := serveAs(t, h, adminID, httptest.NewRequest(http.MethodGet, "/api/v1/admin/brands", nil))
-	if len(list) != 1 {
+	// The operator file's brand isn't listed: brands live only here.
+	if _, _, list := serveAs(t, h, adminID, httptest.NewRequest(http.MethodGet, "/api/v1/admin/brands", nil)); len(list) != 0 {
 		t.Fatalf("list = %v", list)
-	}
-	file := list[0].(map[string]any)
-	if file["source"] != "file" || file["name"] != "Org Co" || fmt.Sprint(file["hosts"]) != "[mail.example.org]" ||
-		fmt.Sprint(file["domains"]) != "[example.org]" || fmt.Sprint(file["users"]) != "[]" {
-		t.Fatalf("file brand = %v", file)
-	}
-	fileID := file["id"].(string)
-	for _, req := range []*http.Request{
-		brandRequest(t, http.MethodPut, "/api/v1/admin/brands/"+fileID, map[string]string{"name": "x"}, nil),
-		httptest.NewRequest(http.MethodDelete, "/api/v1/admin/brands/"+fileID, nil),
-		assignRequest(t, fileID, `{"hosts":[],"domains":[],"users":[]}`),
-	} {
-		if status, body, _ := serveAs(t, h, adminID, req); status != http.StatusConflict || body["error"] != "brand_from_file" {
-			t.Errorf("%s of a file brand = %d %v", req.Method, status, body)
-		}
 	}
 
 	status, body, _ := serveAs(t, h, adminID, brandRequest(t, http.MethodPost, "/api/v1/admin/brands",
 		map[string]string{"name": "Net Co", "accent": "#0A66C2", "radius": "0.5rem"}, adminPNG))
-	if status != http.StatusCreated || body["source"] != "dashboard" || body["name"] != "Net Co" || body["accent"] != "#0a66c2" ||
+	if status != http.StatusCreated || body["source"] != nil || body["language"] != nil || body["name"] != "Net Co" || body["accent"] != "#0a66c2" ||
 		body["radius"] != "0.5rem" || !strings.HasPrefix(fmt.Sprint(body["logoUrl"]), "/brand/logo/") || fmt.Sprint(body["hosts"]) != "[]" {
 		t.Fatalf("created = %d %v", status, body)
 	}
 	id := body["id"].(string)
 	logoURL := body["logoUrl"]
-	for _, name := range []string{"net co", "Org Co"} {
+	for _, name := range []string{"net co", "NET CO"} {
 		status, body, _ := serveAs(t, h, adminID, brandRequest(t, http.MethodPost, "/api/v1/admin/brands", map[string]string{"name": name}, nil))
 		if status != http.StatusConflict || body["error"] != "brand_name_taken" {
 			t.Errorf("a second %q = %d %v", name, status, body)
@@ -274,7 +259,7 @@ func TestBrandAdmin(t *testing.T) {
 	if status, body, _ := serveAs(t, h, adminID, assignRequest(t, otherID, `{"hosts":["mail.example.net"]}`)); status != 200 || fmt.Sprint(body["hosts"]) != "[mail.example.net]" {
 		t.Fatalf("moved = %d %v", status, body)
 	}
-	_, _, list = serveAs(t, h, adminID, httptest.NewRequest(http.MethodGet, "/api/v1/admin/brands", nil))
+	_, _, list := serveAs(t, h, adminID, httptest.NewRequest(http.MethodGet, "/api/v1/admin/brands", nil))
 	for _, item := range list {
 		b := item.(map[string]any)
 		if b["id"] == id && fmt.Sprint(b["hosts"]) != "[mail.example.org]" {
@@ -322,8 +307,8 @@ func TestBrandAdmin(t *testing.T) {
 	if status, _, _ := serveAs(t, h, adminID, httptest.NewRequest(http.MethodDelete, path, nil)); status != 204 {
 		t.Errorf("delete = %d", status)
 	}
-	if b := store.BrandFor("example.org"); b == nil || b.Name != "Org Co" {
-		t.Errorf("after delete the domain shows %+v, want the file's", b)
+	if b := store.BrandFor("example.org"); b != nil {
+		t.Errorf("after delete the domain shows %+v", b)
 	}
 	if status, _, _ := serveAs(t, h, adminID, httptest.NewRequest(http.MethodDelete, path, nil)); status != 404 {
 		t.Errorf("delete twice = %d", status)
@@ -458,5 +443,105 @@ func TestProviderAdmin(t *testing.T) {
 	}
 	if status, _, _ := serveAs(t, h, adminID, httptest.NewRequest(http.MethodDelete, "/api/v1/admin/providers/microsoft", nil)); status != 404 {
 		t.Errorf("delete twice = %d", status)
+	}
+}
+
+// pngOf is a PNG header of width by height, all the checks read.
+func pngOf(width, height uint32) []byte {
+	out := append([]byte("\x89PNG\r\n\x1a\n"), 0, 0, 0, 13)
+	out = append(out, "IHDR"...)
+	out = binary.BigEndian.AppendUint32(out, width)
+	out = binary.BigEndian.AppendUint32(out, height)
+	return append(out, 8, 6, 0, 0, 0, 0, 0, 0, 0)
+}
+
+// brandFiles is a multipart POST of a brand with named files.
+func brandFiles(t *testing.T, fields map[string]string, files map[string][]byte) *http.Request {
+	t.Helper()
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	for k, v := range fields {
+		if err := form.WriteField(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, data := range files {
+		part, err := form.CreateFormFile(name, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/brands", &body)
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	return req
+}
+
+// The icon follows the operator file's rules, the favicon is an SVG or a
+// small square PNG, the logo's height has bounds, and each mode's text must
+// read on its background.
+func TestBrandAdminVariants(t *testing.T) {
+	store := brand.NewStore(mustParseConfig(t, ""))
+	if err := store.Open(context.Background(), newMemoryBrandRows()); err != nil {
+		t.Fatal(err)
+	}
+	h := NewBrandAdminHandlers(BrandAdmin{Auth: &mailAdminAuth{}, Brands: store})
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>`)
+	n := 0
+	name := func() string { n++; return fmt.Sprintf("Brand %d", n) }
+
+	for label, tc := range map[string]struct {
+		fields map[string]string
+		files  map[string][]byte
+		field  string // "" for accepted
+	}{
+		"icon":                  {files: map[string][]byte{"icon": pngOf(512, 512)}},
+		"icon not square":       {files: map[string][]byte{"icon": pngOf(512, 600)}, field: "icon"},
+		"icon too small":        {files: map[string][]byte{"icon": pngOf(256, 256)}, field: "icon"},
+		"icon not a png":        {files: map[string][]byte{"icon": svg}, field: "icon"},
+		"favicon svg":           {files: map[string][]byte{"favicon": svg}},
+		"favicon png":           {files: map[string][]byte{"favicon": pngOf(32, 32)}},
+		"favicon not square":    {files: map[string][]byte{"favicon": pngOf(32, 48)}, field: "favicon"},
+		"favicon over 100 KB":   {files: map[string][]byte{"favicon": append(bytes.Repeat([]byte(" "), brand.MaxFavicon), svg...)}, field: "favicon"},
+		"logo height 16":        {fields: map[string]string{"logoHeight": "16"}},
+		"logo height 64":        {fields: map[string]string{"logoHeight": "64"}},
+		"logo height 15":        {fields: map[string]string{"logoHeight": "15"}, field: "logoHeight"},
+		"logo height 65":        {fields: map[string]string{"logoHeight": "65"}, field: "logoHeight"},
+		"light text unreadable": {fields: map[string]string{"surfacesLight": `{"background":"#ffffff","foreground":"#eeeeee"}`}, field: "surfacesLight.foreground"},
+		"dark text unreadable":  {fields: map[string]string{"surfaces": `{"background":"#f5f5f5"}`}, field: "surfaces.foreground"},
+		"language":              {fields: map[string]string{"language": "de"}},
+		"language not shipped":  {fields: map[string]string{"language": "tlh"}, field: "language"},
+	} {
+		fields := map[string]string{"name": name()}
+		for k, v := range tc.fields {
+			fields[k] = v
+		}
+		status, body, _ := serveAs(t, h, adminID, brandFiles(t, fields, tc.files))
+		switch {
+		case tc.field == "" && status != http.StatusCreated:
+			t.Errorf("%s = %d %v, want it accepted", label, status, body)
+		case tc.field != "" && (status != 400 || body["field"] != tc.field):
+			t.Errorf("%s = %d %v, want 400 on %s", label, status, body, tc.field)
+		}
+	}
+
+	status, body, _ := serveAs(t, h, adminID, brandFiles(t, map[string]string{
+		"name": "Full Co", "accentDark": "#FFD500", "logoHeight": "28", "language": "de",
+		"surfacesLight": `{"background":"#FBFAF7","card":"#ffffff"}`,
+	}, map[string][]byte{"icon": pngOf(512, 512), "favicon": svg, "logoDark": svg}))
+	if status != http.StatusCreated || body["accentDark"] != "#ffd500" || body["logoHeight"] != float64(28) ||
+		!strings.HasPrefix(fmt.Sprint(body["iconUrl"]), "/brand/icon/") || !strings.HasPrefix(fmt.Sprint(body["faviconUrl"]), "/brand/favicon/") ||
+		!strings.HasPrefix(fmt.Sprint(body["logoDarkUrl"]), "/brand/logo/") || fmt.Sprint(body["surfacesLight"]) != "map[background:#fbfaf7 card:#ffffff]" ||
+		body["surfaces"] != nil || body["logoUrl"] != nil || body["language"] != "de" {
+		t.Fatalf("full brand = %d %v", status, body)
+	}
+	hash := strings.TrimPrefix(body["iconUrl"].(string), "/brand/icon/")
+	if data, ok := store.BrandIcon(hash); !ok || !bytes.Equal(data, pngOf(512, 512)) {
+		t.Error("the dashboard brand's icon isn't served")
 	}
 }

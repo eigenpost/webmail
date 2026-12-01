@@ -439,7 +439,7 @@ func TestMigrateNamedBrands(t *testing.T) {
 		}
 	}
 
-	for _, f := range []string{"0020_domain_checks.down.sql", "0019_named_brands.down.sql"} {
+	for _, f := range []string{"0021_brand_variants.down.sql", "0020_domain_checks.down.sql", "0019_named_brands.down.sql"} {
 		down, err := migrations.Files.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

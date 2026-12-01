@@ -2,10 +2,13 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,20 +75,25 @@ func NewBrandAdminHandlers(d BrandAdmin) http.Handler {
 	return mux
 }
 
-// brandJSON is a brand as the contract shows it.
+// brandJSON is a brand as the contract shows it: unset fields are null.
 func brandJSON(l brand.Listed) map[string]any {
+	b := l.Brand
 	out := map[string]any{
-		"id": l.ID, "name": l.Brand.Name, "accent": nil, "radius": nil, "logoUrl": nil, "source": l.Source,
-		"hosts": nonNil(l.Hosts), "domains": nonNil(l.Domains), "users": nonNil(l.Users),
+		"id": l.ID, "name": b.Name, "language": nullable(b.Language),
+		"accent": nullable(b.BrandAccent()), "accentDark": nullable(b.BrandAccentDark()), "radius": nullable(b.Radius),
+		"logoHeight": nil, "surfaces": nil, "surfacesLight": nil,
+		"logoUrl": nullable(b.LogoURL), "logoDarkUrl": nullable(b.LogoDarkURL), "iconUrl": nullable(b.IconURL()),
+		"faviconUrl": nullable(b.FaviconURL),
+		"hosts":      nonNil(l.Hosts), "domains": nonNil(l.Domains), "users": nonNil(l.Users),
 	}
-	if accent := l.Brand.BrandAccent(); accent != "" {
-		out["accent"] = accent
+	if b.LogoHeight != 0 {
+		out["logoHeight"] = b.LogoHeight
 	}
-	if l.Brand.Radius != "" {
-		out["radius"] = l.Brand.Radius
+	if b.Surfaces != nil {
+		out["surfaces"] = b.Surfaces
 	}
-	if l.Brand.LogoURL != "" {
-		out["logoUrl"] = l.Brand.LogoURL
+	if b.SurfacesLight != nil {
+		out["surfacesLight"] = b.SurfacesLight
 	}
 	return out
 }
@@ -104,8 +112,6 @@ func writeBrandError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, brand.ErrNoBrand):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no such brand"})
-	case errors.Is(err, brand.ErrFromFile):
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "brand_from_file", "message": "This brand is set in the operator file."})
 	case errors.Is(err, brand.ErrNameTaken):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "brand_name_taken", "message": "Another brand has this name."})
 	default:
@@ -123,11 +129,93 @@ func (d BrandAdmin) answerBrand(w http.ResponseWriter, r *http.Request, status i
 	writeJSON(w, status, brandJSON(l))
 }
 
-// maxBrandForm is the logo and room for the other fields.
-const maxBrandForm = brand.MaxLogo + 16<<10
+// maxBrandForm is every file a brand takes and room for the other fields.
+const maxBrandForm = 2*brand.MaxLogo + config.MaxBrandIcon + brand.MaxFavicon + 16<<10
+
+// brandFile is one file field of the brand form.
+type brandFile struct {
+	field, remove, what string
+	max                 int
+	// check returns the file's type, or a *brand.ErrLogo saying why not.
+	check    func([]byte) (string, error)
+	data     *[]byte
+	dataType *string
+}
+
+// readBrandFile replaces f's stored file with an uploaded one, or drops it on
+// its remove flag, answering any problem itself.
+func readBrandFile(w http.ResponseWriter, r *http.Request, f brandFile) bool {
+	if r.FormValue(f.remove) == "true" {
+		*f.data = nil
+		if f.dataType != nil {
+			*f.dataType = ""
+		}
+	}
+	file, _, err := r.FormFile(f.field)
+	switch {
+	case errors.Is(err, http.ErrMissingFile):
+		return true
+	case err != nil:
+		writeInvalid(w, f.field, "The "+f.what+" couldn't be read.")
+		return false
+	}
+	data, readErr := io.ReadAll(io.LimitReader(file, int64(f.max)+1))
+	if closeErr := file.Close(); readErr == nil {
+		readErr = closeErr
+	}
+	if readErr != nil {
+		writeInvalid(w, f.field, "The "+f.what+" couldn't be read.")
+		return false
+	}
+	contentType, err := f.check(data)
+	var refused *brand.ErrLogo
+	if errors.As(err, &refused) {
+		writeInvalid(w, f.field, refused.Reason)
+		return false
+	}
+	if err != nil {
+		writeInternalError(w, r, err)
+		return false
+	}
+	*f.data = data
+	if f.dataType != nil {
+		*f.dataType = contentType
+	}
+	return true
+}
+
+// checkIcon takes an app icon by the operator file's rules.
+func checkIcon(data []byte) (string, error) {
+	if problem := config.CheckBrandIcon(data); problem != "" {
+		return "", &brand.ErrLogo{Reason: problem}
+	}
+	return "image/png", nil
+}
+
+// surfacesField reads one mode's surfaces, a JSON object, answering any
+// problem itself; nil when the field is empty.
+func surfacesField(w http.ResponseWriter, r *http.Request, field string, light bool) (*config.BrandSurfaces, bool) {
+	raw := strings.TrimSpace(r.FormValue(field))
+	if raw == "" || raw == "null" {
+		return nil, true
+	}
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var s config.BrandSurfaces
+	if err := dec.Decode(&s); err != nil {
+		writeInvalid(w, field, "Send the colours as a JSON object of surface names.")
+		return nil, false
+	}
+	if bad, message := config.SurfacesValid(field, &s, light); bad != "" {
+		writeInvalid(w, bad, message)
+		return nil, false
+	}
+	return &s, true
+}
 
 // brandForm reads a brand's multipart fields over keep, the stored brand
-// being edited (zero for a new one), answering any problem itself.
+// being edited (zero for a new one), answering any problem itself. Fields
+// left out are unset; files left out stay as they were.
 func brandForm(w http.ResponseWriter, r *http.Request, keep brand.Row) (brand.Row, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBrandForm)
 	if err := r.ParseMultipartForm(maxBrandForm); err != nil {
@@ -140,46 +228,51 @@ func brandForm(w http.ResponseWriter, r *http.Request, keep brand.Row) (brand.Ro
 	}
 	defer func() {
 		if err := r.MultipartForm.RemoveAll(); err != nil {
-			slog.Default().WarnContext(r.Context(), "admin: removing an uploaded logo's temporary file failed", "error", err)
+			slog.Default().WarnContext(r.Context(), "admin: removing an uploaded file's temporary copy failed", "error", err)
 		}
 	}()
 	name := strings.TrimSpace(r.FormValue("name"))
 	accent := strings.ToLower(strings.TrimSpace(r.FormValue("accent")))
+	accentDark := strings.ToLower(strings.TrimSpace(r.FormValue("accentDark")))
 	radius := strings.TrimSpace(r.FormValue("radius"))
-	if field, message := config.BrandFieldsValid(name, accent, radius); field != "" {
+	if field, message := config.BrandFieldsValid(name, accent, accentDark, radius); field != "" {
 		writeInvalid(w, field, message)
 		return brand.Row{}, false
 	}
-	row := brand.Row{ID: keep.ID, Name: name, Accent: accent, Radius: radius, Logo: keep.Logo, LogoType: keep.LogoType}
-	if r.FormValue("removeLogo") == "true" {
-		row.Logo, row.LogoType = nil, ""
-	}
-	file, _, err := r.FormFile("logo")
-	switch {
-	case errors.Is(err, http.ErrMissingFile):
-	case err != nil:
-		writeInvalid(w, "logo", "The logo couldn't be read.")
+	language, ok := config.LanguageValid(r.FormValue("language"))
+	if !ok {
+		writeInvalid(w, "language", "Use the code of a language Imapio has, such as en or de.")
 		return brand.Row{}, false
-	default:
-		data, readErr := io.ReadAll(io.LimitReader(file, brand.MaxLogo+1))
-		if closeErr := file.Close(); readErr == nil {
-			readErr = closeErr
-		}
-		if readErr != nil {
-			writeInvalid(w, "logo", "The logo couldn't be read.")
+	}
+	logoHeight := 0
+	if raw := strings.TrimSpace(r.FormValue("logoHeight")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < config.MinLogoHeight || n > config.MaxLogoHeight {
+			writeInvalid(w, "logoHeight", fmt.Sprintf("Use a height from %d to %d.", config.MinLogoHeight, config.MaxLogoHeight))
 			return brand.Row{}, false
 		}
-		logoType, err := brand.CheckLogo(data)
-		var refused *brand.ErrLogo
-		if errors.As(err, &refused) {
-			writeInvalid(w, "logo", refused.Reason)
+		logoHeight = n
+	}
+	surfaces, ok := surfacesField(w, r, "surfaces", false)
+	if !ok {
+		return brand.Row{}, false
+	}
+	surfacesLight, ok := surfacesField(w, r, "surfacesLight", true)
+	if !ok {
+		return brand.Row{}, false
+	}
+	row := keep
+	row.Name, row.Accent, row.AccentDark, row.Radius = name, accent, accentDark, radius
+	row.LogoHeight, row.Surfaces, row.SurfacesLight, row.Language = logoHeight, surfaces, surfacesLight, language
+	for _, f := range []brandFile{
+		{field: "logo", remove: "removeLogo", what: "logo", max: brand.MaxLogo, check: brand.CheckLogo, data: &row.Logo, dataType: &row.LogoType},
+		{field: "logoDark", remove: "removeLogoDark", what: "logo", max: brand.MaxLogo, check: brand.CheckLogo, data: &row.LogoDark, dataType: &row.LogoDarkType},
+		{field: "icon", remove: "removeIcon", what: "icon", max: config.MaxBrandIcon, check: checkIcon, data: &row.Icon},
+		{field: "favicon", remove: "removeFavicon", what: "favicon", max: brand.MaxFavicon, check: brand.CheckFavicon, data: &row.Favicon, dataType: &row.FaviconType},
+	} {
+		if !readBrandFile(w, r, f) {
 			return brand.Row{}, false
 		}
-		if err != nil {
-			writeInternalError(w, r, err)
-			return brand.Row{}, false
-		}
-		row.Logo, row.LogoType = data, logoType
 	}
 	return row, true
 }
@@ -199,15 +292,9 @@ func (d BrandAdmin) create(w http.ResponseWriter, r *http.Request, adminID strin
 	d.answerBrand(w, r, http.StatusCreated, id)
 }
 
-// pathBrand is the dashboard brand the path names, or false after answering
-// 409 for a file brand or 404 for none.
+// pathBrand is the brand the path names, or false after answering 404.
 func (d BrandAdmin) pathBrand(w http.ResponseWriter, r *http.Request) (brand.Row, bool) {
-	id := r.PathValue("id")
-	if _, ok := d.Brands.Listed(id); ok && brand.IsFileID(id) {
-		writeBrandError(w, r, brand.ErrFromFile)
-		return brand.Row{}, false
-	}
-	row, ok := d.Brands.Stored(id)
+	row, ok := d.Brands.Stored(r.PathValue("id"))
 	if !ok {
 		writeBrandError(w, r, brand.ErrNoBrand)
 		return brand.Row{}, false

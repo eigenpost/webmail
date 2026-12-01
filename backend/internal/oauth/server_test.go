@@ -937,7 +937,7 @@ func TestCodeRefusedAtAnotherOrigin(t *testing.T) {
 // brand set in the dashboard shows here too.
 func TestMetadataNamesTheDashboardBrand(t *testing.T) {
 	h := newHarness(t, "")
-	dashboard, err := config.DashboardBrand("example.com", "Dashboard Co", "", "", "")
+	dashboard, err := config.DashboardBrand("example.com", config.DashboardFields{Name: "Dashboard Co"})
 	if err != nil {
 		t.Fatal(err)
 	}

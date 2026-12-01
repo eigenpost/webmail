@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/imapio/webmail/backend/internal/config"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -81,6 +83,25 @@ func TestPostgresRows_Integration(t *testing.T) {
 	}
 	if b := again.BrandForHost(host); b == nil || b.Name != name+" other" {
 		t.Errorf("host after the move = %+v", b)
+	}
+	// The variants and colours go in and come back whole.
+	variants, err := s.Create(ctx, Row{
+		Name: name + " variants", Accent: "#0a66c2", AccentDark: "#ffd500", LogoHeight: 28,
+		LogoDark: testPNG, LogoDarkType: LogoPNG, Icon: testPNG, Favicon: testPNG, FaviconType: LogoPNG,
+		Surfaces: &config.BrandSurfaces{Background: "#030303"}, SurfacesLight: &config.BrandSurfaces{Background: "#fbfaf7"},
+	})
+	if err != nil {
+		t.Fatalf("create with variants: %v", err)
+	}
+	ids = append(ids, variants)
+	read := NewStore(testConfig(t))
+	if err := read.Open(ctx, &PostgresRows{Pool: pool}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := read.Stored(variants); !ok || got.AccentDark != "#ffd500" || got.LogoHeight != 28 || string(got.Icon) != string(testPNG) ||
+		got.FaviconType != LogoPNG || got.LogoDarkType != LogoPNG || got.Surfaces == nil || got.Surfaces.Background != "#030303" ||
+		got.SurfacesLight == nil || got.SurfacesLight.Background != "#fbfaf7" {
+		t.Errorf("variants read back = %+v", got)
 	}
 	if err := s.Delete(ctx, id); err != nil {
 		t.Fatal(err)

@@ -64,7 +64,9 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 	// The admin app's settings, the sender of the invitation among them, apply
 	// here as in the server.
 	operatorSettings := settings.NewStore(cfg, keyring)
-	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, brand.NewStore(cfg).BrandForPerson, operatorSettings), bundled.authOptions(resolver)...)...)
+	// The invitation is sent in the invited person's brand, read once the database is open.
+	brands := brand.NewStore(cfg)
+	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, brands.BrandForPerson, operatorSettings), bundled.authOptions(resolver)...)...)
 	if !ok {
 		fmt.Fprintln(stderr, "could not reach the database (IMAPIO_DATABASE_URL, IMAPIO_MASTER_KEY)")
 		return 1
@@ -74,6 +76,10 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 	if err := operatorSettings.Open(ctx, &settings.PostgresRows{Pool: pool}); err != nil {
 		fmt.Fprintf(stderr, "could not read the admin app's settings: %v\n", err)
+		return 1
+	}
+	if err := brands.Open(ctx, &brand.PostgresRows{Pool: pool}); err != nil {
+		fmt.Fprintf(stderr, "could not read the brands: %v\n", err)
 		return 1
 	}
 	return inviteCommand(ctx, service, args, stdout, stderr)

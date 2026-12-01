@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -153,48 +154,91 @@ func nameOf(b *config.Brand) string {
 	return b.Name
 }
 
-// A dashboard brand given the file brand's domain wins over it, shows at
-// once, and deleting it shows the file's again.
-func TestStoreDashboardOverFile(t *testing.T) {
+// A brand given a domain shows at once, names are unique in any case, and
+// deleting it leaves the domain without one. The operator file's brand isn't
+// read for display.
+func TestStoreBrands(t *testing.T) {
 	s, _ := openStore(t)
 	ctx := context.Background()
-	if b := s.BrandFor("example.org"); b == nil || !strings.HasPrefix(b.Name, "Example") {
-		t.Fatalf("before: %+v", b)
+	if b := s.BrandFor("example.org"); b != nil {
+		t.Fatalf("the operator file's brand is served: %+v", b)
 	}
-	if b := s.BrandFor("example.net"); b != nil {
-		t.Fatalf("unbranded domain: %+v", b)
-	}
-	id := create(t, s, Row{Name: "Dashboard Co", Accent: "#0a66c2", Radius: "0.5rem", Logo: testPNG, LogoType: LogoPNG}, nil, []string{"example.org"}, nil)
+	id := create(t, s, Row{Name: "Dashboard Co", Accent: "#0a66c2", Radius: "0.5rem", Logo: testPNG, LogoType: LogoPNG, Language: "de"}, nil, []string{"example.org"}, nil)
 	b := s.BrandFor("Example.ORG")
-	if b == nil || b.Name != "Dashboard Co" || b.Radius != "0.5rem" || b.BrandAccent() != "#0a66c2" || !strings.HasPrefix(b.LogoURL, "/brand/logo/") {
+	if b == nil || b.Name != "Dashboard Co" || b.Radius != "0.5rem" || b.BrandAccent() != "#0a66c2" || b.Language != "de" || !strings.HasPrefix(b.LogoURL, "/brand/logo/") {
 		t.Fatalf("after: %+v", b)
 	}
 	data, contentType, ok := s.BrandLogo(strings.TrimPrefix(b.LogoURL, "/brand/logo/"))
 	if !ok || contentType != LogoPNG || string(data) != string(testPNG) {
 		t.Errorf("logo: %v %s", ok, contentType)
 	}
-	list := s.List()
-	if len(list) != 2 || list[0].ID != id || list[0].Source != SourceDashboard || list[1].Source != SourceFile ||
-		!IsFileID(list[1].ID) || len(list[1].Hosts) != 1 || list[1].Hosts[0] != "mail.example.org" {
+	if list := s.List(); len(list) != 1 || list[0].ID != id {
 		t.Errorf("list = %+v", list)
 	}
 	if _, err := s.Create(ctx, Row{Name: "dashboard co"}); !errors.Is(err, ErrNameTaken) {
 		t.Errorf("a second brand of the same name: %v", err)
 	}
-	if _, err := s.Create(ctx, Row{Name: "EXAMPLE </script> CO"}); !errors.Is(err, ErrNameTaken) {
-		t.Errorf("a brand named as the file's: %v", err)
-	}
-	if err := s.Update(ctx, Row{ID: list[1].ID, Name: "x"}); !errors.Is(err, ErrFromFile) {
-		t.Errorf("changing the file's brand: %v", err)
-	}
 	if err := s.Delete(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if b := s.BrandFor("example.org"); b == nil || b.Name != "Example </script> Co" {
+	if b := s.BrandFor("example.org"); b != nil {
 		t.Errorf("after delete: %+v", b)
 	}
 	if err := s.Delete(ctx, id); !errors.Is(err, ErrNoBrand) {
 		t.Errorf("delete twice: %v", err)
+	}
+}
+
+// The operator file's brand is copied in once, with its look, logo and
+// language, given to its webmail host and domain; a later start copies
+// nothing, a brand already of its name stops the copy, and a host or domain
+// another brand has stays there.
+func TestCopyFileBrands(t *testing.T) {
+	ctx := context.Background()
+	logger := slog.New(slog.DiscardHandler)
+	s, rows := openStore(t)
+	if err := s.CopyFileBrands(ctx, logger); err != nil {
+		t.Fatal(err)
+	}
+	list := s.List()
+	if len(list) != 1 || list[0].Brand.Name != "Example </script> Co" || list[0].Brand.BrandAccent() != "#0a66c2" ||
+		!strings.HasPrefix(list[0].Brand.LogoURL, "/brand/logo/") || fmt.Sprint(list[0].Hosts) != "[mail.example.org]" ||
+		fmt.Sprint(list[0].Domains) != "[example.org]" {
+		t.Fatalf("copied = %+v", list)
+	}
+	if b := s.BrandForHost("mail.example.org"); b == nil || b.Name != "Example </script> Co" {
+		t.Errorf("host after the copy = %+v", b)
+	}
+	if err := s.CopyFileBrands(ctx, logger); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(rows.rows); n != 1 {
+		t.Errorf("%d brands after a second start, want 1", n)
+	}
+
+	// A brand already of that name, in another case: nothing is copied.
+	s, rows = openStore(t)
+	create(t, s, Row{Name: "EXAMPLE </SCRIPT> CO"}, nil, nil, nil)
+	if err := s.CopyFileBrands(ctx, logger); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(rows.rows); n != 1 {
+		t.Errorf("%d brands with the name taken, want 1", n)
+	}
+
+	// The host belongs to another brand: the copy gets only the domain.
+	s, _ = openStore(t)
+	create(t, s, Row{Name: "Host Co"}, []string{"mail.example.org"}, nil, nil)
+	if err := s.CopyFileBrands(ctx, logger); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range s.List() {
+		if l.Brand.Name == "Example </script> Co" && (len(l.Hosts) != 0 || fmt.Sprint(l.Domains) != "[example.org]") {
+			t.Errorf("copied over a taken host: %+v", l)
+		}
+	}
+	if b := s.BrandForHost("mail.example.org"); b == nil || b.Name != "Host Co" {
+		t.Errorf("the taken host moved: %+v", b)
 	}
 }
 
@@ -240,8 +284,8 @@ func TestBrandChoiceVectors(t *testing.T) {
 		{host: "webmail.example.edu", person: "bob@example.com", wantFor: "Domain Co"},
 		// Neither: the default.
 		{host: "webmail.example.edu", person: "dave@example.edu"},
-		// The file's brand, by its webmail host and its domain.
-		{host: "mail.example.org", person: "erin@example.org", wantHost: "Example </script> Co", wantFor: "Example </script> Co"},
+		// The operator file's brand isn't read.
+		{host: "mail.example.org", person: "erin@example.org"},
 	} {
 		if got := nameOf(s.BrandForHost(tc.host)); got != tc.wantHost {
 			t.Errorf("host %s: %q, want %q", tc.host, got, tc.wantHost)
@@ -251,7 +295,7 @@ func TestBrandChoiceVectors(t *testing.T) {
 		}
 	}
 	// A host with no brand of its own takes the longest given domain it is
-	// or is under; its own brand, or the file's, still wins.
+	// or is under; its own brand still wins.
 	create(t, s, Row{Name: "Mail Co"}, nil, []string{"mail.example.com"}, nil)
 	create(t, s, Row{Name: "Own Co"}, []string{"webmail.example.com"}, nil, nil)
 	for host, want := range map[string]string{
@@ -261,7 +305,7 @@ func TestBrandChoiceVectors(t *testing.T) {
 		"other.example.com":        "Domain Co",
 		"webmail.example.com":      "Own Co",
 		"notexample.com":           "",
-		"mail.example.org":         "Example </script> Co",
+		"mail.example.org":         "",
 		"sub.mail.example.org":     "",
 		"mail.example.com.example": "",
 	} {
@@ -294,8 +338,8 @@ func TestStoreWithoutDatabase(t *testing.T) {
 	if _, err := s.Create(context.Background(), Row{Name: "Net Co"}); err == nil {
 		t.Error("saved without a database")
 	}
-	if b := s.BrandFor("example.org"); b == nil {
-		t.Error("no file brand without a database")
+	if b := s.BrandFor("example.org"); b != nil {
+		t.Errorf("a brand without a database: %+v", b)
 	}
 	rows := newMemoryRows()
 	rows.fail = errors.New("database down")

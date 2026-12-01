@@ -16,23 +16,24 @@ import (
 	"github.com/imapio/webmail/backend/internal/i18n"
 )
 
-// apply is shared with the app, which calls it again once it knows who signed in. Nulls fall back
-// to the default look. A file rather than inline because the page's policy allows only scripts
+// apply is shared with the app, which calls it again once it knows who signed in. It writes each
+// mode's colours under that mode's selector, and the tab shows the brand's favicon, else its app
+// icon, never the wide logo. Nulls fall back to the default look. A file rather than inline because the page's policy allows only scripts
 // from Imapio.
 const apply = `window.imapioApplyBrand=function(b){
 var id='imapio-brand-style',s=document.getElementById(id);
 if(s)s.remove();
 var block=function(sel,o){var v='';for(var k in o)if(o[k])v+='--'+k+':'+o[k]+';';return v?sel+'{'+v+'}':''};
-var l=b&&b.light||{},d=b&&b.dark||{},t=b&&b.surfaces||{},h=t.highlight,tint=h&&'color-mix(in oklch,'+h+' 12%,transparent)';
-var css=b?block(':root:not(.dark)',{brand:l.brand,'brand-foreground':l.foreground,'brand-text':l.text})
-+block('.dark.dark',{brand:d.brand,'brand-foreground':d.foreground,'brand-text':d.text,background:t.background,card:t.card,popover:t.card,sidebar:t.sidebar,
+var mode=function(p,t){t=t||{};var h=t.highlight,tint=h&&'color-mix(in oklch,'+h+' 12%,transparent)';p=p||{};
+return{brand:p.brand,'brand-foreground':p.foreground,'brand-text':p.text,background:t.background,card:t.card,popover:t.card,sidebar:t.sidebar,
 secondary:t.muted,muted:t.muted,accent:t.muted,ring:h,'sidebar-accent':tint,'sidebar-accent-foreground':t.foreground,selection:tint,'selection-bar':h,
 foreground:t.foreground,'card-foreground':t.foreground,'popover-foreground':t.foreground,'secondary-foreground':t.foreground,'accent-foreground':t.foreground,
-'muted-foreground':t.mutedForeground,'sidebar-foreground':t.sidebarForeground,border:t.border,'sidebar-border':t.border,input:t.input})
+'muted-foreground':t.mutedForeground,'sidebar-foreground':t.sidebarForeground,border:t.border,'sidebar-border':t.border,input:t.input}};
+var css=b?block(':root:not(.dark)',mode(b.light,b.surfacesLight))+block('.dark.dark',mode(b.dark,b.surfaces))
 +block(':root:root',{radius:b.radius}):'';
 if(css){s=document.createElement('style');s.id=id;s.textContent=css;document.head.appendChild(s)}
 var icon=document.querySelector('link[rel="icon"]');
-if(icon){var logo=b&&b.logoUrl;icon.type=logo?'':'image/svg+xml';icon.href=logo||'/favicon.svg'}
+if(icon){var mark=b&&(b.faviconUrl||b.iconUrl);icon.type=mark?'':'image/svg+xml';icon.href=mark||'/favicon.svg'}
 document.title=b?b.name:'Imapio';
 window.imapioBrand=b};
 `
@@ -120,12 +121,13 @@ func manifestFor(b *config.Brand) manifest {
 }
 
 // Source is where the served brands come from: the operator file
-// (*config.Config), or the Store, which puts the dashboard's over it. Before
+// (*config.Config, in tests), or the Store, which the server uses. Before
 // sign-in only the host is known, so these pages follow the host's brand.
 type Source interface {
 	BrandForHost(host string) *config.Brand
 	BrandLogo(hash string) (data []byte, contentType string, ok bool)
 	BrandIcon(hash string) ([]byte, bool)
+	BrandFavicon(hash string) (data []byte, contentType string, ok bool)
 }
 
 // Handler serves GET /brand.js, GET /brand/logo/{hash}, GET /manifest.webmanifest, GET
@@ -172,8 +174,7 @@ func Handler(cfg Source, webDir string) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		fmt.Fprintf(w, "window.imapioHostLanguage=%s;\n%swindow.imapioHostBrand=%s;\n%s%s", hostLanguage, setLanguage, host, apply, load)
 	})
-	mux.HandleFunc("GET /brand/logo/{hash}", func(w http.ResponseWriter, r *http.Request) {
-		data, contentType, ok := cfg.BrandLogo(r.PathValue("hash"))
+	serveImage := func(w http.ResponseWriter, r *http.Request, data []byte, contentType string, ok bool) {
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -186,6 +187,14 @@ func Handler(cfg Source, webDir string) http.Handler {
 		if _, err := w.Write(data); err != nil {
 			return
 		}
+	}
+	mux.HandleFunc("GET /brand/logo/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		data, contentType, ok := cfg.BrandLogo(r.PathValue("hash"))
+		serveImage(w, r, data, contentType, ok)
+	})
+	mux.HandleFunc("GET /brand/favicon/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		data, contentType, ok := cfg.BrandFavicon(r.PathValue("hash"))
+		serveImage(w, r, data, contentType, ok)
 	})
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 		body, err := json.Marshal(manifestFor(cfg.BrandForHost(r.Host)))

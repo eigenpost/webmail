@@ -63,11 +63,11 @@ var systemMailLayout = template.Must(template.New("mail").Parse(`<!doctype html>
 .m-button{background:{{.DarkButton}}!important;color:{{.DarkButtonText}}!important}
 }
 </style></head>
-<body class="m-page" style="margin:0;padding:0;background:#f4f4f5">
-<table role="presentation" class="m-page" dir="{{.Dir}}" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5"><tr><td align="center" style="padding:32px 16px">
+<body class="m-page" style="margin:0;padding:0;background:{{.LightPage}}">
+<table role="presentation" class="m-page" dir="{{.Dir}}" width="100%" cellpadding="0" cellspacing="0" style="background:{{.LightPage}}"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" dir="{{.Dir}}" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b">
 <tr><td class="m-text" style="text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b">{{.Brand}}</td></tr>
-<tr><td class="m-card" style="text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:{{.CardRadius}};padding:32px">
+<tr><td class="m-card" style="text-align:start;background:{{.LightCard}};border:1px solid {{.LightBorder}};border-radius:{{.CardRadius}};padding:32px">
 <h1 class="m-text" style="margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b">{{.Subject}}</h1>
 <p class="m-lead" style="margin:0;font-size:15px;line-height:24px;color:#3f3f46">{{.Lead}}</p>
 {{if .Code}}<p class="m-code" dir="ltr" style="margin:24px 0 0;padding:16px;background:#f4f4f5;color:#18181b;border-radius:{{.Radius}};text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;line-height:40px;font-weight:600;letter-spacing:8px">{{.Code}}</p>{{end}}
@@ -85,6 +85,9 @@ type MailLook struct {
 	ButtonText     string
 	Radius         string
 	CardRadius     string
+	LightPage      string
+	LightCard      string
+	LightBorder    string
 	DarkPage       string
 	DarkCard       string
 	DarkBorder     string
@@ -103,6 +106,7 @@ func (l MailLook) withDefaults() MailLook {
 	}{
 		{&l.ButtonColour, "#18181b"}, {&l.ButtonText, "#ffffff"},
 		{&l.Radius, "8px"}, {&l.CardRadius, "12px"},
+		{&l.LightPage, "#f4f4f5"}, {&l.LightCard, "#ffffff"}, {&l.LightBorder, "#e4e4e7"},
 		{&l.DarkPage, "#09090b"}, {&l.DarkCard, "#18181b"}, {&l.DarkBorder, "#27272a"},
 		{&l.DarkText, "#fafafa"}, {&l.DarkLead, "#d4d4d8"}, {&l.DarkMuted, "#a1a1aa"},
 		{&l.DarkCode, "#27272a"}, {&l.DarkButton, "#fafafa"}, {&l.DarkButtonText, "#18181b"},

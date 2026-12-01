@@ -70,7 +70,7 @@ type Options struct {
 	Site func(r *http.Request) string
 	// Config holds the assistants switch and lists.
 	Config *config.Config
-	// BrandForHost names the brand in the metadata: the dashboard's over the operator file's.
+	// BrandForHost names the brand in the metadata, from the brands in the admin app.
 	// Nil reads only the file's.
 	BrandForHost func(host string) *config.Brand
 	// Connections makes the connection an approval stands for.

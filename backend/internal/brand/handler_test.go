@@ -102,6 +102,9 @@ type pageResult struct {
 	Brand  *struct{ Name string } `json:"brand"`
 	Title  string                 `json:"title"`
 	Stored *string                `json:"stored"`
+	// Icon is the tab icon's address, and CSS the brand's style sheet.
+	Icon string `json:"icon"`
+	CSS  string `json:"css"`
 }
 
 // harness stands in for the few browser objects the script touches, then
@@ -115,16 +118,18 @@ globalThis.localStorage = {
   setItem: (k, v) => store.set(k, String(v)),
   removeItem: k => store.delete(k),
 };
+const link = {type: 'image/svg+xml', href: '/favicon.svg'};
+let css = '';
 globalThis.document = {
   title: '',
   documentElement: {},
-  head: {appendChild() {}},
+  head: {appendChild(e) { css = e.textContent; }},
   getElementById: () => null,
   createElement: () => ({}),
-  querySelector: () => null,
+  querySelector: () => link,
 };
 require('vm').runInThisContext(require('fs').readFileSync(process.argv[2], 'utf8'));
-console.log(JSON.stringify({brand: window.imapioBrand, title: document.title, stored: store.has('imapio-brand') ? store.get('imapio-brand') : null}));
+console.log(JSON.stringify({brand: window.imapioBrand, title: document.title, stored: store.has('imapio-brand') ? store.get('imapio-brand') : null, icon: link.href, css}));
 `
 
 // runBrandScript runs the script served at host in Node, with stored as the
@@ -206,5 +211,34 @@ func TestBrandScriptVectors(t *testing.T) {
 				t.Errorf("stored %q, want it unchanged (%q)", stored, tc.stored)
 			}
 		})
+	}
+}
+
+// TestBrandScriptTabIcon: the tab shows the brand's favicon, else its app
+// icon, else Imapio's; never the wide logo. Each mode's surfaces go under that
+// mode's selector.
+func TestBrandScriptTabIcon(t *testing.T) {
+	h := Handler(testConfig(t), "")
+	for _, tc := range []struct {
+		name, host, stored, want string
+	}{
+		{name: "a logo but no favicon or icon", host: "mail.example.org", want: "/favicon.svg"},
+		{name: "no brand", host: "mail.example.net", want: "/favicon.svg"},
+		{name: "an icon", host: "mail.example.net", stored: `{"name":"A","logoUrl":"/brand/logo/1","iconUrl":"/brand/icon/2"}`, want: "/brand/icon/2"},
+		{name: "a favicon and an icon", host: "mail.example.net", stored: `{"name":"A","logoUrl":"/brand/logo/1","iconUrl":"/brand/icon/2","faviconUrl":"/brand/favicon/3"}`, want: "/brand/favicon/3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := runBrandScript(t, h, tc.host, tc.stored).Icon; got != tc.want {
+				t.Errorf("tab icon %q, want %q", got, tc.want)
+			}
+		})
+	}
+	res := runBrandScript(t, h, "mail.example.net", `{"name":"A","light":{"brand":"#0a66c2","foreground":"#ffffff","text":"#0a66c2"},"surfacesLight":{"background":"#fbfaf7","card":"#ffffff"},"surfaces":{"background":"#030303"}}`)
+	light, dark, _ := strings.Cut(res.CSS, ".dark.dark{")
+	if !strings.Contains(light, ":root:not(.dark){") || !strings.Contains(light, "--background:#fbfaf7;") || !strings.Contains(light, "--card:#ffffff;") || !strings.Contains(light, "--brand:#0a66c2;") {
+		t.Errorf("light block: %s", light)
+	}
+	if !strings.Contains(dark, "--background:#030303;") || strings.Contains(dark, "#fbfaf7") {
+		t.Errorf("dark block: %s", dark)
 	}
 }
