@@ -248,6 +248,9 @@ func TestSettingChecks(t *testing.T) {
 	if hosts, err := NewAdminHosts([]string{"Admin.Example.com.", "admin.example.com", "manage.example.org"}); err != nil || !reflect.DeepEqual(hosts, []string{"admin.example.com", "manage.example.org"}) {
 		t.Errorf("NewAdminHosts = %v, %v", hosts, err)
 	}
+	if hosts, err := NewAdminHosts([]string{"192.0.2.10", "[2001:db8::5]", "2001:DB8::5"}); err != nil || !reflect.DeepEqual(hosts, []string{"192.0.2.10", "2001:db8::5"}) {
+		t.Errorf("NewAdminHosts with addresses = %v, %v", hosts, err)
+	}
 	if _, err := NewAdminHosts([]string{"admin.example.com", "https://x"}); !errors.As(err, &se) || se.Field != "hosts[1]" {
 		t.Errorf("a bad host: %v", err)
 	}

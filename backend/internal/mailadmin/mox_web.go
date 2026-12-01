@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"slices"
 	"strings"
 )
@@ -29,7 +30,9 @@ type webHandler struct {
 // app's: a handler like the webmail's for each new one, first in the list as
 // the install puts them, and none for a host no longer listed. Handlers
 // Imapio didn't write are left as they are. mox saves the change only if
-// nothing else changed its configuration meanwhile.
+// nothing else changed its configuration meanwhile. An IP address gets no
+// handler: mox matches handlers by domain name only, and has no certificate
+// to get for an address.
 func (m *Mox) SetAdminHosts(ctx context.Context, hosts []string) error {
 	var old json.RawMessage
 	if err := m.call(ctx, "WebserverConfig", nil, &old); err != nil {
@@ -70,7 +73,7 @@ func (m *Mox) SetAdminHosts(ctx context.Context, hosts []string) error {
 	}
 	var added []json.RawMessage
 	for _, host := range hosts {
-		if have[host] {
+		if _, err := netip.ParseAddr(host); err == nil || have[host] {
 			continue
 		}
 		if template == nil || string(template) == "null" {

@@ -12,6 +12,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/publicaddr"
 	"github.com/imapio/webmail/backend/internal/settings"
 	"github.com/imapio/webmail/backend/internal/setup"
 )
@@ -52,6 +53,9 @@ type Setup struct {
 	Limiter       *auth.Limiter
 	TrustProxy    []netip.Prefix
 	SecureCookies bool
+	// PublicAddresses are the server's own public addresses, for the
+	// records of the admin hosts; nil for none.
+	PublicAddresses func(ctx context.Context) publicaddr.Addresses
 }
 
 // SetupRoutes are the patterns NewSetupHandlers serves.
@@ -103,7 +107,10 @@ func (d Setup) get(w http.ResponseWriter, r *http.Request) {
 	if (step == setup.StepServer || step == setup.StepAdministrator) && !d.hasCookie(r) {
 		step = setup.StepCode
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"needed": step != setup.StepDone, "step": step, "bundled": d.Bundled != nil})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"needed": step != setup.StepDone, "step": step, "bundled": d.Bundled != nil,
+		"publicAddresses": publicAddresses(r.Context(), d.PublicAddresses),
+	})
 }
 
 func (d Setup) code(w http.ResponseWriter, r *http.Request) {

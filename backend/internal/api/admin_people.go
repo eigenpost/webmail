@@ -9,6 +9,7 @@ import (
 
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/publicaddr"
 )
 
 // PeopleAdminAuth is what the admin app's people routes need from the auth
@@ -31,6 +32,16 @@ type PeopleAdmin struct {
 	Webmail func() string
 	// Server is the bundled mail server, for its version; nil without one.
 	Server *mailadmin.Mox
+	// PublicAddresses are the server's own public addresses; nil for none.
+	PublicAddresses func(ctx context.Context) publicaddr.Addresses
+}
+
+// publicAddresses answers get's addresses, none when get is nil.
+func publicAddresses(ctx context.Context, get func(ctx context.Context) publicaddr.Addresses) publicaddr.Addresses {
+	if get == nil {
+		return publicaddr.Addresses{}
+	}
+	return get(ctx)
 }
 
 // PeopleAdminRoutes are the patterns NewPeopleAdminHandlers serves.
@@ -131,7 +142,8 @@ const versionWait = 3 * time.Second
 
 // app answers what the admin app's frame needs: where the webmail is, the
 // mail server's version (null when there is no mail server or it doesn't
-// answer), and whether Imapio installed that server.
+// answer), whether Imapio installed that server, and the server's public
+// addresses for the records an admin host needs.
 func (d PeopleAdmin) app(w http.ResponseWriter, r *http.Request, _ string) {
 	var version any
 	if d.Server != nil {
@@ -148,5 +160,8 @@ func (d PeopleAdmin) app(w http.ResponseWriter, r *http.Request, _ string) {
 	if d.Webmail != nil {
 		webmail = d.Webmail()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"webmailUrl": orNull(webmail), "version": version, "bundled": d.Server != nil})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"webmailUrl": orNull(webmail), "version": version, "bundled": d.Server != nil,
+		"publicAddresses": publicAddresses(r.Context(), d.PublicAddresses),
+	})
 }

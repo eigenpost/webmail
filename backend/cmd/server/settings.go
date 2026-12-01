@@ -13,6 +13,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/discovery"
 	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/publicaddr"
 	"github.com/imapio/webmail/backend/internal/settings"
 	"github.com/imapio/webmail/backend/internal/setup"
 	"github.com/imapio/webmail/backend/internal/sieve"
@@ -163,6 +164,7 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 		Bundled: d.bundled.setupServer(), BundledServer: d.bundled.mailServer(), RefreshBundled: d.resolver.Refresh,
 		Discover: discoverServer(d.resolver), FindSieve: findSieve, Test: testServer(d.logger),
 		Limiter: auth.NewLimiter(d.cfg.Limits().SignIn), TrustProxy: d.cfg.TrustedProxies(), SecureCookies: secureCookies(),
+		PublicAddresses: d.publicAddresses.Get,
 	})
 	for _, pattern := range api.SetupRoutes {
 		mux.Handle(pattern, setupHandler)
@@ -195,4 +197,7 @@ type setupDeps struct {
 	keys        api.KeysAdmin
 	requireUser func(http.Handler) http.Handler
 	logger      *slog.Logger
+	// publicAddresses are the server's own, shown while the admin hosts are
+	// set up.
+	publicAddresses *publicaddr.Finder
 }

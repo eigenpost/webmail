@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/imapio/webmail/backend/internal/publicaddr"
 )
 
 // peopleAuth is the auth service as the people routes see it: adminID
@@ -150,7 +152,7 @@ func TestPeopleAdminUsers(t *testing.T) {
 
 func TestPeopleAdminApp(t *testing.T) {
 	f := newPeopleFixture(t)
-	if got := f.expect(http.MethodGet, "/api/v1/admin/app", nil, 200, ""); !reflect.DeepEqual(got, map[string]any{"webmailUrl": "https://mail.example.com", "version": nil, "bundled": false}) {
+	if got := f.expect(http.MethodGet, "/api/v1/admin/app", nil, 200, ""); !reflect.DeepEqual(got, map[string]any{"webmailUrl": "https://mail.example.com", "version": nil, "bundled": false, "publicAddresses": map[string]any{"ipv4": nil, "ipv6": nil}}) {
 		t.Errorf("app without a mail server = %v", got)
 	}
 
@@ -159,8 +161,12 @@ func TestPeopleAdminApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.handler = NewPeopleAdminHandlers(PeopleAdmin{Auth: f.auth, Server: server})
-	if got := f.expect(http.MethodGet, "/api/v1/admin/app", nil, 200, ""); !reflect.DeepEqual(got, map[string]any{"webmailUrl": nil, "version": "v0.0.15", "bundled": true}) {
+	addresses := publicaddr.Addresses{IPv4: netip.MustParseAddr("192.0.2.10"), IPv6: netip.MustParseAddr("2001:db8::10")}
+	f.handler = NewPeopleAdminHandlers(PeopleAdmin{Auth: f.auth, Server: server, PublicAddresses: func(context.Context) publicaddr.Addresses { return addresses }})
+	if got := f.expect(http.MethodGet, "/api/v1/admin/app", nil, 200, ""); !reflect.DeepEqual(got, map[string]any{
+		"webmailUrl": nil, "version": "v0.0.15", "bundled": true,
+		"publicAddresses": map[string]any{"ipv4": "192.0.2.10", "ipv6": "2001:db8::10"},
+	}) {
 		t.Errorf("app = %v", got)
 	}
 	// The frame shows without the mail server.

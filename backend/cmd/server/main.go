@@ -20,6 +20,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/live"
 	"github.com/imapio/webmail/backend/internal/mcp"
 	"github.com/imapio/webmail/backend/internal/provider"
+	"github.com/imapio/webmail/backend/internal/publicaddr"
 	"github.com/imapio/webmail/backend/internal/push"
 	"github.com/imapio/webmail/backend/internal/schedule"
 	"github.com/imapio/webmail/backend/internal/secrets"
@@ -370,10 +371,14 @@ func main() {
 		for _, pattern := range api.MailAdminRoutes() {
 			mux.Handle(pattern, mailAdminHandler)
 		}
+		// The server's public addresses, for the records the admin hosts
+		// need; found at first ask and kept a while.
+		publicAddresses := publicaddr.New(bundled.listening(), logger)
 		// Administrators, the activity log and the admin app's own settings,
 		// which need no mail server.
 		peopleAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewPeopleAdminHandlers(api.PeopleAdmin{
 			Auth: authService, Activity: activity, Webmail: operatorConfig.Webmail, Server: bundled.server(),
+			PublicAddresses: publicAddresses.Get,
 		}))
 		for _, pattern := range api.PeopleAdminRoutes {
 			mux.Handle(pattern, peopleAdminHandler)
@@ -400,7 +405,7 @@ func main() {
 		recordCancel()
 		mountSetup(mux, setupDeps{
 			cfg: operatorConfig, state: setupState, service: authService, settings: operatorSettings, bundled: bundled,
-			resolver: resolver, activity: activity, keys: keys, logger: logger,
+			resolver: resolver, activity: activity, keys: keys, logger: logger, publicAddresses: publicAddresses,
 			requireUser: func(h http.Handler) http.Handler { return api.RequireAccessToken(tokens, accessCheck)(h) },
 		})
 		invitationsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewInvitationHandlers(authService, invitationDomains(operatorConfig, resolver, lists), activity))

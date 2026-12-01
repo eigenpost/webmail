@@ -108,3 +108,34 @@ func TestMoxAdminHostsWithoutWebmail(t *testing.T) {
 		t.Error("saved without a handler to copy")
 	}
 }
+
+// An IP address among the hosts gets no handler; the names beside it do.
+func TestMoxAdminHostsSkipsAddresses(t *testing.T) {
+	fake := moxtest.New(t)
+	fake.SetWebserver(webmailConf)
+	m := newMox(t, fake.URL, moxtest.Password)
+	ctx := context.Background()
+	if err := m.SetAdminHosts(ctx, []string{"192.0.2.10", "admin.example.com", "2001:db8::5"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := logNames(handlers(t, fake.Webserver())), []string{"imapio-admin-admin.example.com", "own", "imapio"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("handlers = %v, want %v", got, want)
+	}
+	// Addresses alone change nothing, so nothing is saved.
+	saves := fake.Calls("WebserverConfigSave")
+	if err := m.SetAdminHosts(ctx, []string{"admin.example.com", "192.0.2.11"}); err != nil {
+		t.Fatal(err)
+	}
+	if fake.Calls("WebserverConfigSave") != saves {
+		t.Error("a list differing only in addresses was saved")
+	}
+}
+
+// Addresses alone need no webmail handler to copy.
+func TestMoxAdminHostsAddressesWithoutWebmail(t *testing.T) {
+	fake := moxtest.New(t)
+	m := newMox(t, fake.URL, moxtest.Password)
+	if err := m.SetAdminHosts(context.Background(), []string{"192.0.2.10"}); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+}

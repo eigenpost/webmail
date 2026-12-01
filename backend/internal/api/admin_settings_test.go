@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -289,6 +290,19 @@ func TestSettingsAdminHosts(t *testing.T) {
 	}
 	if !strings.Contains(string(f.fake.Webserver()), `"imapio-admin-manage.example.org"`) {
 		t.Errorf("mox's web server = %s", f.fake.Webserver())
+	}
+	// An address is an admin host too, but mox gets no handler for it.
+	if out := f.expect("PUT", "/api/v1/admin/settings/adminHosts", `{"hosts":["admin.example.com","[2001:DB8::5]","192.0.2.10"]}`, 200, ""); !reflect.DeepEqual(out["value"], map[string]any{"hosts": []any{"admin.example.com", "2001:db8::5", "192.0.2.10"}}) {
+		t.Errorf("PUT = %v", out)
+	}
+	if !f.cfg.IsAdminHost("[2001:db8::5]:443") || !f.cfg.IsAdminHost("192.0.2.10") {
+		t.Error("the addresses aren't in force")
+	}
+	if strings.Contains(string(f.fake.Webserver()), "192.0.2.10") || strings.Contains(string(f.fake.Webserver()), "2001:db8::5") {
+		t.Errorf("mox's web server has an address: %s", f.fake.Webserver())
+	}
+	if out := f.expect("PUT", "/api/v1/admin/settings/adminHosts", `{"hosts":["192.0.2.10:8080"]}`, 400, "invalid_request"); out["field"] != "hosts[0]" {
+		t.Errorf("refusal = %v", out)
 	}
 	f.fake.SetDown(true)
 	f.expect("PUT", "/api/v1/admin/settings/adminHosts", `{"hosts":["admin.example.net"]}`, 503, "mail_server_unavailable")

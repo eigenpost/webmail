@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/imapio/webmail/backend/internal/publicaddr"
 	"github.com/imapio/webmail/backend/internal/setup"
 )
 
@@ -181,6 +184,9 @@ func newSetupFixture(t *testing.T, bundled bool, store *memSetupStore) *setupFix
 		d.Bundled = mox
 		d.BundledServer = &config.Server{IMAP: config.Endpoint{Host: "mail.example.com", Port: 993, TLS: config.TLS}, SMTP: config.Endpoint{Host: "mail.example.com", Port: 465, TLS: config.TLS}}
 		d.RefreshBundled = func(context.Context) error { return nil }
+		d.PublicAddresses = func(context.Context) publicaddr.Addresses {
+			return publicaddr.Addresses{IPv4: netip.MustParseAddr("192.0.2.10")}
+		}
 	}
 	f.handler = NewSetupHandlers(d)
 	f.finish = NewSetupFinishHandler(SetupFinish{Auth: &setupAdminCheck{store: store}, State: f.state, Activity: &memActivity{}})
@@ -247,7 +253,8 @@ func (f *setupFixture) giveCode() {
 // Only the code opens setup; wrong codes count as failed sign-ins do.
 func TestSetupCodeGate(t *testing.T) {
 	f := newSetupFixture(t, true, &memSetupStore{})
-	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["needed"] != true || out["step"] != "code" || out["bundled"] != true {
+	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["needed"] != true || out["step"] != "code" || out["bundled"] != true ||
+		!reflect.DeepEqual(out["publicAddresses"], map[string]any{"ipv4": "192.0.2.10", "ipv6": nil}) {
 		t.Fatalf("GET = %v", out)
 	}
 	f.expect("POST", "/api/v1/setup/server", `{"kind":"bundled"}`, 403, "setup_code_invalid")
@@ -351,7 +358,7 @@ func TestSetupBundled(t *testing.T) {
 // tested, and made the default; the administrator signs in there.
 func TestSetupExisting(t *testing.T) {
 	f := newSetupFixture(t, false, &memSetupStore{})
-	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["bundled"] != false {
+	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["bundled"] != false || !reflect.DeepEqual(out["publicAddresses"], map[string]any{"ipv4": nil, "ipv6": nil}) {
 		t.Errorf("GET = %v", out)
 	}
 	f.giveCode()

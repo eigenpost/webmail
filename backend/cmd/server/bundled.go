@@ -13,6 +13,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/discovery"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/publicaddr"
 )
 
 // bundledServer is the mail server installed beside Imapio, when the operator
@@ -92,6 +93,21 @@ func (b *bundledServer) server() *mailadmin.Mox {
 		return nil
 	}
 	return b.mox
+}
+
+// listening reads where the bundled server takes connections, for its public
+// addresses; nil without one.
+func (b *bundledServer) listening() func(ctx context.Context) (publicaddr.Listening, error) {
+	if b == nil {
+		return nil
+	}
+	return func(ctx context.Context) (publicaddr.Listening, error) {
+		l, err := b.mox.Listening(ctx)
+		if err != nil {
+			return publicaddr.Listening{}, err
+		}
+		return publicaddr.Listening{Addresses: l.Addresses, Anywhere: l.Anywhere}, nil
+	}
 }
 
 // setupServer is the bundled server for setup's administrator step, nil

@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"net/netip"
 	"testing"
 
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/discovery"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/imapio/webmail/backend/internal/publicaddr"
 )
 
 const testBundled = `
@@ -71,5 +75,25 @@ func TestInvitationDomainsOfferBundledDomains(t *testing.T) {
 	lists, resolver = listsWith(t, "signin: {allow: [example.com], block: [example.org]}\n"+testBundled)
 	if got := invitationDomains(lists.cfg, resolver, lists)(); len(got) != 0 {
 		t.Errorf("offered %v for a blocked domain", got)
+	}
+}
+
+// The bundled server's listeners give the public addresses: the NAT address
+// over the private one it listens on, and none for loopback.
+func TestBundledPublicAddresses(t *testing.T) {
+	fake := moxtest.New(t)
+	fake.SetStaticConfig("Listeners:\n\tpublic:\n\t\tIPs:\n\t\t\t- 10.0.0.5\n\t\tNATIPs:\n\t\t\t- 192.0.2.10\n\tinternal:\n\t\tIPs:\n\t\t\t- 127.0.0.1\n")
+	mox, err := mailadmin.NewMox(fake.URL, moxtest.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &bundledServer{mox: mox}
+	got := publicaddr.New(b.listening(), nil).Get(context.Background())
+	if got != (publicaddr.Addresses{IPv4: netip.MustParseAddr("192.0.2.10")}) {
+		t.Errorf("addresses = %v", got)
+	}
+	var none *bundledServer
+	if none.listening() != nil {
+		t.Error("no bundled server reads listeners")
 	}
 }

@@ -24,7 +24,7 @@ func appDir(t *testing.T, page string) string {
 // The contract's vectors, through the handler the server mounts: the admin
 // app on its hosts, with the same page policy, and the webmail elsewhere.
 func TestByHost(t *testing.T) {
-	cfg, err := config.Parse([]byte(`admin: {hosts: ["admin.example.com", "manage.example.org"]}`))
+	cfg, err := config.Parse([]byte(`admin: {hosts: ["admin.example.com", "manage.example.org", "192.0.2.10", "2001:db8::5"]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +45,12 @@ func TestByHost(t *testing.T) {
 		"example.com":            "webmail",
 		"manage.example.org":     "admin app",
 		"admin.example.org":      "webmail",
+		"192.0.2.10":             "admin app",
+		"192.0.2.10:8080":        "admin app",
+		"192.0.2.11":             "webmail",
+		"[2001:db8::5]":          "admin app",
+		"[2001:db8:0::5]:443":    "admin app",
+		"[2001:db8::6]":          "webmail",
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/mailboxes", nil)
 		req.Host = host

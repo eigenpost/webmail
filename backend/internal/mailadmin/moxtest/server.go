@@ -165,6 +165,19 @@ func (s *Server) SetBlocklists(status map[string]map[string]string) {
 	s.blocklists = status
 }
 
+// SetStaticConfig sets the text of mox.conf that ConfigFiles answers.
+func (s *Server) SetStaticConfig(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.static = text
+}
+
+// configFiles answers the paths and texts of mox.conf and domains.conf; the
+// fake keeps no domains.conf text.
+func (s *Server) configFiles(params) (any, *refusal) {
+	return []any{"config/mox.conf", "config/domains.conf", s.static, ""}, nil
+}
+
 // DMARCReport records a DMARC report reporter sent about domain at.
 func (s *Server) DMARCReport(domain, reporter string, at time.Time, passed, failed int64) {
 	s.mu.Lock()

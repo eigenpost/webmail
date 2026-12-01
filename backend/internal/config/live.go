@@ -264,14 +264,14 @@ func NewWebmailAddress(address string) (string, error) {
 	return u.Scheme + "://" + strings.ToLower(u.Host), nil
 }
 
-// NewAdminHosts checks the admin app's host names as the file does: lower
-// case, no trailing dot, no repeats.
+// NewAdminHosts checks the admin app's hosts as the file does: names in lower
+// case without a trailing dot, or IP addresses, no repeats.
 func NewAdminHosts(hosts []string) ([]string, error) {
 	out := []string{}
 	for i, h := range hosts {
-		host := normalHost(h)
-		if host == "" || strings.ContainsAny(host, "/:@ \t*") || strings.HasPrefix(host, ".") || strings.Contains(host, "..") {
-			return nil, &SettingError{Key: KeyAdminHosts, Field: fmt.Sprintf("hosts[%d]", i), Reason: fmt.Sprintf("%q must be a host name such as admin.example.com", h)}
+		host, ok := adminHost(h, "/:@ \t*")
+		if !ok {
+			return nil, &SettingError{Key: KeyAdminHosts, Field: fmt.Sprintf("hosts[%d]", i), Reason: fmt.Sprintf("%q must be a host name such as admin.example.com or an IP address", h)}
 		}
 		if !slices.Contains(out, host) {
 			out = append(out, host)

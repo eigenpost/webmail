@@ -53,6 +53,8 @@ type Server struct {
 	checksWaiting int
 	// webserver is the web server configuration, as mox's admin API shows it.
 	webserver json.RawMessage
+	// static is mox.conf as ConfigFiles answers it.
+	static string
 }
 
 type domain struct {
@@ -329,6 +331,7 @@ var functions = map[string]function{
 	"DomainDisabledSave":       {2, (*Server).domainDisabledSave},
 	"Version":                  {0, (*Server).version},
 	"WebserverConfig":          {0, (*Server).webserverConfig},
+	"ConfigFiles":              {0, (*Server).configFiles},
 	"WebserverConfigSave":      {2, (*Server).webserverConfigSave},
 }
 
