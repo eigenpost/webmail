@@ -127,6 +127,8 @@
   "shell.addAccount.securityNone": "Ninguna",
   "shell.addAccount.discoveryFailed": "No se encontraron los servidores de este buzón.",
   "shell.addAccount.notAllowed": "No se puede añadir este buzón.",
+  "shell.addAccount.turnedOff": "Desactivado por el administrador",
+  "shell.addAccount.externalOff": "El administrador desactivó añadir cuentas de {{service}}.",
   "shell.addAccount.invalid": "No se pudieron verificar esos datos de conexión.",
   "shell.addAccount.serverUnreachable": "Servidor inaccesible",
   "shell.addAccount.failed": "No se pudo añadir esta cuenta.",

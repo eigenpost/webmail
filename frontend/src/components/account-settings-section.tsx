@@ -45,10 +45,11 @@ import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
 import { useProviderMatch, useSignInProviders } from '@imapio/session/use-sign-in-providers'
+import { addAccountReason } from '@/lib/external-accounts'
 import { accountAddress } from '@/lib/account-address'
 import { ApiError, getPasswordChangeSupport, removeAccount, setSignatureDefaults } from '@/lib/api'
 import { dropAccount } from '@/lib/mail-cache/store'
-import type { AccountListItem, Signature, SignInProvider } from '@imapio/api/types'
+import type { AccountListItem, AuthOptions, Signature, SignInProvider } from '@imapio/api/types'
 import { accountProvider, managedAtText } from '@/lib/provider-features'
 import { providerErrorText } from '@imapio/session/provider-sign-in'
 import { cn } from '@imapio/ui/lib/utils'
@@ -63,7 +64,7 @@ export function AccountSettingsSection() {
   const { data: signatures } = useSignatures()
   const navigate = useNavigate()
   const [canChangePassword, setCanChangePassword] = useState<boolean | null>(null)
-  const providers = useSignInProviders()
+  const authOptions = useSignInProviders()
   useProviderReturn()
 
   useEffect(() => {
@@ -116,7 +117,7 @@ export function AccountSettingsSection() {
               account={account}
               accounts={accounts}
               signatures={signatures ?? []}
-              providers={providers}
+              authOptions={authOptions}
               isActive={activeAccountId === account.id}
               changePasswordReason={
                 !account.isPrimary
@@ -207,8 +208,8 @@ interface AccountRowProps {
   accounts: AccountListItem[]
   /** The person's signatures, for the defaults. */
   signatures: Signature[]
-  /** The providers configured here (null until known), for moving a password account to one. */
-  providers: readonly SignInProvider[] | null
+  /** The sign-in options here (null until known), for moving a password account to a provider. */
+  authOptions: AuthOptions | null
   isActive: boolean
   /** Why Change password can't be used here, null when it can. */
   changePasswordReason: string | null
@@ -221,7 +222,7 @@ interface AccountRowProps {
   onRemoved: (primaryId: string | null) => void
 }
 
-function AccountRow({ account, accounts, signatures, providers, isActive, changePasswordReason, onChangePassword, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
+function AccountRow({ account, accounts, signatures, authOptions, isActive, changePasswordReason, onChangePassword, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
   const t = useT()
   const notify = useNotify()
   const preferences = useContext(PreferencesContext)
@@ -232,7 +233,7 @@ function AccountRow({ account, accounts, signatures, providers, isActive, change
   const provider = accountProvider(account)
   const address = accountAddress(account)
   // Only a password account can move, and only to the provider that handles its address.
-  const switchTo = useProviderMatch(provider === null && expanded ? address : '', providers)
+  const switchTo = useProviderMatch(provider === null && expanded ? address : '', authOptions?.providers ?? null)
   // What a provider account can't change here: its provider manages it.
   const managed = provider === null ? undefined : managedAtText(provider, t)
 
@@ -326,7 +327,7 @@ function AccountRow({ account, accounts, signatures, providers, isActive, change
               email={address}
               size="sm"
               label={switchTo.provider === 'google' ? t('settings.accounts.useGoogle') : t('settings.accounts.useMicrosoft')}
-              unavailableReason={switchTo.configured ? undefined : t('auth.provider.notSetUp')}
+              unavailableReason={authOptions === null ? t('auth.provider.notSetUp') : addAccountReason(switchTo.provider, authOptions)}
             />
           )}
           {!account.isPrimary && (

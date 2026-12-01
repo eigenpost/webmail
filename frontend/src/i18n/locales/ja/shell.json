@@ -113,6 +113,8 @@
   "shell.addAccount.securityNone": "なし",
   "shell.addAccount.discoveryFailed": "このメールボックスのサーバーが見つかりませんでした。",
   "shell.addAccount.notAllowed": "このメールボックスは追加できません。",
+  "shell.addAccount.turnedOff": "管理者により無効になっています",
+  "shell.addAccount.externalOff": "管理者が {{service}} アカウントの追加を無効にしています。",
   "shell.addAccount.invalid": "この接続情報を確認できませんでした。",
   "shell.addAccount.serverUnreachable": "サーバーに接続できません",
   "shell.addAccount.failed": "このアカウントを追加できませんでした。",

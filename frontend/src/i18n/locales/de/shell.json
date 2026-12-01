@@ -120,6 +120,8 @@
   "shell.addAccount.securityNone": "Keine",
   "shell.addAccount.discoveryFailed": "Die Server dieses Postfachs wurden nicht gefunden.",
   "shell.addAccount.notAllowed": "Dieses Postfach kann nicht hinzugefügt werden.",
+  "shell.addAccount.turnedOff": "Von Ihrem Administrator deaktiviert",
+  "shell.addAccount.externalOff": "Ihr Administrator hat das Hinzufügen von {{service}}-Konten deaktiviert.",
   "shell.addAccount.invalid": "Diese Verbindungsdaten konnten nicht überprüft werden.",
   "shell.addAccount.serverUnreachable": "Server nicht erreichbar",
   "shell.addAccount.failed": "Dieses Konto konnte nicht hinzugefügt werden.",

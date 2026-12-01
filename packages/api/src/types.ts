@@ -299,6 +299,7 @@ export type ApiErrorCode =
   | 'primary_account_immutable'
   | 'too_many_attempts'
   | 'account_not_allowed'
+  | 'external_account_off'
   | 'discovery_failed'
   | 'push_endpoint_refused'
   | 'push_disabled'
@@ -353,6 +354,8 @@ export interface ApiErrorBody {
   which?: MailServerPart
   /** On `system_mail_failed`: where the test of Imapio's sender stopped. */
   stage?: SystemMailTestStage
+  /** On `external_account_off`: the external service turned off for adding. */
+  service?: string
 }
 
 /** Mirrors the send request shape (docs/api/compose-and-drafts.md#send). */
@@ -571,6 +574,10 @@ export interface AuthOptions {
   forgotPassword: boolean
   /** The providers configured for this webmail host; empty when none. */
   providers: SignInProvider[]
+  /** Those of `providers` that may sign in on this host. */
+  signIn: SignInProvider[]
+  /** Those of `providers` that may be added as another account. */
+  addAccount: SignInProvider[]
 }
 
 /**
@@ -1364,6 +1371,29 @@ export interface AdminHostsSetting {
   hosts: string[]
 }
 
+/** A mail service outside this install whose accounts people may use here, in the order the settings answer them. */
+export type ExternalService = 'google' | 'microsoft' | 'yahoo' | 'icloud' | 'fastmail' | 'zoho' | 'aol' | 'gmx'
+
+/** Where a service's accounts may sign in: every web address, only those of `domains`, or never. */
+export type ExternalSignInMode = 'all' | 'some' | 'none'
+
+/** What one external service's accounts may be used for. */
+export interface ExternalServiceRule {
+  enabled: boolean
+  /** `domains` is only read with `some`, and kept with the others. */
+  signIn: { mode: ExternalSignInMode; domains: string[] }
+  addAccount: boolean
+}
+
+/** `externalAccounts`: `GET` answers every service; `PUT` takes any of them and leaves the rest as they were. */
+export interface ExternalAccountsSetting {
+  services: Record<ExternalService, ExternalServiceRule>
+}
+
+export interface ExternalAccountsUpdate {
+  services: Partial<Record<ExternalService, ExternalServiceRule>>
+}
+
 /** `GET /api/v1/admin/settings`. */
 export interface OperatorSettings {
   signIn: Setting<AccessLists>
@@ -1373,6 +1403,7 @@ export interface OperatorSettings {
   webmail: Setting<WebmailSetting>
   systemMail: Setting<SystemMailSetting>
   adminHosts: Setting<AdminHostsSetting>
+  externalAccounts: Setting<ExternalAccountsSetting>
 }
 
 /** What each key's `PUT` takes. */
@@ -1384,6 +1415,7 @@ export interface OperatorSettingUpdates {
   webmail: WebmailSetting
   systemMail: SystemMailUpdate
   adminHosts: AdminHostsSetting
+  externalAccounts: ExternalAccountsUpdate
 }
 
 export type OperatorSettingKey = keyof OperatorSettings
@@ -1407,6 +1439,8 @@ export interface KeysState {
   keys: Array<{ id: string; createdAt: string; active: boolean }>
   /** Stored secrets are being sealed with the new key. */
   resealing: boolean
+  /** The last resealing pass stopped before finishing: some secrets are still sealed with an older key. Rotating again clears it. */
+  resealFailed: boolean
 }
 
 export type SetupStep = 'code' | 'server' | 'administrator' | 'signin' | 'hosts' | 'brand' | 'done'

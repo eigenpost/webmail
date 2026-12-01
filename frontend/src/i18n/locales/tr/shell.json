@@ -112,6 +112,8 @@
   "shell.addAccount.securityNone": "Yok",
   "shell.addAccount.discoveryFailed": "Bu posta kutusunun sunucuları bulunamadı.",
   "shell.addAccount.notAllowed": "Bu posta kutusu eklenemez.",
+  "shell.addAccount.turnedOff": "Yöneticiniz tarafından kapatıldı",
+  "shell.addAccount.externalOff": "Yöneticiniz {{service}} hesabı eklemeyi kapattı.",
   "shell.addAccount.invalid": "Bu bağlantı bilgileri doğrulanamadı.",
   "shell.addAccount.serverUnreachable": "Sunucuya ulaşılamıyor",
   "shell.addAccount.failed": "Bu hesap eklenemedi.",

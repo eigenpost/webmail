@@ -23,6 +23,8 @@ export class ApiError extends Error {
   readonly which: MailServerPart | undefined
   /** On `system_mail_failed`, where the test of Imapio's sender stopped. */
   readonly stage: SystemMailTestStage | undefined
+  /** On `external_account_off`, the external service turned off for adding (`google`, `yahoo`…). */
+  readonly service: string | undefined
 
   constructor({
     status,
@@ -35,6 +37,7 @@ export class ApiError extends Error {
     field,
     which,
     stage,
+    service,
   }: {
     status: number
     code: ApiErrorCode | undefined
@@ -46,6 +49,7 @@ export class ApiError extends Error {
     field?: string
     which?: MailServerPart
     stage?: SystemMailTestStage
+    service?: string
   }) {
     super(message)
     this.name = 'ApiError'
@@ -58,6 +62,7 @@ export class ApiError extends Error {
     this.field = field
     this.which = which
     this.stage = stage
+    this.service = service
   }
 }
 
@@ -448,6 +453,7 @@ export async function throwApiError(response: Response): Promise<never> {
       field: typeof parsed.field === 'string' ? parsed.field : undefined,
       which: parsed.which === 'imap' || parsed.which === 'smtp' || parsed.which === 'sieve' ? parsed.which : undefined,
       stage: parsed.stage === 'connect' || parsed.stage === 'tls' || parsed.stage === 'auth' || parsed.stage === 'send' ? parsed.stage : undefined,
+      service: typeof parsed.service === 'string' ? parsed.service : undefined,
     })
   }
 

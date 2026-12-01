@@ -126,6 +126,8 @@
   "shell.addAccount.securityNone": "Brak",
   "shell.addAccount.discoveryFailed": "Nie udało się znaleźć serwerów tej skrzynki.",
   "shell.addAccount.notAllowed": "Tej skrzynki nie można dodać.",
+  "shell.addAccount.turnedOff": "Wyłączone przez administratora",
+  "shell.addAccount.externalOff": "Administrator wyłączył dodawanie kont {{service}}.",
   "shell.addAccount.invalid": "Nie udało się zweryfikować tych danych połączenia.",
   "shell.addAccount.serverUnreachable": "Serwer jest nieosiągalny",
   "shell.addAccount.failed": "Nie udało się dodać tego konta.",

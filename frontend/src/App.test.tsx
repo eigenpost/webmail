@@ -62,7 +62,7 @@ vi.mock('@imapio/api', async () => {
     // The mail screen's auto-reply line reads the account's auto-reply.
     getAutoReply: () => Promise.resolve(prefs.autoReply),
     // The sign-in screen asks which providers are on: none here.
-    getAuthOptions: () => Promise.resolve({ forgotPassword: false, providers: [] }),
+    getAuthOptions: () => Promise.resolve({ forgotPassword: false, providers: [], signIn: [], addAccount: [] }),
   }
 })
 

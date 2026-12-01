@@ -126,6 +126,8 @@
   "shell.addAccount.securityNone": "Нет",
   "shell.addAccount.discoveryFailed": "Не удалось найти серверы этого ящика.",
   "shell.addAccount.notAllowed": "Этот ящик нельзя добавить.",
+  "shell.addAccount.turnedOff": "Отключено администратором",
+  "shell.addAccount.externalOff": "Администратор отключил добавление учётных записей {{service}}.",
   "shell.addAccount.invalid": "Не удалось проверить эти параметры подключения.",
   "shell.addAccount.serverUnreachable": "Сервер недоступен",
   "shell.addAccount.failed": "Не удалось добавить эту учётную запись.",

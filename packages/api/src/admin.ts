@@ -458,11 +458,11 @@ export async function checkAdminHosts(hosts: readonly string[], baseUrl: string 
   return (await response.json()) as AdminHostCheck[]
 }
 
-/** GET /api/v1/admin/keys: the keys that seal stored secrets, and whether a reseal is running. */
+/** GET /api/v1/admin/keys: the keys that seal stored secrets, whether a reseal is running, and whether the last one stopped. */
 export async function listKeys(baseUrl: string = DEFAULT_BASE_URL): Promise<KeysState> {
   const response = await call('/keys', { method: 'GET' }, baseUrl)
   const body = (await response.json()) as Partial<KeysState>
-  return { keys: body.keys ?? [], resealing: body.resealing === true }
+  return { keys: body.keys ?? [], resealing: body.resealing === true, resealFailed: body.resealFailed === true }
 }
 
 /** POST /api/v1/admin/keys/rotate: a new active key; stored secrets are resealed in the background. */

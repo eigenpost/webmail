@@ -120,6 +120,8 @@
   "shell.addAccount.securityNone": "None",
   "shell.addAccount.discoveryFailed": "Couldn't find this mailbox's servers.",
   "shell.addAccount.notAllowed": "This mailbox can't be added.",
+  "shell.addAccount.turnedOff": "Turned off by your administrator",
+  "shell.addAccount.externalOff": "Your administrator turned off adding {{service}} accounts.",
   "shell.addAccount.invalid": "Those connection details could not be verified.",
   "shell.addAccount.serverUnreachable": "Server unreachable",
   "shell.addAccount.failed": "Could not add this account.",

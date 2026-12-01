@@ -6,7 +6,7 @@
  */
 import { t } from '@imapio/i18n'
 import { providerStartUrl } from '@imapio/api'
-import type { ProviderIntent, SignInProvider } from '@imapio/api/types'
+import type { AuthOptions, ProviderIntent, SignInProvider } from '@imapio/api/types'
 
 /** Every provider Imapio can sign in through, in the order their buttons show. */
 export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = ['google', 'microsoft']
@@ -26,6 +26,13 @@ export function knownDomainProvider(email: string): SignInProvider | null {
   if (GOOGLE_DOMAINS.has(domain)) return 'google'
   if (MICROSOFT_DOMAINS.has(domain) || MICROSOFT_DOMAIN.test(domain)) return 'microsoft'
   return null
+}
+
+/** Why `provider` can't sign in on this host, or undefined when it can. */
+export function signInReason(provider: SignInProvider, options: AuthOptions): string | undefined {
+  if (!options.providers.includes(provider)) return t('auth.provider.notSetUp')
+  if (!options.signIn.includes(provider)) return t('auth.provider.notAvailableHere')
+  return undefined
 }
 
 /** Whether the text is worth asking the backend about: something@domain.tld. */
@@ -61,6 +68,8 @@ export function providerErrorText(code: string): string | null {
       return t('auth.errors.tooManyAttemptsWait')
     case 'administrator_required':
       return t('auth.errors.administratorRequired')
+    case 'external_account_off':
+      return t('auth.provider.externalAccountOff')
     default:
       return t('auth.errors.signInFailed')
   }

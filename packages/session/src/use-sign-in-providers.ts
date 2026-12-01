@@ -1,41 +1,43 @@
 /**
  * The providers a sign-in form can offer, and which of them a typed address belongs to.
  *
- * `useSignInProviders` loads the configured providers once. `useProviderMatch` answers at once
+ * `useSignInProviders` loads the sign-in options once. `useProviderMatch` answers at once
  * from the known domains (gmail.com, outlook.com…), and otherwise asks the backend after typing
  * pauses, since a company domain is only recognised by where its mail goes. A newer address
  * aborts the older question, so a late answer never lands on a different address.
  */
 import { useEffect, useState } from 'react'
 import { getAuthOptions, matchProvider } from '@imapio/api'
-import type { SignInProvider } from '@imapio/api/types'
+import type { AuthOptions, SignInProvider } from '@imapio/api/types'
 import { knownDomainProvider, looksLikeAddress } from './provider-sign-in'
 
 const MATCH_DELAY_MS = 400
 
+const NO_PROVIDERS: AuthOptions = { forgotPassword: false, providers: [], signIn: [], addAccount: [] }
+
 /**
- * The providers set up here; null until known. `enabled` false (a closed dialog) holds off the
- * request until it's needed.
+ * The sign-in options for this host: the providers set up here, and those that may sign in or be
+ * added. Null until known. `enabled` false (a closed dialog) holds off the request until it's needed.
  */
-export function useSignInProviders(enabled = true): SignInProvider[] | null {
-  const [providers, setProviders] = useState<SignInProvider[] | null>(null)
+export function useSignInProviders(enabled = true): AuthOptions | null {
+  const [options, setOptions] = useState<AuthOptions | null>(null)
   useEffect(() => {
-    if (!enabled || providers !== null) return
+    if (!enabled || options !== null) return
     let cancelled = false
     getAuthOptions()
-      .then((options) => {
-        if (!cancelled) setProviders(options.providers)
+      .then((answer) => {
+        if (!cancelled) setOptions(answer)
       })
       .catch((err: unknown) => {
         // Without the options no provider can be offered; the password still works.
         console.warn('Could not load the sign-in options', err)
-        if (!cancelled) setProviders([])
+        if (!cancelled) setOptions(NO_PROVIDERS)
       })
     return () => {
       cancelled = true
     }
-  }, [enabled, providers])
-  return providers
+  }, [enabled, options])
+  return options
 }
 
 /** The provider an address belongs to, and whether it's set up here. */

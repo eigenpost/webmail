@@ -1,6 +1,7 @@
 /**
  * "Continue with Google" and "Continue with Microsoft"; a press starts that provider's flow. Both
- * always show: one the operator didn't set up is disabled with the reason, not hidden.
+ * always show: one that can't be used here (not set up, or limited by an administrator) is disabled
+ * with the reason, not hidden.
  */
 import type { ComponentProps } from 'react'
 import { Button } from '@imapio/ui/components/button'
@@ -73,17 +74,17 @@ export function ProviderButton({
 }
 
 export interface ProviderButtonsProps {
-  /** The providers set up here; nothing shows until they're known. */
-  configured: readonly SignInProvider[] | null
+  /** Why each provider can't be used here (undefined: it can); null shows nothing, the options aren't known yet. */
+  reasonFor: ((provider: SignInProvider) => string | undefined) | null
   intent: ProviderIntent
   email?: string
   disabled?: boolean
 }
 
-/** Both providers' buttons, full width under an "or" line; one not set up here is disabled. */
-export function ProviderButtons({ configured, intent, email, disabled }: ProviderButtonsProps) {
+/** Both providers' buttons, full width under an "or" line; one that can't be used here is disabled. */
+export function ProviderButtons({ reasonFor, intent, email, disabled }: ProviderButtonsProps) {
   const t = useT()
-  if (configured === null) return null
+  if (reasonFor === null) return null
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -92,7 +93,7 @@ export function ProviderButtons({ configured, intent, email, disabled }: Provide
         <span className="h-px flex-1 bg-border" />
       </div>
       {SIGN_IN_PROVIDERS.map((provider) => {
-        const reason = configured.includes(provider) ? undefined : t('auth.provider.notSetUp')
+        const reason = reasonFor(provider)
         return (
           <div key={provider} className="flex flex-col gap-1">
             <ProviderButton

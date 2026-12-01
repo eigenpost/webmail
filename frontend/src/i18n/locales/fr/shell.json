@@ -120,6 +120,8 @@
   "shell.addAccount.securityNone": "Aucune",
   "shell.addAccount.discoveryFailed": "Impossible de trouver les serveurs de cette boîte mail.",
   "shell.addAccount.notAllowed": "Cette boîte mail ne peut pas être ajoutée.",
+  "shell.addAccount.turnedOff": "Désactivé par l’administrateur",
+  "shell.addAccount.externalOff": "L’administrateur a désactivé l’ajout de comptes {{service}}.",
   "shell.addAccount.invalid": "Ces détails de connexion n’ont pas pu être vérifiés.",
   "shell.addAccount.serverUnreachable": "Serveur injoignable",
   "shell.addAccount.failed": "Impossible d’ajouter ce compte.",

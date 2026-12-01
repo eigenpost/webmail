@@ -105,6 +105,8 @@
   "shell.addAccount.securityNone": "无",
   "shell.addAccount.discoveryFailed": "未找到此邮箱的服务器。",
   "shell.addAccount.notAllowed": "无法添加此邮箱。",
+  "shell.addAccount.turnedOff": "已被管理员关闭",
+  "shell.addAccount.externalOff": "管理员已关闭添加 {{service}} 账户。",
   "shell.addAccount.invalid": "无法验证这些连接详情。",
   "shell.addAccount.serverUnreachable": "无法连接服务器",
   "shell.addAccount.failed": "无法添加此账户。",

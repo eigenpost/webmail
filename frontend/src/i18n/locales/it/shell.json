@@ -119,6 +119,8 @@
   "shell.addAccount.securityNone": "Nessuna",
   "shell.addAccount.discoveryFailed": "Impossibile trovare i server di questa casella.",
   "shell.addAccount.notAllowed": "Questa casella non può essere aggiunta.",
+  "shell.addAccount.turnedOff": "Disattivato dall’amministratore",
+  "shell.addAccount.externalOff": "L’amministratore ha disattivato l’aggiunta di account {{service}}.",
   "shell.addAccount.invalid": "Impossibile verificare questi dettagli di connessione.",
   "shell.addAccount.serverUnreachable": "Server non raggiungibile",
   "shell.addAccount.failed": "Impossibile aggiungere questo account.",

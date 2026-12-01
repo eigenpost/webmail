@@ -177,7 +177,14 @@ export async function getAuthOptions(baseUrl: string = DEFAULT_BASE_URL): Promis
     await throwApiError(response)
   }
   const body = (await response.json()) as Partial<AuthOptions>
-  return { forgotPassword: body.forgotPassword === true, providers: knownProviders(body.providers) }
+  const providers = knownProviders(body.providers)
+  // Only a provider set up here can be allowed; the narrower lists never add one.
+  return {
+    forgotPassword: body.forgotPassword === true,
+    providers,
+    signIn: knownProviders(body.signIn).filter((p) => providers.includes(p)),
+    addAccount: knownProviders(body.addAccount).filter((p) => providers.includes(p)),
+  }
 }
 
 function knownProviders(value: unknown): SignInProvider[] {

@@ -16,7 +16,7 @@ vi.mock('@imapio/api', async () => {
     login: vi.fn(),
     getSession: vi.fn(),
     // No providers set up here.
-    getAuthOptions: () => Promise.resolve({ forgotPassword: false, providers: [] }),
+    getAuthOptions: () => Promise.resolve({ forgotPassword: false, providers: [], signIn: [], addAccount: [] }),
   }
 })
 

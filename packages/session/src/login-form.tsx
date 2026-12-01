@@ -9,9 +9,10 @@
  * result lacks `isAdministrator`/`twoFactorEnabled`), transitions to `authenticated` and
  * navigates to the `returnTo` query param if present or `/` otherwise.
  *
- * Both provider buttons sit under the form, one the operator didn't set up disabled. An address
- * that belongs to a provider set up here (`useProviderMatch`) swaps the password field for that
- * provider's button, and submitting the form then starts that provider's sign-in.
+ * Both provider buttons sit under the form, one that can't sign in here (not set up, or not allowed
+ * on this host) disabled with the reason. An address that belongs to a provider that may sign in here
+ * (`useProviderMatch`) swaps the password field for that provider's button, and submitting the form
+ * then starts that provider's sign-in.
  */
 import { safeReturnTo } from './return-to'
 import { useId, useState, type FormEvent } from 'react'
@@ -24,7 +25,7 @@ import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { useSession } from './use-session'
 import { useProviderMatch, useSignInProviders } from './use-sign-in-providers'
-import { startProviderFlow } from './provider-sign-in'
+import { signInReason, startProviderFlow } from './provider-sign-in'
 import { useT, type Translate } from '@imapio/i18n'
 import { ApiError, getSession, login, setAccessToken } from '@imapio/api'
 import type { LoginRequest } from '@imapio/api/types'
@@ -82,10 +83,10 @@ export function LoginForm({ initialError = null, initialSignInAt = null, forgotP
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError)
   const [signInAt, setSignInAt] = useState<string | null>(initialSignInAt)
-  const providers = useSignInProviders()
-  // Only a provider set up here takes over; one that isn't leaves the password, its button disabled.
-  const match = useProviderMatch(form.email, providers)
-  const matched = match?.configured === true ? match.provider : null
+  const options = useSignInProviders()
+  // Only a provider that may sign in here takes over; one that can't leaves the password, its button disabled.
+  const match = useProviderMatch(form.email, options?.providers ?? null)
+  const matched = match !== null && options !== null && signInReason(match.provider, options) === undefined ? match.provider : null
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -178,9 +179,14 @@ export function LoginForm({ initialError = null, initialSignInAt = null, forgotP
       </form>
       {matched === null && (
         <>
-          {providers !== null && (
+          {options !== null && (
             <div className="mt-4">
-              <ProviderButtons configured={providers} intent="signin" email={form.email} disabled={submitting} />
+              <ProviderButtons
+                reasonFor={(provider) => signInReason(provider, options)}
+                intent="signin"
+                email={form.email}
+                disabled={submitting}
+              />
             </div>
           )}
           {forgotPassword && (

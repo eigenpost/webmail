@@ -140,6 +140,8 @@
   "shell.addAccount.securityNone": "بدون",
   "shell.addAccount.discoveryFailed": "تعذّر العثور على خوادم صندوق البريد هذا.",
   "shell.addAccount.notAllowed": "لا يمكن إضافة صندوق البريد هذا.",
+  "shell.addAccount.turnedOff": "أوقفه المسؤول",
+  "shell.addAccount.externalOff": "أوقف المسؤول إضافة حسابات {{service}}.",
   "shell.addAccount.invalid": "تعذّر التحقق من تفاصيل الاتصال هذه.",
   "shell.addAccount.serverUnreachable": "تعذّر الوصول إلى الخادم",
   "shell.addAccount.failed": "تعذّرت إضافة هذا الحساب.",

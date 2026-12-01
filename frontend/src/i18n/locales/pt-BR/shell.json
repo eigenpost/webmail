@@ -119,6 +119,8 @@
   "shell.addAccount.securityNone": "Nenhuma",
   "shell.addAccount.discoveryFailed": "Não foi possível encontrar os servidores desta caixa de e-mail.",
   "shell.addAccount.notAllowed": "Esta caixa de e-mail não pode ser adicionada.",
+  "shell.addAccount.turnedOff": "Desativado pelo administrador",
+  "shell.addAccount.externalOff": "O administrador desativou a adição de contas {{service}}.",
   "shell.addAccount.invalid": "Não foi possível verificar esses dados de conexão.",
   "shell.addAccount.serverUnreachable": "Servidor inacessível",
   "shell.addAccount.failed": "Não foi possível adicionar esta conta.",
