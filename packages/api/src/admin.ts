@@ -20,6 +20,12 @@ import type {
   DomainChecks,
   DomainRecords,
   FinishedDelivery,
+  KeysState,
+  MailServer,
+  MailServerTestResult,
+  OperatorSettingKey,
+  OperatorSettings,
+  OperatorSettingUpdates,
   MailboxLimits,
   QueuedMessage,
   QueueAction,
@@ -365,3 +371,43 @@ export async function listActivity(
   const response = await call(`/activity${query}`, { method: 'GET' }, baseUrl)
   return (await response.json()) as ActivityPage
 }
+
+/** GET /api/v1/admin/settings: every operator setting and where it comes from. */
+export async function getSettings(baseUrl: string = DEFAULT_BASE_URL): Promise<OperatorSettings> {
+  const response = await call('/settings', { method: 'GET' }, baseUrl)
+  return (await response.json()) as OperatorSettings
+}
+
+/** PUT /api/v1/admin/settings/{key}: applies at once; `400 invalid_request` names the `field`. */
+export async function putSetting<K extends OperatorSettingKey>(
+  key: K,
+  value: OperatorSettingUpdates[K],
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<OperatorSettings[K]> {
+  const response = await call(`/settings/${part(key)}`, json('PUT', value), baseUrl)
+  return (await response.json()) as OperatorSettings[K]
+}
+
+/** DELETE /api/v1/admin/settings/{key}: back to the operator file's value, or the default. */
+export async function resetSetting(key: OperatorSettingKey, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/settings/${part(key)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** POST /api/v1/admin/settings/mailServers/test: whether each server answers; `which` is the first that didn't. */
+export async function testMailServer(server: MailServer, baseUrl: string = DEFAULT_BASE_URL): Promise<MailServerTestResult> {
+  const response = await call('/settings/mailServers/test', json('POST', server), baseUrl)
+  return (await response.json()) as MailServerTestResult
+}
+
+/** GET /api/v1/admin/keys: the keys that seal stored secrets, and whether a reseal is running. */
+export async function listKeys(baseUrl: string = DEFAULT_BASE_URL): Promise<KeysState> {
+  const response = await call('/keys', { method: 'GET' }, baseUrl)
+  const body = (await response.json()) as Partial<KeysState>
+  return { keys: body.keys ?? [], resealing: body.resealing === true }
+}
+
+/** POST /api/v1/admin/keys/rotate: a new active key; stored secrets are resealed in the background. */
+export async function rotateKeys(baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call('/keys/rotate', { method: 'POST' }, baseUrl)
+}
+

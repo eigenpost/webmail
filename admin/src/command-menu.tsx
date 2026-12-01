@@ -24,12 +24,15 @@ import type { LucideIcon } from 'lucide-react'
 import { SECTIONS } from '@/section-list'
 import { useDomains, useScopedPath } from '@/scope-state'
 import { useT } from '@/i18n'
+import { useBundled } from '@/app-info-state'
 
 interface Entry {
   id: string
   label: string
   to: string
   icon: LucideIcon
+  /** Why it can't be opened here. */
+  unavailable?: string
 }
 
 interface Group {
@@ -80,7 +83,9 @@ export function CommandMenu() {
   const [open, setOpen] = useState(false)
   const [opened, setOpened] = useState(false)
   const { data } = useDomains()
-  const domains = useMemo(() => (data ?? []).map((item) => item.domain), [data])
+  const bundled = useBundled()
+  // Without a mail server of its own there are no domain or mailbox pages to go to.
+  const domains = useMemo(() => (bundled === false ? [] : (data ?? []).map((item) => item.domain)), [data, bundled])
   const mailboxes = useAllMailboxes(opened, domains)
   const scoped = useScopedPath()
 
@@ -100,7 +105,13 @@ export function CommandMenu() {
     {
       value: 'pages',
       label: t('admin.command.pages'),
-      items: SECTIONS.map((section) => ({ id: `page:${section.path}`, label: t(section.label), to: scoped(`/${section.path}`), icon: section.icon })),
+      items: SECTIONS.map((section) => ({
+        id: `page:${section.path}`,
+        label: t(section.label),
+        to: scoped(`/${section.path}`),
+        icon: section.icon,
+        unavailable: section.bundledOnly && bundled === false ? t('admin.bundledOnly') : undefined,
+      })),
     },
     {
       value: 'domains',
@@ -143,9 +154,12 @@ export function CommandMenu() {
                 <CommandGroupLabel>{group.label}</CommandGroupLabel>
                 <CommandCollection>
                   {(entry: Entry) => (
-                    <CommandItem key={entry.id} value={entry} onClick={() => go(entry)}>
+                    <CommandItem key={entry.id} value={entry} disabled={entry.unavailable !== undefined} onClick={() => go(entry)}>
                       <entry.icon aria-hidden="true" />
                       <span className="min-w-0 truncate">{entry.label}</span>
+                      {entry.unavailable !== undefined && (
+                        <span className="ms-auto shrink-0 text-xs text-muted-foreground">{entry.unavailable}</span>
+                      )}
                     </CommandItem>
                   )}
                 </CommandCollection>

@@ -16,8 +16,7 @@ import {
   ServerIcon,
   SunIcon,
 } from 'lucide-react'
-import { getAdminApp, listAccounts, logout } from '@imapio/api'
-import type { AdminAppInfo } from '@imapio/api/types'
+import { listAccounts, logout } from '@imapio/api'
 import { AuthShell } from '@imapio/session/auth-shell'
 import { brand, useBrand } from '@imapio/session/brand'
 import { BrandLogo } from '@imapio/session/brand-logo'
@@ -61,6 +60,9 @@ import { SECTION_GROUPS, sectionAt } from '@/section-list'
 import { DomainScope, DomainsProvider, ScopeSync } from '@/scope'
 import { useScopedPath } from '@/scope-state'
 import { CommandMenu } from '@/command-menu'
+import { AppInfoProvider } from '@/app-info'
+import { useAppInfo, useBundled } from '@/app-info-state'
+import { Unavailable } from '@imapio/ui/components/unavailable'
 
 /** Ends the session here, even when the request fails: the screen must not stay signed in. */
 function useSignOut(): { signOut: () => void; signingOut: boolean } {
@@ -96,26 +98,6 @@ function usePrimaryAddress(): string | null {
     }
   }, [])
   return address
-}
-
-/** Where Open webmail goes and the mail server's version; `undefined` until known. */
-function useAppInfo(): AdminAppInfo | undefined {
-  const [info, setInfo] = useState<AdminAppInfo | undefined>(undefined)
-  useEffect(() => {
-    let cancelled = false
-    getAdminApp()
-      .then((value) => {
-        if (!cancelled) setInfo(value)
-      })
-      .catch((err: unknown) => {
-        console.warn('Could not load the webmail address', err)
-        if (!cancelled) setInfo({ webmailUrl: null, version: null })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-  return info
 }
 
 /** A phone's menu closes once a section is picked. */
@@ -272,6 +254,9 @@ function Navigation() {
   const t = useT()
   const { pathname } = useLocation()
   const scoped = useScopedPath()
+  const bundled = useBundled()
+  const { isMobile, state } = useSidebar()
+  const iconOnly = state === 'collapsed' && !isMobile
   return (
     // One landmark for the whole sidebar, the brand and the account menu included.
     <nav aria-label={t('admin.title')} className="flex min-h-0 flex-1 flex-col">
@@ -289,6 +274,19 @@ function Navigation() {
               <SidebarMenu>
                 {group.sections.map((section) => {
                   const label = t(section.label)
+                  if (section.bundledOnly && bundled === false) {
+                    // Shown, not hidden, so it's plain what this install can't do.
+                    return (
+                      <SidebarMenuItem key={section.path}>
+                        <Unavailable reason={iconOnly ? t('admin.bundledOnly.item', { section: label }) : t('admin.bundledOnly')}>
+                          <SidebarMenuButton aria-label={label} isActive={isActive(pathname, section.path)}>
+                            <section.icon />
+                            <span>{label}</span>
+                          </SidebarMenuButton>
+                        </Unavailable>
+                      </SidebarMenuItem>
+                    )
+                  }
                   return (
                     <SidebarMenuItem key={section.path}>
                       <SidebarMenuButton
@@ -354,6 +352,14 @@ function TopBar() {
 }
 
 export function AdminShell() {
+  return (
+    <AppInfoProvider>
+      <ShellFrame />
+    </AppInfoProvider>
+  )
+}
+
+function ShellFrame() {
   const t = useT()
   return (
     <DomainsProvider>

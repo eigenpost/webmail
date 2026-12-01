@@ -1,5 +1,5 @@
 /**
- * The admin app: its own sign-in (administrators only, two-factor and Google/Microsoft included), then
+ * The admin app: setup while the install has no administrator yet, then its own sign-in (administrators only, two-factor and Google/Microsoft included), then
  * the shell with one page per section. The session is this host's own: signing in here never signs
  * in to the webmail, or the other way round.
  */
@@ -18,6 +18,8 @@ import { getLanguage, subscribeLanguage } from '@/i18n'
 import { AdminShell, NotAdministrator } from '@/shell'
 import { MOVED, SECTIONS } from '@/section-list'
 import { applyTheme, useTheme } from '@/device-prefs'
+import { BundledOnly } from '@/bundled-only'
+import { SetupGate } from '@/setup/setup-gate'
 
 /** `<html lang dir>` and the components' reading direction follow the language showing. */
 function LanguageRoot({ children }: { children: ReactNode }) {
@@ -67,28 +69,34 @@ export function App() {
         <LanguageRoot>
           <BrowserRouter>
             <NotifyProvider>
-              <Routes>
-                <Route path="/login" element={<LoginRoute />} />
-                <Route
-                  element={
-                    <ProtectedRoute>
-                      <AdminGate />
-                    </ProtectedRoute>
-                  }
-                >
-                  {SECTIONS.map((section) =>
-                    section.path === '' ? (
-                      <Route key="" index element={<section.Component />} />
-                    ) : (
-                      <Route key={section.path} path={section.path} element={<section.Component />} />
-                    ),
-                  )}
-                  {MOVED.map((move) => (
-                    <Route key={move.from} path={move.from} element={<Navigate to={move.to} replace />} />
-                  ))}
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Route>
-              </Routes>
+              <SetupGate>
+                <Routes>
+                  <Route path="/login" element={<LoginRoute />} />
+                  <Route
+                    element={
+                      <ProtectedRoute>
+                        <AdminGate />
+                      </ProtectedRoute>
+                    }
+                  >
+                    {SECTIONS.map((section) =>
+                      section.path === '' ? (
+                        <Route key="" index element={<section.Component />} />
+                      ) : (
+                        <Route
+                          key={section.path}
+                          path={section.path}
+                          element={section.bundledOnly ? <BundledOnly section={section} /> : <section.Component />}
+                        />
+                      ),
+                    )}
+                    {MOVED.map((move) => (
+                      <Route key={move.from} path={move.from} element={<Navigate to={move.to} replace />} />
+                    ))}
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Route>
+                </Routes>
+              </SetupGate>
             </NotifyProvider>
           </BrowserRouter>
         </LanguageRoot>

@@ -11,6 +11,7 @@ import {
   MailCheckIcon,
   PaletteIcon,
   SendHorizontalIcon,
+  SlidersHorizontalIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react'
@@ -26,6 +27,7 @@ import { OverviewSection } from '@/sections/overview-section'
 import { UsersSection } from '@/sections/users-section'
 import { ProvidersSection } from '@/sections/providers-section'
 import { SignInsSection } from '@/sections/sign-ins-section'
+import { SettingsSection } from '@/sections/settings-section'
 import type { ScopeKind } from '@/scope-state'
 
 export interface Section {
@@ -36,6 +38,8 @@ export interface Section {
   Component: ComponentType
   /** How the page uses the domain in the top bar. */
   scope: ScopeKind
+  /** Manages the mail server Imapio runs, so it is unavailable where Imapio doesn't run one. */
+  bundledOnly?: boolean
 }
 
 export interface SectionGroup {
@@ -52,10 +56,10 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
   {
     label: 'admin.group.mail',
     sections: [
-      { path: 'domains', label: 'admin.section.domains', icon: GlobeIcon, Component: DomainsSection, scope: 'all' },
-      { path: 'mailboxes', label: 'admin.section.mailboxes', icon: InboxIcon, Component: MailboxesSection, scope: 'domain' },
-      { path: 'addresses', label: 'admin.section.addresses', icon: AtSignIcon, Component: AddressesSection, scope: 'domain' },
-      { path: 'outgoing', label: 'admin.section.outgoing', icon: SendHorizontalIcon, Component: OutgoingSection, scope: 'all' },
+      { path: 'domains', label: 'admin.section.domains', icon: GlobeIcon, Component: DomainsSection, scope: 'all', bundledOnly: true },
+      { path: 'mailboxes', label: 'admin.section.mailboxes', icon: InboxIcon, Component: MailboxesSection, scope: 'domain', bundledOnly: true },
+      { path: 'addresses', label: 'admin.section.addresses', icon: AtSignIcon, Component: AddressesSection, scope: 'domain', bundledOnly: true },
+      { path: 'outgoing', label: 'admin.section.outgoing', icon: SendHorizontalIcon, Component: OutgoingSection, scope: 'all', bundledOnly: true },
     ],
   },
   {
@@ -68,9 +72,10 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
   {
     label: 'admin.group.server',
     sections: [
-      { path: 'deliverability', label: 'admin.section.deliverability', icon: MailCheckIcon, Component: DeliverabilitySection, scope: 'all' },
-      { path: 'sign-ins', label: 'admin.section.signIns', icon: LogInIcon, Component: SignInsSection, scope: 'all' },
+      { path: 'deliverability', label: 'admin.section.deliverability', icon: MailCheckIcon, Component: DeliverabilitySection, scope: 'all', bundledOnly: true },
+      { path: 'sign-ins', label: 'admin.section.signIns', icon: LogInIcon, Component: SignInsSection, scope: 'all', bundledOnly: true },
       { path: 'activity', label: 'admin.section.activity', icon: ActivityIcon, Component: ActivitySection, scope: 'all' },
+      { path: 'settings', label: 'admin.section.settings', icon: SlidersHorizontalIcon, Component: SettingsSection, scope: 'none' },
     ],
   },
   {

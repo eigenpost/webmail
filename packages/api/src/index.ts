@@ -211,4 +211,11 @@ export {
   setAdministrator,
   signOutUser,
   listActivity,
+  getSettings,
+  putSetting,
+  resetSetting,
+  testMailServer,
+  listKeys,
+  rotateKeys,
 } from './admin'
+export { getSetup, enterSetupCode, setupServer, setupAdministrator, finishSetup } from './setup'

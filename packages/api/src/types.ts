@@ -323,6 +323,10 @@ export type ApiErrorCode =
   | 'last_administrator'
   | 'confirm_mismatch'
   | 'provider_test_failed'
+  // Setup in the browser
+  | 'setup_code_invalid'
+  | 'setup_done'
+  | 'mail_server_unreachable'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -333,6 +337,10 @@ export interface ApiErrorBody {
   signInAt?: string
   /** Only on `provider_test_failed`: what the provider refused. */
   problem?: ProviderProblem
+  /** On `invalid_request`: the field refused. */
+  field?: string
+  /** On `mail_server_unreachable`: which server didn't answer. */
+  which?: MailServerPart
 }
 
 /** Mirrors the send request shape (docs/api/compose-and-drafts.md#send). */
@@ -1065,6 +1073,8 @@ export interface AdminAppInfo {
   webmailUrl: string | null
   /** The mail server's version; `null` without a bundled one. */
   version: string | null
+  /** Imapio runs the mail server: the pages that manage it work. */
+  bundled: boolean
 }
 
 /** `GET /api/v1/admin/users`, one entry. */
@@ -1182,4 +1192,130 @@ export interface Brand {
     border?: string
     input?: string
   }
+}
+
+/** Where an operator setting comes from: set in the admin app, the operator file, or neither. */
+export type SettingSource = 'dashboard' | 'file' | 'default'
+
+/** One operator setting as `GET /api/v1/admin/settings` answers it. */
+export interface Setting<T> {
+  value: T
+  source: SettingSource
+}
+
+/** Who may, as patterns: `example.com`, `*.example.net`, `alice@example.org`. */
+export interface AccessLists {
+  allow: string[]
+  block: string[]
+}
+
+export interface AssistantsSetting extends AccessLists {
+  enabled: boolean
+}
+
+export type ServerSecurity = 'tls' | 'starttls' | 'none'
+
+/** One server's address, as setup and the settings take it. */
+export interface ServerEndpoint {
+  host: string
+  port: number
+  tls: ServerSecurity
+}
+
+/** The servers mail goes through for a server Imapio didn't install. */
+export interface MailServer {
+  imap: ServerEndpoint
+  smtp: ServerEndpoint
+  sieve: ServerEndpoint | null
+}
+
+export type MailServerPart = 'imap' | 'smtp' | 'sieve'
+
+export interface MailServersSetting {
+  default: MailServer | null
+  domains: Array<{ domain: string; server: MailServer }>
+}
+
+export interface WebmailSetting {
+  url: string
+}
+
+/** The sender of Imapio's own mail; its password is never answered. */
+export interface SystemMailSetting {
+  address: string
+  smtp: ServerEndpoint
+  username: string
+  passwordSet: boolean
+}
+
+/** `PUT settings/systemMail`: `password` left out keeps the stored one. */
+export interface SystemMailUpdate {
+  address: string
+  smtp: ServerEndpoint
+  username: string
+  password?: string
+}
+
+export interface AdminHostsSetting {
+  hosts: string[]
+}
+
+/** `GET /api/v1/admin/settings`. */
+export interface OperatorSettings {
+  signIn: Setting<AccessLists>
+  addAccount: Setting<AccessLists>
+  assistants: Setting<AssistantsSetting>
+  mailServers: Setting<MailServersSetting>
+  webmail: Setting<WebmailSetting>
+  systemMail: Setting<SystemMailSetting>
+  adminHosts: Setting<AdminHostsSetting>
+}
+
+/** What each key's `PUT` takes. */
+export interface OperatorSettingUpdates {
+  signIn: AccessLists
+  addAccount: AccessLists
+  assistants: AssistantsSetting
+  mailServers: MailServersSetting
+  webmail: WebmailSetting
+  systemMail: SystemMailUpdate
+  adminHosts: AdminHostsSetting
+}
+
+export type OperatorSettingKey = keyof OperatorSettings
+
+/** `POST /api/v1/admin/settings/mailServers/test`. */
+export interface MailServerTestResult {
+  ok: boolean
+  which: MailServerPart | null
+}
+
+/** `GET /api/v1/admin/keys`. */
+export interface KeysState {
+  keys: Array<{ id: string; createdAt: string; active: boolean }>
+  /** Stored secrets are being sealed with the new key. */
+  resealing: boolean
+}
+
+export type SetupStep = 'code' | 'server' | 'administrator' | 'signin' | 'hosts' | 'brand' | 'done'
+
+/** `GET /api/v1/setup`. */
+export interface SetupState {
+  needed: boolean
+  step: SetupStep
+  /** A mail server Imapio installed was found. */
+  bundled: boolean
+}
+
+/** `POST /api/v1/setup/server`. */
+export type SetupServerRequest =
+  | { kind: 'bundled' }
+  | { kind: 'existing'; domain: string }
+  | { kind: 'existing'; imap: ServerEndpoint; smtp: ServerEndpoint }
+
+/** What `POST /api/v1/setup/server` found or tested. */
+export interface SetupServerResult {
+  imap: ServerEndpoint
+  smtp: ServerEndpoint
+  sieve: ServerEndpoint | null
 }

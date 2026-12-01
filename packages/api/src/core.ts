@@ -1,7 +1,7 @@
 // The shared request path: base URL, errors, the in-memory access token and its refresh, and the
 // reporters that tell the app when Imapio or a mail server stops answering.
 import { getLanguage, SOURCE_LANGUAGE, t, type TranslationKey } from '@imapio/i18n'
-import type { ApiErrorBody, ApiErrorCode, ProviderProblem, SessionResponse } from './types'
+import type { ApiErrorBody, ApiErrorCode, MailServerPart, ProviderProblem, SessionResponse } from './types'
 
 export const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
 
@@ -17,6 +17,10 @@ export class ApiError extends Error {
   readonly signInAt: string | undefined
   /** On `provider_test_failed`, what the provider refused. */
   readonly problem: ProviderProblem | undefined
+  /** On `invalid_request`, the field refused. */
+  readonly field: string | undefined
+  /** On `mail_server_unreachable`, which server didn't answer. */
+  readonly which: MailServerPart | undefined
 
   constructor({
     status,
@@ -26,6 +30,8 @@ export class ApiError extends Error {
     retryAfterSeconds,
     signInAt,
     problem,
+    field,
+    which,
   }: {
     status: number
     code: ApiErrorCode | undefined
@@ -34,6 +40,8 @@ export class ApiError extends Error {
     retryAfterSeconds?: number
     signInAt?: string
     problem?: ProviderProblem
+    field?: string
+    which?: MailServerPart
   }) {
     super(message)
     this.name = 'ApiError'
@@ -43,6 +51,8 @@ export class ApiError extends Error {
     this.retryAfterSeconds = retryAfterSeconds
     this.signInAt = signInAt
     this.problem = problem
+    this.field = field
+    this.which = which
   }
 }
 
@@ -430,6 +440,8 @@ export async function throwApiError(response: Response): Promise<never> {
       retryAfterSeconds: retryAfter,
       signInAt: parsed.signInAt,
       problem: parsed.problem,
+      field: typeof parsed.field === 'string' ? parsed.field : undefined,
+      which: parsed.which === 'imap' || parsed.which === 'smtp' || parsed.which === 'sieve' ? parsed.which : undefined,
     })
   }
 

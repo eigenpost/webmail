@@ -4,42 +4,27 @@
  * and focus ring in the accent. A brand set here wins over the operator file's; "Use the file's
  * brand" drops it.
  */
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { UploadIcon } from 'lucide-react'
+import { useCallback, useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react'
 import { deleteBrand, getBrand, putBrand } from '@imapio/api'
 import type { AdminBrand, AdminSettingSource } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
+import { AccentField, LogoField } from '@/brand-fields'
+import { HEX, textOn } from '@/brand-colors'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
-import { cn } from '@imapio/ui/lib/utils'
 import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Page, PageHeader, StatusBadge } from '@/sections/admin-shared'
 import { adminErrorText, isNoServer, useAdminLoad } from '@/use-admin'
 import { useDomains, useScope } from '@/scope-state'
 import { useOfflineReason } from '@/offline'
 import { useT, type TranslationKey } from '@/i18n'
 
-const LOGO_MAX_BYTES = 256 * 1024
-const LOGO_TYPES = ['image/svg+xml', 'image/png']
-const HEX = /^#[0-9a-f]{6}$/i
-const DEFAULT_ACCENT = '#171717'
-
 const SOURCE_TEXT: Record<AdminSettingSource, TranslationKey> = {
   dashboard: 'admin.source.dashboard',
   file: 'admin.source.file',
   none: 'admin.source.none',
-}
-
-/** Black or white text on `hex`, whichever reads better (WCAG relative luminance). */
-function textOn(hex: string): string {
-  const channel = (offset: number) => {
-    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-  }
-  const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
-  return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? '#000000' : '#ffffff'
 }
 
 export function BrandSection() {
@@ -78,7 +63,6 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
   const id = useId()
   const notify = useNotify()
   const offlineReason = useOfflineReason()
-  const fileInput = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(brand.name)
   const [accent, setAccent] = useState(brand.accent ?? '')
   const [logo, setLogo] = useState<File | null>(null)
@@ -102,34 +86,11 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
 
   const shownLogo = logoPreview ?? (removeLogo ? null : brand.logoUrl)
   const accentValid = HEX.test(accent.trim())
-  const accentEmpty = accent.trim() === ''
   const hasLogo = shownLogo !== null
-
-  function clearFileInput() {
-    if (fileInput.current !== null) fileInput.current.value = ''
-  }
-
-  function pickLogo(file: File | undefined) {
-    setLogoError(null)
-    if (file === undefined) return
-    if (!LOGO_TYPES.includes(file.type)) {
-      setLogoError(t('admin.brand.logoType'))
-      clearFileInput()
-      return
-    }
-    if (file.size > LOGO_MAX_BYTES) {
-      setLogoError(t('admin.brand.logoSize'))
-      clearFileInput()
-      return
-    }
-    setLogo(file)
-    setRemoveLogo(false)
-  }
 
   function dropLogo() {
     setLogo(null)
     setRemoveLogo(brand.logoUrl !== null)
-    clearFileInput()
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -172,84 +133,28 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
           <Input id={`${id}-name`} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} />
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-logo`}>{t('admin.brand.logo')}</Label>
-          {/* The browser's own file field can't be styled; it stays for the label and keyboard, out of sight. */}
-          <input
-            ref={fileInput}
-            id={`${id}-logo`}
-            type="file"
-            accept=".svg,.png,image/svg+xml,image/png"
-            className="sr-only"
-            aria-invalid={logoError !== null}
-            aria-describedby={logoError !== null ? `${id}-logo-error` : `${id}-logo-hint`}
-            onChange={(event) => pickLogo(event.target.files?.[0])}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
-              <UploadIcon data-icon="inline-start" />
-              {t('admin.brand.chooseLogo')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={!hasLogo}
-              aria-describedby={hasLogo ? undefined : `${id}-no-logo`}
-              onClick={dropLogo}
-            >
-              {t('admin.brand.removeLogo')}
-            </Button>
-            {!hasLogo && (
-              <span id={`${id}-no-logo`} className="text-xs text-muted-foreground">
-                {t('admin.brand.noLogo')}
-              </span>
-            )}
-          </div>
-          <p id={`${id}-logo-hint`} className="text-xs text-muted-foreground">
-            {logo !== null ? logo.name : t('admin.brand.logoHint')}
-          </p>
-          {logoError !== null && (
-            <p id={`${id}-logo-error`} role="alert" className="text-sm text-destructive">
-              {logoError}
-            </p>
-          )}
-        </div>
+        <LogoField
+          id={id}
+          hasLogo={hasLogo}
+          fileName={logo?.name ?? null}
+          error={logoError}
+          onError={setLogoError}
+          onPick={(file) => {
+            setLogo(file)
+            setRemoveLogo(false)
+          }}
+          onRemove={dropLogo}
+        />
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-accent`}>{t('admin.brand.accent')}</Label>
-          <div className="flex items-center gap-2">
-            <span className="relative flex">
-              <input
-                type="color"
-                aria-label={t('admin.brand.accentPicker')}
-                value={accentValid ? accent.trim().toLowerCase() : DEFAULT_ACCENT}
-                onChange={(event) => setAccent(event.target.value)}
-                className={cn('h-8 w-10 shrink-0 cursor-pointer rounded-lg border border-input bg-transparent p-0.5', accentEmpty && 'opacity-0')}
-              />
-              {/* No accent yet: an empty swatch, so nothing reads as a colour already chosen. */}
-              {accentEmpty && <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-lg border border-dashed border-input" />}
-            </span>
-            <Input
-              id={`${id}-accent`}
-              required
-              autoComplete="off"
-              spellCheck={false}
-              dir="ltr"
-              placeholder="#rrggbb"
-              className="min-w-0 flex-1 font-mono placeholder:font-sans placeholder:italic"
-              value={accent}
-              aria-invalid={error?.field === 'accent'}
-              aria-describedby={error?.field === 'accent' ? `${id}-accent-error` : undefined}
-              onChange={(event) => setAccent(event.target.value)}
-            />
-          </div>
-          {error?.field === 'accent' && (
-            <p id={`${id}-accent-error`} role="alert" className="text-sm text-destructive">
-              {error.text}
-            </p>
-          )}
-        </div>
+        <AccentField
+          id={id}
+          value={accent}
+          error={error?.field === 'accent' ? error.text : null}
+          onChange={(value) => {
+            setAccent(value)
+            if (error?.field === 'accent') setError(null)
+          }}
+        />
 
         <div className="flex flex-wrap items-center gap-2">
           <UnavailableIf reason={offlineReason}>

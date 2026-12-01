@@ -9,7 +9,8 @@ import { useEffect, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { ChevronsUpDownIcon, GlobeIcon } from 'lucide-react'
 import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox'
-import { listDomains } from '@imapio/api'
+import { getSettings, listDomains } from '@imapio/api'
+import type { AdminDomain } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import {
   Combobox,
@@ -24,9 +25,23 @@ import { cn } from '@imapio/ui/lib/utils'
 import { isNoServer, useAdminLoad } from '@/use-admin'
 import { DomainsContext, storeDomain, storedDomain, useDomains, useScope, type ScopeKind } from '@/scope-state'
 import { useT } from '@/i18n'
+import { useBundled } from '@/app-info-state'
+import { isHostName } from '@/patterns'
+
+/**
+ * Without a mail server of its own the install has no domain list; the domains people may sign in
+ * from stand in for it, so per-domain pages (Brand) and the filters still have domains to choose.
+ */
+async function signInDomains(): Promise<AdminDomain[]> {
+  const settings = await getSettings()
+  return settings.signIn.value.allow
+    .filter(isHostName)
+    .map((domain) => ({ domain, ready: null, checkedAt: null, mailboxes: 0, disabled: false, catchAll: null }))
+}
 
 export function DomainsProvider({ children }: { children: ReactNode }) {
-  const domains = useAdminLoad(listDomains)
+  const bundled = useBundled()
+  const domains = useAdminLoad(bundled === undefined ? null : bundled ? listDomains : signInDomains)
   return <DomainsContext.Provider value={domains}>{children}</DomainsContext.Provider>
 }
 

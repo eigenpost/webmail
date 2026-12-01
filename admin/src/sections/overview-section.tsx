@@ -6,19 +6,39 @@
  */
 import { Link } from 'react-router'
 import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon } from 'lucide-react'
-import { getOverview } from '@imapio/api'
+import { getOverview, listUsers } from '@imapio/api'
+import type { AdminOverview } from '@imapio/api/types'
 import type { AdminDomain, AttentionItem } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { cn } from '@imapio/ui/lib/utils'
 import { AdminLoadError, Page, PageHeader, SectionHeading, StatusBadge } from '@/sections/admin-shared'
 import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
 import { RefreshButton } from '@/data-table'
-import { useAdminLoad } from '@/use-admin'
+import { isNoServer, useAdminLoad } from '@/use-admin'
+import { useBundled } from '@/app-info-state'
 import { useDomains, useScope, useScopedPath } from '@/scope-state'
 import { formatCount } from '@/format'
 import { useT, type Translate } from '@/i18n'
 
 const DOMAIN_KINDS = new Set(['domain_not_ready', 'domain_unchecked'])
+
+/**
+ * The overview where Imapio runs no mail server: should the server not answer one, the administrators
+ * are counted from the people list, and nothing about mail needs attention.
+ */
+async function overviewWithoutServer(): Promise<AdminOverview> {
+  try {
+    return await getOverview()
+  } catch (err) {
+    if (!isNoServer(err)) throw err
+    const users = await listUsers()
+    return {
+      counts: { domains: 0, mailboxes: 0, aliases: 0, administrators: users.filter((user) => user.administrator).length, queued: 0 },
+      attention: [],
+      version: '',
+    }
+  }
+}
 
 /** The page an item is fixed on, and its line. An unknown kind still links somewhere sensible. */
 function describe(item: AttentionItem, t: Translate): { to: string; text: string } {
@@ -48,7 +68,8 @@ function describe(item: AttentionItem, t: Translate): { to: string; text: string
 
 export function OverviewSection() {
   const t = useT()
-  const overview = useAdminLoad(getOverview)
+  const bundled = useBundled()
+  const overview = useAdminLoad(bundled === undefined ? null : bundled ? getOverview : overviewWithoutServer)
   const { data: domains } = useDomains()
   const { domain } = useScope()
   const scoped = useScopedPath()
@@ -57,14 +78,15 @@ export function OverviewSection() {
   const attention = (data?.attention ?? []).filter((item) => domain === null || !DOMAIN_KINDS.has(item.kind) || item.target === domain)
   const failing = data?.attention.find((item) => item.kind === 'queue_failing')?.count ?? 0
 
+  // Without a mail server of its own, only what exists here is counted.
   const counts = data
     ? [
-        { label: t('admin.section.domains'), value: data.counts.domains, to: '/domains' },
-        { label: t('admin.section.mailboxes'), value: data.counts.mailboxes, to: '/mailboxes' },
-        { label: t('admin.overview.aliases'), value: data.counts.aliases, to: '/addresses' },
-        { label: t('admin.overview.administrators'), value: data.counts.administrators, to: '/users?role=administrators' },
-        { label: t('admin.overview.waiting'), value: data.counts.queued, to: '/outgoing', failing },
-      ]
+        { label: t('admin.section.domains'), value: data.counts.domains, to: '/domains', mail: true },
+        { label: t('admin.section.mailboxes'), value: data.counts.mailboxes, to: '/mailboxes', mail: true },
+        { label: t('admin.overview.aliases'), value: data.counts.aliases, to: '/addresses', mail: true },
+        { label: t('admin.overview.administrators'), value: data.counts.administrators, to: '/users?role=administrators', mail: false },
+        { label: t('admin.overview.waiting'), value: data.counts.queued, to: '/outgoing', failing, mail: true },
+      ].filter((count) => bundled !== false || !count.mail)
     : []
 
   return (
