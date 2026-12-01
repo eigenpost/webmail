@@ -254,7 +254,7 @@ func TestBrandScriptLogoBackground(t *testing.T) {
 		name, stored, light, dark string // the plate in each block, "" for none
 	}{
 		{name: "both modes", stored: `{"name":"A","surfacesLight":{"logoBackground":"#1d2b3a"},"surfaces":{"logoBackground":"#f4f1ea"}}`, light: "#1d2b3a", dark: "#f4f1ea"},
-		{name: "light only", stored: `{"name":"A","surfacesLight":{"background":"#fbfaf7","logoBackground":"#1d2b3a"},"surfaces":{"background":"#030303"}}`, light: "#1d2b3a"},
+		{name: "light only, which dark falls back to", stored: `{"name":"A","surfacesLight":{"background":"#fbfaf7","logoBackground":"#1d2b3a"},"surfaces":{"background":"#030303"}}`, light: "#1d2b3a", dark: "#1d2b3a"},
 		{name: "dark only", stored: `{"name":"A","surfaces":{"logoBackground":"#f4f1ea"}}`, dark: "#f4f1ea"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
