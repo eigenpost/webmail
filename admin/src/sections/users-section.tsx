@@ -58,7 +58,8 @@ export function UsersSection() {
   const [params, setParams] = useSearchParams()
   const domain = params.get('domain')?.toLowerCase() || null
   const role: Role = ROLES.find((item) => item === params.get('role')) ?? 'all'
-  const [search, setSearch] = useState('')
+  // A link may name someone (?q=), as the Overview's two-factor row does.
+  const [search, setSearch] = useState(() => params.get('q') ?? '')
   const { data, error, reload } = useAdminLoad(listUsers)
   const [pending, setPending] = useState<Pending | null>(null)
 

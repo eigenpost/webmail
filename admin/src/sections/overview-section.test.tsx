@@ -1,9 +1,9 @@
-/** Overview: the counts, then what needs attention, each linking to where it's fixed. */
+/** Overview: what needs attention, each linking to where it's fixed, then the counts. */
 import { screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getOverview, listDomains, listUsers } from '@imapio/api'
+import { ApiError, getOverview, getPreferences, getSettings, listActivity, listBrands, listDomains, listProviders, listQueue, listSignIns, listUsers } from '@imapio/api'
 import type { AdminOverview } from '@imapio/api/types'
-import { domain, renderPage } from '@/test-render'
+import { domain, renderPage, signedInAdmin } from '@/test-render'
 import { OverviewSection } from '@/sections/overview-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
@@ -17,6 +17,14 @@ function overview(attention: AdminOverview['attention']): AdminOverview {
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
+  signedInAdmin()
+  vi.mocked(getPreferences).mockResolvedValue({ preferences: {}, updatedAt: null })
+  vi.mocked(getSettings).mockRejectedValue(new ApiError({ status: 500, code: 'internal_error', message: 'internal error' }))
+  vi.mocked(listBrands).mockResolvedValue([])
+  vi.mocked(listProviders).mockResolvedValue([])
+  vi.mocked(listActivity).mockResolvedValue({ entries: [], next: null })
+  vi.mocked(listSignIns).mockResolvedValue([])
+  vi.mocked(listQueue).mockResolvedValue([])
   vi.mocked(listDomains).mockResolvedValue([domain('example.org', { ready: false }), domain('example.net')])
   vi.mocked(listUsers).mockResolvedValue([])
 })
@@ -44,11 +52,11 @@ describe('Overview', () => {
 
     const domainItem = await screen.findByRole('link', { name: /example\.org: 4 checks failing/ })
     expect(domainItem).toHaveAttribute('href', '/domains/example.org/checks')
-    expect(screen.getByRole('link', { name: '2 messages failing to send' })).toHaveAttribute('href', '/outgoing')
-    expect(screen.getByRole('link', { name: 'Listed on zen.example.com' })).toHaveAttribute('href', '/deliverability')
-    expect(screen.getByRole('link', { name: '30 failed sign-ins in the last hour' })).toHaveAttribute('href', '/sign-ins?show=failed')
+    expect(screen.getByRole('link', { name: 'Problem: 2 messages failing to send' })).toHaveAttribute('href', '/outgoing')
+    expect(screen.getByRole('link', { name: 'Problem: Listed on zen.example.com' })).toHaveAttribute('href', '/deliverability')
+    expect(screen.getByRole('link', { name: 'Warning: 30 failed sign-ins in the last hour' })).toHaveAttribute('href', '/sign-ins?show=failed')
     // An administrator without two-factor is one too; someone who isn't an administrator isn't.
-    expect(await screen.findByRole('link', { name: 'bob@example.org: two-factor off' })).toHaveAttribute('href', '/users?role=administrators')
+    expect(await screen.findByRole('link', { name: 'Warning: bob@example.org: two-factor off' })).toHaveAttribute('href', '/users?role=administrators&q=bob%40example.org')
     expect(screen.queryByText(/carol@example.org/)).not.toBeInTheDocument()
     expect(within(attentionList()).getAllByRole('link')).toHaveLength(5)
   })
@@ -58,12 +66,11 @@ describe('Overview', () => {
     renderPage(<OverviewSection />, '/')
     expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument()
     const counts = screen.getByRole('region', { name: 'Counts' })
-    const tile = (name: RegExp) => within(counts).getByRole('link', { name })
-    expect(tile(/^Domains\s*2$/)).toHaveAttribute('href', '/domains')
-    expect(tile(/^Mailboxes\s*7$/)).toHaveAttribute('href', '/domains')
-    expect(tile(/^Aliases\s*3$/)).toHaveAttribute('href', '/domains')
-    expect(tile(/^Administrators\s*2$/)).toHaveAttribute('href', '/users?role=administrators')
-    expect(tile(/^Waiting to send\s*4$/)).toHaveAttribute('href', '/outgoing')
+    const tile = (name: string) => within(counts).getByRole('link', { name })
+    expect(tile('Domains, 2')).toHaveAttribute('href', '/domains')
+    expect(tile('Mailboxes, 7')).toHaveAttribute('href', '/domains')
+    expect(tile('Administrators, 2')).toHaveAttribute('href', '/users?role=administrators')
+    expect(within(counts).getAllByRole('link')).toHaveLength(3)
   })
 
   it('without a mail server of its own, counts only administrators and flags nothing about mail', async () => {
@@ -75,6 +82,6 @@ describe('Overview', () => {
     expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument()
     const counts = screen.getByRole('region', { name: 'Counts' })
     expect(within(counts).getAllByRole('link')).toHaveLength(1)
-    expect(within(counts).getByRole('link', { name: /^Administrators\s*1$/ })).toBeInTheDocument()
+    expect(within(counts).getByRole('link', { name: 'Administrators, 1' })).toBeInTheDocument()
   })
 })

@@ -216,7 +216,18 @@ export function RefreshButton({ loadedAt, loading, onRefresh }: { loadedAt: Date
           {t('admin.updatedAt', { time: formatClock(loadedAt) })}
         </span>
       )}
-      <Button type="button" variant="outline" size="icon-sm" aria-label={t('admin.refresh')} disabled={loading} onClick={onRefresh}>
+      {/* Not natively disabled while loading: that would drop the focus to the page. */}
+      <Button
+        type="button"
+        variant="outline"
+        size="icon-sm"
+        aria-label={t('admin.refresh')}
+        aria-disabled={loading || undefined}
+        aria-busy={loading || undefined}
+        onClick={() => {
+          if (!loading) onRefresh()
+        }}
+      >
         <RefreshCwIcon className={cn(loading && 'motion-safe:animate-spin')} />
       </Button>
     </span>

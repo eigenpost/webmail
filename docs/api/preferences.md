@@ -53,6 +53,7 @@ A field that is absent takes the default the app uses.
 | `notifyFolders:<accountId>` | see [Notifications](#notifications) |
 | `folderOrder:<accountId>` | see [Folder order](#folder-order) |
 | `language` | a language code, a string of up to 35 characters; see [Languages](#languages) |
+| `adminSkippedSteps` | the admin app's next steps this administrator skipped: a list of step ids (`webmail`, `twoFactor`, `domainDns`, `brand`, `providers`); kept as sent |
 
 Booleans must be JSON `true` or `false`; `"true"` and `1` are refused. Whole numbers may not have a fraction (`400.0`
 counts as `400`; `400.5` and `"400"` are refused).

@@ -95,8 +95,10 @@ function DomainList({ onAct }: { onAct: (pending: Pending) => void }) {
   const navigate = useNavigate()
   const { data, error, reload } = useDomains()
   const brands = useAdminLoad(listBrands)
+  const [params] = useSearchParams()
   const [search, setSearch] = useState('')
-  const [adding, setAdding] = useState(false)
+  // The Overview's empty Domains panel links here with ?add to open the dialog at once.
+  const [adding, setAdding] = useState(() => params.has('add'))
   const offlineReason = useOfflineReason()
   const noServer = isNoServer(error)
   const rows = (data ?? []).filter((item) => matches(search, item.domain, item.catchAll))

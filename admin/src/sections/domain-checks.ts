@@ -82,7 +82,10 @@ export function useDomainCheck(domain: string) {
   return { state, recheck, reload: () => setRound((value) => value + 1) }
 }
 
-/** How a domain stands, as its badge says it: off, checking, ready, or how many required areas fail. */
+/**
+ * How a domain stands, as its badge says it: off, checking, ready, or how many required areas fail. Without
+ * a result to count from it is "Not ready", the word the overview's attention line uses too.
+ */
 export function domainStatus(
   domain: AdminDomain,
   t: Translate,
@@ -94,5 +97,5 @@ export function domainStatus(
   if (ready === null) return { tone: 'neutral', text: checking ? t('admin.domains.checking') : t('admin.domains.notChecked'), checking }
   if (ready) return { tone: 'good', text: t('admin.domains.ready'), checking }
   const count = result?.checks.filter((check) => REQUIRED.has(check.area) && failing(check)).length ?? 0
-  return { tone: 'bad', text: count > 0 ? t('admin.domains.failingCount', { count }) : t('admin.domains.needsAttention'), checking }
+  return { tone: 'bad', text: count > 0 ? t('admin.domains.failingCount', { count }) : t('admin.domains.notReady'), checking }
 }
