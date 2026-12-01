@@ -64,6 +64,35 @@ func (m *systemMailer) SendSystemMail(ctx context.Context, to string, msg auth.S
 	return sender.SendSystemMail(ctx, to, msg)
 }
 
+// trialSender makes the sender the system mail test tries, before it is
+// kept. A host the operator configuration names is dialled as every send to
+// it is; any other was named by the administrator, so, as for the mail
+// server test, it may be on a private network.
+func trialSender(cfg *config.Config, dialFor auth.DialPolicy, brandFor func(address string) *config.Brand, logger *slog.Logger) api.SystemMailSenderFor {
+	client := &smtp.Client{Logger: logger}
+	return func(trial settings.SystemMailTrial) auth.SystemMailer {
+		host := trial.Mailbox.Server.Host
+		var dial imap.DialFunc
+		if cfg.TrustedHost(host) {
+			dial = dialFor(host)
+		}
+		return &auth.SMTPSystemMailer{
+			Client: client,
+			Config: smtp.SMTPConfig{
+				Host:      host,
+				Port:      trial.Mailbox.Server.Port,
+				TLSMode:   imap.TLSMode(trial.Mailbox.Server.TLS),
+				Username:  trial.Mailbox.Username,
+				Secret:    trial.Secret,
+				TokenAuth: trial.Token,
+				Dial:      dial,
+			},
+			From:      trial.Mailbox.From,
+			BrandLook: func(address string) auth.MailLook { return mailLook(brandFor(address)) },
+		}
+	}
+}
+
 // serverTestTimeout bounds one server test.
 const serverTestTimeout = 10 * time.Second
 
@@ -203,6 +232,7 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 		Auth: d.service, Settings: d.settings, Activity: d.activity, Test: testServer(d.logger),
 		AdminHosts: adminHosts, Changed: setupSteps(d.state, d.logger), InSetup: setupNeeded(d.state), Keys: d.keys,
 		Discover: discoverServer(d.resolver), LookupHost: lookupHost, PublicAddresses: d.publicAddresses.Get,
+		MailTest: d.service, SenderFor: trialSender(d.cfg, d.dialFor, d.brandFor, d.logger),
 	}))
 	for _, pattern := range api.SettingsAdminRoutes {
 		mux.Handle(pattern, settingsHandler)
@@ -221,6 +251,10 @@ type setupDeps struct {
 	keys        api.KeysAdmin
 	requireUser func(http.Handler) http.Handler
 	logger      *slog.Logger
+	// dialFor and brandFor are as every system mail is sent, for the test
+	// of a sender.
+	dialFor  auth.DialPolicy
+	brandFor func(address string) *config.Brand
 	// publicAddresses are the server's own, shown while the admin hosts are
 	// set up.
 	publicAddresses *publicaddr.Finder

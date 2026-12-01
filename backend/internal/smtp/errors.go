@@ -52,3 +52,17 @@ func (e *SendRejected) Error() string {
 func (e *SendRejected) Unwrap() error {
 	return e.Err
 }
+
+// TLSError is a failure to set up TLS with the server: a handshake or a
+// certificate that failed, or no STARTTLS where it was asked for. It is
+// always inside an *ErrUnavailable, so it reads as the server being
+// unreachable to callers that don't look further.
+type TLSError struct {
+	Err error
+}
+
+func (e *TLSError) Error() string { return e.Err.Error() }
+
+// Unwrap lets errors.As reach the handshake's own error, such as a
+// certificate that didn't verify.
+func (e *TLSError) Unwrap() error { return e.Err }

@@ -227,6 +227,10 @@ func (f *fakeAuthService) RequireAdministrator(ctx context.Context, userID strin
 	panic("fakeAuthService: RequireAdministrator not set")
 }
 
+func (f *fakeAuthService) TestSystemMail(ctx context.Context, adminID string, mailer auth.SystemMailer) error {
+	panic("fakeAuthService: TestSystemMail not set")
+}
+
 func (f *fakeAuthService) LastAdministratorMailbox(ctx context.Context, adminUserID, address string) (bool, error) {
 	panic("fakeAuthService: LastAdministratorMailbox not set")
 }

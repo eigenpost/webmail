@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/textproto"
 	"strconv"
 	"time"
 
@@ -223,7 +224,7 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 		tc := tls.Client(conn, tlsConfig)
 		if err := tc.HandshakeContext(hctx); err != nil {
 			closeConnQuietly(conn)
-			return nil, handshakeError(ctx, "dial", err)
+			return nil, handshakeError(ctx, "tls", &TLSError{Err: err})
 		}
 		conn = tc
 	}
@@ -241,11 +242,21 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 	var client *gosmtp.Client
 	if cfg.TLSMode == imap.TLSModeStartTLS {
 		client, err = gosmtp.NewClientStartTLS(conn, tlsConfig)
+		if err != nil && !plainFailure(err) {
+			// The greeting and EHLO fail as replies or as a broken
+			// connection; anything else is the server not offering STARTTLS.
+			step, err = "starttls", &TLSError{Err: err}
+		}
 	} else {
 		client = gosmtp.NewClient(conn)
 	}
 	if err == nil {
 		err = client.Hello(clientHelloName)
+		if err != nil && cfg.TLSMode == imap.TLSModeStartTLS && !isReply(err) {
+			// After STARTTLS the TLS handshake runs on the first EHLO, so a
+			// failure that isn't the server's reply is the handshake's.
+			step, err = "starttls", &TLSError{Err: err}
+		}
 	}
 	if err == nil && cfg.Username != "" {
 		step = "auth"
@@ -278,6 +289,21 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 		return nil, handshakeError(ctx, step, err)
 	}
 	return client, nil
+}
+
+// isReply reports whether err is the server's SMTP reply.
+func isReply(err error) bool {
+	var reply *gosmtp.SMTPError
+	return errors.As(err, &reply)
+}
+
+// plainFailure reports whether err is a reply, a broken or closed connection,
+// or a reply that doesn't parse: the failures that aren't about TLS.
+func plainFailure(err error) bool {
+	var netErr net.Error
+	var protocol textproto.ProtocolError
+	return isReply(err) || errors.As(err, &netErr) || errors.As(err, &protocol) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed)
 }
 
 // tokenErr classifies a failure to get an access token: the caller's own

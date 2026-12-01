@@ -6,6 +6,7 @@
 package settings
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -360,4 +361,45 @@ func (s *Store) SystemMailToken() bool {
 	}
 	m, ok := s.file.FileSystemMail()
 	return ok && m.Token
+}
+
+// SystemMailTrial is a sender to try before it is kept: the mailbox, the
+// secret it signs in with, and whether that secret is an API key sent as a
+// token.
+type SystemMailTrial struct {
+	Mailbox config.SystemMail
+	Secret  string
+	Token   bool
+}
+
+// TrySystemMail reads body as PUT systemMail takes it, each field left out
+// taken from the sender in force and the stored password used when none is
+// sent, and checks it as PUT does. Nothing is kept. A value that doesn't fit
+// is a *config.SettingError naming the field.
+func (s *Store) TrySystemMail(body []byte) (SystemMailTrial, error) {
+	s.mu.Lock()
+	current := s.entry(config.KeySystemMail).Value.(SystemMail)
+	s.mu.Unlock()
+	// Decoding over the setting in force keeps every field the body leaves
+	// out, inside smtp as well.
+	v := systemMailPut{Address: current.Address, SMTP: current.SMTP, Username: current.Username}
+	if len(bytes.TrimSpace(body)) > 0 {
+		if err := decodeStrict(config.KeySystemMail, body, &v); err != nil {
+			return SystemMailTrial{}, err
+		}
+	}
+	mailbox, err := v.check()
+	if err != nil {
+		return SystemMailTrial{}, err
+	}
+	if v.Password != nil {
+		// A password sent is a password typed, never an API key: only the
+		// operator file can say a secret is one.
+		return SystemMailTrial{Mailbox: mailbox, Secret: *v.Password}, nil
+	}
+	secret, err := s.SystemMailPassword()
+	if err != nil {
+		return SystemMailTrial{}, err
+	}
+	return SystemMailTrial{Mailbox: mailbox, Secret: secret, Token: s.SystemMailToken()}, nil
 }

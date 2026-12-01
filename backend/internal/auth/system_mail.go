@@ -412,6 +412,31 @@ func verificationCodeMessage(lang, code string) SystemMessage {
 	}
 }
 
+// testMessage is the message an administrator sends themself to try a sender.
+func testMessage(lang string) SystemMessage {
+	return SystemMessage{
+		Subject: mailText(lang, "test", "subject", nil),
+		Lead:    mailText(lang, "test", "lead", nil),
+		Foot:    mailText(lang, "test", "foot", nil),
+		Lang:    lang,
+	}
+}
+
+// TestSystemMail implements Service.TestSystemMail.
+func (s *service) TestSystemMail(ctx context.Context, adminID string, mailer SystemMailer) error {
+	admin, err := s.requireAdministrator(ctx, adminID)
+	if err != nil {
+		return err
+	}
+	to := admin.SignInSubject()
+	if _, err := mail.ParseAddress(to); err != nil {
+		return fmt.Errorf("auth: system mail test: the administrator has no mail address: %w", err)
+	}
+	msg := testMessage(s.personLanguage(ctx, adminID, to))
+	msg.Account = to
+	return mailer.SendSystemMail(ctx, to, msg)
+}
+
 // securityNotice is a short "this just happened" mail about kind, in lang.
 func securityNotice(lang, kind string, values map[string]any) SystemMessage {
 	return SystemMessage{

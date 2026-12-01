@@ -359,3 +359,38 @@ func TestSystemMailLanguage_PreferencesUnreadable(t *testing.T) {
 		})
 	}
 }
+
+func TestTestSystemMail(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		preference string
+		brands     map[string]string
+		want       string
+	}{
+		{name: "the administrator's choice", preference: "de", brands: map[string]string{"example.com": "ar"}, want: "de"},
+		{name: "the brand's when they have none", brands: map[string]string{"example.com": "ar"}, want: "ar"},
+		{name: "English with neither", want: "en"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := newLanguageResetFixture(t, tc.brands)
+			if tc.preference != "" {
+				setLanguage(t, f.store, f.userID, tc.preference)
+			}
+			// The mailer tried is the one passed, not the one in force.
+			tried := &recordingMailer{}
+			if err := f.svc.TestSystemMail(context.Background(), f.userID, tried); !errors.Is(err, ErrNotAdministrator) {
+				t.Fatalf("as a non-administrator: %v", err)
+			}
+			f.updateUser(t, func(u *User) { u.IsAdministrator = true })
+			if err := f.svc.TestSystemMail(context.Background(), f.userID, tried); err != nil {
+				t.Fatal(err)
+			}
+			sent := tried.last(t)
+			// Their own sign-in address, not their recovery address.
+			if sent.to != "alice@example.com" || sent.msg.Account != "alice@example.com" {
+				t.Fatalf("to %q about %q", sent.to, sent.msg.Account)
+			}
+			wantWrittenIn(t, sent.msg, tc.want, "test")
+		})
+	}
+}

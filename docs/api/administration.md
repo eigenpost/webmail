@@ -191,7 +191,7 @@ first, 100 a page. `id` is a string; `next` is the `before` value for the next p
 `brand.create`, `brand.set`, `brand.assign`, `brand.remove`, `auth.handoff` (target: the host signed in at), `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
 `queue.release`, `queue.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,
 `user.sign_out`, `invitation.add`, `invitation.resend`, `invitation.remove`, `settings.<key>` (the
-settings key, as `settings.signIn`), `keys.rotate`, `setup.finish`, `import.start`, `import.stop` ([moving-in.md](moving-in.md)). `target` is the address,
+settings key, as `settings.signIn`), `settings.systemMail.test` (a test of the sender, sent or not), `keys.rotate`, `setup.finish`, `import.start`, `import.stop` ([moving-in.md](moving-in.md)). `target` is the address,
 domain, provider, queue id or person's address. Never a password, secret or message content.
 
 ## Design pass amendments (after the Impeccable critique)

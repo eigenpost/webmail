@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/discovery"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
@@ -70,9 +71,15 @@ type SettingsAdmin struct {
 	LookupHost func(ctx context.Context, host string) ([]netip.Addr, error)
 	// PublicAddresses are the server's own public addresses; nil for none.
 	PublicAddresses func(ctx context.Context) publicaddr.Addresses
+	// MailTest and SenderFor send the system mail test: SenderFor makes the
+	// sender to try, MailTest sends through it.
+	MailTest  SystemMailTester
+	SenderFor SystemMailSenderFor
 	// checkTimeout replaces hostCheckTimeout when set, so a test needn't
 	// wait the full time.
 	checkTimeout time.Duration
+	// mailTests counts each administrator's system mail tests.
+	mailTests *auth.Limiter
 }
 
 // SettingsAdminRoutes are the patterns NewSettingsAdminHandlers serves.
@@ -85,11 +92,13 @@ var SettingsAdminRoutes = []string{
 	"POST /api/v1/admin/keys/rotate",
 	"POST /api/v1/admin/settings/adminHosts/check",
 	"POST /api/v1/admin/settings/mailServers/find",
+	"POST /api/v1/admin/settings/systemMail/test",
 }
 
 // NewSettingsAdminHandlers serves the settings the operator file holds, and
 // the keys that seal stored secrets.
 func NewSettingsAdminHandlers(d SettingsAdmin) http.Handler {
+	d.mailTests = auth.NewLimiter(systemMailTestLimit)
 	mux := http.NewServeMux()
 	mux.Handle(SettingsAdminRoutes[0], adminOnly(d.Auth, d.list))
 	mux.Handle(SettingsAdminRoutes[1], adminOnly(d.Auth, d.put))
@@ -99,6 +108,7 @@ func NewSettingsAdminHandlers(d SettingsAdmin) http.Handler {
 	mux.Handle(SettingsAdminRoutes[5], adminOnly(d.Auth, d.rotateKeys))
 	mux.Handle(SettingsAdminRoutes[6], adminOnly(d.Auth, d.checkHosts))
 	mux.Handle(SettingsAdminRoutes[7], adminOnly(d.Auth, d.findServer))
+	mux.Handle(SettingsAdminRoutes[8], adminOnly(d.Auth, d.testSystemMail))
 	return mux
 }
 

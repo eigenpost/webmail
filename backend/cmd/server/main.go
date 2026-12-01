@@ -425,6 +425,7 @@ func main() {
 		mountSetup(mux, setupDeps{
 			cfg: operatorConfig, state: setupState, service: authService, settings: operatorSettings, bundled: bundled,
 			resolver: resolver, activity: activity, keys: keys, logger: logger, publicAddresses: publicAddresses,
+			dialFor: dialFor, brandFor: brands.BrandForPerson,
 			requireUser: func(h http.Handler) http.Handler { return api.RequireAccessToken(tokens, accessCheck)(h) },
 		})
 		invitationsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewInvitationHandlers(authService, invitationDomains(operatorConfig, resolver, lists), activity))

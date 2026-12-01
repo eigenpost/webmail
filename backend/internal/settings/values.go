@@ -74,6 +74,15 @@ type systemMailPut struct {
 	PasswordSet *bool    `json:"passwordSet"`
 }
 
+// check is the sender v names, as config holds it.
+func (v systemMailPut) check() (config.SystemMail, error) {
+	smtp, err := v.SMTP.check(config.KeySystemMail, "smtp")
+	if err != nil {
+		return config.SystemMail{}, err
+	}
+	return config.NewSystemMail(v.Address, smtp, v.Username)
+}
+
 // AdminHosts is the admin app's host names.
 type AdminHosts struct {
 	Hosts []string `json:"hosts"`
@@ -258,11 +267,7 @@ func parse(key string, body []byte) (parsed, error) {
 		if err := decodeStrict(key, body, &v); err != nil {
 			return parsed{}, err
 		}
-		smtp, err := v.SMTP.check(key, "smtp")
-		if err != nil {
-			return parsed{}, err
-		}
-		mailbox, err := config.NewSystemMail(v.Address, smtp, v.Username)
+		mailbox, err := v.check()
 		if err != nil {
 			return parsed{}, err
 		}

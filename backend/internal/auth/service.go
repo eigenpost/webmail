@@ -253,6 +253,12 @@ type Service interface {
 	// administrator role now, read from the store rather than the token.
 	RequireAdministrator(ctx context.Context, userID string) error
 
+	// TestSystemMail sends a short test message through mailer to the
+	// administrator adminID at their own sign-in address, in their
+	// language, so a sender can be tried before it is kept. The mailer's
+	// error is returned as it is. ErrNotAdministrator unless adminID is one.
+	TestSystemMail(ctx context.Context, adminID string, mailer SystemMailer) error
+
 	// ListUsers returns everyone with an Imapio sign-in, administrators
 	// first, then by address; ErrNotAdministrator unless adminUserID is one.
 	ListUsers(ctx context.Context, adminUserID string) ([]UserSummary, error)

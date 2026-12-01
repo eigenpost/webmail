@@ -162,3 +162,4 @@ The sign-in callback redirects with `error=<code>` (to `/login` or `/settings/ac
 |---|---|---|
 | `provider_account` | 400 | A password or connection-settings change on an account that signs in through Google or Microsoft |
 | `no_password` | 400 | A password change, reset or recovery-address route for a user who signs in through Google or Microsoft |
+| `system_mail_failed` | 422 | A test of Imapio's sender didn't go through; `stage` says where: `connect`, `tls`, `auth` or `send`. |
