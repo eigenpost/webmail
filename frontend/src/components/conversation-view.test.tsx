@@ -126,10 +126,8 @@ function cards(): string[] {
     if (article) return 'open'
     const button = item.querySelector('button')
     if (button?.getAttribute('aria-expanded') === 'false') return `closed:${item.textContent?.match(/Snippet \d+/)?.[0] ?? ''}`
-    // What is read out: not the count drawn where the avatar would be.
-    const shown = item.cloneNode(true) as HTMLElement
-    shown.querySelectorAll('[aria-hidden]').forEach((hidden) => hidden.remove())
-    return `other:${shown.textContent}`
+    // What is read out: its name, not the count drawn where the avatar would be.
+    return `other:${button?.getAttribute('aria-label') ?? ''}`
   })
 }
 
@@ -445,7 +443,7 @@ describe('ConversationView marking read per message', () => {
 })
 
 describe('ConversationView keys and actions', () => {
-  it('R, A and F act on the newest open message', async () => {
+  it('R, A and F act on the chosen open message, else the newest', async () => {
     serve(thread())
     const onReply = vi.fn()
     const ref = createRef<MessageViewHandle>()
@@ -457,8 +455,8 @@ describe('ConversationView keys and actions', () => {
     await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
     expect(onReply.mock.calls[0][0]).toMatchObject({ origin: { folder: 'INBOX', uid: 3, action: 'reply' } })
 
-    // Fold the newest: the unread middle message is now the newest open one.
-    fireEvent.click(openToggle(1))
+    // The middle message chosen (a press in it): R, A and F answer it while it is open.
+    fireEvent.pointerDown(document.querySelector('ol > li:nth-child(2) article') as HTMLElement)
     act(() => ref.current?.replyAll())
     await waitFor(() => expect(onReply).toHaveBeenCalledTimes(2))
     expect(onReply.mock.calls[1][0]).toMatchObject({ origin: { uid: 2, action: 'reply' } })

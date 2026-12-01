@@ -127,7 +127,7 @@ describe('MessageList in Scheduled', () => {
     expect(rowOf('Subject 3')).toHaveTextContent('Not sent')
     expect(rowOf('Subject 3')).not.toHaveTextContent('07:45')
     // No row shows the date it was written.
-    for (const subject of subjects()) expect(rowOf(subject)).not.toHaveTextContent(/Nov 20|20 Nov/)
+    for (const subject of subjects()) expect(rowOf(subject)).not.toHaveTextContent(/Fri|Nov 20|20 Nov/)
   })
 
   it('keeps a message the schedule does not have after the rest, with its date', async () => {
@@ -140,7 +140,8 @@ describe('MessageList in Scheduled', () => {
 
     await waitFor(() => expect(rowOf('Subject 3')).toHaveTextContent('Today 18:00'))
     expect(subjects()).toEqual(['Subject 3', 'Subject 1', 'Subject 4', 'Subject 2'])
-    expect(rowOf('Subject 4')).toHaveTextContent(/Nov 20|20 Nov/)
+    // Written five days ago: its weekday, as the reading pane names it.
+    expect(rowOf('Subject 4')).toHaveTextContent('Fri')
   })
 
   it('ignores a schedule read before the folder was renumbered', async () => {

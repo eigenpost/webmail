@@ -89,6 +89,8 @@
   "shell.shortcuts.or": "or",
   "shell.shortcuts.move": "Move",
   "shell.shortcuts.nextPrevious": "Next, previous message",
+  "shell.shortcuts.nextPreviousInConversation": "Next, previous in conversation",
+  "shell.shortcuts.openFold": "Open or fold message",
   "shell.shortcuts.close": "Close",
   "shell.shortcuts.write": "Write",
   "shell.shortcuts.newMessage": "New message",

@@ -7,7 +7,8 @@
  * person menu, the recipients line reveals the full From/To/Cc. A folded message's line keeps
  * the avatar, name and date where the header has them, with a preview in place of the
  * recipients. `compact` (phones) uses a smaller avatar and subject, so the mail keeps most of the
- * screen. In a conversation the person's own messages are from `me`.
+ * screen. In a conversation the person's own messages are from `me`. The person's own messages
+ * wear their account's avatar, as the account menu does, whatever name they were sent under.
  */
 import { useId, useState, type ReactNode } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
@@ -16,7 +17,7 @@ import { Avatar, AvatarFallback } from '@imapio/ui/components/avatar'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { useClock } from '@/hooks/use-clock'
 import { usePreference } from '@/hooks/use-preference'
-import { formatInitials } from '@/lib/format-address'
+import { accountName, formatInitials } from '@/lib/format-address'
 import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
 import { useT, type Translate } from '@/i18n'
 import { decodeEncodedWords } from '@/lib/mime'
@@ -59,6 +60,11 @@ function fullAddress(address: HeaderAddress): string {
   const name = address.name.trim()
   if (!name || name.toLowerCase() === address.email.toLowerCase()) return address.email
   return `${name} <${address.email}>`
+}
+
+/** The initials on a sender's avatar: the account's for the person's own messages. */
+function senderInitials(sender: HeaderAddress | null, fallback: string, own: boolean): string {
+  return formatInitials(own && sender !== null ? accountName(sender.email.trim()) : fallback)
 }
 
 /** Stands in for the name while the sentence is translated, so the name can be put back isolated. */
@@ -180,7 +186,13 @@ export function MessageHeader({
         own={isOwn}
         onWrite={onWrite}
         trigger={
-          <button type="button" title={fullAddress(sender)} className={cn(lineButton, 'shrink', nameClass)}>
+          // On touch its 44 px reach above the line into the header's padding, with the name at
+          // its foot, so the recipients' target below it doesn't cover its lower part.
+          <button
+            type="button"
+            title={fullAddress(sender)}
+            className={cn(lineButton, 'shrink pointer-coarse:-mt-2.5 pointer-coarse:items-end', nameClass)}
+          >
             {/* A flex button draws no ellipsis itself: its text does. */}
             <span dir="auto" className="bidi-start truncate">{shownName}</span>
           </button>
@@ -228,11 +240,13 @@ export function MessageHeader({
               <Skeleton className="h-3.5 w-40 max-w-full" />
               <Skeleton className="h-3 w-24 max-w-full" />
             </div>
+            {/* In place while the sender loads, disabled until the message is there. */}
+            {actions}
           </>
         ) : (
           <>
             <Avatar size={compact ? 'default' : 'lg'} aria-hidden>
-              <AvatarFallback className="font-medium">{formatInitials(senderName)}</AvatarFallback>
+              <AvatarFallback className="font-medium">{senderInitials(sender, senderName, isOwn)}</AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-1 flex-col items-start text-sm">
               {senderLine}
@@ -243,10 +257,10 @@ export function MessageHeader({
                     aria-expanded={expanded}
                     aria-controls={expanded ? detailsId : undefined}
                     onClick={() => setExpanded((open) => !open)}
-                    // On touch both lines are 44 px targets: this one tucks up under the
-                    // name with its text at its top, and its lower half reaches over the
-                    // block's padding instead of pushing the line down.
-                    className={cn(lineButton, 'pointer-coarse:-mt-2 pointer-coarse:-mb-6 pointer-coarse:items-start')}
+                    // On touch both lines are 44 px targets: this one starts where the
+                    // name's ends, with its text at its top, and its lower half reaches over
+                    // the block's padding instead of pushing the line down.
+                    className={cn(lineButton, 'pointer-coarse:-mb-6 pointer-coarse:items-start')}
                   >
                     {summaryLine}
                   </button>
@@ -328,7 +342,7 @@ export function FoldedMessageHeader({
   return (
     <span className={cn('flex min-w-0 items-center', compact ? 'gap-2.5' : 'gap-3')}>
       <Avatar size={compact ? 'default' : 'lg'} aria-hidden>
-        <AvatarFallback className="font-medium">{formatInitials(senderName)}</AvatarFallback>
+        <AvatarFallback className="font-medium">{senderInitials(sender, senderName, isOwn)}</AvatarFallback>
       </Avatar>
       <span className="flex min-w-0 flex-1 flex-col items-start text-sm">
         {/* The same line heights as the header's name and recipients buttons. */}

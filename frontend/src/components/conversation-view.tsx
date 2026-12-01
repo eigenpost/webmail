@@ -1,17 +1,20 @@
 /**
- * The reading pane for a conversation: the message the URL names opens with every message of
- * its conversation (`GET .../messages/{uid}/conversation`), newest first. A single message is a
- * conversation of one, and every open message is the single message's component
- * (`message-item.tsx`): its header, the hairline, its body. The newest and the unread start
- * open; the rest are their header line with a preview in place of the recipients, and open on
- * click, Enter or Space. Past four messages, the folded ones between the second and the last
- * fold into one "N earlier messages". Focus stays on a message's toggle as it opens or folds,
- * and on opening the first unread message scrolls to the top, else the pane starts at the top.
+ * The reading pane, for every folder: the message the URL names, with every message of its
+ * conversation (`GET .../messages/{uid}/conversation`), newest first. A message read alone
+ * (Drafts, Trash, Spam, or conversations off; `single`) is a conversation of one through this
+ * same view. Every open message is the single message's component (`message-item.tsx`): its
+ * header, then its body. The newest and the unread start open, and the newest stays open; the
+ * rest are their header line with a preview in place of the recipients, and open on click, Enter
+ * or Space. Past four messages, the folded ones between the second and the last fold into one
+ * "N earlier messages". Focus stays on a message's toggle as it opens or folds, and on opening
+ * the first unread message scrolls to the top, else the pane starts at the top.
  *
- * Each open message has Reply, Reply all, Forward and More of its own. A reply to another
- * member hides its trailing quote behind `•••`. The toolbar acts on the conversation
- * (docs/api/conversations.md#actions): Archive, Delete and Move take the members in the folder
- * read; read state and flags take them all.
+ * Each open message has Reply, Reply all, Forward and More of its own; an earlier one can also be
+ * moved, archived or deleted alone from its More. A reply to another member hides its trailing
+ * quote behind `•••`. The pane bar acts on the item: a conversation's actions
+ * (docs/api/conversations.md#actions: Archive, Delete and Move take the members in the folder
+ * read; read state and flags take them all), or the message read alone's, which its caller
+ * (`message-view.tsx`) provides.
  *
  * A message doesn't wait for its conversation: the row's envelope is enough for the anchor,
  * which loads at once. The lookup runs beside it, from the local cache and then the server,
@@ -26,6 +29,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
   type Ref,
 } from 'react'
 import {
@@ -91,8 +95,41 @@ import {
   rowConversation,
   type ConversationMove,
   type OpenConversation,
+  type ShownMember,
 } from '@/components/conversation/helpers'
 
+/** What the pane bar holds: the actions on the item read, a conversation or a message alone. */
+export interface ItemActions {
+  /** The bar's accessible name. */
+  label: string
+  /** The bar's buttons, folding into More as the pane narrows. */
+  bar: PaneAction[]
+  /** The bar's More. */
+  more: PaneAction[][]
+  /** A phone's bottom bar, before Reply. */
+  bottom: PaneAction[]
+  /** The bottom bar's More. */
+  bottomMore: PaneAction[][]
+  /** The keys E, #, U and !. */
+  keys: Pick<MessageViewHandle, 'archive' | 'delete' | 'markUnread' | 'spam'>
+  /** A move of the item is in flight: its own live "removed" is not `gone`. */
+  moving: boolean
+  /** The actions' confirmations. */
+  dialogs?: ReactNode
+}
+
+/** A message read alone: its caller acts on it, and hears about it, as on a message. */
+export interface SingleMessage {
+  /** Its flags when it was listed. */
+  flags?: string[]
+  actions: ItemActions
+  /** Its body request succeeded (the message exists): the mailbox marks it read. */
+  onLoaded?: (folder: string, uid: number) => void
+  /** Its body request returned 404. */
+  onNotFound?: (folder: string, uid: number) => void
+  /** It left Scheduled from its bar. */
+  onScheduledLeft?: () => void
+}
 
 export interface ConversationViewProps {
   ref?: Ref<MessageViewHandle>
@@ -103,6 +140,10 @@ export interface ConversationViewProps {
   anchor: { folder: string; uid: number; uidValidity?: number } | null
   /** The open message's envelope from the list: the subject until the members arrive. */
   envelope?: Envelope
+  /** How many messages the list's row says the conversation has, until they arrive. */
+  memberCount?: number
+  /** Set for a message read alone, which has no conversation to look up. */
+  single?: SingleMessage
   /** Changes when the folder changed live: the members are fetched again. */
   refreshKey: number
   specialFolders?: SpecialFolders | null
@@ -117,6 +158,8 @@ export interface ConversationViewProps {
   onMoved?: (memberKeys: string[]) => void
   /** An Undo moved it back: each member's UID before the move, and its new one, in `folder`. */
   onRestored?: (restored: { uid: number; newUid: number; uidValidity?: number }[]) => void
+  /** One of its messages was moved alone, or came back: the list's row changes. */
+  onMembersChanged?: () => void
   /** Its read or flag state changed here; the list's row follows. */
   onStateChanged?: (memberKeys: string[], state: { unread?: boolean; flagged?: boolean }) => void
   onFoldersChanged?: () => void
@@ -137,7 +180,7 @@ export interface ConversationViewProps {
   positionLabel?: string
   onBack?: () => void
   onClose?: () => void
-  /** Rows are ticked in the list: the selection bar owns the conversation's actions. */
+  /** Rows are ticked in the list: the selection bar owns the item's actions. */
   listSelecting?: boolean
   /** "Open in new window" for the open message (More) and for each message's own More. */
   onOpenInWindow?: (message: { folder: string; uid: number; uidValidity?: number }) => void
@@ -148,6 +191,11 @@ export interface ConversationViewProps {
   showNavigation?: boolean
 }
 
+/** A fold slot's key, beside the members' own. */
+function foldKey(members: ShownMember[]): string {
+  return `fold:${memberKey(members[0]!)}`
+}
+
 export function ConversationView({
   ref,
   accountId,
@@ -156,6 +204,8 @@ export function ConversationView({
   composeOnLoad,
   onComposeStarted,
   envelope,
+  memberCount,
+  single,
   refreshKey,
   specialFolders,
   folders = null,
@@ -163,6 +213,7 @@ export function ConversationView({
   onReply,
   onMoved,
   onRestored,
+  onMembersChanged,
   onStateChanged,
   onFoldersChanged,
   onMarkedUnread,
@@ -182,6 +233,7 @@ export function ConversationView({
   backLabel,
   showNavigation = true,
 }: ConversationViewProps) {
+  const alone = single !== undefined
   const anchorFolder = anchor?.folder ?? null
   const anchorUid = anchor?.uid ?? null
   const anchorUidValidity = anchor?.uidValidity
@@ -191,6 +243,7 @@ export function ConversationView({
   const [loadError, setLoadError] = useState<{ key: string; code: ApiErrorCode | undefined } | null>(null)
   // The row is here: the anchor shows in this very render, before any answer.
   if (
+    !alone &&
     anchorKey !== null &&
     conversation?.key !== anchorKey &&
     envelope !== undefined &&
@@ -200,8 +253,10 @@ export function ConversationView({
   ) {
     setConversation(rowConversation(anchorKey, { folder: anchorFolder, uid: anchorUid, uidValidity: anchorUidValidity }, envelope))
   }
-  const open = conversation !== null && conversation.key === anchorKey ? conversation : null
-  const error = loadError !== null && loadError.key === anchorKey ? loadError : null
+  const open = !alone && conversation !== null && conversation.key === anchorKey ? conversation : null
+  const error = !alone && loadError !== null && loadError.key === anchorKey ? loadError : null
+  // A message read alone whose envelope the pane didn't have: its subject from its headers.
+  const [loadedSubject, setLoadedSubject] = useState<{ key: string; subject: string } | null>(null)
 
   // Results go to the bottom message; the pane's last one closes with it.
   const notify = useNotify()
@@ -226,9 +281,16 @@ export function ConversationView({
   const confirmDelete = usePreference('confirmDelete')
   const undoSeconds = usePreference('undoSeconds')
   const [actionPending, setActionPending] = useState(false)
-  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  // Delete waiting on "Delete message?" (confirm delete "always"): the conversation's, or one
+  // message's alone.
+  const [confirmingDelete, setConfirmingDelete] = useState<'conversation' | ShownMember | null>(null)
   // A move of this conversation is in flight: its own live "removed" is not `gone`.
   const [moving, setMoving] = useState(false)
+  // Fetches the members again after one of them moved alone, or came back.
+  const [membersChanged, setMembersChanged] = useState(0)
+  // The message N, P and O act on, and R, A and F answer while it is open; the newest until one
+  // is chosen. Kept per message opened.
+  const [current, setCurrent] = useState<{ anchor: string; key: string } | null>(null)
   const layoutMode = useLayoutMode()
   const singlePane = useSinglePane()
   const compact = layoutMode === 'phone'
@@ -244,8 +306,8 @@ export function ConversationView({
   useEffect(() => {
     latest.current = open
   })
-  // The messages' list items by member key, the pane's scroller, the message whose toggle
-  // takes focus after the next render, and the conversation last scrolled to on opening.
+  // The pane's lines by key (a member's, or a fold's), the pane's scroller, the line that takes
+  // focus after the next render, and the conversation last scrolled to on opening.
   const messageItems = useRef(new Map<string, HTMLLIElement>())
   const scrollerRef = useRef<HTMLDivElement>(null)
   const focusMessage = useRef<string | null>(null)
@@ -258,8 +320,7 @@ export function ConversationView({
   const loadedEarly = useRef(new Set<string>())
 
   const isUnread = useCallback(
-    (member: ConversationMember) =>
-      !member.flags.includes('\\Seen') && !folderIgnoresReadState(member.folder, folders),
+    (member: ShownMember) => !member.flags.includes('\\Seen') && !folderIgnoresReadState(member.folder, folders),
     [folders],
   )
 
@@ -310,7 +371,7 @@ export function ConversationView({
     loadedEarly.current.clear()
     anchorRead.current = null
     setActionPending(false)
-    setConfirmDeleteOpen(false)
+    setConfirmingDelete(null)
     const timers = readTimers.current
     return () => {
       for (const timer of timers.values()) window.clearTimeout(timer)
@@ -319,7 +380,7 @@ export function ConversationView({
   }, [anchorKey])
 
   useEffect(() => {
-    if (anchorKey === null || anchorFolder === null || anchorUid === null) return
+    if (alone || anchorKey === null || anchorFolder === null || anchorUid === null) return
     let cancelled = false
     let answered = false
     if (anchorUidValidity !== undefined) {
@@ -342,7 +403,7 @@ export function ConversationView({
     return () => {
       cancelled = true
     }
-  }, [accountId, anchorKey, anchorFolder, anchorUid, anchorUidValidity, refreshKey])
+  }, [alone, accountId, anchorKey, anchorFolder, anchorUid, anchorUidValidity, refreshKey, membersChanged])
 
   // Members joined: the anchor goes back to where it was.
   useLayoutEffect(() => {
@@ -362,20 +423,44 @@ export function ConversationView({
     for (const member of open.members) if (early.has(memberKey(member))) handleMessageLoaded(member)
   })
 
-  const members = open?.members ?? []
+  // A message read alone is all there is; a conversation's members are what it has so far.
+  const singleMember: ShownMember | null =
+    single !== undefined && anchor !== null
+      ? {
+          folder: anchor.folder,
+          uid: anchor.uid,
+          uidValidity: anchor.uidValidity,
+          envelope,
+          flags: single.flags ?? ['\\Seen'],
+          snippet: '',
+          hasAttachments: false,
+          messageId: '',
+          inReplyTo: '',
+        }
+      : null
+  const members: ShownMember[] = singleMember !== null ? [singleMember] : (open?.members ?? [])
+  // Its members are known: the row's anchor alone isn't the conversation yet.
+  const known = alone || (open !== null && open.source !== 'row')
   const memberKeys = members.map(memberKey)
-  // Newest first: what was opened is at the top.
+  // Newest first: what was opened is at the top. The newest stays open, so there is always
+  // a message to answer.
   const newestFirst = [...members].reverse()
-  const expanded = open?.expanded ?? new Set<string>()
+  const newestKey = newestFirst.length > 0 ? memberKey(newestFirst[0]!) : null
+  const expanded = new Set([...(open?.expanded ?? []), ...(newestKey === null ? [] : [newestKey])])
+  const several = members.length > 1
   const anyCollapsed = members.some((member) => !expanded.has(memberKey(member)))
   const slots = foldEarlier(newestFirst, expanded, open?.revealed ?? new Set<string>())
+  const slotKeys = slots.map((slot) => (slot.kind === 'fold' ? foldKey(slot.members) : memberKey(slot.member)))
   const anyUnread = members.some(isUnread)
   const anyFlagged = members.some((member) => member.flags.includes('\\Flagged'))
   const inFolder = members.filter((member) => member.folder === folder)
   const messageIds = new Set(members.map((member) => normalizeId(member.messageId)).filter((id) => id !== ''))
   const showsReadState = !folderIgnoresReadState(folder, folders)
   const isViewingArchive = specialFolders?.archive != null && folder === specialFolders.archive
-  const isGone = gone && !moving
+  const currentKey = current !== null && current.anchor === anchorKey && slotKeys.includes(current.key) ? current.key : null
+  // R, A and F answer the chosen message while it is open, else the newest.
+  const targetKey = currentKey !== null && expanded.has(currentKey) ? currentKey : newestKey
+  const openCount = members.filter((member) => expanded.has(memberKey(member))).length
 
   /** `keys`' flags changed here: patch the members and tell the list the new state. */
   function applyFlags(keys: string[], add: string[], remove: string[]) {
@@ -407,8 +492,13 @@ export function ConversationView({
     onStateChanged?.(next.map(memberKey), state)
   }
 
-  /** A message's body loaded: mark it read now, after `markReadSeconds`, or never. */
-  function handleMessageLoaded(member: ConversationMember) {
+  /** A message's body loaded: a message read alone tells its caller, which marks it read; a
+   * member is marked read now, after `markReadSeconds`, or never. */
+  function handleMessageLoaded(member: ShownMember) {
+    if (single !== undefined) {
+      single.onLoaded?.(member.folder, member.uid)
+      return
+    }
     if (anchorKey !== null && member.folder === anchorFolder && member.uid === anchorUid) anchorRead.current = anchorKey
     if (latest.current?.source !== 'server') {
       loadedEarly.current.add(memberKey(member))
@@ -448,6 +538,8 @@ export function ConversationView({
   }
 
   function toggleMessage(key: string) {
+    // The newest stays open: a stray click can't fold what is being read.
+    if (key === newestKey) return
     // The toggle is replaced (the folded line by the header, or back): focus follows it.
     focusMessage.current = key
     setConversation((previous) => {
@@ -477,7 +569,7 @@ export function ConversationView({
       if (previous === null || previous.members.length === 0) return previous
       return {
         ...previous,
-        expanded: new Set([memberKey(previous.members[previous.members.length - 1])]),
+        expanded: new Set([memberKey(previous.members[previous.members.length - 1]!)]),
         revealed: new Set<string>(),
       }
     })
@@ -486,10 +578,28 @@ export function ConversationView({
   /** "N earlier messages": they show (folded), and the first of them takes focus. */
   function reveal(keys: string[]) {
     if (keys.length === 0) return
-    focusMessage.current = keys[0]
+    focusMessage.current = keys[0]!
     setConversation((previous) =>
       previous === null ? previous : { ...previous, revealed: new Set([...previous.revealed, ...keys]) },
     )
+  }
+
+  /** N and P: the next or previous line becomes the one N, P and O act on, and takes focus. */
+  function stepMessage(direction: 1 | -1) {
+    if (anchorKey === null || slotKeys.length === 0) return
+    const at = currentKey === null ? 0 : slotKeys.indexOf(currentKey)
+    const next = slotKeys[Math.min(slotKeys.length - 1, Math.max(0, at + direction))]!
+    focusMessage.current = next
+    setCurrent({ anchor: anchorKey, key: next })
+  }
+
+  /** O: the current message opens or folds; on "N earlier messages", they show. */
+  function toggleCurrent() {
+    const key = currentKey ?? slotKeys[0]
+    if (key === undefined) return
+    const slot = slots[slotKeys.indexOf(key)]
+    if (slot?.kind === 'fold') reveal(slot.members.map(memberKey))
+    else toggleMessage(key)
   }
 
   const registerMessage = useCallback((key: string, handle: MessageHandle | null) => {
@@ -497,38 +607,63 @@ export function ConversationView({
     else messageHandles.current.delete(key)
   }, [])
 
-  /** The newest open message: what R, A, F and the phone's bottom Reply act on. */
-  const newestExpandedKey = newestFirst.map(memberKey).find((key) => expanded.has(key)) ?? null
-  function newestExpanded(): MessageHandle | undefined {
-    return newestExpandedKey === null ? undefined : messageHandles.current.get(newestExpandedKey)
+  function targetMessage(): MessageHandle | undefined {
+    return targetKey === null ? undefined : messageHandles.current.get(targetKey)
   }
 
-  /** Moves the members in the folder read to `destFolder` (the person's copies stay in
-   * Sent) and reports it with an Undo that moves exactly those back. */
-  async function moveConversation(destFolder: string, kind: MoveKind) {
-    const targets = inFolder.map((member) => ({ folder: member.folder, uid: member.uid, uidValidity: member.uidValidity }))
+  /** On a phone, the open message the screen shows: the one across its upper third. */
+  function messageInView(): string | null {
+    const scroller = scrollerRef.current
+    if (scroller === null) return null
+    const box = scroller.getBoundingClientRect()
+    const probe = box.top + box.height / 3
+    for (const key of memberKeys) {
+      if (!expanded.has(key)) continue
+      const item = messageItems.current.get(key)?.getBoundingClientRect()
+      if (item !== undefined && item.top <= probe && item.bottom > probe) return key
+    }
+    return null
+  }
+
+  /** Moves `targets` to `destFolder` and reports it with an Undo that moves exactly those back.
+   * `whole`: the conversation's members in the folder read (the person's copies stay in Sent);
+   * otherwise one message, moved out of the conversation alone. */
+  async function moveMembers(targets: ShownMember[], destFolder: string, kind: MoveKind, whole: boolean) {
     if (targets.length === 0) return
     const keys = memberKeys
+    const sourceFolder = whole ? folder : targets[0]!.folder
     setActionPending(true)
-    setMoving(true)
+    if (whole) setMoving(true)
     const startedAt = Date.now()
     const undoable = undoKey?.startUndoable()
     try {
       // Spam and Not spam go through the bulk route's own actions.
       const bulkKind = kind === 'spam' || kind === 'not_spam' ? kind : 'move'
-      const { results } = await bulkMessageAction(accountId, buildBulkRequest(bulkKind, targets, destFolder))
+      const request = targets.map((member) => ({ folder: member.folder, uid: member.uid, uidValidity: member.uidValidity }))
+      const { results } = await bulkMessageAction(accountId, buildBulkRequest(bulkKind, request, destFolder))
       const succeeded = results.filter((r) => r.error === null)
       const failed = results.filter((r) => r.error !== null)
-      if (failed.some(isUidValidityChangedResult)) onUidValidityChanged?.()
+      if (failed.some(isUidValidityChangedResult)) onUidValidityChanged?.(whole || sourceFolder === folder ? undefined : sourceFolder)
       if (succeeded.length > 0) {
-        onMoved?.(keys)
+        if (whole) {
+          onMoved?.(keys)
+        } else {
+          // It leaves the conversation at once; the server's answer follows.
+          const gone = new Set(succeeded.map((r) => memberKey(r)))
+          setConversation((previous) =>
+            previous === null ? previous : { ...previous, members: previous.members.filter((member) => !gone.has(memberKey(member))) },
+          )
+          setMembersChanged((n) => n + 1)
+          onMembersChanged?.()
+        }
         onFoldersChanged?.()
       }
       const restorable = succeeded.every((r) => r.newUid != null)
       const move: ConversationMove | null =
         succeeded.length > 0 && restorable
           ? {
-              sourceFolder: folder,
+              single: !whole,
+              sourceFolder,
               destFolder,
               spam: kind === 'spam',
               moves: succeeded.map((r) => ({ uid: r.uid, newUid: r.newUid ?? 0, destUidValidity: r.uidValidity })),
@@ -555,11 +690,11 @@ export function ConversationView({
     } finally {
       undoable?.done()
       setActionPending(false)
-      setMoving(false)
+      if (whole) setMoving(false)
     }
   }
 
-  /** Moves a conversation move's messages back where they were read. */
+  /** Moves a move's messages back where they were read. */
   async function undoMove(move: ConversationMove): Promise<void> {
     const startedAt = Date.now()
     try {
@@ -580,14 +715,20 @@ export function ConversationView({
         )
       }
       if (failedCount > 0) report({ tone: 'danger', text: t('reading.conversationView.notRestored', { count: failedCount }), startedAt })
-      onRestored?.(
-        results.flatMap((r) => {
-          const moved = move.moves.find((m) => m.newUid === r.uid)
-          return r.error !== null || r.newUid == null || moved === undefined
-            ? []
-            : [{ uid: moved.uid, newUid: r.newUid, uidValidity: r.uidValidity }]
-        }),
-      )
+      if (move.single) {
+        // Back in the conversation: it joins again under its new UID.
+        setMembersChanged((n) => n + 1)
+        onMembersChanged?.()
+      } else {
+        onRestored?.(
+          results.flatMap((r) => {
+            const moved = move.moves.find((m) => m.newUid === r.uid)
+            return r.error !== null || r.newUid == null || moved === undefined
+              ? []
+              : [{ uid: moved.uid, newUid: r.newUid, uidValidity: r.uidValidity }]
+          }),
+        )
+      }
       onFoldersChanged?.()
     } catch (err) {
       const targetGone = (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)
@@ -601,8 +742,7 @@ export function ConversationView({
     }
   }
 
-  /** Read state and flags take every member, Sent included. */
-  /** True when at least one member changed. */
+  /** Read state and flags take every member, Sent included. True when at least one changed. */
   async function setFlagsOnAll(add: string[], remove: string[]): Promise<boolean> {
     const targets = members.map((member) => ({ folder: member.folder, uid: member.uid, uidValidity: member.uidValidity }))
     if (targets.length === 0) return false
@@ -644,21 +784,24 @@ export function ConversationView({
     // Straight on when the folder is there; only a missing one waits to be made.
     const destFolder = isViewingArchive ? 'INBOX' : (specialFolders?.archive ?? (await folderFor('archive', null)))
     if (!destFolder) return
-    await moveConversation(destFolder, isViewingArchive ? 'unarchived' : 'archived')
+    await moveMembers(inFolder, destFolder, isViewingArchive ? 'unarchived' : 'archived', true)
   }
 
-  async function deleteConversation() {
+  /** Deletes the conversation, or one message of it alone. */
+  async function deleteMembers(target: 'conversation' | ShownMember) {
     const trash = specialFolders?.trash ?? (await folderFor('trash', null))
-    if (trash) await moveConversation(trash, 'deleted')
+    if (!trash) return
+    if (target === 'conversation') await moveMembers(inFolder, trash, 'deleted', true)
+    else await moveMembers([target], trash, 'deleted', false)
   }
 
-  function requestDelete() {
+  function requestDelete(target: 'conversation' | ShownMember) {
     if (!specialFolders) return
     if (confirmDelete === 'always') {
-      setConfirmDeleteOpen(true)
+      setConfirmingDelete(target)
       return
     }
-    void deleteConversation()
+    void deleteMembers(target)
   }
 
   /** Spam / Not spam: only with a Spam folder; in Spam it is Not spam. */
@@ -677,11 +820,11 @@ export function ConversationView({
   async function markSpam() {
     if (notSpamNoInbox) return
     if (spamMove) {
-      await moveConversation(spamMove.destFolder, spamMove.kind)
+      await moveMembers(inFolder, spamMove.destFolder, spamMove.kind, true)
       return
     }
     const junk = await folderFor('junk', null)
-    if (junk) await moveConversation(junk, 'spam')
+    if (junk) await moveMembers(inFolder, junk, 'spam', true)
   }
 
   function setRead(read: boolean) {
@@ -696,14 +839,16 @@ export function ConversationView({
     })
   }
 
-  // A message just toggled (or revealed): its new toggle takes the focus the old one had. Kept until
-  // the message is there: a render can come before a revealed one mounts, and focus would land nowhere.
+  // A line just toggled, revealed or stepped to takes the focus: its toggle, or the line itself.
+  // Kept until the line is there: a render can come before a revealed one mounts, and focus
+  // would land nowhere.
   useEffect(() => {
     const key = focusMessage.current
     if (key === null) return
-    const toggle = messageItems.current.get(key)?.querySelector<HTMLElement>('[data-message-toggle]')
-    if (!toggle) return
+    const item = messageItems.current.get(key)
+    if (!item) return
     focusMessage.current = null
+    const toggle = item.querySelector<HTMLElement>('[data-message-toggle]') ?? item
     toggle.focus()
   })
 
@@ -723,18 +868,110 @@ export function ConversationView({
     scroller.scrollTop += item.getBoundingClientRect().top - scroller.getBoundingClientRect().top
   })
 
-  // Here, above the early returns, as hooks must be.
-  useImperativeHandle(ref, () => {
-    const acts = open !== null && open.source !== 'row' && !isGone && !listSelecting && !actionPending
-    return {
-      reply: () => newestExpanded()?.reply() ?? false,
-      replyAll: () => newestExpanded()?.replyAll() ?? false,
-      forward: () => newestExpanded()?.forward() ?? false,
+  const moveDestinations = (from: string) =>
+    (folders ?? [])
+      .filter((candidate) => candidate.name !== from && !isComposeOnlyFolder(candidate))
+      .map((candidate) => ({
+        value: candidate.name,
+        label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
+      }))
+
+  // The conversation's actions. Archive, Delete and Spam show once the account's folders are
+  // known; one it lacks is made on first use.
+  const disabled = actionPending || !known
+  const conversationBar: PaneAction[] = needingServer(
+    [
+      specialFolders
+        ? paneCommand(
+            'archive',
+            isViewingArchive ? t('reading.actions.unarchive') : t('reading.actions.archive'),
+            isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+            () => void archiveToggle(),
+            { disabled, fold: 'archive', labelled: 'actions' },
+          )
+        : null,
+      specialFolders
+        ? paneCommand('delete', t('reading.actions.delete'), <Trash2Icon />, () => requestDelete('conversation'), {
+            disabled,
+            fold: 'delete',
+            labelled: 'actions',
+          })
+        : null,
+      showsReadState
+        ? anyUnread
+          ? paneCommand('markRead', t('reading.actions.markRead'), <MailOpenIcon />, () => setRead(true), { disabled, fold: 'unread' })
+          : paneCommand('markUnread', t('reading.actions.markUnread'), <MailIcon />, () => setRead(false), { disabled, fold: 'unread' })
+        : null,
+      paneCommand(
+        'flag',
+        anyFlagged ? t('reading.actions.unflag') : t('reading.actions.flag'),
+        anyFlagged ? <FlagOffIcon /> : <FlagIcon />,
+        () => void (anyFlagged ? setFlagsOnAll([], ['\\Flagged']) : setFlagsOnAll(['\\Flagged'], [])),
+        { disabled, fold: 'flag' },
+      ),
+      spamMove || notSpamNoInbox || (folders && spamFolder === null)
+        ? paneCommand(
+            'spam',
+            isViewingSpam ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
+            isViewingSpam ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
+            () => void markSpam(),
+            {
+              disabled: disabled || notSpamNoInbox,
+              unavailableReason: notSpamNoInbox ? t('notices.unavailable.noInbox') : undefined,
+              fold: 'spam',
+            },
+          )
+        : null,
+    ].filter((action) => action !== null),
+    offlineReason,
+  )
+  const conversationDestinations = moveDestinations(folder)
+  const conversationMore: PaneAction[][] = (
+    [
+      ...(conversationDestinations.length > 0
+        ? [
+            [
+              {
+                kind: 'folders' as const,
+                id: 'move',
+                label: t('reading.actions.moveTo'),
+                icon: <FolderInputIcon />,
+                disabled,
+                destinations: conversationDestinations,
+                onPick: (destFolder: string) => void moveMembers(inFolder, destFolder, 'moved', true),
+              },
+            ],
+          ]
+        : []),
+      // A phone has no windows to open.
+      ...(onOpenInWindow && anchor !== null && !compact
+        ? [
+            [
+              paneCommand('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, () =>
+                onOpenInWindow(anchor),
+              ),
+            ],
+          ]
+        : []),
+    ] satisfies PaneAction[][]
+  ).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
+  // On a phone the bottom bar holds what is done to conversation after conversation, in the
+  // thumb's reach: Archive, Read or Unread, then Reply. Delete waits in More, where a stray tap
+  // can't reach it, with Move, Flag and Spam.
+  const conversationAll = [...conversationBar, ...conversationMore.flat()]
+  const pick = (ids: string[]) => ids.flatMap((id) => conversationAll.filter((action) => action.id === id))
+  const conversationActions: ItemActions = {
+    label: t('reading.actions.conversationActions'),
+    bar: conversationBar,
+    more: conversationMore,
+    bottom: [...pick(['archive', 'markRead']), ...pick(['markUnread']).map((action) => ({ ...action, short: t('list.row.unread') }))],
+    bottomMore: [pick(['delete', 'move', 'flag', 'spam'])].filter((group) => group.length > 0),
+    keys: {
       archive: () => {
         if (acts) void archiveToggle()
       },
       delete: () => {
-        if (acts) requestDelete()
+        if (acts) requestDelete('conversation')
       },
       markUnread: () => {
         if (acts && showsReadState) setRead(false)
@@ -742,8 +979,78 @@ export function ConversationView({
       spam: () => {
         if (acts) void markSpam()
       },
-    }
-  })
+    },
+    moving,
+    dialogs: (
+      <ConfirmDeleteDialog
+        open={confirmingDelete !== null}
+        onCancel={() => setConfirmingDelete(null)}
+        onConfirm={() => {
+          const target = confirmingDelete
+          setConfirmingDelete(null)
+          if (target !== null) void deleteMembers(target)
+        }}
+      />
+    ),
+  }
+  const items = single?.actions ?? conversationActions
+  const isGone = gone && !items.moving
+  // The keys act once the members are known, nothing is ticked and nothing is in flight.
+  const acts = known && !isGone && !listSelecting && !actionPending
+
+  async function archiveMember(member: ShownMember) {
+    const destFolder = specialFolders?.archive ?? (await folderFor('archive', null))
+    if (destFolder) await moveMembers([member], destFolder, 'archived', false)
+  }
+
+  /** An earlier message's own Move to, Archive and Delete: it leaves the conversation alone. */
+  function memberActions(member: ShownMember): PaneAction[] {
+    if (single !== undefined || !several || !known || listSelecting || anchor === null) return []
+    if (member.folder === anchor.folder && member.uid === anchor.uid) return []
+    const destinations = moveDestinations(member.folder)
+    const inArchive = specialFolders?.archive != null && member.folder === specialFolders.archive
+    const inTrash = specialFolders?.trash != null && member.folder === specialFolders.trash
+    const actions: PaneAction[] = [
+      ...(destinations.length > 0
+        ? [
+            {
+              kind: 'folders' as const,
+              id: 'move',
+              label: t('reading.actions.moveTo'),
+              icon: <FolderInputIcon />,
+              disabled: actionPending,
+              destinations,
+              onPick: (destFolder: string) => void moveMembers([member], destFolder, 'moved', false),
+            },
+          ]
+        : []),
+      ...(specialFolders && !inArchive && !inTrash
+        ? [
+            paneCommand('archive', t('reading.actions.archive'), <ArchiveIcon />, () => void archiveMember(member), {
+              disabled: actionPending,
+            }),
+          ]
+        : []),
+      ...(specialFolders && !inTrash
+        ? [paneCommand('delete', t('reading.actions.delete'), <Trash2Icon />, () => requestDelete(member), { disabled: actionPending })]
+        : []),
+    ]
+    return needingServer(actions, offlineReason)
+  }
+
+  // Here, above the early returns, as hooks must be.
+  useImperativeHandle(ref, () => ({
+    reply: () => targetMessage()?.reply() ?? false,
+    replyAll: () => targetMessage()?.replyAll() ?? false,
+    forward: () => targetMessage()?.forward() ?? false,
+    archive: items.keys.archive,
+    delete: items.keys.delete,
+    markUnread: items.keys.markUnread,
+    spam: items.keys.spam,
+    nextMessage: () => stepMessage(1),
+    previousMessage: () => stepMessage(-1),
+    toggleMessage: toggleCurrent,
+  }))
 
   if (isGone || (anchor === null && missing !== undefined) || (error !== null && (open === null || error.code === 'not_found'))) {
     const text = isGone
@@ -782,110 +1089,42 @@ export function ConversationView({
     )
   }
 
-  const firstSubject = members[0]?.envelope.subject ?? envelope?.subject ?? ''
-  const subject = baseSubject(decodeEncodedWords(firstSubject)) || t('reading.message.noSubject')
+  // The subject as sent; a conversation of several is titled by what its messages share, without
+  // their Re: and Fwd:. Until the members arrive, the list's row says how many there are.
+  const singleKey = singleMember === null ? null : memberKey(singleMember)
+  const sentSubject =
+    single !== undefined
+      ? (envelope?.subject ?? (loadedSubject !== null && loadedSubject.key === singleKey ? loadedSubject.subject : ''))
+      : (members[0]?.envelope?.subject ?? envelope?.subject ?? '')
+  const titled = known ? several : (memberCount ?? 1) > 1
+  const decodedSubject = decodeEncodedWords(sentSubject)
+  const subject = (titled ? baseSubject(decodedSubject) : decodedSubject) || t('reading.message.noSubject')
 
-  const moveDestinations = (folders ?? [])
-    .filter((candidate) => candidate.name !== folder && !isComposeOnlyFolder(candidate))
-    .map((candidate) => ({
-      value: candidate.name,
-      label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
-    }))
-  const disabled = actionPending || open === null || open.source === 'row'
-  // Archive, Delete and Spam show once the account's folders are known; one it lacks is
-  // made on first use.
-  const conversationGroup: PaneAction[] = needingServer([
-    specialFolders
-      ? paneCommand(
-          'archive',
-          isViewingArchive ? t('reading.actions.unarchive') : t('reading.actions.archive'),
-          isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
-          () => void archiveToggle(),
-          { disabled, fold: 'archive', labelled: 'actions' },
-        )
-      : null,
-    specialFolders
-      ? paneCommand('delete', t('reading.actions.delete'), <Trash2Icon />, requestDelete, { disabled, fold: 'delete', labelled: 'actions' })
-      : null,
-    showsReadState
-      ? anyUnread
-        ? paneCommand('markRead', t('reading.actions.markRead'), <MailOpenIcon />, () => setRead(true), { disabled, fold: 'unread' })
-        : paneCommand('markUnread', t('reading.actions.markUnread'), <MailIcon />, () => setRead(false), { disabled, fold: 'unread' })
-      : null,
-    paneCommand(
-      'flag',
-      anyFlagged ? t('reading.actions.unflag') : t('reading.actions.flag'),
-      anyFlagged ? <FlagOffIcon /> : <FlagIcon />,
-      () => void (anyFlagged ? setFlagsOnAll([], ['\\Flagged']) : setFlagsOnAll(['\\Flagged'], [])),
-      { disabled, fold: 'flag' },
-    ),
-    spamMove || notSpamNoInbox || (folders && spamFolder === null)
-      ? paneCommand(
-          'spam',
-          isViewingSpam ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
-          isViewingSpam ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
-          () => void markSpam(),
-          {
-            disabled: disabled || notSpamNoInbox,
-            unavailableReason: notSpamNoInbox ? t('notices.unavailable.noInbox') : undefined,
-            fold: 'spam',
-          },
-        )
-      : null,
-  ].filter((action) => action !== null), offlineReason)
-  const menuGroups: PaneAction[][] = ([
-    ...(moveDestinations.length > 0
-      ? [
-          [
-            {
-              kind: 'folders' as const,
-              id: 'move',
-              label: t('reading.actions.moveTo'),
-              icon: <FolderInputIcon />,
-              disabled,
-              destinations: moveDestinations,
-              onPick: (destFolder: string) => void moveConversation(destFolder, 'moved'),
-            },
-          ],
-        ]
-      : []),
-    // A phone has no windows to open.
-    ...(onOpenInWindow && anchor !== null && !compact
-      ? [
-          [
-            paneCommand('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, () =>
-              onOpenInWindow(anchor),
-            ),
-          ],
-        ]
-      : []),
-  ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
-
-  // On a phone the bottom bar holds what is done to conversation after conversation, in the
-  // thumb's reach: Archive, Read or Unread, Reply (to the newest open message) and More. Delete
-  // waits in More, where a stray tap can't reach it, with Move, Flag and Spam.
-  const conversationActions = [...conversationGroup, ...menuGroups.flat()]
-  const pick = (ids: string[]) => ids.flatMap((id) => conversationActions.filter((action) => action.id === id))
   const [bottomReply] = needingServer(
     [
-      paneCommand('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void newestExpanded()?.reply(), {
-        disabled: newestExpandedKey === null,
-      }),
+      paneCommand(
+        'reply',
+        t('reading.actions.reply'),
+        <ReplyIcon className="rtl:-scale-x-100" />,
+        () => {
+          // The message the screen shows, else the one R answers.
+          const inView = messageInView()
+          void (inView === null ? targetMessage() : messageHandles.current.get(inView))?.reply()
+        },
+        { disabled: targetKey === null },
+      ),
     ],
     offlineReason,
   )
-  const bottomActions = [
-    ...pick(['archive', 'markRead']),
-    ...pick(['markUnread']).map((action) => ({ ...action, short: t('list.row.unread') })),
-    bottomReply,
-  ]
-  const bottomMenu = [pick(['delete', 'move', 'flag', 'spam'])].filter((group) => group.length > 0)
+  // A message read alone takes the bar's actions in its right-click menu too.
+  const paneActions = single !== undefined && !listSelecting ? [...items.bar, ...items.more.flat()] : []
 
   return (
     <div className="flex h-full min-w-0 flex-col">
       {/* The pane bar. Also the container the toolbar folds by: the pane's own width, not
-          the viewport's. */}
-      <div className="@container flex h-pane-bar shrink-0 flex-col justify-center border-b px-3">
+          the viewport's. A tile at the top of the reading area trims it, so its line stays level
+          with the list's. */}
+      <div className="@container flex h-[calc(var(--pane-bar)-var(--tile-bar-trim,0px))] shrink-0 flex-col justify-center border-b px-3">
         <PaneToolbar
           onBack={onBack !== undefined && (singlePane || backLabel !== undefined) ? onBack : undefined}
           backLabel={backLabel}
@@ -897,9 +1136,9 @@ export function ConversationView({
           hasNext={hasNext}
           positionLabel={positionLabel}
           listSelecting={listSelecting}
-          label={t('reading.actions.conversationActions')}
-          groups={listSelecting || compact ? [] : [conversationGroup]}
-          menuGroups={listSelecting || compact || menuGroups.length === 0 ? null : menuGroups}
+          label={items.label}
+          groups={listSelecting || compact ? [] : [items.bar]}
+          menuGroups={listSelecting || compact || items.more.length === 0 ? null : items.more}
           onClose={onClose}
         />
       </div>
@@ -908,20 +1147,18 @@ export function ConversationView({
         {/* Starts as far below the bar as the list's search does, and scrolls with the messages.
             Expand all sits on the subject's first line, however tall its button. */}
         <MessageSubject subject={subject} compact={compact}>
-          {anyCollapsed ? (
-            <Button type="button" variant="ghost" size="sm" onClick={expandAll} className="shrink-0 text-muted-foreground">
-              {t('reading.conversationView.expandAll')}
-            </Button>
-          ) : (
-            open !== null &&
-            open.members.length > 1 && (
+          {several &&
+            (anyCollapsed ? (
+              <Button type="button" variant="ghost" size="sm" onClick={expandAll} className="shrink-0 text-muted-foreground">
+                {t('reading.conversationView.expandAll')}
+              </Button>
+            ) : (
               <Button type="button" variant="ghost" size="sm" onClick={collapseAll} className="shrink-0 text-muted-foreground">
                 {t('reading.conversationView.collapseAll')}
               </Button>
-            )
-          )}
+            ))}
         </MessageSubject>
-        {open === null ? (
+        {members.length === 0 ? (
           <div className={cn('flex items-center px-3', compact ? 'gap-2.5 pt-2' : 'gap-3 pt-3')} role="status">
             <span className="sr-only">{t('reading.message.loading')}</span>
             <Skeleton className={cn('shrink-0 rounded-full', compact ? 'size-8' : 'size-10')} />
@@ -931,27 +1168,29 @@ export function ConversationView({
             </div>
           </div>
         ) : (
-          // One hairline between messages, the one under each open header.
+          // One hairline between messages.
           <ol aria-label={subject} className="flex flex-col divide-y">
-            {slots.map((slot) => {
+            {slots.map((slot, index) => {
+              const key = slotKeys[index]!
+              const line = (item: HTMLLIElement | null) => {
+                if (item) messageItems.current.set(key, item)
+                else messageItems.current.delete(key)
+              }
+              // N and P land on a line; a click or focus inside one makes it the current one.
+              const choose = () => {
+                if (anchorKey !== null && currentKey !== key) setCurrent({ anchor: anchorKey, key })
+              }
               if (slot.kind === 'fold') {
                 const keys = slot.members.map(memberKey)
                 return (
-                  <li key={`fold:${keys[0]}`}>
+                  <li key={key} ref={line} tabIndex={-1} onFocus={choose} className="outline-none">
                     <EarlierMessages count={slot.members.length} compact={compact} onReveal={() => reveal(keys)} />
                   </li>
                 )
               }
               const { member } = slot
-              const key = memberKey(member)
               return (
-                <li
-                  key={key}
-                  ref={(item) => {
-                    if (item) messageItems.current.set(key, item)
-                    else messageItems.current.delete(key)
-                  }}
-                >
+                <li key={key} ref={line} tabIndex={-1} onFocus={choose} onPointerDown={choose} className="outline-none">
                   {expanded.has(key) ? (
                     <OpenMessage
                       accountId={accountId}
@@ -961,17 +1200,28 @@ export function ConversationView({
                       ownAddresses={ownAddresses}
                       messageIds={messageIds}
                       compact={compact}
-                      replyInBar={key === newestExpandedKey}
-                      onCollapse={open.members.length > 1 ? () => toggleMessage(key) : undefined}
+                      several={several}
+                      target={key === targetKey && openCount > 1}
+                      replyInBar={key === newestKey}
+                      ownActions={memberActions(member)}
+                      paneActions={paneActions}
+                      onCollapse={several && key !== newestKey ? () => toggleMessage(key) : undefined}
                       onReply={onReply}
                       report={report}
                       onLoaded={() => handleMessageLoaded(member)}
+                      onNotFound={single?.onNotFound && (() => single.onNotFound?.(member.folder, member.uid))}
                       onUidValidityChanged={onUidValidityChanged}
                       register={registerMessage}
-                      composeOnLoad={key === newestExpandedKey ? composeOnLoad : undefined}
+                      composeOnLoad={key === newestKey ? composeOnLoad : undefined}
                       onComposeStarted={onComposeStarted}
                       onOpenInWindow={onOpenInWindow && (() => onOpenInWindow(member))}
                       onFoldersChanged={onFoldersChanged}
+                      onScheduledLeft={single?.onScheduledLeft}
+                      onSubject={
+                        single !== undefined && envelope === undefined
+                          ? (shown) => setLoadedSubject({ key, subject: shown })
+                          : undefined
+                      }
                     />
                   ) : (
                     <FoldedMessage
@@ -990,20 +1240,13 @@ export function ConversationView({
       </div>
       {compact && (
         <PaneBottomBar
-          label={t('reading.actions.conversationActions')}
-          actions={listSelecting ? [] : bottomActions}
-          menuGroups={listSelecting || bottomMenu.length === 0 ? null : bottomMenu}
+          label={items.label}
+          actions={listSelecting ? [] : [...items.bottom, bottomReply!]}
+          menuGroups={listSelecting || items.bottomMore.length === 0 ? null : items.bottomMore}
         />
       )}
 
-      <ConfirmDeleteDialog
-        open={confirmDeleteOpen}
-        onCancel={() => setConfirmDeleteOpen(false)}
-        onConfirm={() => {
-          setConfirmDeleteOpen(false)
-          void deleteConversation()
-        }}
-      />
+      {items.dialogs}
     </div>
   )
 }

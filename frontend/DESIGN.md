@@ -116,11 +116,17 @@ One message reads the same wherever it opens.
 - Everything sits on the pane's edge, 12 px in (`px-3`) on both sides: the toolbar's first and last
   buttons, the subject, the sender block, the body, the attachments. An HTML body gets there as `p-1`
   plus the mail's own 8 px.
+- Every folder reads a message the same way: a message alone (Trash, Spam, Drafts, conversations off)
+  is a conversation of one. The pane bar holds what acts on the item; Reply, Reply all, Forward and
+  More sit on each message's header.
 - Top to bottom: the subject 12 px under the bar, the sender block 20 px under the subject, then a line,
   then the body 12 px under it.
 - A conversation is the same component, newest first: the newest open exactly as a single message,
-  earlier ones below it, each a hairline apart. A folded message is its header line, the avatar, name
-  and date in the same places and a one-line preview where the recipients sit. No cards or boxes.
+  earlier ones below it, each a hairline apart. Inside one of its open messages space, not a line,
+  parts the header from the body; the line is between messages. The newest never folds. A folded
+  message is its header line, the avatar, name and date in the same places and a one-line preview
+  where the recipients sit. No cards or boxes.
+- With several open, the one R, A and F answer is marked at its header's edge like the list's row in use.
 
 ## Actions and menus
 

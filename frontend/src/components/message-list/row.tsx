@@ -21,7 +21,8 @@ import { Checkbox } from '@imapio/ui/components/checkbox'
 import { useClock } from '@/hooks/use-clock'
 import { useTimePassed } from '@/hooks/use-time-passed'
 import { usePreference } from '@/hooks/use-preference'
-import { formatCompactTimestamp, formatSendTime } from '@imapio/i18n/format-date'
+import { formatSendTime } from '@imapio/i18n/format-date'
+import { formatRowDate } from '@/lib/row-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
 import type { EnvelopeAddress, MessageSummary, ScheduledItem } from '@imapio/api/types'
 import { decodeEncodedWords } from '@/lib/mime'
@@ -172,7 +173,7 @@ export function MessageRow({
         ? t('list.row.sending')
         : formatSendTime(schedule.sendAt, new Date(), undefined, clock)
       : message.envelope.date
-        ? formatCompactTimestamp(message.envelope.date, clock)
+        ? formatRowDate(message.envelope.date, clock)
         : ''
   const subjectLabel = message.envelope.subject || t('list.row.noSubject')
   // The unread dot pops when it changes, not when the row first shows.

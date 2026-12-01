@@ -2,8 +2,8 @@
  * The reading pane's toolbar: navigation on the left (Back, Previous,
  * "N of M", Next), action groups on the right, More and Close at the end. Actions are
  * defined once and fold into More from the right end as the pane narrows (container
- * queries on the pane's own width, never the viewport's). Shared by the single message
- * (`message-view.tsx`) and the conversation (`conversation-view.tsx`).
+ * queries on the pane's own width, never the viewport's). The reading pane's
+ * (`conversation-view.tsx`), for a conversation and for a message read alone.
  */
 import { Fragment, useRef, useState, type ReactElement, type Ref } from 'react'
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon, MoreVerticalIcon, XIcon } from 'lucide-react'

@@ -68,6 +68,7 @@
   "list.row.selectMessageTo": "Select message to {{to}}: {{subject}}",
   "list.row.selectConversation": "Select conversation from {{from}}: {{subject}}",
   "list.row.unread": "Unread",
+  "list.row.yesterday": "Yesterday",
   "list.row.hasAttachments": "Has attachments",
   "list.row.answered": "Answered",
   "list.row.forwarded": "Forwarded",

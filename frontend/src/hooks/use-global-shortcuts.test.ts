@@ -25,6 +25,9 @@ function handlers(): Handlers {
     onShowShortcuts: vi.fn(),
     onNextMessage: vi.fn(),
     onPreviousMessage: vi.fn(),
+    onNextInConversation: vi.fn(),
+    onPreviousInConversation: vi.fn(),
+    onToggleMessage: vi.fn(),
     onEscape: vi.fn(),
   }
 }

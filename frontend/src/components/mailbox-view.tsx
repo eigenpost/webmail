@@ -1134,7 +1134,7 @@ function MailboxView({
     showMessage(restored, true)
   }
 
-  /** Called by `MessageView`'s header archive/delete actions — those act on the
+  /** Called by `MessageView`'s pane bar archive/delete actions — those act on the
    * message currently open in the reading pane, so `MessageList`'s own accumulated
    * list needs to be told separately to drop it too (its imperative handle mirrors
    * the same next-message logic `handleMessageRemoved` above relies on). */
@@ -1470,6 +1470,7 @@ function MailboxView({
           folder={row.folder}
           anchor={{ folder: row.folder, uid: row.message.uid, uidValidity: row.uidValidity }}
           envelope={row.message.envelope}
+          memberCount={row.conversation?.count}
           refreshKey={row.folder === selectedFolder ? conversationRefresh : 0}
           specialFolders={specialFolders}
           folders={folders}
@@ -1481,6 +1482,7 @@ function MailboxView({
             updateTile(tile.id, { gone: true })
           }}
           onRestored={() => messageListRef.current?.applyLive.reload()}
+          onMembersChanged={() => messageListRef.current?.applyLive.reload()}
           onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
           onFoldersChanged={refetchFolders}
           onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
@@ -1630,7 +1632,6 @@ function MailboxView({
             drop: (folder) => messageListRef.current?.dropOn(folder.name),
           }}
         />
-        <SidebarResizeHandle {...widths.sidebar} />
         {/* Below 1024 px compose fills the content area: the bottom message sits above
             its footer instead of over Attach files. */}
         <SidebarInset
@@ -1645,6 +1646,11 @@ function MailboxView({
             layoutMode === 'phone' && pane === 'message' && '[--notice-bottom:calc(3.5rem+env(safe-area-inset-bottom))]',
           )}
         >
+          {/* The sidebar's handle, on the main landmark's edge so it is inside a landmark. */}
+          <SidebarResizeHandle
+            {...widths.sidebar}
+            className="absolute inset-y-0 start-0 mx-0 -translate-x-1/2 rtl:translate-x-1/2"
+          />
           {/* Says the message just opened on a phone, where it replaces the list. A bare live
               region, not a status: the notices own that role. */}
           <div aria-live="polite" aria-atomic="true" className="sr-only">
@@ -1730,7 +1736,9 @@ function MailboxView({
                 />
               )}
             </section>
-            <main
+            {/* The reading area: inside the one main landmark, beside the list. */}
+            <div
+              data-reading-area=""
               ref={setMain}
               inert={!mainShown}
               className={cn(
@@ -1768,6 +1776,7 @@ function MailboxView({
                               }
                         }
                         envelope={selectedMessage?.message.envelope}
+                        memberCount={selectedMessage?.conversation?.count}
                         refreshKey={conversationRefresh}
                         specialFolders={specialFolders}
                         folders={folders}
@@ -1777,6 +1786,7 @@ function MailboxView({
                         onComposeStarted={() => setPendingCompose(null)}
                         onMoved={handleConversationMoved}
                         onRestored={handleConversationRestored}
+                        onMembersChanged={() => messageListRef.current?.applyLive.reload()}
                         onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
                         onFoldersChanged={refetchFolders}
                         onMarkedUnread={backToListUnread}
@@ -2006,7 +2016,7 @@ function MailboxView({
                   </ComposeWindow>
                 )
               })}
-            </main>
+            </div>
           </div>
           {floatingCompose && offlineReason !== undefined && (
             <Unavailable reason={offlineReason}>

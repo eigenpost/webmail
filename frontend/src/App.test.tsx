@@ -418,6 +418,9 @@ function makeViewHandle(): { [K in keyof MessageViewHandle]: Mock<MessageViewHan
     delete: vi.fn(),
     markUnread: vi.fn(),
     spam: vi.fn(),
+    nextMessage: vi.fn(),
+    previousMessage: vi.fn(),
+    toggleMessage: vi.fn(),
   }
 }
 
@@ -1274,7 +1277,7 @@ describe('App one pane below 1024', () => {
   /** The router's state in the current history entry. */
   const paneState = () => (window.history.state as { usr?: unknown } | null)?.usr ?? null
   const listPane = (folder = 'INBOX') => screen.getByRole('list', { name: `List ${folder}` }).closest('section')
-  const readingPane = () => screen.getByRole('article').closest('main')
+  const readingPane = () => screen.getByRole('article').closest('[data-reading-area]')
 
   it("desktop shows the list and the pane side by side; the message's URL is pushed", async () => {
     render(<App />)
@@ -1465,7 +1468,7 @@ describe('App one pane below 1024', () => {
 
 describe('App tablet, 768 to 1023', () => {
   const listPane = () => screen.getByRole('list', { name: 'List INBOX' }).closest('section')
-  const mainPane = () => document.querySelector('main main')
+  const mainPane = () => document.querySelector('[data-reading-area]')
 
   beforeEach(() => media.setWidth(820))
 
@@ -2846,11 +2849,11 @@ describe('App conversations', () => {
 
 describe('App message tiles', () => {
   // jsdom lays nothing out; the reading area measures once (there's no ResizeObserver), so
-  // giving <main> a size is enough for the tiles to be laid out in it.
+  // giving it a size is enough for the tiles to be laid out in it.
   const AREA = { width: 1000, height: 800 }
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return this.tagName === 'MAIN' ? new DOMRect(0, 0, AREA.width, AREA.height) : new DOMRect()
+      return this.hasAttribute('data-reading-area') ? new DOMRect(0, 0, AREA.width, AREA.height) : new DOMRect()
     })
   })
   afterEach(() => {
@@ -2875,7 +2878,7 @@ describe('App message tiles', () => {
     fireEvent.dragStart(row(subject), { dataTransfer })
     // It has no role or name (it's only a drag target, hidden from screen readers), so it's
     // found by what sets it apart: the layer above every tile.
-    const layer = document.querySelector<HTMLElement>('main > [style*="z-index: 2100"]')
+    const layer = document.querySelector<HTMLElement>('[data-reading-area] > [style*="z-index: 2100"]')
     if (layer === null) throw new Error('no drop layer while dragging a row')
     fireEvent(layer, dragEventAt('dragOver', layer, dataTransfer))
     fireEvent(layer, dragEventAt('drop', layer, dataTransfer))

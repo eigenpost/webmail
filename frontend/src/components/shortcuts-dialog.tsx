@@ -35,6 +35,8 @@ const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
     title: 'shell.shortcuts.move',
     shortcuts: [
       { keys: [{ legend: 'J' }, { legend: 'K' }], separate: true, action: 'shell.shortcuts.nextPrevious' },
+      { keys: [{ legend: 'N' }, { legend: 'P' }], separate: true, action: 'shell.shortcuts.nextPreviousInConversation' },
+      { keys: [{ legend: 'O' }], action: 'shell.shortcuts.openFold' },
       { keys: [{ legend: 'Esc', name: 'Escape' }], action: 'shell.shortcuts.close' },
     ],
   },

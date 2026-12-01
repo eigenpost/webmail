@@ -1,6 +1,6 @@
-// The conversation's messages: an open one is the single message's component with its own
+// The reading pane's messages: an open one is the single message's component with its own
 // actions; a folded one is its header line with a preview; a run of them folds into one line.
-import { useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import {
   CopyIcon,
   DownloadIcon,
@@ -13,14 +13,15 @@ import {
   ReplyAllIcon,
   ReplyIcon,
 } from 'lucide-react'
-import type { ConversationMember, Folder } from '@imapio/api/types'
+import type { Folder } from '@imapio/api/types'
 import type { ComposeInitialValues } from '@/components/compose-view'
-import { FoldedMessageHeader } from '@/components/message-header'
+import { FoldedMessageHeader, type HeaderAddress } from '@/components/message-header'
 import { MessageItem } from '@/components/message-item'
 import { ScheduledBar } from '@/components/scheduled-bar'
 import { useMessageContent } from '@/hooks/use-message-content'
 import { PaneMenu, ToolbarIconButton } from '@/components/pane-toolbar'
 import {
+  FOLDS,
   LOCAL_MESSAGE_ACTIONS,
   MESSAGE_MENU_GROUPS,
   paneCommand,
@@ -38,11 +39,11 @@ import { useClock } from '@/hooks/use-clock'
 import { useT, type Translate } from '@/i18n'
 import { folderRole } from '@/lib/folder-role'
 import { formatAddressName } from '@/lib/format-address'
-import { formatMessageDate } from '@imapio/i18n/format-date'
+import { formatMessageDate, type Clock } from '@imapio/i18n/format-date'
 import { snippetBeforeQuote } from '@/lib/quoted-history'
 import { formatAddress } from '@/lib/reply'
 import { cn } from '@imapio/ui/lib/utils'
-import { lastReference, memberKey, normalizeId } from './helpers'
+import { lastReference, memberKey, normalizeId, type ShownMember } from './helpers'
 
 /** Reply, Reply all and Forward of one open message, for the R, A and F keys. */
 export interface MessageHandle {
@@ -52,11 +53,22 @@ export interface MessageHandle {
 }
 
 /** The name a message is known by: `me` for the person's own addresses. */
-function senderLabel(member: ConversationMember, ownAddresses: string[], t: Translate): string {
-  const sender = member.envelope.from[0]
+function senderLabel(sender: HeaderAddress | undefined, ownAddresses: string[], t: Translate): string {
   if (!sender) return t('reading.message.unknownSender')
   if (ownAddresses.includes(sender.email.trim().toLowerCase())) return t('reading.header.me')
-  return formatAddressName(sender).trim() || sender.email
+  return sender.name.trim() || sender.email
+}
+
+/** "me, Yesterday 09:18": who and when, for a message's heading and its toggles' names. */
+function messageLabel(sender: HeaderAddress | undefined, date: string, ownAddresses: string[], t: Translate, clock: Clock | undefined) {
+  return [senderLabel(sender, ownAddresses, t), date ? formatMessageDate(date, undefined, undefined, clock) : '']
+    .filter(Boolean)
+    .join(', ')
+}
+
+function envelopeSender(member: ShownMember): HeaderAddress | undefined {
+  const sender = member.envelope?.from[0]
+  return sender && { name: formatAddressName(sender), email: sender.email }
 }
 
 /** The padding of a folded line: the open header's, without the room for its details. */
@@ -71,16 +83,25 @@ export function FoldedMessage({
   compact,
   onExpand,
 }: {
-  member: ConversationMember
+  member: ShownMember
   ownAddresses: string[]
   unread: boolean
   compact: boolean
   onExpand: () => void
 }) {
+  const t = useT()
+  const clock = useClock()
+  const preview = snippetBeforeQuote(member.snippet)
+  const date = member.envelope?.date ?? ''
+  // Spoken with its separators: "me, Yesterday 09:18, Ten is fine…".
+  const label = [unread ? t('reading.conversationView.unread') : '', messageLabel(envelopeSender(member), date, ownAddresses, t, clock), preview]
+    .filter(Boolean)
+    .join(', ')
   return (
     <button
       type="button"
       aria-expanded={false}
+      aria-label={label}
       data-message-toggle=""
       onClick={onExpand}
       className={cn(
@@ -89,9 +110,9 @@ export function FoldedMessage({
       )}
     >
       <FoldedMessageHeader
-        from={member.envelope.from.map((address) => ({ name: formatAddressName(address), email: address.email }))}
-        date={member.envelope.date}
-        preview={snippetBeforeQuote(member.snippet)}
+        from={(member.envelope?.from ?? []).map((address) => ({ name: formatAddressName(address), email: address.email }))}
+        date={date}
+        preview={preview}
         ownAddresses={ownAddresses}
         compact={compact}
         unread={unread}
@@ -106,6 +127,8 @@ export function EarlierMessages({ count, compact, onReveal }: { count: number; c
   return (
     <button
       type="button"
+      data-message-toggle=""
+      aria-label={t('reading.conversationView.earlierMessages', { count })}
       onClick={onReveal}
       className={cn(
         'flex w-full min-w-0 items-center text-start text-sm text-muted-foreground outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
@@ -113,24 +136,25 @@ export function EarlierMessages({ count, compact, onReveal }: { count: number; c
         lineClass(compact),
       )}
     >
-      {/* Where the avatars sit: the count, in a circle of the same size. */}
+      {/* Where the avatars sit: the count, in a circle filled as they are; the words beside it
+          don't repeat it. */}
       <span
         aria-hidden
         className={cn(
-          'flex shrink-0 items-center justify-center rounded-full border font-medium text-foreground tabular-nums',
+          'flex shrink-0 items-center justify-center rounded-full bg-muted font-medium text-foreground tabular-nums',
           compact ? 'size-8' : 'size-10',
         )}
       >
         {count}
       </span>
-      <span>{t('reading.conversationView.earlierMessages', { count })}</span>
+      <span aria-hidden>{t('reading.conversationView.earlier', { count })}</span>
     </button>
   )
 }
 
-/** An open message of the conversation: the single message's component, with Reply, Reply all,
- * Forward and More of its own on its header. On a phone the header keeps only More, as a single
- * message's does; Reply is in More too, except for the message the bottom bar's Reply answers. */
+/** An open message: the single message's component, with Reply, Reply all, Forward and More of
+ * its own on its header. On a phone the header keeps only More; Reply is in More too, except for
+ * the message the bottom bar's Reply answers. */
 export function OpenMessage({
   accountId,
   member,
@@ -139,33 +163,51 @@ export function OpenMessage({
   ownAddresses,
   messageIds,
   compact,
+  several,
+  target,
   replyInBar,
+  ownActions = [],
+  paneActions = [],
   onCollapse,
   onReply,
   report,
   onLoaded,
+  onNotFound,
   onUidValidityChanged,
   register,
   composeOnLoad,
   onComposeStarted,
   onOpenInWindow,
   onFoldersChanged,
+  onScheduledLeft,
+  onSubject,
 }: {
   accountId: string
-  member: ConversationMember
+  member: ShownMember
   folder: string
   folders: Folder[] | null
   ownAddresses: string[]
   /** Every member's normalized Message-ID. */
   messageIds: ReadonlySet<string>
   compact: boolean
+  /** One of a conversation of several: space, not a line, between its header and its body. */
+  several: boolean
+  /** What R, A and F answer, among several open: its header is marked. */
+  target: boolean
   /** On a phone, the bottom bar's Reply answers this message. */
   replyInBar: boolean
-  /** In a conversation of several: folds it back to its line. */
+  /** What files this message alone (an earlier message's Move to, Archive, Delete): in its More
+   * and its right-click menu. */
+  ownActions?: PaneAction[]
+  /** The pane bar's actions, when they act on this message alone: in its right-click menu too. */
+  paneActions?: PaneAction[]
+  /** Folds it back to its line; absent where it can't fold (the newest). */
   onCollapse?: () => void
   onReply?: (initialValues: ComposeInitialValues) => void
   report: (input: NotifyInput) => void
   onLoaded: () => void
+  /** Its body request returned 404. */
+  onNotFound?: () => void
   onUidValidityChanged?: (folder?: string) => void
   register: (key: string, handle: MessageHandle | null) => void
   /** A reply chosen on the row, started here once this message has loaded. */
@@ -173,6 +215,10 @@ export function OpenMessage({
   onComposeStarted?: () => void
   onOpenInWindow?: () => void
   onFoldersChanged?: () => void
+  /** A scheduled message left Scheduled from its bar (sent, or back in Drafts). */
+  onScheduledLeft?: () => void
+  /** Its subject, for a message whose envelope the pane didn't have. */
+  onSubject?: (subject: string) => void
 }) {
   const key = memberKey(member)
   const clock = useClock()
@@ -198,6 +244,7 @@ export function OpenMessage({
     onReply,
     report,
     onLoaded,
+    onNotFound: onNotFound && (() => onNotFound()),
     onUidValidityChanged: reportUidValidity,
   })
   // A member still waiting in Scheduled isn't received mail: its bar acts on it instead.
@@ -207,7 +254,14 @@ export function OpenMessage({
   const answerable = loaded && !isScheduled
   const filterLikeAction = useFilterLikeThisAction(content.headerFrom?.[0])
 
-  // R, A and F reach the newest open message through the conversation.
+  const subject = content.subject
+  const reportSubject = useEffectEvent((shown: string) => onSubject?.(shown))
+  // Before paint, so the title never shows one subject while the header shows the next.
+  useLayoutEffect(() => {
+    reportSubject(subject)
+  }, [subject])
+
+  // R, A and F reach the open message they answer through the pane.
   useEffect(() => {
     register(key, {
       reply: () => {
@@ -251,17 +305,18 @@ export function OpenMessage({
         paneCommand('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void content.forward(), { disabled: !loaded }),
       ], offlineReason)
   const forwardAttachment = paneCommand('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
-    disabled: !loaded,
+    // Forward as attachment names the original by its folder's numbering.
+    disabled: !loaded || member.uidValidity === undefined,
   })
-  const filing = [...(copyAction ? [copyAction] : []), ...(filterLikeAction ? [filterLikeAction] : [])]
+  const filing = [...(isScheduled ? [] : ownActions), ...(copyAction ? [copyAction] : []), ...(filterLikeAction ? [filterLikeAction] : [])]
   const menu: PaneAction[][] = ([
     // A phone gathers the replies first, then what files this one message.
     ...(compact
       ? [
           isScheduled ? [] : [...(replyInBar ? [] : [replyAction]), ...replyActions, forwardAttachment],
-          isScheduled ? [] : filing,
+          isScheduled ? ownActions.filter((action) => action.id === 'delete') : filing,
         ]
-      : [isScheduled ? [] : [forwardAttachment, ...filing]]),
+      : [isScheduled ? ownActions.filter((action) => action.id === 'delete') : [forwardAttachment, ...filing]]),
     [
       // A phone has no windows to open.
       ...(onOpenInWindow && !compact
@@ -275,10 +330,21 @@ export function OpenMessage({
     .filter((group) => group.length > 0)
     .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
+  // Reply all and Forward fold into More as the pane narrows, as the pane bar's actions do; More
+  // lists the ones its width hid when it last opened.
+  const foldingButtons = useRef(new Map<string, HTMLButtonElement>())
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const more = (
     <PaneMenu
       label={t('reading.actions.more')}
-      groups={menu}
+      groups={compact ? menu : [replyActions.filter((action) => folded.has(action.id)), ...menu]}
+      onOpen={() => {
+        const hidden = new Set<string>()
+        for (const [id, button] of foldingButtons.current) {
+          if (window.getComputedStyle(button).display === 'none') hidden.add(id)
+        }
+        setFolded(hidden)
+      }}
       trigger={(props) => (
         <Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} {...props}>
           <MoreVerticalIcon />
@@ -287,20 +353,20 @@ export function OpenMessage({
     />
   )
 
-  const date = member.envelope.date
+  // Its own actions first, so the pane bar's same ids (a message read alone) don't repeat them.
+  const menuActions = [...(isScheduled ? [] : [replyAction]), ...replyActions, ...menu.slice(compact && !isScheduled ? 1 : 0).flat()]
+  const ids = new Set(menuActions.map((action) => action.id))
   return (
     <MessageItem
-      label={[senderLabel(member, ownAddresses, t), date ? formatMessageDate(date, undefined, undefined, clock) : '']
-        .filter(Boolean)
-        .join(', ')}
+      label={messageLabel(content.headerFrom?.[0] ?? envelopeSender(member), content.rawDate, ownAddresses, t, clock)}
       content={content}
       ownAddresses={ownAddresses}
       compact={compact}
       ownAsMe
+      divided={!several}
+      target={target}
       onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
-      menu={paneMenuGroups(
-        regroup([...(isScheduled ? [] : [replyAction]), ...replyActions, ...menu.slice(compact && !isScheduled ? 1 : 0).flat()], MESSAGE_MENU_GROUPS),
-      )}
+      menu={paneMenuGroups(regroup([...menuActions, ...paneActions.filter((action) => !ids.has(action.id))], MESSAGE_MENU_GROUPS))}
       onCollapse={onCollapse}
       actions={
         <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5 self-start">
@@ -313,6 +379,15 @@ export function OpenMessage({
                   onClick={action.onSelect}
                   disabled={action.disabled}
                   unavailableReason={action.unavailableReason}
+                  className={action.id === 'replyAll' || action.id === 'forward' ? FOLDS[action.id] : undefined}
+                  buttonRef={
+                    action.id === 'replyAll' || action.id === 'forward'
+                      ? (button) => {
+                          if (button) foldingButtons.current.set(action.id, button)
+                          else foldingButtons.current.delete(action.id)
+                        }
+                      : undefined
+                  }
                 >
                   {action.icon}
                 </ToolbarIconButton>
@@ -330,12 +405,12 @@ export function OpenMessage({
             uidValidity={member.uidValidity}
             folders={folders}
             onEdit={onReply}
+            onLeft={onScheduledLeft}
             onFoldersChanged={onFoldersChanged}
             className="mx-3 mt-3 py-2"
           />
         )
       }
-      frame="fit"
       foldQuote={foldQuote}
     />
   )

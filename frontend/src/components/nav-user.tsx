@@ -12,7 +12,7 @@
  *
  * Imapio's `User` identity has no display name (data-model.md: `User.ID` is an
  * opaque UUID, "never derived from mailbox address") — there is no backend field to
- * show as a GitHub-style bold "name" over a muted email. `nameFromEmail` derives a
+ * show as a GitHub-style bold "name" over a muted email. `accountName` derives a
  * cosmetic, readable label from the mail account's address (`accountAddress`) local-part purely
  * for display (e.g. "alice.smith@example.com" -> "Alice Smith"); the real identity
  * shown and truncated with an ellipsis underneath is that address.
@@ -65,22 +65,13 @@ import { useTouch } from '@imapio/ui/hooks/use-touch'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'
-import { formatInitials } from '@/lib/format-address'
+import { accountName, formatInitials } from '@/lib/format-address'
 import { useInstallPrompt } from '@/lib/install-prompt'
 import { accountAddress } from '@/lib/account-address'
 import { cn } from '@imapio/ui/lib/utils'
 import { logout } from '@/lib/api'
 import { signOutDevice } from '@/lib/push'
 import type { AccountListItem } from '@imapio/api/types'
-
-/** Cosmetic-only display label derived from an email's local-part — not a real name
- * field (Imapio's `User` has none). "alice.smith@example.com" -> "Alice Smith". */
-function nameFromEmail(email: string): string {
-  const localPart = email.split('@')[0] ?? email
-  const words = localPart.split(/[._-]+/).filter(Boolean)
-  if (words.length === 0) return email
-  return words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' ')
-}
 
 export function NavUser() {
   const t = useT()
@@ -109,7 +100,7 @@ export function NavUser() {
     : session.status === 'authenticated'
       ? session.userId
       : ''
-  const activeName = nameFromEmail(activeEmail)
+  const activeName = accountName(activeEmail)
 
   async function handleSignOut() {
     setSigningOut(true)
@@ -284,7 +275,7 @@ export function NavUser() {
                   <div className="flex flex-col gap-1">
                     {otherAccounts.map((account) => {
                       const email = accountAddress(account)
-                      const name = nameFromEmail(email)
+                      const name = accountName(email)
                       return (
                         <DropdownMenuItem
                           key={account.id}
@@ -361,7 +352,7 @@ function TouchAccountRow({
   onSelect: () => void
 }) {
   const email = accountAddress(account)
-  const name = nameFromEmail(email)
+  const name = accountName(email)
   return (
     <li>
       <SidebarMenuButton

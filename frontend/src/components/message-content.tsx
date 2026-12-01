@@ -1,5 +1,5 @@
 /**
- * One message's body as the reading pane and a conversation card show it:
+ * One open message's body as the reading pane shows it:
  * the loading and error states, the remote-content bar, the body (HTML in a sandboxed
  * frame, or plain text), the attachments and the raw source, from `useMessageContent`.
  *
@@ -158,32 +158,12 @@ function useFitToWidth(frameRef: RefObject<HTMLIFrameElement | null>, srcDoc: st
   }, [frameRef, srcDoc, onFitted])
 }
 
-/** The message's HTML in a frame without scripts: links (forced to `target="_blank"`) open a
- * normal tab through `allow-popups-to-escape-sandbox`. It has the app's origin but nothing in it
- * runs, so its width can be read to fit the mail. The frame fills the reading column and scrolls
- * inside. Its canvas is transparent: the mail's white sheet ends where the mail ends. The frame's
- * scheme matches its document's (light, or dark for mail drawn in the theme's colours); a mismatch
- * makes browsers paint an opaque canvas behind the frame. */
-function MailFrame({ srcDoc, dark, adapt }: { srcDoc: string; dark: boolean; adapt: MailTheme | null }) {
-  const t = useT()
-  const frameRef = useRef<HTMLIFrameElement>(null)
-  const ready = useMailColours(frameRef, srcDoc, adapt)
-  useFitToWidth(frameRef, srcDoc)
-  return (
-    <iframe
-      ref={frameRef}
-      title={t('reading.content.frameTitle')}
-      srcDoc={srcDoc}
-      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-      className={cn('h-full w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light', !ready && 'invisible')}
-    />
-  )
-}
-
-/** The frame of a conversation card, as tall as its mail: a stack of cards
- * scrolls as one. Like compose's quote it has the app's origin but no scripts
- * (`allow-same-origin` without `allow-scripts`), so nothing in it runs and its height
- * can be read. */
+/** The message's HTML in a frame as tall as its mail, so the pane scrolls its messages as one.
+ * Links (forced to `target="_blank"`) open a normal tab through `allow-popups-to-escape-sandbox`.
+ * Like compose's quote it has the app's origin but no scripts (`allow-same-origin` without
+ * `allow-scripts`), so nothing in it runs and its size can be read to fit the mail. Its canvas is
+ * transparent, and its scheme matches its document's (light, or dark for mail drawn in the theme's
+ * colours); a mismatch makes browsers paint an opaque canvas behind the frame. */
 function FittedMailFrame({ srcDoc, dark, adapt }: { srcDoc: string; dark: boolean; adapt: MailTheme | null }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const ready = useMailColours(frameRef, srcDoc, adapt)
@@ -238,7 +218,7 @@ function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAc
   )
 }
 
-/** The quote toggle under a card's own words. */
+/** The quote toggle under a message's own words. */
 function QuoteToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
   const t = useT()
   return (
@@ -249,8 +229,9 @@ function QuoteToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void
       aria-label={shown ? t('reading.content.hideQuote') : t('reading.content.showQuote')}
       aria-expanded={shown}
       onClick={onToggle}
-      // Looks pressed while the quote shows; 44 px wide as well as tall on touch.
-      className="h-5 px-2 tracking-widest pointer-coarse:min-w-11 aria-expanded:bg-foreground/15 aria-expanded:text-foreground"
+      // Looks pressed while the quote shows. On touch it stays this small light pill, and an
+      // invisible margin around it makes the 44 px target.
+      className="relative h-5 px-2 tracking-widest after:absolute after:-inset-x-2 after:-inset-y-3 pointer-coarse:h-5 aria-expanded:bg-foreground/15 aria-expanded:text-foreground"
     >
       •••
     </Button>
@@ -259,9 +240,6 @@ function QuoteToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void
 
 export interface MessageBodyProps {
   content: MessageContent
-  /** `fill`: the reading pane's frame fills the column and scrolls inside; `fit`: a
-   * card's frame is as tall as its mail. */
-  frame?: 'fill' | 'fit'
   /** The message's trailing quote repeats another message of its conversation: it
    * hides behind `•••`. */
   foldQuote?: boolean
@@ -269,7 +247,7 @@ export interface MessageBodyProps {
 
 /** The loading and error states, the remote-content bar, the body, the attachments and
  * the raw source of `content`. */
-export function MessageBody({ content, frame = 'fill', foldQuote = false }: MessageBodyProps) {
+export function MessageBody({ content, foldQuote = false }: MessageBodyProps) {
   const { state, sanitized, attachments, showRemoteBar, sender, trustingFor, openKey, showRaw, raw } = content
   const [quoteShown, setQuoteShown] = useState(false)
   const t = useT()
@@ -354,52 +332,37 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
               }
             />
           )}
-          {/* HTML fills the column and scrolls in its frame, whose 8px body padding plus
-              `px-1` lines its text up with the header's; text keeps its height so the pane
-              scrolls instead of the text running under the attachments. A card's frame is
-              as tall as its mail. */}
-          {frame === 'fit' ? (
-            <div className={cn(state.body.kind === 'html' && sanitized !== null ? 'p-1' : 'p-3')}>
-              {state.body.kind === 'html' && sanitized !== null && shownDocument !== null ? (
-                <>
-                  <FittedMailFrame srcDoc={shownDocument} dark={sanitized.dark} adapt={sanitized.adapt} />
-                  {htmlSplit !== null && (
-                    <div className="px-2 pb-2">
-                      <QuoteToggle shown={quoteShown} onToggle={() => setQuoteShown((shown) => !shown)} />
-                    </div>
-                  )}
-                </>
-              ) : state.body.kind === 'text' ? (
-                textSplit !== null ? (
-                  <div className="flex flex-col items-start gap-2">
-                    <PlainTextBody text={textSplit.body} />
+          {/* The frame's 8px body padding plus `p-1` lines the mail's text up with the header's. */}
+          <div className={cn(state.body.kind === 'html' && sanitized !== null ? 'p-1' : 'p-3')}>
+            {state.body.kind === 'html' && sanitized !== null && shownDocument !== null ? (
+              <>
+                <FittedMailFrame srcDoc={shownDocument} dark={sanitized.dark} adapt={sanitized.adapt} />
+                {htmlSplit !== null && (
+                  <div className="px-2 pb-2">
                     <QuoteToggle shown={quoteShown} onToggle={() => setQuoteShown((shown) => !shown)} />
-                    {quoteShown && <PlainTextBody text={textSplit.quote} />}
                   </div>
-                ) : (
-                  <PlainTextBody text={state.body.text} />
-                )
-              ) : attachments.length > 0 ? null : (
-                <p className="text-sm text-muted-foreground">{t('reading.content.noContent')}</p>
-              )}
-            </div>
-          ) : (
-            <div className={cn('flex-1', state.body.kind === 'html' && sanitized !== null ? 'min-h-0 p-1' : 'p-3')}>
-              {state.body.kind === 'html' && sanitized !== null ? (
-                <MailFrame srcDoc={sanitized.document} dark={sanitized.dark} adapt={sanitized.adapt} />
-              ) : state.body.kind === 'text' ? (
+                )}
+              </>
+            ) : state.body.kind === 'text' ? (
+              textSplit !== null ? (
+                <div className="flex flex-col items-start gap-2">
+                  <PlainTextBody text={textSplit.body} />
+                  <QuoteToggle shown={quoteShown} onToggle={() => setQuoteShown((shown) => !shown)} />
+                  {quoteShown && <PlainTextBody text={textSplit.quote} />}
+                </div>
+              ) : (
                 <PlainTextBody text={state.body.text} />
-              ) : attachments.length > 0 ? null : (
-                <p className="text-sm text-muted-foreground">{t('reading.content.noContent')}</p>
-              )}
-            </div>
-          )}
+              )
+            ) : attachments.length > 0 ? null : (
+              <p className="text-sm text-muted-foreground">{t('reading.content.noContent')}</p>
+            )}
+          </div>
 
           {attachments.length > 0 && (
             <div className="flex flex-col gap-1.5 border-t p-3">
-              <h2 className="text-xs font-medium text-muted-foreground">
+              <h3 className="text-xs font-medium text-muted-foreground">
                 {t('reading.content.attachments', { count: attachments.length })}
-              </h2>
+              </h3>
               <ul className="flex flex-wrap gap-2">
                 {attachments.map((part) => {
                   const Icon = attachmentIcon(part.type, part.filename ?? null)

@@ -94,6 +94,10 @@ export function useMailboxShortcuts({
     // J/K: next/previous from anywhere on the mail screen, like the pane's arrows.
     onNextMessage: (held) => stepMessage(1, held),
     onPreviousMessage: (held) => stepMessage(-1, held),
+    // N/P/O: within the open conversation.
+    onNextInConversation: messageShown ? () => messageViewRef.current?.nextMessage() : undefined,
+    onPreviousInConversation: messageShown ? () => messageViewRef.current?.previousMessage() : undefined,
+    onToggleMessage: messageShown ? () => messageViewRef.current?.toggleMessage() : undefined,
     onEscape,
   })
 }

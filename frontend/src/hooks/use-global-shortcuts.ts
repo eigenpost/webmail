@@ -36,6 +36,12 @@ export interface GlobalShortcutHandlers {
   onNextMessage?: (held: boolean) => void
   /** `k`: the previous message. `held` while the key repeats. */
   onPreviousMessage?: (held: boolean) => void
+  /** `n`: the next message of the open conversation */
+  onNextInConversation?: () => void
+  /** `p`: the previous message of the open conversation */
+  onPreviousInConversation?: () => void
+  /** `o`: opens or folds that message */
+  onToggleMessage?: () => void
   /** Escape: close the topmost thing (compose, then the open message). Works with the
    * shortcuts preference off, and inside compose's fields. */
   onEscape?: () => void
@@ -152,6 +158,12 @@ function letterAction(handlers: GlobalShortcutHandlers, key: string, shift: bool
       return handlers.onSpam
     case 'z':
       return handlers.onUndo
+    case 'n':
+      return handlers.onNextInConversation
+    case 'p':
+      return handlers.onPreviousInConversation
+    case 'o':
+      return handlers.onToggleMessage
     case '/':
       return handlers.onFocusSearch
     default:
