@@ -2,7 +2,9 @@
  * The admin app's Settings pages, one per group (Access, Mail, Admin app): what the server file
  * holds, set here instead, one card per setting. Each card says where its value comes from; one set here
  * wins over the file's and applies at once, and Reset goes back to the file's value or the default.
- * Passwords are only ever replaced, never shown. Keys has a page of its own (`keys-card.tsx`).
+ * Passwords are only ever replaced, never shown. Keys has a page of its own (`keys-card.tsx`). Enter
+ * saves a card only once something changed, and sign-in lists that would refuse the administrator
+ * saving them can't be saved.
  */
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
@@ -34,10 +36,12 @@ import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-end
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { adminErrorText } from '@/use-admin'
 import { PatternList } from '@/pattern-list'
+import { refusingList } from '@/patterns'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
-import { hostOf, leftOutHost, type HostRules } from '@/admin-host-rules'
+import { hostOf, hostsErrorText, leftOutHost, type HostRules } from '@/admin-host-rules'
 import { Segmented } from '@/sections/admin-shared'
-import { useAppInfo } from '@/app-info-state'
+import { useAppInfo, useBundled } from '@/app-info-state'
+import { useDomains } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
 import { useOfflineReason } from '@/offline'
 import { useT, type TranslationKey } from '@/i18n'
@@ -201,6 +205,23 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
+/** What an allow or block entry looks like; addresses and domains, not words to translate. */
+const PATTERN_EXAMPLE = 'example.com, *.example.net, alice@example.org'
+
+/**
+ * The list that would refuse the signed-in administrator if `lists` were saved for sign-in, with the
+ * bundled server's domains allowed as the server allows them; `null` while who they are, or those
+ * domains, aren't known yet.
+ */
+function useLockout(lists: AccessLists, check: boolean): 'allow' | 'block' | null {
+  const address = useAdministratorAddress(null)
+  const bundled = useBundled()
+  const domains = useDomains().data
+  if (!check || address === null || address === '' || bundled === undefined) return null
+  if (bundled && domains === null) return null
+  return refusingList(lists, address, bundled ? (domains ?? []).map((entry) => entry.domain) : [])
+}
+
 function AccessCard({
   settingKey,
   title,
@@ -217,15 +238,21 @@ function AccessCard({
   const t = useT()
   const id = useId()
   const [value, setValue] = useState<AccessLists>(setting.value)
-  const { save, busy, error, field } = useSettingSave(settingKey, t(title), onSaved)
+  const [refused, setRefused] = useState({ allow: false, block: false })
+  const { save, busy, error, field, code, clearError } = useSettingSave(settingKey, t(title), onSaved)
   const dirty = !same(value, setting.value)
+  // Only sign-in can lock the administrator out; the server refuses such a save too.
+  const lockout = useLockout(value, settingKey === 'signIn')
+  const serverLockout = code === 'signin_locks_you_out' && (field === 'allow' || field === 'block') ? field : null
+  const lockedList = lockout ?? serverLockout
+  const reason = refused.allow || refused.block ? t('admin.patterns.fixEntry') : lockout !== null ? t('admin.settings.locksYouOut') : undefined
 
   return (
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        void save(value)
+        if (dirty && reason === undefined) void save(value)
       }}
     >
       <SettingCard
@@ -233,36 +260,80 @@ function AccessCard({
         title={t(title)}
         source={setting.source}
         fileSet={setting.fileSet}
-        error={error}
+        error={serverLockout === null ? error : null}
         errorField={field}
         onReset={onReset}
-        footer={<SaveOrTakeOver source={setting.source} busy={busy} dirty={dirty} onTakeOver={() => void save(setting.value)} />}
+        footer={<SaveOrTakeOver source={setting.source} busy={busy} dirty={dirty} reason={reason} onTakeOver={() => void save(setting.value)} />}
       >
-        <AccessFields value={value} onChange={setValue} disabled={busy} />
+        <AccessFields
+          value={value}
+          context={t(title)}
+          onChange={(next) => {
+            setValue(next)
+            if (serverLockout !== null) clearError()
+          }}
+          onRefusedChange={(list, entry) => setRefused((previous) => ({ ...previous, [list]: entry }))}
+          lockedList={lockedList}
+          disabled={busy}
+        />
       </SettingCard>
     </form>
   )
 }
 
-function AccessFields({ value, onChange, disabled }: { value: AccessLists; onChange: (value: AccessLists) => void; disabled?: boolean }) {
+function AccessFields({
+  value,
+  onChange,
+  context,
+  onRefusedChange,
+  lockedList = null,
+  disabled,
+  disabledReason,
+  emptyAllow,
+}: {
+  value: AccessLists
+  onChange: (value: AccessLists) => void
+  /** The card's title, so each list's name says whose it is. */
+  context: string
+  /** A list's field holds an entry it refused, or no longer does. */
+  onRefusedChange?: (list: 'allow' | 'block', refused: boolean) => void
+  /** The list that would sign the administrator out, said under it. */
+  lockedList?: 'allow' | 'block' | null
+  disabled?: boolean
+  disabledReason?: string
+  /** What an empty Allow means here, when not "Anyone". */
+  emptyAllow?: string
+}) {
   const t = useT()
+  const lockedText = t('admin.settings.locksYouOut')
   return (
     <>
       <PatternList
         label={t('admin.settings.allow')}
+        context={context}
         values={value.allow}
         onChange={(allow) => onChange({ ...value, allow })}
-        emptyText={t('admin.settings.allowEmpty')}
+        emptyText={emptyAllow ?? t('admin.settings.allowEmpty')}
         invalidText={t('admin.patterns.invalid')}
+        placeholder={PATTERN_EXAMPLE}
+        error={lockedList === 'allow' ? lockedText : undefined}
+        onInvalidChange={(refused) => onRefusedChange?.('allow', refused)}
         disabled={disabled}
+        disabledReason={disabledReason}
       />
       <PatternList
         label={t('admin.settings.block')}
+        context={context}
         values={value.block}
         onChange={(block) => onChange({ ...value, block })}
         emptyText={t('admin.settings.blockEmpty')}
         invalidText={t('admin.patterns.invalid')}
+        placeholder={PATTERN_EXAMPLE}
+        hint={t('admin.settings.blockWins')}
+        error={lockedList === 'block' ? lockedText : undefined}
+        onInvalidChange={(refused) => onRefusedChange?.('block', refused)}
         disabled={disabled}
+        disabledReason={disabledReason}
       />
     </>
   )
@@ -280,16 +351,18 @@ function AssistantsCard({
   const t = useT()
   const id = useId()
   const [value, setValue] = useState<AssistantsSetting>(setting.value)
+  const [refused, setRefused] = useState({ allow: false, block: false })
   const title = t('admin.settings.assistants.title')
   const { save, busy, error, field } = useSettingSave('assistants', title, onSaved)
   const dirty = !same(value, setting.value)
+  const reason = refused.allow || refused.block ? t('admin.patterns.fixEntry') : undefined
 
   return (
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        void save(value)
+        if (dirty && reason === undefined) void save(value)
       }}
     >
       <SettingCard
@@ -300,7 +373,7 @@ function AssistantsCard({
         error={error}
         errorField={field}
         onReset={onReset}
-        footer={<SaveOrTakeOver source={setting.source} busy={busy} dirty={dirty} onTakeOver={() => void save(setting.value)} />}
+        footer={<SaveOrTakeOver source={setting.source} busy={busy} dirty={dirty} reason={reason} onTakeOver={() => void save(setting.value)} />}
       >
         {/* The label is part of the target, so a finger has the whole row to hit. */}
         <div className="flex items-center gap-3 pointer-coarse:min-h-11">
@@ -311,13 +384,18 @@ function AssistantsCard({
             onCheckedChange={(enabled: boolean) => setValue({ ...value, enabled })}
           />
           <Label htmlFor={`${id}-enabled`} className="pointer-coarse:min-h-11 pointer-coarse:flex-1">
-            {t('admin.settings.assistants.enabled')}
+            {t('admin.settings.assistants.connect')}
           </Label>
         </div>
+        {/* Off, no assistant connects: the lists stay in view, unusable, saying why. */}
         <AccessFields
           value={{ allow: value.allow, block: value.block }}
+          context={title}
           onChange={(lists) => setValue({ ...value, ...lists })}
+          onRefusedChange={(list, entry) => setRefused((previous) => ({ ...previous, [list]: entry }))}
           disabled={busy || !value.enabled}
+          disabledReason={value.enabled ? undefined : t('admin.settings.assistants.off')}
+          emptyAllow={value.enabled ? undefined : t('admin.settings.assistants.noOne')}
         />
       </SettingCard>
     </form>
@@ -356,6 +434,7 @@ function WebmailCard({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!dirty) return
     const trimmed = url.trim()
     if (webmailUrlProblem(trimmed)) {
       setInvalid(true)
@@ -447,6 +526,8 @@ function SystemMailCard({
   const [replacing, setReplacing] = useState(!stored.passwordSet)
   const [testing, setTesting] = useState(false)
   const [test, setTest] = useState<SenderTest | null>(null)
+  // Set by Enter on an incomplete form: the fields still missing are marked from then on.
+  const [showMissing, setShowMissing] = useState(false)
   const title = t('admin.settings.systemMail.title')
   const { save, busy, error, field } = useSettingSave('systemMail', title, onSaved)
 
@@ -468,6 +549,11 @@ function SystemMailCard({
             ? 'admin.settings.systemMail.needPort'
             : null
   const complete = incomplete === null && endpointComplete(smtp)
+  const portMissing = !missingHost && !endpointPortValid(smtp)
+  const fromMarked = showMissing && missingFrom
+  const smtpMarked: 'host' | 'port' | undefined = !showMissing ? undefined : missingHost ? 'host' : portMissing ? 'port' : undefined
+  // Signing in over a plain connection sends the password as it is.
+  const plainPassword = mode === 'password' && smtp.tls === 'none' && (password !== '' || (stored.passwordSet && !replacing))
 
   /** The form as `PUT` and the test take it: no sign-in sends no user name and drops any password. */
   function body(): SystemMailUpdate {
@@ -485,7 +571,13 @@ function SystemMailCard({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!complete) return
+    if (!dirty) return
+    if (!complete) {
+      setShowMissing(true)
+      const first = missingFrom ? `${id}-from` : missingHost ? `${id}-smtp-host` : `${id}-smtp-port`
+      document.getElementById(first)?.focus()
+      return
+    }
     void save(body())
   }
 
@@ -570,10 +662,32 @@ function SystemMailCard({
             placeholder="Mail <no-reply@example.com>"
             value={from}
             disabled={busy}
+            aria-invalid={fromMarked || undefined}
+            aria-describedby={fromMarked ? `${id}-from-error` : undefined}
             onChange={(event) => setFrom(event.target.value)}
           />
+          {fromMarked && (
+            <p id={`${id}-from-error`} className="text-sm text-destructive">
+              {t('admin.settings.systemMail.needFrom')}
+            </p>
+          )}
         </div>
-        <EndpointFields id={`${id}-smtp`} part="smtp" value={smtp} onChange={setSmtp} disabled={busy} />
+        <div className="flex flex-col gap-1.5">
+          <EndpointFields
+            id={`${id}-smtp`}
+            part="smtp"
+            value={smtp}
+            onChange={setSmtp}
+            disabled={busy}
+            invalid={smtpMarked}
+            describedBy={`${id}-smtp-error`}
+          />
+          {smtpMarked !== undefined && (
+            <p id={`${id}-smtp-error`} className="text-sm text-destructive">
+              {t(smtpMarked === 'host' ? 'admin.settings.systemMail.needHost' : 'admin.settings.systemMail.needPort')}
+            </p>
+          )}
+        </div>
         <div className="flex flex-col gap-1.5">
           <span id={`${id}-signin`} className="text-sm font-medium">
             {t('admin.settings.systemMail.signIn')}
@@ -581,7 +695,6 @@ function SystemMailCard({
           <Segmented
             labelledBy={`${id}-signin`}
             value={mode}
-            stack
             options={[
               { value: 'password', label: t('admin.settings.systemMail.withPassword') },
               { value: 'none', label: t('admin.settings.systemMail.noSignIn') },
@@ -642,6 +755,11 @@ function SystemMailCard({
             </div>
           </div>
         )}
+        {plainPassword && (
+          <Notice tone="warning" role="status">
+            {t('admin.settings.systemMail.plainPassword')}
+          </Notice>
+        )}
       </SettingCard>
     </form>
   )
@@ -669,7 +787,7 @@ function AdminHostsCard({
   const [hosts, setHosts] = useState<string[]>(setting.value.hosts ?? [])
   const [confirming, setConfirming] = useState<string | null>(null)
   const title = t('admin.settings.adminHosts.title')
-  const { save, busy, error, field } = useSettingSave('adminHosts', title, onSaved)
+  const { save, busy, error, field } = useSettingSave('adminHosts', title, onSaved, (err, sent) => hostsErrorText(err, sent.hosts))
   const dirty = !same(hosts, setting.value.hosts ?? [])
   const empty = hosts.length === 0
 
@@ -678,7 +796,7 @@ function AdminHostsCard({
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        if (empty) return
+        if (empty || !dirty) return
         // A list without the host in use stops the admin app opening here: asked first.
         const missing = leftOutHost(hosts, rules)
         if (missing !== null) setConfirming(missing)
@@ -706,10 +824,12 @@ function AdminHostsCard({
       >
         <AdminHostsField hosts={hosts} rules={rules} onChange={setHosts} disabled={busy} />
         <AdminHostRecords hosts={hosts} addresses={addresses} heading="h3" />
-        <AdminHostReach hosts={setting.value.hosts ?? []} heading="h3" />
+        {/* The list as edited, so a new address is checked before it is saved, when it matters. */}
+        <AdminHostReach hosts={hosts} heading="h3" />
       </SettingCard>
       <LeaveOutDialog
         host={confirming}
+        hosts={hosts}
         onConfirm={async () => {
           // The card shows a failure, as for any other save.
           await save({ hosts })

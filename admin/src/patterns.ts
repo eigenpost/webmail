@@ -74,3 +74,64 @@ export function isPrivateAddress(address: string): boolean {
   const lower = address.toLowerCase()
   return lower === '::' || lower === '::1' || /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower) || lower.startsWith('::ffff:')
 }
+
+/**
+ * `*` in a pattern matches any run of characters, none included, within the part it is in; every
+ * other character matches itself.
+ */
+function glob(pattern: string, text: string): boolean {
+  let p = 0
+  let s = 0
+  let star = -1
+  let mark = 0
+  while (s < text.length) {
+    if (p < pattern.length && pattern[p] === '*') {
+      star = p
+      mark = s
+      p++
+    } else if (p < pattern.length && pattern[p] === text[s]) {
+      p++
+      s++
+    } else if (star >= 0) {
+      mark++
+      p = star + 1
+      s = mark
+    } else {
+      return false
+    }
+  }
+  while (p < pattern.length && pattern[p] === '*') p++
+  return p === pattern.length
+}
+
+/** A pattern split into its two parts; a bare domain stands for `*@domain`, so `*` alone matches everyone. */
+function partsOf(pattern: string): { local: string; domain: string } {
+  const lower = pattern.trim().toLowerCase()
+  const at = lower.indexOf('@')
+  return at === -1 ? { local: '*', domain: lower } : { local: lower.slice(0, at), domain: lower.slice(at + 1) }
+}
+
+/**
+ * Whether `pattern` from an allow or block list matches `address`, as the server decides it: the address
+ * trimmed and lower-cased first; something that isn't an address only matches a pattern for everyone.
+ */
+export function patternMatches(pattern: string, address: string): boolean {
+  const { local, domain } = partsOf(pattern)
+  const lower = address.trim().toLowerCase()
+  const at = lower.indexOf('@')
+  if (at <= 0 || at === lower.length - 1 || lower.indexOf('@', at + 1) !== -1) {
+    return local.replaceAll('*', '') === '' && domain.replaceAll('*', '') === ''
+  }
+  return glob(local, lower.slice(0, at)) && glob(domain, lower.slice(at + 1))
+}
+
+/**
+ * Which list refuses `address`: `block` wins; an empty allow list lets everyone else in, and so does one of
+ * `allowedDomains` (the bundled server's, allowed as if listed). `null` when the address may pass.
+ */
+export function refusingList(lists: { allow: readonly string[]; block: readonly string[] }, address: string, allowedDomains: readonly string[] = []): 'allow' | 'block' | null {
+  if (lists.block.some((pattern) => patternMatches(pattern, address))) return 'block'
+  if (lists.allow.length === 0) return null
+  if (allowedDomains.includes(domainOf(address.trim()))) return null
+  return lists.allow.some((pattern) => patternMatches(pattern, address)) ? null : 'allow'
+}

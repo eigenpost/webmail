@@ -221,6 +221,8 @@ export function RefreshButton({ loadedAt, loading, onRefresh }: { loadedAt: Date
         type="button"
         variant="outline"
         size="icon-sm"
+        // A phone gets the full tap size even with a fine pointer reported.
+        className="max-sm:size-11"
         aria-label={t('admin.refresh')}
         aria-disabled={loading || undefined}
         aria-busy={loading || undefined}

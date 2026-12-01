@@ -1,7 +1,7 @@
 /**
  * The mail servers card of Settings: the servers for any other domain and any per domain, each a line
  * with Edit and a menu holding Remove. Beside the mail server Imapio installed, these are for the domains
- * it doesn't serve, so the card is folded away until one is set here. A server is edited in a dialog:
+ * it doesn't serve, so the card is folded until one is set here. A server is edited in a dialog:
  * Test first, which names the one that doesn't answer and keeps saying so until a test passes; Save
  * there applies the change at once. Find fills the fields from a domain, found as setup finds a server
  * and already tested.
@@ -18,7 +18,9 @@ import { Notice } from '@imapio/ui/components/notice'
 import { Switch } from '@imapio/ui/components/switch'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
-import { CancelButton, ConfirmDialog, Disclosure } from '@/sections/admin-shared'
+import { useTouch } from '@imapio/ui/hooks/use-touch'
+import { cn } from '@imapio/ui/lib/utils'
+import { CancelButton, ConfirmDialog } from '@/sections/admin-shared'
 import { RowMenu } from '@/data-table'
 import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
 import { useBundled } from '@/app-info-state'
@@ -46,7 +48,10 @@ export function MailServersCard({
   const id = useId()
   const notify = useNotify()
   const value: MailServersSetting = { default: setting.value.default ?? null, domains: setting.value.domains ?? [] }
+  // What the dialog edits stays while it closes, so it isn't remounted and focus goes back to the button that opened it.
   const [editing, setEditing] = useState<Editing | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [opened, setOpened] = useState(0)
   const [removing, setRemoving] = useState<{ kind: 'default' } | { kind: 'domain'; domain: string } | null>(null)
   const [takingOver, setTakingOver] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -59,6 +64,12 @@ export function MailServersCard({
     const saved = await putSetting('mailServers', next)
     notify({ tone: 'success', text: t('admin.settings.saved', { setting: title }), startedAt })
     onSaved(saved)
+  }
+
+  function edit(next: Editing) {
+    setEditing(next)
+    setDialogOpen(true)
+    setOpened((count) => count + 1)
   }
 
   async function takeOver() {
@@ -101,7 +112,8 @@ export function MailServersCard({
     destructive: true,
   }
 
-  let card: ReactNode = (
+  // Beside the bundled server these are rarely needed: folded until one is set here.
+  const card: ReactNode = (
     <SettingCard
       id={id}
       title={title}
@@ -111,10 +123,21 @@ export function MailServersCard({
       error={error}
       onReset={onReset}
       reset={setHere ? resetWords : undefined}
+      fold={
+        bundled === true
+          ? {
+              defaultOpen: setHere,
+              summary:
+                value.domains.length === 0
+                  ? t('admin.settings.mailServers.countNone')
+                  : t('admin.settings.mailServers.count', { count: value.domains.length }),
+            }
+          : undefined
+      }
       footer={
         <>
           {setting.source === 'file' && <TakeOverButton busy={takingOver} onClick={() => void takeOver()} />}
-          <Button type="button" variant="outline" onClick={() => setEditing({ kind: 'new' })}>
+          <Button type="button" variant="outline" onClick={() => edit({ kind: 'new' })}>
             <PlusIcon data-icon="inline-start" />
             {t('admin.settings.mailServers.addDomain')}
           </Button>
@@ -150,7 +173,7 @@ export function MailServersCard({
                     ? t('admin.settings.mailServers.setFor', { name: row.label })
                     : t('admin.settings.mailServers.editFor', { name: row.label })
                 }
-                onClick={() => setEditing(row.edit)}
+                onClick={() => edit(row.edit)}
               >
                 {row.server === null ? t('admin.settings.mailServers.set') : t('admin.settings.mailServers.edit')}
               </Button>
@@ -171,38 +194,17 @@ export function MailServersCard({
     </SettingCard>
   )
 
-  // Beside the bundled server these are rarely needed: folded away until one is set here.
-  if (bundled === true) {
-    card = (
-      <Disclosure
-        defaultOpen={setHere}
-        label={
-          <>
-            {title}
-            <span aria-hidden>·</span>
-            <span className="tabular-nums">
-              {value.domains.length === 0
-                ? t('admin.settings.mailServers.countNone')
-                : t('admin.settings.mailServers.count', { count: value.domains.length })}
-            </span>
-          </>
-        }
-      >
-        {card}
-      </Disclosure>
-    )
-  }
-
   return (
     <>
       {card}
 
       <ServerDialog
-        key={editing === null ? 'closed' : JSON.stringify(editing)}
+        key={opened}
+        open={dialogOpen}
         editing={editing}
         server={editedServer}
         takenDomains={value.domains.map((entry) => entry.domain)}
-        onClose={() => setEditing(null)}
+        onClose={() => setDialogOpen(false)}
         onSave={async (domain, server) => {
           if (editing === null) return
           if (editing.kind === 'default') await store({ ...value, default: server })
@@ -232,24 +234,30 @@ export function MailServersCard({
   )
 }
 
-/** A server's IMAP and SMTP lines, each wrapping only between its parts. */
+/** A server's IMAP, SMTP and, when it has one, Sieve lines, each wrapping only between its parts. */
 function ServerLines({ server }: { server: MailServer }) {
   const t = useT()
-  return (['imap', 'smtp'] as const).map((part) => (
-    <span key={part} className="flex min-w-0 gap-1">
-      <span className="shrink-0">{t(PART_NAME[part])}</span>
-      <EndpointText endpoint={server[part]} />
-    </span>
-  ))
+  return (['imap', 'smtp', 'sieve'] as const).map((part) => {
+    const endpoint = server[part]
+    if (endpoint === null) return null
+    return (
+      <span key={part} className="flex min-w-0 gap-1">
+        <span className="shrink-0">{t(PART_NAME[part])}</span>
+        <EndpointText endpoint={endpoint} />
+      </span>
+    )
+  })
 }
 
 function ServerDialog({
+  open,
   editing,
   server,
   takenDomains,
   onClose,
   onSave,
 }: {
+  open: boolean
   editing: Editing | null
   server: MailServer | null
   takenDomains: string[]
@@ -272,6 +280,8 @@ function ServerDialog({
   const [findError, setFindError] = useState<string | null>(null)
 
   const offlineReason = useOfflineReason()
+  // A phone's keyboard would cover the dialog as it opens: the field is focused only where there is no keyboard to open.
+  const touch = useTouch()
   const forDomain = editing?.kind === 'domain' || editing?.kind === 'new'
   const current: MailServer = { imap, smtp, sieve }
   const complete = endpointComplete(imap) && endpointComplete(smtp) && (sieve === null || endpointComplete(sieve))
@@ -351,7 +361,7 @@ function ServerDialog({
     editing?.kind === 'default'
       ? t('admin.settings.mailServers.defaultTitle')
       : editing?.kind === 'domain'
-        ? editing.domain
+        ? t('admin.settings.mailServers.domainTitle', { domain: editing.domain })
         : t('admin.settings.mailServers.addDomain')
 
   const typedDomain = (forDomain ? domain : findDomain).trim()
@@ -361,7 +371,7 @@ function ServerDialog({
 
   return (
     <Dialog
-      open={editing !== null}
+      open={open}
       onOpenChange={(open) => {
         if (!open && busy === null) onClose()
       }}
@@ -377,7 +387,7 @@ function ServerDialog({
               <Input
                 id={`${id}-domain`}
                 dir="ltr"
-                autoFocus={forDomain}
+                autoFocus={forDomain && !touch}
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}
@@ -444,6 +454,7 @@ function ServerDialog({
           {sieve !== null && (
             <EndpointFields
               part="sieve"
+              legendHidden
               value={sieve}
               invalid={failedPart === 'sieve'}
               describedBy={`${id}-test-failed`}
@@ -469,9 +480,16 @@ function ServerDialog({
         </form>
         <DialogFooter>
           <CancelButton disabled={busy !== null} />
-          {/* Test comes first and leads until it passes; then Save does. */}
+          {/* Test comes first and leads until it passes; then Save does. On a phone the buttons stack with the
+              leading one on top. */}
           <UnavailableIf reason={unavailable}>
-            <Button type="button" variant={passed ? 'outline' : 'default'} disabled={busy !== null} onClick={() => void runTest()}>
+            <Button
+              type="button"
+              variant={passed ? 'outline' : 'default'}
+              className={cn(!passed && 'max-sm:order-1')}
+              disabled={busy !== null}
+              onClick={() => void runTest()}
+            >
               {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
             </Button>
           </UnavailableIf>

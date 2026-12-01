@@ -1,13 +1,15 @@
 /**
  * A list of names edited as chips: each with its own Remove, and a field to add more. Typing a comma,
- * a space or Enter adds what's typed; a pasted list adds every entry. Used for who may sign in, add
- * mailboxes or connect assistants, and for host names.
+ * a space or Enter adds what's typed; a pasted list adds every entry. Enter never submits the form
+ * around it, and Backspace never removes a chip: only its own Remove does. Used for who may sign in,
+ * add mailboxes or connect assistants, and for host names.
  */
-import { useId, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useEffect, useEffectEvent, useId, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { XIcon } from 'lucide-react'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useT } from '@/i18n'
 import { isPattern } from '@/patterns'
 
@@ -21,8 +23,13 @@ export function PatternList({
   marked,
   markLabel,
   disabled,
+  disabledReason,
   autoFocus,
   error,
+  placeholder,
+  hint,
+  context,
+  onInvalidChange,
 }: {
   label: string
   values: readonly string[]
@@ -36,14 +43,32 @@ export function PatternList({
   marked?: string
   markLabel?: string
   disabled?: boolean
+  /** Why the list can't be edited while `disabled`, shown under it. */
+  disabledReason?: string
   autoFocus?: boolean
   /** The server's refusal of the list as a whole, shown under it until the list changes. */
   error?: string
+  /** What an entry looks like, in the empty field. */
+  placeholder?: string
+  /** A short rule of the list, under it. */
+  hint?: string
+  /** What the list belongs to, added to its name for screen readers where several lists share a label. */
+  context?: string
+  /** Whether the field holds an entry the list refused, so the form can hold Save until it's fixed. */
+  onInvalidChange?: (invalid: boolean) => void
 }) {
   const t = useT()
   const id = useId()
   const [draft, setDraft] = useState('')
   const [invalid, setInvalid] = useState<string | null>(null)
+  const name = context === undefined ? label : t('admin.patterns.inContext', { label, context })
+  const reason = disabled ? disabledReason : undefined
+  const message = invalid !== null ? invalidText : (error ?? reason)
+  const messageTone = invalid !== null || error !== undefined ? 'text-destructive' : 'text-muted-foreground'
+
+  const refused = invalid !== null
+  const reportInvalid = useEffectEvent((value: boolean) => onInvalidChange?.(value))
+  useEffect(() => reportInvalid(refused), [refused])
 
   /** Adds each entry of `text`; anything invalid stays in the field to be fixed. */
   function add(text: string): boolean {
@@ -51,7 +76,10 @@ export function PatternList({
       .split(/[\s,;]+/)
       .map((entry) => entry.trim().toLowerCase())
       .filter(Boolean)
-    if (entries.length === 0) return true
+    if (entries.length === 0) {
+      setInvalid(null)
+      return true
+    }
     const bad = entries.filter((entry) => !valid(entry))
     const next = [...values]
     for (const entry of entries) {
@@ -65,11 +93,9 @@ export function PatternList({
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Enter' || event.key === ',' || event.key === ' ') {
-      if (draft.trim() === '' && event.key === 'Enter') return
+      // Enter adds what's typed and never saves the form around the list, even with nothing typed.
       event.preventDefault()
-      add(draft)
-    } else if (event.key === 'Backspace' && draft === '' && values.length > 0) {
-      onChange(values.slice(0, -1))
+      if (draft.trim() !== '') add(draft)
     }
   }
 
@@ -85,13 +111,14 @@ export function PatternList({
       <Label htmlFor={`${id}-input`}>{label}</Label>
       {values.length === 0 && emptyText !== undefined && <p className="text-sm text-muted-foreground">{emptyText}</p>}
       {values.length > 0 && (
-        <ul aria-label={label} className="flex flex-wrap gap-1.5">
+        <ul aria-label={name} className="flex flex-wrap gap-1.5">
           {values.map((value) => (
             <li
               key={value}
               className="flex max-w-full min-w-0 items-center gap-0.5 rounded-md bg-muted py-0.5 ps-2 pe-0.5 text-sm"
             >
-              <span dir="ltr" className="min-w-0 truncate font-mono text-xs" title={value}>
+              {/* A long name wraps rather than hiding behind a hover a finger can't make. */}
+              <span dir="ltr" className="min-w-0 font-mono text-xs break-all">
                 {value}
               </span>
               {value === marked && markLabel !== undefined && (
@@ -121,10 +148,12 @@ export function PatternList({
           spellCheck={false}
           autoFocus={autoFocus}
           disabled={disabled}
+          placeholder={placeholder}
           className="min-w-0 flex-1 font-mono"
           value={draft}
+          aria-label={t('admin.patterns.addTo', { list: name })}
           aria-invalid={invalid !== null || error !== undefined}
-          aria-describedby={invalid !== null || error !== undefined ? `${id}-error` : undefined}
+          aria-describedby={[message !== undefined ? `${id}-message` : null, hint !== undefined ? `${id}-hint` : null].filter(Boolean).join(' ') || undefined}
           onChange={(event) => {
             setDraft(event.target.value)
             setInvalid(null)
@@ -136,13 +165,20 @@ export function PatternList({
             if (draft.trim() !== '') add(draft)
           }}
         />
-        <Button type="button" variant="outline" disabled={disabled || draft.trim() === ''} onClick={() => add(draft)}>
-          {t('admin.patterns.add')}
-        </Button>
+        <UnavailableIf reason={disabled ? reason : draft.trim() === '' ? t('admin.patterns.typeFirst') : undefined}>
+          <Button type="button" variant="outline" disabled={disabled && reason === undefined} onClick={() => add(draft)}>
+            {t('admin.patterns.add')}
+          </Button>
+        </UnavailableIf>
       </div>
-      {(invalid !== null || error !== undefined) && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
-          {invalid !== null ? invalidText : error}
+      {message !== undefined && (
+        <p id={`${id}-message`} role={invalid !== null || error !== undefined ? 'alert' : undefined} className={`text-sm ${messageTone}`}>
+          {message}
+        </p>
+      )}
+      {hint !== undefined && (
+        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+          {hint}
         </p>
       )}
     </div>

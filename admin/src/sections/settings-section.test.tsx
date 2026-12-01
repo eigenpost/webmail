@@ -19,7 +19,7 @@ import {
   testMailServer,
 } from '@imapio/api'
 import type { MailServer, OperatorSettingKey, OperatorSettings } from '@imapio/api/types'
-import { domain, openOn, renderPage } from '@/test-render'
+import { domain, externalAccounts, openOn, renderPage } from '@/test-render'
 import { AccessSettingsSection, AdminAppSettingsSection, MailSettingsSection } from '@/sections/settings-section'
 import { KeysSection } from '@/sections/keys-section'
 
@@ -44,6 +44,7 @@ function settings(): OperatorSettings {
       fileSet: true,
     },
     adminHosts: { value: { hosts: ['admin.example.org'] }, source: 'dashboard', fileSet: false },
+    externalAccounts: externalAccounts(),
   }
 }
 
@@ -61,7 +62,7 @@ beforeEach(() => {
   openOn('https://admin.example.org/settings')
   vi.mocked(listDomains).mockResolvedValue([domain('example.org')])
   vi.mocked(getSettings).mockResolvedValue(settings())
-  vi.mocked(listKeys).mockResolvedValue({ keys: [{ id: 'k2', createdAt: '2026-11-30T10:00:00Z', active: true }, { id: 'k1', createdAt: '2026-01-01T10:00:00Z', active: false }], resealing: false })
+  vi.mocked(listKeys).mockResolvedValue({ keys: [{ id: 'k2', createdAt: '2026-11-30T10:00:00Z', active: true }, { id: 'k1', createdAt: '2026-01-01T10:00:00Z', active: false }], resealing: false, resealFailed: false })
   vi.mocked(checkAdminHosts).mockResolvedValue([{ host: 'admin.example.org', ok: true, addresses: ['203.0.113.10'] }])
   // Whether an admin host reaches this server is asked of the host itself.
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null)))
@@ -98,7 +99,7 @@ describe('Settings: the cards', () => {
     for (const [page, title, cards] of [
       ['access', 'Access', ['Who may sign in', 'Mailboxes people may add', 'Assistants']],
       ['mail', 'Mail', ['Webmail address', 'Emails Imapio sends', 'Mail servers']],
-      ['adminApp', 'Admin app', ['Admin app addresses']],
+      ['adminApp', 'Admin app', ['Addresses']],
     ] as const) {
       const { unmount } = render({ page })
       expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
@@ -122,7 +123,7 @@ describe('Settings: the cards', () => {
     // A list with entries shows them, not its empty meaning.
     const signIn = await card('Who may sign in')
     expect(within(signIn).queryByText('Anyone')).not.toBeInTheDocument()
-    expect(within(signIn).getByRole('list', { name: 'Allow' })).toHaveTextContent('example.org')
+    expect(within(signIn).getByRole('list', { name: 'Allow, Who may sign in' })).toHaveTextContent('example.org')
   })
 
   it('enables Save only once the card changed, then saves its value', async () => {
@@ -134,7 +135,7 @@ describe('Settings: the cards', () => {
     // The file's value, unchanged, is taken over rather than saved.
     const signIn = await card('Who may sign in')
     expect(within(signIn).getByRole('button', { name: 'Set here' })).toBeInTheDocument()
-    await user.type(within(signIn).getByRole('textbox', { name: 'Allow' }), 'example.net{Enter}')
+    await user.type(within(signIn).getByRole('textbox', { name: 'Add to Allow, Who may sign in' }), 'example.net{Enter}')
     const save = within(signIn).getByRole('button', { name: 'Save' })
     expect(save).not.toHaveAttribute('aria-disabled')
     await user.click(save)
@@ -147,23 +148,19 @@ describe('Settings: the cards', () => {
     const user = setup()
     render()
     const signIn = await card('Who may sign in')
-    await user.type(within(signIn).getByRole('textbox', { name: 'Block' }), 'not_a_domain{Enter}')
+    await user.type(within(signIn).getByRole('textbox', { name: 'Add to Block, Who may sign in' }), 'not_a_domain{Enter}')
     expect(within(signIn).getByRole('alert')).toHaveTextContent('Use a domain, *.domain or an address.')
     expect(within(signIn).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
 
-  it('offers Reset disabled in the card’s menu, with the reason, for a value not set here', async () => {
-    const user = setup()
+  it('offers the card’s menu disabled, with the reason, for a value not set here', async () => {
     render()
-    await user.click(within(await card('Who may sign in')).getByRole('button', { name: 'Actions for Who may sign in' }))
-    const fromFile = await screen.findByRole('menuitem', { name: /^Use the server file's value/ })
+    const fromFile = within(await card('Who may sign in')).getByRole('button', { name: 'Actions for Who may sign in' })
     expect(fromFile).toHaveAttribute('aria-disabled', 'true')
-    expect(fromFile).toHaveAccessibleDescription("Already the server file's value")
-    await user.keyboard('{Escape}')
-    await user.click(within(await card('Mailboxes people may add')).getByRole('button', { name: 'Actions for Mailboxes people may add' }))
-    const asDefault = await screen.findByRole('menuitem', { name: /^Reset to default/ })
+    expect(fromFile).toHaveAccessibleDescription("Nothing to reset: already the server file's value")
+    const asDefault = within(await card('Mailboxes people may add')).getByRole('button', { name: 'Actions for Mailboxes people may add' })
     expect(asDefault).toHaveAttribute('aria-disabled', 'true')
-    expect(asDefault).toHaveAccessibleDescription('Already the default')
+    expect(asDefault).toHaveAccessibleDescription('Nothing to reset: already the default')
   })
 
   it('names what a dashboard value resets to: the server file’s value, or the default', async () => {
@@ -172,7 +169,7 @@ describe('Settings: the cards', () => {
     await user.click(within(await card('Emails Imapio sends')).getByRole('button', { name: 'Actions for Emails Imapio sends' }))
     expect(await screen.findByRole('menuitem', { name: "Use the server file's value" })).not.toHaveAttribute('aria-disabled')
     await user.keyboard('{Escape}')
-    await user.click(within(await card('Admin app addresses')).getByRole('button', { name: 'Actions for Admin app addresses' }))
+    await user.click(within(await card('Addresses')).getByRole('button', { name: 'Actions for Addresses' }))
     expect(await screen.findByRole('menuitem', { name: 'Reset to default' })).not.toHaveAttribute('aria-disabled')
   })
 
@@ -194,8 +191,8 @@ describe('Settings: the cards', () => {
     const user = setup()
     render()
     const assistants = await card('Assistants')
-    await user.click(within(assistants).getByRole('switch', { name: 'Assistants on' }))
-    expect(within(assistants).getByRole('textbox', { name: 'Allow' })).toBeDisabled()
+    await user.click(within(assistants).getByRole('switch', { name: 'Let assistants connect' }))
+    expect(within(assistants).getByRole('textbox', { name: 'Add to Allow, Assistants' })).toBeDisabled()
     await user.click(within(assistants).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalledWith('assistants', { enabled: false, allow: [], block: [] }))
   })
@@ -239,7 +236,7 @@ describe('Settings: mail servers', () => {
     vi.mocked(testMailServer).mockResolvedValue({ ok: false, which: 'smtp' })
     render()
     await user.click(within(await card('Mail servers')).getByRole('button', { name: 'Edit mail servers for example.net' }))
-    const dialog = await screen.findByRole('dialog', { name: 'example.net' })
+    const dialog = await screen.findByRole('dialog', { name: 'Mail servers for example.net' })
     // Test comes before Save.
     const buttons = within(dialog).getAllByRole('button').map((button) => button.textContent)
     expect(buttons.indexOf('Test')).toBeLessThan(buttons.indexOf('Save'))
@@ -312,9 +309,9 @@ describe('Settings: the admin app’s addresses', () => {
   it('tags the host in use and asks before saving a list without it', async () => {
     const user = setup()
     render()
-    const hosts = await card('Admin app addresses')
-    expect(within(hosts).getByRole('list', { name: 'Hosts' })).toHaveTextContent('admin.example.orgThis page')
-    await user.type(within(hosts).getByRole('textbox', { name: 'Hosts' }), 'panel.example.org{Enter}')
+    const hosts = await card('Addresses')
+    expect(within(hosts).getByRole('list', { name: 'Addresses' })).toHaveTextContent('admin.example.orgThis page')
+    await user.type(within(hosts).getByRole('textbox', { name: 'Add to Addresses' }), 'panel.example.org{Enter}')
     await user.click(within(hosts).getByRole('button', { name: 'Remove admin.example.org' }))
     await user.click(within(hosts).getByRole('button', { name: 'Save' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Leave out admin.example.org?' })
@@ -327,18 +324,18 @@ describe('Settings: the admin app’s addresses', () => {
   it('refuses to save an empty list, saying why', async () => {
     const user = setup()
     render()
-    const hosts = await card('Admin app addresses')
+    const hosts = await card('Addresses')
     await user.click(within(hosts).getByRole('button', { name: 'Remove admin.example.org' }))
     const save = within(hosts).getByRole('button', { name: 'Save' })
     expect(save).toHaveAttribute('aria-disabled', 'true')
-    expect(save).toHaveAccessibleDescription('Add a host name')
+    expect(save).toHaveAccessibleDescription('Add an address')
   })
 
   it('shows the records a new name needs, from the server’s public address, never for a private name or the host in use', async () => {
     const user = setup()
     render()
-    const hosts = await card('Admin app addresses')
-    await user.type(within(hosts).getByRole('textbox', { name: 'Hosts' }), 'panel.example.org admin.localhost{Enter}')
+    const hosts = await card('Addresses')
+    await user.type(within(hosts).getByRole('textbox', { name: 'Add to Addresses' }), 'panel.example.org admin.localhost{Enter}')
     const records = within(hosts).getByRole('region', { name: 'DNS records' })
     expect(within(records).getAllByRole('listitem')).toHaveLength(1)
     expect(records).toHaveTextContent('panel.example.org')
@@ -360,11 +357,11 @@ describe('Settings: the admin app’s addresses', () => {
       }),
     )
     render()
-    const status = within(await card('Admin app addresses')).getByRole('region', { name: 'Status' })
+    const status = within(await card('Addresses')).getByRole('region', { name: 'Reaches this server' })
     const rows = within(status).getAllByRole('listitem')
     await waitFor(() => expect(rows[0]).toHaveTextContent('Points here'))
     await waitFor(() => expect(rows[0]).toHaveTextContent('Reachable'))
-    await waitFor(() => expect(rows[1]).toHaveTextContent('Points elsewhere:198.51.100.1'))
+    await waitFor(() => expect(rows[1]).toHaveTextContent('Points elsewhere198.51.100.1'))
     await waitFor(() => expect(rows[1]).toHaveTextContent('Not reachable yet'))
     expect(checkAdminHosts).toHaveBeenCalledWith(['admin.example.org', 'panel.example.org'])
   })
@@ -376,8 +373,8 @@ describe('Settings: keys', () => {
     const keys = document.body
     const list = await within(keys).findByRole('list', { name: 'Keys' })
     const items = within(list).getAllByRole('listitem')
-    expect(items[0]).toHaveTextContent(/Created.*k2.*Active/)
-    expect(items[1]).toHaveTextContent(/Created.*k1.*Retired/)
+    expect(items[0]).toHaveTextContent(/Added.*k2.*Active/)
+    expect(items[1]).toHaveTextContent(/Added.*k1.*Older/)
   })
 
   it('rotates after a confirm that says what happens to stored secrets', async () => {
@@ -388,7 +385,7 @@ describe('Settings: keys', () => {
     await within(keys).findByRole('list', { name: 'Keys' })
     await user.click(within(keys).getByRole('button', { name: 'Rotate' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Rotate the keys?' })
-    expect(dialog).toHaveTextContent('Stored secrets are resealed with the new key; the old key stays until then.')
+    expect(dialog).toHaveTextContent('Stored secrets are resealed with the new key; the old key stays until then. Back up the keyset afterwards')
     expect(rotateKeys).not.toHaveBeenCalled()
     await user.click(within(dialog).getByRole('button', { name: 'Rotate' }))
     await waitFor(() => expect(rotateKeys).toHaveBeenCalled())
@@ -396,12 +393,12 @@ describe('Settings: keys', () => {
   })
 
   it('offers Rotate disabled while secrets are being resealed', async () => {
-    vi.mocked(listKeys).mockResolvedValue({ keys: [{ id: 'k2', createdAt: '2026-11-30T10:00:00Z', active: true }], resealing: true })
+    vi.mocked(listKeys).mockResolvedValue({ keys: [{ id: 'k2', createdAt: '2026-11-30T10:00:00Z', active: true }], resealing: true, resealFailed: false })
     render({ page: 'keys' })
     const keys = document.body
     await within(keys).findByRole('list', { name: 'Keys' })
     const rotate = within(keys).getByRole('button', { name: 'Rotate' })
     expect(rotate).toHaveAttribute('aria-disabled', 'true')
-    expect(rotate).toHaveAccessibleDescription('Resealing')
+    expect(rotate).toHaveAccessibleDescription('Resealing must finish first')
   })
 })

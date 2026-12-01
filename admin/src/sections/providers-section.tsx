@@ -1,15 +1,21 @@
 /**
- * The admin app's External accounts page: Google and Microsoft sign-in set up from here, as numbered
+ * The admin app's External accounts page: every mail service outside this install whose accounts people
+ * may use here, each on by default, with where its accounts may sign in and whether they may be added,
+ * saved one service at a time. Google and Microsoft sign-in is also set up from here, as numbered
  * steps: open the provider's console, copy the redirect addresses into it, paste the client id and
  * secret (and Microsoft's tenant) back, test, then save. Save waits for a passing test; a refused id or
  * secret is named on its field. The last step is a note to copy for each client's IT administrator, who
- * allows the app in their organization. A provider set up shows how it stands, the note, and the steps
- * folded under Change. The secret is write-only: once set, the card says when, with Replace. Every button
+ * allows the app in their organization. A provider shows whether it is set up, its settings and the note
+ * folded under Details, and the steps under Change. The secret is write-only: once set, the card says when, with Replace. Every button
  * that can't be used says why beside it.
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRightIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
-import { AdminListSkeleton, AdminLoadError, CopyButton, Disclosure, Facts, Page, PageHeader, Segmented, StatusBadge } from '@/sections/admin-shared'
+import { AdminListSkeleton, AdminLoadError, ConfirmDialog, CopyButton, Disclosure, Facts, Page, PageHeader, Segmented, StatusBadge } from '@/sections/admin-shared'
+import { RowMenu, UnavailableItem } from '@/data-table'
+import { ChipPicker } from '@/chip-picker'
+import { useDomains } from '@/domains-state'
+import { useSettingSave } from '@/sections/settings-save'
 import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import {
   AlertDialog,
@@ -22,17 +28,31 @@ import {
 } from '@imapio/ui/components/alert-dialog'
 import { Button, buttonVariants } from '@imapio/ui/components/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@imapio/ui/components/card'
+import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
+import { Switch } from '@imapio/ui/components/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useOfflineReason } from '@/offline'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
-import { ApiError, deleteProvider, listProviders, putProvider, testProvider } from '@imapio/api'
-import type { AdminProvider, AdminSettingSource, ProviderProblem, ProviderSettings, SignInProvider } from '@imapio/api/types'
+import { ApiError, deleteProvider, getSettings, listProviders, putProvider, resetSetting, testProvider } from '@imapio/api'
+import type {
+  AdminProvider,
+  AdminSettingSource,
+  ExternalAccountsSetting,
+  ExternalService,
+  ExternalServiceRule,
+  ExternalSignInMode,
+  ProviderProblem,
+  ProviderSettings,
+  Setting,
+  SettingSource,
+  SignInProvider,
+} from '@imapio/api/types'
 import { formatFullDate } from '@imapio/i18n/format-date'
 import { SIGN_IN_PROVIDERS } from '@imapio/session/provider-sign-in'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
@@ -154,46 +174,287 @@ function AdminNote({ text }: { text: string }) {
 
 export function ProvidersSection() {
   const t = useT()
-  const { data, error, reload, loading } = useAdminLoad(listProviders)
+  const settings = useAdminLoad(getSettings)
+  const providers = useAdminLoad(listProviders)
+  // A save or reset answers the setting as it now stands; it stands in for the loaded one from then on.
+  const [current, setCurrent] = useState<Setting<ExternalAccountsSetting> | null>(null)
+  const [resetOpen, setResetOpen] = useState(false)
+  const setting = current ?? settings.data?.externalAccounts ?? null
+  const error = settings.error ?? providers.error
+
+  async function reset() {
+    await resetSetting('externalAccounts')
+    const fresh = await getSettings()
+    setCurrent(fresh.externalAccounts)
+  }
+
+  const title = t('admin.section.providers')
+  const resetText: TranslationKey = setting?.fileSet ? 'admin.settings.resetToFile' : 'admin.settings.resetToDefault'
 
   return (
     <Page width="form">
-      <PageHeader title={t('admin.section.providers')} />
+      <PageHeader title={title}>
+        {setting !== null && (
+          <>
+            <StatusBadge tone="neutral">{t(SETTING_SOURCE_TEXT[setting.source])}</StatusBadge>
+            <RowMenu label={t('admin.actionsFor', { name: title })}>
+              {setting.source === 'dashboard' ? (
+                <DropdownMenuItem onClick={() => setResetOpen(true)}>{t(resetText)}</DropdownMenuItem>
+              ) : (
+                <UnavailableItem reason={t(setting.source === 'file' ? 'admin.settings.alreadyFile' : 'admin.settings.alreadyDefault')}>
+                  {t(resetText)}
+                </UnavailableItem>
+              )}
+            </RowMenu>
+          </>
+        )}
+      </PageHeader>
 
-      {error !== null && <AdminLoadError error={error} fallback="admin.providers.loadFailed" onRetry={reload} />}
-      {data === null && error === null && <AdminListSkeleton rows={2} />}
+      {error !== null && (
+        <AdminLoadError
+          error={error}
+          fallback="admin.providers.loadFailed"
+          onRetry={() => {
+            if (settings.error !== null) settings.reload()
+            if (providers.error !== null) providers.reload()
+          }}
+        />
+      )}
+      {(setting === null || providers.data === null) && error === null && <AdminListSkeleton rows={4} />}
 
-      {data !== null && (
+      {setting !== null && providers.data !== null && (
         <div className="flex flex-col gap-4">
-          {SIGN_IN_PROVIDERS.map((provider) => {
-            const settings = data.find((item) => item.provider === provider)
-            if (settings === undefined) {
-              return (
-                <Card key={provider}>
-                  <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
-                    <CardTitle>
-                      <h2>{t(PROVIDER_NAME[provider])}</h2>
-                    </CardTitle>
-                    <StatusBadge tone="neutral">{t('admin.source.none')}</StatusBadge>
-                    <span className="ms-auto flex items-center gap-2">
-                      <span id={`${provider}-unavailable`} className="text-xs text-muted-foreground">
-                        {t('admin.providers.unavailable')}
-                      </span>
-                      <Button type="button" variant="outline" size="sm" disabled aria-describedby={`${provider}-unavailable`}>
-                        {t('admin.providers.setUp')}
-                      </Button>
-                    </span>
-                  </CardHeader>
-                </Card>
-              )
-            }
+          {EXTERNAL_SERVICES.map((service) => {
+            const rule = setting.value.services[service] ?? DEFAULT_RULE
             return (
-              <ProviderCard key={provider} settings={settings} reloading={loading} onChanged={reload} />
+              <ServiceCard
+                // A save elsewhere on the page leaves this card's unsaved changes alone; its own fresh value starts it over.
+                key={`${service}-${JSON.stringify(rule)}`}
+                service={service}
+                rule={rule}
+                providers={providers.data ?? []}
+                reloadingProviders={providers.loading}
+                onProvidersChanged={providers.reload}
+                onSaved={setCurrent}
+              />
             )
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={resetOpen}
+        title={t(setting?.fileSet ? 'admin.settings.resetToFileTitle' : 'admin.settings.resetToDefaultTitle', { setting: title })}
+        confirm={t(resetText)}
+        destructive={false}
+        failed="admin.settings.resetFailed"
+        onConfirm={reset}
+        onClose={() => setResetOpen(false)}
+      />
     </Page>
+  )
+}
+
+/** The order the contract lists them in. */
+const EXTERNAL_SERVICES: readonly ExternalService[] = ['google', 'microsoft', 'yahoo', 'icloud', 'fastmail', 'zoho', 'aol', 'gmx']
+
+/** Names of companies and products: the same in every language. */
+const SERVICE_NAME: Record<ExternalService, string> = {
+  google: 'Google',
+  microsoft: 'Microsoft',
+  yahoo: 'Yahoo',
+  icloud: 'iCloud',
+  fastmail: 'Fastmail',
+  zoho: 'Zoho',
+  aol: 'AOL',
+  gmx: 'GMX',
+}
+
+/** The addresses a service is known by, for recognising it at a glance; not the full list. */
+const SERVICE_ADDRESSES: Record<ExternalService, string> = {
+  google: 'gmail.com, googlemail.com',
+  microsoft: 'outlook.com, hotmail.com, live.com, msn.com',
+  yahoo: 'yahoo.com, ymail.com, rocketmail.com',
+  icloud: 'icloud.com, me.com, mac.com',
+  fastmail: 'fastmail.com, fastmail.fm',
+  zoho: 'zoho.com, zohomail.com, zoho.eu',
+  aol: 'aol.com, aim.com',
+  gmx: 'gmx.com, gmx.net, gmx.de',
+}
+
+const DEFAULT_RULE: ExternalServiceRule = { enabled: true, signIn: { mode: 'all', domains: [] }, addAccount: true }
+
+const SETTING_SOURCE_TEXT: Record<SettingSource, TranslationKey> = {
+  dashboard: 'admin.source.dashboard',
+  file: 'admin.source.file',
+  default: 'admin.source.default',
+}
+
+function isSignInProvider(service: ExternalService): service is SignInProvider {
+  return (SIGN_IN_PROVIDERS as readonly string[]).includes(service)
+}
+
+/**
+ * One service: its name and addresses with an on/off switch, and while on, where its accounts may sign
+ * in and whether they may be added. Google and Microsoft also carry their sign-in set-up. Saved on its
+ * own; the others on the page are left as they were.
+ */
+function ServiceCard({
+  service,
+  rule,
+  providers,
+  reloadingProviders,
+  onProvidersChanged,
+  onSaved,
+}: {
+  service: ExternalService
+  rule: ExternalServiceRule
+  providers: readonly AdminProvider[]
+  reloadingProviders: boolean
+  onProvidersChanged: () => void
+  onSaved: (setting: Setting<ExternalAccountsSetting>) => void
+}) {
+  const t = useT()
+  const id = useId()
+  const domains = useDomains()
+  const offlineReason = useOfflineReason()
+  const name = SERVICE_NAME[service]
+  const [value, setValue] = useState<ExternalServiceRule>(rule)
+  const { save, busy, error, field } = useSettingSave('externalAccounts', name, onSaved)
+  const dirty = JSON.stringify(value) !== JSON.stringify(rule)
+
+  const domainChoices = [...new Set([...(domains.data ?? []).map((item) => item.domain), ...value.signIn.domains])].sort()
+  const noDomains = domainChoices.length === 0
+  const some = value.signIn.mode === 'some'
+  const needsDomain = value.enabled && some && value.signIn.domains.length === 0
+  // A refusal naming this service's domains is said under the picker; anything else under the card.
+  const domainsRefused = error !== null && field !== null && field.startsWith(`services.${service}.signIn`)
+
+  let saveReason: string | undefined = offlineReason ?? undefined
+  if (saveReason === undefined && !dirty) saveReason = t('admin.settings.noChanges')
+  else if (saveReason === undefined && needsDomain) saveReason = t('admin.external.chooseDomain')
+
+  function handleSave() {
+    const services: Partial<Record<ExternalService, ExternalServiceRule>> = {}
+    services[service] = value
+    void save({ services })
+  }
+
+  const provider = isSignInProvider(service) ? service : null
+  const providerSettings = provider === null ? undefined : providers.find((item) => item.provider === provider)
+
+  return (
+    <section aria-labelledby={`${id}-title`}>
+      <Card>
+        <CardHeader className="flex flex-row items-start gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <CardTitle className="text-lg font-semibold tracking-tight">
+              <h2 id={`${id}-title`}>{name}</h2>
+            </CardTitle>
+            <p className="text-xs text-muted-foreground">
+              <span dir="ltr">{SERVICE_ADDRESSES[service]}</span>
+            </p>
+          </div>
+          <Switch
+            className="mt-1"
+            aria-label={t('admin.external.enabled', { service: name })}
+            checked={value.enabled}
+            disabled={busy}
+            onCheckedChange={(enabled: boolean) => setValue({ ...value, enabled })}
+          />
+        </CardHeader>
+        <CardContent className="flex flex-col gap-5">
+          {provider !== null &&
+            (providerSettings === undefined ? (
+              <ProviderUnavailable provider={provider} />
+            ) : (
+              <ProviderCard settings={providerSettings} reloading={reloadingProviders} onChanged={onProvidersChanged} />
+            ))}
+
+          {value.enabled ? (
+            <>
+              <div className="flex flex-col gap-2">
+                <span id={`${id}-sign-in`} className="text-sm font-medium">
+                  {t('admin.external.signIn')}
+                </span>
+                <Segmented
+                  labelledBy={`${id}-sign-in`}
+                  describedBy={noDomains && !some ? `${id}-no-domains` : undefined}
+                  value={value.signIn.mode}
+                  disabled={busy}
+                  stack
+                  options={[
+                    { value: 'all', label: t('admin.external.signIn.all') },
+                    { value: 'some', label: t('admin.external.signIn.some'), disabled: noDomains && !some },
+                    { value: 'none', label: t('admin.external.signIn.none') },
+                  ]}
+                  onChange={(mode: ExternalSignInMode) => setValue({ ...value, signIn: { ...value.signIn, mode } })}
+                />
+                {noDomains && !some && (
+                  <p id={`${id}-no-domains`} className="text-xs text-muted-foreground">
+                    {t('admin.external.noDomains')}
+                  </p>
+                )}
+                {some && (
+                  <ChipPicker
+                    id={`${id}-domains`}
+                    label={t('admin.external.domains')}
+                    values={value.signIn.domains}
+                    choices={domainChoices}
+                    error={domainsRefused ? error : null}
+                    disabled={busy}
+                    onChange={(next) => setValue({ ...value, signIn: { ...value.signIn, domains: next } })}
+                  />
+                )}
+              </div>
+              <div className="flex items-center gap-3 pointer-coarse:min-h-11">
+                <Switch
+                  id={`${id}-add`}
+                  checked={value.addAccount}
+                  disabled={busy}
+                  onCheckedChange={(addAccount: boolean) => setValue({ ...value, addAccount })}
+                />
+                <Label htmlFor={`${id}-add`} className="pointer-coarse:min-h-11 pointer-coarse:flex-1">
+                  {t('admin.external.addAccount')}
+                </Label>
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">{t('admin.external.off')}</p>
+          )}
+
+          {error !== null && !domainsRefused && <Notice tone="danger">{error}</Notice>}
+          <div className="flex flex-wrap items-center gap-2">
+            <UnavailableIf reason={saveReason}>
+              <Button type="button" disabled={busy} onClick={handleSave}>
+                {busy ? t('admin.saving') : t('admin.save')}
+              </Button>
+            </UnavailableIf>
+          </div>
+        </CardContent>
+      </Card>
+    </section>
+  )
+}
+
+/** Google or Microsoft sign-in on a server that doesn't offer it: Set up shown, disabled, with why. */
+function ProviderUnavailable({ provider }: { provider: SignInProvider }) {
+  const t = useT()
+  const id = useId()
+  const name = t(PROVIDER_NAME[provider])
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3">
+      <h3 className="text-sm font-semibold">{t('admin.external.providerTitle', { provider: name })}</h3>
+      <StatusBadge tone="neutral">{t('admin.source.none')}</StatusBadge>
+      <span className="ms-auto flex items-center gap-2">
+        <span id={`${id}-unavailable`} className="text-xs text-muted-foreground">
+          {t('admin.providers.unavailable')}
+        </span>
+        <Button type="button" variant="outline" size="sm" disabled aria-describedby={`${id}-unavailable`}>
+          {t('admin.providers.setUp')}
+        </Button>
+      </span>
+    </div>
   )
 }
 
@@ -908,13 +1169,13 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
   )
 
   const nothingSet = settings.clientId === null && !settings.configured
+  // Without it set up, Google accounts still sign in with an app password; Microsoft's don't at all.
+  const notSetUpText = microsoft ? t('admin.external.microsoftNeedsSetUp') : t('admin.external.googleAppPasswords')
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
-        <CardTitle className="text-lg font-semibold tracking-tight">
-          <h2>{name}</h2>
-        </CardTitle>
+    <div className="flex flex-col gap-2 rounded-lg border p-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h3 className="text-sm font-semibold">{t('admin.external.providerTitle', { provider: name })}</h3>
         {sourceBadge}
         <span className="ms-auto flex flex-wrap items-center gap-2">
           {!nothingSet && remove}
@@ -922,28 +1183,31 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
             {settings.configured ? t('admin.providers.change') : t('admin.providers.setUp')}
           </Button>
         </span>
-      </CardHeader>
+      </div>
+      {!settings.configured && <p className={microsoft ? 'text-xs text-warning' : 'text-xs text-muted-foreground'}>{notSetUpText}</p>}
       {!nothingSet && (
-        <CardContent className="flex flex-col gap-6">
-          <Facts
-            items={[
-              { label: t('admin.providers.clientId'), value: <code dir="ltr" className="font-mono text-xs break-all">{settings.clientId ?? '–'}</code> },
-              {
-                label: t('admin.providers.secret'),
-                value: settings.secretSetAt === null ? '–' : t('admin.providers.setOn', { date: formatFullDate(settings.secretSetAt) }),
-              },
-              ...(microsoft ? [{ label: t('admin.providers.tenant'), value: settings.tenant ?? '–' }] : []),
-              { label: t('admin.providers.source'), value: t(SOURCE_TEXT[settings.source]) },
-            ]}
-          />
-          {settings.configured && storedNote !== null && (
-            <div className="flex flex-col gap-1.5">
-              <h3 className="text-sm font-semibold">{t('admin.providers.step.approval')}</h3>
-              <Say text={microsoft ? t('admin.providers.approval.microsoft') : t('admin.providers.approval.google')} />
-              <AdminNote text={storedNote} />
-            </div>
-          )}
-        </CardContent>
+        <Disclosure label={t('admin.external.details')}>
+          <div className="flex flex-col gap-4">
+            <Facts
+              items={[
+                { label: t('admin.providers.clientId'), value: <code dir="ltr" className="font-mono text-xs break-all">{settings.clientId ?? '–'}</code> },
+                {
+                  label: t('admin.providers.secret'),
+                  value: settings.secretSetAt === null ? '–' : t('admin.providers.setOn', { date: formatFullDate(settings.secretSetAt) }),
+                },
+                ...(microsoft ? [{ label: t('admin.providers.tenant'), value: settings.tenant ?? '–' }] : []),
+                { label: t('admin.providers.source'), value: t(SOURCE_TEXT[settings.source]) },
+              ]}
+            />
+            {settings.configured && storedNote !== null && (
+              <div className="flex flex-col gap-1.5">
+                <h4 className="text-sm font-semibold">{t('admin.providers.step.approval')}</h4>
+                <Say text={microsoft ? t('admin.providers.approval.microsoft') : t('admin.providers.approval.google')} />
+                <AdminNote text={storedNote} />
+              </div>
+            )}
+          </div>
+        </Disclosure>
       )}
 
       <WizardDialog
@@ -969,6 +1233,6 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </div>
   )
 }

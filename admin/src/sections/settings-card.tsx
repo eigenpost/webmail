@@ -1,13 +1,15 @@
 /** One setting's card on a Settings page. */
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { ChevronRightIcon, EllipsisIcon } from 'lucide-react'
 import type { SettingSource } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
 import { Card, CardContent, CardHeader, CardTitle } from '@imapio/ui/components/card'
 import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
 import { Notice } from '@imapio/ui/components/notice'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { Unavailable, UnavailableIf } from '@imapio/ui/components/unavailable'
 import { ConfirmDialog, StatusBadge } from '@/sections/admin-shared'
-import { RowMenu, UnavailableItem } from '@/data-table'
+import { RowMenu } from '@/data-table'
 import { useOfflineReason } from '@/offline'
 import { useT, type TranslationKey } from '@/i18n'
 
@@ -17,17 +19,18 @@ const SOURCE_TEXT: Record<SettingSource, TranslationKey> = {
   default: 'admin.source.default',
 }
 
-const ALREADY_TEXT: Record<Exclude<SettingSource, 'dashboard'>, TranslationKey> = {
-  file: 'admin.settings.alreadyFile',
-  default: 'admin.settings.alreadyDefault',
+const NOTHING_TO_RESET: Record<Exclude<SettingSource, 'dashboard'>, TranslationKey> = {
+  file: 'admin.settings.nothingToResetFile',
+  default: 'admin.settings.nothingToResetDefault',
 }
 
 /**
  * One setting's card: its title, where the value comes from and, while nothing is set, what that
  * costs; the fields, any failure, then Save and the card's own actions. Reset sits in the header's
- * menu and works only where the value was set here; elsewhere it stays there, disabled, saying the
- * value is already the file's or the default. A failed save moves focus to the field it names, or to
- * the failure.
+ * menu and works only where the value was set here; elsewhere the menu button itself is disabled, saying
+ * the value is already the file's or the default, rather than opening on one item that can't be used. A
+ * failed save moves focus to the field it names, or to the failure. A card that is rarely needed can be
+ * folded: its title then opens and closes it, and a short summary stands beside it.
  */
 export function SettingCard({
   id,
@@ -44,6 +47,7 @@ export function SettingCard({
   footer,
   onReset,
   reset,
+  fold,
   children,
 }: {
   id: string
@@ -69,10 +73,14 @@ export function SettingCard({
   onReset: () => Promise<void>
   /** The confirmation's words, where Reset takes more than the one value away. */
   reset?: { title: string; confirm: string; destructive: boolean }
+  /** Folded until opened: what the card holds, said beside the title, and whether it starts open. */
+  fold?: { summary: string; defaultOpen: boolean }
   children: ReactNode
 }) {
   const t = useT()
   const [resetOpen, setResetOpen] = useState(false)
+  const [open, setOpen] = useState(fold?.defaultOpen ?? true)
+  const shown = fold === undefined || open
   const errorRef = useRef<HTMLDivElement>(null)
   const fromDashboard = source === 'dashboard'
   const showUnset = unset && !fromDashboard
@@ -101,12 +109,26 @@ export function SettingCard({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <CardTitle className="min-w-0 text-lg font-semibold tracking-tight">
                 <h2 id={`${id}-title`} aria-describedby={describedBy} className="break-words">
-                  {title}
+                  {fold === undefined ? (
+                    title
+                  ) : (
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-controls={`${id}-content`}
+                      className="-ms-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&[aria-expanded=true]>svg]:rotate-90 rtl:[&[aria-expanded=true]>svg]:-rotate-90"
+                      onClick={() => setOpen((value) => !value)}
+                    >
+                      <ChevronRightIcon aria-hidden className="size-4 shrink-0 transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+                      {title}
+                    </button>
+                  )}
                 </h2>
               </CardTitle>
               <StatusBadge id={`${id}-source`} tone={showUnset && warnUnset ? 'warning' : 'neutral'}>
                 {showUnset ? t('admin.source.none') : t(SOURCE_TEXT[source])}
               </StatusBadge>
+              {fold !== undefined && <span className="text-sm text-muted-foreground tabular-nums">{fold.summary}</span>}
             </div>
             {showEffect && (
               <p id={`${id}-effect`} className="text-sm text-muted-foreground">
@@ -114,17 +136,21 @@ export function SettingCard({
               </p>
             )}
           </div>
-          <RowMenu label={t('admin.actionsFor', { name: title })}>
-            {fromDashboard ? (
+          {fromDashboard ? (
+            <RowMenu label={t('admin.actionsFor', { name: title })}>
               <DropdownMenuItem variant={reset?.destructive ? 'destructive' : 'default'} onClick={() => setResetOpen(true)}>
                 {t(resetText)}
               </DropdownMenuItem>
-            ) : (
-              <UnavailableItem reason={t(ALREADY_TEXT[source])}>{t(resetText)}</UnavailableItem>
-            )}
-          </RowMenu>
+            </RowMenu>
+          ) : (
+            <Unavailable reason={t(NOTHING_TO_RESET[source])}>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={t('admin.actionsFor', { name: title })} className="pointer-coarse:size-11">
+                <EllipsisIcon />
+              </Button>
+            </Unavailable>
+          )}
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+        <CardContent id={`${id}-content`} hidden={!shown} className="flex flex-col gap-4">
           {children}
           {error !== null && (
             <Notice ref={errorRef} tabIndex={-1} tone="danger" className="outline-none">
@@ -147,15 +173,26 @@ export function SettingCard({
   )
 }
 
-/** Set here: the server file's value taken over as it is, so it can be changed here from then on. */
+/**
+ * Set here: the server file's value taken over as it is, so it can be changed here from then on. Its
+ * tooltip says so, since the two words alone don't.
+ */
 export function TakeOverButton({ busy, onClick }: { busy: boolean; onClick: () => void }) {
   const t = useT()
   const offlineReason = useOfflineReason()
+  const button = (
+    <Button type="button" variant="outline" disabled={busy} onClick={onClick}>
+      {busy ? t('admin.saving') : t('admin.settings.takeOver')}
+    </Button>
+  )
+  if (offlineReason !== undefined) return <UnavailableIf reason={offlineReason}>{button}</UnavailableIf>
+  const description = t('admin.settings.takeOverHint')
   return (
-    <UnavailableIf reason={offlineReason}>
-      <Button type="button" variant="outline" disabled={busy} onClick={onClick}>
+    <Tooltip>
+      <TooltipTrigger render={<Button type="button" variant="outline" disabled={busy} aria-description={description} onClick={onClick} />}>
         {busy ? t('admin.saving') : t('admin.settings.takeOver')}
-      </Button>
-    </UnavailableIf>
+      </TooltipTrigger>
+      <TooltipContent>{description}</TooltipContent>
+    </Tooltip>
   )
 }

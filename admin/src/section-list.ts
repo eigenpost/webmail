@@ -69,7 +69,7 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
     ],
   },
   {
-    label: 'admin.group.access',
+    label: 'admin.group.people',
     sections: [
       { path: 'users', label: 'admin.section.users', icon: UsersIcon, Component: UsersSection },
       { path: 'providers', label: 'admin.section.providers', icon: KeyRoundIcon, Component: ProvidersSection },

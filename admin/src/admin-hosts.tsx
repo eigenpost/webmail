@@ -110,7 +110,7 @@ export function AdminHostReach({ hosts, heading: Heading }: { hosts: readonly st
       <ul aria-live="polite" className="flex flex-col divide-y rounded-lg border">
         {hosts.map((host) => (
           <li key={host} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
-            <span dir="ltr" className="min-w-0 flex-1 basis-40 truncate font-mono text-xs" title={host}>
+            <span dir="ltr" className="min-w-0 flex-1 basis-40 font-mono text-xs break-all">
               {host}
             </span>
             <span className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -167,23 +167,46 @@ export function AdminHostRecords({
   )
 }
 
-/** Asks before saving a list without the host in use. */
+/**
+ * Asks before saving a list without the host in use, saying whether another address on the list already
+ * reaches this server or at least points here, so the person knows they can still get back in.
+ */
 export function LeaveOutDialog({
   host,
+  hosts,
   onConfirm,
   onClose,
 }: {
   /** `null` while closed. */
   host: string | null
+  /** The list about to be saved. */
+  hosts: readonly string[]
   onConfirm: () => Promise<void>
   onClose: () => void
 }) {
   const t = useT()
+  const asked = host === null ? [] : hosts
+  const reach = useReach(asked)
+  const dns = useDns(asked)
+  const reaching = asked.find((other) => reach[other] === 'yes')
+  const pointing = asked.find((other) => {
+    const answer = dns[other]
+    return typeof answer === 'object' && answer.ok
+  })
+  const checking = asked.some((other) => reach[other] === 'checking')
+  const after =
+    reaching !== undefined
+      ? t('admin.hosts.leaveOutStill', { other: reaching })
+      : checking
+        ? t('admin.hosts.leaveOutChecking')
+        : pointing !== undefined
+          ? t('admin.hosts.leaveOutPoints', { other: pointing })
+          : t('admin.hosts.leaveOutNone')
   return (
     <ConfirmDialog
       open={host !== null}
       title={t('admin.hosts.leaveOutTitle', { host: host ?? '' })}
-      body={t('admin.hosts.leaveOutBody', { host: host ?? '' })}
+      body={`${t('admin.hosts.leaveOutBody', { host: host ?? '' })} ${after}`}
       confirm={t('admin.hosts.leaveOut')}
       failed="admin.settings.saveFailed"
       onConfirm={onConfirm}

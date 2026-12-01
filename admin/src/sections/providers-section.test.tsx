@@ -1,10 +1,10 @@
-/** External accounts: an overview with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then check; Remove. */
+/** External accounts: every service with its switch; Google and Microsoft with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then check; Remove. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, deleteProvider, listDomains, listProviders, putProvider, testProvider } from '@imapio/api'
-import type { AdminProvider } from '@imapio/api/types'
-import { domain, renderPage } from '@/test-render'
+import { ApiError, deleteProvider, getSettings, listDomains, listProviders, putProvider, testProvider } from '@imapio/api'
+import type { AdminProvider, OperatorSettings } from '@imapio/api/types'
+import { domain, externalAccounts, renderPage } from '@/test-render'
 import { ProvidersSection } from '@/sections/providers-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
@@ -22,16 +22,35 @@ function provider(rest: Partial<AdminProvider> & Pick<AdminProvider, 'provider'>
   }
 }
 
+function settings(): OperatorSettings {
+  return {
+    signIn: { value: { allow: [], block: [] }, source: 'default', fileSet: false },
+    addAccount: { value: { allow: [], block: [] }, source: 'default', fileSet: false },
+    assistants: { value: { enabled: true, allow: [], block: [] }, source: 'default', fileSet: false },
+    mailServers: { value: { default: null, domains: [] }, source: 'default', fileSet: false },
+    webmail: { value: { url: 'https://mail.example.org' }, source: 'default', fileSet: false },
+    systemMail: { value: { address: '', smtp: { host: '', port: 587, tls: 'starttls' }, username: '', passwordSet: false }, source: 'default', fileSet: false },
+    adminHosts: { value: { hosts: [] }, source: 'default', fileSet: false },
+    externalAccounts: externalAccounts(),
+  }
+}
+
 const setup = () => userEvent.setup({ pointerEventsCheck: 0 })
 
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   vi.mocked(listDomains).mockResolvedValue([domain('example.org')])
+  vi.mocked(getSettings).mockResolvedValue(settings())
 })
 
 function card(name: string) {
   return screen.getByRole('heading', { name }).closest('[data-slot=card]') as HTMLElement
+}
+
+async function findCard(name: string) {
+  await screen.findByRole('heading', { name })
+  return card(name)
 }
 
 describe('External accounts', () => {
@@ -58,15 +77,16 @@ describe('External accounts', () => {
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
     renderPage(<ProvidersSection />, '/providers')
     await user.click(await screen.findByRole('button', { name: 'Change' }))
-    const test = await screen.findByRole('button', { name: 'Test' })
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
+    const test = await within(dialog).findByRole('button', { name: 'Test' })
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
     expect(test).toBeDisabled()
     expect(test).toHaveAccessibleDescription('Enter the client secret')
     await user.type(screen.getByLabelText('Client secret'), 's3cret')
     await user.click(test)
     await waitFor(() => expect(testProvider).toHaveBeenCalledWith('google', { clientId: 'abc', tenant: null, secret: 's3cret' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Works')
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(await within(dialog).findByRole('status')).toHaveTextContent('Works')
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
   it('names a refused secret on its field when saving', async () => {
@@ -76,11 +96,12 @@ describe('External accounts', () => {
     vi.mocked(putProvider).mockRejectedValue(new ApiError({ status: 422, code: 'provider_test_failed', message: 'refused', problem: 'secret' }))
     renderPage(<ProvidersSection />, '/providers')
     await user.click(await screen.findByRole('button', { name: 'Change' }))
-    await user.type(await screen.findByLabelText('Client secret'), 'wrong')
-    await user.click(screen.getByRole('button', { name: 'Test' }))
-    await screen.findByRole('status')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent("The secret doesn't match")
+    const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
+    await user.type(await within(dialog).findByLabelText('Client secret'), 'wrong')
+    await user.click(within(dialog).getByRole('button', { name: 'Test' }))
+    await within(dialog).findByRole('status')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent("The secret doesn't match")
     expect(screen.getByLabelText('Client secret')).toHaveAttribute('aria-invalid', 'true')
   })
 
@@ -110,6 +131,7 @@ describe('External accounts', () => {
       provider({ provider: 'google', source: 'dashboard', configured: true, clientId: 'abc', secretSetAt: '2026-11-01T10:00:00Z' }),
     ])
     renderPage(<ProvidersSection />, '/providers')
+    await user.click(await within(await findCard('Google')).findByRole('button', { name: 'Details' }))
     expect(await screen.findByText(/^Set on /)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Change' }))
     expect(await screen.findByRole('button', { name: 'Replace' })).toBeInTheDocument()

@@ -8,7 +8,7 @@ import { render } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { vi } from 'vitest'
 import { getAdminApp, getSession, getSetup, listAccounts, listDomains } from '@imapio/api'
-import type { AdminAppInfo, AdminDomain } from '@imapio/api/types'
+import type { AdminAppInfo, AdminDomain, ExternalAccountsSetting, ExternalServiceRule, Setting } from '@imapio/api/types'
 import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { TooltipProvider } from '@imapio/ui/components/tooltip'
 import { SessionProvider } from '@imapio/session/session-context'
@@ -20,6 +20,28 @@ export const ADMIN_ADDRESS = 'alice@example.org'
 
 export function domain(name: string, rest: Partial<AdminDomain> = {}): AdminDomain {
   return { domain: name, ready: true, checkedAt: '2026-11-30T10:00:00Z', mailboxes: 0, disabled: false, catchAll: null, checking: false, ...rest }
+}
+
+/** The `externalAccounts` setting as a fresh install answers it: every service on, everywhere. */
+export function externalAccounts(rest: Partial<ExternalAccountsSetting['services']> = {}): Setting<ExternalAccountsSetting> {
+  const rule = (): ExternalServiceRule => ({ enabled: true, signIn: { mode: 'all', domains: [] }, addAccount: true })
+  return {
+    value: {
+      services: {
+        google: rule(),
+        microsoft: rule(),
+        yahoo: rule(),
+        icloud: rule(),
+        fastmail: rule(),
+        zoho: rule(),
+        aol: rule(),
+        gmx: rule(),
+        ...rest,
+      },
+    },
+    source: 'default',
+    fileSet: false,
+  }
 }
 
 /** The answers behind sign-in: setup done, an administrator signed in, the app's information, domains. */

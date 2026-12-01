@@ -5,18 +5,18 @@
  * and whether each name reaches this server yet. Saving them is setup's last step.
  */
 import { useState } from 'react'
-import { ApiError, getSettings, putSetting } from '@imapio/api'
+import { getSettings, putSetting } from '@imapio/api'
 import type { PublicAddresses } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Notice } from '@imapio/ui/components/notice'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
-import { hostOf, leftOutHost, startingHosts, type HostRules } from '@/admin-host-rules'
+import { hostOf, hostsErrorText, leftOutHost, startingHosts, type HostRules } from '@/admin-host-rules'
 import { currentHost, domainOf, isAdminHost, isHostName } from '@/patterns'
 import { SetupActions, SetupShell } from '@/setup/setup-shell'
 import { StepLoadError, StepSkeleton } from '@/setup/setup-load'
 import { useAdminLoad } from '@/use-admin'
-import { t as translate, useT } from '@/i18n'
+import { useT } from '@/i18n'
 
 export function HostsStep({
   address,
@@ -122,38 +122,7 @@ function HostsForm({
           </Button>
         </UnavailableIf>
       </SetupActions>
-      <LeaveOutDialog host={confirming} onConfirm={store} onClose={() => setConfirming(null)} />
+      <LeaveOutDialog host={confirming} hosts={hosts} onConfirm={store} onClose={() => setConfirming(null)} />
     </div>
   )
-}
-
-/** The host a refusal's `field` (`hosts[i]`) points at, in the list as sent. */
-function hostAt(field: string | undefined, sent: readonly string[]): string | null {
-  const match = /^hosts\[(\d+)\]$/.exec(field ?? '')
-  return match === null ? null : (sent[Number(match[1])] ?? null)
-}
-
-/** A failed save in plain words; the server's own message is never shown. */
-function hostsErrorText(err: unknown, sent: readonly string[]): string {
-  if (err instanceof TypeError) return translate('auth.errors.serverUnreachable')
-  if (!(err instanceof ApiError)) return translate('admin.settings.saveFailed')
-  const host = hostAt(err.field, sent)
-  // The shared error type doesn't list the codes only this route answers.
-  const code: string | undefined = err.code
-  switch (code) {
-    case 'host_in_use':
-      return host === null ? translate('admin.setup.hosts.someInUse') : translate('admin.setup.hosts.inUse', { host })
-    case 'invalid_request':
-      return host === null ? translate('admin.settings.saveFailed') : translate('admin.setup.hosts.invalid', { host })
-    case 'web_server_refused':
-      return translate('admin.setup.hosts.refused')
-    case 'webmail_site_missing':
-      return translate('admin.setup.hosts.webmailSiteMissing')
-    case 'mail_server_unavailable':
-      return translate('admin.mailServerUnavailable')
-    case 'administrator_required':
-      return translate('admin.setup.hosts.administratorRequired')
-    default:
-      return translate('admin.settings.saveFailed')
-  }
 }

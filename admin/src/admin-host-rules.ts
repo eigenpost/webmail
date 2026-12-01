@@ -1,12 +1,14 @@
 /**
  * What decides the admin app's addresses: which hosts can be one here, which to start setup with, the
  * host in use that a list leaves out, whether a host already reaches this server, asked of the host
- * itself, and what each name points at in public DNS, asked of the server.
+ * itself, what each name points at in public DNS, asked of the server, and a refused save in words
+ * that name the address it was about.
  */
 import { useEffect, useState } from 'react'
-import { checkAdminHosts } from '@imapio/api'
+import { ApiError, checkAdminHosts } from '@imapio/api'
 import type { AdminHostCheck } from '@imapio/api/types'
 import { currentHost, isAdminHost, isHostName, isIPv4, isIPv6, isPrivateName } from '@/patterns'
+import { t as translate } from '@/i18n'
 
 /** What decides which hosts can be admin hosts here. */
 export interface HostRules {
@@ -94,7 +96,6 @@ export function useReach(hosts: readonly string[], round = 0): Record<string, Re
   return Object.fromEntries(hosts.map((host) => [host, reach[host] ?? 'checking']))
 }
 
-
 /**
  * What a name points at in public DNS: still being looked up, the check failed, a name public DNS has
  * no say in (`private`), or the server's answer.
@@ -140,7 +141,40 @@ export function useDns(hosts: readonly string[], round = 0): Record<string, Dns>
     }
   }, [key, round])
   const fresh = answers !== null && answers.key === key && answers.round === round ? answers.dns : {}
+  const asked = new Set(key === '' ? [] : key.split(' '))
+  // A name past the ones the server checks at once, or one no admin host can be, is never asked about: not checked, rather than checking forever.
   return Object.fromEntries(
-    hosts.map((host): [string, Dns] => [host, privateName(host) ? 'private' : (fresh[host] ?? (isAdminHost(host) ? 'checking' : 'failed'))]),
+    hosts.map((host): [string, Dns] => [host, privateName(host) ? 'private' : (fresh[host] ?? (asked.has(host) ? 'checking' : 'failed'))]),
   )
+}
+
+/** The host a refusal's `field` (`hosts[i]`) points at, in the list as sent. */
+function hostAt(field: string | undefined, sent: readonly string[]): string | null {
+  const match = /^hosts\[(\d+)\]$/.exec(field ?? '')
+  return match === null ? null : (sent[Number(match[1])] ?? null)
+}
+
+/** A failed save of the addresses in plain words, naming the address it was about; the server's own message is never shown. */
+export function hostsErrorText(err: unknown, sent: readonly string[]): string {
+  if (err instanceof TypeError) return translate('auth.errors.serverUnreachable')
+  if (!(err instanceof ApiError)) return translate('admin.settings.saveFailed')
+  const host = hostAt(err.field, sent)
+  // The shared error type doesn't list the codes only this route answers.
+  const code: string | undefined = err.code
+  switch (code) {
+    case 'host_in_use':
+      return host === null ? translate('admin.setup.hosts.someInUse') : translate('admin.setup.hosts.inUse', { host })
+    case 'invalid_request':
+      return host === null ? translate('admin.settings.saveFailed') : translate('admin.setup.hosts.invalid', { host })
+    case 'web_server_refused':
+      return translate('admin.setup.hosts.refused')
+    case 'webmail_site_missing':
+      return translate('admin.setup.hosts.webmailSiteMissing')
+    case 'mail_server_unavailable':
+      return translate('admin.mailServerUnavailable')
+    case 'administrator_required':
+      return translate('admin.setup.hosts.administratorRequired')
+    default:
+      return translate('admin.settings.saveFailed')
+  }
 }

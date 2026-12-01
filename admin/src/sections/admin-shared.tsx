@@ -59,7 +59,12 @@ export function PageHeader({ title, count, children }: { title: string; count?: 
         <span className="min-w-0 break-words">{title}</span>
         {count !== undefined && <span className="text-base font-normal text-muted-foreground tabular-nums">{formatCount(count)}</span>}
       </h1>
-      {children !== undefined && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      {/* On a phone the page's own buttons get the full tap height, whatever pointer is reported. */}
+      {children !== undefined && (
+        <div className="flex flex-wrap items-center gap-2 max-sm:[&_[data-slot=button]]:min-h-11 max-sm:[&_[data-slot=button]]:min-w-11">
+          {children}
+        </div>
+      )}
     </header>
   )
 }

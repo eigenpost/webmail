@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, enterSetupCode, getSession, getSettings, getSetup, handoff, listAccounts, putSetting, setupAdministrator, setupServer } from '@imapio/api'
 import type { OperatorSettings, SetupState } from '@imapio/api/types'
-import { currentUrl, openOn, renderApp } from '@/test-render'
+import { currentUrl, externalAccounts, openOn, renderApp } from '@/test-render'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
@@ -25,6 +25,7 @@ function settings(rest: Partial<OperatorSettings> = {}): OperatorSettings {
     webmail: { value: { url: 'https://mail.example.org' }, source: 'file', fileSet: true },
     systemMail: { value: { address: '', smtp: { host: '', port: 587, tls: 'starttls' }, username: '', passwordSet: false }, source: 'default', fileSet: false },
     adminHosts: { value: { hosts: [] }, source: 'default', fileSet: false },
+    externalAccounts: externalAccounts(),
     ...rest,
   }
 }
@@ -295,7 +296,7 @@ describe('Setup: the admin app’s addresses', () => {
     openOn('https://203.0.113.5/')
     needsSetup('hosts', { bundled: false })
     renderApp('/')
-    const list = await screen.findByRole('list', { name: 'Hosts' })
+    const list = await screen.findByRole('list', { name: 'Addresses' })
     expect(list).toHaveTextContent('admin.example.org')
     expect(list).toHaveTextContent('203.0.113.5This page')
     const records = screen.getByRole('region', { name: 'DNS records' })
@@ -304,12 +305,12 @@ describe('Setup: the admin app’s addresses', () => {
     expect(records).toHaveTextContent('admin.example.org')
     expect(records).toHaveTextContent('198.51.100.20')
     // A name no public record can point here gets none, and nothing points at localhost.
-    await user.type(screen.getByRole('textbox', { name: 'Hosts' }), 'admin.localhost{Enter}')
+    await user.type(screen.getByRole('textbox', { name: 'Add to Addresses' }), 'admin.localhost{Enter}')
     expect(within(records).getAllByRole('listitem')).toHaveLength(1)
     expect(records).not.toHaveTextContent('localhost')
     expect(records).not.toHaveTextContent('CNAME')
     // Public DNS has no say in such a name: only whether it reaches this server.
-    const status = screen.getByRole('region', { name: 'Status' })
+    const status = screen.getByRole('region', { name: 'Reaches this server' })
     const local = within(status).getByText('admin.localhost').closest('li')!
     await waitFor(() => expect(local).toHaveTextContent('Reachable'))
     expect(local).not.toHaveTextContent('Checking…')
@@ -322,7 +323,7 @@ describe('Setup: the admin app’s addresses', () => {
     openOn('https://mail.example.org/')
     needsSetup('hosts')
     renderApp('/')
-    const list = await screen.findByRole('list', { name: 'Hosts' })
+    const list = await screen.findByRole('list', { name: 'Addresses' })
     expect(within(list).getAllByRole('listitem')).toHaveLength(1)
     expect(list).toHaveTextContent('admin.example.org')
   })
@@ -357,7 +358,7 @@ describe('Setup: ready', () => {
     vi.mocked(handoff).mockResolvedValue({ url: 'https://panel.example.org/api/v1/auth/handoff?token=t' })
     renderApp('/')
     await user.click(await screen.findByRole('button', { name: 'Remove 203.0.113.5' }))
-    await user.type(screen.getByRole('textbox', { name: 'Hosts' }), 'panel.example.org{Enter}')
+    await user.type(screen.getByRole('textbox', { name: 'Add to Addresses' }), 'panel.example.org{Enter}')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Leave out' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Ready' })).toBeInTheDocument()

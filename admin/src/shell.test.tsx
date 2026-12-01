@@ -44,7 +44,7 @@ describe('Admin shell: the sidebar', () => {
       'Admin app',
       'Keys',
     ])
-    for (const group of ['Server', 'Appearance', 'Settings']) {
+    for (const group of ['People', 'Server', 'Appearance', 'Settings']) {
       expect(within(nav).getByText(group)).toBeInTheDocument()
     }
   })
