@@ -1,7 +1,7 @@
 GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume create imapio-go-build >/dev/null
 
 .PHONY: hooks up down db-down logs seed new-mail dev-backend dev-frontend build build-backend build-frontend \
-        test test-backend test-frontend test-integration test-image test-providers check-refs scan-history keys-init keys-add keys-rotate keys-retire lint lint-backend lint-frontend \
+        mox-image test test-backend test-frontend test-integration test-image test-providers check-refs scan-history keys-init keys-add keys-rotate keys-retire lint lint-backend lint-frontend \
         access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
 
 DB       = docker compose -f database/compose.yaml
@@ -177,6 +177,12 @@ test-frontend:
 test-integration:
 	$(GO_CACHES)
 	$(TESTS) run --rm --build tests; status=$$?; $(TESTS) down --remove-orphans; exit $$status
+
+# The dev and test stacks' mox (IMAPIO_MOX_IMAGE, default imapio-mox:sieve), built from a checkout of
+# Imapio's mox fork until its published image is pinned.
+MOX_SRC ?= ../imapio-mox
+mox-image:
+	docker build -t imapio-mox:sieve $(MOX_SRC)
 
 # Builds the production image and starts it as the stack does, on an empty Postgres.
 test-image:

@@ -203,8 +203,12 @@ only writes it. It's one marked block (`# imapio:auto-reply`, `internal/sieve/au
 account's active script: the script routes hide it from the editor, re-insert it on save and move it on
 activate, and off keeps the text under `if false`. Markers count only outside quoted strings. The mail
 screen's line (`auto-reply-notice.tsx`) only reminds: Settings opens the section, Dismiss hides it until a
-refresh. Dev mail arrives in Greenmail, so a dev auto-reply never fires; `make test-integration` delivers
-over Dovecot's LMTP and counts replies in Mailpit. The API is in
+refresh. Dev mail for Greenmail's test user never runs Sieve; the dev mox mailbox (mox@localhost) does: its
+ManageSieve is on mox:4190 and mail sent to mox:1025 is filtered and answered, the reply landing back in its
+own inbox (mox's local mode delivers everything locally). `make test-integration` runs the same cases on
+Dovecot (LMTP in, replies counted in Mailpit) and on mox (SMTP in, replies read over IMAP). The bundled
+server offers filters and auto-reply only when the operator file's `bundled.sieve` names its ManageSieve;
+the install's mox enables it. The API is in
 [api/filters-and-auto-reply.md](api/filters-and-auto-reply.md).
 
 Spam and Not spam are bulk actions (keywords where allowed, then a move); the junk-role folder shows as

@@ -194,6 +194,23 @@ func TestBundledHasNoSieve(t *testing.T) {
 	}
 }
 
+// A bundled server that names its ManageSieve endpoint gives it to its
+// domains as is, without looking further.
+func TestBundledSieve(t *testing.T) {
+	list := &domainList{}
+	list.set(nil, "example.org")
+	r := bundledResolver(t, bundledServers+"  sieve: {host: mox, port: 4190, tls: none}\n", list)
+	probed := false
+	r.sieveProbe = func(context.Context, config.Endpoint) error { probed = true; return nil }
+	e, ok := r.Sieve(context.Background(), "example.org", "mox")
+	if want := (config.Endpoint{Host: "mox", Port: 4190, TLS: config.NoTLS}); !ok || e != want {
+		t.Errorf("Sieve = %+v, %v; want %+v", e, ok, want)
+	}
+	if probed {
+		t.Error("the bundled server's ManageSieve was probed")
+	}
+}
+
 func TestKeepBundledFreshStops(t *testing.T) {
 	list := &domainList{}
 	r := bundledResolver(t, bundledServers, list)

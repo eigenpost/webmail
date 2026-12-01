@@ -41,7 +41,7 @@ func newBundledFixture(t *testing.T) *bundledFixture {
 		}
 		return others(ctx, cfg)
 	}
-	WithBundled("IMAP.example.org.", func(domain string) BundledServer {
+	WithBundled("IMAP.example.org.", false, func(domain string) BundledServer {
 		if domain == "example.org" {
 			return client
 		}
@@ -73,6 +73,13 @@ func TestBundledInvitation_CreatesTheMailboxOnTheServer(t *testing.T) {
 	if err != nil || len(accounts) != 1 || !accounts[0].NoServerSieve {
 		t.Errorf("accounts = %+v, %v; want one with no server sieve", accounts, err)
 	}
+	// A bundled server with ManageSieve gives its accounts filters and auto-reply.
+	f.svc.bundledSieve = true
+	accounts, err = f.svc.ListAccounts(context.Background(), result.Session.UserID)
+	if err != nil || len(accounts) != 1 || accounts[0].NoServerSieve {
+		t.Errorf("with sieve: accounts = %+v, %v; want server sieve", accounts, err)
+	}
+	f.svc.bundledSieve = false
 
 	// The mailbox exists now, so the address can't be invited again.
 	if _, err := f.svc.CreateInvitation(context.Background(), Inviter{AdminUserID: f.adminID}, "dave@example.org", "carol@example.net"); err != nil {

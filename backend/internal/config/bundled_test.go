@@ -42,6 +42,25 @@ func TestBundledLoad(t *testing.T) {
 	}
 }
 
+// A bundled server that names its ManageSieve endpoint offers it, and its host
+// is trusted like the others.
+func TestBundledSieve(t *testing.T) {
+	c, err := Parse([]byte(bundledYAML + "  sieve: {host: \"sieve.mox\", port: 4190, tls: \"none\"}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := c.Bundled()
+	if b.Sieve == nil || *b.Sieve != (Endpoint{Host: "sieve.mox", Port: 4190, TLS: NoTLS}) {
+		t.Errorf("Sieve = %+v", b.Sieve)
+	}
+	if !c.TrustedHost("sieve.mox") {
+		t.Error("the bundled sieve host isn't trusted")
+	}
+	if _, err := Parse([]byte(bundledYAML + "  sieve: {host: mox, port: 4190}\n")); err == nil || !strings.Contains(err.Error(), "bundled.sieve.tls") {
+		t.Errorf("sieve without tls: %v, want an error naming bundled.sieve.tls", err)
+	}
+}
+
 func TestBundledAbsent(t *testing.T) {
 	c, err := Parse(nil)
 	if err != nil {

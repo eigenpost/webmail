@@ -25,7 +25,7 @@ func (s *service) fillSieve(ctx context.Context, userID, accountID, address stri
 		slog.Default().WarnContext(ctx, "auth: reading the account for its sieve settings failed", "accountID", accountID, "error", err)
 		return
 	}
-	if account.IsProvider() || s.onBundled(account) {
+	if account.IsProvider() || s.noServerSieve(account) {
 		return
 	}
 	s.sieve.Fill(ctx, account, address)
@@ -40,7 +40,7 @@ func (s *service) toAccountSummary(a MailAccount) AccountSummary {
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
 		SignIn:           signInKindOrDefault(a.SignInKind),
-		NoServerSieve:    s.onBundled(a),
+		NoServerSieve:    s.noServerSieve(a),
 		NewSignatureID:   a.NewSignatureID,
 		ReplySignatureID: a.ReplySignatureID,
 	}

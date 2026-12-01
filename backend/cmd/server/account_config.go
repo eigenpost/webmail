@@ -164,9 +164,10 @@ type sieveSources struct {
 	// user reads the stored User: a primary account's address is the
 	// User's sign-in address.
 	user func(ctx context.Context, userID string) (auth.User, error)
-	// bundledIMAPHost marks the accounts on the bundled server, which has no
-	// ManageSieve; "" without one.
+	// bundledIMAPHost marks the accounts on the bundled server; "" without
+	// one. bundledSieve is its ManageSieve server, nil when it offers none.
 	bundledIMAPHost string
+	bundledSieve    *config.Endpoint
 }
 
 // address is the account's address: the User's sign-in address for the
@@ -203,9 +204,26 @@ func sieveConfigResolver(keyring *secrets.Keyring, dialFor auth.DialPolicy, src 
 		if account.IsProvider() {
 			return sieve.SieveConfig{}, config.ErrSieveNotConfigured
 		}
-		// Nor does the bundled server.
+		// The bundled server's own ManageSieve, as the operator file names it
+		// now, or none.
 		if src.bundledIMAPHost != "" && sameMailHost(account.IMAPHost, src.bundledIMAPHost) {
-			return sieve.SieveConfig{}, config.ErrSieveNotConfigured
+			if src.bundledSieve == nil {
+				return sieve.SieveConfig{}, config.ErrSieveNotConfigured
+			}
+			secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
+			if err != nil {
+				return sieve.SieveConfig{}, err
+			}
+			e := src.bundledSieve
+			return sieve.SieveConfig{
+				AccountID: account.ID,
+				Host:      e.Host,
+				Port:      e.Port,
+				TLSMode:   imap.TLSMode(e.TLS),
+				Username:  account.IMAPUsername,
+				Secret:    string(secret),
+				Dial:      dialFor(e.Host),
+			}, nil
 		}
 		address := ""
 		if src.operator != nil || (src.finder != nil && !auth.HasSieve(account)) {

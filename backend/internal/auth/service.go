@@ -51,7 +51,7 @@ type AccountSummary struct {
 	// SignInMicrosoft.
 	SignIn string
 	// NoServerSieve means the account's mail server offers no filters or
-	// auto-reply, as the bundled server doesn't.
+	// auto-reply, as a bundled server without ManageSieve doesn't.
 	NoServerSieve    bool
 	NewSignatureID   *string
 	ReplySignatureID *string
@@ -468,7 +468,9 @@ type service struct {
 	// bootstrapAdmin is the address made an administrator when it signs in, "" for none.
 	bootstrapAdmin  string
 	bundledIMAPHost string
-	signInAt        SignInAtFinder
+	// bundledSieve is whether the bundled server offers ManageSieve.
+	bundledSieve bool
+	signInAt     SignInAtFinder
 	// mailer sends Imapio's own mail; webmailFor gives its links' address.
 	mailer     SystemMailer
 	webmailFor WebmailFinder

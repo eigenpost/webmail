@@ -126,10 +126,12 @@ assistants:
 # serves is routed to it without a servers entry, after any servers entry for that domain. admin is its
 # administration interface, which must never face the internet; mox answers it only when it is addressed
 # by mox's own host name or an IP address. Its password is read from the file at start (a relative path
-# is beside this file). All four keys are required once the block is here.
+# is beside this file). All four keys are required once the block is here. sieve is optional: its
+# ManageSieve listener, which gives its mailboxes filters and auto-reply; without it they have neither.
 # bundled:
 #   imap: {host: "mox", port: 143, tls: "none"}
 #   smtp: {host: "mox", port: 587, tls: "none"}
+#   sieve: {host: "mox", port: 4190, tls: "none"}
 #   admin: "http://mox:1080/admin/"
 #   adminPasswordFile: /run/secrets/mox-admin-password
 

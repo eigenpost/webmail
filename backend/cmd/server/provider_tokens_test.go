@@ -23,6 +23,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/imap/imaptest"
 	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/imapio/webmail/backend/internal/sieve"
 	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
@@ -362,5 +363,50 @@ func TestMountProviderRoutes(t *testing.T) {
 	if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), "https://accounts.google.com/") ||
 		!strings.Contains(rec.Header().Get("Location"), url.QueryEscape("https://mail.example.com/api/v1/auth/providers/google/callback")) {
 		t.Fatalf("start: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// An account on the bundled server gets the bundled block's ManageSieve, with
+// its IMAP login, and none when the block names no sieve.
+func TestBundledAccountSieveConfig(t *testing.T) {
+	enc := testTokens(t)
+	keyring := secretstest.Keyring(t)
+	sealed, err := keyring.Seal([]byte("mailbox-password-1"), auth.IMAPSecretColumn.AD("acct-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := auth.MailAccount{ID: "acct-1", OwnerUserID: "user-a", IMAPHost: "MOX.", IMAPUsername: "alice@example.org", IMAPSecretEncrypted: sealed}
+	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-a", ExpiresAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolveWith := func(sieveEndpoint *config.Endpoint) (sieve.SieveConfig, error) {
+		t.Helper()
+		resolve := sieveConfigResolver(keyring, func(string) imap.DialFunc { return nil },
+			sieveSources{bundledIMAPHost: "mox", bundledSieve: sieveEndpoint})
+		var got sieve.SieveConfig
+		var gotErr error
+		handler := api.RequireAccessToken(enc, api.AccessCheck{})(api.RequireAccountOwnership(func(context.Context, string, string) (auth.MailAccount, error) {
+			return account, nil
+		})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got, gotErr = resolve(r.Context(), r.PathValue("accountID"))
+		})))
+		mux := http.NewServeMux()
+		mux.Handle("GET /api/v1/accounts/{accountID}/filters", handler)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct-1/filters", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		mux.ServeHTTP(httptest.NewRecorder(), req)
+		return got, gotErr
+	}
+
+	if _, err := resolveWith(nil); !errors.Is(err, config.ErrSieveNotConfigured) {
+		t.Errorf("without sieve: %v, want ErrSieveNotConfigured", err)
+	}
+	got, err := resolveWith(&config.Endpoint{Host: "mox", Port: 4190, TLS: config.NoTLS})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Host != "mox" || got.Port != 4190 || got.TLSMode != imap.TLSModeNone || got.Username != "alice@example.org" || got.Secret != "mailbox-password-1" {
+		t.Errorf("config = %+v", got)
 	}
 }

@@ -39,7 +39,7 @@ func TestBundledInvitation_Integration(t *testing.T) {
 	svc.linkLimit = NewLimiter(badLinkLimit)
 	mailer := &fakeMailer{}
 	WithSystemMail(mailer, func(string) string { return "https://mail.example.com" })(svc)
-	WithBundled(server.Host, func(d string) BundledServer {
+	WithBundled(server.Host, false, func(d string) BundledServer {
 		if d == domain {
 			return moxClient
 		}

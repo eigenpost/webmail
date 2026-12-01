@@ -26,10 +26,12 @@ servers:
 # The dev mox (mail/compose.yaml) as the bundled server: every domain added to it is served
 # from it, unless a servers entry above names the domain, so add example.net rather than
 # example.com or example.org. It starts empty on every start. Ports are its usual ones plus
-# 1000. The password file holds localserve's fixed, published moxadmin: nothing secret.
+# 1000, except ManageSieve on its usual 4190. The password file holds localserve's fixed,
+# published moxadmin: nothing secret.
 bundled:
   imap: {host: "mox", port: 1143, tls: "none"}
   smtp: {host: "mox", port: 1587, tls: "none"}
+  sieve: {host: "mox", port: 4190, tls: "none"}
   admin: "http://mox:1080/admin/"
   adminPasswordFile: dev-mox-admin-password
 

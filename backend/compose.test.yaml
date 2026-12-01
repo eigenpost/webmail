@@ -61,14 +61,17 @@ services:
   # start. localserve refuses a -dir that already exists, so it gets one inside
   # the empty tmpfs. mox answers its web interfaces only to its own host name,
   # localhost or an IP, so its host name becomes the service's, as the install
-  # makes it the mail host's.
+  # makes it the mail host's. ManageSieve is on its usual 4190, without TLS like
+  # IMAP; the Sieve and auto-reply tests run against it as against Dovecot.
   mox:
-    image: r.xmox.nl/mox:v0.0.15
+    # Imapio's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
+    image: ${IMAPIO_MOX_IMAGE:-imapio-mox:sieve}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
         mox localserve -dir /mox/localserve -ip 0.0.0.0 -initonly &&
         sed -i 's/^Hostname: localhost$$/Hostname: mox/' /mox/localserve/mox.conf &&
+        sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\t\tNoRequireSTARTTLS: true\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
         exec mox localserve -dir /mox/localserve
     tmpfs: [/mox]
     healthcheck:
@@ -120,6 +123,10 @@ services:
       IMAPIO_TEST_STALWART_ADMIN_FILE: /stalwart-shared/admin-secret
       IMAPIO_TEST_MOX_HOST: mox
       IMAPIO_TEST_MOX_ADMIN_PASSWORD: moxadmin
+      IMAPIO_TEST_MOX_SIEVE_PORT: "4190"
+      IMAPIO_TEST_MOX_SMTP_PORT: "1025"
+      IMAPIO_TEST_MOX_USER: mox@localhost
+      IMAPIO_TEST_MOX_PASS: moxmoxmox
       IMAPIO_TEST_IMAP_HOST: greenmail
       IMAPIO_TEST_IMAP_PORT: "3143"
       IMAPIO_TEST_IMAP_USER: test

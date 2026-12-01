@@ -23,11 +23,13 @@ type BundledServer interface {
 type BundledFinder func(domain string) BundledServer
 
 // WithBundled names the bundled server: find decides which domains it serves,
-// for invitations and password changes, and imapHost marks the accounts on it,
-// which have no filters or auto-reply since it has no ManageSieve.
-func WithBundled(imapHost string, find BundledFinder) ServiceOption {
+// for invitations and password changes, and imapHost marks the accounts on it.
+// Without sieve, the bundled server offers no ManageSieve, so those accounts
+// have no filters or auto-reply.
+func WithBundled(imapHost string, sieve bool, find BundledFinder) ServiceOption {
 	return func(s *service) {
 		s.bundledIMAPHost = normalHost(imapHost)
+		s.bundledSieve = sieve
 		s.findBundled = find
 	}
 }
@@ -43,6 +45,12 @@ func (s *service) bundledFor(domain string) BundledServer {
 // onBundled reports whether the account's mail is on the bundled server.
 func (s *service) onBundled(a MailAccount) bool {
 	return s.bundledIMAPHost != "" && !a.IsProvider() && normalHost(a.IMAPHost) == s.bundledIMAPHost
+}
+
+// noServerSieve reports whether the account's mail server is known to offer
+// no ManageSieve: the bundled server without one.
+func (s *service) noServerSieve(a MailAccount) bool {
+	return !s.bundledSieve && s.onBundled(a)
 }
 
 func normalHost(host string) string {

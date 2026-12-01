@@ -7,8 +7,8 @@ import (
 	"github.com/imapio/webmail/backend/internal/auth"
 )
 
-// An account on the bundled server has no filters or auto-reply, and says the
-// server is why; others carry no reason.
+// An account on a bundled server without ManageSieve has no filters or
+// auto-reply, and says the server is why; others carry no reason.
 func TestAccountFeaturesReason(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

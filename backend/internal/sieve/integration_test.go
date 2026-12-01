@@ -2,22 +2,15 @@
 
 package sieve
 
-// Integration test suite for tasks-sieve.md G023, exercising the real
-// Client implementation (scripts.go, client.go) against a real ManageSieve
-// server (Dovecot Pigeonhole, started via backend/compose.test.yaml)
-// rather than the in-process fake server harness used by
+// Integration tests exercising the real Client (scripts.go, client.go)
+// against real ManageSieve servers, Dovecot Pigeonhole and mox, started by
+// backend/compose.test.yaml, rather than the in-process fake server used by
 // scripts_test.go/client_test.go/capabilities_test.go.
 //
-// This file is guarded by the `integration` build tag (mirroring
-// backend/internal/smtp/integration_test.go's and
-// backend/internal/imap/integration_test.go's pattern) so it is excluded
-// from the default `go test ./...` loop: running it requires a live Dovecot
-// Pigeonhole container reachable at IMAPIO_TEST_SIEVE_HOST/_PORT with
-// IMAPIO_TEST_SIEVE_USER/_PASS credentials, which is not available in every
-// dev/CI environment. The test skips cleanly (via integrationSieveConfig's
-// t.Skip) rather than failing when those env vars are unset, so
-// `go test -tags integration ./...` is still safe to run without Docker/a
-// live server present — it just skips.
+// The `integration` build tag keeps them out of the default `go test ./...`
+// loop. Each server's case skips cleanly rather than failing when its settings
+// are unset, so `go test -tags integration ./...` is still safe to run without
+// Docker or a live server.
 import (
 	"context"
 	"fmt"
@@ -27,40 +20,51 @@ import (
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
 )
 
-// integrationSieveConfig reads the IMAPIO_TEST_SIEVE_* env vars and
-// returns a SieveConfig ready to
-// pass to Client methods. It skips the calling test (rather than failing)
-// when the required env vars aren't set, matching
-// backend/internal/smtp/integration_test.go's integrationSMTPConfig
-// pattern.
-func integrationSieveConfig(t *testing.T) SieveConfig {
+// integrationSieveServers runs test once per ManageSieve server of
+// backend/compose.test.yaml, each a subtest that skips without that server's
+// settings: Dovecot Pigeonhole (IMAPIO_TEST_SIEVE_*) and mox
+// (IMAPIO_TEST_MOX_*), whose one mailbox is held by one test at a time.
+func integrationSieveServers(t *testing.T, test func(t *testing.T, cfg SieveConfig)) {
+	t.Run("dovecot", func(t *testing.T) {
+		host := os.Getenv("IMAPIO_TEST_SIEVE_HOST")
+		portStr := os.Getenv("IMAPIO_TEST_SIEVE_PORT")
+		user := os.Getenv("IMAPIO_TEST_SIEVE_USER")
+		pass := os.Getenv("IMAPIO_TEST_SIEVE_PASS")
+		if host == "" || portStr == "" || user == "" || pass == "" {
+			t.Skip("set IMAPIO_TEST_SIEVE_HOST/_PORT/_USER/_PASS to run integration tests against a real ManageSieve server (make test-integration sets them, see compose.test.yaml)")
+		}
+		test(t, integrationSieveConfig(t, host, portStr, user, pass))
+	})
+	t.Run("mox", func(t *testing.T) {
+		portStr := os.Getenv("IMAPIO_TEST_MOX_SIEVE_PORT")
+		user, pass := os.Getenv("IMAPIO_TEST_MOX_USER"), os.Getenv("IMAPIO_TEST_MOX_PASS")
+		if portStr == "" || user == "" || pass == "" {
+			t.Skip("set IMAPIO_TEST_MOX_SIEVE_PORT, _USER and _PASS to run against mox (make test-integration sets them, see compose.test.yaml)")
+		}
+		live := moxtest.Real(t)
+		test(t, integrationSieveConfig(t, live.Host, portStr, user, pass))
+	})
+}
+
+// integrationSieveConfig returns a SieveConfig ready to pass to Client
+// methods.
+func integrationSieveConfig(t *testing.T, host, portStr, user, pass string) SieveConfig {
 	t.Helper()
-
-	host := os.Getenv("IMAPIO_TEST_SIEVE_HOST")
-	portStr := os.Getenv("IMAPIO_TEST_SIEVE_PORT")
-	user := os.Getenv("IMAPIO_TEST_SIEVE_USER")
-	pass := os.Getenv("IMAPIO_TEST_SIEVE_PASS")
-
-	if host == "" || portStr == "" || user == "" || pass == "" {
-		t.Skip("set IMAPIO_TEST_SIEVE_HOST/_PORT/_USER/_PASS to run integration tests against a real ManageSieve server (make test-integration sets them, see compose.test.yaml)")
-	}
-
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
-		t.Fatalf("invalid IMAPIO_TEST_SIEVE_PORT %q: %v", portStr, err)
+		t.Fatalf("invalid ManageSieve port %q: %v", portStr, err)
 	}
-
 	return SieveConfig{
 		AccountID: "integration-test",
 		Host:      host,
 		Port:      port,
-		// Dovecot's ManageSieve listener (dovecot:4190 in compose.test.yaml)
-		// offers no
-		// TLS/STARTTLS in the disposable test config; TLSModeNone is
-		// dev/local-test only, same caveat as the IMAP/SMTP integration
-		// suites' TLSModeNone use against Greenmail/Mailpit.
+		// Both test servers' ManageSieve listeners offer no TLS on the test
+		// network; TLSModeNone is dev/local-test only, same caveat as the
+		// IMAP/SMTP integration suites' TLSModeNone use against
+		// Greenmail/Mailpit.
 		TLSMode:  imap.TLSModeNone,
 		Username: user,
 		Secret:   pass,
@@ -73,10 +77,13 @@ func integrationSieveConfig(t *testing.T) SieveConfig {
 // interoperates with a real, standard-compliant server rather than
 // only the in-process fake.
 func TestManager_Integration(t *testing.T) {
+	integrationSieveServers(t, testManager)
+}
+
+func testManager(t *testing.T, cfg SieveConfig) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	cfg := integrationSieveConfig(t)
 	client := &Client{}
 
 	name := fmt.Sprintf("imapio-integration-%d", time.Now().UnixNano())
@@ -84,7 +91,7 @@ func TestManager_Integration(t *testing.T) {
 
 	// Upload.
 	if err := client.PutScript(ctx, cfg, name, content); err != nil {
-		t.Fatalf("PutScript() error = %v, want nil (is the dovecot container from backend/compose.test.yaml running and reachable at %s:%d?)", err, cfg.Host, cfg.Port)
+		t.Fatalf("PutScript() error = %v, want nil (is the server from backend/compose.test.yaml running and reachable at %s:%d?)", err, cfg.Host, cfg.Port)
 	}
 
 	// List: the uploaded script should be present and not yet active.

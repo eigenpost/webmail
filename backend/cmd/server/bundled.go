@@ -79,7 +79,7 @@ func (b *bundledServer) authOptions(resolver *discovery.Resolver) []auth.Service
 	if b == nil {
 		return nil
 	}
-	return []auth.ServiceOption{auth.WithBundled(b.config.IMAP.Host, func(domain string) auth.BundledServer {
+	return []auth.ServiceOption{auth.WithBundled(b.config.IMAP.Host, b.config.Sieve != nil, func(domain string) auth.BundledServer {
 		if !resolver.ServesBundled(domain) {
 			return nil
 		}
@@ -119,13 +119,22 @@ func (b *bundledServer) setupServer() api.SetupBundled {
 	return b.mox
 }
 
-// mailServer is where people read and send mail on the bundled server, nil
-// without one. It has no ManageSieve.
+// mailServer is where people read and send mail on the bundled server, and
+// manage their filters when it offers ManageSieve; nil without one.
 func (b *bundledServer) mailServer() *config.Server {
 	if b == nil {
 		return nil
 	}
-	return &config.Server{IMAP: b.config.IMAP, SMTP: b.config.SMTP, Username: config.UsernameEmail}
+	return &config.Server{IMAP: b.config.IMAP, SMTP: b.config.SMTP, Sieve: b.config.Sieve, Username: config.UsernameEmail}
+}
+
+// sieve is the bundled server's ManageSieve server, nil without one or when it
+// offers none.
+func (b *bundledServer) sieve() *config.Endpoint {
+	if b == nil {
+		return nil
+	}
+	return b.config.Sieve
 }
 
 // imapHost is the bundled server's IMAP host, "" without one.

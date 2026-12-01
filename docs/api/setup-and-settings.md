@@ -8,7 +8,7 @@ JSON; errors as in `docs/api/errors.md`. Times RFC 3339 UTC.
 |---|---|
 | `GET /api/v1/setup` | `{needed, step, bundled}`; `needed` false once setup finished (then `step` `"done"`) |
 | `POST /api/v1/setup/code` | `{code}` → 204 and a host-only `imapio_setup` cookie (1 hour); `403 setup_code_invalid`; `404 not_found` when not needed |
-| `POST /api/v1/setup/server` | `{kind: "bundled"}` \| `{kind: "existing", domain}` \| `{kind: "existing", imap: {host, port, tls}, smtp: {host, port, tls}}` → `{imap, smtp, sieve}` (`sieve` null when none); `422 mail_server_unreachable` with `which: "imap"\|"smtp"` |
+| `POST /api/v1/setup/server` | `{kind: "bundled"}` \| `{kind: "existing", domain}` \| `{kind: "existing", imap: {host, port, tls}, smtp: {host, port, tls}}` → `{imap, smtp, sieve}` (`sieve` null when none; for `bundled`, the `bundled` block's `sieve`); `422 mail_server_unreachable` with `which: "imap"\|"smtp"` |
 | `POST /api/v1/setup/administrator` | `{address, password}` → as `POST /api/v1/auth/login` answers (session cookie, access token). Bundled: creates the mailbox (and its domain if new); existing: signs in at the server. The person becomes the first administrator. `422 password_rejected`, `401 invalid_credentials` |
 
 `step` is one of `code`, `server`, `administrator`, `signin`, `hosts`, `brand`, `done`; it's stored, so an

@@ -706,6 +706,7 @@ func main() {
 			finder:          sieveFinder,
 			user:            store.GetUserByID,
 			bundledIMAPHost: bundled.imapHost(),
+			bundledSieve:    bundled.sieve(),
 		})
 		manager := &sieve.Client{Logger: logger}
 		mux.Handle("/api/v1/accounts/{accountID}/sieve/", requireAuth(api.NewSieveHandlers(manager, resolveSieveConfig)))

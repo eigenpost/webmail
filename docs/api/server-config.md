@@ -88,14 +88,18 @@ through it with no `servers` entry:
 bundled:
   imap:  {host: "mail.example.com", port: 993, tls: "tls"}
   smtp:  {host: "mail.example.com", port: 465, tls: "tls"}
+  sieve: {host: "mail.example.com", port: 4190, tls: "starttls"}  # optional: its ManageSieve
   admin: "http://mail.example.com:1080/admin/"   # mox's admin interface, on the private network only
   adminPasswordFile: mox-admin-password          # beside the operator file, or an absolute path
 ```
 
-All four keys are required once the block is there. An address is served by, in order: its `servers`
-entry, the bundled server if it serves the domain, `default`, then discovery. The domain list is read at
-start, after each dashboard change, and every 5 minutes. Accounts on it report filters and auto-reply off
-with `reason: "server"`. Invitations on its domains need no administrator key; password changes and resets
+`imap`, `smtp`, `admin` and `adminPasswordFile` are required once the block is there; `sieve` is optional and
+checked like the others when given (host, port, `tls`, `starttls` or `none`). An address is served by, in
+order: its `servers` entry, the bundled server if it serves the domain, `default`, then discovery. The domain
+list is read at start, after each dashboard change, and every 5 minutes. With `sieve`, accounts on it get
+their filters and auto-reply from that ManageSieve server, and its host is trusted like `imap`'s and
+`smtp`'s; without it they report filters and auto-reply off with `reason: "server"`, and no ManageSieve
+server is looked for. Invitations on its domains need no administrator key; password changes and resets
 go through the mail server's own account interface. The [administration](administration.md) routes need it.
 
 A domain added in the dashboard signs in at once: routing and the sign-in lists both read the bundled server's
@@ -142,7 +146,8 @@ install suggests `admin.<domain>`; the dev config uses `admin.localhost`. The ad
 
 ### Sieve discovery
 
-`sieve` is optional in `servers` and `default`. When the config names no Sieve server:
+`sieve` is optional in `servers`, `default` and `bundled`. A domain on the bundled server uses `bundled.sieve`, or
+has no Sieve without it; it is never discovered. For other domains, when the config names no Sieve server:
 
 1. try the `_sieve._tcp.<domain>` SRV record;
 2. then the IMAP host on 4190 (STARTTLS);

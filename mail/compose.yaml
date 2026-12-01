@@ -53,9 +53,11 @@ services:
 
   # mox, the mail server Imapio's own install bundles: its admin interface for the dashboard, admin password
   # moxadmin, a mailbox mox@localhost / moxmoxmox. A new server every start. Published on loopback only, to
-  # look at its own admin pages in the browser.
+  # look at its own admin pages in the browser. ManageSieve on mox:4190, plain like its IMAP, for filters and
+  # the auto-reply; mail delivered to it on mox:1025 runs them.
   mox:
-    image: r.xmox.nl/mox:v0.0.15
+    # Imapio's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
+    image: ${IMAPIO_MOX_IMAGE:-imapio-mox:sieve}
     # The image already has /mox, and localserve wants a folder that doesn't exist yet. mox answers its admin
     # interface only to its own host name (or localhost or an IP), so it is named after the service the
     # backend calls it by.
@@ -64,6 +66,7 @@ services:
       - >-
         mox localserve -dir /mox/localserve -ip 0.0.0.0 -initonly &&
         sed -i 's/^Hostname: localhost$$/Hostname: mox/' /mox/localserve/mox.conf &&
+        sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\t\tNoRequireSTARTTLS: true\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
         exec mox localserve -dir /mox/localserve
     tmpfs: [/mox]
     ports:

@@ -14,6 +14,9 @@ import (
 type Bundled struct {
 	IMAP Endpoint
 	SMTP Endpoint
+	// Sieve is its ManageSieve server, nil when it offers none: its accounts
+	// then have no filters or auto-reply.
+	Sieve *Endpoint
 	// AdminURL is the administration interface's address, such as
 	// http://mox:1080/admin/, always ending in a slash.
 	AdminURL          string
@@ -43,6 +46,7 @@ func (c *Config) Bundled() (Bundled, bool) {
 type rawBundled struct {
 	IMAP              *rawEndpoint `yaml:"imap"`
 	SMTP              *rawEndpoint `yaml:"smtp"`
+	Sieve             *rawEndpoint `yaml:"sieve"`
 	Admin             yString      `yaml:"admin"`
 	AdminPasswordFile yString      `yaml:"adminPasswordFile"`
 }
@@ -62,6 +66,10 @@ func buildBundled(r *rawBundled) (*Bundled, error) {
 	if err != nil {
 		return nil, err
 	}
+	sieve, err := buildOptionalEndpoint("bundled.sieve", r.Sieve)
+	if err != nil {
+		return nil, err
+	}
 	admin := strings.TrimSpace(r.Admin.val)
 	if admin == "" {
 		return nil, fieldErr("bundled.admin", r.Admin.line, "required")
@@ -77,7 +85,7 @@ func buildBundled(r *rawBundled) (*Bundled, error) {
 	if file == "" {
 		return nil, fieldErr("bundled.adminPasswordFile", r.AdminPasswordFile.line, "required")
 	}
-	return &Bundled{IMAP: imap, SMTP: smtp, AdminURL: admin, AdminPasswordFile: file}, nil
+	return &Bundled{IMAP: imap, SMTP: smtp, Sieve: sieve, AdminURL: admin, AdminPasswordFile: file}, nil
 }
 
 // loadBundledPassword reads the administration password, relative to dir, so a
@@ -104,11 +112,14 @@ func (c *Config) loadBundledPassword(dir string) error {
 }
 
 // bundledHost reports whether h, already normalised, is the bundled server's
-// IMAP or SMTP host: it sits on the private network, so TrustedHost must let
+// IMAP, SMTP or ManageSieve host: it sits on the private network, so TrustedHost must let
 // connections to it through.
 func (c *Config) bundledHost(h string) bool {
 	if c.bundled == nil {
 		return false
+	}
+	if c.bundled.Sieve != nil && normalHost(c.bundled.Sieve.Host) == h {
+		return true
 	}
 	return normalHost(c.bundled.IMAP.Host) == h || normalHost(c.bundled.SMTP.Host) == h
 }
