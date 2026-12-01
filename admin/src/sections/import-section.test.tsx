@@ -211,7 +211,7 @@ describe('Import mail: starting', () => {
     await next(user)
     await user.click(await screen.findByRole('button', { name: /Filters \(ManageSieve\)/ }))
     const sieve = screen.getByRole('group', { name: 'Filters (ManageSieve)' })
-    expect(within(sieve).getByLabelText('Port')).toHaveValue(4190)
+    expect(within(sieve).getByLabelText('Port')).toHaveValue('4190')
     fireEvent.change(within(sieve).getByLabelText('Host'), { target: { value: 'sieve.example.net' } })
     await next(user)
     await user.click(await screen.findByRole('button', { name: 'Start' }))
