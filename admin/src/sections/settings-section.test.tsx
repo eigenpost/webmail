@@ -97,7 +97,7 @@ describe('Settings: the cards', () => {
   it('puts the cards on the Access, Mail and Admin app pages', async () => {
     for (const [page, title, cards] of [
       ['access', 'Access', ['Who may sign in', 'Mailboxes people may add', 'Assistants']],
-      ['mail', 'Mail', ['Mail servers', "Sender of Imapio's mail", 'Webmail address']],
+      ['mail', 'Mail', ['Webmail address', 'Emails Imapio sends', 'Mail servers']],
       ['adminApp', 'Admin app', ['Admin app addresses']],
     ] as const) {
       const { unmount } = render({ page })
@@ -109,9 +109,9 @@ describe('Settings: the cards', () => {
 
   it('says where each value comes from', async () => {
     render()
-    expect(within(await card('Who may sign in')).getByText('Set in the operator file')).toBeInTheDocument()
+    expect(within(await card('Who may sign in')).getByText('Set in the server file')).toBeInTheDocument()
     expect(within(await card('Mailboxes people may add')).getByText('Default')).toBeInTheDocument()
-    expect(within(await card("Sender of Imapio's mail")).getByText('Set in the dashboard')).toBeInTheDocument()
+    expect(within(await card('Emails Imapio sends')).getByText('Set in the dashboard')).toBeInTheDocument()
   })
 
   it('shows what an empty list means: Anyone for Allow, None for Block', async () => {
@@ -128,11 +128,15 @@ describe('Settings: the cards', () => {
   it('enables Save only once the card changed, then saves its value', async () => {
     const user = setup()
     render()
+    const unchanged = within(await card('Mailboxes people may add')).getByRole('button', { name: 'Save' })
+    expect(unchanged).toHaveAttribute('aria-disabled', 'true')
+    expect(unchanged).toHaveAccessibleDescription('No changes')
+    // The file's value, unchanged, is taken over rather than saved.
     const signIn = await card('Who may sign in')
-    const save = within(signIn).getByRole('button', { name: 'Save' })
-    expect(save).toBeDisabled()
+    expect(within(signIn).getByRole('button', { name: 'Set here' })).toBeInTheDocument()
     await user.type(within(signIn).getByRole('textbox', { name: 'Allow' }), 'example.net{Enter}')
-    expect(save).toBeEnabled()
+    const save = within(signIn).getByRole('button', { name: 'Save' })
+    expect(save).not.toHaveAttribute('aria-disabled')
     await user.click(save)
     await waitFor(() => expect(putSetting).toHaveBeenCalledWith('signIn', { allow: ['example.org', 'example.net'], block: [] }))
     // The card shows the saved value as set here.
@@ -145,36 +149,45 @@ describe('Settings: the cards', () => {
     const signIn = await card('Who may sign in')
     await user.type(within(signIn).getByRole('textbox', { name: 'Block' }), 'not_a_domain{Enter}')
     expect(within(signIn).getByRole('alert')).toHaveTextContent('Use a domain, *.domain or an address.')
-    expect(within(signIn).getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(within(signIn).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
 
-  it('offers Reset disabled, with the reason, for a value not set here', async () => {
+  it('offers Reset disabled in the card’s menu, with the reason, for a value not set here', async () => {
+    const user = setup()
     render()
-    const fromFile = within(await card('Who may sign in')).getByRole('button', { name: "Use the server file's value" })
+    await user.click(within(await card('Who may sign in')).getByRole('button', { name: 'Actions for Who may sign in' }))
+    const fromFile = await screen.findByRole('menuitem', { name: /^Use the server file's value/ })
     expect(fromFile).toHaveAttribute('aria-disabled', 'true')
     expect(fromFile).toHaveAccessibleDescription("Already the server file's value")
-    const asDefault = within(await card('Mailboxes people may add')).getByRole('button', { name: 'Reset to default' })
+    await user.keyboard('{Escape}')
+    await user.click(within(await card('Mailboxes people may add')).getByRole('button', { name: 'Actions for Mailboxes people may add' }))
+    const asDefault = await screen.findByRole('menuitem', { name: /^Reset to default/ })
     expect(asDefault).toHaveAttribute('aria-disabled', 'true')
     expect(asDefault).toHaveAccessibleDescription('Already the default')
   })
 
   it('names what a dashboard value resets to: the server file’s value, or the default', async () => {
+    const user = setup()
     render()
-    expect(within(await card("Sender of Imapio's mail")).getByRole('button', { name: "Use the server file's value" })).not.toHaveAttribute('aria-disabled')
-    expect(within(await card('Admin app addresses')).getByRole('button', { name: 'Reset to default' })).not.toHaveAttribute('aria-disabled')
+    await user.click(within(await card('Emails Imapio sends')).getByRole('button', { name: 'Actions for Emails Imapio sends' }))
+    expect(await screen.findByRole('menuitem', { name: "Use the server file's value" })).not.toHaveAttribute('aria-disabled')
+    await user.keyboard('{Escape}')
+    await user.click(within(await card('Admin app addresses')).getByRole('button', { name: 'Actions for Admin app addresses' }))
+    expect(await screen.findByRole('menuitem', { name: 'Reset to default' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('resets a value set here after asking, showing the file’s or the default value again', async () => {
     const user = setup()
     vi.mocked(resetSetting).mockResolvedValue(undefined)
     render()
-    const sender = await card("Sender of Imapio's mail")
-    await user.click(within(sender).getByRole('button', { name: "Use the server file's value" }))
-    const dialog = await screen.findByRole('alertdialog', { name: "Use the server file's value for Sender of Imapio's mail?" })
+    const sender = await card('Emails Imapio sends')
+    await user.click(within(sender).getByRole('button', { name: 'Actions for Emails Imapio sends' }))
+    await user.click(await screen.findByRole('menuitem', { name: "Use the server file's value" }))
+    const dialog = await screen.findByRole('alertdialog', { name: "Use the server file's value for Emails Imapio sends?" })
     vi.mocked(getSettings).mockResolvedValue({ ...settings(), systemMail: { ...settings().systemMail, source: 'file' } })
     await user.click(within(dialog).getByRole('button', { name: "Use the server file's value" }))
     await waitFor(() => expect(resetSetting).toHaveBeenCalledWith('systemMail'))
-    expect(await within(await card("Sender of Imapio's mail")).findByText('Set in the operator file')).toBeInTheDocument()
+    expect(await within(await card('Emails Imapio sends')).findByText('Set in the server file')).toBeInTheDocument()
   })
 
   it('turns assistants off, their lists then not editable', async () => {
@@ -199,9 +212,9 @@ describe('Settings: mail servers', () => {
     vi.mocked(findMailServer).mockResolvedValue(SERVER)
     render()
     const mail = await card('Mail servers')
-    await user.click(within(mail).getByRole('button', { name: 'Set up mail servers for Default' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Default mail servers' })
-    await user.type(within(dialog).getByLabelText('Domain'), 'example.net')
+    await user.click(within(mail).getByRole('button', { name: 'Set up mail servers for Any other domain' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Mail servers for any other domain' })
+    await user.type(within(dialog).getByLabelText('Find from domain'), 'example.net')
     await user.click(within(dialog).getByRole('button', { name: 'Find' }))
     await waitFor(() => expect(findMailServer).toHaveBeenCalledWith('example.net'))
     expect(await within(dialog).findByRole('status')).toHaveTextContent('All servers answer.')
@@ -214,9 +227,9 @@ describe('Settings: mail servers', () => {
     const user = setup()
     vi.mocked(findMailServer).mockRejectedValue(new ApiError({ status: 404, code: 'not_found', message: 'not found' }))
     render()
-    await user.click(within(await card('Mail servers')).getByRole('button', { name: 'Set up mail servers for Default' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Default mail servers' })
-    await user.type(within(dialog).getByLabelText('Domain'), 'example.com')
+    await user.click(within(await card('Mail servers')).getByRole('button', { name: 'Set up mail servers for Any other domain' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Mail servers for any other domain' })
+    await user.type(within(dialog).getByLabelText('Find from domain'), 'example.com')
     await user.click(within(dialog).getByRole('button', { name: 'Find' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('No mail server found')
   })
@@ -258,8 +271,8 @@ describe('Settings: the sender and the webmail address', () => {
   it('sends without signing in when the server needs none', async () => {
     const user = setup()
     render()
-    const sender = await card("Sender of Imapio's mail")
-    expect(within(sender).getByText('Set')).toBeInTheDocument()
+    const sender = await card('Emails Imapio sends')
+    expect(within(sender).getByText('Password saved')).toBeInTheDocument()
     await user.click(within(sender).getByRole('radio', { name: 'No sign-in' }))
     expect(within(sender).queryByLabelText('Username')).not.toBeInTheDocument()
     await user.click(within(sender).getByRole('button', { name: 'Save' }))

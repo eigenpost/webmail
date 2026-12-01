@@ -1,7 +1,7 @@
 // The shared request path: base URL, errors, the in-memory access token and its refresh, and the
 // reporters that tell the app when Imapio or a mail server stops answering.
 import { getLanguage, SOURCE_LANGUAGE, t, type TranslationKey } from '@imapio/i18n'
-import type { ApiErrorBody, ApiErrorCode, MailServerPart, ProviderProblem, SessionResponse } from './types'
+import type { ApiErrorBody, ApiErrorCode, MailServerPart, ProviderProblem, SessionResponse, SystemMailTestStage } from './types'
 
 export const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
 
@@ -21,6 +21,8 @@ export class ApiError extends Error {
   readonly field: string | undefined
   /** On `mail_server_unreachable`, which server didn't answer. */
   readonly which: MailServerPart | undefined
+  /** On `system_mail_failed`, where the test of Imapio's sender stopped. */
+  readonly stage: SystemMailTestStage | undefined
 
   constructor({
     status,
@@ -32,6 +34,7 @@ export class ApiError extends Error {
     problem,
     field,
     which,
+    stage,
   }: {
     status: number
     code: ApiErrorCode | undefined
@@ -42,6 +45,7 @@ export class ApiError extends Error {
     problem?: ProviderProblem
     field?: string
     which?: MailServerPart
+    stage?: SystemMailTestStage
   }) {
     super(message)
     this.name = 'ApiError'
@@ -53,6 +57,7 @@ export class ApiError extends Error {
     this.problem = problem
     this.field = field
     this.which = which
+    this.stage = stage
   }
 }
 
@@ -442,6 +447,7 @@ export async function throwApiError(response: Response): Promise<never> {
       problem: parsed.problem,
       field: typeof parsed.field === 'string' ? parsed.field : undefined,
       which: parsed.which === 'imap' || parsed.which === 'smtp' || parsed.which === 'sieve' ? parsed.which : undefined,
+      stage: parsed.stage === 'connect' || parsed.stage === 'tls' || parsed.stage === 'auth' || parsed.stage === 'send' ? parsed.stage : undefined,
     })
   }
 

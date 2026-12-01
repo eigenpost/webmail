@@ -84,15 +84,19 @@ export function EndpointFields({
             id={`${id}-port`}
             required
             dir="ltr"
-            type="number"
+            // Text, not a number field: a scroll wheel or an arrow key must never change a port.
             inputMode="numeric"
-            min={1}
-            max={65535}
+            pattern="[0-9]*"
+            maxLength={5}
+            autoComplete="off"
             className="tabular-nums"
             value={Number.isNaN(value.port) ? '' : String(value.port)}
             aria-invalid={portInvalid || undefined}
             aria-describedby={portInvalid ? describedBy : undefined}
-            onChange={(event) => onChange({ ...value, port: event.target.value === '' ? Number.NaN : Number(event.target.value) })}
+            onChange={(event) => {
+              const digits = event.target.value.replace(/\D/g, '')
+              onChange({ ...value, port: digits === '' ? Number.NaN : Number(digits) })
+            }}
           />
         </div>
         <div className="flex min-w-0 flex-col gap-1">

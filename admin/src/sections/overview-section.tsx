@@ -410,7 +410,7 @@ function useNextSteps(): Step[] | null {
       label: t('admin.overview.step.webmail'),
       why: t('admin.overview.step.webmailWhy'),
       action: t('admin.overview.step.webmailAction'),
-      to: '/settings/mail',
+      to: '/settings/mail#webmail',
     })
   }
   steps.push({

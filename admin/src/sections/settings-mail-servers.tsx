@@ -1,11 +1,12 @@
 /**
- * The mail servers card of Settings: the default servers and any per domain, each a line with Edit and
- * a menu holding Remove. Beside the mail server Imapio installed, these are for the domains it doesn't
- * serve, and the card says so. A server is edited in a dialog: Test first, which names the one that
- * doesn't answer and keeps saying so until a test passes; Save there applies the change at once. Find
- * fills the fields from a domain, found as setup finds a server and already tested.
+ * The mail servers card of Settings: the servers for any other domain and any per domain, each a line
+ * with Edit and a menu holding Remove. Beside the mail server Imapio installed, these are for the domains
+ * it doesn't serve, so the card is folded away until one is set here. A server is edited in a dialog:
+ * Test first, which names the one that doesn't answer and keeps saying so until a test passes; Save
+ * there applies the change at once. Find fills the fields from a domain, found as setup finds a server
+ * and already tested.
  */
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { PlusIcon } from 'lucide-react'
 import { ApiError, findMailServer, putSetting, testMailServer } from '@imapio/api'
 import type { MailServer, MailServerPart, MailServersSetting, ServerEndpoint, Setting } from '@imapio/api/types'
@@ -15,19 +16,21 @@ import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { Switch } from '@imapio/ui/components/switch'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
-import { CancelButton, ConfirmDialog } from '@/sections/admin-shared'
-import { RowMenu, UnavailableItem } from '@/data-table'
+import { CancelButton, ConfirmDialog, Disclosure } from '@/sections/admin-shared'
+import { RowMenu } from '@/data-table'
 import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
 import { useBundled } from '@/app-info-state'
-import { SettingCard } from '@/sections/settings-card'
-import { EndpointFields } from '@/server-fields'
-import { PART_NAME, emptyEndpoint, emptyServer, endpointComplete, endpointText, useSecurityLabel } from '@/server-endpoint'
+import { SettingCard, TakeOverButton } from '@/sections/settings-card'
+import { EndpointFields, EndpointText } from '@/server-fields'
+import { PART_NAME, emptyEndpoint, emptyServer, endpointComplete } from '@/server-endpoint'
 import { isHostName } from '@/patterns'
 import { adminErrorText } from '@/use-admin'
+import { useOfflineReason } from '@/offline'
 import { useT } from '@/i18n'
 
-/** What's being edited: the default servers, one domain's, or a new domain's. */
+/** What's being edited: the servers for any other domain, one domain's, or a new domain's. */
 type Editing = { kind: 'default' } | { kind: 'domain'; domain: string } | { kind: 'new' }
 
 export function MailServersCard({
@@ -42,18 +45,32 @@ export function MailServersCard({
   const t = useT()
   const id = useId()
   const notify = useNotify()
-  const securityLabel = useSecurityLabel()
   const value: MailServersSetting = { default: setting.value.default ?? null, domains: setting.value.domains ?? [] }
   const [editing, setEditing] = useState<Editing | null>(null)
   const [removing, setRemoving] = useState<{ kind: 'default' } | { kind: 'domain'; domain: string } | null>(null)
+  const [takingOver, setTakingOver] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const bundled = useBundled()
   const title = bundled === true ? t('admin.settings.mailServers.otherTitle') : t('admin.settings.mailServers.title')
+  const setHere = setting.source === 'dashboard' && (value.default !== null || value.domains.length > 0)
 
   async function store(next: MailServersSetting) {
     const startedAt = Date.now()
     const saved = await putSetting('mailServers', next)
     notify({ tone: 'success', text: t('admin.settings.saved', { setting: title }), startedAt })
     onSaved(saved)
+  }
+
+  async function takeOver() {
+    setTakingOver(true)
+    setError(null)
+    try {
+      await store(value)
+    } catch (err) {
+      setError(adminErrorText(err, 'admin.settings.saveFailed'))
+    } finally {
+      setTakingOver(false)
+    }
   }
 
   const rows: Array<{ key: string; label: string; server: MailServer | null; edit: Editing; remove: { kind: 'default' } | { kind: 'domain'; domain: string } }> = [
@@ -74,75 +91,111 @@ export function MailServersCard({
         ? value.default
         : (value.domains.find((entry) => entry.domain === editing.domain)?.server ?? null)
 
-  return (
-    <>
-      <SettingCard
-        id={id}
-        title={title}
-        source={setting.source}
-        fileSet={setting.fileSet}
-        unset={value.default === null && value.domains.length === 0}
-        error={null}
-        onReset={onReset}
-        footer={
+  // Reset takes every server set here away, so it asks as a removal and counts the domains.
+  const resetWords = {
+    title:
+      value.domains.length > 0
+        ? t('admin.settings.mailServers.resetDomains', { count: value.domains.length })
+        : t('admin.settings.mailServers.resetAll'),
+    confirm: t('admin.remove'),
+    destructive: true,
+  }
+
+  let card: ReactNode = (
+    <SettingCard
+      id={id}
+      title={title}
+      source={setting.source}
+      fileSet={setting.fileSet}
+      unset={value.default === null && value.domains.length === 0}
+      error={error}
+      onReset={onReset}
+      reset={setHere ? resetWords : undefined}
+      footer={
+        <>
+          {setting.source === 'file' && <TakeOverButton busy={takingOver} onClick={() => void takeOver()} />}
           <Button type="button" variant="outline" onClick={() => setEditing({ kind: 'new' })}>
             <PlusIcon data-icon="inline-start" />
             {t('admin.settings.mailServers.addDomain')}
           </Button>
+        </>
+      }
+    >
+      {/* Rows in the card, not a box in it: dividers between them only. */}
+      <ul className="flex flex-col divide-y">
+        {rows.map((row) => (
+          <li
+            key={row.key}
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2 first:pt-0 last:pb-0 @xl:grid-cols-[10rem_minmax(0,1fr)_auto]"
+          >
+            {/* A long domain wraps rather than hiding behind a hover a finger can't make. */}
+            <span dir={row.key === '*' ? undefined : 'ltr'} className="min-w-0 text-sm font-medium break-all">
+              {row.label}
+            </span>
+            {/* On a narrow page the servers go under the name, the full width. */}
+            <span className="col-span-2 row-start-2 flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground @xl:col-span-1 @xl:col-start-2 @xl:row-start-1">
+              {row.server === null ? (
+                <span>{t('admin.settings.mailServers.none')}</span>
+              ) : (
+                <ServerLines server={row.server} />
+              )}
+            </span>
+            <span className="col-start-2 row-start-1 flex shrink-0 items-center gap-1 @xl:col-start-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={
+                  row.server === null
+                    ? t('admin.settings.mailServers.setFor', { name: row.label })
+                    : t('admin.settings.mailServers.editFor', { name: row.label })
+                }
+                onClick={() => setEditing(row.edit)}
+              >
+                {row.server === null ? t('admin.settings.mailServers.set') : t('admin.settings.mailServers.edit')}
+              </Button>
+              {row.server === null ? (
+                // Nothing to remove: no menu, its room kept so the buttons line up.
+                <span aria-hidden className="size-7 pointer-coarse:size-11" />
+              ) : (
+                <RowMenu label={t('admin.actionsFor', { name: row.label })}>
+                  <DropdownMenuItem variant="destructive" onClick={() => setRemoving(row.remove)}>
+                    {t('admin.removeEllipsis')}
+                  </DropdownMenuItem>
+                </RowMenu>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </SettingCard>
+  )
+
+  // Beside the bundled server these are rarely needed: folded away until one is set here.
+  if (bundled === true) {
+    card = (
+      <Disclosure
+        defaultOpen={setHere}
+        label={
+          <>
+            {title}
+            <span aria-hidden>·</span>
+            <span className="tabular-nums">
+              {value.domains.length === 0
+                ? t('admin.settings.mailServers.countNone')
+                : t('admin.settings.mailServers.count', { count: value.domains.length })}
+            </span>
+          </>
         }
       >
-        <ul className="flex flex-col divide-y rounded-lg border">
-          {rows.map((row) => (
-            <li
-              key={row.key}
-              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3 py-2 @xl:grid-cols-[10rem_minmax(0,1fr)_auto]"
-            >
-              <span dir={row.key === '*' ? undefined : 'ltr'} className="min-w-0 truncate text-sm font-medium" title={row.label}>
-                {row.label}
-              </span>
-              {/* On a narrow page the servers go under the name, the full width. */}
-              <span className="col-span-2 row-start-2 flex min-w-0 flex-col text-xs text-muted-foreground @xl:col-span-1 @xl:col-start-2 @xl:row-start-1">
-                {row.server === null ? (
-                  <span>{t('admin.settings.mailServers.none')}</span>
-                ) : (
-                  <>
-                    <code dir="ltr" className="truncate font-mono" title={endpointText(row.server.imap, securityLabel)}>
-                      {t(PART_NAME.imap)} {endpointText(row.server.imap, securityLabel)}
-                    </code>
-                    <code dir="ltr" className="truncate font-mono" title={endpointText(row.server.smtp, securityLabel)}>
-                      {t(PART_NAME.smtp)} {endpointText(row.server.smtp, securityLabel)}
-                    </code>
-                  </>
-                )}
-              </span>
-              <span className="col-start-2 row-start-1 flex shrink-0 items-center gap-1 @xl:col-start-3">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={
-                    row.server === null
-                      ? t('admin.settings.mailServers.setFor', { name: row.label })
-                      : t('admin.settings.mailServers.editFor', { name: row.label })
-                  }
-                  onClick={() => setEditing(row.edit)}
-                >
-                  {row.server === null ? t('admin.settings.mailServers.set') : t('admin.settings.mailServers.edit')}
-                </Button>
-                <RowMenu label={t('admin.actionsFor', { name: row.label })}>
-                  {row.server === null ? (
-                    <UnavailableItem reason={t('admin.settings.mailServers.none')}>{t('admin.removeEllipsis')}</UnavailableItem>
-                  ) : (
-                    <DropdownMenuItem variant="destructive" onClick={() => setRemoving(row.remove)}>
-                      {t('admin.removeEllipsis')}
-                    </DropdownMenuItem>
-                  )}
-                </RowMenu>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </SettingCard>
+        {card}
+      </Disclosure>
+    )
+  }
+
+  return (
+    <>
+      {card}
 
       <ServerDialog
         key={editing === null ? 'closed' : JSON.stringify(editing)}
@@ -179,6 +232,17 @@ export function MailServersCard({
   )
 }
 
+/** A server's IMAP and SMTP lines, each wrapping only between its parts. */
+function ServerLines({ server }: { server: MailServer }) {
+  const t = useT()
+  return (['imap', 'smtp'] as const).map((part) => (
+    <span key={part} className="flex min-w-0 gap-1">
+      <span className="shrink-0">{t(PART_NAME[part])}</span>
+      <EndpointText endpoint={server[part]} />
+    </span>
+  ))
+}
+
 function ServerDialog({
   editing,
   server,
@@ -207,6 +271,7 @@ function ServerDialog({
   const [findDomain, setFindDomain] = useState('')
   const [findError, setFindError] = useState<string | null>(null)
 
+  const offlineReason = useOfflineReason()
   const forDomain = editing?.kind === 'domain' || editing?.kind === 'new'
   const current: MailServer = { imap, smtp, sieve }
   const complete = endpointComplete(imap) && endpointComplete(smtp) && (sieve === null || endpointComplete(sieve))
@@ -289,6 +354,8 @@ function ServerDialog({
         ? editing.domain
         : t('admin.settings.mailServers.addDomain')
 
+  const typedDomain = (forDomain ? domain : findDomain).trim()
+  const unavailable = offlineReason ?? (complete ? undefined : t('admin.settings.mailServers.fillIn'))
   const failedPart = test !== null && !test.ok ? test.which : null
   const passed = test?.ok === true
 
@@ -305,7 +372,7 @@ function ServerDialog({
         </DialogHeader>
         <form id={`${id}-form`} noValidate className="flex max-h-[65dvh] flex-col gap-4 overflow-y-auto px-0.5" onSubmit={(event) => void handleSubmit(event)}>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-domain`}>{t('admin.domain')}</Label>
+            <Label htmlFor={`${id}-domain`}>{forDomain ? t('admin.domain') : t('admin.settings.mailServers.findFrom')}</Label>
             <div className="flex gap-2">
               <Input
                 id={`${id}-domain`}
@@ -331,14 +398,11 @@ function ServerDialog({
                   }
                 }}
               />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy !== null || (forDomain ? domain : findDomain).trim() === ''}
-                onClick={() => void runFind()}
-              >
-                {busy === 'find' ? t('admin.settings.mailServers.finding') : t('admin.settings.mailServers.find')}
-              </Button>
+              <UnavailableIf reason={offlineReason ?? (typedDomain === '' ? t('admin.settings.mailServers.typeDomain') : undefined)}>
+                <Button type="button" variant="outline" disabled={busy !== null} onClick={() => void runFind()}>
+                  {busy === 'find' ? t('admin.settings.mailServers.finding') : t('admin.settings.mailServers.find')}
+                </Button>
+              </UnavailableIf>
             </div>
             {(domainError ?? findError) !== null && (
               <p id={`${id}-domain-error`} role="alert" className="text-sm text-destructive">
@@ -406,12 +470,16 @@ function ServerDialog({
         <DialogFooter>
           <CancelButton disabled={busy !== null} />
           {/* Test comes first and leads until it passes; then Save does. */}
-          <Button type="button" variant={passed ? 'outline' : 'default'} disabled={busy !== null || !complete} onClick={() => void runTest()}>
-            {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
-          </Button>
-          <Button type="submit" form={`${id}-form`} variant={passed ? 'default' : 'outline'} disabled={busy !== null || !complete}>
-            {busy === 'save' ? t('admin.saving') : t('admin.save')}
-          </Button>
+          <UnavailableIf reason={unavailable}>
+            <Button type="button" variant={passed ? 'outline' : 'default'} disabled={busy !== null} onClick={() => void runTest()}>
+              {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
+            </Button>
+          </UnavailableIf>
+          <UnavailableIf reason={unavailable}>
+            <Button type="submit" form={`${id}-form`} variant={passed ? 'default' : 'outline'} disabled={busy !== null}>
+              {busy === 'save' ? t('admin.saving') : t('admin.save')}
+            </Button>
+          </UnavailableIf>
         </DialogFooter>
       </DialogContent>
     </Dialog>

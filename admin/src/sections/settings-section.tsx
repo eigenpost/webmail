@@ -1,11 +1,12 @@
 /**
- * The admin app's Settings pages, one per group (Access, Mail, Admin app): what the operator file
+ * The admin app's Settings pages, one per group (Access, Mail, Admin app): what the server file
  * holds, set here instead, one card per setting. Each card says where its value comes from; one set here
  * wins over the file's and applies at once, and Reset goes back to the file's value or the default.
  * Passwords are only ever replaced, never shown. Keys has a page of its own (`keys-card.tsx`).
  */
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { getSettings, resetSetting } from '@imapio/api'
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
+import { ApiError, getSettings, resetSetting, testSystemMail } from '@imapio/api'
 import type {
   AccessLists,
   AssistantsSetting,
@@ -13,20 +14,25 @@ import type {
   OperatorSettings,
   ServerEndpoint,
   Setting,
+  SettingSource,
   SystemMailSetting,
+  SystemMailUpdate,
 } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { Switch } from '@imapio/ui/components/switch'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
-import { SettingCard } from '@/sections/settings-card'
+import { SettingCard, TakeOverButton } from '@/sections/settings-card'
 import { useSettingSave } from '@/sections/settings-save'
 import { EndpointFields } from '@/server-fields'
-import { endpointComplete } from '@/server-endpoint'
+import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
+import { useAdministratorAddress } from '@/setup/setup-address'
+import { adminErrorText } from '@/use-admin'
 import { PatternList } from '@/pattern-list'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
 import { hostOf, leftOutHost, type HostRules } from '@/admin-host-rules'
@@ -62,6 +68,14 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
   // Each card's saves land here, so one card saving never resets what another has unsaved.
   const [saved, setSaved] = useState<Partial<OperatorSettings>>({})
   const settings = data === null ? null : { ...data, ...saved }
+  const loaded = data !== null
+  const { hash } = useLocation()
+
+  // A link to one card (`#webmail`) opens the page with that card's field ready to type in.
+  useEffect(() => {
+    if (!loaded || hash === '') return
+    document.getElementById(hash.slice(1))?.querySelector<HTMLElement>('input')?.focus()
+  }, [loaded, hash])
 
   function update<K extends OperatorSettingKey>(key: K, setting: OperatorSettings[K]) {
     setSaved((previous) => ({ ...previous, [key]: setting }))
@@ -105,19 +119,19 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
   } else if (settings !== null && group === 'mail') {
     cards = (
       <>
-        <MailServersCard setting={settings.mailServers} onSaved={(next) => update('mailServers', next)} onReset={() => reset('mailServers')} />
-        <SystemMailCard
-          key={`systemMail-${JSON.stringify(settings.systemMail)}`}
-          setting={settings.systemMail}
-          onSaved={(next) => update('systemMail', next)}
-          onReset={() => reset('systemMail')}
-        />
         <WebmailCard
           key={`webmail-${JSON.stringify(settings.webmail)}`}
           setting={settings.webmail}
           onSaved={(next) => update('webmail', next)}
           onReset={() => reset('webmail')}
         />
+        <SystemMailCard
+          key={`systemMail-${JSON.stringify(settings.systemMail)}`}
+          setting={settings.systemMail}
+          onSaved={(next) => update('systemMail', next)}
+          onReset={() => reset('systemMail')}
+        />
+        <MailServersCard setting={settings.mailServers} onSaved={(next) => update('mailServers', next)} onReset={() => reset('mailServers')} />
       </>
     )
   } else if (settings !== null) {
@@ -152,17 +166,35 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
   )
 }
 
-/** Save, unavailable while offline or for `reason`; enabled only once something changed. */
+/** Save, unavailable while offline, until something changed, or for `reason`, each said. */
 function SaveButton({ busy, dirty, reason }: { busy: boolean; dirty: boolean; reason?: string }) {
   const t = useT()
   const offlineReason = useOfflineReason()
   return (
-    <UnavailableIf reason={offlineReason ?? reason}>
-      <Button type="submit" disabled={busy || !dirty}>
+    <UnavailableIf reason={offlineReason ?? (dirty ? reason : t('admin.settings.noChanges'))}>
+      <Button type="submit" disabled={busy}>
         {busy ? t('admin.saving') : t('admin.save')}
       </Button>
     </UnavailableIf>
   )
+}
+
+/** A value from the server file, unchanged, is taken over by Set here; anything else is saved. */
+function SaveOrTakeOver({
+  source,
+  busy,
+  dirty,
+  reason,
+  onTakeOver,
+}: {
+  source: SettingSource
+  busy: boolean
+  dirty: boolean
+  reason?: string
+  onTakeOver: () => void
+}) {
+  if (source === 'file' && !dirty) return <TakeOverButton busy={busy} onClick={onTakeOver} />
+  return <SaveButton busy={busy} dirty={dirty} reason={reason} />
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -185,7 +217,7 @@ function AccessCard({
   const t = useT()
   const id = useId()
   const [value, setValue] = useState<AccessLists>(setting.value)
-  const { save, busy, error } = useSettingSave(settingKey, t(title), onSaved)
+  const { save, busy, error, field } = useSettingSave(settingKey, t(title), onSaved)
   const dirty = !same(value, setting.value)
 
   return (
@@ -202,8 +234,9 @@ function AccessCard({
         source={setting.source}
         fileSet={setting.fileSet}
         error={error}
+        errorField={field}
         onReset={onReset}
-        footer={<SaveButton busy={busy} dirty={dirty} />}
+        footer={<SaveOrTakeOver source={setting.source} busy={busy} dirty={dirty} onTakeOver={() => void save(setting.value)} />}
       >
         <AccessFields value={value} onChange={setValue} disabled={busy} />
       </SettingCard>
@@ -248,7 +281,7 @@ function AssistantsCard({
   const id = useId()
   const [value, setValue] = useState<AssistantsSetting>(setting.value)
   const title = t('admin.settings.assistants.title')
-  const { save, busy, error } = useSettingSave('assistants', title, onSaved)
+  const { save, busy, error, field } = useSettingSave('assistants', title, onSaved)
   const dirty = !same(value, setting.value)
 
   return (
@@ -265,8 +298,9 @@ function AssistantsCard({
         source={setting.source}
         fileSet={setting.fileSet}
         error={error}
+        errorField={field}
         onReset={onReset}
-        footer={<SaveButton busy={busy} dirty={dirty} />}
+        footer={<SaveOrTakeOver source={setting.source} busy={busy} dirty={dirty} onTakeOver={() => void save(setting.value)} />}
       >
         {/* The label is part of the target, so a finger has the whole row to hit. */}
         <div className="flex items-center gap-3 pointer-coarse:min-h-11">
@@ -313,15 +347,12 @@ function WebmailCard({
 }) {
   const t = useT()
   const id = useId()
-  const offlineReason = useOfflineReason()
   const stored = setting.value.url ?? ''
   const [url, setUrl] = useState(stored)
   const [invalid, setInvalid] = useState(false)
   const title = t('admin.settings.webmail.title')
-  const { save, busy, error } = useSettingSave('webmail', title, onSaved)
+  const { save, busy, error, field } = useSettingSave('webmail', title, onSaved)
   const dirty = url.trim() !== stored
-  // The operator file's address, taken over as it is, so it can be changed here from then on.
-  const canTakeOver = setting.source === 'file' && stored !== '' && !dirty
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -338,23 +369,18 @@ function WebmailCard({
     <form noValidate onSubmit={handleSubmit}>
       <SettingCard
         id={id}
+        anchor="webmail"
         title={title}
         source={setting.source}
         fileSet={setting.fileSet}
         unset={stored === ''}
+        effect={t('admin.settings.webmail.effect')}
+        warnUnset
         error={error}
+        errorField={field}
+        fieldId={() => `${id}-url`}
         onReset={onReset}
-        footer={
-          canTakeOver ? (
-            <UnavailableIf reason={offlineReason}>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => void save({ url: stored })}>
-                {t('admin.settings.takeOver')}
-              </Button>
-            </UnavailableIf>
-          ) : (
-            <SaveButton busy={busy} dirty={dirty} />
-          )
-        }
+        footer={<SaveOrTakeOver source={setting.source} busy={busy} dirty={dirty} onTakeOver={() => void save({ url: stored })} />}
       >
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-url`}>{t('admin.settings.webmail.url')}</Label>
@@ -364,6 +390,7 @@ function WebmailCard({
             dir="ltr"
             autoComplete="off"
             spellCheck={false}
+            placeholder="https://mail.example.com"
             value={url}
             disabled={busy}
             aria-invalid={invalid}
@@ -386,6 +413,16 @@ function WebmailCard({
 
 type SignInMode = 'password' | 'none'
 
+/** What a test of the sender answered, for the form values it was sent with. */
+type SenderTest = { sent: string; ok: true } | { sent: string; ok: false; text: string }
+
+const STAGE_TEXT = {
+  connect: 'admin.settings.systemMail.stage.connect',
+  tls: 'admin.settings.systemMail.stage.tls',
+  auth: 'admin.settings.systemMail.stage.auth',
+  send: 'admin.settings.systemMail.stage.send',
+} as const satisfies Record<string, TranslationKey>
+
 function SystemMailCard({
   setting,
   onSaved,
@@ -397,39 +434,87 @@ function SystemMailCard({
 }) {
   const t = useT()
   const id = useId()
+  const offlineReason = useOfflineReason()
+  const administrator = useAdministratorAddress(null)
   const stored = setting.value
   // Without a user name the server sends without signing in, whatever password may still be stored.
   const storedMode: SignInMode = (stored.username ?? '') === '' ? 'none' : 'password'
   const [from, setFrom] = useState(stored.address ?? '')
-  const [smtp, setSmtp] = useState<ServerEndpoint>(stored.smtp?.host ? stored.smtp : { host: '', port: 587, tls: 'starttls' })
+  const [smtp, setSmtp] = useState<ServerEndpoint>(stored.smtp?.host ? stored.smtp : emptyEndpoint('smtp'))
   const [mode, setMode] = useState<SignInMode>(storedMode)
   const [username, setUsername] = useState(stored.username ?? '')
   const [password, setPassword] = useState('')
   const [replacing, setReplacing] = useState(!stored.passwordSet)
+  const [testing, setTesting] = useState(false)
+  const [test, setTest] = useState<SenderTest | null>(null)
   const title = t('admin.settings.systemMail.title')
-  const { save, busy, error } = useSettingSave('systemMail', title, onSaved)
+  const { save, busy, error, field } = useSettingSave('systemMail', title, onSaved)
 
   const dirty =
     from.trim() !== (stored.address ?? '') ||
     !same(smtp, stored.smtp) ||
     mode !== storedMode ||
     (mode === 'password' && (username.trim() !== (stored.username ?? '') || password !== ''))
-  const complete = from.trim() !== '' && endpointComplete(smtp)
+  const missingFrom = from.trim() === ''
+  const missingHost = smtp.host.trim() === ''
+  const incomplete: TranslationKey | null =
+    missingFrom && missingHost
+      ? 'admin.settings.systemMail.needBoth'
+      : missingFrom
+        ? 'admin.settings.systemMail.needFrom'
+        : missingHost
+          ? 'admin.settings.systemMail.needHost'
+          : !endpointPortValid(smtp)
+            ? 'admin.settings.systemMail.needPort'
+            : null
+  const complete = incomplete === null && endpointComplete(smtp)
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!complete) return
-    if (mode === 'none') {
-      // No sign-in: no user name, and an empty password drops any stored one.
-      void save({ address: from.trim(), smtp, username: '', password: '' })
-      return
-    }
-    void save({
+  /** The form as `PUT` and the test take it: no sign-in sends no user name and drops any password. */
+  function body(): SystemMailUpdate {
+    if (mode === 'none') return { address: from.trim(), smtp, username: '', password: '' }
+    return {
       address: from.trim(),
       smtp,
       username: username.trim(),
       ...(replacing && password !== '' ? { password } : {}),
-    })
+    }
+  }
+  // A test speaks for the values it was sent with; a change hides its answer.
+  const current = JSON.stringify(body())
+  const shownTest = test !== null && test.sent === current ? test : null
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!complete) return
+    void save(body())
+  }
+
+  async function runTest() {
+    const sent = body()
+    const key = JSON.stringify(sent)
+    setTesting(true)
+    setTest(null)
+    try {
+      await testSystemMail(sent)
+      setTest({ sent: key, ok: true })
+    } catch (err) {
+      const text =
+        err instanceof ApiError && err.code === 'system_mail_failed' && err.stage !== undefined
+          ? t(STAGE_TEXT[err.stage])
+          : adminErrorText(err, 'admin.settings.systemMail.testFailed')
+      setTest({ sent: key, ok: false, text })
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const fields: Record<string, string> = {
+    address: `${id}-from`,
+    smtp: `${id}-smtp-host`,
+    'smtp.host': `${id}-smtp-host`,
+    'smtp.port': `${id}-smtp-port`,
+    username: `${id}-username`,
+    password: `${id}-password`,
   }
 
   return (
@@ -440,9 +525,40 @@ function SystemMailCard({
         source={setting.source}
         fileSet={setting.fileSet}
         unset={(stored.address ?? '') === ''}
+        effect={t('admin.settings.systemMail.effect')}
+        warnUnset
         error={error}
+        errorField={field}
+        fieldId={(name) => fields[name]}
         onReset={onReset}
-        footer={<SaveButton busy={busy} dirty={dirty && complete} />}
+        footer={
+          <>
+            <SaveOrTakeOver
+              source={setting.source}
+              busy={busy}
+              dirty={dirty}
+              reason={incomplete === null ? undefined : t(incomplete)}
+              onTakeOver={() => void save(body())}
+            />
+            <UnavailableIf reason={offlineReason ?? (incomplete === null ? undefined : t(incomplete))}>
+              <Button type="button" variant="outline" disabled={testing} onClick={() => void runTest()}>
+                {testing ? t('admin.settings.systemMail.sending') : t('admin.settings.systemMail.sendTest')}
+              </Button>
+            </UnavailableIf>
+            {shownTest?.ok === true && (
+              <p role="status" className="basis-full text-sm break-words text-success">
+                {administrator
+                  ? t('admin.settings.systemMail.testSent', { address: administrator })
+                  : t('admin.settings.systemMail.testSentAnywhere')}
+              </p>
+            )}
+            {shownTest?.ok === false && (
+              <Notice tone="danger" className="basis-full">
+                {shownTest.text}
+              </Notice>
+            )}
+          </>
+        }
       >
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-from`}>{t('admin.settings.systemMail.from')}</Label>
@@ -451,19 +567,21 @@ function SystemMailCard({
             dir="ltr"
             autoComplete="off"
             spellCheck={false}
+            placeholder="Mail <no-reply@example.com>"
             value={from}
             disabled={busy}
             onChange={(event) => setFrom(event.target.value)}
           />
         </div>
-        <EndpointFields part="smtp" value={smtp} onChange={setSmtp} disabled={busy} />
+        <EndpointFields id={`${id}-smtp`} part="smtp" value={smtp} onChange={setSmtp} disabled={busy} />
         <div className="flex flex-col gap-1.5">
           <span id={`${id}-signin`} className="text-sm font-medium">
             {t('admin.settings.systemMail.signIn')}
           </span>
           <Segmented
-            label={t('admin.settings.systemMail.signIn')}
+            labelledBy={`${id}-signin`}
             value={mode}
+            stack
             options={[
               { value: 'password', label: t('admin.settings.systemMail.withPassword') },
               { value: 'none', label: t('admin.settings.systemMail.noSignIn') },
@@ -551,7 +669,7 @@ function AdminHostsCard({
   const [hosts, setHosts] = useState<string[]>(setting.value.hosts ?? [])
   const [confirming, setConfirming] = useState<string | null>(null)
   const title = t('admin.settings.adminHosts.title')
-  const { save, busy, error } = useSettingSave('adminHosts', title, onSaved)
+  const { save, busy, error, field } = useSettingSave('adminHosts', title, onSaved)
   const dirty = !same(hosts, setting.value.hosts ?? [])
   const empty = hosts.length === 0
 
@@ -574,9 +692,16 @@ function AdminHostsCard({
         fileSet={setting.fileSet}
         unset={(setting.value.hosts ?? []).length === 0}
         error={error}
+        errorField={field}
         onReset={onReset}
         footer={
-          <SaveButton busy={busy} dirty={dirty} reason={empty ? t('admin.setup.hosts.needOne') : undefined} />
+          <SaveOrTakeOver
+            source={setting.source}
+            busy={busy}
+            dirty={dirty}
+            reason={empty ? t('admin.setup.hosts.needOne') : undefined}
+            onTakeOver={() => void save({ hosts: setting.value.hosts ?? [] })}
+          />
         }
       >
         <AdminHostsField hosts={hosts} rules={rules} onChange={setHosts} disabled={busy} />

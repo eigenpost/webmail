@@ -217,6 +217,7 @@ export {
   putSetting,
   resetSetting,
   testMailServer,
+  testSystemMail,
   findMailServer,
   checkAdminHosts,
   listKeys,

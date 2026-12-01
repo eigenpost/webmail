@@ -169,9 +169,10 @@ const STATUS_TONES: Record<StatusTone, string> = {
 }
 
 /** A short state word in a tinted pill: Ready, Held, Failed. The word carries it, not the colour. */
-export function StatusBadge({ tone, icon, children }: { tone: StatusTone; icon?: ReactNode; children: ReactNode }) {
+export function StatusBadge({ id, tone, icon, children }: { id?: string; tone: StatusTone; icon?: ReactNode; children: ReactNode }) {
   return (
     <span
+      id={id}
       className={cn(
         'inline-flex w-fit shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap [&>svg]:size-3',
         STATUS_TONES[tone],
@@ -291,7 +292,10 @@ export function Segmented<T extends string | number>({
             className={cn(
               'text-muted-foreground hover:text-foreground',
               stack && 'max-sm:justify-start',
-              checked && 'bg-background text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-background dark:bg-foreground/15 dark:hover:bg-foreground/15',
+              // The tile's edge holds 3:1 against the light track (foreground at half over muted, about
+              // 4:1, mixed in oklab); the dark theme keeps its lighter tile and faint edge.
+              checked &&
+                'bg-background text-foreground shadow-sm ring-1 ring-foreground/50 hover:bg-background dark:bg-foreground/15 dark:ring-foreground/10 dark:hover:bg-foreground/15',
             )}
             onClick={() => {
               if (!checked) onChange(option.value)

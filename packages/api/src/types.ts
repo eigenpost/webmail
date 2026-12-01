@@ -331,6 +331,8 @@ export type ApiErrorCode =
   | 'setup_code_invalid'
   | 'setup_done'
   | 'mail_server_unreachable'
+  // Imapio's own sender
+  | 'system_mail_failed'
   // Moving mailboxes in
   | 'import_running'
   | 'source_unreachable'
@@ -349,6 +351,8 @@ export interface ApiErrorBody {
   field?: string
   /** On `mail_server_unreachable`: which server didn't answer. */
   which?: MailServerPart
+  /** On `system_mail_failed`: where the test of Imapio's sender stopped. */
+  stage?: SystemMailTestStage
 }
 
 /** Mirrors the send request shape (docs/api/compose-and-drafts.md#send). */
@@ -1352,6 +1356,9 @@ export interface SystemMailUpdate {
   username: string
   password?: string
 }
+
+/** Where a test of Imapio's sender stopped: reaching the server, TLS, signing in, or the message itself. */
+export type SystemMailTestStage = 'connect' | 'tls' | 'auth' | 'send'
 
 export interface AdminHostsSetting {
   hosts: string[]

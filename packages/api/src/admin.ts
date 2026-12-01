@@ -29,6 +29,7 @@ import type {
   ImportRequest,
   KeysState,
   MailServer,
+  SystemMailUpdate,
   MailServerTestResult,
   OperatorSettingKey,
   OperatorSettings,
@@ -436,6 +437,12 @@ export async function resetSetting(key: OperatorSettingKey, baseUrl: string = DE
 export async function testMailServer(server: MailServer, baseUrl: string = DEFAULT_BASE_URL): Promise<MailServerTestResult> {
   const response = await call('/settings/mailServers/test', json('POST', server), baseUrl)
   return (await response.json()) as MailServerTestResult
+}
+
+/** POST /api/v1/admin/settings/systemMail/test: sends a test message to the signed-in administrator, nothing
+ * saved; what the body leaves out comes from the setting in force. `422 system_mail_failed` names the `stage`. */
+export async function testSystemMail(update: Partial<SystemMailUpdate>, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call('/settings/systemMail/test', json('POST', update), baseUrl)
 }
 
 /** POST /api/v1/admin/settings/mailServers/find: a domain's servers, found as setup finds them; `404 not_found`
