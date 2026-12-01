@@ -29,7 +29,12 @@ The request (up to 1 MiB):
 
 - `tls` is `tls`, `starttls` or `none`. The source's certificate is checked for `host`.
 - `sieve` (optional) is the source's ManageSieve server, all three keys required when given. Without it, the
-  import looks on `host` port 4190, with `starttls`, or `none` when the source's `tls` is `none`.
+  import looks on `host` port 4190, with `starttls`, or `none` when the source's `tls` is `none`, except where
+  that is this machine: it doesn't look when `host` is loopback (`localhost`, `127.0.0.1`, `::1`; a server
+  moved onto this one), nor when `host` port 4190 is the bundled server's own ManageSieve (`bundled.sieve`'s
+  port, with `host` loopback or the host of `bundled.sieve` or `bundled.imap`). There the source's login
+  would be tried at the bundled server, so the operator gives `sieve`; without it, no filters are copied and
+  `filters` stays `null` with no error.
 - `login` is one of:
   - `{kind: "master", user, password, form, mailboxes}`: the source's administrator signs in as each mailbox.
     `form` is how ([below](#signing-in-as-each-mailbox)).
@@ -96,11 +101,11 @@ A job lives in the server's memory; after a restart, start the import again and 
 - Filters and auto-reply: every Sieve script of the mailbox at the source's ManageSieve, signed in as for
   IMAP (any `form`), goes into the bundled server's ManageSieve under its name, after the mail; the script
   active at the source is made active there. A source with no ManageSieve where it is looked for (nothing
-  answers on 4190) copies none and is no error. A script the bundled server refuses (an extension it lacks)
-  is named in `filtersRefused` and the others still go; when that is the active one, the active script there
-  is left as it was. A script already there with the same name and content is left alone; one whose content
-  differs is replaced. Without `bundled.sieve` ([server-config.md](server-config.md#the-bundled-mail-server))
-  no filters are read.
+  answers on 4190), or where it isn't looked for (this machine, above), copies none and is no error. A
+  script the bundled server refuses (an extension it lacks) is named in `filtersRefused` and the others
+  still go; when that is the active one, the active script there is left as it was. A script already there
+  with the same name and content is left alone; one whose content differs is replaced. Without
+  `bundled.sieve` ([server-config.md](server-config.md#the-bundled-mail-server)) no filters are read.
 
 ## Signing in as each mailbox
 

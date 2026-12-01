@@ -30,7 +30,8 @@ const importUsage = `usage:
 
 The master's password is read from --password-file, else from standard input. A --passwords file
 holds one "address password" per line. Without --sieve-host, filters are looked for on the source
-host's port 4190.`
+host's port 4190, unless that is this machine (a loopback source host, or the bundled server's
+own ManageSieve): give --sieve-host for a server moved onto this one.`
 
 // newImporter copies into the bundled server; nil without one.
 func newImporter(bundled *bundledServer, pool *pgxpool.Pool, keyring *secrets.Keyring, logger *slog.Logger) *importer.Importer {

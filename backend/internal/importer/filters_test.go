@@ -32,7 +32,9 @@ type fakeSieve struct {
 	// refuseLogin are servers that refuse every sign-in.
 	refuseLogin map[string]bool
 	// logins are the configs each command signed in with.
-	logins  []sieve.SieveConfig
+	logins []sieve.SieveConfig
+	// probes are the servers looked for without signing in.
+	probes  []string
 	puts    []string
 	actives []string
 }
@@ -88,6 +90,7 @@ func (f *fakeSieve) signIn(cfg sieve.SieveConfig) (*sieveBox, error) {
 func (f *fakeSieve) Probe(_ context.Context, cfg sieve.SieveConfig) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.probes = append(f.probes, key(cfg))
 	if f.down[key(cfg)] {
 		return &sieve.ErrUnavailable{Err: errors.New("connection refused")}
 	}
@@ -273,10 +276,23 @@ func TestMailbox_FiltersFailedKeepsTheMail(t *testing.T) {
 	})
 }
 
+// namedSource makes the fixture's source answer at host, by a dialer that
+// reaches the fake server whatever host is asked for.
+func namedSource(t *testing.T, f *fixture, host string) {
+	t.Helper()
+	addr := f.source.Addr()
+	f.req.Source.Host = host
+	f.im.DialSource = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, addr)
+	}
+}
+
 func TestMailbox_FiltersDiscovered(t *testing.T) {
 	t.Run("on the source host's 4190", func(t *testing.T) {
 		f, fs := sieveFixture(t)
 		f.req.Source.Sieve = nil
+		namedSource(t, f, "imap.example.org")
 		discovered := net.JoinHostPort(f.req.Source.Host, "4190")
 		fs.put(discovered, alice, map[string]string{"filters": filtersScript}, "filters")
 		p, err := f.run(t, context.Background(), Hooks{})
@@ -293,6 +309,7 @@ func TestMailbox_FiltersDiscovered(t *testing.T) {
 	t.Run("nothing there", func(t *testing.T) {
 		f, fs := sieveFixture(t)
 		f.req.Source.Sieve = nil
+		namedSource(t, f, "imap.example.org")
 		fs.down[net.JoinHostPort(f.req.Source.Host, "4190")] = true
 		p, err := f.run(t, context.Background(), Hooks{})
 		if err != nil || p.State != StateDone || p.Error != "" || p.Filters != nil {
@@ -310,6 +327,81 @@ func TestMailbox_FiltersDiscovered(t *testing.T) {
 			t.Errorf("progress = %+v, %v; %d sign-ins", p, err, len(fs.logins))
 		}
 	})
+}
+
+// A server moved to this machine is its own source: its 4190 is the bundled
+// server's ManageSieve, which must not be tried with the source's login.
+func TestMailbox_FiltersNotLookedForOnThisMachine(t *testing.T) {
+	notLooked := func(t *testing.T, f *fixture, fs *fakeSieve) {
+		t.Helper()
+		p, err := f.run(t, context.Background(), Hooks{})
+		if err != nil || p.State != StateDone || p.Error != "" || p.Filters != nil || p.Copied != 5 {
+			t.Errorf("progress = %+v, %v", p, err)
+		}
+		if len(fs.probes) != 0 || len(fs.logins) != 0 {
+			t.Errorf("looked for %v, signed in %d times", fs.probes, len(fs.logins))
+		}
+	}
+	t.Run("source on loopback", func(t *testing.T) {
+		f, fs := sieveFixture(t)
+		f.req.Source.Sieve = nil
+		// The fixture's source is on 127.0.0.1.
+		if !loopback(f.req.Source.Host) {
+			t.Fatalf("source host %q", f.req.Source.Host)
+		}
+		notLooked(t, f, fs)
+	})
+	t.Run("source host is the bundled server's", func(t *testing.T) {
+		f, fs := sieveFixture(t)
+		f.req.Source.Sieve = nil
+		namedSource(t, f, "MOX.example.com.")
+		notLooked(t, f, fs)
+	})
+	t.Run("named on loopback still copies", func(t *testing.T) {
+		f, fs := sieveFixture(t)
+		f.req.Source.Sieve = &Endpoint{Host: "127.0.0.1", Port: 14190, TLS: "none"}
+		fs.put("127.0.0.1:14190", alice, map[string]string{"filters": filtersScript}, "filters")
+		p, err := f.run(t, context.Background(), Hooks{})
+		if err != nil || p.Error != "" || p.Filters == nil || *p.Filters != 1 || len(fs.probes) != 0 {
+			t.Fatalf("progress = %+v, %v; looked for %v", p, err, fs.probes)
+		}
+		if got := fs.box(targetSieve, alice); got == nil || got.active != "filters" {
+			t.Errorf("at the bundled server: %+v", got)
+		}
+	})
+}
+
+func TestMayLookFor(t *testing.T) {
+	cases := []struct {
+		name    string
+		source  string
+		bundled Endpoint
+		at      Endpoint
+		want    bool
+	}{
+		{"another machine", "imap.example.org", Endpoint{Host: "mail.example.com", Port: 4190}, Endpoint{Host: "imap.example.org", Port: 4190}, true},
+		{"source on 127.0.0.1", "127.0.0.1", Endpoint{Host: "mail.example.com", Port: 4190}, Endpoint{Host: "127.0.0.1", Port: 4190}, false},
+		{"source on 127.0.0.2", "127.0.0.2", Endpoint{Host: "mail.example.com", Port: 4190}, Endpoint{Host: "127.0.0.2", Port: 4190}, false},
+		{"source on ::1", "::1", Endpoint{Host: "mail.example.com", Port: 4190}, Endpoint{Host: "::1", Port: 4190}, false},
+		{"source on localhost", "LocalHost", Endpoint{Host: "mail.example.com", Port: 4190}, Endpoint{Host: "LocalHost", Port: 4190}, false},
+		{"the bundled host", "mail.example.com", Endpoint{Host: "mail.example.com", Port: 4190}, Endpoint{Host: "mail.example.com", Port: 4190}, false},
+		{"the bundled host by another case", "Mail.Example.com.", Endpoint{Host: "mail.example.com", Port: 4190}, Endpoint{Host: "Mail.Example.com.", Port: 4190}, false},
+		{"the bundled IMAP host", "imap.example.com", Endpoint{Host: "127.0.0.1", Port: 4190}, Endpoint{Host: "imap.example.com", Port: 4190}, false},
+		{"the bundled host on another port", "mail.example.com", Endpoint{Host: "mail.example.com", Port: 14190}, Endpoint{Host: "mail.example.com", Port: 4190}, true},
+		{"loopback bundled, another machine", "imap.example.org", Endpoint{Host: "127.0.0.1", Port: 4190}, Endpoint{Host: "imap.example.org", Port: 4190}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			bundled := c.bundled
+			r := &run{
+				im:  &Importer{TargetSieve: &bundled, Target: Endpoint{Host: "imap.example.com", Port: 143}},
+				req: Request{Source: Source{Host: c.source, Port: 993, TLS: "tls"}},
+			}
+			if got := r.mayLookFor(c.at); got != c.want {
+				t.Errorf("mayLookFor(%v) = %v, want %v", c.at, got, c.want)
+			}
+		})
+	}
 }
 
 func TestMailbox_FiltersMasterForms(t *testing.T) {

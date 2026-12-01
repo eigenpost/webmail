@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
+	"strings"
 
 	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/sieve"
@@ -49,6 +51,10 @@ func sieveConfig(ep Endpoint, dial DialFunc, cred credential) sieve.SieveConfig 
 // errNoSieve is a source with no ManageSieve server where one was looked for.
 var errNoSieve = errors.New("import: no ManageSieve at the source")
 
+// errSieveNotLooked is a source whose ManageSieve isn't looked for, because
+// where it would be is this machine.
+var errSieveNotLooked = errors.New("import: the source's ManageSieve isn't looked for on this machine")
+
 // filters copies the mailbox's Sieve scripts into the bundled server, signed
 // in at the source as for IMAP, and makes the one active there active here.
 // It never fails the mailbox: the mail is in by now. A script the bundled
@@ -63,8 +69,8 @@ func (r *run) filters(ctx context.Context, log *slog.Logger) error {
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case errors.Is(err, errNoSieve):
-		log.Debug("import: no ManageSieve at the source", "error", err)
+	case errors.Is(err, errNoSieve), errors.Is(err, errSieveNotLooked):
+		log.Debug("import: no filters copied", "error", err)
 	case err != nil:
 		log.Warn("import: copying filters failed", "error", err)
 		r.p.Error = ErrFiltersFailed
@@ -78,6 +84,9 @@ func (r *run) copyFilters(ctx context.Context, log *slog.Logger) error {
 	srcEndpoint := r.req.Source.Sieve
 	if srcEndpoint == nil {
 		discovered := r.req.Source.sieveDiscovered()
+		if !r.mayLookFor(discovered) {
+			return errSieveNotLooked
+		}
 		srcEndpoint = &discovered
 		// Not every server has ManageSieve: one that doesn't answer is no failure.
 		if err := client.Probe(ctx, sieveConfig(discovered, r.im.DialSource, credential{})); err != nil {
@@ -150,4 +159,47 @@ func (r *run) copyFilters(ctx context.Context, log *slog.Logger) error {
 	r.p.Filters, r.p.FiltersRefused = &copied, refused
 	r.report()
 	return nil
+}
+
+// mayLookFor is whether the source's ManageSieve may be looked for at ep. A
+// source on this machine (a server moved here) is never looked for, nor is
+// the bundled server's own ManageSieve: there the source's login would be
+// tried at the bundled server, and the operator names the source's
+// ManageSieve instead.
+func (r *run) mayLookFor(ep Endpoint) bool {
+	if loopback(r.req.Source.Host) {
+		return false
+	}
+	bundled := r.im.TargetSieve
+	if ep.Port != bundled.Port {
+		return true
+	}
+	host := hostName(ep.Host)
+	if loopback(host) {
+		return false
+	}
+	for _, h := range []string{bundled.Host, r.im.Target.Host} {
+		if hostName(h) == host {
+			return false
+		}
+	}
+	return true
+}
+
+// hostName is host compared by name: lower case, with no trailing dot or
+// brackets around an IPv6 address.
+func hostName(host string) string {
+	host = strings.TrimSuffix(strings.Trim(strings.TrimSpace(host), "[]"), ".")
+	return strings.ToLower(host)
+}
+
+// loopback is whether host names this machine: localhost or a loopback
+// address.
+func loopback(host string) bool {
+	host = hostName(host)
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
