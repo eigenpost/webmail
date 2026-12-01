@@ -76,9 +76,11 @@ on page load and whenever a request answers `401`.
 
 ### Sign-in options
 
-`GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true, "providers": ["google", "microsoft"]}`.
+`GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true, "providers": ["google", "microsoft"],
+"signIn": ["google"], "addAccount": ["google", "microsoft"]}`.
 `forgotPassword: false` means password reset isn't set up on this server. `providers` lists the sign-in providers the
-operator configured ([Google and Microsoft sign-in](#google-and-microsoft-sign-in)); `[]` when none.
+operator configured ([Google and Microsoft sign-in](#google-and-microsoft-sign-in)); `[]` when none. `signIn` and
+`addAccount` narrow it for this host as [external-accounts.md](external-accounts.md#where-it-applies) says.
 
 ### Google and Microsoft sign-in
 
@@ -93,7 +95,8 @@ No credentials needed; same sign-in rate limit as login. `provider` is `null` wh
 `configured` says whether the operator set that provider up. The answer never says whether an Imapio user exists.
 
 The sign-in screen and the add-account dialog always show both buttons. A provider the operator didn't set up is
-shown **disabled**, with the reason "Not set up on this server". An address recognised for an unconfigured
+shown **disabled**, with the reason "Not set up on this server"; one an administrator limited, as
+[external-accounts.md](external-accounts.md#where-it-applies) says. An address recognised for an unconfigured
 provider keeps the password field and shows that provider's disabled button with the reason.
 
 When no provider is configured, only known domains are recognised and DNS isn't asked.
@@ -151,7 +154,8 @@ Error codes: `cancelled` (the person cancelled, or `access_denied`), `scope_miss
 `invalid_credentials` (lists refuse the address, or the mail server refused the token: one answer for both),
 `wrong_address` (with `&signInAt=<url-encoded webmail address>`, as at login), `account_exists`, `account_mismatch` (reauth or switch signed in
 as a different address), `imap_unavailable`, `provider_unavailable`, `expired` (state missing or over 10
-minutes), `too_many_attempts`.
+minutes), `too_many_attempts`, `external_account_off` (adding a service an administrator turned off,
+[external-accounts.md](external-accounts.md)).
 
 ### Refused users
 
@@ -232,6 +236,8 @@ with the servers found as at sign-in (under the add-account lists), or the full 
 
 - `403 account_not_allowed`: the add-account lists refuse the address (checked before any connection). Mailboxes
   already added are not re-checked.
+- `403 external_account_off` with `service`: the address belongs to an external service an administrator turned
+  off for adding ([external-accounts.md](external-accounts.md)). Checked before any connection.
 - `422 discovery_failed`: no servers were found; the client asks for the server settings and sends the full shape.
 - `422 invalid_account`: the connection details failed the live check.
 
