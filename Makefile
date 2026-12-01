@@ -2,7 +2,7 @@ GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume creat
 
 .PHONY: hooks up down db-down logs seed new-mail dev-backend dev-frontend build build-backend build-frontend \
         mox-image test test-backend test-frontend test-integration test-image test-providers check-refs scan-history keys-init keys-add keys-rotate keys-retire lint lint-backend lint-frontend \
-        access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
+        walk-setup walk-setup-down access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
 
 DB       = docker compose -f database/compose.yaml
 MAIL     = docker compose -f mail/compose.yaml
@@ -25,6 +25,19 @@ up:
 	$(BACKEND) run --rm migrate
 	$(BACKEND) up --detach --build
 	$(FRONTEND) up --detach
+
+# A fresh, never-set-up Imapio for walking first-run setup at http://localhost:8081, on its own empty
+# database; needs `make up`. Prints the setup code once it's ready. Run again to start over.
+walk-setup: walk-setup-down
+	$(DB) exec -T postgres psql -U imapio -d imapio -qc 'CREATE DATABASE imapio_walk'
+	docker compose -f backend/compose.walk.yaml up --detach
+	@echo "Waiting for the setup code…"
+	@until docker compose -f backend/compose.walk.yaml exec -T walk cat /data/setup-code 2>/dev/null; do sleep 2; done
+	@echo "Open http://localhost:8081"
+
+walk-setup-down:
+	docker compose -f backend/compose.walk.yaml down --remove-orphans
+	$(DB) exec -T postgres psql -U imapio -d imapio -qc 'DROP DATABASE IF EXISTS imapio_walk'
 
 # Leaves the database running (its data persists either way); `make db-down` stops it.
 down:

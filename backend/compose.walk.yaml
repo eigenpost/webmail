@@ -1,0 +1,46 @@
+# A throwaway, never-set-up Imapio for walking first-run setup: its own empty database (imapio_walk on the
+# dev Postgres) and its own data folder, the dev page servers and the dev mox. `make walk-setup` starts it
+# fresh at http://localhost:8081 and prints the setup code; `make walk-setup-down` removes it.
+name: imapio-walk
+
+services:
+  walk:
+    image: imapio-go
+    environment:
+      IMAPIO_ADDR: ":8080"
+      IMAPIO_DATABASE_URL: postgres://imapio:imapio@postgres:5432/imapio_walk?sslmode=disable
+      IMAPIO_DATA_DIR: /data
+      # Throwaway, like the dev stack's.
+      IMAPIO_MASTER_KEY: n5GnWrxpKgbQa+8Yr4ji9sCI3LucCFTRj2IibUNGvOU=
+      IMAPIO_KEYSET_FILE: /data/keyset.json
+      IMAPIO_COOKIE_SECURE: "false"
+      IMAPIO_CONFIG: /src/imapio.walk.yaml
+      IMAPIO_DEV_FRONTEND: http://frontend:5173
+      IMAPIO_DEV_ADMIN_FRONTEND: http://admin:5174
+    volumes:
+      - .:/src:ro
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
+    tmpfs:
+      - /data
+    ports:
+      - "8081:8080"
+    networks: [imapio]
+    command:
+      - sh
+      - -c
+      - |
+        go run ./cmd/server migrate && exec go run ./cmd/server
+
+networks:
+  imapio:
+    name: imapio
+    external: true
+
+volumes:
+  go-mod:
+    name: imapio-go-mod
+    external: true
+  go-build:
+    name: imapio-go-build
+    external: true
