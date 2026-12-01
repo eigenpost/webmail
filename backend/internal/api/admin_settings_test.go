@@ -111,6 +111,8 @@ func (k *fakeKeys) Resealing() bool {
 	return k.rotated > 0
 }
 
+func (k *fakeKeys) ResealFailed() bool { return false }
+
 func (k *fakeKeys) Rotate(context.Context) (string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()

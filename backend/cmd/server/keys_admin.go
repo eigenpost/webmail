@@ -70,8 +70,15 @@ type keyManager struct {
 	// picks up where it stopped.
 	jobs context.Context
 
+	// pass seals every stored secret with the primary key once; nil means
+	// keysRotate against the pool. Tests stand in their own.
+	pass func(ctx context.Context) error
+
 	mu        sync.Mutex
 	resealing bool
+	// failed holds that the last pass stopped before finishing, so the page
+	// can say so after the log line has scrolled away. A new rotation clears it.
+	failed bool
 	// again asks the running rotation to go round once more, for a key added
 	// while it ran.
 	again bool
@@ -130,6 +137,14 @@ func (k *keyManager) Resealing() bool {
 	return k.resealing
 }
 
+// ResealFailed reports whether the last resealing pass stopped before
+// finishing, leaving some secrets sealed with an older key.
+func (k *keyManager) ResealFailed() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.failed
+}
+
 // Rotate implements api.KeysAdmin: a new primary key in the keyset file and
 // in use at once, then every stored secret sealed with it in the background.
 // The file is read afresh, so a key added with `keys add` meanwhile stays.
@@ -159,25 +174,41 @@ func (k *keyManager) Rotate(ctx context.Context) (string, error) {
 		k.logger.Warn("keys: the new key's date wasn't kept", "error", err)
 	}
 	k.logger.Info("keys: new primary key; resealing stored secrets", "primary", secrets.FormatKeyID(id))
+	k.startResealLocked()
+	return secrets.FormatKeyID(id), nil
+}
+
+// startResealLocked clears an earlier failure and starts a pass, or asks the
+// running one to go round again. k.mu must be held.
+func (k *keyManager) startResealLocked() {
+	k.failed = false
 	if k.resealing {
 		k.again = true
-	} else {
-		k.resealing = true
-		go k.reseal()
+		return
 	}
-	return secrets.FormatKeyID(id), nil
+	k.resealing = true
+	go k.reseal()
+}
+
+// runPass runs one resealing pass, logging what it reports.
+func (k *keyManager) runPass() error {
+	if k.pass != nil {
+		return k.pass(k.jobs)
+	}
+	var out bytes.Buffer
+	err := keysRotate(k.jobs, k.pool, k.keyring, rotateBatch, &out, nil)
+	scanner := bufio.NewScanner(&out)
+	for scanner.Scan() {
+		k.logger.Info("keys: " + scanner.Text())
+	}
+	return err
 }
 
 // reseal seals every stored secret with the primary key, as `keys rotate`
 // does, until no rotation asks for another round.
 func (k *keyManager) reseal() {
 	for {
-		var out bytes.Buffer
-		err := keysRotate(k.jobs, k.pool, k.keyring, rotateBatch, &out, nil)
-		scanner := bufio.NewScanner(&out)
-		for scanner.Scan() {
-			k.logger.Info("keys: " + scanner.Text())
-		}
+		err := k.runPass()
 		if err != nil {
 			k.logger.Error("keys: resealing stopped; rotate again to finish", "error", err)
 		}
@@ -188,6 +219,7 @@ func (k *keyManager) reseal() {
 			continue
 		}
 		k.resealing, k.again = false, false
+		k.failed = err != nil
 		k.mu.Unlock()
 		return
 	}

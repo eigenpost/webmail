@@ -39,6 +39,7 @@ type KeysAdmin interface {
 	List(ctx context.Context) ([]KeyInfo, error)
 	// Resealing reports whether stored secrets are being sealed again.
 	Resealing() bool
+	ResealFailed() bool
 	// Rotate adds a new active key and seals every stored secret with it in
 	// the background. It returns the new key's id.
 	Rotate(ctx context.Context) (string, error)
@@ -291,7 +292,7 @@ func (d SettingsAdmin) listKeys(w http.ResponseWriter, r *http.Request, _ string
 	for _, k := range keys {
 		out = append(out, map[string]any{"id": k.ID, "createdAt": rfc3339(k.CreatedAt), "active": k.Active})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"keys": out, "resealing": d.Keys.Resealing()})
+	writeJSON(w, http.StatusOK, map[string]any{"keys": out, "resealing": d.Keys.Resealing(), "resealFailed": d.Keys.ResealFailed()})
 }
 
 func (d SettingsAdmin) rotateKeys(w http.ResponseWriter, r *http.Request, adminID string) {
