@@ -48,6 +48,8 @@ const ACTIONS: Record<string, TranslationKey> = {
   'invitation.add': 'admin.activity.invitation.add',
   'invitation.resend': 'admin.activity.invitation.resend',
   'invitation.remove': 'admin.activity.invitation.remove',
+  'import.start': 'admin.activity.import.start',
+  'import.stop': 'admin.activity.import.stop',
 }
 
 const COLUMNS = '@3xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_8rem]'

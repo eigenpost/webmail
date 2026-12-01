@@ -327,6 +327,8 @@ export type ApiErrorCode =
   | 'setup_code_invalid'
   | 'setup_done'
   | 'mail_server_unreachable'
+  // Moving mailboxes in
+  | 'import_running'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -1338,4 +1340,64 @@ export interface SetupServerResult {
   imap: ServerEndpoint
   smtp: ServerEndpoint
   sieve: ServerEndpoint | null
+}
+
+/** How the source's administrator signs in as each mailbox (docs/api/moving-in.md). */
+export type ImportForm = 'target%master' | 'target*master' | 'authzid'
+
+/** The sign-in to the source: its administrator's, or each mailbox's own password. */
+export type ImportLogin =
+  | { kind: 'master'; user: string; password: string; form: ImportForm; mailboxes: string[] }
+  | { kind: 'per_mailbox'; passwords: Record<string, string> }
+
+/** `POST /api/v1/admin/import`. */
+export interface ImportRequest {
+  source: ServerEndpoint
+  login: ImportLogin
+  domain: string
+  /** The source's CardDAV address; absent copies no contacts. */
+  contacts?: string
+}
+
+export type ImportJobState = 'running' | 'stopped' | 'finished'
+
+export type ImportMailboxState = 'waiting' | 'copying' | 'done' | 'failed' | 'stopped'
+
+export type ImportError =
+  | 'source_sign_in_failed'
+  | 'source_unavailable'
+  | 'bundled_unavailable'
+  | 'password_changed'
+  | 'no_password'
+  | 'rejected'
+  | 'internal_error'
+
+/** One mailbox of an import job. */
+export interface ImportMailbox {
+  address: string
+  state: ImportMailboxState
+  folders: number
+  foldersDone: number
+  /** Messages at the source. */
+  messages: number
+  copied: number
+  /** Already there. */
+  skipped: number
+  /** Cards copied; `null` when none were read. */
+  contacts: number | null
+  /** `null` before the mailbox is reached. */
+  password: 'kept' | 'reset' | null
+  error: ImportError | null
+}
+
+/** An import job, as `GET /api/v1/admin/import/{id}` answers it. */
+export interface ImportJob {
+  id: string
+  domain: string
+  state: ImportJobState
+  startedAt: string
+  finishedAt: string | null
+  mailboxes: ImportMailbox[]
+  /** Every mailbox given a new password, for the administrator to set or invite. */
+  resetPasswords: string[]
 }

@@ -21,6 +21,8 @@ import type {
   DomainChecks,
   DomainRecords,
   FinishedDelivery,
+  ImportJob,
+  ImportRequest,
   KeysState,
   MailServer,
   MailServerTestResult,
@@ -425,3 +427,26 @@ export async function rotateKeys(baseUrl: string = DEFAULT_BASE_URL): Promise<vo
   await call('/keys/rotate', { method: 'POST' }, baseUrl)
 }
 
+
+/** POST /api/v1/admin/import: starts copying a domain's mailboxes in; `409 import_running` while one runs. */
+export async function startImport(request: ImportRequest, baseUrl: string = DEFAULT_BASE_URL): Promise<ImportJob> {
+  const response = await call('/import', json('POST', request), baseUrl)
+  return (await response.json()) as ImportJob
+}
+
+/** GET /api/v1/admin/import: every job since the server started, newest first. */
+export async function listImports(baseUrl: string = DEFAULT_BASE_URL): Promise<ImportJob[]> {
+  const response = await call('/import', { method: 'GET' }, baseUrl)
+  return ((await response.json()) as ImportJob[] | null) ?? []
+}
+
+/** GET /api/v1/admin/import/{id}. */
+export async function getImport(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<ImportJob> {
+  const response = await call(`/import/${part(id)}`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as ImportJob
+}
+
+/** DELETE /api/v1/admin/import/{id}: answers once the job has stopped. */
+export async function stopImport(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/import/${part(id)}`, { method: 'DELETE' }, baseUrl)
+}

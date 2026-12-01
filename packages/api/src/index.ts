@@ -219,5 +219,9 @@ export {
   checkAdminHosts,
   listKeys,
   rotateKeys,
+  startImport,
+  listImports,
+  getImport,
+  stopImport,
 } from './admin'
 export { getSetup, enterSetupCode, setupServer, setupAdministrator, finishSetup } from './setup'

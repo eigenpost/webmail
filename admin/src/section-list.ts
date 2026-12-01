@@ -4,6 +4,7 @@ import {
   ActivityIcon,
   AtSignIcon,
   GlobeIcon,
+  ImportIcon,
   InboxIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
@@ -21,6 +22,7 @@ import { AddressesSection } from '@/sections/addresses-section'
 import { BrandSection } from '@/sections/brand-section'
 import { DeliverabilitySection } from '@/sections/deliverability-section'
 import { DomainsSection } from '@/sections/domains-section'
+import { ImportSection } from '@/sections/import-section'
 import { MailboxesSection } from '@/sections/mailboxes-section'
 import { OutgoingSection } from '@/sections/outgoing-section'
 import { OverviewSection } from '@/sections/overview-section'
@@ -60,6 +62,7 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
       { path: 'mailboxes', label: 'admin.section.mailboxes', icon: InboxIcon, Component: MailboxesSection, scope: 'domain', bundledOnly: true },
       { path: 'addresses', label: 'admin.section.addresses', icon: AtSignIcon, Component: AddressesSection, scope: 'domain', bundledOnly: true },
       { path: 'outgoing', label: 'admin.section.outgoing', icon: SendHorizontalIcon, Component: OutgoingSection, scope: 'all', bundledOnly: true },
+      { path: 'import', label: 'admin.section.import', icon: ImportIcon, Component: ImportSection, scope: 'domain', bundledOnly: true },
     ],
   },
   {
