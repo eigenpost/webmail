@@ -249,6 +249,10 @@ export interface BulkActionResponse {
 
 /** Mirrors the contract's error code table. */
 export type ApiErrorCode =
+  // Admin app addresses on the bundled mail server's web server
+  | 'host_in_use'
+  | 'webmail_site_missing'
+  | 'web_server_refused'
   // Contacts
   | 'contact_exists'
   | 'contacts_unavailable'

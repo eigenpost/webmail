@@ -73,7 +73,6 @@ function SignInForm({ current, domain, onDone }: { current: AccessLists; domain:
         label={t('admin.settings.block')}
         values={block}
         onChange={setBlock}
-        emptyText={t('admin.settings.blockEmpty')}
         invalidText={t('admin.patterns.invalid')}
         disabled={busy}
       />

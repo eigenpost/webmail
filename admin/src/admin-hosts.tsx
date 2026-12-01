@@ -1,13 +1,14 @@
 /**
  * The admin app's own addresses, as setup and Settings both edit them. The host this page is open on
- * is tagged and kept unless the person confirms leaving it out, since after setup the admin app only
- * answers on the hosts listed; except the webmail's own host (an admin host there would hide the
- * webmail) and, beside the mail server Imapio installed, an IP address, which its web server can't
- * serve. The DNS records each name needs point it at the server's public address; a name only this
+ * is tagged, offered when it isn't listed, and kept unless the person confirms leaving it out, since
+ * after setup the admin app only answers on the hosts listed; except the webmail's own host (an admin
+ * host there would hide the webmail) and, beside the mail server Imapio installed, an IP address, which
+ * its web server can't serve. The DNS records each name needs point it at the server's public address; a name only this
  * machine or a private network resolves gets none, nor does the one in use. What each name points at
  * in public DNS is asked of the server, and whether it already reaches this server of the host itself.
  */
 import { useState } from 'react'
+import { PlusIcon } from 'lucide-react'
 import type { PublicAddresses } from '@imapio/api/types'
 import { PatternList } from '@/pattern-list'
 import { RecordList } from '@/sections/domain-health'
@@ -30,17 +31,34 @@ export function AdminHostsField({
   disabled?: boolean
 }) {
   const t = useT()
+  const here = currentHost()
+  const offerHere = validFor(rules)(here) && !hosts.includes(here) && !rules.webmailHosts.includes(here)
   return (
-    <PatternList
-      label={t('admin.hosts.names')}
-      values={hosts}
-      onChange={onChange}
-      valid={validFor(rules)}
-      invalidText={rules.bundled ? t('admin.patterns.invalidHost') : t('admin.patterns.invalidAdminHost')}
-      marked={currentHost()}
-      markLabel={t('admin.hosts.thisPage')}
-      disabled={disabled}
-    />
+    <div className="flex flex-col gap-2">
+      <PatternList
+        label={t('admin.hosts.names')}
+        values={hosts}
+        onChange={onChange}
+        valid={validFor(rules)}
+        invalidText={rules.bundled ? t('admin.patterns.invalidHost') : t('admin.patterns.invalidAdminHost')}
+        marked={here}
+        markLabel={t('admin.hosts.thisPage')}
+        disabled={disabled}
+      />
+      {offerHere && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-auto min-h-7 max-w-full self-start py-1 text-start whitespace-normal"
+          disabled={disabled}
+          onClick={() => onChange([...hosts, here])}
+        >
+          <PlusIcon />
+          <span className="min-w-0 break-all">{t('admin.hosts.addHere', { host: here })}</span>
+        </Button>
+      )}
+    </div>
   )
 }
 
