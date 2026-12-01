@@ -597,7 +597,8 @@ export function MessageView({
         disabled: actionPending,
         fold: 'flag',
       }),
-      !isScheduled && (spamMove || notSpamNoInbox || (folders && spamFolder === null))
+      // Mail the person wrote (Drafts, Sent) can't be spam; those folders also ignore read state.
+      !isScheduled && showsReadState && (spamMove || notSpamNoInbox || (folders && spamFolder === null))
         ? paneCommand(
             'spam',
             isViewingSpam ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
@@ -648,7 +649,7 @@ export function MessageView({
         if (acts && showsReadState) void handleMarkUnread()
       },
       spam: () => {
-        if (acts && !isScheduled) void handleSpam()
+        if (acts && !isScheduled && showsReadState) void handleSpam()
       },
     },
     moving: movingKey !== null && movingKey === currentKey,
