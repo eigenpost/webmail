@@ -72,6 +72,82 @@ function Step({ number, label, children }: { number: number; label: string; chil
   )
 }
 
+/** Text with **bold** parts (menu paths, names on screen) and `code` parts. */
+function Rich({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter((part) => part !== '')
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.startsWith('**') ? (
+          <strong key={index} className="font-semibold text-foreground">
+            {part.slice(2, -2)}
+          </strong>
+        ) : part.startsWith('`') ? (
+          <code key={index} dir="ltr" className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+            {part.slice(1, -1)}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  )
+}
+
+/** A step's plain sentences. */
+function Say({ text }: { text: string }) {
+  return (
+    <p className="text-sm text-muted-foreground">
+      <Rich text={text} />
+    </p>
+  )
+}
+
+/** Values to copy, one per row: scopes, permissions, a command. */
+function CopyList({ label, values, copyLabel }: { label: string; values: readonly string[]; copyLabel: (value: string) => string }) {
+  return (
+    <ul aria-label={label} className="flex flex-col gap-1">
+      {values.map((value) => (
+        <li key={value} className="flex items-start gap-1 rounded-md bg-muted/60 py-1 ps-2.5 pe-1">
+          <code dir="ltr" className="min-w-0 flex-1 py-1 font-mono text-xs break-all">
+            {value}
+          </code>
+          <CopyButton text={value} label={copyLabel(value)} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** A short list of choices, each one line with its name in bold. */
+function Choices({ items }: { items: readonly string[] }) {
+  return (
+    <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-muted-foreground">
+      {items.map((item) => (
+        <li key={item}>
+          <Rich text={item} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+const GOOGLE_SCOPES = ['openid', 'https://www.googleapis.com/auth/userinfo.email', 'https://mail.google.com/']
+const MICROSOFT_PERMISSIONS = ['openid', 'email', 'offline_access', 'IMAP.AccessAsUser.All', 'SMTP.Send']
+
+/** The webmail addresses the redirect addresses are on, for the one-command registration. */
+function webmailOrigins(uris: readonly string[]): string[] {
+  const origins = new Set<string>()
+  for (const uri of uris) {
+    try {
+      origins.add(new URL(uri).origin)
+    } catch (err) {
+      console.warn('Not a redirect address', uri, err)
+    }
+  }
+  return [...origins]
+}
+
 /** The note for the IT administrator, ready to copy. */
 function AdminNote({ text }: { text: string }) {
   const t = useT()
@@ -151,7 +227,7 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   const microsoft = settings.provider === 'microsoft'
   const name = t(PROVIDER_NAME[settings.provider])
 
-  const storedTenant = settings.tenant ?? 'organizations'
+  const storedTenant = settings.tenant ?? 'common'
   const [clientId, setClientId] = useState(settings.clientId ?? '')
   const [secret, setSecret] = useState('')
   const [replacing, setReplacing] = useState(settings.secretSetAt === null)
@@ -231,8 +307,7 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   }
 
   const tenantChoices: Array<{ value: TenantChoice; label: string }> = [
-    // Kept as a choice only where it is already set: any work account is "organizations" now.
-    ...(storedTenant === 'common' ? [{ value: 'common' as const, label: t('admin.providers.tenantCommon') }] : []),
+    { value: 'common', label: t('admin.providers.tenantCommon') },
     { value: 'organizations', label: t('admin.providers.tenantOrganizations') },
     { value: 'id', label: t('admin.providers.tenantId') },
   ]
@@ -263,44 +338,121 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
   const note = typedClientId === '' ? null : adminNote(settings.provider, typedClientId, tenant, t)
   const storedNote = settings.clientId === null ? null : adminNote(settings.provider, settings.clientId, settings.tenant, t)
 
-  const steps = (
-    <form onSubmit={(event) => void handleSave(event)}>
-      <ol className="flex flex-col gap-6">
-        <Step number={1} label={t('admin.providers.step.console')}>
-          <a
-            href={settings.consoleUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={buttonVariants({ variant: 'outline', size: 'sm', className: 'self-start' })}
+  const consoleLink = (
+    <a
+      href={settings.consoleUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={buttonVariants({ variant: 'outline', size: 'sm', className: 'self-start' })}
+    >
+      {t('admin.providers.openConsole', { provider: name })}
+      <ExternalLinkIcon data-icon="inline-end" className="rtl:-scale-x-100" />
+    </a>
+  )
+  const redirects = (
+    <ul aria-label={t('admin.providers.redirects')} className="flex flex-col gap-1">
+      {shownRedirects(settings.redirectUris).map((uri) => (
+        <li key={uri} className="flex items-start gap-1 rounded-md bg-muted/60 py-1 ps-2.5 pe-1">
+          <code dir="ltr" className="min-w-0 flex-1 py-1 font-mono text-xs break-all">
+            {uri}
+          </code>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="shrink-0"
+            aria-label={t('admin.providers.copyRedirect')}
+            onClick={() => void copy(uri)}
           >
-            {t('admin.providers.openConsole', { provider: name })}
-            <ExternalLinkIcon data-icon="inline-end" className="rtl:-scale-x-100" />
-          </a>
-        </Step>
+            <CopyIcon />
+          </Button>
+        </li>
+      ))}
+    </ul>
+  )
+  const say = (key: TranslationKey) => <Say text={t(key)} />
+  const copyValue = (value: string) => t('admin.providers.copyValue', { value })
 
-        <Step number={2} label={t('admin.providers.step.redirects')}>
-          <ul aria-label={t('admin.providers.redirects')} className="flex flex-col gap-1">
-            {shownRedirects(settings.redirectUris).map((uri) => (
-              <li key={uri} className="flex items-start gap-1 rounded-md bg-muted/60 py-1 ps-2.5 pe-1">
-                <code dir="ltr" className="min-w-0 flex-1 py-1 font-mono text-xs break-all">
-                  {uri}
-                </code>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="shrink-0"
-                  aria-label={t('admin.providers.copyRedirect')}
-                  onClick={() => void copy(uri)}
-                >
-                  <CopyIcon />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </Step>
+  // Each step's title and what it holds; the numbers follow the order.
+  const guide: Array<{ key: string; title: TranslationKey; body: ReactNode }> = microsoft
+    ? [
+        { key: 'register', title: 'admin.providers.ms.register.title', body: <>{say('admin.providers.ms.register.body')}{consoleLink}</> },
+        {
+          key: 'accounts',
+          title: 'admin.providers.ms.accounts.title',
+          body: (
+            <>
+              {say('admin.providers.ms.accounts.body')}
+              <Choices items={[t('admin.providers.ms.accounts.single'), t('admin.providers.ms.accounts.any'), t('admin.providers.ms.accounts.personal')]} />
+            </>
+          ),
+        },
+        { key: 'redirects', title: 'admin.providers.ms.redirects.title', body: <>{say('admin.providers.ms.redirects.body')}{redirects}</> },
+        { key: 'secret', title: 'admin.providers.ms.secret.title', body: say('admin.providers.ms.secret.body') },
+        {
+          key: 'permissions',
+          title: 'admin.providers.ms.permissions.title',
+          body: (
+            <>
+              {say('admin.providers.ms.permissions.body')}
+              <CopyList label={t('admin.providers.ms.permissions.title')} values={MICROSOFT_PERMISSIONS} copyLabel={copyValue} />
+            </>
+          ),
+        },
+        { key: 'clientId', title: 'admin.providers.ms.clientId.title', body: say('admin.providers.ms.clientId.body') },
+      ]
+    : [
+        { key: 'project', title: 'admin.providers.g.project.title', body: <>{say('admin.providers.g.project.body')}{consoleLink}</> },
+        { key: 'gmail', title: 'admin.providers.g.gmail.title', body: say('admin.providers.g.gmail.body') },
+        { key: 'branding', title: 'admin.providers.g.branding.title', body: say('admin.providers.g.branding.body') },
+        {
+          key: 'audience',
+          title: 'admin.providers.g.audience.title',
+          body: (
+            <>
+              {say('admin.providers.g.audience.body')}
+              <Choices items={[t('admin.providers.g.audience.internal'), t('admin.providers.g.audience.external')]} />
+              {say('admin.providers.g.audience.trust')}
+              <Disclosure label={t('admin.providers.g.audience.publishing')}>{say('admin.providers.g.audience.publish')}</Disclosure>
+            </>
+          ),
+        },
+        {
+          key: 'scopes',
+          title: 'admin.providers.g.scopes.title',
+          body: (
+            <>
+              {say('admin.providers.g.scopes.body')}
+              <CopyList label={t('admin.providers.g.scopes.title')} values={GOOGLE_SCOPES} copyLabel={copyValue} />
+            </>
+          ),
+        },
+        { key: 'client', title: 'admin.providers.g.client.title', body: <>{say('admin.providers.g.client.body')}{redirects}</> },
+      ]
 
-        <Step number={3} label={microsoft ? t('admin.providers.step.pasteMicrosoft') : t('admin.providers.step.paste')}>
+  const origins = webmailOrigins(shownRedirects(settings.redirectUris))
+  const command = `imapio run --rm microsoft ${origins.length > 0 ? origins.join(' ') : 'https://mail.example.com'}`
+
+  const steps = (
+    <form onSubmit={(event) => void handleSave(event)} className="flex flex-col gap-6">
+      {microsoft && (
+        <section aria-labelledby={`${id}-quick`} className="flex flex-col gap-2 rounded-lg border p-3">
+          <h3 id={`${id}-quick`} className="text-sm font-semibold">
+            {t('admin.providers.ms.quick.title')}
+          </h3>
+          {say('admin.providers.ms.quick.body')}
+          <CopyList label={t('admin.providers.ms.quick.title')} values={[command]} copyLabel={() => t('admin.providers.copyCommand')} />
+        </section>
+      )}
+      {microsoft && <h3 className="text-sm font-semibold">{t('admin.providers.ms.byHand')}</h3>}
+      <ol className="flex flex-col gap-6">
+        {guide.map((step, index) => (
+          <Step key={step.key} number={index + 1} label={t(step.title)}>
+            {step.body}
+          </Step>
+        ))}
+
+        <Step number={guide.length + 1} label={t('admin.providers.step.save')}>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-client`}>{t('admin.providers.clientId')}</Label>
             <Input
@@ -425,9 +577,6 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
               )}
             </div>
           )}
-        </Step>
-
-        <Step number={4} label={t('admin.providers.step.test')}>
           {formError !== null && <Notice tone="danger">{formError}</Notice>}
           {tested && (
             <p role="status" className="text-sm text-success">
@@ -463,7 +612,8 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
         </Step>
 
         {!settings.configured && (
-          <Step number={5} label={t('admin.providers.step.note')}>
+          <Step number={guide.length + 2} label={t('admin.providers.step.approval')}>
+            {say(microsoft ? 'admin.providers.approval.microsoft' : 'admin.providers.approval.google')}
             {note === null ? <p className="text-sm text-muted-foreground">{t('admin.providers.noteNeedsId')}</p> : <AdminNote text={note} />}
           </Step>
         )}
@@ -516,7 +666,8 @@ function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChan
             />
             {storedNote !== null && (
               <div className="flex flex-col gap-1.5">
-                <h3 className="text-sm font-semibold">{t('admin.providers.step.note')}</h3>
+                <h3 className="text-sm font-semibold">{t('admin.providers.step.approval')}</h3>
+                <Say text={microsoft ? t('admin.providers.approval.microsoft') : t('admin.providers.approval.google')} />
                 <AdminNote text={storedNote} />
               </div>
             )}
