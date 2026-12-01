@@ -976,7 +976,7 @@
   "admin.overview.step.brandWhy": "Your name, logo and colours on the webmail",
   "admin.overview.step.brandAction": "New brand",
   "admin.overview.step.providers": "Set up Google or Microsoft sign-in",
-  "admin.overview.step.providersWhy": "Lets people use their existing Gmail or Outlook mail here",
+  "admin.overview.step.providersWhy": "Use existing Gmail and Outlook accounts",
   "admin.overview.step.providersAction": "Set up",
   "admin.overview.step.twoFactor": "Turn on two-factor for your account",
   "admin.overview.step.twoFactorWhy": "A password alone opens the admin app",
