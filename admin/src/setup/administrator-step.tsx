@@ -1,7 +1,8 @@
 /**
  * The first administrator. On the mail server Imapio installed, a new mailbox with its password (typed
  * twice, as everywhere a password is chosen); on an existing server, signing in with a mailbox there.
- * Either way the person is signed in here once it's done.
+ * Either way the person is signed in here once it's done. Where the server's shortest password is known,
+ * the field says so and a shorter one is caught before it is sent.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { ApiError, setAccessToken, setupAdministrator } from '@imapio/api'
@@ -20,12 +21,15 @@ type Field = 'address' | 'password' | 'repeat' | 'form'
 
 export function AdministratorStep({
   bundled,
+  passwordMinLength,
   onDone,
   onBack,
   onCodeNeeded,
   onOver,
 }: {
   bundled: boolean
+  /** The shortest password the server takes; `null` when unknown. */
+  passwordMinLength: number | null
   onDone: (address: string, password: string) => void
   onBack: () => void
   onCodeNeeded: () => void
@@ -55,6 +59,10 @@ export function AdministratorStep({
     }
     if (password === '') {
       setError({ field: 'password', text: t('admin.setup.administrator.passwordNeeded') })
+      return
+    }
+    if (passwordMinLength !== null && [...password].length < passwordMinLength) {
+      setError({ field: 'password', text: t('admin.setup.administrator.passwordShort', { count: passwordMinLength }) })
       return
     }
     if (bundled && password !== repeat) {
@@ -121,7 +129,12 @@ export function AdministratorStep({
           {fieldError('address')}
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-password`}>{t('auth.fields.password')}</Label>
+          <Label htmlFor={`${id}-password`}>
+            {t('auth.fields.password')}
+            {passwordMinLength !== null && (
+              <span className="font-normal text-muted-foreground">{t('admin.setup.administrator.minLength', { count: passwordMinLength })}</span>
+            )}
+          </Label>
           <Input
             id={`${id}-password`}
             type="password"

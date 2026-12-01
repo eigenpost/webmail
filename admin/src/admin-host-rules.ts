@@ -1,9 +1,11 @@
 /**
  * What decides the admin app's addresses: which hosts can be one here, which to start setup with, the
- * host in use that a list leaves out, and whether a host already reaches this server, asked of the
- * host itself.
+ * host in use that a list leaves out, whether a host already reaches this server, asked of the host
+ * itself, and what each name points at in public DNS, asked of the server.
  */
 import { useEffect, useState } from 'react'
+import { checkAdminHosts } from '@imapio/api'
+import type { AdminHostCheck } from '@imapio/api/types'
 import { currentHost, isAdminHost, isHostName, isIPv6 } from '@/patterns'
 
 /** What decides which hosts can be admin hosts here. */
@@ -92,3 +94,38 @@ export function useReach(hosts: readonly string[], round = 0): Record<string, Re
   return Object.fromEntries(hosts.map((host) => [host, reach[host] ?? 'checking']))
 }
 
+
+/** What a name points at in public DNS: still being looked up, the check failed, or the server's answer. */
+export type Dns = 'checking' | 'failed' | AdminHostCheck
+
+/** The server checks at most this many names at once. */
+const MAX_DNS_CHECKS = 20
+
+/** Each host's DNS answer, asked of the server when the list changes and again on `round`. */
+export function useDns(hosts: readonly string[], round = 0): Record<string, Dns> {
+  const [answers, setAnswers] = useState<{ key: string; round: number; dns: Record<string, Dns> } | null>(null)
+  // The server refuses the whole list over one name it doesn't take, so only names an admin host can be are sent.
+  const key = hosts.filter(isAdminHost).slice(0, MAX_DNS_CHECKS).join(' ')
+  useEffect(() => {
+    if (key === '') return
+    let current = true
+    const list = key.split(' ')
+    checkAdminHosts(list).then(
+      (results) => {
+        if (!current) return
+        const dns: Record<string, Dns> = Object.fromEntries(list.map((host) => [host, 'failed' as Dns]))
+        for (const result of results) dns[result.host] = result
+        setAnswers({ key, round, dns })
+      },
+      (err: unknown) => {
+        console.warn('Admin host DNS check failed', err)
+        if (current) setAnswers({ key, round, dns: Object.fromEntries(list.map((host) => [host, 'failed' as Dns])) })
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [key, round])
+  const fresh = answers !== null && answers.key === key && answers.round === round ? answers.dns : {}
+  return Object.fromEntries(hosts.map((host) => [host, fresh[host] ?? (isAdminHost(host) ? 'checking' : 'failed')]))
+}

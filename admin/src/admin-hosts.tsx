@@ -4,8 +4,8 @@
  * answers on the hosts listed; except the webmail's own host (an admin host there would hide the
  * webmail) and, beside the mail server Imapio installed, an IP address, which its web server can't
  * serve. The DNS records each name needs point it at the server's public address; a name only this
- * machine or a private network resolves gets none, nor does the one in use. Whether each host already
- * reaches this server is asked of the host itself.
+ * machine or a private network resolves gets none, nor does the one in use. What each name points at
+ * in public DNS is asked of the server, and whether it already reaches this server of the host itself.
  */
 import { useState } from 'react'
 import type { PublicAddresses } from '@imapio/api/types'
@@ -14,7 +14,7 @@ import { RecordList } from '@/sections/domain-health'
 import { Button } from '@imapio/ui/components/button'
 import { ConfirmDialog, StatusBadge } from '@/sections/admin-shared'
 import { currentHost, isHostName, isIPv4, isIPv6, isPrivateAddress, isPrivateName } from '@/patterns'
-import { useReach, validFor, type HostRules, type Reach } from '@/admin-host-rules'
+import { useDns, useReach, validFor, type Dns, type HostRules, type Reach } from '@/admin-host-rules'
 import type { RecordLine } from '@/dns-record'
 import { useT } from '@/i18n'
 
@@ -52,18 +52,36 @@ export function ReachBadge({ reach }: { reach: Reach }) {
   return <StatusBadge tone="neutral">{t('admin.hosts.checking')}</StatusBadge>
 }
 
-/** Each host and whether it reaches this server yet, with Check again. */
+/** What a host points at in public DNS, as a status word and, when elsewhere, the addresses. */
+function DnsBadge({ dns }: { dns: Dns }) {
+  const t = useT()
+  if (dns === 'checking') return <StatusBadge tone="neutral">{t('admin.hosts.checking')}</StatusBadge>
+  if (dns === 'failed') return <StatusBadge tone="neutral">{t('admin.hosts.dnsFailed')}</StatusBadge>
+  if (dns.ok) return <StatusBadge tone="good">{t('admin.hosts.pointsHere')}</StatusBadge>
+  if (dns.addresses.length === 0) return <StatusBadge tone="warning">{t('admin.hosts.notFound')}</StatusBadge>
+  return (
+    <>
+      <StatusBadge tone="warning">{t('admin.hosts.pointsElsewhere')}</StatusBadge>
+      <span dir="ltr" className="font-mono text-xs break-all text-muted-foreground">
+        {dns.addresses.join(', ')}
+      </span>
+    </>
+  )
+}
+
+/** Each host, what it points at in public DNS and whether it reaches this server yet, with Check again. */
 export function AdminHostReach({ hosts, heading: Heading }: { hosts: readonly string[]; heading: 'h2' | 'h4' }) {
   const t = useT()
   const [round, setRound] = useState(0)
   const reach = useReach(hosts, round)
+  const dns = useDns(hosts, round)
   if (hosts.length === 0) return null
-  const checking = Object.values(reach).includes('checking')
+  const checking = Object.values(reach).includes('checking') || Object.values(dns).includes('checking')
   return (
     <section aria-labelledby="admin-host-reach" className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
         <Heading id="admin-host-reach" className="text-sm font-medium">
-          {t('admin.hosts.reach')}
+          {t('admin.hosts.status')}
         </Heading>
         <Button type="button" variant="ghost" size="sm" disabled={checking} onClick={() => setRound((value) => value + 1)}>
           {t('admin.records.checkAgain')}
@@ -71,11 +89,14 @@ export function AdminHostReach({ hosts, heading: Heading }: { hosts: readonly st
       </div>
       <ul aria-live="polite" className="flex flex-col divide-y rounded-lg border">
         {hosts.map((host) => (
-          <li key={host} className="flex min-w-0 items-center gap-3 px-3 py-2">
-            <span dir="ltr" className="min-w-0 flex-1 truncate font-mono text-xs" title={host}>
+          <li key={host} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
+            <span dir="ltr" className="min-w-0 flex-1 basis-40 truncate font-mono text-xs" title={host}>
               {host}
             </span>
-            <ReachBadge reach={reach[host]} />
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <DnsBadge dns={dns[host]} />
+              <ReachBadge reach={reach[host]} />
+            </span>
           </li>
         ))}
       </ul>

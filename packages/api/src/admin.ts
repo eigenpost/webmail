@@ -7,6 +7,7 @@ import type {
   AdminAppInfo,
   AdminBrand,
   AdminBrandFields,
+  AdminHostCheck,
   AdminDomain,
   AdminMailbox,
   AdminMailboxDetail,
@@ -397,6 +398,19 @@ export async function resetSetting(key: OperatorSettingKey, baseUrl: string = DE
 export async function testMailServer(server: MailServer, baseUrl: string = DEFAULT_BASE_URL): Promise<MailServerTestResult> {
   const response = await call('/settings/mailServers/test', json('POST', server), baseUrl)
   return (await response.json()) as MailServerTestResult
+}
+
+/** POST /api/v1/admin/settings/mailServers/find: a domain's servers, found as setup finds them; `404 not_found`
+ * when nothing is found, `422 mail_server_unreachable` with `which` when one doesn't answer. */
+export async function findMailServer(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<MailServer> {
+  const response = await call('/settings/mailServers/find', json('POST', { domain }), baseUrl)
+  return (await response.json()) as MailServer
+}
+
+/** POST /api/v1/admin/settings/adminHosts/check: what each name resolves to, and whether that is this server. */
+export async function checkAdminHosts(hosts: readonly string[], baseUrl: string = DEFAULT_BASE_URL): Promise<AdminHostCheck[]> {
+  const response = await call('/settings/adminHosts/check', json('POST', { hosts }), baseUrl)
+  return (await response.json()) as AdminHostCheck[]
 }
 
 /** GET /api/v1/admin/keys: the keys that seal stored secrets, and whether a reseal is running. */

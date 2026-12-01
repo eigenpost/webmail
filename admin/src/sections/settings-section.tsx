@@ -392,7 +392,8 @@ function SystemMailCard({
   const t = useT()
   const id = useId()
   const stored = setting.value
-  const storedMode: SignInMode = (stored.username ?? '') === '' && !stored.passwordSet ? 'none' : 'password'
+  // Without a user name the server sends without signing in, whatever password may still be stored.
+  const storedMode: SignInMode = (stored.username ?? '') === '' ? 'none' : 'password'
   const [from, setFrom] = useState(stored.address ?? '')
   const [smtp, setSmtp] = useState<ServerEndpoint>(stored.smtp?.host ? stored.smtp : { host: '', port: 587, tls: 'starttls' })
   const [mode, setMode] = useState<SignInMode>(storedMode)

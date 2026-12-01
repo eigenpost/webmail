@@ -144,6 +144,7 @@ function SetupFlow({ setup, onFinished }: { setup: SetupState; onFinished: () =>
       return (
         <AdministratorStep
           bundled={setup.bundled}
+          passwordMinLength={setup.passwordMinLength ?? null}
           onOver={over}
           onCodeNeeded={codeNeeded}
           onBack={() => setScreen('server')}

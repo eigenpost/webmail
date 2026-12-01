@@ -1292,6 +1292,14 @@ export interface OperatorSettingUpdates {
 
 export type OperatorSettingKey = keyof OperatorSettings
 
+/** One name from `POST /api/v1/admin/settings/adminHosts/check`: its public A and AAAA addresses, and `ok`
+ * when one of them is this server's. */
+export interface AdminHostCheck {
+  host: string
+  ok: boolean
+  addresses: string[]
+}
+
 /** `POST /api/v1/admin/settings/mailServers/test`. */
 export interface MailServerTestResult {
   ok: boolean
@@ -1315,6 +1323,8 @@ export interface SetupState {
   bundled: boolean
   /** As `GET /api/v1/admin/app` has them; absent from older servers. */
   publicAddresses?: PublicAddresses
+  /** The shortest password the first administrator's server takes; `null` when unknown, absent from older servers. */
+  passwordMinLength?: number | null
 }
 
 /** `POST /api/v1/setup/server`. */

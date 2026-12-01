@@ -2,11 +2,12 @@
  * The mail servers card of Settings: the default servers and any per domain, each a line with Edit and
  * a menu holding Remove. Beside the mail server Imapio installed, these are for the domains it doesn't
  * serve, and the card says so. A server is edited in a dialog: Test first, which names the one that
- * doesn't answer and keeps saying so until a test passes; Save there applies the change at once.
+ * doesn't answer and keeps saying so until a test passes; Save there applies the change at once. Find
+ * fills the fields from a domain, found as setup finds a server and already tested.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { PlusIcon } from 'lucide-react'
-import { putSetting, testMailServer } from '@imapio/api'
+import { ApiError, findMailServer, putSetting, testMailServer } from '@imapio/api'
 import type { MailServer, MailServerPart, MailServersSetting, ServerEndpoint, Setting } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
@@ -200,7 +201,10 @@ function ServerDialog({
   const [domainError, setDomainError] = useState<string | null>(null)
   const [test, setTest] = useState<{ ok: true } | { ok: false; which: MailServerPart | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<'test' | 'save' | null>(null)
+  const [busy, setBusy] = useState<'test' | 'save' | 'find' | null>(null)
+  // The default servers have no domain of their own: the one to find them by is typed apart.
+  const [findDomain, setFindDomain] = useState('')
+  const [findError, setFindError] = useState<string | null>(null)
 
   const forDomain = editing?.kind === 'domain' || editing?.kind === 'new'
   const current: MailServer = { imap, smtp, sieve }
@@ -220,6 +224,32 @@ function ServerDialog({
       setTest(result.ok ? { ok: true } : { ok: false, which: result.which })
     } catch (err) {
       setError(adminErrorText(err, 'admin.settings.mailServers.testFailed'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function runFind() {
+    const typed = (forDomain ? domain : findDomain).trim().toLowerCase()
+    if (!isHostName(typed)) {
+      setFindError(t('admin.patterns.invalidHost'))
+      return
+    }
+    setFindError(null)
+    setError(null)
+    setBusy('find')
+    try {
+      const found = await findMailServer(typed)
+      setImap(found.imap)
+      setSmtp(found.smtp)
+      setSieve(found.sieve)
+      // The server tests what it finds before answering.
+      setTest({ ok: true })
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) setFindError(t('admin.settings.mailServers.notFound'))
+      else if (err instanceof ApiError && err.code === 'mail_server_unreachable' && err.which !== undefined) {
+        setFindError(t('admin.setup.server.unreachable', { server: t(PART_NAME[err.which]) }))
+      } else setFindError(adminErrorText(err, 'admin.settings.mailServers.findFailed'))
     } finally {
       setBusy(null)
     }
@@ -273,31 +303,48 @@ function ServerDialog({
           <DialogTitle className="break-all">{title}</DialogTitle>
         </DialogHeader>
         <form id={`${id}-form`} noValidate className="flex max-h-[65dvh] flex-col gap-4 overflow-y-auto px-0.5" onSubmit={(event) => void handleSubmit(event)}>
-          {forDomain && (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${id}-domain`}>{t('admin.domain')}</Label>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-domain`}>{t('admin.domain')}</Label>
+            <div className="flex gap-2">
               <Input
                 id={`${id}-domain`}
                 dir="ltr"
-                autoFocus
+                autoFocus={forDomain}
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                value={domain}
-                aria-invalid={domainError !== null}
-                aria-describedby={domainError !== null ? `${id}-domain-error` : undefined}
+                value={forDomain ? domain : findDomain}
+                aria-invalid={domainError !== null || findError !== null}
+                aria-describedby={domainError !== null || findError !== null ? `${id}-domain-error` : undefined}
                 onChange={(event) => {
-                  setDomain(event.target.value)
+                  if (forDomain) setDomain(event.target.value)
+                  else setFindDomain(event.target.value)
                   setDomainError(null)
+                  setFindError(null)
+                }}
+                onKeyDown={(event) => {
+                  // Enter in the default servers' domain finds them; it isn't saved with them.
+                  if (!forDomain && event.key === 'Enter') {
+                    event.preventDefault()
+                    void runFind()
+                  }
                 }}
               />
-              {domainError !== null && (
-                <p id={`${id}-domain-error`} role="alert" className="text-sm text-destructive">
-                  {domainError}
-                </p>
-              )}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy !== null || (forDomain ? domain : findDomain).trim() === ''}
+                onClick={() => void runFind()}
+              >
+                {busy === 'find' ? t('admin.settings.mailServers.finding') : t('admin.settings.mailServers.find')}
+              </Button>
             </div>
-          )}
+            {(domainError ?? findError) !== null && (
+              <p id={`${id}-domain-error`} role="alert" className="text-sm text-destructive">
+                {domainError ?? findError}
+              </p>
+            )}
+          </div>
           <EndpointFields
             part="imap"
             value={imap}

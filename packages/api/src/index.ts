@@ -215,6 +215,8 @@ export {
   putSetting,
   resetSetting,
   testMailServer,
+  findMailServer,
+  checkAdminHosts,
   listKeys,
   rotateKeys,
 } from './admin'
