@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,10 +19,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/imapio/webmail/backend/internal/contacts"
+	imapengine "github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
 	"github.com/imapio/webmail/backend/internal/mailadmin/stalwarttest"
 	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
 // integrationSource is a real server to copy from, with a mailbox on it and
@@ -34,11 +37,15 @@ type integrationSource struct {
 	login    Login
 	// contacts is the CardDAV address, "" when the server has none.
 	contacts string
+	// sievePort is the source's ManageSieve, on the same host without TLS,
+	// where the import looks for it; 0 when it has none to seed.
+	sievePort int
 }
 
 // Copies a Stalwart mailbox into the test network's mox as the move from
 // production does: a master login of the form <address>%<master>, a run
-// stopped part way, a run that finishes, and one that copies nothing.
+// stopped part way, a run that finishes, and one that copies nothing. The
+// same login reads the mailbox's Sieve scripts.
 func TestImport_StalwartToMox_Integration(t *testing.T) {
 	st := stalwarttest.Start(t)
 	address := st.CreateUser(t, "Source-password-1")
@@ -48,6 +55,8 @@ func TestImport_StalwartToMox_Integration(t *testing.T) {
 		address:  address, password: "Source-password-1",
 		login:    Login{Kind: KindMaster, User: master, Password: masterPassword, Form: FormPercent, Mailboxes: []string{address}},
 		contacts: "http://" + net.JoinHostPort(st.Host, "8080") + "/dav/card",
+		// Stalwart's own ManageSieve listener, which takes a password without TLS here.
+		sievePort: 4190,
 	})
 }
 
@@ -67,13 +76,20 @@ func TestImport_DovecotToMox_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sievePort := 0
+	if p := os.Getenv("IMAPIO_TEST_SIEVE_PORT"); p != "" {
+		if sievePort, err = strconv.Atoi(p); err != nil {
+			t.Fatal(err)
+		}
+	}
 	address := source + "@example.com"
 	for _, form := range []string{FormAsterisk, FormAuthzID} {
 		t.Run(form, func(t *testing.T) {
 			runImport(t, integrationSource{
 				endpoint: Endpoint{Host: host, Port: n, TLS: "none"},
 				address:  address, password: os.Getenv("IMAPIO_TEST_SIEVE_PASS"),
-				login: Login{Kind: KindMaster, User: user, Password: password, Form: form, Mailboxes: []string{address}},
+				login:     Login{Kind: KindMaster, User: user, Password: password, Form: form, Mailboxes: []string{address}},
+				sievePort: sievePort,
 			})
 		})
 	}
@@ -138,9 +154,21 @@ func runImport(t *testing.T, src integrationSource) {
 		}
 	}
 
+	var scripts *seededScripts
+	if src.sievePort != 0 {
+		scripts = seedScripts(t, src, server.Host)
+	}
+
 	store := &Postgres{Pool: pool, Keyring: secretstest.Keyring(t)}
 	im := &Importer{Store: store, Bundled: admin, Target: Endpoint{Host: server.Host, Port: server.IMAPPort, TLS: "none"}}
-	req, err := Normalize(Request{Source: Source(src.endpoint), Login: src.login, Domain: "example.com", Contacts: src.contacts})
+	if port := os.Getenv("IMAPIO_TEST_MOX_SIEVE_PORT"); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		im.TargetSieve = &Endpoint{Host: server.Host, Port: n, TLS: "none"}
+	}
+	req, err := Normalize(Request{Source: sourceOf(src.endpoint), Login: src.login, Domain: "example.com", Contacts: src.contacts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,10 +202,16 @@ func runImport(t *testing.T, src integrationSource) {
 	if cardSaved && (p.Contacts == nil || *p.Contacts != 1) {
 		t.Errorf("contacts = %v", p.Contacts)
 	}
+	if scripts != nil {
+		scripts.check(t, p, im.TargetSieve, password)
+	}
 
 	again, err := im.Mailbox(ctx, req, src.address, Hooks{})
 	if err != nil || again.Copied != 0 || again.Skipped != p.Messages {
 		t.Errorf("run over what is there: %+v, %v", again, err)
+	}
+	if scripts != nil {
+		scripts.check(t, again, im.TargetSieve, password)
 	}
 	if after := folderCounts(t, Endpoint{Host: server.Host, Port: server.IMAPPort, TLS: "none"}, src.address, password); after["INBOX"] != want["INBOX"] {
 		t.Errorf("after running again: %v", after)
@@ -291,4 +325,129 @@ func folderCounts(t *testing.T, ep Endpoint, username, password string) map[stri
 		}
 	}
 	return out
+}
+
+// seededScripts are the Sieve scripts put at the source before an import.
+type seededScripts struct {
+	// copied are the scripts the bundled server takes, by name.
+	copied map[string]string
+	active string
+	// refused is a script the bundled server refuses, "" when every
+	// extension of the source's is one it has too.
+	refused string
+}
+
+// seedScripts puts a filter script and an auto-reply at the source, the
+// auto-reply active, and, when the source has a Sieve extension mox lacks, a
+// script requiring it; all are removed after the test.
+func seedScripts(t *testing.T, src integrationSource, moxHost string) *seededScripts {
+	t.Helper()
+	ctx := context.Background()
+	client := &sieve.Client{}
+	cfg := sieve.SieveConfig{Host: src.endpoint.Host, Port: src.sievePort, TLSMode: imapengine.TLSModeNone, Username: src.address, Secret: src.password}
+	seeded := &seededScripts{
+		copied: map[string]string{
+			"moved-filters":  "require \"fileinto\";\r\nif header :contains \"subject\" \"invoice\" {\r\n  fileinto \"Projects\";\r\n}\r\n",
+			"moved-vacation": "require \"vacation\";\r\nvacation :days 7 :subject \"Away\" \"Back next week.\";\r\n",
+		},
+		active: "moved-vacation",
+	}
+	t.Cleanup(func() {
+		if err := client.SetActive(context.Background(), cfg, ""); err != nil {
+			t.Errorf("deactivate the source's scripts: %v", err)
+		}
+		names := []string{"moved-filters", "moved-vacation"}
+		if seeded.refused != "" {
+			names = append(names, seeded.refused)
+		}
+		for _, name := range names {
+			if err := client.DeleteScript(context.Background(), cfg, name); err != nil {
+				t.Errorf("remove %s at the source: %v", name, err)
+			}
+		}
+	})
+	for name, content := range seeded.copied {
+		if err := client.PutScript(ctx, cfg, name, content); err != nil {
+			t.Fatalf("put %s at the source: %v", name, err)
+		}
+	}
+	if err := client.SetActive(ctx, cfg, seeded.active); err != nil {
+		t.Fatal(err)
+	}
+
+	if port := os.Getenv("IMAPIO_TEST_MOX_SIEVE_PORT"); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		theirs, err := client.Extensions(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mox, err := client.Extensions(ctx, sieve.SieveConfig{Host: moxHost, Port: n, TLSMode: imapengine.TLSModeNone})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ext := range theirs {
+			if mox.Has(ext) || strings.Contains(ext, ";") || strings.HasPrefix(ext, "vnd.") {
+				continue
+			}
+			// Pigeonhole takes a bare require of most extensions; one it refuses is tried no further.
+			if err := client.PutScript(ctx, cfg, "moved-refused", "require \""+ext+"\";\r\nkeep;\r\n"); err != nil {
+				t.Logf("the source refuses a bare require of %s: %v", ext, err)
+				continue
+			}
+			seeded.refused = "moved-refused"
+			t.Logf("a script requiring %s, which mox lacks", ext)
+			break
+		}
+	}
+	return seeded
+}
+
+// check compares what an import did with the scripts at the bundled server.
+func (s *seededScripts) check(t *testing.T, p MailboxProgress, at *Endpoint, password string) {
+	t.Helper()
+	if p.Error != "" || p.Filters == nil || *p.Filters != len(s.copied) {
+		t.Errorf("filters = %v, error %q", p.Filters, p.Error)
+	}
+	wantRefused := []string{}
+	if s.refused != "" {
+		wantRefused = []string{s.refused}
+	}
+	if !slices.Equal(p.FiltersRefused, wantRefused) {
+		t.Errorf("refused = %v, want %v", p.FiltersRefused, wantRefused)
+	}
+	if at == nil {
+		t.Fatal("no ManageSieve at the bundled server")
+	}
+	ctx := context.Background()
+	client := &sieve.Client{}
+	cfg := sieve.SieveConfig{Host: at.Host, Port: at.Port, TLSMode: imapengine.TLSModeNone, Username: p.Address, Secret: password}
+	list, err := client.ListScripts(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := ""
+	for _, l := range list {
+		if l.Active {
+			active = l.Name
+		}
+		if l.Name == s.refused {
+			t.Errorf("the refused script is at the bundled server")
+		}
+	}
+	if active != s.active {
+		t.Errorf("active at the bundled server: %q, want %q", active, s.active)
+	}
+	for name, content := range s.copied {
+		got, err := client.GetScript(ctx, cfg, name)
+		if err != nil {
+			t.Errorf("%s at the bundled server: %v", name, err)
+			continue
+		}
+		if got.Content != content {
+			t.Errorf("%s at the bundled server = %q, want %q", name, got.Content, content)
+		}
+	}
 }

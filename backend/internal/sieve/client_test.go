@@ -68,6 +68,35 @@ func TestConnect_HappyPath(t *testing.T) {
 	}
 }
 
+// A master user signing in as another mailbox sends that mailbox as SASL
+// PLAIN's authorization identity, and nothing in its place otherwise.
+func TestConnect_AuthorizationIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		authzid, want string
+	}{
+		{"alice@example.com", "alice@example.com\x00mover\x00testpass"},
+		{"", "\x00mover\x00testpass"},
+	} {
+		srv := newFakeSieveServer(t)
+		cfg := testSieveConfig(srv.Addr())
+		cfg.Username, cfg.AuthzID = "mover", tc.authzid
+		c, _, err := connect(context.Background(), cfg)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+		srv.mu.Lock()
+		got := string(srv.plain)
+		srv.mu.Unlock()
+		if got != tc.want {
+			t.Errorf("PLAIN response = %q, want %q", got, tc.want)
+		}
+		srv.Close()
+	}
+}
+
 // TestConnect_ErrorPaths covers the ErrUnavailable (server down),
 // ErrReauthRequired (bad credentials), and ErrUnsupported (fake server's
 // greeting omits ManageSieve support) branches of connect().

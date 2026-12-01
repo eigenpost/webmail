@@ -372,6 +372,7 @@ func main() {
 		// DNS checks run in the background and stop with the server.
 		mailAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewMailAdminHandlers(api.MailAdmin{
 			Auth: authService, Server: bundled.server(), Refresh: resolver.Refresh, Activity: activity, Background: jobs,
+			RoutedElsewhere: routedElsewhere(operatorConfig),
 		}))
 		for _, pattern := range api.MailAdminRoutes() {
 			mux.Handle(pattern, mailAdminHandler)

@@ -24,12 +24,13 @@ import (
 const importUsage = `usage:
   imapio import --domain <domain> --host <host> --port <port> --tls tls|starttls|none \
     --master-user <user> --form 'target%master'|'target*master'|authzid --mailboxes <address,...> \
-    [--password-file <file>] [--contacts <url>]
+    [--password-file <file>] [--contacts <url>] [--sieve-host <host> --sieve-port <port> --sieve-tls <tls>]
   imapio import --domain <domain> --host <host> --port <port> --tls tls|starttls|none \
-    --passwords <file> [--contacts <url>]
+    --passwords <file> [--contacts <url>] [--sieve-host <host> --sieve-port <port> --sieve-tls <tls>]
 
 The master's password is read from --password-file, else from standard input. A --passwords file
-holds one "address password" per line.`
+holds one "address password" per line. Without --sieve-host, filters are looked for on the source
+host's port 4190.`
 
 // newImporter copies into the bundled server; nil without one.
 func newImporter(bundled *bundledServer, pool *pgxpool.Pool, keyring *secrets.Keyring, logger *slog.Logger) *importer.Importer {
@@ -37,12 +38,16 @@ func newImporter(bundled *bundledServer, pool *pgxpool.Pool, keyring *secrets.Ke
 		return nil
 	}
 	imap := bundled.config.IMAP
-	return &importer.Importer{
+	im := &importer.Importer{
 		Store:   &importer.Postgres{Pool: pool, Keyring: keyring},
 		Bundled: bundled.mox,
 		Target:  importer.Endpoint{Host: imap.Host, Port: imap.Port, TLS: string(imap.TLS)},
 		Logger:  logger,
 	}
+	if s := bundled.config.Sieve; s != nil {
+		im.TargetSieve = &importer.Endpoint{Host: s.Host, Port: s.Port, TLS: string(s.TLS)}
+	}
+	return im
 }
 
 // importRunner is the admin app's import runner, nil without a bundled server.
@@ -136,8 +141,8 @@ func importCommand(ctx context.Context, im *importer.Importer, req importer.Requ
 			if p.Contacts != nil {
 				contacts = fmt.Sprintf("%d contacts", *p.Contacts)
 			}
-			fmt.Fprintf(stdout, "%s: done: %d folders, %d copied, %d already there, %s, password %s\n",
-				address, p.Folders, p.Copied, p.Skipped, contacts, p.Password)
+			fmt.Fprintf(stdout, "%s: done: %d folders, %d copied, %d already there, %s, %s, password %s\n",
+				address, p.Folders, p.Copied, p.Skipped, contacts, filtersLine(p), p.Password)
 		}
 		if ctx.Err() != nil {
 			break
@@ -150,6 +155,21 @@ func importCommand(ctx context.Context, im *importer.Importer, req importer.Requ
 		return 1
 	}
 	return 0
+}
+
+// filtersLine says what became of a mailbox's Sieve scripts.
+func filtersLine(p importer.MailboxProgress) string {
+	out := "no filters"
+	switch {
+	case p.Error == importer.ErrFiltersFailed:
+		out = "filters failed"
+	case p.Filters != nil:
+		out = fmt.Sprintf("%d filters", *p.Filters)
+	}
+	if len(p.FiltersRefused) > 0 {
+		out += fmt.Sprintf(" (refused: %s)", strings.Join(p.FiltersRefused, ", "))
+	}
+	return out
 }
 
 // parseImportArgs reads the command line and the passwords, which never come
@@ -168,6 +188,9 @@ func parseImportArgs(args []string, stdin io.Reader, stderr io.Writer) (importer
 	passwordFile := fs.String("password-file", "", "")
 	passwordsFile := fs.String("passwords", "", "")
 	contactsURL := fs.String("contacts", "", "")
+	sieveHost := fs.String("sieve-host", "", "")
+	sievePort := fs.Int("sieve-port", 4190, "")
+	sieveTLS := fs.String("sieve-tls", "starttls", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		if err == nil {
 			fs.Usage()
@@ -178,6 +201,9 @@ func parseImportArgs(args []string, stdin io.Reader, stderr io.Writer) (importer
 		Source:   importer.Source{Host: *host, Port: *port, TLS: *tlsMode},
 		Domain:   *domain,
 		Contacts: *contactsURL,
+	}
+	if *sieveHost != "" {
+		req.Source.Sieve = &importer.Endpoint{Host: *sieveHost, Port: *sievePort, TLS: *sieveTLS}
 	}
 	switch {
 	case *master != "" && *passwordsFile == "":

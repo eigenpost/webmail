@@ -41,6 +41,14 @@ func TestParseImportArgs(t *testing.T) {
 	if !ok || req.Login.Password != "master secret" || !reflect.DeepEqual(req.Login.Mailboxes, []string{"alice@example.com", "bob@example.com"}) {
 		t.Errorf("master: %v %+v", ok, req.Login.Mailboxes)
 	}
+	if req.Source.Sieve != nil {
+		t.Errorf("a ManageSieve server without --sieve-host: %+v", req.Source.Sieve)
+	}
+	req, ok = parseImportArgs([]string{"--domain", "example.com", "--host", "mail.example.org", "--passwords", passwords,
+		"--sieve-host", "sieve.example.org"}, nil, &stderr)
+	if !ok || req.Source.Sieve == nil || *req.Source.Sieve != (importer.Endpoint{Host: "sieve.example.org", Port: 4190, TLS: "starttls"}) {
+		t.Errorf("--sieve-host: %v %+v", ok, req.Source.Sieve)
+	}
 
 	bad := filepath.Join(dir, "bad")
 	if err := os.WriteFile(bad, []byte("alice@example.com secret-one\nbob@example.com\n"), 0o600); err != nil {
@@ -103,6 +111,23 @@ func hostPort(t *testing.T, addr string) (string, int) {
 	return host, n
 }
 
+func TestFiltersLine(t *testing.T) {
+	two := 2
+	for _, tc := range []struct {
+		p    importer.MailboxProgress
+		want string
+	}{
+		{importer.MailboxProgress{}, "no filters"},
+		{importer.MailboxProgress{Filters: &two}, "2 filters"},
+		{importer.MailboxProgress{Filters: &two, FiltersRefused: []string{"moved", "notify"}}, "2 filters (refused: moved, notify)"},
+		{importer.MailboxProgress{Error: importer.ErrFiltersFailed}, "filters failed"},
+	} {
+		if got := filtersLine(tc.p); got != tc.want {
+			t.Errorf("filtersLine(%+v) = %q, want %q", tc.p, got, tc.want)
+		}
+	}
+}
+
 func TestImportCommand(t *testing.T) {
 	body := "Message-Id: <m1@example.org>\r\nSubject: hello\r\n\r\nHello\r\n"
 	source := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{Name: "INBOX", Delimiter: "/", UIDValidity: 3, RealFetch: true,
@@ -134,7 +159,7 @@ func TestImportCommand(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	want := "alice@example.com: INBOX: 1 copied, 0 already there\n" +
-		"alice@example.com: done: 1 folders, 1 copied, 0 already there, no contacts, password reset\n" +
+		"alice@example.com: done: 1 folders, 1 copied, 0 already there, no contacts, no filters, password reset\n" +
 		"set these passwords in the admin app: alice@example.com\n"
 	if stdout.String() != want {
 		t.Errorf("output:\n%s\nwant:\n%s", stdout.String(), want)

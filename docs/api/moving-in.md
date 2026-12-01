@@ -18,7 +18,8 @@ The request (up to 1 MiB):
 
 ```json
 {
-  "source": {"host": "mail.example.org", "port": 993, "tls": "tls"},
+  "source": {"host": "mail.example.org", "port": 993, "tls": "tls",
+             "sieve": {"host": "mail.example.org", "port": 4190, "tls": "starttls"}},
   "login": {"kind": "master", "user": "admin@example.org", "password": "…", "form": "target%master",
             "mailboxes": ["alice@example.com", "bob@example.com"]},
   "domain": "example.com",
@@ -27,6 +28,8 @@ The request (up to 1 MiB):
 ```
 
 - `tls` is `tls`, `starttls` or `none`. The source's certificate is checked for `host`.
+- `sieve` (optional) is the source's ManageSieve server, all three keys required when given. Without it, the
+  import looks on `host` port 4190, with `starttls`, or `none` when the source's `tls` is `none`.
 - `login` is one of:
   - `{kind: "master", user, password, form, mailboxes}`: the source's administrator signs in as each mailbox.
     `form` is how ([below](#signing-in-as-each-mailbox)).
@@ -35,7 +38,7 @@ The request (up to 1 MiB):
   server must serve. The address is the login name at the source and the mailbox on the bundled server.
 - `contacts` (optional) is the source's CardDAV address (`https`, or `http`); without it no contacts are copied.
 - Validation fails with `400 invalid_request` and `field` (`source.host`, `source.port`, `source.tls`,
-  `login.kind`, `login.user`, `login.password`, `login.form`, `login.mailboxes`, `login.passwords`, `domain`,
+  `source.sieve.host`, `source.sieve.port`, `source.sieve.tls`, `login.kind`, `login.user`, `login.password`, `login.form`, `login.mailboxes`, `login.passwords`, `domain`,
   `contacts`).
 
 The job:
@@ -46,7 +49,8 @@ The job:
   "startedAt": "2026-12-01T20:00:00Z", "finishedAt": null,
   "mailboxes": [
     {"address": "alice@example.com", "state": "copying", "folders": 6, "foldersDone": 2,
-     "messages": 1200, "copied": 300, "skipped": 0, "contacts": null, "password": "kept", "error": null}
+     "messages": 1200, "copied": 300, "skipped": 0, "contacts": null, "filters": null, "filtersRefused": [],
+     "password": "kept", "error": null}
   ],
   "resetPasswords": []
 }
@@ -58,12 +62,17 @@ The job:
 - `messages` counts the messages at the source; `copied` those copied by this job; `skipped` those already
   there. A mailbox done has `copied + skipped == messages`, less any removed at the source meanwhile.
 - `contacts` is the number of cards copied, `null` when none were read.
+- `filters` is the number of the source's Sieve scripts now on the bundled server, copied or already there;
+  `null` when none were read. `filtersRefused` names the scripts the bundled server refused, `[]` for none.
 - `password` is `kept`, `reset` or `null` before the mailbox is reached ([passwords](#passwords)).
   `resetPasswords` lists every `reset` address: the administrator sets those passwords or sends invitations
   in the admin app once the copy is over.
 - `error` is `null` or one of: `source_sign_in_failed`, `source_unavailable`, `bundled_unavailable`,
   `password_changed`, `no_password`, `rejected` (the bundled server refused a message or folder, for
-  example over its size limit), `internal_error`. A failed mailbox doesn't stop the others.
+  example over its size limit), `internal_error`, `filters_failed`. A failed mailbox doesn't stop the others.
+- `filters_failed` comes with `state: done`: the mail and contacts are in, the Sieve scripts aren't (the
+  source's ManageSieve refused the sign-in or broke off, or the bundled server's didn't answer). The next run
+  tries again.
 
 A job lives in the server's memory; after a restart, start the import again and it carries on.
 
@@ -84,6 +93,14 @@ A job lives in the server's memory; after a restart, start the import again and 
   `form: "authzid"`, whose mailboxes copy no contacts). The cards join the address book Imapio keeps for that
   address the next time its owner opens it; a card whose UID is already there is left alone. A mailbox's
   contacts are copied once; later runs skip them. At most 10,000 cards a mailbox.
+- Filters and auto-reply: every Sieve script of the mailbox at the source's ManageSieve, signed in as for
+  IMAP (any `form`), goes into the bundled server's ManageSieve under its name, after the mail; the script
+  active at the source is made active there. A source with no ManageSieve where it is looked for (nothing
+  answers on 4190) copies none and is no error. A script the bundled server refuses (an extension it lacks)
+  is named in `filtersRefused` and the others still go; when that is the active one, the active script there
+  is left as it was. A script already there with the same name and content is left alone; one whose content
+  differs is replaced. Without `bundled.sieve` ([server-config.md](server-config.md#the-bundled-mail-server))
+  no filters are read.
 
 ## Signing in as each mailbox
 
@@ -92,6 +109,9 @@ A job lives in the server's memory; after a restart, start the import again and 
 | `target%master` | login name `<address>%<user>`, the master's password | Stalwart (an account holding `impersonate`; the System Administrator role has it) |
 | `target*master` | login name `<address>*<user>`, the master's password | Dovecot with `auth_master_user_separator = *` |
 | `authzid` | SASL PLAIN: authorization identity `<address>`, authentication identity `<user>` | Dovecot master users |
+
+ManageSieve gets the same login, always as SASL PLAIN; Stalwart 0.16 (`target%master`) and Dovecot
+(`target*master`, `authzid`) take it there as for IMAP.
 
 With a separator form, and with each mailbox's own password, the login goes as `LOGIN`, or as SASL PLAIN
 when the source refuses `LOGIN` (`LOGINDISABLED`). Stalwart 0.16 takes an authorization identity but ignores
@@ -125,12 +145,17 @@ For the maintenance window, the same copy runs on the server and prints its prog
 ```
 imapio import --domain example.com --host mail.example.org --port 993 --tls tls \
   --master-user admin@example.org --form 'target%master' --mailboxes alice@example.com,bob@example.com \
-  [--contacts https://mail.example.org/dav/card]
+  [--contacts https://mail.example.org/dav/card] [--sieve-host mail.example.org --sieve-port 4190 --sieve-tls starttls]
 imapio import --domain example.com --host mail.example.org --port 993 --tls tls --passwords <file>
 ```
 
+`--sieve-host` is the request's `source.sieve` (`--sieve-port` 4190 and `--sieve-tls` `starttls` when left
+out); without it, filters are looked for as above.
+
 The master's password is read from the file named by `--password-file`, or from standard input; a
 `--passwords` file holds one `address password` per line. Nothing secret goes on the command line. One line
-per folder and per mailbox goes to standard output; the addresses to reset are listed last. Interrupting it
+per folder and per mailbox goes to standard output, the mailbox's line saying `N filters`, `no filters` or
+`filters failed`, followed by `(refused: name, …)` when the bundled server refused any; the addresses to
+reset are listed last. `filters_failed` alone doesn't make the exit status 1. Interrupting it
 stops the copy where it is; running it again carries on. It exits 1 when a mailbox failed, 2 on bad
 arguments. It writes no activity log entries.

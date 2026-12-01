@@ -56,7 +56,7 @@ func (r *run) report() {
 func (r *run) mailbox(ctx context.Context) error {
 	r.report()
 	log := r.im.logger().With("mailbox", r.address)
-	src, err := connect(ctx, r.im.DialSource, Endpoint(r.req.Source), r.req.Login.credential(r.address), log)
+	src, err := connect(ctx, r.im.DialSource, r.req.Source.imap(), r.req.Login.credential(r.address), log)
 	switch {
 	case errors.Is(err, errRefused):
 		return fail(ErrSourceSignIn, err)
@@ -104,7 +104,10 @@ func (r *run) mailbox(ctx context.Context) error {
 			r.hooks.Folder(r.address, f.name, copied, skipped)
 		}
 	}
-	return r.contacts(ctx)
+	if err := r.contacts(ctx); err != nil {
+		return err
+	}
+	return r.filters(ctx, log)
 }
 
 // folderInfo is one folder at the source.

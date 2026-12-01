@@ -160,6 +160,20 @@ func invitationDomains(cfg *config.Config, resolver *discovery.Resolver, lists a
 	}
 }
 
+// routedElsewhere reports whether a servers entry, the operator file's or the
+// admin app's, sends a domain's mail somewhere other than the bundled server:
+// such an entry comes before the bundled server's domains.
+func routedElsewhere(cfg *config.Config) func(domain string) bool {
+	return func(domain string) bool {
+		s, ok := cfg.ServerFor(domain)
+		if !ok || s.IsDefault {
+			return false
+		}
+		bundled, ok := cfg.Bundled()
+		return !ok || !sameMailHost(s.IMAP.Host, bundled.IMAP.Host)
+	}
+}
+
 // sameMailHost compares host names as the configuration does: without case,
 // surrounding space or a trailing dot.
 func sameMailHost(a, b string) bool {

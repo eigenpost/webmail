@@ -144,6 +144,19 @@ install suggests `admin.<domain>`; the dev config uses `admin.localhost`. The ad
 | none | `example.org` | bob@sub.example.org | discovery |
 | none | `example.org` | BOB@Example.ORG | bundled |
 
+### Removing a carried `servers` entry
+
+A `servers` entry for a domain the bundled server now serves keeps routing it to the old server.
+`imapio config server-remove <domain>`, run as the other `imapio config` commands, removes the domain from
+every `servers` entry that lists it exactly (case aside) and drops an entry left with no domains, keeping the
+rest of the file's text and comments. It prints each change, `Removed example.com from servers[0] (imap
+old.example.net).` or `Removed servers[1] (imap old.example.net): example.com was its only domain.`, and
+`example.com still matches *.example.com in servers[2].` when a wildcard entry still takes it. A domain no
+entry lists changes nothing, prints `example.com is not in any servers entry.` and exits 1; an address
+exits 1, a missing or extra argument 2. It edits the file only (applied on restart); the admin app's mail
+server settings are changed there. `POST domains` says when an entry still routes a domain away
+([administration.md](administration.md)).
+
 ### Sieve discovery
 
 `sieve` is optional in `servers`, `default` and `bundled`. A domain on the bundled server uses `bundled.sieve`, or

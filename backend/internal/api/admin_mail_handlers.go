@@ -31,6 +31,10 @@ type MailAdmin struct {
 	// Refresh reads the bundled server's domains again for routing, after the
 	// dashboard adds or removes one. Nil does nothing.
 	Refresh func(ctx context.Context) error
+	// RoutedElsewhere reports whether a servers entry, the operator file's or
+	// the admin app's, still sends a domain's mail to another server, so a
+	// domain just added here isn't reached here yet. Nil says no.
+	RoutedElsewhere func(domain string) bool
 	// Activity is the activity log every change is written to; nil writes
 	// only the server log.
 	Activity ActivityLog
@@ -332,7 +336,9 @@ func (h *mailAdminHandlers) addDomain(w http.ResponseWriter, r *http.Request, ad
 	audit(r, h.Activity, adminID, "domain.add", domain)
 	h.checks.refreshStale(domain)
 	h.records.refreshStale(domain)
-	writeJSON(w, http.StatusCreated, h.domainJSON(domain, 0, false, ""))
+	out := h.domainJSON(domain, 0, false, "")
+	out["routedElsewhere"] = h.RoutedElsewhere != nil && h.RoutedElsewhere(domain)
+	writeJSON(w, http.StatusCreated, out)
 }
 
 // writeDomainFieldError is writeMailAdminError, naming the domain field when

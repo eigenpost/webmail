@@ -127,3 +127,43 @@ servers:
 		}
 	}
 }
+
+// A servers entry, in the file or set in the admin app, sends a domain away
+// from the bundled server, unless it names the bundled server itself; the
+// default server doesn't.
+func TestRoutedElsewhere(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+servers:
+  - domains: [example.com]
+    imap: {host: old.example.net, port: 993, tls: tls}
+    smtp: {host: old.example.net, port: 465, tls: tls}
+  - domains: [example.org]
+    imap: {host: MOX., port: 1143, tls: none}
+    smtp: {host: mox, port: 1587, tls: none}
+default:
+  imap: {host: any.example.net, port: 993, tls: tls}
+  smtp: {host: any.example.net, port: 465, tls: tls}
+` + testBundled))
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := config.Server{
+		IMAP: config.Endpoint{Host: "partner.example.net", Port: 993, TLS: "tls"},
+		SMTP: config.Endpoint{Host: "partner.example.net", Port: 465, TLS: "tls"},
+	}
+	if err := cfg.Apply(config.Overrides{MailServers: &config.MailServers{Domains: []config.DomainServer{{Domain: "example.info", Server: moved}}}}); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := routedElsewhere(cfg)
+	for domain, want := range map[string]bool{
+		"example.com":  true,  // the file's entry
+		"EXAMPLE.com":  true,  // without case
+		"example.info": true,  // the admin app's entry
+		"example.org":  false, // an entry naming the bundled server
+		"example.edu":  false, // only the default
+	} {
+		if got := elsewhere(domain); got != want {
+			t.Errorf("routedElsewhere(%q) = %v, want %v", domain, got, want)
+		}
+	}
+}

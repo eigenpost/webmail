@@ -46,7 +46,28 @@ type Source struct {
 	Port int
 	// TLS is "tls", "starttls" or "none".
 	TLS string
+	// Sieve is its ManageSieve server; nil looks for one on Host's port 4190.
+	Sieve *Endpoint
 }
+
+// imap is the source's IMAP server.
+func (s Source) imap() Endpoint {
+	return Endpoint{Host: s.Host, Port: s.Port, TLS: s.TLS}
+}
+
+// sieveDiscovered is where a source that names no ManageSieve server is
+// looked for: the IMAP host on the registered port, with STARTTLS unless the
+// source's IMAP has no TLS at all.
+func (s Source) sieveDiscovered() Endpoint {
+	tls := "starttls"
+	if s.TLS == "none" {
+		tls = "none"
+	}
+	return Endpoint{Host: s.Host, Port: sievePort, TLS: tls}
+}
+
+// sievePort is ManageSieve's registered port.
+const sievePort = 4190
 
 // Login is how the source is signed in to for each mailbox.
 type Login struct {
@@ -108,10 +129,22 @@ func Normalize(r Request) (Request, error) {
 	if r.Source.Port < 1 || r.Source.Port > 65535 {
 		return r, &FieldError{"source.port", "a port from 1 to 65535"}
 	}
-	switch r.Source.TLS {
-	case "tls", "starttls", "none":
-	default:
+	if !validTLS(r.Source.TLS) {
 		return r, &FieldError{"source.tls", "tls, starttls or none"}
+	}
+	if r.Source.Sieve != nil {
+		sieve := *r.Source.Sieve
+		sieve.Host = strings.TrimSuffix(strings.TrimSpace(sieve.Host), ".")
+		if sieve.Host == "" || strings.ContainsAny(sieve.Host, "/: ") && net.ParseIP(sieve.Host) == nil {
+			return r, &FieldError{"source.sieve.host", "a host name or address"}
+		}
+		if sieve.Port < 1 || sieve.Port > 65535 {
+			return r, &FieldError{"source.sieve.port", "a port from 1 to 65535"}
+		}
+		if !validTLS(sieve.TLS) {
+			return r, &FieldError{"source.sieve.tls", "tls, starttls or none"}
+		}
+		r.Source.Sieve = &sieve
 	}
 	r.Domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(r.Domain)), ".")
 	if r.Domain == "" || strings.ContainsAny(r.Domain, "@/ ") {
@@ -163,6 +196,10 @@ func Normalize(r Request) (Request, error) {
 		return r, &FieldError{"login.kind", "master or per_mailbox"}
 	}
 	return r, nil
+}
+
+func validTLS(mode string) bool {
+	return mode == "tls" || mode == "starttls" || mode == "none"
 }
 
 // addresses checks a list of mailboxes at domain and returns it in lower case.
@@ -264,7 +301,11 @@ type Importer struct {
 	DialSource, DialTarget DialFunc
 	// ReadContacts reads a mailbox's cards at the source; nil uses CardDAV.
 	ReadContacts func(ctx context.Context, url, username, password string) ([]contacts.Imported, error)
-	Logger       *slog.Logger
+	// TargetSieve is the bundled server's ManageSieve; nil copies no filters.
+	TargetSieve *Endpoint
+	// Sieve speaks ManageSieve to either side; nil uses the sieve package's client.
+	Sieve  SieveClient
+	Logger *slog.Logger
 }
 
 func (im *Importer) logger() *slog.Logger {
@@ -292,6 +333,9 @@ const (
 	ErrNoPassword        = "no_password"
 	ErrRejected          = "rejected"
 	ErrInternal          = "internal_error"
+	// ErrFiltersFailed comes with StateDone: the mail is in, the Sieve
+	// scripts aren't.
+	ErrFiltersFailed = "filters_failed"
 )
 
 // MailboxProgress is how far one mailbox has got.
@@ -305,6 +349,11 @@ type MailboxProgress struct {
 	Skipped     int
 	// Contacts is the number of cards copied, nil when none were read.
 	Contacts *int
+	// Filters is the number of the source's Sieve scripts now on the bundled
+	// server, copied or already there; nil when none were read.
+	Filters *int
+	// FiltersRefused names the scripts the bundled server refused.
+	FiltersRefused []string
 	// Password is PasswordKept, PasswordReset, or "" before the mailbox is reached.
 	Password string
 	// Error is one of the Err codes, "" without one.

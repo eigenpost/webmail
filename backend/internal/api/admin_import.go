@@ -66,9 +66,14 @@ func (h *importHandlers) withRunner(fn adminHandlerFunc) adminHandlerFunc {
 
 type importBody struct {
 	Source struct {
-		Host string `json:"host"`
-		Port int    `json:"port"`
-		TLS  string `json:"tls"`
+		Host  string `json:"host"`
+		Port  int    `json:"port"`
+		TLS   string `json:"tls"`
+		Sieve *struct {
+			Host string `json:"host"`
+			Port int    `json:"port"`
+			TLS  string `json:"tls"`
+		} `json:"sieve"`
 	} `json:"source"`
 	Login struct {
 		Kind      string            `json:"kind"`
@@ -95,8 +100,12 @@ func (h *importHandlers) start(w http.ResponseWriter, r *http.Request, adminID s
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "malformed JSON request body"})
 		return
 	}
+	source := importer.Source{Host: body.Source.Host, Port: body.Source.Port, TLS: body.Source.TLS}
+	if s := body.Source.Sieve; s != nil {
+		source.Sieve = &importer.Endpoint{Host: s.Host, Port: s.Port, TLS: s.TLS}
+	}
 	job, err := h.Runner.Start(r.Context(), importer.Request{
-		Source: importer.Source{Host: body.Source.Host, Port: body.Source.Port, TLS: body.Source.TLS},
+		Source: source,
 		Login: importer.Login{
 			Kind: body.Login.Kind, User: body.Login.User, Password: body.Login.Password, Form: body.Login.Form,
 			Mailboxes: body.Login.Mailboxes, Passwords: body.Login.Passwords,
@@ -169,7 +178,8 @@ func importJobJSON(j importer.Job) map[string]any {
 		mailboxes = append(mailboxes, map[string]any{
 			"address": m.Address, "state": m.State, "folders": m.Folders, "foldersDone": m.FoldersDone,
 			"messages": m.Messages, "copied": m.Copied, "skipped": m.Skipped,
-			"contacts": m.Contacts, "password": nullable(m.Password), "error": nullable(m.Error),
+			"contacts": m.Contacts, "filters": m.Filters, "filtersRefused": nonNil(m.FiltersRefused),
+			"password": nullable(m.Password), "error": nullable(m.Error),
 		})
 	}
 	var finished any

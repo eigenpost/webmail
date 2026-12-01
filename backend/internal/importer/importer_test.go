@@ -147,6 +147,11 @@ func endpointOf(t *testing.T, s *imaptest.Server) Endpoint {
 	return Endpoint{Host: host, Port: n, TLS: "none"}
 }
 
+// sourceOf is a source at ep that names no ManageSieve server.
+func sourceOf(ep Endpoint) Source {
+	return Source{Host: ep.Host, Port: ep.Port, TLS: ep.TLS}
+}
+
 func newFixture(t *testing.T, opts ...imaptest.Option) *fixture {
 	t.Helper()
 	f := &fixture{
@@ -168,7 +173,7 @@ func newFixture(t *testing.T, opts ...imaptest.Option) *fixture {
 	f.im = &Importer{Store: f.store, Bundled: admin, Target: endpointOf(t, f.target)}
 	src := endpointOf(t, f.source)
 	f.req = Request{
-		Source: Source(src),
+		Source: sourceOf(src),
 		Login:  Login{Kind: KindPerMailbox, Passwords: map[string]string{alice: "alice-source-password"}},
 		Domain: domain,
 	}
@@ -560,7 +565,7 @@ func TestRunner(t *testing.T) {
 	f.source.Close()
 	f.source = imaptest.NewServer(t, imaptest.WithFolders(sourceFolders()), imaptest.WithSectionPause(release))
 	t.Cleanup(f.source.Close)
-	f.req.Source = Source(endpointOf(t, f.source))
+	f.req.Source = sourceOf(endpointOf(t, f.source))
 	job, err := r.Start(context.Background(), f.req)
 	if err != nil {
 		t.Fatal(err)

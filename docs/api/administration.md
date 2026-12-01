@@ -10,7 +10,7 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 | Method and path | Body / answer |
 |---|---|
 | `GET domains` | `[{domain, ready, checkedAt, mailboxes, disabled, catchAll}]`; never checks DNS |
-| `POST domains` | `{domain}` → 201; creates `postmaster@` |
+| `POST domains` | `{domain}` → 201 with the domain object and `routedElsewhere`; creates `postmaster@` |
 | `DELETE domains/{domain}` | 409 `domain_not_empty` while it has mailboxes |
 | `GET domains/{domain}/records` | `{records: [string]}`; no check |
 | `GET domains/{domain}/checks` | `{ready, checkedAt, checks: [{area, ok, errors[], warnings[], instructions[]}]}`; `POST` checks afresh |
@@ -36,7 +36,12 @@ nothing is off for a server reason.
 
 Answers in detail:
 
-- `POST domains` → `201` with the domain object; `POST mailboxes` with a password → `201` with the mailbox
+- `POST domains` → `201` with the domain object plus `routedElsewhere` (boolean): `true` when a `servers`
+  entry, the operator file's or the admin app's mail server settings, still sends the domain's mail to a server
+  other than the bundled one, which it does before the bundled server's domains
+  ([server-config.md](server-config.md#the-bundled-mail-server)). Sign-in then still goes there until the entry
+  is removed: in the admin app, or in the file with `imapio config server-remove <domain>` and a restart.
+  `POST mailboxes` with a password → `201` with the mailbox
   object, with `invite` → `201` with the invitation (as `POST /api/v1/admin/invitations` answers);
   `POST mailboxes/{address}/addresses` → `201` with the mailbox; `POST aliases` and `PUT aliases/{address}` →
   `200`/`201` with the alias. Every `DELETE` → `204`.

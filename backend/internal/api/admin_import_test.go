@@ -82,7 +82,7 @@ func importDo(t *testing.T, h http.Handler, userID, method, path, body string) (
 	return rec.Code, rec.Body.String()
 }
 
-const importBodyJSON = `{"source":{"host":"mail.example.org","port":993,"tls":"tls"},
+const importBodyJSON = `{"source":{"host":"mail.example.org","port":993,"tls":"tls","sieve":{"host":"sieve.example.org","port":4190,"tls":"starttls"}},
 	"login":{"kind":"master","user":"admin@example.org","password":"master-secret","form":"target%master","mailboxes":["alice@example.com","bob@example.com"]},
 	"domain":"example.com","contacts":"https://mail.example.org/dav/card"}`
 
@@ -111,9 +111,9 @@ func TestImportRoutes(t *testing.T) {
 		"resetPasswords": []any{},
 		"mailboxes": []any{
 			map[string]any{"address": "alice@example.com", "state": "waiting", "folders": 0.0, "foldersDone": 0.0, "messages": 0.0,
-				"copied": 0.0, "skipped": 0.0, "contacts": nil, "password": nil, "error": nil},
+				"copied": 0.0, "skipped": 0.0, "contacts": nil, "filters": nil, "filtersRefused": []any{}, "password": nil, "error": nil},
 			map[string]any{"address": "bob@example.com", "state": "waiting", "folders": 0.0, "foldersDone": 0.0, "messages": 0.0,
-				"copied": 0.0, "skipped": 0.0, "contacts": nil, "password": nil, "error": nil},
+				"copied": 0.0, "skipped": 0.0, "contacts": nil, "filters": nil, "filtersRefused": []any{}, "password": nil, "error": nil},
 		},
 	}
 	if !reflect.DeepEqual(job, want) {
@@ -122,6 +122,9 @@ func TestImportRoutes(t *testing.T) {
 	got := runner.started[0]
 	if got.Login.Form != importer.FormPercent || got.Login.Password != "master-secret" || got.Contacts != "https://mail.example.org/dav/card" || got.Source.Port != 993 {
 		t.Errorf("request = %v %+v", got, got.Source)
+	}
+	if s := got.Source.Sieve; s == nil || *s != (importer.Endpoint{Host: "sieve.example.org", Port: 4190, TLS: "starttls"}) {
+		t.Errorf("source.sieve = %+v", s)
 	}
 	activity.expect(t, adminID+" import.start alice@example.com", adminID+" import.start bob@example.com")
 

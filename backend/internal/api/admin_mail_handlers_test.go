@@ -170,7 +170,10 @@ func TestMailAdminDomains(t *testing.T) {
 	// Adding the domain starts its check; held until the list has been seen.
 	release := f.fake.SlowChecks()
 	defer release()
-	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": " Example.ORG. "}, 201, "")
+	added := f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": " Example.ORG. "}, 201, "")
+	if added["domain"] != "example.org" || added["routedElsewhere"] != false {
+		t.Errorf("added = %v", added)
+	}
 	if f.refreshs != 1 {
 		t.Errorf("routing refreshed %d times after adding", f.refreshs)
 	}
@@ -432,5 +435,18 @@ func TestDNSRecords(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("dnsRecords = %q, want %q", got, want)
+	}
+}
+
+// A domain added while a servers entry still routes it to another server
+// says so.
+func TestMailAdminDomainRoutedElsewhere(t *testing.T) {
+	f := newMailAdminFixture(t)
+	f.h.RoutedElsewhere = func(domain string) bool { return domain == "example.com" }
+	if got := f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "Example.COM"}, 201, ""); got["routedElsewhere"] != true {
+		t.Errorf("added = %v", got)
+	}
+	if got := f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, ""); got["routedElsewhere"] != false {
+		t.Errorf("added = %v", got)
 	}
 }
