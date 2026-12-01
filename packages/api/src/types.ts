@@ -1269,7 +1269,7 @@ export interface Brand {
   surfacesLight?: BrandSurfaces
 }
 
-/** A mode's colours, each `#rrggbb`; a key left out keeps the default. */
+/** A mode's colours, each `#rrggbb`; a key left out keeps the default (for `logoBackground`, no plate). */
 export interface BrandSurfaces {
   background?: string
   card?: string
@@ -1281,6 +1281,8 @@ export interface BrandSurfaces {
   sidebarForeground?: string
   border?: string
   input?: string
+  /** A plate behind the logo and the compact mark, for a logo that doesn't show on the page. */
+  logoBackground?: string
 }
 
 /** Where an operator setting comes from: set in the admin app, the operator file, or neither. */

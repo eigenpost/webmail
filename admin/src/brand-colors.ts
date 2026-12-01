@@ -94,3 +94,6 @@ export function accentReads(accent: string, page: string): boolean | null {
   if (!HEX.test(value)) return null
   return contrast(value, page) >= MIN_ACCENT_CONTRAST
 }
+
+/** The theme's own corner radius, for a brand that doesn't set one. */
+export const DEFAULT_RADIUS = '0.25rem'

@@ -31,8 +31,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { cn } from '@imapio/ui/lib/utils'
-import { BrandCard, BrandFileField, ColourField, FoldCard, ModePreview } from '@/brand-fields'
-import { DEFAULT_SURFACES, HEX, MIN_TEXT_CONTRAST, accentReads, contrast, paletteFor, textOn, type BrandMode, type SurfaceKey } from '@/brand-colors'
+import { BrandCard, BrandFileField, ColourField, FoldCard, ModePreview, type PreviewPage } from '@/brand-fields'
+import { DEFAULT_RADIUS, DEFAULT_SURFACES, HEX, MIN_TEXT_CONTRAST, accentReads, contrast, paletteFor, textOn, type BrandMode, type SurfaceKey } from '@/brand-colors'
 import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Page, PageHeader, Segmented } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, RowMenu } from '@/data-table'
 import { isHostName } from '@/patterns'
@@ -201,13 +201,20 @@ function typedFrom(surfaces: BrandSurfaces | null | undefined): Typed {
 const NO_COLOURS = typedFrom(null)
 
 /** Exactly what the server takes: each set colour, lower-cased; the unset ones left out. */
-function surfacesFrom(typed: Typed): BrandSurfaces {
+function surfacesFrom(typed: Typed, logoBackground = ''): BrandSurfaces {
   const surfaces: BrandSurfaces = {}
   for (const { key } of COLOURS) {
     const value = typed[key].trim()
     if (value !== '') surfaces[key] = value.toLowerCase()
   }
+  if (logoBackground.trim() !== '') surfaces.logoBackground = logoBackground.trim().toLowerCase()
   return surfaces
+}
+
+/** A logo background as the preview draws it: the colour when it is one, else no plate. */
+function plateColour(value: string): string | null {
+  const typed = value.trim()
+  return HEX.test(typed) ? typed.toLowerCase() : null
 }
 
 const anySet = (typed: Typed) => COLOURS.some(({ key }) => typed[key].trim() !== '')
@@ -259,6 +266,7 @@ function designRefusal(err: unknown): string {
   const field = err.field ?? ''
   if (DESIGN_FIELDS.includes(field)) return field
   if (COLOURS.some(({ key }) => field === `surfaces.${key}` || field === `surfacesLight.${key}`)) return field
+  if (field === 'surfaces.logoBackground' || field === 'surfacesLight.logoBackground') return field
   return 'form'
 }
 
@@ -378,6 +386,8 @@ function BrandForm({
   const [language, setLanguage] = useState(base?.language ?? NO_LANGUAGE)
   const [light, setLight] = useState<Typed>(() => typedFrom(base?.surfacesLight))
   const [dark, setDark] = useState<Typed>(() => typedFrom(base?.surfaces))
+  const [logoBackground, setLogoBackground] = useState(base?.surfacesLight?.logoBackground ?? '')
+  const [logoBackgroundDark, setLogoBackgroundDark] = useState(base?.surfaces?.logoBackground ?? '')
   const [logoHeight, setLogoHeight] = useState(base === null ? NEW_LOGO_HEIGHT : (base.logoHeight ?? LOGO_HEIGHT.stored))
   const [files, setFiles] = useState<Record<FileKey, FileChoice>>({ logo: NO_CHOICE, logoDark: NO_CHOICE, icon: NO_CHOICE, favicon: NO_CHOICE })
   const initialAssignments: AdminBrandAssignments = { hosts: brand?.hosts ?? [], domains: brand?.domains ?? [], users: brand?.users ?? [] }
@@ -387,18 +397,19 @@ function BrandForm({
   // A new brand made by a Save whose assignments then failed: the next Save changes it rather than making another.
   const [madeId, setMadeId] = useState<string | null>(null)
   const [folds, setFolds] = useState<Record<Fold, boolean>>({
-    dark: (base?.accentDark ?? null) !== null || (base?.logoDarkUrl ?? null) !== null,
+    dark: (base?.accentDark ?? null) !== null || (base?.logoDarkUrl ?? null) !== null || (base?.surfaces?.logoBackground ?? '') !== '',
     icons: false,
     colours: anySet(typedFrom(base?.surfacesLight)) || anySet(typedFrom(base?.surfaces)),
     more: false,
   })
   const [colourMode, setColourMode] = useState<BrandMode>('light')
   const [previewMode, setPreviewMode] = useState<BrandMode>('light')
+  const [previewPage, setPreviewPage] = useState<PreviewPage>('webmail')
   const [previewOpen, setPreviewOpen] = useState(false)
   const [leaveTo, setLeaveTo] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
 
-  const design = JSON.stringify({ name, accent, accentDark, language, light, dark, logoHeight, files: Object.values(files).map((choice) => [choice.file?.name ?? null, choice.file?.size ?? 0, choice.remove]) })
+  const design = JSON.stringify({ name, accent, accentDark, language, light, dark, logoBackground, logoBackgroundDark, logoHeight, files: Object.values(files).map((choice) => [choice.file?.name ?? null, choice.file?.size ?? 0, choice.remove]) })
   const [initialDesign] = useState(design)
   const designDirty = design !== initialDesign
   const assignmentsDirty = JSON.stringify(assignments) !== JSON.stringify(initialAssignments)
@@ -439,10 +450,10 @@ function BrandForm({
 
   /** Opens the fold a field is in and puts the focus there, once it is drawn. */
   function reveal(field: string) {
-    if (field === 'accentDark' || field === 'logoDark') setFold('dark', true)
+    if (field === 'accentDark' || field === 'logoDark' || field === 'surfaces.logoBackground') setFold('dark', true)
     if (field === 'icon' || field === 'favicon') setFold('icons', true)
     if (field === 'language') setFold('more', true)
-    if (field.startsWith('surfaces.') || field.startsWith('surfacesLight.')) {
+    if ((field.startsWith('surfaces.') || field.startsWith('surfacesLight.')) && !field.endsWith('.logoBackground')) {
       setFold('colours', true)
       setColourMode(field.startsWith('surfaces.') ? 'dark' : 'light')
     }
@@ -486,6 +497,8 @@ function BrandForm({
     if (trimmed === '' || trimmed.length > 64) return refuse({ field: 'name', text: t('admin.brands.nameNeeded') })
     if (accent.trim() !== '' && !HEX.test(accent.trim())) return refuse({ field: 'accent', text: t('admin.brand.accentInvalid') })
     if (accentDark.trim() !== '' && !HEX.test(accentDark.trim())) return refuse({ field: 'accentDark', text: t('admin.brand.accentInvalid') })
+    if (logoBackground.trim() !== '' && !HEX.test(logoBackground.trim())) return refuse({ field: 'surfacesLight.logoBackground', text: t('admin.brand.accentInvalid') })
+    if (logoBackgroundDark.trim() !== '' && !HEX.test(logoBackgroundDark.trim())) return refuse({ field: 'surfaces.logoBackground', text: t('admin.brand.accentInvalid') })
     // The colours say what's wrong beside themselves; Save opens them there.
     if (lightProblem !== null) return reveal(`surfacesLight.${lightProblem.key}`)
     if (darkProblem !== null) return reveal(`surfaces.${darkProblem.key}`)
@@ -500,8 +513,8 @@ function BrandForm({
       radius: base?.radius ?? undefined,
       language: language === NO_LANGUAGE ? '' : language,
       logoHeight,
-      surfaces: surfacesFrom(dark),
-      surfacesLight: surfacesFrom(light),
+      surfaces: surfacesFrom(dark, logoBackgroundDark),
+      surfacesLight: surfacesFrom(light, logoBackground),
       removeLogo: files.logo.remove && files.logo.file === null,
       removeLogoDark: files.logoDark.remove && files.logoDark.file === null,
       removeIcon: files.icon.remove && files.icon.file === null,
@@ -577,6 +590,8 @@ function BrandForm({
     <BrandPreviewPanel
       id={`${id}-${where}`}
       titled={where === 'wide'}
+      page={previewPage}
+      onPage={setPreviewPage}
       mode={previewMode}
       onMode={setPreviewMode}
       name={name.trim() || t('admin.brands.new')}
@@ -584,6 +599,8 @@ function BrandForm({
       iconUrl={iconUrl}
       tabIconUrl={faviconUrl ?? iconUrl ?? '/favicon.svg'}
       logoHeight={logoHeight}
+      logoBackground={plateColour(previewMode === 'dark' ? logoBackgroundDark.trim() || logoBackground : logoBackground)}
+      radius={base?.radius ?? DEFAULT_RADIUS}
       accent={previewMode === 'dark' ? accentDark.trim() || accent : accent}
       surfaces={surfacesFrom(previewMode === 'dark' ? dark : light)}
       problem={previewMode === 'dark' ? darkProblem : lightProblem}
@@ -657,6 +674,22 @@ function BrandForm({
                 )}
                 <div className="max-w-sm">
                   <ColourField
+                    id={`${id}-light-logoBackground`}
+                    label={t('admin.brand.logoBackground')}
+                    pickerLabel={t('admin.brand.logoBackgroundPicker')}
+                    resetLabel={t('admin.brand.resetLogoBackground')}
+                    value={logoBackground}
+                    fallback={lightPage}
+                    placeholder={t('admin.brand.noLogoBackground')}
+                    error={fieldError('surfacesLight.logoBackground')}
+                    onChange={(value) => {
+                      setLogoBackground(value)
+                      clearError('surfacesLight.logoBackground')
+                    }}
+                  />
+                </div>
+                <div className="max-w-sm">
+                  <ColourField
                     id={`${id}-accent`}
                     label={t('admin.brand.accent')}
                     pickerLabel={t('admin.brand.accentPicker')}
@@ -697,6 +730,22 @@ function BrandForm({
                   hint: t('admin.brand.logoHint'),
                   emptyHint: t('admin.brand.sameAsLight'),
                 })}
+                <div className="max-w-sm">
+                  <ColourField
+                    id={`${id}-dark-logoBackground`}
+                    label={t('admin.brand.logoBackground')}
+                    pickerLabel={t('admin.brand.logoBackgroundPickerDark')}
+                    resetLabel={t('admin.brand.resetLogoBackgroundDark')}
+                    value={logoBackgroundDark}
+                    fallback={plateColour(logoBackground) ?? darkPage}
+                    placeholder={t('admin.brand.sameAsLight')}
+                    error={fieldError('surfaces.logoBackground')}
+                    onChange={(value) => {
+                      setLogoBackgroundDark(value)
+                      clearError('surfaces.logoBackground')
+                    }}
+                  />
+                </div>
                 <div className="max-w-sm">
                   <ColourField
                     id={`${id}-accent-dark`}
@@ -885,13 +934,15 @@ function LogoHeight({ id, value, error, onChange }: { id: string; value: number;
 }
 
 /**
- * The preview: Light or Dark, the drawing of that mode, and in words what the drawing shows that
+ * The preview: a page (the webmail, sign-in, the browser tab) in Light or Dark, its drawing, and in words what the drawing shows that
  * matters (whether the accent is used there, and any text that won't read), since the drawing is
  * hidden from screen readers.
  */
 function BrandPreviewPanel({
   id,
   titled,
+  page: shownPage,
+  onPage,
   mode,
   onMode,
   name,
@@ -899,6 +950,8 @@ function BrandPreviewPanel({
   iconUrl,
   tabIconUrl,
   logoHeight,
+  logoBackground,
+  radius,
   accent,
   surfaces,
   problem,
@@ -906,6 +959,8 @@ function BrandPreviewPanel({
   id: string
   /** Shows its own heading; folded, the fold's title is the heading. */
   titled: boolean
+  page: PreviewPage
+  onPage: (page: PreviewPage) => void
   mode: BrandMode
   onMode: (mode: BrandMode) => void
   name: string
@@ -913,6 +968,8 @@ function BrandPreviewPanel({
   iconUrl: string | null
   tabIconUrl: string
   logoHeight: number
+  logoBackground: string | null
+  radius: string
   /** The accent asked for in this mode, as typed. */
   accent: string
   surfaces: BrandSurfaces
@@ -924,14 +981,24 @@ function BrandPreviewPanel({
   const problemLabel = problem === null ? undefined : COLOURS.find((colour) => colour.key === problem.key)?.label
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {titled && (
-          <h2 id={`${id}-title`} className="text-sm font-medium">
-            {t('admin.brand.preview')}
-          </h2>
-        )}
+      {titled && (
+        <h2 id={`${id}-title`} className="text-sm font-medium">
+          {t('admin.brand.preview')}
+        </h2>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
         <Segmented
           label={t('admin.brand.preview')}
+          value={shownPage}
+          options={[
+            { value: 'webmail', label: t('admin.brand.page.webmail') },
+            { value: 'signIn', label: t('admin.brand.page.signIn') },
+            { value: 'tab', label: t('admin.brand.page.tab') },
+          ]}
+          onChange={onPage}
+        />
+        <Segmented
+          label={t('admin.brand.mode')}
           value={mode}
           options={[
             { value: 'light', label: t('admin.brand.light') },
@@ -941,12 +1008,15 @@ function BrandPreviewPanel({
         />
       </div>
       <ModePreview
+        page={shownPage}
         mode={mode}
         name={name}
         logoUrl={logoUrl}
         iconUrl={iconUrl}
         tabIconUrl={tabIconUrl}
         logoHeight={logoHeight}
+        logoBackground={logoBackground}
+        radius={radius}
         accent={reads === true ? accent.trim().toLowerCase() : null}
         surfaces={surfaces}
       />
