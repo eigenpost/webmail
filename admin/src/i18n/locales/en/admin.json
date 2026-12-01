@@ -582,6 +582,7 @@
   "admin.setup.server.none": "None",
   "admin.setup.server.unreachable": "The {{server}} server can't be reached.",
   "admin.setup.server.failed": "Could not reach the mail server.",
+  "admin.setup.server.notFound": "No mail server found",
   "admin.setup.administrator.title": "First administrator",
   "admin.setup.administrator.signInTitle": "Sign in as administrator",
   "admin.setup.administrator.create": "Create administrator",

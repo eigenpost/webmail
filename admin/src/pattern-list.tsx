@@ -22,6 +22,7 @@ export function PatternList({
   markLabel,
   disabled,
   autoFocus,
+  error,
 }: {
   label: string
   values: readonly string[]
@@ -36,6 +37,8 @@ export function PatternList({
   markLabel?: string
   disabled?: boolean
   autoFocus?: boolean
+  /** The server's refusal of the list as a whole, shown under it until the list changes. */
+  error?: string
 }) {
   const t = useT()
   const id = useId()
@@ -120,8 +123,8 @@ export function PatternList({
           disabled={disabled}
           className="min-w-0 flex-1 font-mono"
           value={draft}
-          aria-invalid={invalid !== null}
-          aria-describedby={invalid !== null ? `${id}-error` : undefined}
+          aria-invalid={invalid !== null || error !== undefined}
+          aria-describedby={invalid !== null || error !== undefined ? `${id}-error` : undefined}
           onChange={(event) => {
             setDraft(event.target.value)
             setInvalid(null)
@@ -137,9 +140,9 @@ export function PatternList({
           {t('admin.patterns.add')}
         </Button>
       </div>
-      {invalid !== null && (
+      {(invalid !== null || error !== undefined) && (
         <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
-          {invalidText}
+          {invalid !== null ? invalidText : error}
         </p>
       )}
     </div>

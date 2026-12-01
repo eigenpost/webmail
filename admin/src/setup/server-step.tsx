@@ -53,7 +53,10 @@ export function ServerStep({
       setFound(result)
       return result
     } catch (err) {
-      if (isSetupOver(err)) onOver()
+      // A domain that discovery finds nothing for answers 404 too, which otherwise means setup is over.
+      if ('domain' in request && err instanceof ApiError && err.status === 404 && err.code === 'not_found') {
+        setFailure({ text: t('admin.setup.server.notFound'), which: null })
+      } else if (isSetupOver(err)) onOver()
       else if (needsCode(err)) onCodeNeeded()
       else if (err instanceof ApiError && err.code === 'mail_server_unreachable') {
         const which = err.which === 'smtp' || err.which === 'sieve' ? err.which : 'imap'
@@ -86,7 +89,20 @@ export function ServerStep({
     )
   }
 
-  return <ExistingServer busy={busy} failure={failure} found={found} onChoose={choose} onClear={() => setFound(null)} onDone={onDone} />
+  return (
+    <ExistingServer
+      busy={busy}
+      failure={failure}
+      found={found}
+      onChoose={choose}
+      onClear={() => setFound(null)}
+      onReset={() => {
+        setFound(null)
+        setFailure(null)
+      }}
+      onDone={onDone}
+    />
+  )
 }
 
 function ExistingServer({
@@ -95,6 +111,7 @@ function ExistingServer({
   found,
   onChoose,
   onClear,
+  onReset,
   onDone,
 }: {
   busy: boolean
@@ -102,6 +119,8 @@ function ExistingServer({
   found: SetupServerResult | null
   onChoose: (request: SetupServerRequest) => Promise<SetupServerResult | null>
   onClear: () => void
+  /** A new way of finding the server: what the last attempt found or failed on no longer applies. */
+  onReset: () => void
   onDone: () => void
 }) {
   const t = useT()
@@ -156,7 +175,8 @@ function ExistingServer({
           ]}
           onChange={(next) => {
             setMode(next)
-            onClear()
+            setDomainError(null)
+            onReset()
           }}
         />
 

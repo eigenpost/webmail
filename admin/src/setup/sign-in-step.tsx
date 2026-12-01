@@ -1,6 +1,6 @@
 /** Who may sign in: the domains allowed, starting with the administrator's own, and any already blocked. */
 import { useState } from 'react'
-import { getSettings, putSetting } from '@imapio/api'
+import { ApiError, getSettings, putSetting } from '@imapio/api'
 import type { AccessLists } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Notice } from '@imapio/ui/components/notice'
@@ -36,16 +36,20 @@ function SignInForm({ current, domain, onDone }: { current: AccessLists; domain:
   const [allow, setAllow] = useState<string[]>(() => [...new Set([domain, ...current.allow].filter(Boolean))])
   const [block, setBlock] = useState<string[]>(() => current.block)
   const [error, setError] = useState<string | null>(null)
+  // A refused allow list shows on the list itself, until it changes.
+  const [allowError, setAllowError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   async function save() {
     setBusy(true)
     setError(null)
+    setAllowError(null)
     try {
       await putSetting('signIn', { allow, block })
       onDone()
     } catch (err) {
-      setError(setupErrorText(err, 'admin.settings.saveFailed'))
+      if (err instanceof ApiError && err.status === 400 && err.field === 'allow') setAllowError(setupErrorText(err, 'admin.setup.signin.needOne'))
+      else setError(setupErrorText(err, 'admin.settings.saveFailed'))
     } finally {
       setBusy(false)
     }
@@ -54,7 +58,17 @@ function SignInForm({ current, domain, onDone }: { current: AccessLists; domain:
   return (
     <div className="flex flex-col gap-4">
       {error !== null && <Notice tone="danger">{error}</Notice>}
-      <PatternList label={t('admin.settings.allow')} values={allow} onChange={setAllow} invalidText={t('admin.patterns.invalid')} disabled={busy} />
+      <PatternList
+        label={t('admin.settings.allow')}
+        values={allow}
+        onChange={(next) => {
+          setAllow(next)
+          setAllowError(null)
+        }}
+        invalidText={t('admin.patterns.invalid')}
+        error={allowError ?? undefined}
+        disabled={busy}
+      />
       <PatternList
         label={t('admin.settings.block')}
         values={block}

@@ -15,7 +15,7 @@ import { cn } from '@imapio/ui/lib/utils'
 import { AdminLoadError, Page, PageHeader, SectionHeading, StatusBadge } from '@/sections/admin-shared'
 import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
 import { RefreshButton } from '@/data-table'
-import { isNoServer, useAdminLoad } from '@/use-admin'
+import { useAdminLoad } from '@/use-admin'
 import { useBundled } from '@/app-info-state'
 import { useDomains, useScope, useScopedPath } from '@/scope-state'
 import { formatCount } from '@/format'
@@ -24,20 +24,15 @@ import { useT, type Translate } from '@/i18n'
 const DOMAIN_KINDS = new Set(['domain_not_ready', 'domain_unchecked'])
 
 /**
- * The overview where Imapio runs no mail server: should the server not answer one, the administrators
- * are counted from the people list, and nothing about mail needs attention.
+ * The overview where Imapio runs no mail server: there is no overview to ask for, so the
+ * administrators are counted from the people list, and nothing about mail needs attention.
  */
 async function overviewWithoutServer(): Promise<AdminOverview> {
-  try {
-    return await getOverview()
-  } catch (err) {
-    if (!isNoServer(err)) throw err
-    const users = await listUsers()
-    return {
-      counts: { domains: 0, mailboxes: 0, aliases: 0, administrators: users.filter((user) => user.administrator).length, queued: 0 },
-      attention: [],
-      version: '',
-    }
+  const users = await listUsers()
+  return {
+    counts: { domains: 0, mailboxes: 0, aliases: 0, administrators: users.filter((user) => user.administrator).length, queued: 0 },
+    attention: [],
+    version: '',
   }
 }
 
