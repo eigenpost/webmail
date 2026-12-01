@@ -1,4 +1,4 @@
-/** Who may sign in: the domains, starting with the administrator's own. */
+/** Who may sign in: the domains allowed, starting with the administrator's own, and any already blocked. */
 import { useState } from 'react'
 import { getSettings, putSetting } from '@imapio/api'
 import type { AccessLists } from '@imapio/api/types'
@@ -34,6 +34,7 @@ export function SignInStep({ address, onDone }: { address: string | null; onDone
 function SignInForm({ current, domain, onDone }: { current: AccessLists; domain: string; onDone: () => void }) {
   const t = useT()
   const [allow, setAllow] = useState<string[]>(() => [...new Set([domain, ...current.allow].filter(Boolean))])
+  const [block, setBlock] = useState<string[]>(() => current.block)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -41,7 +42,7 @@ function SignInForm({ current, domain, onDone }: { current: AccessLists; domain:
     setBusy(true)
     setError(null)
     try {
-      await putSetting('signIn', { allow, block: current.block })
+      await putSetting('signIn', { allow, block })
       onDone()
     } catch (err) {
       setError(setupErrorText(err, 'admin.settings.saveFailed'))
@@ -53,11 +54,12 @@ function SignInForm({ current, domain, onDone }: { current: AccessLists; domain:
   return (
     <div className="flex flex-col gap-4">
       {error !== null && <Notice tone="danger">{error}</Notice>}
+      <PatternList label={t('admin.settings.allow')} values={allow} onChange={setAllow} invalidText={t('admin.patterns.invalid')} disabled={busy} />
       <PatternList
-        label={t('admin.setup.signin.domains')}
-        values={allow}
-        onChange={setAllow}
-        placeholder="example.com"
+        label={t('admin.settings.block')}
+        values={block}
+        onChange={setBlock}
+        emptyText={t('admin.settings.blockEmpty')}
         invalidText={t('admin.patterns.invalid')}
         disabled={busy}
       />

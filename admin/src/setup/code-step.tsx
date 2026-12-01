@@ -2,7 +2,7 @@
  * The way into setup: the one-time code from the install's output or the server log. One field takes
  * it typed or pasted whole, with or without its dashes, in any case, and shows it in its groups.
  */
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { ApiError, enterSetupCode } from '@imapio/api'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
@@ -47,12 +47,14 @@ export function CodeStep({
   const [code, setCode] = useState(() => formatCode(initialCode))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
   const complete = codeCharacters(code).length === LENGTH
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!complete) {
       setError(t('admin.setup.code.incomplete'))
+      input.current?.focus()
       return
     }
     setBusy(true)
@@ -68,6 +70,8 @@ export function CodeStep({
       setError(
         err instanceof ApiError && err.code === 'setup_code_invalid' ? t('admin.setup.code.wrong') : setupErrorText(err, 'admin.setup.code.failed'),
       )
+      // The button went busy and back; focus returns to the field to fix.
+      input.current?.focus()
     } finally {
       setBusy(false)
     }
@@ -79,7 +83,11 @@ export function CodeStep({
         {notice !== null && error === null && <Notice tone="neutral">{notice}</Notice>}
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-code`}>{t('admin.setup.code.label')}</Label>
+          <p id={`${id}-where`} className="text-xs text-muted-foreground">
+            {t('admin.setup.code.where')}
+          </p>
           <Input
+            ref={input}
             id={`${id}-code`}
             dir="ltr"
             autoFocus
@@ -93,7 +101,7 @@ export function CodeStep({
             className="h-10 text-center font-mono text-base tracking-wider placeholder:tracking-wider"
             value={code}
             aria-invalid={error !== null}
-            aria-describedby={error !== null ? `${id}-error` : undefined}
+            aria-describedby={error !== null ? `${id}-error ${id}-where` : `${id}-where`}
             onChange={(event) => {
               setCode(formatCode(event.target.value))
               setError(null)

@@ -1,6 +1,7 @@
 /**
  * Setup's frame, in the sign-in screen's look: the brand above one card, the steps along its top as
- * a bar of segments with "Step 2 of 6", the screen's title, then the screen.
+ * a bar of segments with "Step 2 of 6", the screen's title, then the screen. On a phone the card
+ * sits near the top, where the keyboard leaves it in view.
  */
 import { useEffect, type ReactNode } from 'react'
 import { BrandLogo } from '@imapio/session/brand-logo'
@@ -21,8 +22,8 @@ const STEP_LABEL: Record<(typeof SETUP_STEPS)[number], TranslationKey> = {
 
 function StepBar({ screen }: { screen: SetupScreen }) {
   const t = useT()
-  const index = SETUP_STEPS.findIndex((step) => step === screen)
-  if (index === -1) return null
+  // Before the first step every segment is ahead; on Ready every one is done.
+  const index = screen === 'code' ? -1 : screen === 'ready' ? SETUP_STEPS.length : SETUP_STEPS.findIndex((step) => step === screen)
   return (
     <div className="flex flex-col gap-2">
       <ol aria-label={t('admin.setup.steps')} className="flex gap-1">
@@ -30,7 +31,10 @@ function StepBar({ screen }: { screen: SetupScreen }) {
           <li
             key={step}
             aria-current={i === index ? 'step' : undefined}
-            className={cn('h-1 flex-1 rounded-full transition-colors duration-(--motion-fast)', i <= index ? 'bg-primary' : 'bg-muted')}
+            className={cn(
+              'h-1 flex-1 rounded-full transition-colors duration-(--motion-fast)',
+              i < index ? 'bg-primary' : i === index ? 'bg-primary/45' : 'bg-foreground/12',
+            )}
           >
             <span className="sr-only">
               {i < index ? t('admin.setup.stepDone', { step: t(STEP_LABEL[step]) }) : t(STEP_LABEL[step])}
@@ -38,9 +42,11 @@ function StepBar({ screen }: { screen: SetupScreen }) {
           </li>
         ))}
       </ol>
-      <p aria-hidden="true" className="text-xs text-muted-foreground tabular-nums">
-        {t('admin.setup.stepOf', { step: index + 1, count: SETUP_STEPS.length })}
-      </p>
+      {index >= 0 && index < SETUP_STEPS.length && (
+        <p aria-hidden="true" className="text-xs text-muted-foreground tabular-nums">
+          {t('admin.setup.stepOf', { step: index + 1, count: SETUP_STEPS.length })}
+        </p>
+      )}
     </div>
   )
 }
@@ -54,7 +60,7 @@ export function SetupShell({ screen, title, children }: { screen: SetupScreen; t
   }, [t, name])
 
   return (
-    <main className="relative flex min-h-app flex-col items-center justify-center gap-6 bg-background p-4 text-foreground sm:p-6">
+    <main className="relative flex min-h-app flex-col items-center justify-start gap-6 bg-background p-4 pt-8 text-foreground sm:justify-center sm:p-6">
       <BrandLogo className="text-sm" />
       <Card className="w-full max-w-md">
         <CardHeader className="gap-4">

@@ -1,11 +1,11 @@
 /**
  * The command menu, on Ctrl+K (⌘K on a Mac) or the search button in the top bar: go to any page, any
- * domain, or any mailbox by its address. Mailboxes are fetched when the menu first opens, one request
+ * group of Settings, any domain, or any mailbox by its address. Mailboxes are fetched when the menu first opens, one request
  * per domain, and kept until the page reloads.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { GlobeIcon, InboxIcon, SearchIcon } from 'lucide-react'
+import { GlobeIcon, InboxIcon, SearchIcon, SlidersHorizontalIcon } from 'lucide-react'
 import { listMailboxes } from '@imapio/api'
 import { Button } from '@imapio/ui/components/button'
 import {
@@ -22,6 +22,7 @@ import {
 } from '@imapio/ui/components/command'
 import type { LucideIcon } from 'lucide-react'
 import { SECTIONS } from '@/section-list'
+import { SETTINGS_GROUPS } from '@/sections/settings-groups'
 import { useDomains, useScopedPath } from '@/scope-state'
 import { useT } from '@/i18n'
 import { useBundled } from '@/app-info-state'
@@ -111,6 +112,16 @@ export function CommandMenu() {
         to: scoped(`/${section.path}`),
         icon: section.icon,
         unavailable: section.bundledOnly && bundled === false ? t('admin.bundledOnly') : undefined,
+      })),
+    },
+    {
+      value: 'settings',
+      label: t('admin.section.settings'),
+      items: SETTINGS_GROUPS.map((group) => ({
+        id: `settings:${group.id}`,
+        label: t('admin.command.settingsGroup', { group: t(group.label) }),
+        to: `/settings#${group.id}`,
+        icon: SlidersHorizontalIcon,
       })),
     },
     {

@@ -17,7 +17,9 @@ export function PatternList({
   onChange,
   valid = isPattern,
   invalidText,
-  placeholder,
+  emptyText,
+  marked,
+  markLabel,
   disabled,
   autoFocus,
 }: {
@@ -27,7 +29,11 @@ export function PatternList({
   valid?: (value: string) => boolean
   /** The line under the field when what's typed isn't a name this list takes. */
   invalidText: string
-  placeholder?: string
+  /** What an empty list means, shown in its place: "Anyone", "None". */
+  emptyText?: string
+  /** An entry to tag, with `markLabel`: the host this page is open on. */
+  marked?: string
+  markLabel?: string
   disabled?: boolean
   autoFocus?: boolean
 }) {
@@ -74,6 +80,7 @@ export function PatternList({
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={`${id}-input`}>{label}</Label>
+      {values.length === 0 && emptyText !== undefined && <p className="text-sm text-muted-foreground">{emptyText}</p>}
       {values.length > 0 && (
         <ul aria-label={label} className="flex flex-wrap gap-1.5">
           {values.map((value) => (
@@ -84,11 +91,14 @@ export function PatternList({
               <span dir="ltr" className="min-w-0 truncate font-mono text-xs" title={value}>
                 {value}
               </span>
+              {value === marked && markLabel !== undefined && (
+                <span className="ms-1 shrink-0 rounded-sm bg-background px-1 text-[0.6875rem] leading-4 font-medium text-muted-foreground">{markLabel}</span>
+              )}
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                className="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-8"
+                className="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11"
                 disabled={disabled}
                 aria-label={t('admin.patterns.remove', { value })}
                 onClick={() => onChange(values.filter((item) => item !== value))}
@@ -108,9 +118,7 @@ export function PatternList({
           spellCheck={false}
           autoFocus={autoFocus}
           disabled={disabled}
-          // Only while the list is empty, so it never reads as an entry already there.
-          placeholder={values.length === 0 ? placeholder : undefined}
-          className="min-w-0 flex-1 font-mono placeholder:font-sans"
+          className="min-w-0 flex-1 font-mono"
           value={draft}
           aria-invalid={invalid !== null}
           aria-describedby={invalid !== null ? `${id}-error` : undefined}

@@ -18,7 +18,7 @@ export function BundledOnly({ section }: { section: Section }) {
       {bundled === undefined ? (
         <AdminListSkeleton rows={3} />
       ) : (
-        <p aria-disabled="true" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <CircleSlashIcon aria-hidden="true" className="size-4 shrink-0" />
           {t('admin.bundledOnly')}
         </p>

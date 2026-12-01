@@ -1075,6 +1075,14 @@ export interface AdminAppInfo {
   version: string | null
   /** Imapio runs the mail server: the pages that manage it work. */
   bundled: boolean
+  /** The server's own public addresses, for the records an admin host needs; absent from older servers. */
+  publicAddresses?: PublicAddresses
+}
+
+/** The server's public addresses; either is `null` when not known. */
+export interface PublicAddresses {
+  ipv4: string | null
+  ipv6: string | null
 }
 
 /** `GET /api/v1/admin/users`, one entry. */
@@ -1305,6 +1313,8 @@ export interface SetupState {
   step: SetupStep
   /** A mail server Imapio installed was found. */
   bundled: boolean
+  /** As `GET /api/v1/admin/app` has them; absent from older servers. */
+  publicAddresses?: PublicAddresses
 }
 
 /** `POST /api/v1/setup/server`. */

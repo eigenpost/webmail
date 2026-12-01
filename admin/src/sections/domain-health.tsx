@@ -189,8 +189,8 @@ function CheckRow({ check, lines }: { check: DomainCheck; lines: Array<Extract<R
 
 const RECORD_COLUMNS = '@3xl:grid-cols-[3.5rem_minmax(0,2fr)_minmax(0,3fr)]'
 
-/** A failing area's records, to copy into the DNS host's form. */
-function RecordList({ lines }: { lines: Array<Extract<RecordLine, { kind: 'record' }>> }) {
+/** Records to copy into the DNS host's form: a failing area's here, an admin host's in setup and Settings. */
+export function RecordList({ lines }: { lines: Array<Extract<RecordLine, { kind: 'record' }>> }) {
   return (
     <ul className="flex flex-col gap-1">
       {lines.map((line, index) => (

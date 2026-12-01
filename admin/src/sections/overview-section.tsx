@@ -2,7 +2,8 @@
  * The admin app's first page: what needs attention, each linking to the page where it's fixed, then
  * the counts, each a link to its page. The server answers from what it already knows, so this never
  * waits on DNS. With a domain chosen in the top bar, the domain items are only that domain's; the rest
- * concern the whole server.
+ * concern the whole server. An administrator without two-factor is one of them too: the overview
+ * doesn't carry it, so it is read from the people list here.
  */
 import { Link } from 'react-router'
 import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon } from 'lucide-react'
@@ -74,8 +75,12 @@ export function OverviewSection() {
   const { domain } = useScope()
   const scoped = useScopedPath()
   const { data, error, reload } = overview
+  // A failed people list only costs this one item; the load logs it.
+  const users = useAdminLoad(listUsers)
+  const unprotected = (users.data ?? []).filter((user) => user.administrator && !user.twoFactor)
 
   const attention = (data?.attention ?? []).filter((item) => domain === null || !DOMAIN_KINDS.has(item.kind) || item.target === domain)
+  const count = attention.length + unprotected.length
   const failing = data?.attention.find((item) => item.kind === 'queue_failing')?.count ?? 0
 
   // Without a mail server of its own, only what exists here is counted.
@@ -112,8 +117,8 @@ export function OverviewSection() {
       {data !== null && (
         <>
           <section aria-labelledby="overview-attention" className="flex flex-col gap-3">
-            <SectionHeading id="overview-attention" title={t('admin.overview.attention')} count={attention.length > 0 ? formatCount(attention.length) : undefined} />
-            {attention.length === 0 ? (
+            <SectionHeading id="overview-attention" title={t('admin.overview.attention')} count={count > 0 ? formatCount(count) : undefined} />
+            {count === 0 ? (
               <p className="flex items-center gap-2 rounded-lg border px-3 py-3 text-sm text-muted-foreground">
                 <CircleCheckIcon aria-hidden="true" className="size-4 text-success" />
                 {t('admin.overview.allClear')}
@@ -122,6 +127,18 @@ export function OverviewSection() {
               <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
                 {attention.map((item, index) => (
                   <AttentionRow key={`${item.kind}-${item.target ?? index}`} item={item} domains={domains} to={scoped} />
+                ))}
+                {unprotected.map((user) => (
+                  <li key={`two-factor-${user.id}`}>
+                    <Link
+                      to={scoped('/users?role=administrators')}
+                      className="flex min-h-11 items-center gap-3 px-3 py-2.5 text-sm outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    >
+                      <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0 text-warning" />
+                      <span className="min-w-0 flex-1 break-words">{t('admin.attention.noTwoFactor', { address: user.address })}</span>
+                      <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+                    </Link>
+                  </li>
                 ))}
               </ul>
             )}

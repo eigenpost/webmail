@@ -1,4 +1,7 @@
-/** The brand of the administrator's domain: name, logo and accent, or skipped for the default look. */
+/**
+ * The brand of the administrator's domain: a name, and optionally a logo and an accent, with the
+ * sign-in card in miniature beside them; or skipped for the default look.
+ */
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
 import { getBrand, putBrand } from '@imapio/api'
 import type { AdminBrand } from '@imapio/api/types'
@@ -6,11 +9,12 @@ import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
-import { AccentField, LogoField } from '@/brand-fields'
+import { AccentField, BrandPreview, LogoField } from '@/brand-fields'
+import { accentStyle } from '@/brand-colors'
 import { HEX } from '@/brand-colors'
 import { domainOf } from '@/patterns'
 import { SetupActions, SetupShell } from '@/setup/setup-shell'
-import { StepSkeleton } from '@/setup/setup-load'
+import { StepLoadError, StepSkeleton } from '@/setup/setup-load'
 import { setupErrorText } from '@/setup/setup-errors'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
@@ -20,11 +24,25 @@ export function BrandStep({ address, onDone, onBack }: { address: string | null;
   const domain = address === null ? null : domainOf(address)
   const load = useCallback(() => getBrand(domain ?? ''), [domain])
   const brand = useAdminLoad(domain ? load : null)
-  // A brand that can't be loaded starts empty: the step can still be filled in or skipped.
-  const settled = brand.data !== null || brand.error !== null
   return (
     <SetupShell screen="brand" title={t('admin.setup.brand.title')}>
-      {domain === null || !settled ? (
+      {brand.error !== null ? (
+        // The brand already there couldn't be read: say so rather than start empty over it.
+        <div className="flex flex-col gap-4">
+          <StepLoadError error={brand.error} onRetry={brand.reload} />
+          <SetupActions
+            back={
+              <Button type="button" variant="ghost" onClick={onBack}>
+                {t('admin.setup.back')}
+              </Button>
+            }
+          >
+            <Button type="button" variant="outline" onClick={onDone}>
+              {t('admin.setup.skip')}
+            </Button>
+          </SetupActions>
+        </div>
+      ) : domain === null || brand.data === null ? (
         <StepSkeleton />
       ) : (
         <BrandForm domain={domain} brand={brand.data} onDone={onDone} onBack={onBack} />
@@ -33,11 +51,11 @@ export function BrandStep({ address, onDone, onBack }: { address: string | null;
   )
 }
 
-function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: AdminBrand | null; onDone: () => void; onBack: () => void }) {
+function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: AdminBrand; onDone: () => void; onBack: () => void }) {
   const t = useT()
   const id = useId()
-  const [name, setName] = useState(brand?.name ?? '')
-  const [accent, setAccent] = useState(brand?.accent ?? '')
+  const [name, setName] = useState(brand.name ?? '')
+  const [accent, setAccent] = useState(brand.accent ?? '')
   const [logo, setLogo] = useState<File | null>(null)
   const [logoError, setLogoError] = useState<string | null>(null)
   const [error, setError] = useState<{ field: 'name' | 'accent' | 'form'; text: string } | null>(null)
@@ -54,7 +72,7 @@ function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: A
     setPreview(url)
     return () => URL.revokeObjectURL(url)
   }, [logo])
-  const shownLogo = preview ?? brand?.logoUrl ?? null
+  const shownLogo = preview ?? brand.logoUrl ?? null
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -62,7 +80,8 @@ function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: A
       setError({ field: 'name', text: t('admin.setup.brand.nameNeeded') })
       return
     }
-    if (!HEX.test(accent.trim())) {
+    // The accent is optional: without one the theme keeps its own.
+    if (accent.trim() !== '' && !HEX.test(accent.trim())) {
       setError({ field: 'accent', text: t('admin.brand.accentInvalid') })
       return
     }
@@ -98,31 +117,26 @@ function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: A
           </p>
         )}
       </div>
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <LogoField
-            id={id}
-            hasLogo={logo !== null}
-            fileName={logo?.name ?? null}
-            error={logoError}
-            onError={setLogoError}
-            onPick={setLogo}
-            onRemove={() => setLogo(null)}
-          />
-        </div>
-        {shownLogo !== null && (
-          <img src={shownLogo} alt="" className="mt-6 h-8 w-auto max-w-24 shrink-0 rounded-md border bg-background object-contain p-1" />
-        )}
-      </div>
+      <LogoField
+        id={id}
+        hasLogo={logo !== null}
+        fileName={logo?.name ?? null}
+        error={logoError}
+        onError={setLogoError}
+        onPick={setLogo}
+        onRemove={() => setLogo(null)}
+      />
       <AccentField
         id={id}
         value={accent}
         error={error?.field === 'accent' ? error.text : null}
+        required={false}
         onChange={(value) => {
           setAccent(value)
           if (error?.field === 'accent') setError(null)
         }}
       />
+      <BrandPreview name={name.trim() || domain} logoUrl={shownLogo} style={accentStyle(accent)} />
       <SetupActions
         back={
           <Button type="button" variant="ghost" disabled={busy} onClick={onBack}>

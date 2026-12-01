@@ -1,39 +1,34 @@
 /**
- * The admin app's own addresses, `admin.<domain>` suggested. On the mail server Imapio installed, they
- * are added to its web server, which gets their certificates; elsewhere the DNS records that point
- * them here are shown to copy.
+ * The admin app's own addresses, `admin.<domain>` suggested and the host this page is open on kept
+ * where it can be one. On the mail server Imapio installed they are added to its web server, which
+ * gets their certificates; either way the DNS records that point the names here are shown to copy,
+ * and whether each name reaches this server yet.
  */
 import { useState } from 'react'
 import { getSettings, putSetting } from '@imapio/api'
+import type { PublicAddresses } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Notice } from '@imapio/ui/components/notice'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { CopyButton } from '@/sections/admin-shared'
-import { PatternList } from '@/pattern-list'
-import { domainOf, isHostName } from '@/patterns'
+import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
+import { hostOf, leftOutHost, startingHosts, type HostRules } from '@/admin-host-rules'
+import { currentHost, domainOf } from '@/patterns'
 import { SetupActions, SetupShell } from '@/setup/setup-shell'
 import { StepLoadError, StepSkeleton } from '@/setup/setup-load'
 import { setupErrorText } from '@/setup/setup-errors'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
 
-const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/
-
-/** The record pointing `host` at where this page is open. */
-function recordFor(host: string, here: string): { name: string; type: string; value: string } {
-  if (IPV4.test(here)) return { name: host, type: 'A', value: here }
-  if (here.startsWith('[')) return { name: host, type: 'AAAA', value: here.slice(1, -1) }
-  return { name: host, type: 'CNAME', value: here }
-}
-
 export function HostsStep({
   address,
   bundled,
+  addresses,
   onDone,
   onBack,
 }: {
   address: string | null
   bundled: boolean
+  addresses: PublicAddresses | undefined
   onDone: () => void
   onBack: () => void
 }) {
@@ -48,8 +43,14 @@ export function HostsStep({
         <StepSkeleton />
       ) : (
         <HostsForm
-          initial={data.adminHosts.value.hosts.length > 0 ? data.adminHosts.value.hosts : [`admin.${domainOf(address)}`]}
-          bundled={bundled}
+          rules={{
+            bundled,
+            // Beside Imapio's own mail server, setup runs on the mail host, which serves the webmail.
+            webmailHosts: [hostOf(data.webmail.value.url), bundled ? currentHost() : null].filter((host) => host !== null),
+          }}
+          existing={data.adminHosts.value.hosts ?? []}
+          domain={domainOf(address)}
+          addresses={addresses}
           onDone={onDone}
           onBack={onBack}
         />
@@ -58,19 +59,42 @@ export function HostsStep({
   )
 }
 
-function HostsForm({ initial, bundled, onDone, onBack }: { initial: string[]; bundled: boolean; onDone: () => void; onBack: () => void }) {
+function HostsForm({
+  rules,
+  existing,
+  domain,
+  addresses,
+  onDone,
+  onBack,
+}: {
+  rules: HostRules
+  existing: string[]
+  domain: string
+  addresses: PublicAddresses | undefined
+  onDone: () => void
+  onBack: () => void
+}) {
   const t = useT()
-  const [hosts, setHosts] = useState<string[]>(() => initial.filter(isHostName))
+  const [hosts, setHosts] = useState<string[]>(() => startingHosts(existing, domain, rules))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const here = window.location.hostname
+  const [confirming, setConfirming] = useState<string | null>(null)
+
+  async function store() {
+    await putSetting('adminHosts', { hosts })
+    onDone()
+  }
 
   async function save() {
+    const missing = leftOutHost(hosts, rules)
+    if (missing !== null) {
+      setConfirming(missing)
+      return
+    }
     setBusy(true)
     setError(null)
     try {
-      await putSetting('adminHosts', { hosts })
-      onDone()
+      await store()
     } catch (err) {
       setError(setupErrorText(err, 'admin.settings.saveFailed'))
     } finally {
@@ -81,45 +105,9 @@ function HostsForm({ initial, bundled, onDone, onBack }: { initial: string[]; bu
   return (
     <div className="flex flex-col gap-4">
       {error !== null && <Notice tone="danger">{error}</Notice>}
-      <PatternList
-        label={t('admin.setup.hosts.names')}
-        values={hosts}
-        onChange={setHosts}
-        valid={isHostName}
-        placeholder="admin.example.com"
-        invalidText={t('admin.patterns.invalidHost')}
-        disabled={busy}
-      />
-      {!bundled && hosts.length > 0 && (
-        <section aria-labelledby="setup-records" className="flex flex-col gap-1.5">
-          <h2 id="setup-records" className="text-sm font-medium">
-            {t('admin.records.title')}
-          </h2>
-          <ul className="flex flex-col gap-1">
-            {hosts.map((host) => {
-              const record = recordFor(host, here)
-              return (
-                <li key={host} className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-start gap-x-2 rounded-md bg-muted/50 py-1.5 ps-2.5 pe-1 text-xs">
-                  <span className="py-1 text-muted-foreground">{t('admin.records.name')}</span>
-                  <code dir="ltr" className="min-w-0 py-1 font-mono break-all">
-                    {record.name}
-                  </code>
-                  <CopyButton text={record.name} label={t('admin.records.copyName', { type: record.type })} />
-                  <span className="py-1 text-muted-foreground">{t('admin.records.type')}</span>
-                  <code dir="ltr" className="col-span-2 py-1 font-mono font-medium">
-                    {record.type}
-                  </code>
-                  <span className="py-1 text-muted-foreground">{t('admin.records.value')}</span>
-                  <code dir="ltr" className="min-w-0 py-1 font-mono break-all">
-                    {record.value}
-                  </code>
-                  <CopyButton text={record.value} label={t('admin.records.copyValue', { type: record.type })} />
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      )}
+      <AdminHostsField hosts={hosts} rules={rules} onChange={setHosts} disabled={busy} />
+      <AdminHostRecords hosts={hosts} addresses={addresses} heading="h2" />
+      <AdminHostReach hosts={hosts} heading="h2" />
       <SetupActions
         back={
           <Button type="button" variant="ghost" disabled={busy} onClick={onBack}>
@@ -133,6 +121,7 @@ function HostsForm({ initial, bundled, onDone, onBack }: { initial: string[]; bu
           </Button>
         </UnavailableIf>
       </SetupActions>
+      <LeaveOutDialog host={confirming} onConfirm={store} onClose={() => setConfirming(null)} />
     </div>
   )
 }

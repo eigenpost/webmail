@@ -4,13 +4,14 @@
  * and focus ring in the accent. A brand set here wins over the operator file's; "Use the file's
  * brand" drops it.
  */
-import { useCallback, useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
 import { deleteBrand, getBrand, putBrand } from '@imapio/api'
 import type { AdminBrand, AdminSettingSource } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
-import { AccentField, LogoField } from '@/brand-fields'
-import { HEX, textOn } from '@/brand-colors'
+import { AccentField, BrandPreview, LogoField } from '@/brand-fields'
+import { accentStyle } from '@/brand-colors'
+import { HEX } from '@/brand-colors'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
@@ -117,10 +118,7 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
     }
   }
 
-  // Without an accent the preview keeps the theme's own, as the sign-in screen would.
-  const previewStyle = (
-    accentValid ? { '--primary': accent.trim(), '--primary-foreground': textOn(accent.trim()), '--ring': accent.trim() } : {}
-  ) as CSSProperties
+  const previewStyle = accentStyle(accent)
   const fromDashboard = brand.source === 'dashboard'
 
   return (
@@ -194,39 +192,5 @@ function BrandForm({ domain, brand, onSaved }: { domain: string; brand: AdminBra
         onClose={() => setResetOpen(false)}
       />
     </div>
-  )
-}
-
-/**
- * The sign-in screen in miniature, as `AuthShell` draws it: the logo (or the name's mark and the
- * name) above a card whose button, focused field and link are in the accent. Not interactive.
- */
-function BrandPreview({ name, logoUrl, style }: { name: string; logoUrl: string | null; style: CSSProperties }) {
-  const t = useT()
-  return (
-    <figure className="flex w-full max-w-xs flex-col gap-2">
-      <figcaption className="text-xs font-medium text-muted-foreground">{t('admin.brand.preview')}</figcaption>
-      <div aria-hidden="true" inert style={style} className="flex flex-col items-center gap-4 rounded-xl border bg-background p-5 text-foreground">
-        {logoUrl !== null ? (
-          <img src={logoUrl} alt="" className="h-6 w-auto max-w-40 object-contain" />
-        ) : (
-          <span className="flex min-w-0 items-center gap-2 text-sm">
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-foreground">
-              {name.charAt(0).toUpperCase()}
-            </span>
-            <span className="truncate font-semibold">{name}</span>
-          </span>
-        )}
-        <div className="flex w-full flex-col gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-          <span className="text-sm font-medium">{t('auth.actions.signIn')}</span>
-          {/* The field as it looks with focus: the ring is the accent. */}
-          <span className="h-8 rounded-lg border border-ring ring-2 ring-ring/40" />
-          <span className="h-8 rounded-lg border border-input" />
-          <span className="flex h-8 items-center justify-center rounded-lg bg-primary text-sm font-medium text-primary-foreground">
-            {t('auth.actions.signIn')}
-          </span>
-        </div>
-      </div>
-    </figure>
   )
 }

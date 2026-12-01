@@ -19,6 +19,7 @@ import { SignInStep } from '@/setup/sign-in-step'
 import { HostsStep } from '@/setup/hosts-step'
 import { BrandStep } from '@/setup/brand-step'
 import { TwoFactorStep } from '@/setup/two-factor-step'
+import { ReadyStep } from '@/setup/ready-step'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import type { SetupScreen } from '@/setup/setup-steps'
 import { useT } from '@/i18n'
@@ -162,7 +163,7 @@ function SetupFlow({ setup, onFinished }: { setup: SetupState; onFinished: () =>
     case 'signin':
       return <SignInStep address={address} onDone={() => setScreen('hosts')} />
     case 'hosts':
-      return <HostsStep address={address} bundled={setup.bundled} onBack={() => setScreen('signin')} onDone={() => setScreen('brand')} />
+      return <HostsStep address={address} bundled={setup.bundled} addresses={setup.publicAddresses} onBack={() => setScreen('signin')} onDone={() => setScreen('brand')} />
     case 'brand':
       return <BrandStep address={address} onBack={() => setScreen('hosts')} onDone={() => setScreen('twoFactor')} />
     case 'twoFactor':
@@ -171,7 +172,14 @@ function SetupFlow({ setup, onFinished }: { setup: SetupState; onFinished: () =>
           password={administrator?.password ?? null}
           onOver={over}
           onBack={() => setScreen('brand')}
-          onFinished={() => {
+          onFinished={() => setScreen('ready')}
+        />
+      )
+    case 'ready':
+      return (
+        <ReadyStep
+          bundled={setup.bundled}
+          onOpen={() => {
             onFinished()
             void navigate('/', { replace: true })
           }}

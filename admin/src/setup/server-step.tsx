@@ -4,7 +4,7 @@
  * or by its IMAP and SMTP addresses; either way it is reached before setup goes on, and the one that
  * can't be reached is named.
  */
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { CircleCheckIcon, ServerIcon } from 'lucide-react'
 import { ApiError, setupServer } from '@imapio/api'
 import type { MailServerPart, SetupServerRequest, SetupServerResult, ServerEndpoint } from '@imapio/api/types'
@@ -13,8 +13,8 @@ import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { Segmented, StatusBadge } from '@/sections/admin-shared'
-import { EndpointFields } from '@/server-fields'
-import { PART_NAME, emptyEndpoint, endpointComplete, endpointText, useSecurityLabel } from '@/server-endpoint'
+import { EndpointFields, EndpointText } from '@/server-fields'
+import { PART_NAME, emptyEndpoint, endpointComplete } from '@/server-endpoint'
 import { isHostName } from '@/patterns'
 import { SetupActions, SetupShell } from '@/setup/setup-shell'
 import { isSetupOver, needsCode, setupErrorText } from '@/setup/setup-errors'
@@ -43,14 +43,15 @@ export function ServerStep({
   const [failure, setFailure] = useState<Failure | null>(null)
   const [found, setFound] = useState<SetupServerResult | null>(null)
 
-  /** Sends the choice; true when the server was reached. */
-  async function choose(request: SetupServerRequest): Promise<boolean> {
+  /** Sends the choice; what was reached, or `null` when it wasn't. */
+  async function choose(request: SetupServerRequest): Promise<SetupServerResult | null> {
     setBusy(true)
     setFailure(null)
     setFound(null)
     try {
-      setFound(await setupServer(request))
-      return true
+      const result = await setupServer(request)
+      setFound(result)
+      return result
     } catch (err) {
       if (isSetupOver(err)) onOver()
       else if (needsCode(err)) onCodeNeeded()
@@ -58,13 +59,14 @@ export function ServerStep({
         const which = err.which === 'smtp' || err.which === 'sieve' ? err.which : 'imap'
         setFailure({ text: t('admin.setup.server.unreachable', { server: t(PART_NAME[which]) }), which })
       } else setFailure({ text: setupErrorText(err, 'admin.setup.server.failed'), which: null })
-      return false
+      return null
     } finally {
       setBusy(false)
     }
   }
 
   if (bundled) {
+    // Continue sends the choice; after a failure the same button tries again.
     return (
       <SetupShell screen="server" title={t('admin.setup.server.title')}>
         <div className="flex flex-col gap-4">
@@ -73,21 +75,10 @@ export function ServerStep({
             <span className="min-w-0 flex-1 text-sm font-medium">{t('admin.setup.server.bundled')}</span>
             <StatusBadge tone="good">{t('admin.setup.server.found')}</StatusBadge>
           </div>
-          {failure !== null && (
-            <Notice
-              tone="danger"
-              action={
-                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void choose({ kind: 'bundled' }).then((ok) => ok && onDone())}>
-                  {t('admin.setup.tryAgain')}
-                </Button>
-              }
-            >
-              {failure.text}
-            </Notice>
-          )}
+          {failure !== null && <Notice tone="danger">{failure.text}</Notice>}
           <SetupActions>
-            <Button type="button" disabled={busy} onClick={() => void choose({ kind: 'bundled' }).then((ok) => ok && onDone())}>
-              {busy ? t('admin.setup.checking') : t('admin.setup.server.useThis')}
+            <Button type="button" disabled={busy} onClick={() => void choose({ kind: 'bundled' }).then((result) => result !== null && onDone())}>
+              {busy ? t('admin.setup.checking') : t('admin.setup.continue')}
             </Button>
           </SetupActions>
         </div>
@@ -109,7 +100,7 @@ function ExistingServer({
   busy: boolean
   failure: Failure | null
   found: SetupServerResult | null
-  onChoose: (request: SetupServerRequest) => Promise<boolean>
+  onChoose: (request: SetupServerRequest) => Promise<SetupServerResult | null>
   onClear: () => void
   onDone: () => void
 }) {
@@ -120,6 +111,14 @@ function ExistingServer({
   const [domainError, setDomainError] = useState<string | null>(null)
   const [imap, setImap] = useState<ServerEndpoint>(() => emptyEndpoint('imap'))
   const [smtp, setSmtp] = useState<ServerEndpoint>(() => emptyEndpoint('smtp'))
+  const domainInput = useRef<HTMLInputElement>(null)
+
+  // After a failed attempt, focus goes to the field to fix rather than falling to the page.
+  useEffect(() => {
+    if (failure === null) return
+    if (mode === 'domain') domainInput.current?.focus()
+    else if (failure.which === 'imap' || failure.which === 'smtp') document.getElementById(`${id}-${failure.which}-host`)?.focus()
+  }, [failure, mode, id])
 
   const request: SetupServerRequest = mode === 'domain' ? { kind: 'existing', domain: domain.trim().toLowerCase() } : { kind: 'existing', imap, smtp }
 
@@ -131,9 +130,16 @@ function ExistingServer({
     }
     if (mode === 'domain' && !isHostName(domain.trim().toLowerCase())) {
       setDomainError(t('admin.setup.server.domainInvalid'))
+      domainInput.current?.focus()
       return
     }
-    void onChoose(request)
+    void onChoose(request).then((result) => {
+      // What was reached may differ from what was typed (a port or security the server moved to):
+      // the fields show what is saved.
+      if (result === null || mode !== 'addresses') return
+      setImap(result.imap)
+      setSmtp(result.smtp)
+    })
   }
 
   const ready = mode === 'domain' ? domain.trim() !== '' : endpointComplete(imap) && endpointComplete(smtp)
@@ -158,16 +164,16 @@ function ExistingServer({
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-domain`}>{t('admin.setup.server.domain')}</Label>
             <Input
+              ref={domainInput}
               id={`${id}-domain`}
               dir="ltr"
               autoFocus
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="example.com"
               value={domain}
-              aria-invalid={domainError !== null}
-              aria-describedby={domainError !== null ? `${id}-domain-error` : undefined}
+              aria-invalid={domainError !== null || failure !== null}
+              aria-describedby={domainError !== null ? `${id}-domain-error` : failure !== null ? `${id}-failure` : undefined}
               onChange={(event) => {
                 setDomain(event.target.value)
                 setDomainError(null)
@@ -183,6 +189,8 @@ function ExistingServer({
         ) : (
           <>
             <EndpointFields
+              id={`${id}-imap`}
+              describedBy={`${id}-failure`}
               part="imap"
               value={imap}
               invalid={failure?.which === 'imap'}
@@ -192,6 +200,8 @@ function ExistingServer({
               }}
             />
             <EndpointFields
+              id={`${id}-smtp`}
+              describedBy={`${id}-failure`}
               part="smtp"
               value={smtp}
               invalid={failure?.which === 'smtp'}
@@ -203,17 +213,11 @@ function ExistingServer({
           </>
         )}
 
+        {/* The way-on button tries again; the failure needs no button of its own. */}
         {failure !== null && (
-          <Notice
-            tone="danger"
-            action={
-              <Button type="button" variant="outline" size="sm" disabled={busy || !ready} onClick={() => void onChoose(request)}>
-                {t('admin.setup.tryAgain')}
-              </Button>
-            }
-          >
-            {failure.text}
-          </Notice>
+          <div id={`${id}-failure`}>
+            <Notice tone="danger">{failure.text}</Notice>
+          </div>
         )}
 
         {found !== null && <FoundServer found={found} />}
@@ -232,32 +236,31 @@ function ExistingServer({
   )
 }
 
-/** The servers reached, each on its line. */
+/** The servers reached, each on its line, announced once as they arrive. */
 function FoundServer({ found }: { found: SetupServerResult }) {
   const t = useT()
-  const securityLabel = useSecurityLabel()
   const rows: Array<{ part: MailServerPart; endpoint: ServerEndpoint | null }> = [
     { part: 'imap', endpoint: found.imap },
     { part: 'smtp', endpoint: found.smtp },
     { part: 'sieve', endpoint: found.sieve },
   ]
   return (
-    <ul role="status" aria-label={t('admin.setup.server.reached')} className="flex flex-col divide-y rounded-lg border text-sm">
-      {rows.map(({ part, endpoint }) => (
-        <li key={part} className="flex min-w-0 items-center gap-3 px-3 py-2">
-          <span className="w-12 shrink-0 font-medium">{t(PART_NAME[part])}</span>
-          {endpoint === null ? (
-            <span className="min-w-0 flex-1 text-muted-foreground">{t('admin.setup.server.none')}</span>
-          ) : (
-            <>
-              <code dir="ltr" className="min-w-0 flex-1 font-mono text-xs break-all">
-                {endpointText(endpoint, securityLabel)}
-              </code>
-              <CircleCheckIcon aria-label={t('admin.setup.server.reached')} className="size-4 shrink-0 text-success" />
-            </>
-          )}
-        </li>
-      ))}
-    </ul>
+    <div role="status">
+      <ul aria-label={t('admin.setup.server.reached')} className="flex flex-col divide-y rounded-lg border text-sm">
+        {rows.map(({ part, endpoint }) => (
+          <li key={part} className="flex min-w-0 items-center gap-3 px-3 py-2">
+            <span className="w-12 shrink-0 font-medium">{t(PART_NAME[part])}</span>
+            {endpoint === null ? (
+              <span className="min-w-0 flex-1 text-muted-foreground">{t('admin.setup.server.none')}</span>
+            ) : (
+              <>
+                <EndpointText endpoint={endpoint} className="flex-1 text-xs" />
+                <CircleCheckIcon role="img" aria-label={t('admin.setup.server.reached')} className="size-4 shrink-0 text-success" />
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

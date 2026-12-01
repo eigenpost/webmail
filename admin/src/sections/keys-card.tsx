@@ -23,10 +23,11 @@ export function KeysCard() {
   const resealing = keys.data?.resealing === true
 
   return (
-    <Card aria-labelledby={`${id}-title`}>
+    <section aria-labelledby={`${id}-title`}>
+    <Card>
       <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
         <CardTitle>
-          <h2 id={`${id}-title`}>{t('admin.keys.title')}</h2>
+          <h3 id={`${id}-title`}>{t('admin.keys.title')}</h3>
         </CardTitle>
         {resealing && <StatusBadge tone="warning">{t('admin.keys.resealing')}</StatusBadge>}
         <span className="ms-auto">
@@ -40,11 +41,14 @@ export function KeysCard() {
           <ul aria-label={t('admin.keys.title')} className="flex flex-col divide-y rounded-lg border">
             {keys.data.keys.map((key) => (
               <li key={key.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
-                <code dir="ltr" className="min-w-0 flex-1 truncate font-mono text-xs" title={key.id}>
-                  {key.id}
-                </code>
-                <span className="text-xs text-muted-foreground">
-                  {t('admin.keys.created')} <Time at={key.createdAt} />
+                {/* A key is known by when it was made; its id is there for the logs. */}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-sm">
+                    {t('admin.keys.created')} <Time at={key.createdAt} />
+                  </span>
+                  <code dir="ltr" className="truncate font-mono text-xs text-muted-foreground" title={key.id}>
+                    {key.id}
+                  </code>
                 </span>
                 {key.active ? (
                   <StatusBadge tone="good">{t('admin.keys.active')}</StatusBadge>
@@ -66,6 +70,7 @@ export function KeysCard() {
       <ConfirmDialog
         open={rotateOpen}
         title={t('admin.keys.rotateTitle')}
+        body={t('admin.keys.rotateBody')}
         confirm={t('admin.keys.rotate')}
         destructive={false}
         failed="admin.keys.rotateFailed"
@@ -76,5 +81,6 @@ export function KeysCard() {
         onClose={() => setRotateOpen(false)}
       />
     </Card>
+    </section>
   )
 }

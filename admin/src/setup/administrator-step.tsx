@@ -3,7 +3,7 @@
  * twice, as everywhere a password is chosen); on an existing server, signing in with a mailbox there.
  * Either way the person is signed in here once it's done.
  */
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { ApiError, setAccessToken, setupAdministrator } from '@imapio/api'
 import type { LoginResult } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
@@ -39,6 +39,12 @@ export function AdministratorStep({
   const [repeat, setRepeat] = useState('')
   const [error, setError] = useState<{ field: Field; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+
+  // A failed submit puts focus on the field to fix, or on the form's own error, never on the page.
+  useEffect(() => {
+    if (error === null) return
+    document.getElementById(error.field === 'form' ? `${id}-form-error` : `${id}-${error.field}`)?.focus()
+  }, [error, id])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -92,9 +98,13 @@ export function AdministratorStep({
   return (
     <SetupShell screen="administrator" title={bundled ? t('admin.setup.administrator.title') : t('admin.setup.administrator.signInTitle')}>
       <form className="flex flex-col gap-4" noValidate onSubmit={(event) => void handleSubmit(event)}>
-        {error?.field === 'form' && <Notice tone="danger">{error.text}</Notice>}
+        {error?.field === 'form' && (
+          <div id={`${id}-form-error`} tabIndex={-1} className="outline-none">
+            <Notice tone="danger">{error.text}</Notice>
+          </div>
+        )}
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-address`}>{bundled ? t('admin.address') : t('auth.fields.email')}</Label>
+          <Label htmlFor={`${id}-address`}>{t('admin.address')}</Label>
           <Input
             id={`${id}-address`}
             type="email"
@@ -103,7 +113,6 @@ export function AdministratorStep({
             autoComplete={bundled ? 'off' : 'username'}
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="alice@example.com"
             value={address}
             aria-invalid={error?.field === 'address'}
             aria-describedby={describedBy('address')}

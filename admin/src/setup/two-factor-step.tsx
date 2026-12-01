@@ -1,18 +1,20 @@
 /**
  * The last screen: two-factor for the administrator, offered as in the webmail (the password proves
  * it's them, then the authenticator app's QR code and a code from it, then the recovery codes shown
- * once), or skipped. Finish ends setup and opens the admin app.
+ * once, to copy or download), or skipped. Finish ends setup, after asking if none of the admin app's
+ * addresses reaches this server yet: from then on the admin app opens only there.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import QRCode from 'qrcode'
-import { ShieldCheckIcon } from 'lucide-react'
-import { ApiError, enrollTwoFactor, finishSetup, verifyAction, verifyTwoFactor } from '@imapio/api'
+import { DownloadIcon, ShieldCheckIcon } from 'lucide-react'
+import { ApiError, enrollTwoFactor, finishSetup, getSettings, verifyAction, verifyTwoFactor } from '@imapio/api'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { useSession } from '@imapio/session/use-session'
-import { CopyButton, StatusBadge } from '@/sections/admin-shared'
+import { ConfirmDialog, CopyButton, StatusBadge } from '@/sections/admin-shared'
+import { reaches } from '@/admin-host-rules'
 import { SetupActions, SetupShell } from '@/setup/setup-shell'
 import { isSetupOver, setupErrorText } from '@/setup/setup-errors'
 import { useT } from '@/i18n'
@@ -40,16 +42,22 @@ export function TwoFactorStep({
   const [finishing, setFinishing] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  /** Moves to `next`; an error from the stage left behind goes with it, so only one ever shows. */
+  function go(next: Stage) {
+    setError(null)
+    setStage(next)
+  }
+
   /** Proves it's them with the password; `wrong` when it isn't theirs. */
   async function verify(password: string): Promise<'ok' | 'wrong' | 'failed'> {
     setError(null)
     try {
       setGrant(await verifyAction('two_factor_on', 'password', password))
-      setStage('enroll')
+      go('enroll')
       return 'ok'
     } catch (err) {
       if (err instanceof ApiError && (err.code === 'invalid_credentials' || err.code === 'invalid_password')) {
-        setStage('password')
+        go('password')
         return 'wrong'
       }
       setError(setupErrorText(err, 'admin.setup.twoFactor.startFailed'))
@@ -57,7 +65,29 @@ export function TwoFactorStep({
     }
   }
 
+  const [unreachable, setUnreachable] = useState<string[] | null>(null)
+
+  /** Finishes, unless no admin host answers yet: then the dialog asks first. */
   async function finish() {
+    setFinishing(true)
+    setError(null)
+    let hosts: string[] = []
+    try {
+      hosts = (await getSettings()).adminHosts.value.hosts ?? []
+    } catch (err) {
+      // Only a check before finishing: without the list, finishing goes ahead.
+      console.warn('Could not load the admin hosts to check them', err)
+    }
+    const answers = await Promise.all(hosts.map(reaches))
+    if (hosts.length > 0 && !answers.includes(true)) {
+      setFinishing(false)
+      setUnreachable(hosts)
+      return
+    }
+    await finishNow()
+  }
+
+  async function finishNow() {
     setFinishing(true)
     setError(null)
     try {
@@ -79,7 +109,8 @@ export function TwoFactorStep({
   return (
     <SetupShell screen="twoFactor" title={t('admin.setup.twoFactor.title')}>
       <div className="flex flex-col gap-4">
-        {error !== null && <Notice tone="danger">{error}</Notice>}
+        {/* Enrolment shows its own errors at its field. */}
+        {error !== null && stage !== 'enroll' && <Notice tone="danger">{error}</Notice>}
 
         {stage === 'offer' && (
           <>
@@ -106,7 +137,7 @@ export function TwoFactorStep({
                     type="button"
                     disabled={finishing}
                     onClick={() => {
-                      if (knownPassword === null) setStage('password')
+                      if (knownPassword === null) go('password')
                       else void verify(knownPassword)
                     }}
                   >
@@ -118,16 +149,16 @@ export function TwoFactorStep({
           </>
         )}
 
-        {stage === 'password' && <PasswordForm onVerify={verify} onCancel={() => setStage('offer')} />}
+        {stage === 'password' && <PasswordForm onVerify={verify} onCancel={() => go('offer')} />}
 
         {stage === 'enroll' && grant !== null && (
           <EnrollForm
             grant={grant}
-            onCancel={() => setStage('offer')}
+            onCancel={() => go('offer')}
             onEnabled={(recoveryCodes) => {
               setTwoFactorEnabled(true)
               setCodes(recoveryCodes)
-              setStage('codes')
+              go('codes')
             }}
           />
         )}
@@ -137,7 +168,12 @@ export function TwoFactorStep({
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-medium">{t('admin.setup.twoFactor.recoveryCodes')}</h2>
-                <CopyButton text={codes.join('\n')} label={t('admin.setup.twoFactor.copyCodes')} />
+                <span className="flex items-center">
+                  <CopyButton text={codes.join('\n')} label={t('admin.setup.twoFactor.copyCodes')} />
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={t('admin.setup.twoFactor.downloadCodes')} onClick={() => downloadCodes(codes)}>
+                    <DownloadIcon />
+                  </Button>
+                </span>
               </div>
               <ul dir="ltr" className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-muted/50 px-3 py-2.5 font-mono text-sm tabular-nums">
                 {codes.map((code) => (
@@ -149,8 +185,28 @@ export function TwoFactorStep({
           </>
         )}
       </div>
+      <ConfirmDialog
+        open={unreachable !== null}
+        title={t('admin.setup.notReachableTitle')}
+        body={t('admin.setup.notReachable', { hosts: (unreachable ?? []).join(', ') })}
+        confirm={t('admin.setup.finish')}
+        destructive={false}
+        failed="admin.setup.finishFailed"
+        onConfirm={finishNow}
+        onClose={() => setUnreachable(null)}
+      />
     </SetupShell>
   )
+}
+
+/** The recovery codes as a text file, one per line. */
+function downloadCodes(codes: string[]) {
+  const url = URL.createObjectURL(new Blob([`${codes.join('\n')}\n`], { type: 'text/plain' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'recovery-codes.txt'
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 function PasswordForm({ onVerify, onCancel }: { onVerify: (password: string) => Promise<'ok' | 'wrong' | 'failed'>; onCancel: () => void }) {

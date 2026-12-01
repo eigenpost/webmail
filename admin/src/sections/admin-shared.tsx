@@ -120,7 +120,8 @@ export type StatusTone = 'good' | 'warning' | 'bad' | 'neutral'
 
 const STATUS_TONES: Record<StatusTone, string> = {
   good: 'bg-success/10 text-success',
-  warning: 'bg-warning/10 text-warning',
+  // The warning hue is light for small text on its own tint in the light theme: darkened there to read.
+  warning: 'bg-warning/10 text-[color-mix(in_oklch,var(--warning),black_22%)] dark:text-warning',
   bad: 'bg-destructive/10 text-destructive',
   neutral: 'bg-muted text-muted-foreground',
 }

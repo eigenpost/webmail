@@ -30,7 +30,7 @@ export function endpointText(endpoint: ServerEndpoint, securityLabel: (security:
 export function useSecurityLabel(): (security: ServerSecurity) => string {
   const t = useT()
   return (security) =>
-    security === 'tls' ? t('admin.server.tls') : security === 'starttls' ? t('admin.server.starttls') : t('auth.credentials.tlsNone')
+    security === 'tls' ? t('admin.server.tls') : security === 'starttls' ? t('admin.server.starttls') : t('admin.server.plain')
 }
 
 /** Every field filled in: a host and a port in range. */

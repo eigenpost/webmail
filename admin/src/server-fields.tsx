@@ -6,6 +6,7 @@ import { useId } from 'react'
 import type { MailServerPart, ServerEndpoint, ServerSecurity } from '@imapio/api/types'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
+import { cn } from '@imapio/ui/lib/utils'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { useT } from '@/i18n'
 import { PART_NAME, USUAL_PORTS, useSecurityLabel } from '@/server-endpoint'
@@ -17,7 +18,13 @@ export function EndpointFields({
   onChange,
   disabled,
   invalid,
+  id: givenId,
+  describedBy,
 }: {
+  /** Ids start with this, so a caller can move focus to `${id}-host`. */
+  id?: string
+  /** The text that says why the fields are marked invalid. */
+  describedBy?: string
   part: MailServerPart
   /** Defaults to the server's name (IMAP, SMTP, Sieve). */
   legend?: string
@@ -28,7 +35,8 @@ export function EndpointFields({
   invalid?: boolean
 }) {
   const t = useT()
-  const id = useId()
+  const ownId = useId()
+  const id = givenId ?? ownId
   const securityLabel = useSecurityLabel()
   const choices: Array<{ value: ServerSecurity; label: string }> = (['tls', 'starttls', 'none'] as const).map((security) => ({
     value: security,
@@ -59,6 +67,7 @@ export function EndpointFields({
             placeholder={`${part}.example.com`}
             value={value.host}
             aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? describedBy : undefined}
             onChange={(event) => onChange({ ...value, host: event.target.value.trim() })}
           />
         </div>
@@ -77,6 +86,7 @@ export function EndpointFields({
             className="tabular-nums"
             value={Number.isNaN(value.port) ? '' : String(value.port)}
             aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? describedBy : undefined}
             onChange={(event) => onChange({ ...value, port: event.target.value === '' ? Number.NaN : Number(event.target.value) })}
           />
         </div>
@@ -106,5 +116,21 @@ export function EndpointFields({
         </div>
       </div>
     </fieldset>
+  )
+}
+
+/**
+ * `imap.example.com:993 · TLS` as text that wraps only before the dot, never inside the host or the
+ * security word.
+ */
+export function EndpointText({ endpoint, className }: { endpoint: ServerEndpoint; className?: string }) {
+  const securityLabel = useSecurityLabel()
+  return (
+    <code dir="ltr" className={cn('flex min-w-0 flex-wrap gap-x-1 font-mono', className)}>
+      <span className="min-w-0 break-words">
+        {endpoint.host}:{endpoint.port}
+      </span>
+      <span className="whitespace-nowrap">· {securityLabel(endpoint.tls)}</span>
+    </code>
   )
 }

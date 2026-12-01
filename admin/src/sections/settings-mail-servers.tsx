@@ -1,7 +1,8 @@
 /**
- * The mail servers card of Settings, for a mail server Imapio didn't install: the default servers and
- * any per domain, each a line with Edit and Remove. A server is edited in a dialog with Test, which
- * names the one that doesn't answer; Save there applies the change at once.
+ * The mail servers card of Settings: the default servers and any per domain, each a line with Edit and
+ * a menu holding Remove. Beside the mail server Imapio installed, these are for the domains it doesn't
+ * serve, and the card says so. A server is edited in a dialog: Test first, which names the one that
+ * doesn't answer and keeps saying so until a test passes; Save there applies the change at once.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { PlusIcon } from 'lucide-react'
@@ -15,6 +16,9 @@ import { Notice } from '@imapio/ui/components/notice'
 import { Switch } from '@imapio/ui/components/switch'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { CancelButton, ConfirmDialog } from '@/sections/admin-shared'
+import { RowMenu, UnavailableItem } from '@/data-table'
+import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
+import { useBundled } from '@/app-info-state'
 import { SettingCard } from '@/sections/settings-card'
 import { EndpointFields } from '@/server-fields'
 import { PART_NAME, emptyEndpoint, emptyServer, endpointComplete, endpointText, useSecurityLabel } from '@/server-endpoint'
@@ -41,7 +45,8 @@ export function MailServersCard({
   const value: MailServersSetting = { default: setting.value.default ?? null, domains: setting.value.domains ?? [] }
   const [editing, setEditing] = useState<Editing | null>(null)
   const [removing, setRemoving] = useState<{ kind: 'default' } | { kind: 'domain'; domain: string } | null>(null)
-  const title = t('admin.settings.mailServers.title')
+  const bundled = useBundled()
+  const title = bundled === true ? t('admin.settings.mailServers.otherTitle') : t('admin.settings.mailServers.title')
 
   async function store(next: MailServersSetting) {
     const startedAt = Date.now()
@@ -74,6 +79,7 @@ export function MailServersCard({
         id={id}
         title={title}
         source={setting.source}
+        unset={value.default === null && value.domains.length === 0}
         error={null}
         onReset={onReset}
         footer={
@@ -108,21 +114,28 @@ export function MailServersCard({
                 )}
               </span>
               <span className="col-start-2 row-start-1 flex shrink-0 items-center gap-1 @xl:col-start-3">
-                <Button type="button" variant="ghost" size="sm" aria-label={t('admin.settings.mailServers.editFor', { name: row.label })} onClick={() => setEditing(row.edit)}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={
+                    row.server === null
+                      ? t('admin.settings.mailServers.setFor', { name: row.label })
+                      : t('admin.settings.mailServers.editFor', { name: row.label })
+                  }
+                  onClick={() => setEditing(row.edit)}
+                >
                   {row.server === null ? t('admin.settings.mailServers.set') : t('admin.settings.mailServers.edit')}
                 </Button>
-                {row.server !== null && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    aria-label={t('admin.settings.mailServers.removeFor', { name: row.label })}
-                    onClick={() => setRemoving(row.remove)}
-                  >
-                    {t('admin.removeEllipsis')}
-                  </Button>
-                )}
+                <RowMenu label={t('admin.actionsFor', { name: row.label })}>
+                  {row.server === null ? (
+                    <UnavailableItem reason={t('admin.settings.mailServers.none')}>{t('admin.removeEllipsis')}</UnavailableItem>
+                  ) : (
+                    <DropdownMenuItem variant="destructive" onClick={() => setRemoving(row.remove)}>
+                      {t('admin.removeEllipsis')}
+                    </DropdownMenuItem>
+                  )}
+                </RowMenu>
               </span>
             </li>
           ))}
@@ -193,13 +206,14 @@ function ServerDialog({
   const current: MailServer = { imap, smtp, sieve }
   const complete = endpointComplete(imap) && endpointComplete(smtp) && (sieve === null || endpointComplete(sieve))
 
+  /** A change makes a passed test stale; a failed one stays until a test passes. */
   function changed() {
-    setTest(null)
+    setTest((previous) => (previous?.ok === true ? null : previous))
     setError(null)
   }
 
   async function runTest() {
-    changed()
+    setError(null)
     setBusy('test')
     try {
       const result = await testMailServer(current)
@@ -245,6 +259,7 @@ function ServerDialog({
         : t('admin.settings.mailServers.addDomain')
 
   const failedPart = test !== null && !test.ok ? test.which : null
+  const passed = test?.ok === true
 
   return (
     <Dialog
@@ -268,7 +283,6 @@ function ServerDialog({
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                placeholder="example.com"
                 value={domain}
                 aria-invalid={domainError !== null}
                 aria-describedby={domainError !== null ? `${id}-domain-error` : undefined}
@@ -288,6 +302,7 @@ function ServerDialog({
             part="imap"
             value={imap}
             invalid={failedPart === 'imap'}
+            describedBy={`${id}-test-failed`}
             onChange={(next) => {
               setImap(next)
               changed()
@@ -297,6 +312,7 @@ function ServerDialog({
             part="smtp"
             value={smtp}
             invalid={failedPart === 'smtp'}
+            describedBy={`${id}-test-failed`}
             onChange={(next) => {
               setSmtp(next)
               changed()
@@ -318,6 +334,7 @@ function ServerDialog({
               part="sieve"
               value={sieve}
               invalid={failedPart === 'sieve'}
+              describedBy={`${id}-test-failed`}
               onChange={(next) => {
                 setSieve(next)
                 changed()
@@ -330,7 +347,7 @@ function ServerDialog({
             </p>
           )}
           {test !== null && !test.ok && (
-            <Notice tone="danger">
+            <Notice tone="danger" id={`${id}-test-failed`}>
               {test.which === null
                 ? t('admin.settings.mailServers.testFailed')
                 : t('admin.setup.server.unreachable', { server: t(PART_NAME[test.which]) })}
@@ -340,10 +357,11 @@ function ServerDialog({
         </form>
         <DialogFooter>
           <CancelButton disabled={busy !== null} />
-          <Button type="button" variant="outline" disabled={busy !== null || !complete} onClick={() => void runTest()}>
+          {/* Test comes first and leads until it passes; then Save does. */}
+          <Button type="button" variant={passed ? 'outline' : 'default'} disabled={busy !== null || !complete} onClick={() => void runTest()}>
             {busy === 'test' ? t('admin.providers.testing') : t('admin.providers.test')}
           </Button>
-          <Button type="submit" form={`${id}-form`} disabled={busy !== null || !complete}>
+          <Button type="submit" form={`${id}-form`} variant={passed ? 'default' : 'outline'} disabled={busy !== null || !complete}>
             {busy === 'save' ? t('admin.saving') : t('admin.save')}
           </Button>
         </DialogFooter>

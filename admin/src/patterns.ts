@@ -21,3 +21,56 @@ export function domainOf(address: string): string {
   const at = address.lastIndexOf('@')
   return at === -1 ? '' : address.slice(at + 1).toLowerCase()
 }
+
+const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
+
+/** An IPv4 address in dotted form: `192.0.2.10`. */
+export function isIPv4(value: string): boolean {
+  return IPV4.test(value)
+}
+
+/** An IPv6 address, without brackets: `2001:db8::10`. */
+export function isIPv6(value: string): boolean {
+  if (!value.includes(':') || !/^[0-9a-f:.]+$/i.test(value)) return false
+  try {
+    // The URL parser knows IPv6 in all its shortened forms.
+    return new URL(`http://[${value}]/`).hostname !== ''
+  } catch {
+    return false
+  }
+}
+
+/** What the admin app's address list takes: a host name or an IP address. */
+export function isAdminHost(value: string): boolean {
+  return isHostName(value) || isIPv4(value) || isIPv6(value)
+}
+
+/** The host this page is open on, as the address list writes it: lower case, IPv6 without brackets. */
+export function currentHost(): string {
+  return window.location.hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1')
+}
+
+/** Names that only this machine or a private network resolve: no public record can point them here. */
+export function isPrivateName(name: string): boolean {
+  if (!name.includes('.')) return true
+  return /(^|\.)(localhost|local|internal|lan|home|corp|intranet|home\.arpa|test|invalid|example)$/.test(name)
+}
+
+/** Addresses no one outside can reach: loopback, private, link-local, shared and multicast ranges. */
+export function isPrivateAddress(address: string): boolean {
+  if (isIPv4(address)) {
+    const [a, b] = address.split('.').map(Number)
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224
+    )
+  }
+  const lower = address.toLowerCase()
+  return lower === '::' || lower === '::1' || /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower) || lower.startsWith('::ffff:')
+}
