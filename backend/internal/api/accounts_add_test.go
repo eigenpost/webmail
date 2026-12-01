@@ -183,7 +183,7 @@ type addAccountRig struct {
 	imapPort int
 }
 
-func newAddAccountRig(t *testing.T) *addAccountRig {
+func newAddAccountRig(t *testing.T, extra ...auth.ServiceOption) *addAccountRig {
 	t.Helper()
 	srv := imaptest.NewServer(t)
 	t.Cleanup(srv.Close)
@@ -214,11 +214,11 @@ func newAddAccountRig(t *testing.T) *addAccountRig {
 		imapPort: port,
 	}
 	rig.keys = secretstest.Keyring(t)
-	svc := auth.NewService(rig.store, rig.keys, enc,
+	svc := auth.NewService(rig.store, rig.keys, enc, append([]auth.ServiceOption{
 		auth.WithServerResolver(rig.resolver),
 		auth.WithDialPolicy(rig.dial.policy),
 		auth.WithAddAccountLists(rig.lists),
-	)
+	}, extra...)...)
 	rig.handler = withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
 	return rig
 }

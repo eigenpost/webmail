@@ -66,7 +66,19 @@ type ProviderHandlers struct {
 	// only administrators sign in and no account is added or renewed. Nil
 	// means there is no admin app.
 	IsAdminHost func(host string) bool
-	Now         func() time.Time
+	// External limits where each provider's accounts sign in and whether
+	// they may be added; nil limits nothing.
+	External ExternalAccountRules
+	Now      func() time.Time
+}
+
+// ExternalAccountRules says what accounts at outside mail services may do
+// here, by service. external.Policy implements it.
+type ExternalAccountRules interface {
+	// MaySignIn reports whether service's accounts may sign in at host.
+	MaySignIn(service, host string) bool
+	// MayAdd reports whether service's accounts may be added.
+	MayAdd(service string) bool
 }
 
 // providerFlow is what the flow cookie carries, sealed: the state, PKCE
@@ -191,6 +203,13 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// An administrator may have limited the provider: answered as the
+	// callback would, so the provider is never asked.
+	if code := h.externalRefusal(r.Context(), flow); code != "" {
+		h.fail(w, r, flow, code)
+		return
+	}
+
 	// An add, reauth or switch always stores a new grant, and Google gives a
 	// refresh token only with consent, so they ask for it. A sign-in doesn't:
 	// whether the consent screen shows then depends only on what the provider
@@ -198,6 +217,30 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 	// turns out to need a grant is asked again, with consent (refused).
 	flow.Consent = flow.Intent != intentSignIn
 	h.redirectToProvider(w, r, p, flow)
+}
+
+// externalRefusal is the error code for a flow the outside services' rules
+// refuse, "" when they don't: a sign-in where the provider may not sign in
+// at the flow's host answers as the sign-in lists do; an add or switch to a
+// provider turned off for adding says so. Renewing an account already added
+// is never refused.
+func (h *ProviderHandlers) externalRefusal(ctx context.Context, flow providerFlow) string {
+	if h.External == nil {
+		return ""
+	}
+	switch flow.Intent {
+	case intentSignIn:
+		if !h.External.MaySignIn(flow.Provider, flow.Host) {
+			slog.Default().InfoContext(ctx, "api: provider sign-in refused: the provider may not sign in here", "provider", flow.Provider, "host", flow.Host)
+			return "invalid_credentials"
+		}
+	case intentAdd, intentSwitch:
+		if !h.External.MayAdd(flow.Provider) {
+			slog.Default().InfoContext(ctx, "api: provider add refused: the provider is turned off for adding", "provider", flow.Provider, "intent", flow.Intent)
+			return "external_account_off"
+		}
+	}
+	return ""
 }
 
 // onAdminHost reports whether the request came to one of the admin app's hosts.
@@ -353,6 +396,12 @@ func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 	code := q.Get("code")
 	if code == "" {
 		h.fail(w, r, flow, "expired")
+		return
+	}
+	// The rules may have changed since start; the flow's host is the one
+	// the person signs in at.
+	if refusal := h.externalRefusal(r.Context(), flow); refusal != "" {
+		h.fail(w, r, flow, refusal)
 		return
 	}
 

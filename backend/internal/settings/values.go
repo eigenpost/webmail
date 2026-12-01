@@ -3,7 +3,9 @@ package settings
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/imapio/webmail/backend/internal/config"
@@ -283,6 +285,157 @@ func parse(key string, body []byte) (parsed, error) {
 			return parsed{}, err
 		}
 		return parsed{value: AdminHosts{Hosts: hosts}, apply: func(o *config.Overrides) { o.AdminHosts = &hosts }}, nil
+	case config.KeyExternalAccounts:
+		return parseExternalAccounts(body)
 	}
 	return parsed{}, ErrUnknownKey
+}
+
+// ExternalAccounts is what each outside mail service's accounts may do here,
+// every service listed.
+type ExternalAccounts struct {
+	Services ExternalServices `json:"services"`
+}
+
+// ExternalServices are the services by name. They are written in the order
+// config.ExternalServices lists them, not sorted by name.
+type ExternalServices map[string]ExternalService
+
+// MarshalJSON writes the services in their listed order.
+func (e ExternalServices) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	first := true
+	for _, name := range config.ExternalServices {
+		s, ok := e[name]
+		if !ok {
+			continue
+		}
+		if !first {
+			b.WriteByte(',')
+		}
+		first = false
+		k, err := json.Marshal(name)
+		if err != nil {
+			return nil, err
+		}
+		v, err := json.Marshal(s)
+		if err != nil {
+			return nil, err
+		}
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(v)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
+
+// ExternalService is one service's rule.
+type ExternalService struct {
+	Enabled    bool           `json:"enabled"`
+	SignIn     ExternalSignIn `json:"signIn"`
+	AddAccount bool           `json:"addAccount"`
+}
+
+// ExternalSignIn is where a service's accounts sign in.
+type ExternalSignIn struct {
+	Mode    string   `json:"mode"`
+	Domains []string `json:"domains"`
+}
+
+func externalServiceOf(s config.ExternalService) ExternalService {
+	return ExternalService{Enabled: s.Enabled, SignIn: ExternalSignIn{Mode: s.SignInMode, Domains: orEmpty(slices.Clone(s.SignInDomains))}, AddAccount: s.AddAccount}
+}
+
+// externalAccountsOf is every service as cfg has it in force.
+func externalAccountsOf(cfg *config.Config) ExternalAccounts {
+	out := ExternalAccounts{Services: ExternalServices{}}
+	for _, name := range config.ExternalServices {
+		out.Services[name] = externalServiceOf(cfg.ExternalService(name))
+	}
+	return out
+}
+
+// externalAccounts is the services the admin app set, as kept: only those.
+type externalAccounts struct {
+	Services ExternalServices `json:"services"`
+	set      config.ExternalAccounts
+}
+
+// MarshalJSON keeps the services set.
+func (e externalAccounts) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Services ExternalServices `json:"services"`
+	}{e.Services})
+}
+
+func newExternalAccounts(set config.ExternalAccounts) externalAccounts {
+	out := externalAccounts{Services: ExternalServices{}, set: set}
+	for name, s := range set {
+		out.Services[name] = externalServiceOf(s)
+	}
+	return out
+}
+
+// mergeExternalAccounts is kept with sent's services over it.
+func mergeExternalAccounts(kept, sent externalAccounts) parsed {
+	set := config.ExternalAccounts{}
+	for name, s := range kept.set {
+		set[name] = s
+	}
+	for name, s := range sent.set {
+		set[name] = s
+	}
+	return parsedExternalAccounts(set)
+}
+
+func parsedExternalAccounts(set config.ExternalAccounts) parsed {
+	return parsed{value: newExternalAccounts(set), apply: func(o *config.Overrides) { o.ExternalAccounts = set }}
+}
+
+// parseExternalAccounts reads {services: {name: {enabled, signIn: {mode,
+// domains}, addAccount}}}: any subset of the services, each field left out
+// taking its default.
+func parseExternalAccounts(body []byte) (parsed, error) {
+	key := config.KeyExternalAccounts
+	var v struct {
+		Services map[string]json.RawMessage `json:"services"`
+	}
+	if err := decodeStrict(key, body, &v); err != nil {
+		return parsed{}, err
+	}
+	set := config.ExternalAccounts{}
+	for _, name := range slices.Sorted(maps.Keys(v.Services)) {
+		if !config.IsExternalService(name) {
+			return parsed{}, &config.SettingError{Key: key, Field: "services." + name, Reason: "not a known service"}
+		}
+		var s struct {
+			Enabled *bool `json:"enabled"`
+			SignIn  *struct {
+				Mode    *string  `json:"mode"`
+				Domains []string `json:"domains"`
+			} `json:"signIn"`
+			AddAccount *bool `json:"addAccount"`
+		}
+		if err := decodeStrict(key, v.Services[name], &s); err != nil {
+			reason := err.Error()
+			var se *config.SettingError
+			if errors.As(err, &se) {
+				reason = se.Reason
+			}
+			return parsed{}, &config.SettingError{Key: key, Field: "services." + name, Reason: reason}
+		}
+		var mode *string
+		var domains []string
+		if s.SignIn != nil {
+			mode, domains = s.SignIn.Mode, s.SignIn.Domains
+		}
+		rule, err := config.NewExternalService(name, s.Enabled, mode, domains, s.AddAccount)
+		if err != nil {
+			return parsed{}, err
+		}
+		set[name] = rule
+	}
+	return parsedExternalAccounts(set), nil
 }

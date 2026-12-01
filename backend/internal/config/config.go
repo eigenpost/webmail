@@ -144,6 +144,8 @@ type Config struct {
 	// unless they do.
 	pushOff    bool
 	assistants Assistants
+	// externalAccounts are the outside mail services the file sets.
+	externalAccounts ExternalAccounts
 	// providers holds the configured sign-in providers by name.
 	providers map[string]*Provider
 	// bundled is the mail server installed beside Imapio, nil for none.
@@ -658,19 +660,20 @@ func (i *yInt) UnmarshalYAML(n *yaml.Node) error {
 }
 
 type rawConfig struct {
-	SignIn     *rawList       `yaml:"signin"`
-	AddAccount *rawList       `yaml:"addAccount"`
-	Servers    []rawServer    `yaml:"servers"`
-	Default    *rawDefault    `yaml:"default"`
-	Limits     *rawLimits     `yaml:"limits"`
-	TrustProxy []yString      `yaml:"trustProxy"`
-	Webmail    yString        `yaml:"webmail"`
-	SystemMail *rawSystem     `yaml:"systemMail"`
-	Push       *yBool         `yaml:"push"`
-	Assistants *rawAssistants `yaml:"assistants"`
-	Providers  *rawProviders  `yaml:"providers"`
-	Bundled    *rawBundled    `yaml:"bundled"`
-	Admin      *rawAdmin      `yaml:"admin"`
+	SignIn     *rawList             `yaml:"signin"`
+	AddAccount *rawList             `yaml:"addAccount"`
+	Servers    []rawServer          `yaml:"servers"`
+	Default    *rawDefault          `yaml:"default"`
+	Limits     *rawLimits           `yaml:"limits"`
+	TrustProxy []yString            `yaml:"trustProxy"`
+	Webmail    yString              `yaml:"webmail"`
+	SystemMail *rawSystem           `yaml:"systemMail"`
+	Push       *yBool               `yaml:"push"`
+	Assistants *rawAssistants       `yaml:"assistants"`
+	External   *rawExternalAccounts `yaml:"externalAccounts"`
+	Providers  *rawProviders        `yaml:"providers"`
+	Bundled    *rawBundled          `yaml:"bundled"`
+	Admin      *rawAdmin            `yaml:"admin"`
 }
 
 type rawAssistants struct {
@@ -814,6 +817,9 @@ func (r rawConfig) build() (*Config, error) {
 	if c.assistants, err = buildAssistants(r.Assistants); err != nil {
 		return nil, err
 	}
+	if c.externalAccounts, err = buildExternalAccounts(r.External); err != nil {
+		return nil, err
+	}
 	if c.providers, err = buildProviders(r.Providers); err != nil {
 		return nil, err
 	}
@@ -825,13 +831,14 @@ func (r rawConfig) build() (*Config, error) {
 	}
 
 	c.fileKeys = map[string]bool{
-		KeySignIn:      r.SignIn != nil,
-		KeyAddAccount:  r.AddAccount != nil,
-		KeyAssistants:  r.Assistants != nil && (r.Assistants.Enabled != nil || r.Assistants.Allow != nil || r.Assistants.Block != nil),
-		KeyMailServers: len(r.Servers) > 0 || r.Default != nil,
-		KeyWebmail:     r.Webmail.set,
-		KeySystemMail:  r.SystemMail != nil,
-		KeyAdminHosts:  r.Admin != nil,
+		KeySignIn:           r.SignIn != nil,
+		KeyAddAccount:       r.AddAccount != nil,
+		KeyAssistants:       r.Assistants != nil && (r.Assistants.Enabled != nil || r.Assistants.Allow != nil || r.Assistants.Block != nil),
+		KeyMailServers:      len(r.Servers) > 0 || r.Default != nil,
+		KeyWebmail:          r.Webmail.set,
+		KeySystemMail:       r.SystemMail != nil,
+		KeyAdminHosts:       r.Admin != nil,
+		KeyExternalAccounts: r.External != nil,
 	}
 	if !c.SignInRestricted() {
 		c.warnings = append(c.warnings, "sign-in is open to any address: signin.allow is empty")

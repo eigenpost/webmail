@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -143,13 +144,14 @@ func mustJSON(t *testing.T, s string) any {
 func TestSettingsFromFileAndDefault(t *testing.T) {
 	f := newFixture(t, file)
 	want := map[string]string{
-		"signIn":      `{"value":{"allow":["example.com"],"block":[]},"source":"file","fileSet":true}`,
-		"addAccount":  `{"value":{"allow":[],"block":[]},"source":"default","fileSet":false}`,
-		"assistants":  `{"value":{"enabled":true,"allow":[],"block":[]},"source":"default","fileSet":false}`,
-		"mailServers": `{"value":{"default":null,"domains":[{"domain":"example.com","server":{"imap":{"host":"mail.example.com","port":993,"tls":"tls"},"smtp":{"host":"mail.example.com","port":465,"tls":"tls"},"sieve":null}}]},"source":"file","fileSet":true}`,
-		"webmail":     `{"value":{"url":"https://mail.example.com"},"source":"file","fileSet":true}`,
-		"systemMail":  `{"value":{"address":"","smtp":{"host":"","port":0,"tls":"tls"},"username":"","passwordSet":false},"source":"default","fileSet":false}`,
-		"adminHosts":  `{"value":{"hosts":[]},"source":"default","fileSet":false}`,
+		"signIn":           `{"value":{"allow":["example.com"],"block":[]},"source":"file","fileSet":true}`,
+		"addAccount":       `{"value":{"allow":[],"block":[]},"source":"default","fileSet":false}`,
+		"assistants":       `{"value":{"enabled":true,"allow":[],"block":[]},"source":"default","fileSet":false}`,
+		"mailServers":      `{"value":{"default":null,"domains":[{"domain":"example.com","server":{"imap":{"host":"mail.example.com","port":993,"tls":"tls"},"smtp":{"host":"mail.example.com","port":465,"tls":"tls"},"sieve":null}}]},"source":"file","fileSet":true}`,
+		"webmail":          `{"value":{"url":"https://mail.example.com"},"source":"file","fileSet":true}`,
+		"systemMail":       `{"value":{"address":"","smtp":{"host":"","port":0,"tls":"tls"},"username":"","passwordSet":false},"source":"default","fileSet":false}`,
+		"adminHosts":       `{"value":{"hosts":[]},"source":"default","fileSet":false}`,
+		"externalAccounts": `{"value":{"services":{` + allDefaultServices + `}},"source":"default","fileSet":false}`,
 	}
 	all := f.store.All()
 	if len(all) != len(want) {
@@ -241,6 +243,13 @@ func TestSettingsRefused(t *testing.T) {
 		{"systemMail", `{"address":"not an address","smtp":{"host":"s","port":465,"tls":"tls"},"username":""}`, "address"},
 		{"systemMail", `{"address":"no-reply@example.org","smtp":{"host":"s","port":465,"tls":"tls"},"username":""}`, ""},
 		{"adminHosts", `{"hosts":["admin.example.org/x"]}`, "hosts[0]"},
+		{"externalAccounts", `{"services":{"foo":{"enabled":false}}}`, "services.foo"},
+		{"externalAccounts", `{"services":{"google":{"enabled":false,"extra":1}}}`, "services.google"},
+		{"externalAccounts", `{"services":{"google":{"signIn":{"mode":"most","domains":[]}}}}`, "services.google.signIn.mode"},
+		{"externalAccounts", `{"services":{"google":{"signIn":{"mode":"some","domains":["example.org","*.example.net"]}}}}`, "services.google.signIn.domains[1]"},
+		{"externalAccounts", `{"services":{"yahoo":{"signIn":{"mode":"some","domains":["alice@example.org"]}}}}`, "services.yahoo.signIn.domains[0]"},
+		{"externalAccounts", `{"services":{"yahoo":{"signIn":{"mode":"some","domains":["https://example.org"]}}}}`, "services.yahoo.signIn.domains[0]"},
+		{"externalAccounts", `{"services":{"gmx":{"signIn":{"mode":"some","domains":` + manyDomains(101) + `}}}}`, "services.gmx.signIn.domains"},
 	} {
 		_, err := f.store.Put(context.Background(), c.key, []byte(c.body), "user-1")
 		var se *config.SettingError
@@ -373,5 +382,109 @@ func TestSettingsWebmailNeededBySystemMail(t *testing.T) {
 	}
 	if f.cfg.Webmail() != "https://mail.example.org" {
 		t.Error("webmail went")
+	}
+}
+
+// allDefaultServices is every outside service with the defaults, in the
+// table's order.
+var allDefaultServices = func() string {
+	var parts []string
+	for _, name := range config.ExternalServices {
+		parts = append(parts, `"`+name+`":{"enabled":true,"signIn":{"mode":"all","domains":[]},"addAccount":true}`)
+	}
+	return strings.Join(parts, ",")
+}()
+
+func manyDomains(n int) string {
+	var parts []string
+	for i := range n {
+		parts = append(parts, fmt.Sprintf(`"d%d.example.org"`, i))
+	}
+	return "[" + strings.Join(parts, ",") + "]"
+}
+
+// externalJSON is the externalAccounts entry as the API writes it.
+func externalJSON(t *testing.T, s *Store) string {
+	t.Helper()
+	e, err := s.Get("externalAccounts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// externalAccounts answers every service in the table's order, filled with
+// the defaults; a PUT stores the services it is sent and leaves the others
+// as they were; the rules serve at once; DELETE goes back to the file's.
+func TestSettingsExternalAccounts(t *testing.T) {
+	f := newFixture(t, file+`
+externalAccounts:
+  services:
+    yahoo: {enabled: false}
+    gmx: {signIn: {mode: some, domains: [Example.com.]}}
+`)
+	fileServices := strings.NewReplacer(
+		`"yahoo":{"enabled":true,`, `"yahoo":{"enabled":false,`,
+		`"gmx":{"enabled":true,"signIn":{"mode":"all","domains":[]}`, `"gmx":{"enabled":true,"signIn":{"mode":"some","domains":["example.com"]}`,
+	).Replace(allDefaultServices)
+	if got, want := externalJSON(t, f.store), `{"value":{"services":{`+fileServices+`}},"source":"file","fileSet":true}`; got != want {
+		t.Errorf("from the file:\n%s\nwant\n%s", got, want)
+	}
+
+	// A subset: Google limited, Microsoft not addable. Fields left out take
+	// the defaults; repeated domains are kept once.
+	f.put("externalAccounts", `{"services":{"google":{"enabled":true,"signIn":{"mode":"some","domains":["example.org","EXAMPLE.org"]},"addAccount":true},"microsoft":{"addAccount":false}}}`)
+	if s := f.cfg.ExternalService("google"); s.SignInMode != config.ExternalSignInSome || !reflect.DeepEqual(s.SignInDomains, []string{"example.org"}) {
+		t.Errorf("google = %+v", s)
+	}
+	if s := f.cfg.ExternalService("microsoft"); s.AddAccount || !s.Enabled || s.SignInMode != config.ExternalSignInAll {
+		t.Errorf("microsoft = %+v", s)
+	}
+	// The file's still serve for the services the admin app left alone.
+	if f.cfg.ExternalService("yahoo").Enabled {
+		t.Error("the file's yahoo rule went")
+	}
+
+	// A second PUT names only Yahoo: Google and Microsoft stay as they were.
+	f.put("externalAccounts", `{"services":{"yahoo":{"enabled":true,"signIn":{"mode":"none","domains":[]},"addAccount":true}}}`)
+	if f.cfg.ExternalService("google").SignInMode != config.ExternalSignInSome || f.cfg.ExternalService("microsoft").AddAccount {
+		t.Error("a PUT of yahoo changed the others")
+	}
+	want := strings.NewReplacer(
+		`"google":{"enabled":true,"signIn":{"mode":"all","domains":[]}`, `"google":{"enabled":true,"signIn":{"mode":"some","domains":["example.org"]}`,
+		`"microsoft":{"enabled":true,"signIn":{"mode":"all","domains":[]},"addAccount":true}`, `"microsoft":{"enabled":true,"signIn":{"mode":"all","domains":[]},"addAccount":false}`,
+		`"yahoo":{"enabled":false,"signIn":{"mode":"all","domains":[]}`, `"yahoo":{"enabled":true,"signIn":{"mode":"none","domains":[]}`,
+	).Replace(fileServices)
+	if got := externalJSON(t, f.store); got != `{"value":{"services":{`+want+`}},"source":"dashboard","fileSet":true}` {
+		t.Errorf("after two PUTs:\n%s\nwant services\n%s", got, want)
+	}
+	// Only what the admin app set is kept.
+	var kept map[string]map[string]any
+	if err := json.Unmarshal(f.rows.rows["externalAccounts"].Value, &kept); err != nil || len(kept["services"]) != 3 {
+		t.Errorf("kept %s (%v)", f.rows.rows["externalAccounts"].Value, err)
+	}
+
+	// A restart serves what was kept.
+	cfg, err := config.Parse([]byte(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := NewStore(cfg, xorSealer{})
+	if err := again.Open(context.Background(), f.rows); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ExternalService("microsoft").AddAccount || cfg.ExternalService("google").SignInMode != config.ExternalSignInSome {
+		t.Error("the kept rules don't serve after a restart")
+	}
+
+	if _, err := f.store.Delete(context.Background(), "externalAccounts"); err != nil {
+		t.Fatal(err)
+	}
+	if got := externalJSON(t, f.store); got != `{"value":{"services":{`+fileServices+`}},"source":"file","fileSet":true}` {
+		t.Errorf("after DELETE: %s", got)
 	}
 }

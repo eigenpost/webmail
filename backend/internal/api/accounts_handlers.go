@@ -409,11 +409,18 @@ func (b addAccountRequestBody) accountConfigRequestBody() accountConfigRequestBo
 // response.
 func writeAddAccountError(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *auth.ErrInvalidAccount
+	var off *auth.ErrExternalAccountOff
 	switch {
 	case errors.Is(err, auth.ErrAccountNotAllowed):
 		writeJSON(w, http.StatusForbidden, map[string]any{
 			"error":   "account_not_allowed",
 			"message": "this mailbox can't be added",
+		})
+	case errors.As(err, &off):
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":   "external_account_off",
+			"message": "accounts at this mail service can't be added",
+			"service": off.Service,
 		})
 	case errors.Is(err, auth.ErrDiscoveryFailed):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{

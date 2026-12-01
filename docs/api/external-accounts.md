@@ -56,12 +56,18 @@ the usual `{value, source, fileSet}`, `PUT`, `DELETE` and `400 invalid_request` 
 
 A service left out of `services` has the defaults: `enabled` true, `signIn` `{mode: "all", domains: []}`,
 `addAccount` true. `GET` always answers every service of the table, in its order, filled with the defaults; a
-`PUT` takes any subset and stores what it is sent for those, leaving the others as they were. An unknown service
+`PUT` takes any subset of services, leaving the others as they were. An unknown service
 is `400` with `field: "services.<name>"`. The operator file may set the same key.
 
-**The web address's domain:** the sign-in page's host belongs to a mail domain as brands decide it
-([pages-and-branding.md](pages-and-branding.md)): a domain assigned to the host, else the longest domain it sits
-under among those a brand can be given to. A host belonging to no domain counts only for `mode: "all"`.
+**The web address's domain:** the sign-in page's host (its port ignored) belongs to the plain domains of the
+`servers` entries whose `webmail` address is at that host (all of them when several are); else to the longest
+domain it sits under among those a brand can be given to ([setup-and-settings.md](setup-and-settings.md#answers-in-detail)).
+A host belonging to no domain counts only for `mode: "all"`.
+
+**Storing:** a service sent in a `PUT` replaces that service's whole rule (fields left out take their defaults).
+In force, each service uses the admin app's rule, else the file's, else the defaults; `DELETE` drops all the admin
+app's rules. Domains are kept lower-cased, once, without a trailing dot. A failed MX lookup (other than "no such
+domain") counts as no service, so DNS trouble never shuts anyone out.
 
 These rules add to the sign-in and add-account lists, never replace them: an address must pass both.
 Turning a service off, or narrowing it, never signs anyone out or removes an account already added; it takes

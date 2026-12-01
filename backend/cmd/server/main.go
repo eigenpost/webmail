@@ -100,6 +100,9 @@ func main() {
 	dialFor := dialPolicy(operatorConfig, discovery.NewSafeDialer(nil).DialContext)
 	// The sign-in and add-account lists, with the bundled server's domains allowed.
 	lists := newAccessLists(operatorConfig, resolver)
+	// What accounts at outside mail services (Gmail, Yahoo and the like)
+	// may do here, beside the lists.
+	externalRules := externalPolicy(operatorConfig, resolver)
 
 	// Set once the database is up, before the server starts. Without a database the
 	// server runs degraded on purpose, so only a database it has can fail this.
@@ -160,6 +163,7 @@ func main() {
 		// Adding a mailbox checks the add-account lists; mailboxes already
 		// added are not checked again.
 		auth.WithAddAccountLists(lists),
+		auth.WithExternalAccounts(externalRules),
 		// Failed sign-ins and wrong two-factor codes are slowed per address
 		// and per client IP; a limit with attempts 0 is off
 		// and was warned about when the configuration loaded.
@@ -312,9 +316,9 @@ func main() {
 		// Signed out: forgetting a password, and the links Imapio mails.
 		// Signing in through Google and Microsoft: the routes are there only
 		// when the operator configured a provider.
-		mountProviderRoutes(mux, logger, providerSet, operatorConfig, authService, keyring, grants, secureCookies())
+		mountProviderRoutes(mux, logger, providerSet, operatorConfig, externalRules, authService, keyring, grants, secureCookies())
 
-		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), providerSet.Names, operatorConfig.TrustedProxies()...)
+		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), providerSet.Names, externalRules, operatorConfig.TrustedProxies()...)
 		mux.Handle("GET /api/v1/auth/options", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/forgot", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/reset", accountRecoveryHandler)

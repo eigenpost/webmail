@@ -186,6 +186,18 @@ func (e *ErrTooManyAttempts) Error() string {
 // looked up or dialled.
 var ErrAccountNotAllowed = fmt.Errorf("auth: the add-account lists do not allow the mailbox")
 
+// ErrExternalAccountOff is returned by AddAccount and AddAccountByAddress
+// when the mailbox is at an outside mail service an administrator turned
+// off for adding. Nothing was looked up (but the service's MX) or dialled.
+type ErrExternalAccountOff struct {
+	// Service names the outside service, such as "yahoo".
+	Service string
+}
+
+func (e *ErrExternalAccountOff) Error() string {
+	return "auth: accounts at " + e.Service + " may not be added"
+}
+
 // ErrDiscoveryFailed is returned by AddAccountByAddress when no servers were
 // found for the address: the client asks for them instead.
 var ErrDiscoveryFailed = fmt.Errorf("auth: no mail servers found for the address")

@@ -110,7 +110,7 @@ func TestNoPassword(t *testing.T) {
 		ResetAvailable:             true,
 		ResetPasswordFunc:          func(auth.PasswordReset) error { return auth.ErrNoPassword },
 		ConfirmRecoveryAddressFunc: func(string) error { return auth.ErrNoPassword },
-	}, false, nil)
+	}, false, nil, nil)
 	for path, body := range map[string]string{
 		"/api/v1/auth/password/reset":           `{"token":"t","newPassword":"x"}`,
 		"/api/v1/auth/recovery-address/confirm": `{"token":"t"}`,

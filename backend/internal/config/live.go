@@ -23,6 +23,10 @@ type Overrides struct {
 	Webmail     *string
 	SystemMail  *SystemMail
 	AdminHosts  *[]string
+	// ExternalAccounts are the outside services the admin app set; each
+	// one it names wins over the file's for that service, the others keep
+	// the file's. Nil sets none.
+	ExternalAccounts ExternalAccounts
 }
 
 // AssistantAccess is who may use assistants: the switch and the lists.
@@ -127,6 +131,7 @@ func (o Overrides) clone() Overrides {
 		hosts := slices.Clone(*o.AdminHosts)
 		o.AdminHosts = &hosts
 	}
+	o.ExternalAccounts = o.ExternalAccounts.clone()
 	return o
 }
 

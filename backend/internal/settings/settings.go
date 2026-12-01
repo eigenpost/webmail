@@ -23,7 +23,7 @@ import (
 // Keys lists every setting, in the order the admin app shows them.
 var Keys = []string{
 	config.KeySignIn, config.KeyAddAccount, config.KeyAssistants, config.KeyMailServers,
-	config.KeyWebmail, config.KeySystemMail, config.KeyAdminHosts,
+	config.KeyExternalAccounts, config.KeyWebmail, config.KeySystemMail, config.KeyAdminHosts,
 }
 
 // SealedColumn is where the system mailbox's password is kept, sealed with
@@ -232,6 +232,10 @@ func (s *Store) entry(key string) Entry {
 		if !dashboard {
 			value = AdminHosts{Hosts: orEmpty(s.file.FileAdminHosts())}
 		}
+	case config.KeyExternalAccounts:
+		// Every service, each as in force: the admin app's over the
+		// file's over the default.
+		value = externalAccountsOf(s.file)
 	}
 	return Entry{Value: value, Source: source, FileSet: s.file.FileSets(key)}
 }
@@ -248,14 +252,21 @@ func (s *Store) Put(ctx context.Context, key string, body []byte, adminID string
 	if err != nil {
 		return Entry{}, err
 	}
-	value, err := json.Marshal(p.value)
-	if err != nil {
-		return Entry{}, fmt.Errorf("settings: encode: %w", err)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.rows == nil {
 		return Entry{}, ErrNoDatabase
+	}
+	if key == config.KeyExternalAccounts {
+		// The services sent replace those; the others the admin app set
+		// stay as they were.
+		if kept, ok := s.values[key].(externalAccounts); ok {
+			p = mergeExternalAccounts(kept, p.value.(externalAccounts))
+		}
+	}
+	value, err := json.Marshal(p.value)
+	if err != nil {
+		return Entry{}, fmt.Errorf("settings: encode: %w", err)
 	}
 	row := Row{Key: key, Value: value, UpdatedBy: adminID}
 	if key == config.KeySystemMail {

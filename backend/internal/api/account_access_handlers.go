@@ -27,15 +27,28 @@ func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) 
 // following the links Imapio mails. A link's token travels in the body, never the URL.
 // providers returns the sign-in providers set up now, listed by
 // GET /api/v1/auth/options; nil for none. An administrator can change them
-// at any time, so they are read on every request.
-func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers func() []string, trustProxy ...netip.Prefix) http.Handler {
+// at any time, so they are read on every request. rules narrows them to
+// those that may sign in at the request's host and those that may be added;
+// nil narrows nothing.
+func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers func() []string, rules ExternalAccountRules, trustProxy ...netip.Prefix) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/auth/options", func(w http.ResponseWriter, r *http.Request) {
 		listed := []string{}
 		if providers != nil {
 			listed = append(listed, providers()...)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"forgotPassword": service.PasswordResetAvailable(), "providers": listed})
+		signIn, addAccount := []string{}, []string{}
+		for _, name := range listed {
+			if rules == nil || rules.MaySignIn(name, r.Host) {
+				signIn = append(signIn, name)
+			}
+			if rules == nil || rules.MayAdd(name) {
+				addAccount = append(addAccount, name)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"forgotPassword": service.PasswordResetAvailable(), "providers": listed, "signIn": signIn, "addAccount": addAccount,
+		})
 	})
 	mux.HandleFunc("POST /api/v1/auth/password/forgot", handleForgotPassword(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/password/reset", handleResetPassword(service, trustProxy))

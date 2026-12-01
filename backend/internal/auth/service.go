@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"log/slog"
 	"net/netip"
 	"sync"
 	"time"
@@ -474,6 +475,8 @@ type service struct {
 	// addAccountLists are the operator's add-account lists,
 	// checked only when a mailbox is added. nil lets every mailbox be added.
 	addAccountLists AddAccountLists
+	// external are the rules for outside mail services; nil allows all.
+	external ExternalAccounts
 
 	// signInLimit/twoFactorLimit slow repeated failures.
 	// nil limits nothing.
@@ -589,6 +592,44 @@ func WithAddAccountLists(l AddAccountLists) ServiceOption {
 // block entry matches everything (the matcher's rule, config.AccessList).
 func (s *service) addAccountAllowed(mailbox string) bool {
 	return s.addAccountLists == nil || s.addAccountLists.AddAccountAllowed(mailbox)
+}
+
+// ExternalAccounts decides what accounts at outside mail services (Gmail,
+// Yahoo and the like) may do here. external.Policy implements it. Besides
+// memory it may ask DNS for the address's MX, only when a rule could refuse.
+type ExternalAccounts interface {
+	// SignInAllowed reports whether address may sign in with a password at
+	// host (the request's, "" when not from a browser).
+	SignInAllowed(ctx context.Context, address, host string) bool
+	// AddRefused is the service whose rule refuses adding address, "" for
+	// none.
+	AddRefused(ctx context.Context, address string) string
+}
+
+// WithExternalAccounts sets the outside services' rules Login, AddAccount
+// and AddAccountByAddress check, beside the lists. Accounts already added
+// and sessions already open are never checked again.
+func WithExternalAccounts(e ExternalAccounts) ServiceOption {
+	return func(s *service) { s.external = e }
+}
+
+// externalSignInAllowed reports whether the outside services' rules let addr
+// sign in at host.
+func (s *service) externalSignInAllowed(ctx context.Context, addr, host string) bool {
+	return s.external == nil || s.external.SignInAllowed(ctx, addr, host)
+}
+
+// externalAddRefused is the error for adding mailbox when an outside
+// service's rule refuses it, nil when none does.
+func (s *service) externalAddRefused(ctx context.Context, mailbox string) error {
+	if s.external == nil {
+		return nil
+	}
+	if name := s.external.AddRefused(ctx, mailbox); name != "" {
+		slog.Default().InfoContext(ctx, "auth: add account refused: the service is turned off for adding", "service", name, "domain", domainOf(mailbox))
+		return &ErrExternalAccountOff{Service: name}
+	}
+	return nil
 }
 
 // ServerResolver finds the mail servers for an address. internal/discovery's
