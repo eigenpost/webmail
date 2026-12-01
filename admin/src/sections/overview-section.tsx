@@ -402,6 +402,26 @@ function useNextSteps(): Step[] | null {
   // Two-factor is set up in the webmail's own settings; the admin app has no page for it.
   const webmail = (webmailUrl || app?.webmailUrl || '').replace(/\/+$/, '')
   const steps: Step[] = []
+  // The webmail's address first: two-factor is set up in the webmail, so it needs it.
+  if (settings.data !== null) {
+    steps.push({
+      id: 'webmail',
+      done: webmailUrl !== '',
+      label: t('admin.overview.step.webmail'),
+      why: t('admin.overview.step.webmailWhy'),
+      action: t('admin.overview.step.webmailAction'),
+      to: '/settings/mail',
+    })
+  }
+  steps.push({
+    id: 'twoFactor',
+    done: session.twoFactorEnabled,
+    label: t('admin.overview.step.twoFactor'),
+    why: webmail ? t('admin.overview.step.twoFactorWhy') : t('admin.overview.step.twoFactorNoWebmail'),
+    action: t('admin.overview.step.twoFactorAction'),
+    to: webmail ? `${webmail}/settings/security` : null,
+    external: true,
+  })
   if (brands.data !== null) {
     steps.push({
       id: 'brand',
@@ -422,30 +442,11 @@ function useNextSteps(): Step[] | null {
       to: '/providers',
     })
   }
-  steps.push({
-    id: 'twoFactor',
-    done: session.twoFactorEnabled,
-    label: t('admin.overview.step.twoFactor'),
-    why: webmail ? t('admin.overview.step.twoFactorWhy') : t('admin.overview.step.twoFactorNoWebmail'),
-    action: t('admin.overview.step.twoFactorAction'),
-    to: webmail ? `${webmail}/settings/security` : null,
-    external: true,
-  })
-  if (settings.data !== null) {
-    steps.push({
-      id: 'webmail',
-      done: webmailUrl !== '',
-      label: t('admin.overview.step.webmail'),
-      why: t('admin.overview.step.webmailWhy'),
-      action: t('admin.overview.step.webmailAction'),
-      to: '/settings/mail',
-    })
-  }
   return steps
 }
 
 const SKIPPED_KEY = 'imapio-admin-skipped-steps'
-const STEP_IDS: readonly StepId[] = ['brand', 'providers', 'twoFactor', 'webmail']
+const STEP_IDS: readonly StepId[] = ['webmail', 'twoFactor', 'brand', 'providers']
 
 /** The steps skipped on this device. Blocked storage only means they show again on the next visit. */
 function readSkipped(): StepId[] {
