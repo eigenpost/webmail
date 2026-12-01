@@ -416,3 +416,8 @@ The page reads the token from the fragment, removes it from the address bar, and
 
 System mail's sender name, look and language are in [pages-and-branding.md](pages-and-branding.md#system-mail) and
 [preferences.md](preferences.md#system-mail).
+
+**Features on servers without Sieve.** An account whose server offers no ManageSieve (none configured and none
+found) reports `features: {"filters": false, "autoReply": false, "reason": "server"}`, whatever server it is,
+so the Filters and Auto-reply pages show disabled with the reason rather than failing.
+

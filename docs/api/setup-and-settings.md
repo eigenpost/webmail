@@ -91,4 +91,11 @@ bundled server.
   first administrator's server takes (the bundled server's, else `null` when unknown).
 - **No sign-in for Imapio's sender:** `PUT settings/systemMail` with `username: ""` and `password: ""` means the
   server takes mail without signing in; the stored password is removed. Leaving `password` out keeps it.
+- **Nothing found:** `POST setup/server` with a domain that discovery finds nothing for answers `404 not_found`,
+  as `settings/mailServers/find` does; `422 mail_server_unreachable` is only for a server found but not
+  answering.
+- **Setup's allow list:** during setup, `PUT settings/signIn` with an empty `allow` answers `400
+  invalid_request` with `field: "allow"`.
+- **Brands without a bundled server:** any plain domain in `signIn.allow` (no wildcard, not an address) can be
+  branded, besides the bundled server's domains and `servers`/`mailServers.domains` entries.
 
