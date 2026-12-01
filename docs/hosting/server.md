@@ -27,11 +27,23 @@ As root, on the server:
 sh install.sh
 ```
 
-It asks for the mail domain, the mail host and the administrator's address, checks port 25 and reverse
-DNS and says what it found, then prints the DNS records to set and the administrator's one-time password.
-Set the records at your DNS provider; certificates follow within a minute of them resolving.
+It asks two things, the mail domain and the mail host (`mail.<domain>` by default), checks port 25 and
+reverse DNS and says what it found, then prints the DNS records to set and a setup link,
+`https://<mail host>/setup?code=…`. Set the records at your DNS provider; certificates follow within a
+minute of them resolving.
 
-Sign in at `https://<mail host>` with the administrator's address. **Settings → Administration** then has:
+Open the link. The browser does the rest: the first administrator's mailbox and password, who may sign
+in, the admin app's addresses (any names, on any domain; each gets its certificate through mox, once its
+record points at the server) and the brand. The code works for that one setup; a restart of the webmail
+replaces it, and running the install again prints the current one. Once setup is finished the link
+answers nothing.
+
+For an unattended install, `--admin alice@example.com` names the first administrator instead: the
+install prints that mailbox's one-time password, the admin app answers at `admin.<domain>` (or the
+`--admin-host` names) and there is no browser setup.
+
+Administrators sign in to the admin app at its addresses. More addresses are added there, under
+**Settings**; it also has:
 
 - **Domains:** add more, with each domain's records split into type, name and value, and the server's
   checks of what's set.
@@ -45,8 +57,8 @@ interface for Imapio to manage them.
 
 ## Upgrade
 
-Run `install.sh` again from a newer release. It updates the pinned versions and restarts; everything it
-generated stays.
+Run `install.sh` again from a newer release. It asks nothing, updates the pinned versions and restarts;
+everything it generated stays, and once setup is finished it prints no code.
 
 ## Limits
 
