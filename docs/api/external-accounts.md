@@ -113,8 +113,9 @@ Domains a brand can be given to: `example.org`, `example.net`.
 
 The sign-in and add-account lists can rule a whole service out: a list whose `allow` is not empty and holds only
 plain domains and addresses (no `*` in them), none of whose domains belongs to the service (by its domains, and
-MX for Google and Microsoft), admits none of its addresses; a `block` entry that is one of the service's domains
-(or `*`) refuses it. Then:
+MX for Google and Microsoft), admits none of its addresses; a `block` holding `*` refuses every one. (Blocking
+some of a service's domains doesn't rule it out: its other domains, and for Google and Microsoft any company
+domain they host, still pass.) Then:
 
 - `GET /api/v1/auth/options` leaves the provider out of `signIn` (sign-in lists) or `addAccount` (add-account
   lists), so its button is disabled with "Not available here" / "Turned off by your administrator";
