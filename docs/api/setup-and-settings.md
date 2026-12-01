@@ -34,7 +34,7 @@ default. `400 invalid_request` with `field`. Changes apply within a second, no r
 | `mailServers` | `{default: server \| null, domains: [{domain, server}]}`, server `{imap: {host, port, tls}, smtp: {host, port, tls}, sieve: {host, port, tls} \| null}` |
 | `webmail` | `{url}` (absolute `https`, `http` only for `localhost`) |
 | `systemMail` | `{address, smtp: {host, port, tls}, username, passwordSet}`; `PUT` takes `password` (omitted keeps the stored one), never answers it |
-| `adminHosts` | `{hosts: [name]}`; on the bundled server each is added to mox's web server, which gets its certificate |
+| `adminHosts` | `{hosts: [name]}` (host names or IP addresses, the latter for reaching the admin app by address); on the bundled server each is added to mox's web server, which gets its certificate |
 
 `POST /api/v1/admin/settings/mailServers/test` with a server → `{ok, which: null\|"imap"\|"smtp"\|"sieve"}`.
 
@@ -47,7 +47,10 @@ default. `400 invalid_request` with `field`. Changes apply within a second, no r
 
 ## Bundled-only pages on other servers
 
-`GET /api/v1/admin/app` gains `bundled: bool`. The mail routes keep answering `404 not_found` without a
+`GET /api/v1/admin/app` gains `bundled: bool` and `publicAddresses: {ipv4: string|null, ipv6: string|null}`,
+the server's own public addresses for the records an admin host needs (from the bundled server's
+configuration, else the operator's setting or what the server's outgoing interface reports); `GET
+/api/v1/setup` carries the same `publicAddresses`. The mail routes keep answering `404 not_found` without a
 bundled server.
 
 ## Answers in detail
