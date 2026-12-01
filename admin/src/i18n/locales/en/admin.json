@@ -587,7 +587,7 @@
   "admin.setup.administrator.signInTitle": "Sign in as administrator",
   "admin.setup.administrator.create": "Create administrator",
   "admin.setup.administrator.creating": "Creating…",
-  "admin.setup.administrator.addressInvalid": "Not a valid address.",
+  "admin.setup.administrator.addressInvalid": "Enter a full address with a domain, like you@example.org.",
   "admin.setup.administrator.passwordNeeded": "Enter a password.",
   "admin.setup.administrator.minLength_one": "at least {{count}} character",
   "admin.setup.administrator.minLength_other": "at least {{count}} characters",
