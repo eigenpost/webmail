@@ -81,4 +81,14 @@ bundled server.
 - **Admin hosts on the bundled server** get a forward in mox's web server shaped as the install writes it;
   hosts no longer listed are removed from it. Without the install's forward to copy, `400` with `field:
   "hosts"`.
+- **Admin host check:** `POST /api/v1/admin/settings/adminHosts/check` `{hosts: [name]}` → `[{host, ok,
+  addresses: [ip]}]`: what each name resolves to in public DNS (A and AAAA), `ok` when one of them is one of
+  the server's `publicAddresses`. Resolved by the server, a few seconds at most; up to 20 names.
+- **Finding a server in Settings:** `POST /api/v1/admin/settings/mailServers/find` `{domain}` → a server as
+  in `mailServers` (`sieve` null when none), found the way setup finds one; `422 mail_server_unreachable`
+  with `which` when found but not answering, `404 not_found` when nothing is found.
+- **Password rules before submit:** `GET /api/v1/setup` carries `passwordMinLength`, the shortest password the
+  first administrator's server takes (the bundled server's, else `null` when unknown).
+- **No sign-in for Imapio's sender:** `PUT settings/systemMail` with `username: ""` and `password: ""` means the
+  server takes mail without signing in; the stored password is removed. Leaving `password` out keeps it.
 
