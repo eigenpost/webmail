@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/imapio/webmail/backend/internal/mailadmin"
@@ -137,5 +138,81 @@ func TestMoxAdminHostsAddressesWithoutWebmail(t *testing.T) {
 	m := newMox(t, fake.URL, moxtest.Password)
 	if err := m.SetAdminHosts(context.Background(), []string{"192.0.2.10"}); err != nil {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// withRedirect is webmailConf with a whole-domain redirect, as mox reads it
+// back: in WebDNSDomainRedirects only.
+var withRedirect = strings.Replace(webmailConf, `"WebDNSDomainRedirects":[]`,
+	`"WebDNSDomainRedirects":[[{"ASCII":"old.example.com","Unicode":""},{"ASCII":"www.example.com","Unicode":""}]]`, 1)
+
+type redirectView struct{ ASCII, Unicode string }
+
+func redirects(t *testing.T, conf json.RawMessage) [][2]redirectView {
+	t.Helper()
+	var c struct{ WebDNSDomainRedirects [][2]redirectView }
+	if err := json.Unmarshal(conf, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c.WebDNSDomainRedirects
+}
+
+// mox gives the redirects back in one form and takes them in another; saving
+// admin hosts keeps every one.
+func TestMoxAdminHostsKeepsRedirects(t *testing.T) {
+	fake := moxtest.New(t)
+	fake.SetWebserver(withRedirect)
+	m := newMox(t, fake.URL, moxtest.Password)
+	ctx := context.Background()
+	want := [][2]redirectView{{{ASCII: "old.example.com"}, {ASCII: "www.example.com"}}}
+	if err := m.SetAdminHosts(ctx, []string{"admin.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := redirects(t, fake.Webserver()); !reflect.DeepEqual(got, want) {
+		t.Errorf("redirects after adding = %v, want %v", got, want)
+	}
+	if err := m.SetAdminHosts(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := redirects(t, fake.Webserver()); !reflect.DeepEqual(got, want) {
+		t.Errorf("redirects after removing = %v, want %v", got, want)
+	}
+}
+
+// A host mox already serves as another site isn't taken over, whatever its
+// case; the webmail's own host is Imapio's, so it may be an admin host too.
+func TestMoxAdminHostsInUse(t *testing.T) {
+	site := strings.Replace(withRedirect, `"WebHandlers":[`,
+		`"WebHandlers":[{"LogName":"site-blog.example.org","Domain":"Blog.example.org","PathRegexp":"^/","DontRedirectPlainHTTP":false,"Compress":false,
+		 "WebStatic":{"StripPrefix":"","Root":"/sites/blog","ListFiles":false,"ContinueNotFound":false,"ResponseHeaders":null},
+		 "WebRedirect":null,"WebForward":null,"WebInternal":null,"Name":"","DNSDomain":{"ASCII":"blog.example.org","Unicode":""}},`, 1)
+	for _, tc := range []struct {
+		name  string
+		hosts []string
+		used  string
+	}{
+		{"handler", []string{"admin.example.com", "blog.example.org"}, "blog.example.org"},
+		{"operator's handler", []string{"www.example.com"}, "www.example.com"},
+		{"redirect", []string{"old.example.com"}, "old.example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := moxtest.New(t)
+			fake.SetWebserver(site)
+			m := newMox(t, fake.URL, moxtest.Password)
+			var inUse *mailadmin.ErrHostInUse
+			if err := m.SetAdminHosts(context.Background(), tc.hosts); !errors.As(err, &inUse) || inUse.Host != tc.used {
+				t.Fatalf("err = %v, want %s in use", err, tc.used)
+			}
+			if fake.Calls("WebserverConfigSave") != 0 {
+				t.Error("saved a host in use")
+			}
+		})
+	}
+
+	fake := moxtest.New(t)
+	fake.SetWebserver(site)
+	m := newMox(t, fake.URL, moxtest.Password)
+	if err := m.SetAdminHosts(context.Background(), []string{"mail.example.com", "www.example.net"}); err != nil {
+		t.Fatalf("the webmail's host and a free one: %v", err)
 	}
 }

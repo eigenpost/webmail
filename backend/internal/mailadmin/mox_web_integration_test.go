@@ -5,6 +5,7 @@ package mailadmin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -12,8 +13,23 @@ import (
 	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
 )
 
+// asSaved is a configuration as mox read it back, ready to save again: its
+// redirects copied into the form a save takes them in.
+func asSaved(t *testing.T, read json.RawMessage) map[string]json.RawMessage {
+	t.Helper()
+	var conf map[string]json.RawMessage
+	if err := json.Unmarshal(read, &conf); err != nil {
+		t.Fatal(err)
+	}
+	if err := keepRedirects(conf); err != nil {
+		t.Fatal(err)
+	}
+	return conf
+}
+
 // The admin hosts against a real mox: it takes the handlers as Imapio writes
-// them, and the configuration goes back as it was when the test ends.
+// them, keeps the whole-domain redirects, refuses a redirected host, and the
+// configuration goes back as it was when the test ends.
 func TestMoxAdminHosts_Real(t *testing.T) {
 	server := moxtest.Real(t)
 	m, err := NewMox(server.AdminURL, server.AdminPassword)
@@ -31,16 +47,23 @@ func TestMoxAdminHosts_Real(t *testing.T) {
 			t.Errorf("read the web server to restore it: %v", err)
 			return
 		}
-		if err := m.call(context.Background(), "WebserverConfigSave", []any{now, original}, nil); err != nil {
+		if err := m.call(context.Background(), "WebserverConfigSave", []any{now, asSaved(t, original)}, nil); err != nil {
 			t.Errorf("restore the web server: %v", err)
 		}
 	})
 
-	// The webmail's handler, as the install writes it.
-	var conf map[string]json.RawMessage
-	if err := json.Unmarshal(original, &conf); err != nil {
+	// The webmail's handler, as the install writes it, and a redirect beside
+	// those already there.
+	conf := asSaved(t, original)
+	var redirects [][2]string
+	if err := json.Unmarshal(conf["WebDomainRedirects"], &redirects); err != nil {
 		t.Fatal(err)
 	}
+	withRedirect, err := json.Marshal(append(redirects, [2]string{"redirect.example.com", "mail.example.com"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf["WebDomainRedirects"] = withRedirect
 	var list []json.RawMessage
 	if err := decodeNullable(conf["WebHandlers"], &list); err != nil {
 		t.Fatal(err)
@@ -64,7 +87,24 @@ func TestMoxAdminHosts_Real(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := m.call(ctx, "WebserverConfigSave", []any{original, json.RawMessage(next)}, nil); err != nil {
-		t.Fatalf("add the webmail's handler: %v", err)
+		t.Fatalf("add the webmail's handler and a redirect: %v", err)
+	}
+	redirected := func() bool {
+		t.Helper()
+		var c struct{ WebDNSDomainRedirects [][2]struct{ ASCII string } }
+		if err := m.call(ctx, "WebserverConfig", nil, &c); err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(c.WebDNSDomainRedirects, func(r [2]struct{ ASCII string }) bool {
+			return r[0].ASCII == "redirect.example.com" && r[1].ASCII == "mail.example.com"
+		})
+	}
+	if !redirected() {
+		t.Fatal("mox didn't keep the test's redirect")
+	}
+	var inUse *ErrHostInUse
+	if err := m.SetAdminHosts(ctx, []string{"redirect.example.com"}); !errors.As(err, &inUse) {
+		t.Fatalf("a redirected host: err = %v, want it in use", err)
 	}
 
 	if err := m.SetAdminHosts(ctx, []string{"admin.example.com", "manage.example.org"}); err != nil {
@@ -93,11 +133,17 @@ func TestMoxAdminHosts_Real(t *testing.T) {
 	if got, err := m.AdminHosts(ctx); err != nil || !reflect.DeepEqual(got, []string{"manage.example.org"}) {
 		t.Fatalf("AdminHosts = %v, %v", got, err)
 	}
+	if !redirected() {
+		t.Error("saving admin hosts removed the redirect")
+	}
 	if err := m.SetAdminHosts(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := m.AdminHosts(ctx); err != nil || len(got) != 0 {
 		t.Fatalf("AdminHosts = %v, %v", got, err)
+	}
+	if !redirected() {
+		t.Error("removing admin hosts removed the redirect")
 	}
 	if err := m.call(ctx, "WebserverConfig", nil, &saved); err != nil {
 		t.Fatal(err)

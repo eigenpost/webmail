@@ -19,6 +19,7 @@ code where it has one, else `message`.
 | `domain_not_empty` | 409 | Removing a domain that still has mailboxes |
 | `last_administrator` | 409 | Deleting the caller's own mailbox when it is the last administrator's |
 | `confirm_mismatch` | 400 | Deleting a mailbox without its address typed as `confirm` |
+| `host_in_use` | 409 | `PUT admin/settings/adminHosts` names a host the bundled mail server's web server already serves as another site (a handler for that domain that isn't Imapio's, or a whole-domain redirect); carries `field` (`hosts[i]`) and nothing is saved |
 | `import_running` | 409 | Starting an import while another runs ([moving-in.md](moving-in.md)) |
 | `provider_test_failed` | 422 | Saving sign-in provider settings that the provider refuses; `problem` is `client_id`, `secret` or `unreachable` |
 | `unsupported_extension` | 404 | The server lacks a capability the action needs (for example no UIDPLUS for a safe single-message delete, no ManageSieve, live updates turned off). `422` on `PUT .../auto-reply` |

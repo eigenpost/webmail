@@ -34,7 +34,7 @@ default. `400 invalid_request` with `field`. Changes apply within a second, no r
 | `mailServers` | `{default: server \| null, domains: [{domain, server}]}`, server `{imap: {host, port, tls}, smtp: {host, port, tls}, sieve: {host, port, tls} \| null}` |
 | `webmail` | `{url}` (absolute `https`, `http` only for `localhost`) |
 | `systemMail` | `{address, smtp: {host, port, tls}, username, passwordSet}`; `PUT` takes `password` (omitted keeps the stored one), never answers it |
-| `adminHosts` | `{hosts: [name]}` (host names or IP addresses, the latter for reaching the admin app by address); on the bundled server each is added to mox's web server, which gets its certificate |
+| `adminHosts` | `{hosts: [name]}` (host names or IP addresses, the latter for reaching the admin app by address); on the bundled server each is added to mox's web server, which gets its certificate; a host mox already serves as another site (a handler that isn't Imapio's, or a domain redirect) is refused with `409 host_in_use` and `field: "hosts[i]"` |
 
 `POST /api/v1/admin/settings/mailServers/test` with a server → `{ok, which: null\|"imap"\|"smtp"\|"sieve"}`.
 

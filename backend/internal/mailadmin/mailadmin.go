@@ -28,6 +28,16 @@ type ErrRejected struct {
 
 func (e *ErrRejected) Error() string { return "mailadmin: rejected: " + e.Reason }
 
+// ErrHostInUse means the web server already serves Host as another site, so
+// it can't also be the admin app's.
+type ErrHostInUse struct {
+	Host string
+}
+
+func (e *ErrHostInUse) Error() string {
+	return "mailadmin: host already serves another site: " + e.Host
+}
+
 // ErrUnavailable means the server gave no usable answer, so nothing is known to
 // have changed.
 type ErrUnavailable struct {

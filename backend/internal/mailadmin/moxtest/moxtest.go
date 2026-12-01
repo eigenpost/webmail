@@ -350,26 +350,74 @@ func (s *Server) Webserver() json.RawMessage {
 	return append(json.RawMessage(nil), s.webserver...)
 }
 
+// webserverConfig answers as mox does: the whole-domain redirects only as
+// WebDNSDomainRedirects, with WebDomainRedirects, the form a save takes them
+// in, always null.
 func (s *Server) webserverConfig(params) (any, *refusal) {
 	return s.webserver, nil
 }
 
-// webserverConfigSave saves the new configuration only when the old one is
-// what the server has, as mox does.
+// webserverConfigSave saves the new configuration only when the old one's
+// redirects and handlers are what the server has, as mox does. Like mox it
+// takes the redirects from the new configuration's WebDomainRedirects alone,
+// so a save that leaves them out removes them.
 func (s *Server) webserverConfigSave(p params) (any, *refusal) {
-	same, err := sameJSON(p[0], s.webserver)
-	if err != nil {
+	var oldConf, current, newConf map[string]json.RawMessage
+	if err := json.Unmarshal(p[0], &oldConf); err != nil {
 		return nil, &refusal{"sherpa:badParams", "bad oldConf"}
 	}
-	if !same {
-		return nil, userError("config has changed")
+	if err := json.Unmarshal(s.webserver, &current); err != nil {
+		return nil, &refusal{"server:error", "bad stored config"}
 	}
-	var next any
-	if err := json.Unmarshal(p[1], &next); err != nil {
+	for _, key := range []string{"WebDNSDomainRedirects", "WebHandlers"} {
+		same, err := sameJSON(orNull(oldConf[key]), orNull(current[key]))
+		if err != nil {
+			return nil, &refusal{"sherpa:badParams", "bad oldConf"}
+		}
+		if !same {
+			return nil, userError("config has changed")
+		}
+	}
+	if err := json.Unmarshal(p[1], &newConf); err != nil {
 		return nil, &refusal{"sherpa:badParams", "bad newConf"}
 	}
-	s.webserver = append(json.RawMessage(nil), p[1]...)
+	var names [][2]string
+	if raw := newConf["WebDomainRedirects"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &names); err != nil {
+			return nil, &refusal{"sherpa:badParams", "bad newConf"}
+		}
+	}
+	type domain struct{ ASCII, Unicode string }
+	redirects := [][2]domain{}
+	seen := map[string]bool{}
+	for _, r := range names {
+		from := strings.ToLower(r[0])
+		if seen[from] {
+			return nil, userError("checking redirect %s: already present", r[0])
+		}
+		seen[from] = true
+		redirects = append(redirects, [2]domain{{ASCII: from}, {ASCII: strings.ToLower(r[1])}})
+	}
+	slices.SortFunc(redirects, func(a, b [2]domain) int { return strings.Compare(a[0].ASCII, b[0].ASCII) })
+	handlers := orNull(newConf["WebHandlers"])
+	saved, err := json.Marshal(map[string]any{
+		"WebDNSDomainRedirects": redirects,
+		"WebDomainRedirects":    nil,
+		"WebHandlers":           handlers,
+	})
+	if err != nil {
+		return nil, &refusal{"server:error", err.Error()}
+	}
+	s.webserver = saved
 	return s.webserver, nil
+}
+
+// orNull is raw, or JSON null when it is missing.
+func orNull(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return json.RawMessage("null")
+	}
+	return raw
 }
 
 // sameJSON reports whether a and b hold the same value.

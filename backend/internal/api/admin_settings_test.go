@@ -372,6 +372,23 @@ func TestSettingsAdminHosts(t *testing.T) {
 	f.fake.SetDown(false)
 	f.expect("DELETE", "/api/v1/admin/settings/adminHosts", "", 200, "")
 
+	// A host that is already another site on mox, or redirected whole, is
+	// refused, pointing at the entry as sent; nothing is kept.
+	f.fake.SetWebserver(`{"WebDNSDomainRedirects":[[{"ASCII":"old.example.com","Unicode":""},{"ASCII":"mail.example.com","Unicode":""}]],"WebDomainRedirects":null,"WebHandlers":[
+		{"LogName":"site-blog.example.org","Domain":"blog.example.org","PathRegexp":"^/","WebStatic":{"Root":"/sites/blog"},"DNSDomain":{"ASCII":"blog.example.org","Unicode":""}},
+		{"LogName":"imapio","Domain":"mail.example.com","PathRegexp":"^/","WebForward":{"StripPath":false,"URL":"http://127.0.0.1:8090/","ResponseHeaders":null}}]}`)
+	for body, field := range map[string]string{
+		`{"hosts":["admin.example.net","Blog.example.org."]}`: "hosts[1]",
+		`{"hosts":["old.example.com"]}`:                       "hosts[0]",
+	} {
+		if out := f.expect("PUT", "/api/v1/admin/settings/adminHosts", body, 409, "host_in_use"); out["field"] != field {
+			t.Errorf("PUT %s = %v, want field %s", body, out, field)
+		}
+	}
+	if f.cfg.IsAdminHost("admin.example.net") || f.cfg.IsAdminHost("blog.example.org") || strings.Contains(string(f.fake.Webserver()), "imapio-admin-") {
+		t.Errorf("a refused list was kept: %s", f.fake.Webserver())
+	}
+
 	// A web server with nothing for the webmail to copy refuses, naming the hosts.
 	f.fake.SetWebserver(`{"WebDNSDomainRedirects":[],"WebDomainRedirects":null,"WebHandlers":[]}`)
 	if out := f.expect("PUT", "/api/v1/admin/settings/adminHosts", `{"hosts":["admin.example.net"]}`, 400, "invalid_request"); out["field"] != "hosts" {

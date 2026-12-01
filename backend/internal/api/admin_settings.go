@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -170,6 +171,14 @@ func (d SettingsAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 				writeInvalid(w, "hosts", rejected.Reason)
 				return
 			}
+			var inUse *mailadmin.ErrHostInUse
+			if errors.As(err, &inUse) {
+				writeJSON(w, http.StatusConflict, map[string]any{
+					"error": "host_in_use", "field": hostField(v.Hosts, inUse.Host),
+					"message": inUse.Host + " is already another site on the mail server.",
+				})
+				return
+			}
 			writeMailAdminError(w, r, err)
 			return
 		}
@@ -184,6 +193,18 @@ func (d SettingsAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 		d.Changed(r.Context(), key)
 	}
 	writeJSON(w, http.StatusOK, entry)
+}
+
+// hostField names the entry of the hosts as sent that stands for host once
+// checked, so the refusal points at what the admin typed; "hosts" when none
+// does.
+func hostField(sent []string, host string) string {
+	for i, h := range sent {
+		if checked, err := config.NewAdminHosts([]string{h}); err == nil && slices.Contains(checked, host) {
+			return fmt.Sprintf("hosts[%d]", i)
+		}
+	}
+	return "hosts"
 }
 
 // remove puts the file's value, or the default, back in force; it answers

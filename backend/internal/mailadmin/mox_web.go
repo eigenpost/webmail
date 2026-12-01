@@ -18,12 +18,45 @@ const (
 	adminHandlerPrefix = "imapio-admin-"
 )
 
+// dnsDomain is a domain as mox's admin API gives it: its ASCII form, and its
+// Unicode form when that differs.
+type dnsDomain struct {
+	ASCII   string
+	Unicode string
+}
+
+// name is the domain as mox writes it in its configuration: the Unicode form
+// when there is one.
+func (d dnsDomain) name() string {
+	if d.Unicode != "" {
+		return d.Unicode
+	}
+	return d.ASCII
+}
+
+// is reports whether d is host, in either form and any case.
+func (d dnsDomain) is(host string) bool {
+	return strings.EqualFold(d.ASCII, host) || d.Unicode != "" && strings.EqualFold(d.Unicode, host)
+}
+
 // webHandler is the part of a mox web handler Imapio reads; the rest is kept
 // as mox gave it.
 type webHandler struct {
 	LogName    string
 	Domain     string
+	DNSDomain  dnsDomain
 	WebForward json.RawMessage
+}
+
+// imapios reports whether the handler is one Imapio writes: the webmail's or
+// an admin host's.
+func (h webHandler) imapios() bool {
+	return h.LogName == webmailHandler || strings.HasPrefix(h.LogName, adminHandlerPrefix)
+}
+
+// serves reports whether the handler answers for host.
+func (h webHandler) serves(host string) bool {
+	return strings.EqualFold(h.Domain, host) || h.DNSDomain.is(host)
 }
 
 // SetAdminHosts makes mox's web server serve exactly hosts as the admin
@@ -32,7 +65,9 @@ type webHandler struct {
 // Imapio didn't write are left as they are. mox saves the change only if
 // nothing else changed its configuration meanwhile. An IP address gets no
 // handler: mox matches handlers by domain name only, and has no certificate
-// to get for an address.
+// to get for an address. A host mox already serves as another site, by a
+// handler Imapio didn't write or a whole-domain redirect, is refused with
+// ErrHostInUse and nothing is saved.
 func (m *Mox) SetAdminHosts(ctx context.Context, hosts []string) error {
 	var old json.RawMessage
 	if err := m.call(ctx, "WebserverConfig", nil, &old); err != nil {
@@ -46,15 +81,33 @@ func (m *Mox) SetAdminHosts(ctx context.Context, hosts []string) error {
 	if err := decodeNullable(conf["WebHandlers"], &handlers); err != nil {
 		return err
 	}
+	var redirects [][2]dnsDomain
+	if err := decodeNullable(conf["WebDNSDomainRedirects"], &redirects); err != nil {
+		return err
+	}
+	parsed := make([]webHandler, len(handlers))
+	for i, raw := range handlers {
+		if err := json.Unmarshal(raw, &parsed[i]); err != nil {
+			return &ErrUnavailable{Err: errors.New("WebserverConfig: unreadable handler")}
+		}
+	}
+	for _, host := range hosts {
+		if _, err := netip.ParseAddr(host); err == nil {
+			continue
+		}
+		other := slices.ContainsFunc(parsed, func(h webHandler) bool { return !h.imapios() && h.serves(host) })
+		redirected := slices.ContainsFunc(redirects, func(r [2]dnsDomain) bool { return r[0].is(host) })
+		if other || redirected {
+			return &ErrHostInUse{Host: host}
+		}
+	}
+
 	var template json.RawMessage
 	have := map[string]bool{}
 	kept := make([]json.RawMessage, 0, len(handlers))
 	changed := false
-	for _, raw := range handlers {
-		var h webHandler
-		if err := json.Unmarshal(raw, &h); err != nil {
-			return &ErrUnavailable{Err: errors.New("WebserverConfig: unreadable handler")}
-		}
+	for i, raw := range handlers {
+		h := parsed[i]
 		host, ours := strings.CutPrefix(h.LogName, adminHandlerPrefix)
 		switch {
 		case h.LogName == webmailHandler:
@@ -98,11 +151,37 @@ func (m *Mox) SetAdminHosts(ctx context.Context, hosts []string) error {
 		return err
 	}
 	conf["WebHandlers"] = list
+	if err := keepRedirects(conf); err != nil {
+		return err
+	}
 	next, err := json.Marshal(conf)
 	if err != nil {
 		return err
 	}
 	return m.call(ctx, "WebserverConfigSave", []any{old, json.RawMessage(next)}, nil)
+}
+
+// keepRedirects fills in conf's WebDomainRedirects, the whole-domain
+// redirects as mox takes them in a save, from WebDNSDomainRedirects, the form
+// it gives them out in. mox reads back only the latter, leaving the former
+// empty, and saves exactly the redirects a new configuration lists, so
+// without this a save would remove them all. The old configuration needs no
+// such care: mox compares only its WebDNSDomainRedirects and handlers.
+func keepRedirects(conf map[string]json.RawMessage) error {
+	var redirects [][2]dnsDomain
+	if err := decodeNullable(conf["WebDNSDomainRedirects"], &redirects); err != nil {
+		return err
+	}
+	names := make([][2]string, 0, len(redirects))
+	for _, r := range redirects {
+		names = append(names, [2]string{r[0].name(), r[1].name()})
+	}
+	raw, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	conf["WebDomainRedirects"] = raw
+	return nil
 }
 
 // AdminHosts lists the hosts mox's web server serves the admin app at.
