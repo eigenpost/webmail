@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: imapio/mox
-          ref: 48bfdc06b982cc63267149637b424d0183e82349
+          ref: 771e1b4f0576e0c151db169fbac1a15bf1d23e60
           path: mox-src
       - name: Build Imapio's mox
         run: make mox-image MOX_SRC=mox-src

@@ -21,15 +21,19 @@ services:
 
   dovecot:
     build: ../docker/dovecot
-    # A second user: go test runs packages at once, and the auto-reply tests'
-    # active script must not collide with internal/sieve's, which uses `test`.
+    # More users, since go test runs packages at once: the auto-reply tests'
+    # active script must not collide with internal/sieve's, which uses `test`,
+    # and the import counts a mailbox the auto-reply tests deliver into, so it
+    # copies from bob, whom nothing else touches.
     command:
       - bash
       - -c
       - |
-        echo 'alice:testpass:5000:5000::/srv/mail/alice::' >> /etc/dovecot/users
-        mkdir -p /srv/mail/alice/Maildir /srv/mail/alice/sieve
-        chown -R vmail:vmail /srv/mail/alice
+        for user in alice bob; do
+          echo "$$user:testpass:5000:5000::/srv/mail/$$user::" >> /etc/dovecot/users
+          mkdir -p /srv/mail/$$user/Maildir /srv/mail/$$user/sieve
+          chown -R vmail:vmail /srv/mail/$$user
+        done
         exec /usr/sbin/dovecot -F
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/4190"]
@@ -142,6 +146,7 @@ services:
       IMAPIO_TEST_SIEVE_USER: test
       IMAPIO_TEST_SIEVE_PASS: testpass
       IMAPIO_TEST_AUTOREPLY_USER: alice
+      IMAPIO_TEST_IMPORT_USER: bob
       IMAPIO_TEST_LMTP_PORT: "24"
       IMAPIO_TEST_DATABASE_URL: postgres://imapio:imapio@postgres:5432/imapio?sslmode=disable
     command: ["go", "test", "-race", "-count=1", "-tags", "integration", "./..."]

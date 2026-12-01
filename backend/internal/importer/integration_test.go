@@ -52,19 +52,22 @@ func TestImport_StalwartToMox_Integration(t *testing.T) {
 }
 
 // The same from Dovecot with a master user, when the test network's Dovecot
-// serves IMAP and names one: IMAPIO_TEST_DOVECOT_IMAP_PORT, and
-// IMAPIO_TEST_DOVECOT_MASTER as user:password.
+// serves IMAP and names one: IMAPIO_TEST_DOVECOT_IMAP_PORT,
+// IMAPIO_TEST_DOVECOT_MASTER as user:password, and IMAPIO_TEST_IMPORT_USER,
+// a mailbox no other test delivers to, since the copy is checked against
+// the source's counts while other packages' tests run.
 func TestImport_DovecotToMox_Integration(t *testing.T) {
 	host, port := os.Getenv("IMAPIO_TEST_SIEVE_HOST"), os.Getenv("IMAPIO_TEST_DOVECOT_IMAP_PORT")
 	user, password, ok := cutEnv("IMAPIO_TEST_DOVECOT_MASTER")
-	if host == "" || port == "" || !ok {
-		t.Skip("IMAPIO_TEST_SIEVE_HOST, IMAPIO_TEST_DOVECOT_IMAP_PORT and IMAPIO_TEST_DOVECOT_MASTER not set")
+	source := os.Getenv("IMAPIO_TEST_IMPORT_USER")
+	if host == "" || port == "" || !ok || source == "" {
+		t.Skip("IMAPIO_TEST_SIEVE_HOST, IMAPIO_TEST_DOVECOT_IMAP_PORT, IMAPIO_TEST_DOVECOT_MASTER and IMAPIO_TEST_IMPORT_USER not set")
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	address := os.Getenv("IMAPIO_TEST_AUTOREPLY_USER") + "@example.com"
+	address := source + "@example.com"
 	for _, form := range []string{FormAsterisk, FormAuthzID} {
 		t.Run(form, func(t *testing.T) {
 			runImport(t, integrationSource{
