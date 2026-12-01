@@ -110,6 +110,10 @@ bundled server.
 - **Nothing found:** `POST setup/server` with a domain that discovery finds nothing for answers `404 not_found`,
   as `settings/mailServers/find` does; `422 mail_server_unreachable` is only for a server found but not
   answering.
+- **Not locking oneself out:** `PUT settings/signIn` with a value whose lists would refuse the administrator
+  saving it (the address patterns of [server-config.md](server-config.md#test-vectors-address-patterns), with the
+  bundled server's domains allowed as there) answers `422 signin_locks_you_out` with `field` `"allow"` or
+  `"block"` (the list that refuses them; `"block"` when both), and saves nothing.
 - **Setup's allow list:** during setup, `PUT settings/signIn` with an empty `allow` answers `400
   invalid_request` with `field: "allow"`.
 - **Brands without a bundled server:** any plain domain in `signIn.allow` (no wildcard, not an address) can be
