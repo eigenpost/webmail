@@ -68,10 +68,25 @@ func ReadAllCardDAV(ctx context.Context, url, username, password string, max int
 				return nil, ErrTooMany
 			}
 			seen[id] = true
-			out = append(out, Imported{ID: id, Card: object.Card})
+			out = append(out, Imported{ID: id, Card: Normalized(object.Card)})
 		}
 	}
 	return out, nil
+}
+
+// Normalized is card as it can be stored: servers send cards without VERSION,
+// which a vCard must carry, and such a card is read as version 3.0, the
+// version CardDAV assumes. card itself is left as it is.
+func Normalized(card vcard.Card) vcard.Card {
+	if card.Value(vcard.FieldVersion) != "" {
+		return card
+	}
+	out := make(vcard.Card, len(card)+1)
+	for key, fields := range card {
+		out[key] = fields
+	}
+	out.SetValue(vcard.FieldVersion, "3.0")
+	return out
 }
 
 // HoldImported keeps cards for address until its owner next opens the address book Imapio keeps
@@ -80,7 +95,7 @@ func HoldImported(ctx context.Context, pool *pgxpool.Pool, address string, cards
 	batch := &pgx.Batch{}
 	for _, c := range cards {
 		var raw bytes.Buffer
-		if err := vcard.NewEncoder(&raw).Encode(c.Card); err != nil {
+		if err := vcard.NewEncoder(&raw).Encode(Normalized(c.Card)); err != nil {
 			return fmt.Errorf("contacts: hold: %w", err)
 		}
 		batch.Queue(`

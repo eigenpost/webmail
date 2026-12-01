@@ -195,13 +195,19 @@ func ensureDomain(t *testing.T, admin *mailadmin.Mox, domain string) {
 	if err := admin.DomainAdd(ctx, domain, postmaster, "postmaster"); err != nil {
 		t.Fatal(err)
 	}
+	// Removed as the admin app removes a domain: the postmaster's address,
+	// the domain, then its account, which mox keeps for the domain's reports
+	// until the domain goes.
 	t.Cleanup(func() {
 		ctx := context.Background()
-		if err := admin.AccountRemove(ctx, postmaster); err != nil {
-			t.Errorf("remove postmaster: %v", err)
+		if err := admin.AddressRemove(ctx, "postmaster@"+domain); err != nil {
+			t.Errorf("remove postmaster's address: %v", err)
 		}
 		if err := admin.DomainRemove(ctx, domain); err != nil {
 			t.Errorf("remove domain: %v", err)
+		}
+		if err := admin.AccountRemove(ctx, postmaster); err != nil {
+			t.Errorf("remove postmaster: %v", err)
 		}
 	})
 }
