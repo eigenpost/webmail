@@ -55,10 +55,9 @@ import { useT } from '@/i18n'
 
 type Pending = { kind: 'turnOff' | 'delete'; domain: AdminDomain } | null
 
-/** The brand a domain is given: one made here wins over the operator file's. */
+/** The brand a domain is given; a domain is given to one brand at a time. */
 function brandOfDomain(brands: readonly AdminBrand[] | null, domain: string): AdminBrand | undefined {
-  const given = (brands ?? []).filter((brand) => brand.domains.includes(domain))
-  return given.find((brand) => brand.source === 'dashboard') ?? given[0]
+  return (brands ?? []).find((brand) => brand.domains.includes(domain))
 }
 
 /** A domain's state word, with a turning mark while the server checks it. */
@@ -369,7 +368,7 @@ export function DomainLayout({ pages }: { pages: readonly Section[] }) {
   }
   return (
     <div className="flex flex-col gap-6">
-      <nav aria-label={t('admin.domains.pagesOf', { domain: name })} className="-mx-1 overflow-x-auto border-b">
+      <nav aria-label={t('admin.domains.pagesOf', { domain: name })} className="-mx-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none]">
         <ul className="flex min-w-max gap-1 px-1">
           {pages.map((page) => (
             <li key={page.path}>

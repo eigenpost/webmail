@@ -25,7 +25,7 @@ export function BrandStep({ address, onDone, onBack }: { address: string | null;
   const domain = address === null ? null : domainOf(address)
   const load = useCallback(() => listBrands(), [])
   const brand = useAdminLoad(domain ? load : null)
-  const current = brand.data?.find((item) => item.source === 'dashboard' && domain !== null && item.domains.includes(domain)) ?? null
+  const current = brand.data?.find((item) => domain !== null && item.domains.includes(domain)) ?? null
   return (
     <SetupShell screen="brand" title={t('admin.setup.brand.title')}>
       {brand.error !== null ? (
@@ -88,10 +88,11 @@ function BrandForm({ domain, brand, onDone, onBack }: { domain: string; brand: A
     setError(null)
     try {
       const fields = { name: name.trim(), accent: accent.trim() }
+      const files = logo === null ? {} : { logo }
       if (brand !== null) {
-        await updateBrand(brand.id, fields, logo ?? undefined)
+        await updateBrand(brand.id, fields, files)
       } else {
-        const made = await createBrand(fields, logo ?? undefined)
+        const made = await createBrand(fields, files)
         await setBrandAssignments(made.id, { hosts: [], domains: [domain], users: [] })
       }
       onDone()

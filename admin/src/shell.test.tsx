@@ -66,11 +66,12 @@ describe('Admin shell: the user menu', () => {
     return { user, menu: await screen.findByRole('menu') }
   }
 
-  it('opens with the person, Open webmail, Theme, Language, Sign out and the server version', async () => {
+  it('opens with the person, Theme, Language, Sign out and the server version', async () => {
     // A label outside a menu group once crashed the whole menu on opening.
     const { menu } = await openMenu()
     expect(within(menu).getAllByText(ADMIN_ADDRESS).length).toBeGreaterThan(0)
-    expect(within(menu).getByRole('menuitem', { name: 'Open webmail' })).toHaveAttribute('href', 'https://mail.example.org')
+    // The webmail can live at several addresses, so the menu doesn't link one.
+    expect(within(menu).queryByRole('menuitem', { name: /Open webmail/ })).not.toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: 'Theme' })).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: 'Language' })).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument()
@@ -103,14 +104,6 @@ describe('Admin shell: the user menu', () => {
     await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }))
     await waitFor(() => expect(logout).toHaveBeenCalled())
     await waitFor(() => expect(currentUrl().pathname).toBe('/login'))
-  })
-
-  it('shows Open webmail disabled with the reason when no webmail address is set', async () => {
-    signedInAdmin({ app: { webmailUrl: null } })
-    const { menu } = await openMenu()
-    const item = within(menu).getByRole('menuitem', { name: /Open webmail/ })
-    expect(item).toHaveAttribute('aria-disabled', 'true')
-    expect(within(item).getByText('No webmail address set')).toBeInTheDocument()
   })
 })
 

@@ -144,8 +144,6 @@
   "admin.group.server": "服务器",
   "admin.group.appearance": "外观",
   "admin.account": "账户",
-  "admin.openWebmail": "打开网页邮箱",
-  "admin.webmailNotSet": "未设置网页邮箱地址",
   "admin.theme": "主题",
   "admin.theme.system": "跟随系统",
   "admin.theme.light": "浅色",

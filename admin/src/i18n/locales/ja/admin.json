@@ -144,8 +144,6 @@
   "admin.group.server": "サーバー",
   "admin.group.appearance": "外観",
   "admin.account": "アカウント",
-  "admin.openWebmail": "ウェブメールを開く",
-  "admin.webmailNotSet": "ウェブメールのアドレスが未設定です",
   "admin.theme": "テーマ",
   "admin.theme.system": "システム",
   "admin.theme.light": "ライト",

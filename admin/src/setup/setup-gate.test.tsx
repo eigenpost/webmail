@@ -37,13 +37,13 @@ const ADDRESSES = { ipv4: '198.51.100.20', ipv6: null }
 
 function settings(rest: Partial<OperatorSettings> = {}): OperatorSettings {
   return {
-    signIn: { value: { allow: [], block: ['spam.example.com'] }, source: 'default' },
-    addAccount: { value: { allow: [], block: [] }, source: 'default' },
-    assistants: { value: { enabled: true, allow: [], block: [] }, source: 'default' },
-    mailServers: { value: { default: null, domains: [] }, source: 'default' },
-    webmail: { value: { url: 'https://mail.example.org' }, source: 'file' },
-    systemMail: { value: { address: '', smtp: { host: '', port: 587, tls: 'starttls' }, username: '', passwordSet: false }, source: 'default' },
-    adminHosts: { value: { hosts: [] }, source: 'default' },
+    signIn: { value: { allow: [], block: ['spam.example.com'] }, source: 'default', fileSet: false },
+    addAccount: { value: { allow: [], block: [] }, source: 'default', fileSet: false },
+    assistants: { value: { enabled: true, allow: [], block: [] }, source: 'default', fileSet: false },
+    mailServers: { value: { default: null, domains: [] }, source: 'default', fileSet: false },
+    webmail: { value: { url: 'https://mail.example.org' }, source: 'file', fileSet: true },
+    systemMail: { value: { address: '', smtp: { host: '', port: 587, tls: 'starttls' }, username: '', passwordSet: false }, source: 'default', fileSet: false },
+    adminHosts: { value: { hosts: [] }, source: 'default', fileSet: false },
     ...rest,
   }
 }
@@ -348,12 +348,12 @@ describe('Setup: the brand', () => {
     const user = setup()
     needsSetup('brand')
     vi.mocked(listBrands).mockResolvedValue([])
-    vi.mocked(createBrand).mockResolvedValue({ id: 'b1', name: 'Example', accent: null, radius: null, logoUrl: null, source: 'dashboard' as const, hosts: [], domains: [], users: [] })
-    vi.mocked(setBrandAssignments).mockResolvedValue({ id: 'b1', name: 'Example', accent: null, radius: null, logoUrl: null, source: 'dashboard' as const, hosts: [], domains: ['example.org'], users: [] })
+    vi.mocked(createBrand).mockResolvedValue({ id: 'b1', name: 'Example', accent: null, accentDark: null, radius: null, logoUrl: null, logoDarkUrl: null, iconUrl: null, faviconUrl: null, language: null, hosts: [], domains: [], users: [] })
+    vi.mocked(setBrandAssignments).mockResolvedValue({ id: 'b1', name: 'Example', accent: null, accentDark: null, radius: null, logoUrl: null, logoDarkUrl: null, iconUrl: null, faviconUrl: null, language: null, hosts: [], domains: ['example.org'], users: [] })
     renderApp('/')
     await user.type(await screen.findByLabelText('Name'), 'Example')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(createBrand).toHaveBeenCalledWith({ name: 'Example', accent: '' }, undefined))
+    await waitFor(() => expect(createBrand).toHaveBeenCalledWith({ name: 'Example', accent: '' }, {}))
     await waitFor(() => expect(setBrandAssignments).toHaveBeenCalledWith('b1', { hosts: [], domains: ['example.org'], users: [] }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Two-factor' })).toBeInTheDocument()
   })
@@ -378,7 +378,7 @@ describe('Setup: the brand', () => {
 })
 
 describe('Setup: finishing', () => {
-  const HOSTS = settings({ adminHosts: { value: { hosts: ['admin.example.org'] }, source: 'dashboard' } })
+  const HOSTS = settings({ adminHosts: { value: { hosts: ['admin.example.org'] }, source: 'dashboard', fileSet: false } })
 
   it('asks before finishing when no admin address reaches this server yet', async () => {
     const user = setup()

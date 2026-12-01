@@ -144,8 +144,6 @@
   "admin.group.server": "Serveur",
   "admin.group.appearance": "Apparence",
   "admin.account": "Compte",
-  "admin.openWebmail": "Ouvrir la messagerie web",
-  "admin.webmailNotSet": "Aucune adresse de messagerie web définie",
   "admin.theme": "Thème",
   "admin.theme.system": "Système",
   "admin.theme.light": "Clair",

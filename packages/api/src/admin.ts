@@ -8,6 +8,7 @@ import type {
   AdminBrand,
   AdminBrandAssignments,
   AdminBrandFields,
+  AdminBrandFiles,
   AdminHostCheck,
   AddedDomain,
   AdminDomain,
@@ -209,34 +210,45 @@ export async function listBrands(baseUrl: string = DEFAULT_BASE_URL): Promise<Ad
   return ((await response.json()) as AdminBrand[] | null) ?? []
 }
 
-function brandForm(fields: AdminBrandFields, logo: File | undefined): FormData {
+function brandForm(fields: AdminBrandFields, files: AdminBrandFiles): FormData {
   const form = new FormData()
   form.set('name', fields.name)
   form.set('accent', fields.accent)
+  if (fields.accentDark !== undefined) form.set('accentDark', fields.accentDark)
   if (fields.radius !== undefined) form.set('radius', fields.radius)
+  if (fields.language !== undefined) form.set('language', fields.language)
+  if (fields.logoHeight !== undefined) form.set('logoHeight', String(fields.logoHeight))
+  if (fields.surfaces !== undefined) form.set('surfaces', JSON.stringify(fields.surfaces))
+  if (fields.surfacesLight !== undefined) form.set('surfacesLight', JSON.stringify(fields.surfacesLight))
   if (fields.removeLogo) form.set('removeLogo', 'true')
-  if (logo) form.set('logo', logo)
+  if (fields.removeLogoDark) form.set('removeLogoDark', 'true')
+  if (fields.removeIcon) form.set('removeIcon', 'true')
+  if (fields.removeFavicon) form.set('removeFavicon', 'true')
+  if (files.logo) form.set('logo', files.logo)
+  if (files.logoDark) form.set('logoDark', files.logoDark)
+  if (files.icon) form.set('icon', files.icon)
+  if (files.favicon) form.set('favicon', files.favicon)
   return form
 }
 
-/** POST /api/v1/admin/brands: multipart, the fields and an optional `logo`; `409 brand_name_taken` for a name in use. */
-export async function createBrand(fields: AdminBrandFields, logo?: File, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminBrand> {
-  const response = await call('/brands', { method: 'POST', body: brandForm(fields, logo) }, baseUrl)
+/** POST /api/v1/admin/brands: multipart, the fields and the files given; `409 brand_name_taken` for a name in use. */
+export async function createBrand(fields: AdminBrandFields, files: AdminBrandFiles = {}, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminBrand> {
+  const response = await call('/brands', { method: 'POST', body: brandForm(fields, files) }, baseUrl)
   return (await response.json()) as AdminBrand
 }
 
-/** PUT /api/v1/admin/brands/{id}: as `createBrand`; `removeLogo` drops the stored logo. */
+/** PUT /api/v1/admin/brands/{id}: as `createBrand`; the `remove…` fields drop a stored file. */
 export async function updateBrand(
   id: string,
   fields: AdminBrandFields,
-  logo?: File,
+  files: AdminBrandFiles = {},
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<AdminBrand> {
-  const response = await call(`/brands/${part(id)}`, { method: 'PUT', body: brandForm(fields, logo) }, baseUrl)
+  const response = await call(`/brands/${part(id)}`, { method: 'PUT', body: brandForm(fields, files) }, baseUrl)
   return (await response.json()) as AdminBrand
 }
 
-/** DELETE /api/v1/admin/brands/{id}: `409 brand_from_file` for the operator file's. */
+/** DELETE /api/v1/admin/brands/{id}. */
 export async function deleteBrand(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/brands/${part(id)}`, { method: 'DELETE' }, baseUrl)
 }

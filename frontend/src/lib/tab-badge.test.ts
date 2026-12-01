@@ -90,11 +90,12 @@ describe('tab badge', () => {
   })
 
   it('restores the brand icon at 0', async () => {
-    window.imapioBrand = { name: 'Example Co', logoUrl: '/brand/logo/abc', light: null, dark: null }
+    // The tab shows the brand's favicon, never its wide logo.
+    window.imapioBrand = { name: 'Example Co', logoUrl: '/brand/logo/abc', faviconUrl: '/brand/favicon/def', light: null, dark: null }
     showTabTotal(2)
     await vi.waitFor(() => expect(icon().getAttribute('href')).toBe('data:image/png;base64,badge'))
     showTabTotal(0)
-    expect(icon().getAttribute('href')).toBe('/brand/logo/abc')
+    expect(icon().getAttribute('href')).toBe('/brand/favicon/def')
     expect(document.title).toBe('Example Co')
     window.imapioBrand = undefined
     showTabTotal(0)

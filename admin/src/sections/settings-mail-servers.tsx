@@ -80,6 +80,7 @@ export function MailServersCard({
         id={id}
         title={title}
         source={setting.source}
+        fileSet={setting.fileSet}
         unset={value.default === null && value.domains.length === 0}
         error={null}
         onReset={onReset}

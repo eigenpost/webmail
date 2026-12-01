@@ -33,16 +33,17 @@ const SERVER: MailServer = {
 
 function settings(): OperatorSettings {
   return {
-    signIn: { value: { allow: ['example.org'], block: [] }, source: 'file' },
-    addAccount: { value: { allow: [], block: [] }, source: 'default' },
-    assistants: { value: { enabled: true, allow: [], block: [] }, source: 'default' },
-    mailServers: { value: { default: null, domains: [{ domain: 'example.net', server: SERVER }] }, source: 'dashboard' },
-    webmail: { value: { url: 'https://mail.example.org' }, source: 'file' },
+    signIn: { value: { allow: ['example.org'], block: [] }, source: 'file', fileSet: true },
+    addAccount: { value: { allow: [], block: [] }, source: 'default', fileSet: false },
+    assistants: { value: { enabled: true, allow: [], block: [] }, source: 'default', fileSet: false },
+    mailServers: { value: { default: null, domains: [{ domain: 'example.net', server: SERVER }] }, source: 'dashboard', fileSet: false },
+    webmail: { value: { url: 'https://mail.example.org' }, source: 'file', fileSet: true },
     systemMail: {
       value: { address: 'imapio@example.org', smtp: { host: 'smtp.example.org', port: 587, tls: 'starttls' }, username: 'imapio@example.org', passwordSet: true },
       source: 'dashboard',
+      fileSet: true,
     },
-    adminHosts: { value: { hosts: ['admin.example.org'] }, source: 'dashboard' },
+    adminHosts: { value: { hosts: ['admin.example.org'] }, source: 'dashboard', fileSet: false },
   }
 }
 
@@ -51,7 +52,7 @@ const setup = () => userEvent.setup({ pointerEventsCheck: 0 })
 
 /** Saving answers the value as set in the dashboard. */
 function savesAsDashboard() {
-  vi.mocked(putSetting).mockImplementation(async (_key: OperatorSettingKey, value: unknown) => ({ value, source: 'dashboard' }) as never)
+  vi.mocked(putSetting).mockImplementation(async (_key: OperatorSettingKey, value: unknown) => ({ value, source: 'dashboard', fileSet: false }) as never)
 }
 
 beforeEach(() => {
@@ -149,9 +150,18 @@ describe('Settings: the cards', () => {
 
   it('offers Reset disabled, with the reason, for a value not set here', async () => {
     render()
-    const reset = within(await card('Who may sign in')).getByRole('button', { name: 'Reset' })
-    expect(reset).toHaveAttribute('aria-disabled', 'true')
-    expect(reset).toHaveAccessibleDescription('Not set in the dashboard')
+    const fromFile = within(await card('Who may sign in')).getByRole('button', { name: "Use the server file's value" })
+    expect(fromFile).toHaveAttribute('aria-disabled', 'true')
+    expect(fromFile).toHaveAccessibleDescription("Already the server file's value")
+    const asDefault = within(await card('Mailboxes people may add')).getByRole('button', { name: 'Reset to default' })
+    expect(asDefault).toHaveAttribute('aria-disabled', 'true')
+    expect(asDefault).toHaveAccessibleDescription('Already the default')
+  })
+
+  it('names what a dashboard value resets to: the server file’s value, or the default', async () => {
+    render()
+    expect(within(await card("Sender of Imapio's mail")).getByRole('button', { name: "Use the server file's value" })).not.toHaveAttribute('aria-disabled')
+    expect(within(await card('Admin app addresses')).getByRole('button', { name: 'Reset to default' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('resets a value set here after asking, showing the file’s or the default value again', async () => {
@@ -159,10 +169,10 @@ describe('Settings: the cards', () => {
     vi.mocked(resetSetting).mockResolvedValue(undefined)
     render()
     const sender = await card("Sender of Imapio's mail")
-    await user.click(within(sender).getByRole('button', { name: 'Reset' }))
-    const dialog = await screen.findByRole('alertdialog', { name: "Reset Sender of Imapio's mail?" })
+    await user.click(within(sender).getByRole('button', { name: "Use the server file's value" }))
+    const dialog = await screen.findByRole('alertdialog', { name: "Use the server file's value for Sender of Imapio's mail?" })
     vi.mocked(getSettings).mockResolvedValue({ ...settings(), systemMail: { ...settings().systemMail, source: 'file' } })
-    await user.click(within(dialog).getByRole('button', { name: 'Reset' }))
+    await user.click(within(dialog).getByRole('button', { name: "Use the server file's value" }))
     await waitFor(() => expect(resetSetting).toHaveBeenCalledWith('systemMail'))
     expect(await within(await card("Sender of Imapio's mail")).findByText('Set in the operator file')).toBeInTheDocument()
   })
@@ -324,7 +334,7 @@ describe('Settings: the admin app’s addresses', () => {
   })
 
   it('shows each saved host’s DNS and whether it reaches this server', async () => {
-    vi.mocked(getSettings).mockResolvedValue({ ...settings(), adminHosts: { value: { hosts: ['admin.example.org', 'panel.example.org'] }, source: 'dashboard' } })
+    vi.mocked(getSettings).mockResolvedValue({ ...settings(), adminHosts: { value: { hosts: ['admin.example.org', 'panel.example.org'] }, source: 'dashboard', fileSet: false } })
     vi.mocked(checkAdminHosts).mockResolvedValue([
       { host: 'admin.example.org', ok: true, addresses: ['203.0.113.10'] },
       { host: 'panel.example.org', ok: false, addresses: ['198.51.100.1'] },

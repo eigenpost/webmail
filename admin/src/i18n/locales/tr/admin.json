@@ -144,8 +144,6 @@
   "admin.group.server": "Sunucu",
   "admin.group.appearance": "Görünüm",
   "admin.account": "Hesap",
-  "admin.openWebmail": "Web postasını aç",
-  "admin.webmailNotSet": "Web postası adresi ayarlanmamış",
   "admin.theme": "Tema",
   "admin.theme.system": "Sistem",
   "admin.theme.light": "Açık",

@@ -1,7 +1,7 @@
 /**
  * The tab's title and icon carry the unread total of the notified folders: "(N) Name", and
- * the current icon (the brand's logo, else Imapio's) with a small count drawn over it. At 0
- * both go back to what `/brand.js` sets.
+ * the tab's icon as `/brand.js` chose it (the brand's favicon, else its icon, else Imapio's) with a
+ * small count drawn over it. At 0 both go back to what `/brand.js` sets.
  */
 import { brand } from '@imapio/session/brand'
 
@@ -17,10 +17,10 @@ function iconLink(): HTMLLinkElement | null {
   return document.querySelector<HTMLLinkElement>('link[rel="icon"]')
 }
 
-/** The icon `/brand.js` chose: the brand's logo, else Imapio's. */
+/** The icon `/brand.js` chose: the brand's favicon, else its icon, else Imapio's. */
 function baseIcon(): { href: string; type: string } {
-  const logo = brand.logoUrl
-  return logo ? { href: logo, type: '' } : { href: '/favicon.svg', type: 'image/svg+xml' }
+  const href = brand.tabIconUrl
+  return href === '/favicon.svg' ? { href, type: 'image/svg+xml' } : { href, type: '' }
 }
 
 const images = new Map<string, Promise<HTMLImageElement>>()

@@ -200,6 +200,7 @@ function AccessCard({
         id={id}
         title={t(title)}
         source={setting.source}
+        fileSet={setting.fileSet}
         error={error}
         onReset={onReset}
         footer={<SaveButton busy={busy} dirty={dirty} />}
@@ -258,7 +259,15 @@ function AssistantsCard({
         void save(value)
       }}
     >
-      <SettingCard id={id} title={title} source={setting.source} error={error} onReset={onReset} footer={<SaveButton busy={busy} dirty={dirty} />}>
+      <SettingCard
+        id={id}
+        title={title}
+        source={setting.source}
+        fileSet={setting.fileSet}
+        error={error}
+        onReset={onReset}
+        footer={<SaveButton busy={busy} dirty={dirty} />}
+      >
         {/* The label is part of the target, so a finger has the whole row to hit. */}
         <div className="flex items-center gap-3 pointer-coarse:min-h-11">
           <Switch
@@ -331,6 +340,7 @@ function WebmailCard({
         id={id}
         title={title}
         source={setting.source}
+        fileSet={setting.fileSet}
         unset={stored === ''}
         error={error}
         onReset={onReset}
@@ -428,6 +438,7 @@ function SystemMailCard({
         id={id}
         title={title}
         source={setting.source}
+        fileSet={setting.fileSet}
         unset={(stored.address ?? '') === ''}
         error={error}
         onReset={onReset}
@@ -560,6 +571,7 @@ function AdminHostsCard({
         id={id}
         title={title}
         source={setting.source}
+        fileSet={setting.fileSet}
         unset={(setting.value.hosts ?? []).length === 0}
         error={error}
         onReset={onReset}

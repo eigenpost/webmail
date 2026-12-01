@@ -1,4 +1,4 @@
-/** Sign-in providers: an unset one folded to Set up, then a wizard; a set-up one's wizard opens at the paste step under Change; Test, then Save with the refusal on its field, Remove. */
+/** Sign-in providers: an overview with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field, Remove. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -45,10 +45,11 @@ describe('Sign-in providers', () => {
     expect(microsoft).toBeDisabled()
     expect(microsoft).toHaveAccessibleDescription('Not offered by this server')
     await user.click(within(card('Google')).getByRole('button', { name: 'Set up' }))
-    // The wizard starts at the first step; someone with a client already goes straight to pasting it.
-    expect(await within(card('Google')).findByRole('heading', { name: 'Create or pick a project' })).toBeInTheDocument()
-    await user.click(within(card('Google')).getByRole('button', { name: 'I already have a client ID and secret' }))
-    expect(within(card('Google')).getByLabelText('Client ID')).toBeInTheDocument()
+    // The wizard opens in a dialog at the first step; someone with a client already goes straight to pasting it.
+    const dialog = await screen.findByRole('dialog', { name: 'Set up Google' })
+    expect(await within(dialog).findByRole('heading', { name: 'Create or pick a project' })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'I already have a client ID and secret' }))
+    expect(within(dialog).getByLabelText('Client ID')).toBeInTheDocument()
   })
 
   it('tests before saving; Test waits for a secret, saying so', async () => {
@@ -105,7 +106,7 @@ describe('Sign-in providers', () => {
     await screen.findByRole('heading', { name: 'Microsoft' })
     const microsoftRemove = within(card('Microsoft')).getByRole('button', { name: 'Remove…' })
     expect(microsoftRemove).toBeDisabled()
-    expect(microsoftRemove).toHaveAccessibleDescription('Not set in the dashboard')
+    expect(microsoftRemove).toHaveAccessibleDescription('From the server file')
 
     await user.click(within(card('Google')).getByRole('button', { name: 'Remove…' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove Google sign-in settings?' })

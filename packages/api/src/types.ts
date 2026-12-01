@@ -331,7 +331,6 @@ export type ApiErrorCode =
   | 'import_running'
   | 'source_unreachable'
   | 'brand_name_taken'
-  | 'brand_from_file'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -1138,9 +1137,6 @@ export interface AdminAlias {
 /** Where a provider's settings come from. */
 export type AdminSettingSource = 'dashboard' | 'file' | 'none'
 
-/** Where a brand comes from: made in the dashboard, or the operator file's (read-only). */
-export type AdminBrandSource = 'dashboard' | 'file'
-
 /** `GET /api/v1/admin/brands`, one entry: a named design and what it is given to. */
 export interface AdminBrand {
   /** Opaque. */
@@ -1148,10 +1144,25 @@ export interface AdminBrand {
   name: string
   /** `null` when the brand sets none. */
   accent: string | null
+  /** The accent in dark mode; `null` uses `accent` there. */
+  accentDark: string | null
   /** `null` when the brand sets none. */
   radius: string | null
+  /** The logo's height in CSS pixels, 16–64; `null` (or absent) for the default 24. */
+  logoHeight?: number | null
+  /** Dark mode's colours; `null` (or absent) when none is set. */
+  surfaces?: BrandSurfaces | null
+  /** Light mode's colours. */
+  surfacesLight?: BrandSurfaces | null
   logoUrl: string | null
-  source: AdminBrandSource
+  /** The logo in dark mode; `null` shows `logoUrl` in both. */
+  logoDarkUrl: string | null
+  /** The square icon (PNG, at least 512×512); `null` when none. */
+  iconUrl: string | null
+  /** The browser tab's icon (SVG, or a square PNG of at least 32×32); `null` when none. */
+  faviconUrl: string | null
+  /** The language code the brand suggests; `null` when unset. */
+  language: string | null
   /** Web addresses (host names). */
   hosts: string[]
   /** Mail domains. */
@@ -1164,10 +1175,30 @@ export interface AdminBrand {
 export interface AdminBrandFields {
   name: string
   accent: string
+  /** Left out, or empty, for the light accent in both modes. */
+  accentDark?: string
   /** A CSS length; left out for the default. */
   radius?: string
+  /** A language code; empty for none. */
+  language?: string
+  /** 16–64; left out for the default. */
+  logoHeight?: number
+  /** Sent as JSON; only `#rrggbb` values, a key left out keeps the default. */
+  surfaces?: BrandSurfaces
+  surfacesLight?: BrandSurfaces
   /** Drops the stored logo. */
   removeLogo?: boolean
+  removeLogoDark?: boolean
+  removeIcon?: boolean
+  removeFavicon?: boolean
+}
+
+/** The files sent with a brand's fields; each left out keeps what is stored. */
+export interface AdminBrandFiles {
+  logo?: File
+  logoDark?: File
+  icon?: File
+  favicon?: File
 }
 
 /** `PUT /api/v1/admin/brands/{id}/assignments`: replaces the lists; each item leaves any other brand. */
@@ -1219,21 +1250,35 @@ export interface BrandPair {
 export interface Brand {
   name: string
   logoUrl?: string
+  /** The logo in dark mode; without it `logoUrl` shows in both. */
+  logoDarkUrl?: string
+  /** The square mark: app icon, and where there is no room for the logo. */
+  iconUrl?: string
+  /** The browser tab's icon; without it the icon, else Imapio's. */
+  faviconUrl?: string
   light: BrandPair | null
   dark: BrandPair | null
   radius?: string
-  surfaces?: {
-    background?: string
-    card?: string
-    sidebar?: string
-    muted?: string
-    highlight?: string
-    foreground?: string
-    mutedForeground?: string
-    sidebarForeground?: string
-    border?: string
-    input?: string
-  }
+  /** The logo's height in CSS pixels where the full logo shows, 16–64; default 24. */
+  logoHeight?: number
+  /** Dark mode's colours; any key left out keeps the default. */
+  surfaces?: BrandSurfaces
+  /** Light mode's colours, the same keys. */
+  surfacesLight?: BrandSurfaces
+}
+
+/** A mode's colours, each `#rrggbb`; a key left out keeps the default. */
+export interface BrandSurfaces {
+  background?: string
+  card?: string
+  sidebar?: string
+  muted?: string
+  highlight?: string
+  foreground?: string
+  mutedForeground?: string
+  sidebarForeground?: string
+  border?: string
+  input?: string
 }
 
 /** Where an operator setting comes from: set in the admin app, the operator file, or neither. */
@@ -1243,6 +1288,8 @@ export type SettingSource = 'dashboard' | 'file' | 'default'
 export interface Setting<T> {
   value: T
   source: SettingSource
+  /** The operator file sets this key, whatever `source` is: what Reset goes back to. */
+  fileSet: boolean
 }
 
 /** Who may, as patterns: `example.com`, `*.example.net`, `alice@example.org`. */

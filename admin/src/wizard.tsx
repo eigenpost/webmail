@@ -3,10 +3,21 @@
  * (each done, skipped, current or ahead), the step's heading with "Optional" beside it where it can be
  * skipped, what the step asks, and Back, Skip and the way on at the bottom. A step already passed opens
  * again from the row. On a phone the row folds into segments and "Step 3 of 8". Focus moves to the
- * heading whenever the step changes, so a screen reader starts at the new step.
+ * heading whenever the step changes, so a screen reader starts at the new step. `WizardDialog` holds one
+ * in a dialog.
  */
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@imapio/ui/components/alert-dialog'
 import { Button } from '@imapio/ui/components/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
 import { cn } from '@imapio/ui/lib/utils'
 import { StepBar, StepRail, type IndicatorStep, type StepState } from '@/step-indicator'
 import { useT } from '@/i18n'
@@ -82,6 +93,7 @@ export function Wizard({
         <Heading
           ref={heading}
           tabIndex={-1}
+          data-wizard-heading
           className={cn('font-semibold tracking-tight text-balance outline-none', headingLevel === 'h3' ? 'text-base' : 'text-lg')}
         >
           {title ?? step?.label}
@@ -147,5 +159,77 @@ export function WizardActions({
         {children}
       </div>
     </div>
+  )
+}
+
+/**
+ * A wizard in a dialog: large beside the page on a desktop, the whole screen on a phone, its content
+ * scrolling inside. Esc, the close button or a click outside close it; with something typed or a step
+ * passed (`dirty`), it asks first. It opens with focus on the step's heading and gives focus back to
+ * what opened it.
+ */
+export function WizardDialog({
+  open,
+  title,
+  dirty,
+  discardTitle,
+  onClose,
+  children,
+}: {
+  open: boolean
+  title: string
+  /** Closing would lose something: asked first. */
+  dirty: boolean
+  /** The question asked before losing it: "Discard this setup?". */
+  discardTitle: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  const t = useT()
+  const [asking, setAsking] = useState(false)
+
+  function requestClose() {
+    if (dirty) setAsking(true)
+    else onClose()
+  }
+
+  return (
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose()
+        }}
+      >
+        <DialogContent
+          initialFocus={() => document.querySelector<HTMLElement>('[data-slot=dialog-content] [data-wizard-heading]')}
+          className="flex max-h-[min(92dvh,52rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none"
+        >
+          <DialogHeader className="shrink-0 border-b px-4 py-3 pe-12">
+            <DialogTitle className="text-lg font-semibold tracking-tight">{title}</DialogTitle>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">{children}</div>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{discardTitle}</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('admin.wizard.keepEditing')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setAsking(false)
+                onClose()
+              }}
+            >
+              {t('admin.wizard.discard')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }

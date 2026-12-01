@@ -144,8 +144,6 @@
   "admin.group.server": "Server",
   "admin.group.appearance": "Darstellung",
   "admin.account": "Konto",
-  "admin.openWebmail": "Webmail öffnen",
-  "admin.webmailNotSet": "Keine Webmail-Adresse festgelegt",
   "admin.theme": "Design",
   "admin.theme.system": "System",
   "admin.theme.light": "Hell",

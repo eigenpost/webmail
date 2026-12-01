@@ -10,7 +10,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { CopyIcon, ExternalLinkIcon } from 'lucide-react'
 import { AdminListSkeleton, AdminLoadError, CopyButton, Disclosure, Facts, Page, PageHeader, Segmented, StatusBadge } from '@/sections/admin-shared'
-import { Wizard, WizardActions, type WizardMarks } from '@/wizard'
+import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -150,8 +150,6 @@ function AdminNote({ text }: { text: string }) {
 export function ProvidersSection() {
   const t = useT()
   const { data, error, reload } = useAdminLoad(listProviders)
-  // The provider just saved: its card opens again at the approval step once the list is back.
-  const [justSaved, setJustSaved] = useState<SignInProvider | null>(null)
 
   return (
     <Page width="form">
@@ -185,17 +183,7 @@ export function ProvidersSection() {
               )
             }
             return (
-              <ProviderCard
-                key={`${provider}-${JSON.stringify(settings)}`}
-                settings={settings}
-                justSaved={justSaved === provider}
-                onSaved={() => {
-                  setJustSaved(provider)
-                  reload()
-                }}
-                onFinished={() => setJustSaved(null)}
-                onChanged={reload}
-              />
+              <ProviderCard key={provider} settings={settings} onChanged={reload} />
             )
           })}
         </div>
@@ -230,20 +218,7 @@ interface GuideStep {
   optional?: boolean
 }
 
-function ProviderCard({
-  settings,
-  justSaved,
-  onSaved,
-  onFinished,
-  onChanged,
-}: {
-  settings: AdminProvider
-  /** Saved a moment ago: the card opens at the approval step. */
-  justSaved: boolean
-  onSaved: () => void
-  onFinished: () => void
-  onChanged: () => void
-}) {
+function ProviderCard({ settings, onChanged }: { settings: AdminProvider; onChanged: () => void }) {
   const t = useT()
   const id = useId()
   const notify = useNotify()
@@ -265,11 +240,15 @@ function ProviderCard({
   const [formError, setFormError] = useState<string | null>(null)
   const [tested, setTested] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
-  // Not set up anywhere: one line with Set up until asked for. Set up elsewhere: its facts, with Change.
-  const unset = settings.source === 'none' && !settings.configured
   const [mode, setMode] = useState<RegisterMode>('hand')
   const [marks, setMarks] = useState<WizardMarks>({})
-  const [stepId, setStepId] = useState<string | null>(justSaved ? 'approval' : settings.configured || unset ? null : 'start')
+  // The wizard's step; it stays while the dialog closes, so the dialog doesn't empty as it goes.
+  const [stepId, setStepId] = useState<string>('start')
+  const [dialogOpen, setDialogOpen] = useState(false)
+  // A step was moved to by the person, not by opening: closing then asks first.
+  const [moved, setMoved] = useState(false)
+  // Whether it was opened to set up or to change; kept while it is open, though saving sets it up.
+  const [changing, setChanging] = useState(false)
 
   const hasStoredSecret = settings.secretSetAt !== null
   const typedSecret = replacing ? secret : ''
@@ -315,7 +294,7 @@ function ProviderCard({
       notify({ tone: 'success', text: t('admin.providers.saved', { provider: name }), startedAt })
       setMarks((previous) => ({ ...previous, save: 'done' }))
       setStepId('approval')
-      onSaved()
+      onChanged()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'provider_test_failed') showProblem(err.problem)
       else setFormError(adminErrorText(err, 'admin.providers.saveFailed'))
@@ -636,12 +615,14 @@ function ProviderCard({
       ),
     },
   ]
-  const current = stepId === null ? -1 : Math.max(0, steps.findIndex((step) => step.id === stepId))
+  const current = Math.max(0, steps.findIndex((step) => step.id === stepId))
   const step = steps[current]
 
   function go(index: number) {
     const next = steps[index]
-    if (next !== undefined) setStepId(next.id)
+    if (next === undefined) return
+    setStepId(next.id)
+    setMoved(true)
   }
 
   function mark(id: string, how: 'done' | 'skipped') {
@@ -659,11 +640,31 @@ function ProviderCard({
     go(target)
   }
 
-  function finish() {
-    setStepId(null)
+  /** Opens the wizard at `at`, the fields as the provider now stands. */
+  function openWizard(at: string) {
+    const stored = settings.tenant ?? 'common'
+    setClientId(settings.clientId ?? '')
+    setSecret('')
+    setReplacing(settings.secretSetAt === null)
+    setTenantChoice(stored === 'common' || stored === 'organizations' ? stored : 'id')
+    setTenantId(stored === 'common' || stored === 'organizations' ? '' : stored)
+    setProblem(null)
+    setFormError(null)
+    setTested(false)
     setMarks({})
-    onFinished()
+    setMoved(false)
+    setStepId(at)
+    setChanging(settings.configured)
+    setDialogOpen(true)
   }
+
+  function finish() {
+    setDialogOpen(false)
+  }
+
+  const typedChanged =
+    clientId.trim() !== (settings.clientId ?? '') || secret !== '' || (microsoft && tenant !== (settings.tenant ?? 'common'))
+  const dirty = stepId !== 'approval' && (moved || typedChanged)
 
   let forward: ReactNode = null
   if (step?.id === 'save') {
@@ -741,7 +742,7 @@ function ProviderCard({
     <span className="flex items-center gap-2">
       {!fromDashboard && (
         <span id={`${id}-remove-reason`} className="text-xs text-muted-foreground">
-          {settings.source === 'none' ? t('admin.providers.nothingSet') : t('admin.notFromDashboard')}
+          {settings.source === 'none' ? t('admin.providers.nothingSet') : t('admin.providers.fromFile')}
         </span>
       )}
       <Button
@@ -757,21 +758,7 @@ function ProviderCard({
     </span>
   )
 
-  if (wizard === null && !settings.configured) {
-    return (
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
-          <CardTitle className="text-lg font-semibold tracking-tight">
-            <h2>{name}</h2>
-          </CardTitle>
-          <StatusBadge tone="neutral">{t(SOURCE_TEXT[settings.source])}</StatusBadge>
-          <Button type="button" variant="outline" size="sm" className="ms-auto" onClick={() => setStepId('start')}>
-            {t('admin.providers.setUp')}
-          </Button>
-        </CardHeader>
-      </Card>
-    )
-  }
+  const nothingSet = settings.clientId === null && !settings.configured
 
   return (
     <Card>
@@ -781,44 +768,44 @@ function ProviderCard({
         </CardTitle>
         {sourceBadge}
         <span className="ms-auto flex flex-wrap items-center gap-2">
-          {settings.configured && wizard !== null && stepId !== 'approval' && (
-            <Button type="button" variant="ghost" onClick={finish}>
-              {t('common.cancel')}
-            </Button>
-          )}
-          {(settings.configured || wizard === null) && remove}
+          {!nothingSet && remove}
+          <Button type="button" variant="outline" size="sm" onClick={() => openWizard(settings.configured ? 'save' : 'start')}>
+            {settings.configured ? t('admin.providers.change') : t('admin.providers.setUp')}
+          </Button>
         </span>
       </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        {wizard ?? (
-          <>
-            <Facts
-              items={[
-                { label: t('admin.providers.clientId'), value: <code dir="ltr" className="font-mono text-xs break-all">{settings.clientId ?? '–'}</code> },
-                {
-                  label: t('admin.providers.secret'),
-                  value: settings.secretSetAt === null ? '–' : t('admin.providers.setOn', { date: formatFullDate(settings.secretSetAt) }),
-                },
-                ...(microsoft ? [{ label: t('admin.providers.tenant'), value: settings.tenant ?? '–' }] : []),
-                { label: t('admin.providers.source'), value: t(SOURCE_TEXT[settings.source]) },
-              ]}
-            />
-            {storedNote !== null && (
-              <div className="flex flex-col gap-1.5">
-                <h3 className="text-sm font-semibold">{t('admin.providers.step.approval')}</h3>
-                <Say text={microsoft ? t('admin.providers.approval.microsoft') : t('admin.providers.approval.google')} />
-                <AdminNote text={storedNote} />
-              </div>
-            )}
-            <div>
-              <Button type="button" variant="outline" onClick={() => setStepId('save')}>
-                {t('admin.providers.change')}
-              </Button>
+      {!nothingSet && (
+        <CardContent className="flex flex-col gap-6">
+          <Facts
+            items={[
+              { label: t('admin.providers.clientId'), value: <code dir="ltr" className="font-mono text-xs break-all">{settings.clientId ?? '–'}</code> },
+              {
+                label: t('admin.providers.secret'),
+                value: settings.secretSetAt === null ? '–' : t('admin.providers.setOn', { date: formatFullDate(settings.secretSetAt) }),
+              },
+              ...(microsoft ? [{ label: t('admin.providers.tenant'), value: settings.tenant ?? '–' }] : []),
+              { label: t('admin.providers.source'), value: t(SOURCE_TEXT[settings.source]) },
+            ]}
+          />
+          {settings.configured && storedNote !== null && (
+            <div className="flex flex-col gap-1.5">
+              <h3 className="text-sm font-semibold">{t('admin.providers.step.approval')}</h3>
+              <Say text={microsoft ? t('admin.providers.approval.microsoft') : t('admin.providers.approval.google')} />
+              <AdminNote text={storedNote} />
             </div>
-          </>
-        )}
-        {!settings.configured && wizard !== null && <div className="flex justify-end">{remove}</div>}
-      </CardContent>
+          )}
+        </CardContent>
+      )}
+
+      <WizardDialog
+        open={dialogOpen}
+        title={changing ? t('admin.providers.changeTitle', { provider: name }) : t('admin.providers.setUpTitle', { provider: name })}
+        dirty={dirty}
+        discardTitle={t('admin.providers.discard')}
+        onClose={finish}
+      >
+        {wizard}
+      </WizardDialog>
 
       <AlertDialog open={removeOpen} onOpenChange={setRemoveOpen}>
         <AlertDialogContent>

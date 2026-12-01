@@ -32,6 +32,21 @@ export const brand = {
   get logoUrl(): string | undefined {
     return currentBrand()?.logoUrl
   },
+  /** The logo in dark mode: its own, else the light one. */
+  get logoDarkUrl(): string | undefined {
+    return currentBrand()?.logoDarkUrl ?? currentBrand()?.logoUrl
+  },
+  /** The full logo's height in CSS pixels. */
+  get logoHeight(): number {
+    return currentBrand()?.logoHeight ?? 24
+  },
+  get iconUrl(): string | undefined {
+    return currentBrand()?.iconUrl
+  },
+  /** The browser tab's icon as `/brand.js` sets it: the favicon, else the icon, else Imapio's. */
+  get tabIconUrl(): string {
+    return currentBrand()?.faviconUrl ?? currentBrand()?.iconUrl ?? '/favicon.svg'
+  },
 }
 
 function show(next: Brand | null) {

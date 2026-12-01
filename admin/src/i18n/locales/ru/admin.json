@@ -144,8 +144,6 @@
   "admin.group.server": "Сервер",
   "admin.group.appearance": "Оформление",
   "admin.account": "Учётная запись",
-  "admin.openWebmail": "Открыть веб-почту",
-  "admin.webmailNotSet": "Адрес веб-почты не задан",
   "admin.theme": "Тема",
   "admin.theme.system": "Системная",
   "admin.theme.light": "Светлая",

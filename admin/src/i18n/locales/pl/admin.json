@@ -144,8 +144,6 @@
   "admin.group.server": "Serwer",
   "admin.group.appearance": "Wygląd",
   "admin.account": "Konto",
-  "admin.openWebmail": "Otwórz pocztę w przeglądarce",
-  "admin.webmailNotSet": "Nie ustawiono adresu poczty w przeglądarce",
   "admin.theme": "Motyw",
   "admin.theme.system": "Systemowy",
   "admin.theme.light": "Jasny",

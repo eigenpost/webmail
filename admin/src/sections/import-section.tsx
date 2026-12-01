@@ -3,8 +3,9 @@
  * Imapio runs. An import starts from a wizard: the old server, asked on Next what it is (Stalwart,
  * Dovecot) and whether it has filters and contacts; how to sign in there, as its administrator or with
  * each mailbox's own password, asking the server type only when it couldn't be told; the mailboxes; the
- * contacts and filters (optional, filled from what was found); then a review and Start. The page then
- * shows the latest job, one row per mailbox, and New import opens the wizard again from what was typed. The server
+ * contacts and filters (optional, filled from what was found); then a review and Start. The wizard opens
+ * in a dialog from Import mail (no job yet) or New import, starting from what was typed last time; the
+ * page shows the latest job, one row per mailbox. The server
  * sends no progress of its own, so while a job runs the page asks again every few seconds and stops once
  * it has ended. Mailboxes given a new password are listed at the end, each linked to its panel, where
  * the password is set. Passwords typed here go in the request and nowhere else. The source's ManageSieve
@@ -17,7 +18,6 @@ import { ApiError, listImports, probeImport, startImport, stopImport } from '@im
 import type { ImportForm, ImportJob, ImportJobState, ImportMailbox, ImportMailboxState, ImportProbe, ImportRequest, ServerEndpoint } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
-import { Card, CardContent } from '@imapio/ui/components/card'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
@@ -38,7 +38,7 @@ import {
   type StatusTone,
 } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, RefreshButton } from '@/data-table'
-import { Wizard, WizardActions, type WizardMarks } from '@/wizard'
+import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import { EndpointFields } from '@/server-fields'
 import { emptyEndpoint, endpointComplete } from '@/server-endpoint'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
@@ -149,8 +149,9 @@ export function ImportSection() {
   const domain = useRouteDomain()
   const offlineReason = useOfflineReason()
   const jobs = useAdminLoad(listImports)
-  // With a job showing, the wizard opens on New import; with none yet, the wizard is the page.
+  // The wizard's dialog; each opening starts afresh from what was typed last time.
   const [starting, setStarting] = useState(false)
+  const [round, setRound] = useState(0)
   const [stopping, setStopping] = useState(false)
   // The refresh button turns only for a refresh asked for, not for the timer's.
   const [asked, setAsked] = useState(false)
@@ -170,38 +171,36 @@ export function ImportSection() {
 
   const error = jobs.error
   const startReason = running || runningElsewhere ? t('admin.import.alreadyRunning') : offlineReason
-  const showWizard = domain !== null && jobs.data !== null && (job === null || starting)
+  const opener = (label: string) => (
+    <UnavailableIf reason={startReason}>
+      <Button
+        type="button"
+        onClick={() => {
+          setRound((value) => value + 1)
+          setStarting(true)
+        }}
+      >
+        <ImportIcon data-icon="inline-start" />
+        {label}
+      </Button>
+    </UnavailableIf>
+  )
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.import')}>
-        {job !== null && !starting && (
-          <UnavailableIf reason={startReason}>
-            <Button type="button" onClick={() => setStarting(true)}>
-              <ImportIcon data-icon="inline-start" />
-              {t('admin.import.new')}
-            </Button>
-          </UnavailableIf>
-        )}
-      </PageHeader>
+      <PageHeader title={t('admin.section.import')}>{job !== null && opener(t('admin.import.new'))}</PageHeader>
 
       {error !== null && <AdminLoadError error={error} fallback="admin.import.loadFailed" onRetry={reload} />}
       {jobs.data === null && jobs.error === null && <AdminListSkeleton rows={3} />}
 
-      {showWizard && (
-        <StartWizard
-          domain={domain}
-          last={job}
-          startReason={startReason}
-          onCancel={job === null ? undefined : () => setStarting(false)}
-          onStarted={() => {
-            setStarting(false)
-            reload()
-          }}
-        />
+      {jobs.data !== null && job === null && domain !== null && (
+        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-3 py-8 text-center">
+          <p className="text-sm text-muted-foreground">{t('admin.import.noneYet')}</p>
+          {opener(t('admin.section.import'))}
+        </div>
       )}
 
-      {job !== null && !starting && (
+      {job !== null && (
         <JobView
           job={job}
           loadedAt={loadedAt}
@@ -211,6 +210,21 @@ export function ImportSection() {
             reload()
           }}
           onStop={() => setStopping(true)}
+        />
+      )}
+
+      {domain !== null && (
+        <StartWizard
+          key={round}
+          open={starting}
+          domain={domain}
+          last={job}
+          startReason={startReason}
+          onClose={() => setStarting(false)}
+          onStarted={() => {
+            setStarting(false)
+            reload()
+          }}
         />
       )}
 
@@ -572,18 +586,20 @@ const STEP_OF: Record<ErrorAt, StepId> = {
  * review and Start. It starts from what was typed last time for the domain, passwords never.
  */
 function StartWizard({
+  open,
   domain,
   last,
   startReason,
-  onCancel,
+  onClose,
   onStarted,
 }: {
+  open: boolean
   domain: string
   /** The domain's latest job, whose mailboxes fill the list when nothing was typed here before. */
   last: ImportJob | null
   /** Why Start can't be used now. */
   startReason: string | undefined
-  onCancel?: () => void
+  onClose: () => void
   onStarted: () => void
 }) {
   const t = useT()
@@ -1116,43 +1132,25 @@ function StartWizard({
       </Button>
     )
 
+  // Closing loses something once a step is passed or the address typed differs from where it started.
+  const dirty = Object.keys(marks).length > 0 || stepId !== 'source' || source.host.trim() !== (before?.source.host ?? '')
+
   return (
-    <Card>
-      <CardContent>
-        <Wizard
-          label={t('admin.import.stepsLabel')}
-          steps={STEPS.map((item) => ({ id: item, label: t(STEP_LABELS[item]), optional: item === 'extras' }))}
-          current={current}
-          marks={marks}
-          onSelect={(index) => go(STEPS[index] ?? 'source')}
-          actions={
-            <WizardActions
-              back={
-                current > 0 ? (
-                  <Button type="button" variant="ghost" disabled={busy} onClick={() => go(STEPS[current - 1] ?? 'source')}>
-                    {t('admin.setup.back')}
-                  </Button>
-                ) : onCancel !== undefined ? (
-                  <Button type="button" variant="ghost" onClick={onCancel}>
-                    {t('common.cancel')}
-                  </Button>
-                ) : undefined
-              }
-              onSkip={step.optional ? skip : undefined}
-              skipDisabled={busy}
-            >
-              {current > 0 && onCancel !== undefined && (
-                <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
-                  {t('common.cancel')}
-                </Button>
-              )}
-              {forward}
-            </WizardActions>
-          }
-        >
-          {body}
-        </Wizard>
-      </CardContent>
-    </Card>
+    <WizardDialog open={open} title={t('admin.import.wizardTitle', { domain })} dirty={dirty} discardTitle={t('admin.import.discard')} onClose={onClose}>
+      <Wizard
+        label={t('admin.import.stepsLabel')}
+        steps={STEPS.map((item) => ({ id: item, label: t(STEP_LABELS[item]), optional: item === 'extras' }))}
+        current={current}
+        marks={marks}
+        onSelect={(index) => go(STEPS[index] ?? 'source')}
+        actions={
+          <WizardActions onBack={current > 0 ? () => go(STEPS[current - 1] ?? 'source') : undefined} backDisabled={busy} onSkip={step.optional ? skip : undefined} skipDisabled={busy}>
+            {forward}
+          </WizardActions>
+        }
+      >
+        {body}
+      </Wizard>
+    </WizardDialog>
   )
 }

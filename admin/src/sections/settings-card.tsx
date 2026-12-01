@@ -14,15 +14,21 @@ const SOURCE_TEXT: Record<SettingSource, TranslationKey> = {
   default: 'admin.source.default',
 }
 
+const ALREADY_TEXT: Record<Exclude<SettingSource, 'dashboard'>, TranslationKey> = {
+  file: 'admin.settings.alreadyFile',
+  default: 'admin.settings.alreadyDefault',
+}
+
 /**
  * One setting's card: its title and where the value comes from, the fields, any failure, then Save
  * and Reset. Reset works only where the value was set here; elsewhere it stays in reach, disabled,
- * with the reason on hover and focus.
+ * saying the value is already the file's or the default.
  */
 export function SettingCard({
   id,
   title,
   source,
+  fileSet,
   unset = false,
   error,
   footer,
@@ -32,6 +38,8 @@ export function SettingCard({
   id: string
   title: string
   source: SettingSource
+  /** The operator file sets this key: Reset goes back to the file's value, not the default. */
+  fileSet: boolean
   /** Nothing is set at all: the badge says so rather than naming a default. */
   unset?: boolean
   error: string | null
@@ -43,6 +51,8 @@ export function SettingCard({
   const t = useT()
   const [resetOpen, setResetOpen] = useState(false)
   const fromDashboard = source === 'dashboard'
+  // Reset drops the dashboard's value, so the button names what takes over.
+  const resetText: TranslationKey = fileSet ? 'admin.settings.resetToFile' : 'admin.settings.resetToDefault'
   return (
     <section aria-labelledby={`${id}-title`}>
       <Card>
@@ -57,17 +67,17 @@ export function SettingCard({
           {error !== null && <Notice tone="danger">{error}</Notice>}
           <div className="flex flex-wrap items-center gap-2">
             {footer}
-            <UnavailableIf reason={fromDashboard ? undefined : t('admin.notFromDashboard')}>
+            <UnavailableIf reason={source === 'dashboard' ? undefined : t(ALREADY_TEXT[source])}>
               <Button type="button" variant="ghost" className="ms-auto" onClick={() => setResetOpen(true)}>
-                {t('admin.settings.reset')}
+                {t(resetText)}
               </Button>
             </UnavailableIf>
           </div>
         </CardContent>
         <ConfirmDialog
           open={resetOpen}
-          title={t('admin.settings.resetTitle', { setting: title })}
-          confirm={t('admin.settings.reset')}
+          title={t(fileSet ? 'admin.settings.resetToFileTitle' : 'admin.settings.resetToDefaultTitle', { setting: title })}
+          confirm={t(resetText)}
           destructive={false}
           failed="admin.settings.resetFailed"
           onConfirm={onReset}

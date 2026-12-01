@@ -8,7 +8,6 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import {
   ChevronRightIcon,
   ChevronsUpDownIcon,
-  ExternalLinkIcon,
   LanguagesIcon,
   LogOutIcon,
   MonitorIcon,
@@ -175,24 +174,6 @@ function NavUser() {
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            {app?.webmailUrl ? (
-              <DropdownMenuItem render={<a href={app.webmailUrl} target="_blank" rel="noopener" />}>
-                <ExternalLinkIcon className="rtl:-scale-x-100" />
-                {t('admin.openWebmail')}
-              </DropdownMenuItem>
-            ) : (
-              // Shown even when it can't be used, with the reason as a muted line, so it isn't a mystery
-              // why there is no way to the webmail from here.
-              <DropdownMenuItem disabled aria-description={t('admin.webmailNotSet')} className="items-start data-disabled:opacity-100">
-                <span className="mt-0.5 flex opacity-50">
-                  <ExternalLinkIcon className="rtl:-scale-x-100" />
-                </span>
-                <span className="flex min-w-0 flex-col">
-                  <span className="opacity-50">{t('admin.openWebmail')}</span>
-                  {app !== undefined && <span className="text-xs text-muted-foreground">{t('admin.webmailNotSet')}</span>}
-                </span>
-              </DropdownMenuItem>
-            )}
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 {theme === 'dark' ? <MoonIcon /> : theme === 'light' ? <SunIcon /> : <MonitorIcon />}
@@ -260,7 +241,7 @@ function Navigation() {
   return (
     // One landmark for the whole sidebar, the brand and the account menu included.
     <nav aria-label={t('admin.title')} className="flex min-h-0 flex-1 flex-col">
-      <SidebarHeader className="h-pane-bar flex-row items-center border-b px-3 group-data-[collapsible=icon]:px-2">
+      <SidebarHeader className="min-h-(--pane-bar) flex-row items-center border-b px-3 group-data-[collapsible=icon]:px-2">
         <Link to="/" aria-label={t('admin.section.overview')} className="flex min-w-0 rounded-md text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <BrandLogo className="text-sm group-data-[collapsible=icon]:hidden" />
           <BrandLogo compact className="hidden group-data-[collapsible=icon]:flex" />

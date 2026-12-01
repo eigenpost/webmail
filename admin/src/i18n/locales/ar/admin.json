@@ -144,8 +144,6 @@
   "admin.group.server": "الخادم",
   "admin.group.appearance": "المظهر",
   "admin.account": "الحساب",
-  "admin.openWebmail": "فتح البريد على الويب",
-  "admin.webmailNotSet": "لم يُضبط عنوان البريد على الويب",
   "admin.theme": "السمة",
   "admin.theme.system": "النظام",
   "admin.theme.light": "فاتح",

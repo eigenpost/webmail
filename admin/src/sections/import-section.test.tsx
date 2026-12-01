@@ -53,9 +53,10 @@ function fill(label: string | RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
 }
 
-/** The wizard, shown in place of a job when the domain has none. */
+/** The wizard's dialog, opened from the empty page's Import mail. */
 async function openWizard() {
-  return screen.findAllByRole('list', { name: 'Import steps' }).then(() => document.body)
+  await userEvent.click(await screen.findByRole('button', { name: 'Import mail' }))
+  return screen.findByRole('dialog', { name: 'Import mail into example.org' })
 }
 
 async function next(user: ReturnType<typeof setup>) {
@@ -325,7 +326,7 @@ describe('Import mail: what the form refuses', () => {
     vi.mocked(listImports).mockResolvedValue([job()])
     await user.click(screen.getByRole('button', { name: 'Start' }))
     expect(await screen.findByRole('table', { name: 'Mailboxes' })).toBeInTheDocument()
-    expect(screen.queryAllByRole('list', { name: 'Import steps' })).toHaveLength(0)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'New import' })).toHaveAttribute('aria-disabled', 'true')
   })
 })

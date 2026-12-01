@@ -68,11 +68,12 @@ export function AppSidebar({
 
   return (
     <Sidebar collapsible="icon" {...props}>
-      {/* As tall as the pane bars, so the logo sits level with the folder's name. */}
-      <SidebarHeader className="h-pane-bar shrink-0 justify-center py-0">
+      {/* As tall as the pane bars, so the logo sits level with the folder's name; taller only for a
+          logo the brand sets taller. */}
+      <SidebarHeader className="min-h-(--pane-bar) shrink-0 justify-center py-0">
         {/* Not a button: the logo does nothing, so it takes no tab stop. The page's banner, so
             it sits in a landmark like everything else on the page. */}
-        <header className={cn(RAIL_BUTTON, 'flex items-center px-1.5')}>
+        <header className={cn(RAIL_BUTTON, 'flex h-auto min-h-9 items-center px-1.5 pointer-coarse:h-auto pointer-coarse:min-h-11')}>
           <BrandLogo compact={iconOnly} />
         </header>
       </SidebarHeader>
