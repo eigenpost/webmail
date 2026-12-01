@@ -28,7 +28,7 @@ var mode=function(p,t){t=t||{};var h=t.highlight,tint=h&&'color-mix(in oklch,'+h
 return{brand:p.brand,'brand-foreground':p.foreground,'brand-text':p.text,background:t.background,card:t.card,popover:t.card,sidebar:t.sidebar,
 secondary:t.muted,muted:t.muted,accent:t.muted,ring:h,'sidebar-accent':tint,'sidebar-accent-foreground':t.foreground,selection:tint,'selection-bar':h,
 foreground:t.foreground,'card-foreground':t.foreground,'popover-foreground':t.foreground,'secondary-foreground':t.foreground,'accent-foreground':t.foreground,
-'muted-foreground':t.mutedForeground,'sidebar-foreground':t.sidebarForeground,border:t.border,'sidebar-border':t.border,input:t.input}};
+'muted-foreground':t.mutedForeground,'sidebar-foreground':t.sidebarForeground,border:t.border,'sidebar-border':t.border,input:t.input,'logo-background':t.logoBackground}};
 var css=b?block(':root:not(.dark)',mode(b.light,b.surfacesLight))+block('.dark.dark',mode(b.dark,b.surfaces))
 +block(':root:root',{radius:b.radius}):'';
 if(css){s=document.createElement('style');s.id=id;s.textContent=css;document.head.appendChild(s)}

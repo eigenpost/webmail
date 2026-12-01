@@ -97,6 +97,9 @@ type BrandSurfaces struct {
 	SidebarForeground string `json:"sidebarForeground,omitempty"`
 	Border            string `json:"border,omitempty"`
 	Input             string `json:"input,omitempty"`
+	// LogoBackground is a plate behind the logo and the compact mark, for a logo that doesn't
+	// show on the page's own background. Nothing is drawn on it, so it has no contrast rule.
+	LogoBackground string `json:"logoBackground,omitempty"`
 }
 
 type brandLogo struct {
@@ -588,6 +591,7 @@ func SurfacesValid(prefix string, s *BrandSurfaces, light bool) (field, message 
 		{"background", s.Background}, {"card", s.Card}, {"sidebar", s.Sidebar}, {"muted", s.Muted},
 		{"highlight", s.Highlight}, {"foreground", s.Foreground}, {"mutedForeground", s.MutedForeground},
 		{"sidebarForeground", s.SidebarForeground}, {"border", s.Border}, {"input", s.Input},
+		{"logoBackground", s.LogoBackground},
 	} {
 		if f.colour != "" && !accentPattern.MatchString(f.colour) {
 			return prefix + "." + f.name, "Use a colour like #0a66c2."
@@ -635,7 +639,7 @@ func lowerSurfaces(s *BrandSurfaces) *BrandSurfaces {
 	}
 	out := *s
 	for _, c := range []*string{&out.Background, &out.Card, &out.Sidebar, &out.Muted, &out.Highlight, &out.Foreground,
-		&out.MutedForeground, &out.SidebarForeground, &out.Border, &out.Input} {
+		&out.MutedForeground, &out.SidebarForeground, &out.Border, &out.Input, &out.LogoBackground} {
 		*c = strings.ToLower(*c)
 	}
 	if out == (BrandSurfaces{}) {

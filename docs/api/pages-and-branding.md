@@ -85,7 +85,10 @@ brand wins is pinned by the [brand choice vectors](#test-vectors-brand-choice).
 
 - `logoUrl`, `logoDarkUrl`, `iconUrl`, `faviconUrl`, `radius`, `logoHeight`, `language`, `surfaces` and `surfacesLight` are absent when
   not set, and so is any key of either surfaces object.
-- `surfaces` are the dark mode colours (as before); `surfacesLight`, the same keys, are light mode's. Anything unset keeps
+- `surfaces` are the dark mode colours (as before); `surfacesLight`, the same keys, are light mode's. Besides the colours
+  above, either may set `logoBackground`: a plate drawn behind the logo and the app's compact mark (padding and the
+  brand's radius), for a logo that doesn't show on the page's own background. `/brand.js` sets it as
+  `--logo-background` for its mode; unset, the logo sits on the page as before. Anything unset keeps
   the default for that mode. In light mode the accent pair and `text` are judged against `surfacesLight.background`
   when set, instead of `#ffffff`.
 - `logoHeight` is the logo's height in CSS pixels where the full logo shows (sidebar, sign-in page), 16 to

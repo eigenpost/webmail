@@ -241,4 +241,32 @@ func TestBrandScriptTabIcon(t *testing.T) {
 	if !strings.Contains(dark, "--background:#030303;") || strings.Contains(dark, "#fbfaf7") {
 		t.Errorf("dark block: %s", dark)
 	}
+	if strings.Contains(res.CSS, "--logo-background") {
+		t.Errorf("a plate is drawn behind the logo with none set: %s", res.CSS)
+	}
+}
+
+// TestBrandScriptLogoBackground: each mode's logo plate goes under that mode's
+// selector as --logo-background, and a mode without one gets none.
+func TestBrandScriptLogoBackground(t *testing.T) {
+	h := Handler(testConfig(t), "")
+	for _, tc := range []struct {
+		name, stored, light, dark string // the plate in each block, "" for none
+	}{
+		{name: "both modes", stored: `{"name":"A","surfacesLight":{"logoBackground":"#1d2b3a"},"surfaces":{"logoBackground":"#f4f1ea"}}`, light: "#1d2b3a", dark: "#f4f1ea"},
+		{name: "light only", stored: `{"name":"A","surfacesLight":{"background":"#fbfaf7","logoBackground":"#1d2b3a"},"surfaces":{"background":"#030303"}}`, light: "#1d2b3a"},
+		{name: "dark only", stored: `{"name":"A","surfaces":{"logoBackground":"#f4f1ea"}}`, dark: "#f4f1ea"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			css := runBrandScript(t, h, "mail.example.net", tc.stored).CSS
+			before, dark, _ := strings.Cut(css, ".dark.dark{")
+			_, light, _ := strings.Cut(before, ":root:not(.dark){")
+			for _, block := range []struct{ name, css, want string }{{"light", light, tc.light}, {"dark", dark, tc.dark}} {
+				has := strings.Contains(block.css, "--logo-background:")
+				if block.want == "" && has || block.want != "" && !strings.Contains(block.css, "--logo-background:"+block.want+";") {
+					t.Errorf("%s block %q, want plate %q", block.name, block.css, block.want)
+				}
+			}
+		})
+	}
 }

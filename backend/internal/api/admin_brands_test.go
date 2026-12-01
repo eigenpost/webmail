@@ -612,4 +612,48 @@ func TestBrandAdminVariants(t *testing.T) {
 	if data, ok := store.BrandIcon(hash); !ok || !bytes.Equal(data, pngOf(512, 512)) {
 		t.Error("the dashboard brand's icon isn't served")
 	}
+
+	// The logo plate is a colour of either mode, kept and returned like the others.
+	status, body, _ = serveAs(t, h, adminID, brandFiles(t, map[string]string{
+		"name":          "Plate Co",
+		"surfacesLight": `{"logoBackground":"#1D2B3A"}`,
+		"surfaces":      `{"background":"#030303","logoBackground":"#F4F1EA"}`,
+	}, nil))
+	if status != http.StatusCreated || fmt.Sprint(body["surfacesLight"]) != "map[logoBackground:#1d2b3a]" ||
+		fmt.Sprint(body["surfaces"]) != "map[background:#030303 logoBackground:#f4f1ea]" {
+		t.Fatalf("plated brand = %d %v", status, body)
+	}
+	plated := body["id"].(string)
+	_, _, list := serveAs(t, h, adminID, httptest.NewRequest(http.MethodGet, "/api/v1/admin/brands", nil))
+	found := false
+	for _, item := range list {
+		if b, _ := item.(map[string]any); b["id"] == plated {
+			found = true
+			if fmt.Sprint(b["surfacesLight"]) != "map[logoBackground:#1d2b3a]" || fmt.Sprint(b["surfaces"]) != "map[background:#030303 logoBackground:#f4f1ea]" {
+				t.Errorf("listed plated brand = %v", b)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("plated brand %s not listed: %v", plated, list)
+	}
+	// The public brand object, as the page and /brand.js get it, carries them too.
+	listed, ok := store.Listed(plated)
+	if !ok {
+		t.Fatalf("plated brand %s not in the store", plated)
+	}
+	public, err := json.Marshal(listed.Brand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(public), `"surfaces":{"background":"#030303","logoBackground":"#f4f1ea"}`) ||
+		!strings.Contains(string(public), `"surfacesLight":{"logoBackground":"#1d2b3a"}`) {
+		t.Errorf("public brand = %s", public)
+	}
+	for field, value := range map[string]string{"surfacesLight": `{"logoBackground":"navy"}`, "surfaces": `{"logoBackground":"#fff"}`} {
+		status, body, _ := serveAs(t, h, adminID, brandFiles(t, map[string]string{"name": name(), field: value}, nil))
+		if status != 400 || body["field"] != field+".logoBackground" {
+			t.Errorf("%s %s = %d %v, want 400 on %s.logoBackground", field, value, status, body, field)
+		}
+	}
 }
