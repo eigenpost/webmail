@@ -35,7 +35,7 @@ default. `400 invalid_request` with `field`. Changes apply within a second, no r
 | `mailServers` | `{default: server \| null, domains: [{domain, server}]}`, server `{imap: {host, port, tls}, smtp: {host, port, tls}, sieve: {host, port, tls} \| null}` |
 | `webmail` | `{url}` (absolute `https`, `http` only for `localhost`) |
 | `systemMail` | `{address, smtp: {host, port, tls}, username, passwordSet}`; `PUT` takes `password` (omitted keeps the stored one), never answers it |
-| `adminHosts` | `{hosts: [name]}` (host names or IP addresses, the latter for reaching the admin app by address); on the bundled server each is added to mox's web server, which gets its certificate; a host mox already serves as another site (a handler that isn't Imapio's, or a domain redirect) is refused with `409 host_in_use` and `field: "hosts[i]"` |
+| `adminHosts` | `{hosts: [name]}` (host names or IP addresses, the latter for reaching the admin app by address); on the bundled server each is added to mox's web server, which gets its certificate; a host mox already serves as another site (a handler that isn't Imapio's, or a domain redirect) is refused with `409 host_in_use` and `field: "hosts[i]"`; with no webmail site on mox to copy, `409 webmail_site_missing` and `field: "hosts"`; a save mox refuses, `409 web_server_refused`; mox not answering, `503 mail_server_unavailable`. Nothing is kept on any of them |
 
 `POST /api/v1/admin/settings/mailServers/test` with a server → `{ok, which: null\|"imap"\|"smtp"\|"sieve"}`.
 
@@ -80,8 +80,8 @@ bundled server.
 - **Key ids** are decimal strings; `createdAt` is when Imapio first saw the key. Rotating while resealing
   adds the key and queues another pass.
 - **Admin hosts on the bundled server** get a forward in mox's web server shaped as the install writes it;
-  hosts no longer listed are removed from it. Without the install's forward to copy, `400` with `field:
-  "hosts"`.
+  hosts no longer listed are removed from it. Without the install's forward to copy, `409
+  webmail_site_missing` with `field: "hosts"`. No answer carries mox's or Go's own error text.
 - **Admin host check:** `POST /api/v1/admin/settings/adminHosts/check` `{hosts: [name]}` → `[{host, ok,
   addresses: [ip]}]`: what each name resolves to in public DNS (A and AAAA), `ok` when one of them is one of
   the server's `publicAddresses`. Resolved by the server, a few seconds at most; up to 20 names.

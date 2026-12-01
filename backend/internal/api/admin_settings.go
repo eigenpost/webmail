@@ -166,20 +166,7 @@ func (d SettingsAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 		// The mail server serves them first, so a host is never named
 		// without a web server behind it.
 		if err := d.AdminHosts(r.Context(), hosts); err != nil {
-			var rejected *mailadmin.ErrRejected
-			if errors.As(err, &rejected) {
-				writeInvalid(w, "hosts", rejected.Reason)
-				return
-			}
-			var inUse *mailadmin.ErrHostInUse
-			if errors.As(err, &inUse) {
-				writeJSON(w, http.StatusConflict, map[string]any{
-					"error": "host_in_use", "field": hostField(v.Hosts, inUse.Host),
-					"message": inUse.Host + " is already another site on the mail server.",
-				})
-				return
-			}
-			writeMailAdminError(w, r, err)
+			writeAdminHostsError(w, r, v.Hosts, err)
 			return
 		}
 	}
@@ -193,6 +180,34 @@ func (d SettingsAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 		d.Changed(r.Context(), key)
 	}
 	writeJSON(w, http.StatusOK, entry)
+}
+
+// writeAdminHostsError answers a failure to serve the admin hosts on the
+// mail server's web server. Every answer has a code and a message of its
+// own: what mox says when it refuses a save is about its configuration
+// files, so it goes to the log, not to the screen.
+func writeAdminHostsError(w http.ResponseWriter, r *http.Request, sent []string, err error) {
+	var inUse *mailadmin.ErrHostInUse
+	var rejected *mailadmin.ErrRejected
+	switch {
+	case errors.Is(err, mailadmin.ErrNoWebmailSite):
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": "webmail_site_missing", "field": "hosts",
+			"message": "The mail server has no site for the webmail yet, so the admin app can't be added beside it.",
+		})
+	case errors.As(err, &inUse):
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": "host_in_use", "field": hostField(sent, inUse.Host),
+			"message": inUse.Host + " is already another site on the mail server.",
+		})
+	case errors.As(err, &rejected), errors.Is(err, mailadmin.ErrNotFound), errors.Is(err, mailadmin.ErrAddressTaken):
+		slog.Default().ErrorContext(r.Context(), "admin: the mail server refused the admin hosts", "error", err)
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": "web_server_refused", "message": "The mail server refused the change to its web server.",
+		})
+	default:
+		writeMailAdminError(w, r, err)
+	}
 }
 
 // hostField names the entry of the hosts as sent that stands for host once

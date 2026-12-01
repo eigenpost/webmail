@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -389,13 +390,48 @@ func TestSettingsAdminHosts(t *testing.T) {
 		t.Errorf("a refused list was kept: %s", f.fake.Webserver())
 	}
 
-	// A web server with nothing for the webmail to copy refuses, naming the hosts.
+	// A web server with no site for the webmail has nothing to copy: refused
+	// with its own code, naming the hosts.
 	f.fake.SetWebserver(`{"WebDNSDomainRedirects":[],"WebDomainRedirects":null,"WebHandlers":[]}`)
-	if out := f.expect("PUT", "/api/v1/admin/settings/adminHosts", `{"hosts":["admin.example.net"]}`, 400, "invalid_request"); out["field"] != "hosts" {
+	if out := f.expect("PUT", "/api/v1/admin/settings/adminHosts", `{"hosts":["admin.example.net"]}`, 409, "webmail_site_missing"); out["field"] != "hosts" || out["message"] != "The mail server has no site for the webmail yet, so the admin app can't be added beside it." {
 		t.Errorf("refusal = %v", out)
 	}
 	if strings.Contains(string(f.fake.Webserver()), "imapio-admin-") {
 		t.Errorf("mox keeps the hosts: %s", f.fake.Webserver())
+	}
+}
+
+// However the mail server fails to take the admin hosts, the answer has a
+// code and a message of Imapio's, never the server's or Go's own words, and
+// nothing is kept.
+func TestSettingsAdminHostsFailures(t *testing.T) {
+	const detail = "comparing old/current config: config has changed"
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{mailadmin.ErrNoWebmailSite, 409, "webmail_site_missing"},
+		{&mailadmin.ErrHostInUse{Host: "admin.example.net"}, 409, "host_in_use"},
+		{&mailadmin.ErrRejected{Reason: detail}, 409, "web_server_refused"},
+		{fmt.Errorf("%w: %s", mailadmin.ErrNotFound, detail), 409, "web_server_refused"},
+		{fmt.Errorf("%w: %s", mailadmin.ErrAddressTaken, detail), 409, "web_server_refused"},
+		{&mailadmin.ErrUnavailable{Err: errors.New(detail)}, 503, "mail_server_unavailable"},
+		{fmt.Errorf("%w: %s", mailadmin.ErrForbidden, detail), 503, "mail_server_unavailable"},
+		{errors.New(detail), 500, "internal_error"},
+	} {
+		f := newSettingsFixture(t)
+		f.handler = NewSettingsAdminHandlers(SettingsAdmin{
+			Auth: &mailAdminAuth{}, Settings: f.store, Activity: f.activity, Keys: f.keys,
+			AdminHosts: func(context.Context, []string) error { return tc.err },
+		})
+		out := f.expect("PUT", "/api/v1/admin/settings/adminHosts", `{"hosts":["admin.example.net"]}`, tc.status, tc.code)
+		if msg, _ := out["message"].(string); msg == "" || strings.Contains(msg, "config") || strings.Contains(msg, "mailadmin") {
+			t.Errorf("%v: message = %q", tc.err, msg)
+		}
+		if f.cfg.IsAdminHost("admin.example.net") {
+			t.Errorf("%v: the hosts were kept", tc.err)
+		}
 	}
 }
 

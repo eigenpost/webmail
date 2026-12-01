@@ -28,6 +28,11 @@ type ErrRejected struct {
 
 func (e *ErrRejected) Error() string { return "mailadmin: rejected: " + e.Reason }
 
+// ErrNoWebmailSite means the web server has no site for the webmail, the
+// handler the install writes, so an admin app host has nothing to be served
+// like.
+var ErrNoWebmailSite = errors.New("mailadmin: the web server has no site for the webmail")
+
 // ErrHostInUse means the web server already serves Host as another site, so
 // it can't also be the admin app's.
 type ErrHostInUse struct {

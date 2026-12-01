@@ -101,9 +101,8 @@ func TestMoxAdminHosts(t *testing.T) {
 func TestMoxAdminHostsWithoutWebmail(t *testing.T) {
 	fake := moxtest.New(t)
 	m := newMox(t, fake.URL, moxtest.Password)
-	var rejected *mailadmin.ErrRejected
-	if err := m.SetAdminHosts(context.Background(), []string{"admin.example.com"}); !errors.As(err, &rejected) {
-		t.Fatalf("err = %v, want a refusal", err)
+	if err := m.SetAdminHosts(context.Background(), []string{"admin.example.com"}); !errors.Is(err, mailadmin.ErrNoWebmailSite) {
+		t.Fatalf("err = %v, want ErrNoWebmailSite", err)
 	}
 	if fake.Calls("WebserverConfigSave") != 0 {
 		t.Error("saved without a handler to copy")

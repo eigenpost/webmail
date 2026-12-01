@@ -20,6 +20,8 @@ code where it has one, else `message`.
 | `last_administrator` | 409 | Deleting the caller's own mailbox when it is the last administrator's |
 | `confirm_mismatch` | 400 | Deleting a mailbox without its address typed as `confirm` |
 | `host_in_use` | 409 | `PUT admin/settings/adminHosts` names a host the bundled mail server's web server already serves as another site (a handler for that domain that isn't Imapio's, or a whole-domain redirect); carries `field` (`hosts[i]`) and nothing is saved |
+| `webmail_site_missing` | 409 | `PUT admin/settings/adminHosts` adds a host while the bundled mail server's web server has no site for the webmail (the install's `imapio` forward) to copy; carries `field: "hosts"`, the message is "The mail server has no site for the webmail yet, so the admin app can't be added beside it." and nothing is saved |
+| `web_server_refused` | 409 | `PUT admin/settings/adminHosts`: the bundled mail server refused to save its web server's new configuration (it changed meanwhile, or failed its own check); its reason goes to the log only, and nothing is saved |
 | `import_running` | 409 | Starting an import while another runs ([moving-in.md](moving-in.md)) |
 | `provider_test_failed` | 422 | Saving sign-in provider settings that the provider refuses; `problem` is `client_id`, `secret` or `unreachable` |
 | `unsupported_extension` | 404 | The server lacks a capability the action needs (for example no UIDPLUS for a safe single-message delete, no ManageSieve, live updates turned off). `422` on `PUT .../auto-reply` |

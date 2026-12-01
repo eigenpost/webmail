@@ -67,7 +67,8 @@ func (h webHandler) serves(host string) bool {
 // handler: mox matches handlers by domain name only, and has no certificate
 // to get for an address. A host mox already serves as another site, by a
 // handler Imapio didn't write or a whole-domain redirect, is refused with
-// ErrHostInUse and nothing is saved.
+// ErrHostInUse and nothing is saved, as is a new host when mox has no
+// webmail handler to copy, with ErrNoWebmailSite.
 func (m *Mox) SetAdminHosts(ctx context.Context, hosts []string) error {
 	var old json.RawMessage
 	if err := m.call(ctx, "WebserverConfig", nil, &old); err != nil {
@@ -130,7 +131,7 @@ func (m *Mox) SetAdminHosts(ctx context.Context, hosts []string) error {
 			continue
 		}
 		if template == nil || string(template) == "null" {
-			return &ErrRejected{Reason: "the mail server's web server has no handler for the webmail to copy"}
+			return ErrNoWebmailSite
 		}
 		raw, err := json.Marshal(map[string]any{
 			"LogName": adminHandlerPrefix + host, "Domain": host, "PathRegexp": "^/",
