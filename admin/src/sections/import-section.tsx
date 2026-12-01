@@ -4,7 +4,8 @@
  * with each mailbox's own password; the page then shows the latest job, one row per mailbox. The server
  * sends no progress of its own, so while a job runs the page asks again every few seconds and stops once
  * it has ended. Mailboxes given a new password are listed at the end, each linked to its panel, where
- * the password is set. Passwords typed here go in the request and nowhere else.
+ * the password is set. Passwords typed here go in the request and nowhere else. The source's ManageSieve
+ * server is optional: left closed, the server looks for it on the IMAP host.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
@@ -12,6 +13,7 @@ import { ChevronRightIcon, ImportIcon, LoaderCircleIcon, PlusIcon, XIcon } from 
 import { ApiError, listImports, startImport, stopImport } from '@imapio/api'
 import type { ImportForm, ImportJob, ImportJobState, ImportMailbox, ImportMailboxState, ServerEndpoint } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
@@ -74,6 +76,14 @@ const ERRORS: Record<string, TranslationKey> = {
   no_password: 'admin.import.error.noPassword',
   rejected: 'admin.import.error.rejected',
   internal_error: 'admin.import.error.internal',
+}
+
+// Not a failure of the mailbox: it is done, and the Filters column says what went wrong.
+const FILTERS_FAILED = 'filters_failed'
+
+/** The ManageSieve server where the server would look for it: the usual port, STARTTLS. */
+function emptySieve(): ServerEndpoint {
+  return { host: '', port: 4190, tls: 'starttls' }
 }
 
 const FORMS: ReadonlyArray<{ value: ImportForm; hint: TranslationKey }> = [
@@ -166,7 +176,7 @@ export function ImportSection() {
 }
 
 const COLUMNS =
-  '@3xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.5fr)_5rem_minmax(0,1.4fr)_5.5rem_5rem_5.5rem]'
+  '@3xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.5fr)_5rem_minmax(0,1.4fr)_5.5rem_5rem_minmax(0,1.2fr)_5.5rem]'
 
 function JobView({
   job,
@@ -227,6 +237,7 @@ function JobView({
             t('admin.import.messages'),
             t('admin.import.copied'),
             t('admin.import.contacts'),
+            t('admin.import.filters'),
             t('admin.password'),
           ]}
         >
@@ -253,7 +264,8 @@ function MailboxRow({ mailbox }: { mailbox: ImportMailbox }) {
   const reached = mailbox.state !== 'waiting' || mailbox.folders > 0
   const done = mailbox.copied + mailbox.skipped
   const share = mailbox.messages > 0 ? Math.min(1, done / mailbox.messages) : mailbox.state === 'done' ? 1 : 0
-  const errorKey = mailbox.error === null ? undefined : ERRORS[mailbox.error]
+  const failure = mailbox.error === FILTERS_FAILED ? null : mailbox.error
+  const errorKey = failure === null ? undefined : ERRORS[failure]
 
   return (
     <DataRow columns={COLUMNS}>
@@ -265,7 +277,7 @@ function MailboxRow({ mailbox }: { mailbox: ImportMailbox }) {
           <StatusBadge tone={state.tone} icon={mailbox.state === 'copying' ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : undefined}>
             {t(state.key)}
           </StatusBadge>
-          {mailbox.error !== null && (
+          {failure !== null && (
             <span className="text-xs break-words">{errorKey === undefined ? t('admin.import.error.unknown') : t(errorKey)}</span>
           )}
         </span>
@@ -308,6 +320,9 @@ function MailboxRow({ mailbox }: { mailbox: ImportMailbox }) {
       <DataCell label={t('admin.import.contacts')}>
         {mailbox.contacts === null ? <span className="text-muted-foreground">–</span> : <span className="tabular-nums">{formatCount(mailbox.contacts)}</span>}
       </DataCell>
+      <DataCell label={t('admin.import.filters')}>
+        <FiltersCell mailbox={mailbox} />
+      </DataCell>
       <DataCell label={t('admin.password')}>
         {mailbox.password === 'kept' ? (
           <StatusBadge tone="neutral">{t('admin.import.password.kept')}</StatusBadge>
@@ -318,6 +333,24 @@ function MailboxRow({ mailbox }: { mailbox: ImportMailbox }) {
         )}
       </DataCell>
     </DataRow>
+  )
+}
+
+/** The Sieve scripts now here, the ones refused, or why none were copied. */
+function FiltersCell({ mailbox }: { mailbox: ImportMailbox }) {
+  const t = useT()
+  if (mailbox.error === FILTERS_FAILED) {
+    return <span className="text-xs break-words text-destructive">{t('admin.import.error.filtersFailed')}</span>
+  }
+  return (
+    <span className="flex min-w-0 flex-col">
+      {mailbox.filters === null ? <span className="text-muted-foreground">–</span> : <span className="tabular-nums">{formatCount(mailbox.filters)}</span>}
+      {mailbox.filtersRefused.length > 0 && (
+        <span className="text-xs break-words text-destructive">
+          {t('admin.import.filtersRefused', { names: mailbox.filtersRefused.join(', ') })}
+        </span>
+      )}
+    </span>
   )
 }
 
@@ -356,10 +389,11 @@ interface MailboxPassword {
 }
 
 /** Where an error is shown: next to a field, or above the form. */
-type ErrorAt = 'source' | 'user' | 'password' | 'mailboxes' | 'passwords' | 'contacts' | 'form'
+type ErrorAt = 'source' | 'sieve' | 'user' | 'password' | 'mailboxes' | 'passwords' | 'contacts' | 'form'
 
 /** The server's `field` names, to the part of the form that shows them. */
 function errorAt(field: string | undefined): ErrorAt {
+  if (field?.startsWith('source.sieve.')) return 'sieve'
   if (field?.startsWith('source.')) return 'source'
   if (field === 'login.user') return 'user'
   if (field === 'login.password') return 'password'
@@ -396,6 +430,7 @@ function validContacts(text: string): boolean {
 /** The element an error about `at` moves focus to. */
 function fieldId(id: string, at: ErrorAt): string {
   if (at === 'source') return `${id}-source-host`
+  if (at === 'sieve') return `${id}-sieve-host`
   if (at === 'passwords') return `${id}-row-0-name`
   if (at === 'form') return `${id}-form-error`
   return `${id}-${at}`
@@ -415,6 +450,8 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
   const id = useId()
   const notify = useNotify()
   const [source, setSource] = useState<ServerEndpoint>(emptyEndpoint('imap'))
+  const [sieveOpen, setSieveOpen] = useState(false)
+  const [sieve, setSieve] = useState<ServerEndpoint>(emptySieve())
   const [kind, setKind] = useState<LoginKind>('master')
   const [user, setUser] = useState('')
   const [password, setPassword] = useState('')
@@ -431,6 +468,8 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
   /** Forgets everything typed, the passwords first of all. */
   function reset() {
     setSource(emptyEndpoint('imap'))
+    setSieveOpen(false)
+    setSieve(emptySieve())
     setKind('master')
     setUser('')
     setPassword('')
@@ -444,6 +483,7 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
 
   function fail(at: ErrorAt, text: string) {
     setError({ at, text })
+    if (at === 'sieve') setSieveOpen(true)
     // To the field the error is about, once the error is showing beside it.
     requestAnimationFrame(() => document.getElementById(fieldId(id, at))?.focus())
   }
@@ -463,12 +503,20 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
       fail('source', t('admin.import.sourceIncomplete'))
       return null
     }
+    // Closed, or opened and left without a host: the server looks for it on its own.
+    const sieveGiven = sieveOpen && sieve.host.trim() !== ''
+    if (sieveGiven && !endpointComplete(sieve)) {
+      fail('sieve', t('admin.import.sourceIncomplete'))
+      return null
+    }
     const typedContacts = contacts.trim()
     if (!contactsUnavailable && typedContacts !== '' && !validContacts(typedContacts)) {
       fail('contacts', t('admin.import.contactsInvalid'))
       return null
     }
-    const base = { source: { ...source, host: source.host.trim() }, domain, ...(typedContacts !== '' && !contactsUnavailable ? { contacts: typedContacts } : {}) }
+    const base = {
+      source: { ...source, host: source.host.trim(), ...(sieveGiven ? { sieve: { ...sieve, host: sieve.host.trim() } } : {}) },
+      domain, ...(typedContacts !== '' && !contactsUnavailable ? { contacts: typedContacts } : {}) }
     if (kind === 'master') {
       if (user.trim() === '') {
         fail('user', t('admin.import.userNeeded'))
@@ -586,6 +634,41 @@ function StartDialog({ open, domain, onClose, onStarted }: { open: boolean; doma
             />
             <FieldError id={`${id}-source-error`} text={error?.at === 'source' ? error.text : null} />
           </div>
+
+          <Collapsible open={sieveOpen} onOpenChange={setSieveOpen} className="flex flex-col gap-1.5">
+            <CollapsibleTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  className="-ms-2 self-start [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
+                />
+              }
+            >
+              <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+              {t('admin.import.sieveAddress')}
+              <span className="font-normal text-muted-foreground">{t('admin.import.optional')}</span>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="flex flex-col gap-1.5">
+              <EndpointFields
+                id={`${id}-sieve`}
+                part="sieve"
+                legend={t('admin.import.sieveAddress')}
+                legendHidden
+                value={sieve}
+                disabled={busy}
+                invalid={error?.at === 'sieve'}
+                describedBy={`${id}-sieve-error`}
+                onChange={(next) => {
+                  setSieve(next)
+                  clearError('sieve')
+                }}
+              />
+              <FieldError id={`${id}-sieve-error`} text={error?.at === 'sieve' ? error.text : null} />
+            </CollapsibleContent>
+          </Collapsible>
 
           <fieldset className="flex min-w-0 flex-col gap-3" disabled={busy}>
             <legend className="mb-1.5 text-sm font-medium">{t('admin.import.signIn')}</legend>

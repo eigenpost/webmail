@@ -21,6 +21,8 @@ function mailbox(address: string, rest: Partial<ImportMailbox> = {}): ImportMail
     copied: 0,
     skipped: 0,
     contacts: null,
+    filters: null,
+    filtersRefused: [],
     password: null,
     error: null,
     ...rest,
@@ -122,6 +124,29 @@ describe('Move mail in: starting', () => {
     )
   })
 
+  it('sends the source’s ManageSieve only when opened and given a host', async () => {
+    const user = setup()
+    vi.mocked(startImport).mockResolvedValue(job())
+    renderPage(<ImportSection />, PATH)
+    const dialog = await openDialog(user)
+    fill('Host', 'mail.example.net')
+    fill('Administrator', 'admin@example.net')
+    fill('Password', 'secret')
+    fill('Mailboxes', 'alice')
+    await user.click(within(dialog).getByRole('button', { name: /Filters \(ManageSieve\)/ }))
+    const sieve = within(dialog).getByRole('group', { name: 'Filters (ManageSieve)' })
+    expect(within(sieve).getByLabelText('Port')).toHaveValue(4190)
+    fireEvent.change(within(sieve).getByLabelText('Host'), { target: { value: 'sieve.example.net' } })
+    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
+    await waitFor(() => expect(startImport).toHaveBeenCalled())
+    expect(vi.mocked(startImport).mock.calls[0]![0].source).toEqual({
+      host: 'mail.example.net',
+      port: 993,
+      tls: 'tls',
+      sieve: { host: 'sieve.example.net', port: 4190, tls: 'starttls' },
+    })
+  })
+
   it('takes no contacts address with authzid, and sends none', async () => {
     const user = setup()
     vi.mocked(startImport).mockResolvedValue(job())
@@ -214,6 +239,22 @@ describe('Move mail in: what the form refuses', () => {
     expect(within(dialog).getByLabelText('Administrator')).toHaveAccessibleDescription('Bad user')
   })
 
+  it('opens the ManageSieve fields to show the server’s refusal of them', async () => {
+    const user = setup()
+    vi.mocked(startImport).mockRejectedValue(
+      new ApiError({ status: 400, code: 'invalid_request', message: 'Bad sieve host', field: 'source.sieve.host' }),
+    )
+    renderPage(<ImportSection />, PATH)
+    const dialog = await openDialog(user)
+    fill('Host', 'mail.example.net')
+    fill('Administrator', 'admin@example.net')
+    fill('Password', 'secret')
+    fill('Mailboxes', 'alice')
+    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
+    const sieve = await within(dialog).findByRole('group', { name: 'Filters (ManageSieve)' })
+    expect(within(sieve).getByLabelText('Host')).toHaveAccessibleDescription('Bad sieve host')
+  })
+
   it('shows the running job when another import started meanwhile, forgetting the password', async () => {
     const user = setup()
     vi.mocked(startImport).mockRejectedValue(new ApiError({ status: 409, code: 'import_running', message: 'An import is running' }))
@@ -271,6 +312,30 @@ describe('Move mail in: the job', () => {
       expect(within(table).getByText(text)).toBeInTheDocument()
     }
     expect(screen.getByText(/7 failed/)).toBeInTheDocument()
+  })
+
+  it('shows each mailbox’s filters: the count, the ones refused, or that they failed', async () => {
+    vi.mocked(listImports).mockResolvedValue([
+      job({
+        state: 'finished',
+        finishedAt: '2026-12-01T21:00:00Z',
+        mailboxes: [
+          mailbox('alice@example.org', { state: 'done', filters: 3, filtersRefused: ['vacation', 'spam'] }),
+          mailbox('bob@example.org', { state: 'done', error: 'filters_failed' }),
+          mailbox('carol@example.org', { state: 'done' }),
+        ],
+      }),
+    ])
+    renderPage(<ImportSection />, PATH)
+    const table = await screen.findByRole('table', { name: 'Mailboxes' })
+    expect(within(table).getByRole('columnheader', { name: 'Filters' })).toBeInTheDocument()
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(within(rows[0]!).getByText('3')).toBeInTheDocument()
+    expect(within(rows[0]!).getByText('Refused: vacation, spam')).toBeInTheDocument()
+    // Done all the same: the mail is in.
+    expect(within(rows[1]!).getByText('Done')).toBeInTheDocument()
+    expect(within(rows[1]!).getByText("Mail is in; filters weren't copied. The next run tries again.")).toBeInTheDocument()
+    expect(screen.queryByText(/failed/)).not.toBeInTheDocument()
   })
 
   it('stops the running job only after asking', async () => {

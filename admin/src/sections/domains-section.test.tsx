@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  addDomain,
   getClientSettings,
   getDomainChecks,
   getDomainRecords,
@@ -76,6 +77,39 @@ describe('Domains: the list', () => {
     await user().type(screen.getByRole('searchbox', { name: 'Search domains' }), '.net')
     expect(within(table).queryByRole('link', { name: 'example.org' })).not.toBeInTheDocument()
     expect(within(table).getByRole('link', { name: 'example.net' })).toBeInTheDocument()
+  })
+
+  it('after adding a domain still routed to another server, says so on its page with the command', async () => {
+    const u = user()
+    vi.mocked(listDomains).mockResolvedValue([domain('example.org')])
+    vi.mocked(addDomain).mockResolvedValue({ ...domain('example.net', { ready: null, checkedAt: null }), routedElsewhere: true })
+    vi.mocked(getDomainChecks).mockResolvedValue(CHECKS)
+    renderPage(<DomainsSection />, '/domains')
+    await u.click(await screen.findByRole('button', { name: 'Add domain' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New domain' })
+    await u.type(within(dialog).getByLabelText('Domain'), 'Example.net')
+    vi.mocked(listDomains).mockResolvedValue([domain('example.org'), domain('example.net', { ready: null, checkedAt: null })])
+    await u.click(within(dialog).getByRole('button', { name: 'Add domain' }))
+    await waitFor(() => expect(addDomain).toHaveBeenCalledWith('example.net'))
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('Still routed to another server')
+    expect(within(notice).getByText('docker compose run --rm backend config server-remove example.net')).toBeInTheDocument()
+    expect(within(notice).getByRole('button', { name: 'Copy command' })).toBeInTheDocument()
+  })
+
+  it('says nothing more after adding a domain routed here', async () => {
+    const u = user()
+    vi.mocked(listDomains).mockResolvedValue([domain('example.org')])
+    vi.mocked(addDomain).mockResolvedValue({ ...domain('example.net'), routedElsewhere: false })
+    vi.mocked(getDomainChecks).mockResolvedValue(CHECKS)
+    renderPage(<DomainsSection />, '/domains')
+    await u.click(await screen.findByRole('button', { name: 'Add domain' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New domain' })
+    await u.type(within(dialog).getByLabelText('Domain'), 'example.net')
+    vi.mocked(listDomains).mockResolvedValue([domain('example.org'), domain('example.net')])
+    await u.click(within(dialog).getByRole('button', { name: 'Add domain' }))
+    expect(await screen.findByRole('heading', { name: 'example.net', level: 1 })).toBeInTheDocument()
+    expect(screen.queryByText('Still routed to another server')).not.toBeInTheDocument()
   })
 
   it('offers Delete disabled, with the reason, while a domain has mailboxes', async () => {

@@ -8,6 +8,7 @@ import type {
   AdminBrand,
   AdminBrandFields,
   AdminHostCheck,
+  AddedDomain,
   AdminDomain,
   AdminMailbox,
   AdminMailboxDetail,
@@ -62,10 +63,10 @@ export async function listDomains(baseUrl: string = DEFAULT_BASE_URL): Promise<A
   return (await response.json()) as AdminDomain[]
 }
 
-/** POST /api/v1/admin/domains: also creates its `postmaster@`. */
-export async function addDomain(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminDomain> {
+/** POST /api/v1/admin/domains: also creates its `postmaster@`; `routedElsewhere` when a `servers` entry still sends it elsewhere. */
+export async function addDomain(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AddedDomain> {
   const response = await call('/domains', json('POST', { domain }), baseUrl)
-  return (await response.json()) as AdminDomain
+  return (await response.json()) as AddedDomain
 }
 
 /** DELETE /api/v1/admin/domains/{domain}: `409 domain_not_empty` while it has mailboxes. */

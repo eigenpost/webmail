@@ -3,7 +3,8 @@
  * shown at once from the last known DNS check, each row's state filling in when it was never checked
  * or is out of date. With a domain chosen: that domain's page, its health first (what to fix, with the
  * records to set), then its catch-all and the settings a mail app needs; turning it off and deleting it
- * are in its menu.
+ * are in its menu. A domain just added that a `servers` entry still sends to another server says so on its
+ * page, with the command that removes the entry; the server answers that only when the domain is added.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
@@ -16,7 +17,7 @@ import {
   setCatchAll,
   setDomainDisabled,
 } from '@imapio/api'
-import type { AdminDomain, ClientEndpoint } from '@imapio/api/types'
+import type { AddedDomain, AdminDomain, ClientEndpoint } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@imapio/ui/components/dropdown-menu'
@@ -59,17 +60,26 @@ export function DomainsSection() {
   const { domain } = useScope()
   const checks = useDomainChecks(domains.data)
   const [pending, setPending] = useState<Pending>(null)
+  // Domains added here whose mail and sign-ins still go to another server.
+  const [routedElsewhere, setRoutedElsewhere] = useState<ReadonlySet<string>>(() => new Set())
   const open = domain === null ? undefined : domains.data?.find((item) => item.domain === domain)
 
   return (
     <>
       {open === undefined ? (
-        <DomainList checks={checks.states} onAct={setPending} />
+        <DomainList
+          checks={checks.states}
+          onAct={setPending}
+          onAdded={(added) => {
+            if (added.routedElsewhere) setRoutedElsewhere((previous) => new Set(previous).add(added.domain))
+          }}
+        />
       ) : (
         <DomainPage
           key={open.domain}
           domain={open}
           state={checks.states[open.domain]}
+          routedElsewhere={routedElsewhere.has(open.domain)}
           onOpen={checks.ensure}
           onRecheck={checks.recheck}
           onAct={setPending}
@@ -82,7 +92,15 @@ export function DomainsSection() {
 
 const COLUMNS = '@3xl:grid-cols-[minmax(0,2fr)_9rem_7rem_minmax(0,1.5fr)_2.25rem]'
 
-function DomainList({ checks, onAct }: { checks: Record<string, CheckState>; onAct: (pending: Pending) => void }) {
+function DomainList({
+  checks,
+  onAct,
+  onAdded,
+}: {
+  checks: Record<string, CheckState>
+  onAct: (pending: Pending) => void
+  onAdded: (added: AddedDomain) => void
+}) {
   const t = useT()
   const { data, error, reload } = useDomains()
   const { setDomain } = useScope()
@@ -164,9 +182,10 @@ function DomainList({ checks, onAct }: { checks: Record<string, CheckState>; onA
       <AddDomainDialog
         open={adding}
         onClose={() => setAdding(false)}
-        onAdded={(name) => {
+        onAdded={(added) => {
+          onAdded(added)
           reload()
-          setDomain(name)
+          setDomain(added.domain)
         }}
       />
     </Page>
@@ -251,7 +270,7 @@ function DomainDialogs({ pending, onClose }: { pending: Pending; onClose: () => 
   )
 }
 
-function AddDomainDialog({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: (domain: string) => void }) {
+function AddDomainDialog({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: (added: AddedDomain) => void }) {
   const t = useT()
   const id = useId()
   const [domain, setDomain] = useState('')
@@ -265,10 +284,10 @@ function AddDomainDialog({ open, onClose, onAdded }: { open: boolean; onClose: (
     setBusy(true)
     setError(null)
     try {
-      await addDomain(name)
+      const added = await addDomain(name)
       setDomain('')
       onClose()
-      onAdded(name)
+      onAdded(added)
     } catch (err) {
       setError(adminErrorText(err, 'admin.domains.addFailed'))
     } finally {
@@ -326,12 +345,14 @@ function AddDomainDialog({ open, onClose, onAdded }: { open: boolean; onClose: (
 function DomainPage({
   domain,
   state,
+  routedElsewhere,
   onOpen,
   onRecheck,
   onAct,
 }: {
   domain: AdminDomain
   state: CheckState | undefined
+  routedElsewhere: boolean
   onOpen: (domain: string) => void
   onRecheck: (domain: string) => void
   onAct: (pending: Pending) => void
@@ -366,10 +387,32 @@ function DomainPage({
         </PageHeader>
       </div>
 
+      {routedElsewhere && <RoutedElsewhere domain={name} />}
       <DomainHealth domain={name} state={state} />
       <CatchAll domain={domain} />
       <ClientSettings domain={name} />
     </Page>
+  )
+}
+
+/** The domain's mail still goes to another server: the operator removes its entry, then restarts. */
+function RoutedElsewhere({ domain }: { domain: string }) {
+  const t = useT()
+  // The webmail runs in the install's container, so the command goes through compose, from the install's folder.
+  const command = `docker compose run --rm backend config server-remove ${domain}`
+  return (
+    <Notice tone="warning">
+      <div className="flex flex-col gap-2">
+        <p className="font-medium">{t('admin.domains.routedElsewhere')}</p>
+        <p>{t('admin.domains.routedElsewhereRun')}</p>
+        <div className="flex max-w-xl items-center gap-1 rounded-md border border-current/20 bg-background/60 ps-3">
+          <code dir="ltr" className="min-w-0 flex-1 font-mono text-sm break-all text-foreground">
+            {command}
+          </code>
+          <CopyButton text={command} label={t('admin.domains.copyCommand')} />
+        </div>
+      </div>
+    </Notice>
   )
 }
 

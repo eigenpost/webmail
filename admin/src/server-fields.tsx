@@ -20,6 +20,7 @@ export function EndpointFields({
   invalid,
   id: givenId,
   describedBy,
+  legendHidden,
 }: {
   /** Ids start with this, so a caller can move focus to `${id}-host`. */
   id?: string
@@ -28,6 +29,8 @@ export function EndpointFields({
   part: MailServerPart
   /** Defaults to the server's name (IMAP, SMTP, Sieve). */
   legend?: string
+  /** For screen readers only, when a heading above already names the server. */
+  legendHidden?: boolean
   value: ServerEndpoint
   onChange: (value: ServerEndpoint) => void
   disabled?: boolean
@@ -51,7 +54,7 @@ export function EndpointFields({
 
   return (
     <fieldset className="@container flex min-w-0 flex-col gap-1.5" disabled={disabled}>
-      <legend className="mb-1.5 text-sm font-medium">{legend ?? t(PART_NAME[part])}</legend>
+      <legend className={legendHidden ? 'sr-only' : 'mb-1.5 text-sm font-medium'}>{legend ?? t(PART_NAME[part])}</legend>
       <div className="grid grid-cols-2 gap-2 @sm:grid-cols-[minmax(0,1fr)_5.5rem_8.5rem]">
         <div className="col-span-2 flex min-w-0 flex-col gap-1 @sm:col-span-1">
           <Label htmlFor={`${id}-host`} className="text-xs font-normal text-muted-foreground">

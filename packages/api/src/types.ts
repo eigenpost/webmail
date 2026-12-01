@@ -917,6 +917,11 @@ export interface AdminDomain {
   catchAll: string | null
 }
 
+/** `POST /api/v1/admin/domains`: the new domain, and whether a `servers` entry still sends it elsewhere. */
+export interface AddedDomain extends AdminDomain {
+  routedElsewhere: boolean
+}
+
 /** One area of a domain's DNS check. */
 export interface DomainCheck {
   area: string
@@ -1352,7 +1357,8 @@ export type ImportLogin =
 
 /** `POST /api/v1/admin/import`. */
 export interface ImportRequest {
-  source: ServerEndpoint
+  /** `sieve` is the source's ManageSieve; absent looks on the IMAP host, port 4190. */
+  source: ServerEndpoint & { sieve?: ServerEndpoint }
   login: ImportLogin
   domain: string
   /** The source's CardDAV address; absent copies no contacts. */
@@ -1371,6 +1377,8 @@ export type ImportError =
   | 'no_password'
   | 'rejected'
   | 'internal_error'
+  /** Comes with `state: done`: the mail is in, the Sieve scripts aren't; the next run tries again. */
+  | 'filters_failed'
 
 /** One mailbox of an import job. */
 export interface ImportMailbox {
@@ -1385,6 +1393,10 @@ export interface ImportMailbox {
   skipped: number
   /** Cards copied; `null` when none were read. */
   contacts: number | null
+  /** Sieve scripts now on the bundled server; `null` when none were read. */
+  filters: number | null
+  /** Scripts the bundled server refused. */
+  filtersRefused: string[]
   /** `null` before the mailbox is reached. */
   password: 'kept' | 'reset' | null
   error: ImportError | null
