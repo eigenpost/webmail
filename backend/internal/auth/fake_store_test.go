@@ -33,6 +33,7 @@ type fakeStore struct {
 	signatures    []fakeSignature                 // oldest first
 	recovery      map[string]string               // user ID -> confirmed address
 	links         map[string]AccountLink          // by token
+	handoffs      map[string]Handoff              // by token hash
 	nextLink      int
 	passwordAt    map[string]time.Time
 	assistants    fakeAssistantData
@@ -59,6 +60,7 @@ func newFakeStore() *fakeStore {
 		prefs:         make(map[string]fakePreferences),
 		recovery:      make(map[string]string),
 		links:         make(map[string]AccountLink),
+		handoffs:      make(map[string]Handoff),
 	}
 }
 
@@ -739,6 +741,35 @@ func (f *fakeStore) DeleteSession(ctx context.Context, token string) error {
 
 	delete(f.sessions, token)
 	return nil
+}
+
+func (f *fakeStore) CreateHandoff(ctx context.Context, tokenHash string, h Handoff, now time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k, old := range f.handoffs {
+		if !old.ExpiresAt.After(now) {
+			delete(f.handoffs, k)
+		}
+	}
+	f.handoffs[tokenHash] = h
+	return nil
+}
+
+func (f *fakeStore) UseHandoff(ctx context.Context, tokenHash string) (Handoff, error) {
+	if err := ctx.Err(); err != nil {
+		return Handoff{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h, ok := f.handoffs[tokenHash]
+	if !ok {
+		return Handoff{}, ErrLinkInvalid
+	}
+	delete(f.handoffs, tokenHash)
+	return h, nil
 }
 
 func (f *fakeStore) DeleteOtherSessions(ctx context.Context, userID, keep string) error {

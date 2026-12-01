@@ -211,19 +211,63 @@ func TestSteps(t *testing.T) {
 	if err := s.ChooseServer(ctx, ServerExisting); !errors.Is(err, ErrDone) {
 		t.Errorf("server after the administrator: %v", err)
 	}
-	for _, step := range []func(context.Context) error{s.SignInSet, s.HostsSet} {
-		if err := step(ctx); err != nil {
-			t.Fatal(err)
-		}
+	// The hosts before the sign-in step leave setup where it is.
+	if finished, err := s.HostsSet(ctx); err != nil || finished || store.state.Step != StepSignIn {
+		t.Fatalf("hosts early: %s, %v, %v", store.state.Step, finished, err)
 	}
-	if store.state.Step != StepBrand {
-		t.Fatalf("step = %s", store.state.Step)
+	if err := s.SignInSet(ctx); err != nil || store.state.Step != StepHosts {
+		t.Fatalf("signin: %s, %v", store.state.Step, err)
 	}
-	if err := s.Finish(ctx); err != nil || s.Needed() {
+	cookie, _ := s.Cookie()
+	// The hosts are the last step: setup ends there.
+	if finished, err := s.HostsSet(ctx); err != nil || !finished {
+		t.Fatalf("hosts: %v, %v", finished, err)
+	}
+	if store.state.Step != StepDone || store.state.CodeHash != nil || s.Needed() {
+		t.Fatalf("after the hosts: %+v", store.state)
+	}
+	if s.ValidCookie(cookie) {
+		t.Error("the cookie still works")
+	}
+	if finished, err := s.HostsSet(ctx); finished || !errors.Is(err, ErrDone) {
+		t.Errorf("hosts again: %v, %v", finished, err)
+	}
+	if err := s.Finish(ctx); !errors.Is(err, ErrDone) {
+		t.Errorf("finish after the hosts: %v", err)
+	}
+}
+
+// Finish still ends a setup that hasn't reached its last step.
+func TestFinishEarly(t *testing.T) {
+	ctx := context.Background()
+	store := &memStore{}
+	s, code := start(t, store, t.TempDir())
+	if err := s.Finish(ctx); err != nil || s.Needed() || s.CheckCode(code) {
 		t.Fatalf("finish: %v", err)
 	}
 	if err := s.Finish(ctx); !errors.Is(err, ErrDone) {
 		t.Errorf("finish twice: %v", err)
+	}
+}
+
+// A setup an earlier version left at the brand step, no longer a step, is
+// done when the server starts.
+func TestOldBrandStepIsDone(t *testing.T) {
+	dir := t.TempDir()
+	store := &memStore{state: &State{Step: "brand", Server: ServerBundled, CodeHash: []byte("old")}, users: []string{"user-1"}, admins: []string{"user-1"}}
+	if err := os.WriteFile(filepath.Join(dir, CodeFile), []byte("OLD\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, code := start(t, store, dir)
+	if s.Needed() || code != "" || store.state.Step != StepDone || store.state.CodeHash != nil {
+		t.Fatalf("state = %+v, code %q", store.state, code)
+	}
+	st, err := s.State(context.Background())
+	if err != nil || st.Step != StepDone || st.Server != ServerBundled {
+		t.Errorf("State = %+v, %v", st, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, CodeFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the code file is left: %v", err)
 	}
 }
 

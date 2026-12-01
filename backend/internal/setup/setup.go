@@ -31,9 +31,12 @@ const (
 	StepAdministrator = "administrator"
 	StepSignIn        = "signin"
 	StepHosts         = "hosts"
-	StepBrand         = "brand"
 	StepDone          = "done"
 )
+
+// stepBrand was the step after the hosts until setup came to end there; a
+// setup stored at it reads as done.
+const stepBrand = "brand"
 
 // The mail servers setup can connect.
 const (
@@ -142,6 +145,9 @@ func Start(ctx context.Context, store Store, codeDir string, logger *slog.Logger
 	if err := s.load(ctx); err != nil {
 		return nil, err
 	}
+	if err := s.finishOldBrandStep(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.finishIfAdministrator(ctx, admins); err != nil {
 		return nil, err
 	}
@@ -167,6 +173,16 @@ func (s *Service) load(ctx context.Context) error {
 	return nil
 }
 
+// finishOldBrandStep ends a setup an earlier version left at the brand step,
+// which setup no longer has: everything it needed was done by then.
+func (s *Service) finishOldBrandStep(ctx context.Context) error {
+	if s.current().Step != stepBrand {
+		return nil
+	}
+	s.log.Info("setup: setup was at the brand step, which is no longer one, so it is done")
+	return s.finish(ctx)
+}
+
 // finishIfAdministrator ends a setup that hasn't made an administrator
 // when one exists anyway, as when IMAPIO_BOOTSTRAP_ADMIN_EMAIL signed in.
 func (s *Service) finishIfAdministrator(ctx context.Context, admins bool) error {
@@ -178,7 +194,7 @@ func (s *Service) finishIfAdministrator(ctx context.Context, admins bool) error 
 }
 
 // steps is every step in order.
-var steps = []string{StepCode, StepServer, StepAdministrator, StepSignIn, StepHosts, StepBrand, StepDone}
+var steps = []string{StepCode, StepServer, StepAdministrator, StepSignIn, StepHosts, StepDone}
 
 func order(step string) int { return slices.Index(steps, step) }
 
@@ -360,9 +376,23 @@ func (s *Service) SignInSet(ctx context.Context) error {
 	return s.advance(ctx, []string{StepSignIn}, StepHosts, "")
 }
 
-// HostsSet moves past the admin hosts step, when setup is there.
-func (s *Service) HostsSet(ctx context.Context) error {
-	return s.advance(ctx, []string{StepHosts}, StepBrand, "")
+// HostsSet finishes setup when it is at the admin hosts step, its last, and
+// reports whether it did: the code and its cookies stop working. Setup
+// already done is ErrDone; one not yet there is left as it is.
+func (s *Service) HostsSet(ctx context.Context) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Reload: another server process may have moved on.
+	if err := s.load(ctx); err != nil {
+		return false, err
+	}
+	switch s.current().Step {
+	case StepDone:
+		return false, ErrDone
+	case StepHosts, stepBrand:
+		return true, s.finish(ctx)
+	}
+	return false, nil
 }
 
 func (s *Service) advance(ctx context.Context, from []string, to, server string) error {

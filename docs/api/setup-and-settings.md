@@ -11,7 +11,7 @@ JSON; errors as in `docs/api/errors.md`. Times RFC 3339 UTC.
 | `POST /api/v1/setup/server` | `{kind: "bundled"}` \| `{kind: "existing", domain}` \| `{kind: "existing", imap: {host, port, tls}, smtp: {host, port, tls}}` → `{imap, smtp, sieve}` (`sieve` null when none; for `bundled`, the `bundled` block's `sieve`); `422 mail_server_unreachable` with `which: "imap"\|"smtp"` |
 | `POST /api/v1/setup/administrator` | `{address, password}` → as `POST /api/v1/auth/login` answers (session cookie, access token). Bundled: creates the mailbox (and its domain if new); existing: signs in at the server. The person becomes the first administrator. `422 password_rejected`, `401 invalid_credentials` |
 
-`step` is one of `code`, `server`, `administrator`, `signin`, `hosts`, `brand`, `done`; it's stored, so an
+`step` is one of `code`, `server`, `administrator`, `signin`, `hosts`, `done`; it's stored, so an
 interrupted setup resumes. `tls` is `tls`, `starttls` or `none`. All setup routes except `GET` need the
 setup cookie; after `administrator`, the remaining steps use the admin routes below with the new session,
 and `POST /api/v1/admin/setup/finish` → 204 ends setup (`step` `done`; the code and cookie stop working).
@@ -66,7 +66,18 @@ bundled server.
 - **`409 setup_done`**: another setup finished first, or setup isn't needed; the page sends the person to
   sign in. A setup route after setup finished answers `404 not_found`, read the same way.
 - **The steps move on by themselves:** `PUT settings/signIn` moves `signin` to `hosts`, `PUT
-  settings/adminHosts` moves `hosts` to `brand`, and `POST admin/setup/finish` ends it. Brand may be skipped.
+  settings/adminHosts` moves `hosts` to `done`: setup ends there. A stored `brand` step from before this
+  reads as `done`. Brand, two-factor, the webmail's address and sign-in providers are next steps on the
+  admin app's Overview, not setup steps; `POST admin/setup/finish` stays, answering `204` when setup is
+  already done.
+- **Ending signed in at the admin app's address.** Setup runs on whatever address the install's link names,
+  and the admin app then answers only on its own hosts, where the setup page's session cookie isn't sent.
+  `POST /api/v1/admin/handoff` with `{host}` (one of the admin hosts) answers `{url}`: a link on that host,
+  `<scheme>://<host><port>/api/v1/auth/handoff?token=…`, that works once within 60 seconds and signs the same
+  person in there (a new session, two-factor state carried over), then redirects to `/`. The token is random,
+  stored only as a hash, and bound to the user; an unknown, used or expired one redirects to `/login`. Not
+  an admin host: `400 invalid_request`, `field: "host"`. Any administrator may use it, not only during
+  setup; the scheme and port are the request's own.
 - **The existing-server step** saves the server as `mailServers.default` and signs in with the full address;
   a server that wants only the local part is set up in Settings afterwards.
 - **`DELETE settings/{key}`** answers `200` with the value now in force and its `source`.

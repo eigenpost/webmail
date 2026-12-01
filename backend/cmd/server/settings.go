@@ -133,22 +133,25 @@ func lookupHost(ctx context.Context, host string) ([]netip.Addr, error) {
 	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 }
 
-// setupSteps moves setup on as its screens are answered in the admin app.
-func setupSteps(state *setup.Service, logger *slog.Logger) func(ctx context.Context, key string) {
-	return func(ctx context.Context, key string) {
+// setupSteps moves setup on as its screens are answered in the admin app,
+// and reports whether this answer finished it.
+func setupSteps(state *setup.Service, logger *slog.Logger) func(ctx context.Context, key string) bool {
+	return func(ctx context.Context, key string) bool {
 		if state == nil || !state.Needed() {
-			return
+			return false
 		}
+		var finished bool
 		var err error
 		switch key {
 		case config.KeySignIn:
 			err = state.SignInSet(ctx)
 		case config.KeyAdminHosts:
-			err = state.HostsSet(ctx)
+			finished, err = state.HostsSet(ctx)
 		}
 		if err != nil && !errors.Is(err, setup.ErrDone) {
 			logger.Error("setup: could not move on", "error", err)
 		}
+		return finished && err == nil
 	}
 }
 
@@ -184,6 +187,14 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 	mux.Handle(api.SetupFinishRoute, d.requireUser(api.NewSetupFinishHandler(api.SetupFinish{
 		Auth: d.service, State: d.state, Activity: d.activity,
 	})))
+	// Setup ends at the admin app's own address, where its session cookie
+	// isn't sent; any administrator may move there signed in.
+	handoff := api.Handoff{
+		Auth: d.service, AdminHosts: d.cfg.AdminHosts, IsAdminHost: d.cfg.IsAdminHost,
+		SecureCookies: secureCookies(), TrustProxy: d.cfg.TrustedProxies(), Activity: d.activity,
+	}
+	mux.Handle(api.HandoffBeginRoute, d.requireUser(api.NewHandoffBeginHandler(handoff)))
+	mux.Handle(api.HandoffRedeemRoute, api.NewHandoffRedeemHandler(handoff))
 	var adminHosts func(ctx context.Context, hosts []string) error
 	if mox := d.bundled.server(); mox != nil {
 		adminHosts = mox.SetAdminHosts

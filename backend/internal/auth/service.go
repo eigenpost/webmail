@@ -364,6 +364,16 @@ type Service interface {
 	ResendInvitation(ctx context.Context, by Inviter, id string) error
 	// CancelInvitation deletes an invitation, so its link stops working.
 	CancelInvitation(ctx context.Context, by Inviter, id string) error
+	// BeginHandoff makes the token of a link that signs userID in on another
+	// of the server's hosts. It works once, within HandoffLifetime.
+	BeginHandoff(ctx context.Context, userID string) (string, error)
+	// RedeemHandoff uses a handoff token and signs its person in as Login
+	// does, with no second factor asked when they had passed it. An unknown,
+	// used or expired token is ErrLinkInvalid, as is one whose person turned
+	// two-factor on since; refusals count against clientIP as failed
+	// sign-ins do, and past that limit it is *ErrTooManyAttempts.
+	RedeemHandoff(ctx context.Context, token string, clientIP netip.Addr) (LoginResult, error)
+
 	// AcceptInvitation creates the mailbox with the person's password, signs
 	// them in, and confirms their recovery address. The link stays usable until
 	// that all worked. ErrLinkInvalid, ErrAddressTaken, *mailadmin.ErrRejected,

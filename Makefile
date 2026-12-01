@@ -27,7 +27,7 @@ up:
 	$(FRONTEND) up --detach
 
 # A fresh, never-set-up Imapio for walking first-run setup at http://localhost:8081, on its own empty
-# database; needs `make up`. Prints the setup code once it's ready. Run again to start over. Like an
+# database; needs `make up`. Prints the setup link, code included, once it's ready. Run again to start over. Like an
 # install, the dev mox gets a site for the webmail (webmail.walk.localhost, forwarding to the walk),
 # which setup's admin app addresses are copied from; walk-setup-down removes it, the walk's admin
 # hosts and its walk.example.org mailboxes (backend/walk-mox.sh).
@@ -38,8 +38,8 @@ walk-setup: walk-setup-down
 	$(WALK_MOX) add <backend/walk-mox.sh
 	docker compose -f backend/compose.walk.yaml up --detach
 	@echo "Waiting for the setup code…"
-	@until docker compose -f backend/compose.walk.yaml exec -T walk cat /data/setup-code 2>/dev/null; do sleep 2; done
-	@echo "Open http://localhost:8081"
+	@until docker compose -f backend/compose.walk.yaml exec -T walk test -s /data/setup-code 2>/dev/null; do sleep 2; done
+	@printf 'Set up: http://localhost:8081/setup?code=%s\n' "$$(docker compose -f backend/compose.walk.yaml exec -T walk cat /data/setup-code)"
 
 walk-setup-down:
 	docker compose -f backend/compose.walk.yaml down --remove-orphans

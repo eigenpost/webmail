@@ -753,6 +753,37 @@ func (s *PostgresStore) DeleteOtherSessions(ctx context.Context, userID, keep st
 	return nil
 }
 
+// CreateHandoff implements Store.
+func (s *PostgresStore) CreateHandoff(ctx context.Context, tokenHash string, h Handoff, now time.Time) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM session_handoffs WHERE expires_at <= $1`, now); err != nil {
+		return fmt.Errorf("auth: postgres: create handoff: %w", err)
+	}
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO session_handoffs (token_hash, user_id, two_factor, expires_at) VALUES ($1, $2, $3, $4)`,
+		tokenHash, h.UserID, h.TwoFactor, h.ExpiresAt,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: create handoff: %w", err)
+	}
+	return nil
+}
+
+// UseHandoff implements Store. Deleting it in the same statement that reads
+// it makes two requests with one token find it once between them.
+func (s *PostgresStore) UseHandoff(ctx context.Context, tokenHash string) (Handoff, error) {
+	var h Handoff
+	err := s.pool.QueryRow(ctx,
+		`DELETE FROM session_handoffs WHERE token_hash = $1 RETURNING user_id, two_factor, expires_at`, tokenHash,
+	).Scan(&h.UserID, &h.TwoFactor, &h.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Handoff{}, ErrLinkInvalid
+	}
+	if err != nil {
+		return Handoff{}, fmt.Errorf("auth: postgres: use handoff: %w", err)
+	}
+	return h, nil
+}
+
 func (s *PostgresStore) PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error) {
 	var at *time.Time
 	if err := s.pool.QueryRow(ctx, `SELECT password_changed_at FROM users WHERE id = $1`, userID).Scan(&at); err != nil {

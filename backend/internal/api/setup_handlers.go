@@ -397,11 +397,13 @@ type SetupFinish struct {
 const SetupFinishRoute = "POST /api/v1/admin/setup/finish"
 
 // NewSetupFinishHandler ends setup: the code and its cookie stop working.
+// Setup that is done already, as the admin hosts step ends it, answers the
+// same.
 func NewSetupFinishHandler(d SetupFinish) http.Handler {
 	return adminOnly(d.Auth, func(w http.ResponseWriter, r *http.Request, adminID string) {
 		if err := d.State.Finish(r.Context()); err != nil {
 			if errors.Is(err, setup.ErrDone) {
-				writeSetupNotNeeded(w)
+				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 			writeInternalError(w, r, err)

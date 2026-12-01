@@ -55,8 +55,8 @@ type SettingsAdmin struct {
 	// one.
 	AdminHosts func(ctx context.Context, hosts []string) error
 	// Changed, when set, hears of each setting kept: setup moves on when its
-	// screens are answered.
-	Changed func(ctx context.Context, key string)
+	// screens are answered. It reports whether the setting finished setup.
+	Changed func(ctx context.Context, key string) (setupFinished bool)
 	// InSetup, when set, reports whether setup is still to finish: until it
 	// does, the sign-in list must name someone, or nobody chosen could sign
 	// in to finish it.
@@ -176,8 +176,8 @@ func (d SettingsAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 		return
 	}
 	audit(r, d.Activity, adminID, "settings."+key, "")
-	if d.Changed != nil {
-		d.Changed(r.Context(), key)
+	if d.Changed != nil && d.Changed(r.Context(), key) {
+		audit(r, d.Activity, adminID, "setup.finish", "")
 	}
 	writeJSON(w, http.StatusOK, entry)
 }

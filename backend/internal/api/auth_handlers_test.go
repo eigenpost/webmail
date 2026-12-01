@@ -247,6 +247,14 @@ func (f *fakeAuthService) CancelInvitation(ctx context.Context, by auth.Inviter,
 	panic("fakeAuthService: CancelInvitation not set")
 }
 
+func (f *fakeAuthService) BeginHandoff(ctx context.Context, userID string) (string, error) {
+	panic("fakeAuthService: BeginHandoff not expected")
+}
+
+func (f *fakeAuthService) RedeemHandoff(ctx context.Context, token string, _ netip.Addr) (auth.LoginResult, error) {
+	panic("fakeAuthService: RedeemHandoff not expected")
+}
+
 func (f *fakeAuthService) AcceptInvitation(ctx context.Context, token, password string, _ netip.Addr) (auth.LoginResult, error) {
 	if f.AcceptInvitationFunc != nil {
 		return f.AcceptInvitationFunc(token, password)

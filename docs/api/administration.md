@@ -188,7 +188,7 @@ first, 100 a page. `id` is a string; `next` is the `before` value for the next p
 `action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`,
 `mailbox.add`, `mailbox.invite`, `mailbox.password`, `mailbox.disable`, `mailbox.enable`, `mailbox.remove`,
 `mailbox.limits`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
-`brand.create`, `brand.set`, `brand.assign`, `brand.remove`, `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
+`brand.create`, `brand.set`, `brand.assign`, `brand.remove`, `auth.handoff` (target: the host signed in at), `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
 `queue.release`, `queue.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,
 `user.sign_out`, `invitation.add`, `invitation.resend`, `invitation.remove`, `settings.<key>` (the
 settings key, as `settings.signIn`), `keys.rotate`, `setup.finish`, `import.start`, `import.stop` ([moving-in.md](moving-in.md)). `target` is the address,

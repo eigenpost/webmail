@@ -349,7 +349,7 @@ func TestSetupBundled(t *testing.T) {
 	f.expect("POST", "/api/v1/setup/server", `{"kind":"bundled"}`, 404, "not_found")
 	rec = httptest.NewRecorder()
 	f.finish.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
+	if rec.Code != http.StatusNoContent {
 		t.Errorf("finish again = %d", rec.Code)
 	}
 }

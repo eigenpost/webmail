@@ -111,6 +111,7 @@ services:
       - ./migrations/0019_named_brands.up.sql:/docker-entrypoint-initdb.d/0019.sql:ro
       - ./migrations/0020_domain_checks.up.sql:/docker-entrypoint-initdb.d/0020.sql:ro
       - ./migrations/0021_brand_variants.up.sql:/docker-entrypoint-initdb.d/0021.sql:ro
+      - ./migrations/0022_session_handoffs.up.sql:/docker-entrypoint-initdb.d/0022.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
       interval: 2s
