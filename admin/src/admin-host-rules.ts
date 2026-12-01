@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { checkAdminHosts } from '@imapio/api'
 import type { AdminHostCheck } from '@imapio/api/types'
-import { currentHost, isAdminHost, isHostName, isIPv6 } from '@/patterns'
+import { currentHost, isAdminHost, isHostName, isIPv4, isIPv6, isPrivateName } from '@/patterns'
 
 /** What decides which hosts can be admin hosts here. */
 export interface HostRules {
@@ -95,8 +95,21 @@ export function useReach(hosts: readonly string[], round = 0): Record<string, Re
 }
 
 
-/** What a name points at in public DNS: still being looked up, the check failed, or the server's answer. */
-export type Dns = 'checking' | 'failed' | AdminHostCheck
+/**
+ * What a name points at in public DNS: still being looked up, the check failed, a name public DNS has
+ * no say in (`private`), or the server's answer.
+ */
+export type Dns = 'checking' | 'failed' | 'private' | AdminHostCheck
+
+/** A name only this machine or a private network resolves, which public DNS never finds. */
+function privateName(host: string): boolean {
+  return !isIPv4(host) && !isIPv6(host) && isPrivateName(host)
+}
+
+/** The hosts worth asking public DNS about: ones an admin host can be, private names left out. */
+function publicHosts(hosts: readonly string[]): string[] {
+  return hosts.filter((host) => isAdminHost(host) && !privateName(host))
+}
 
 /** The server checks at most this many names at once. */
 const MAX_DNS_CHECKS = 20
@@ -105,7 +118,7 @@ const MAX_DNS_CHECKS = 20
 export function useDns(hosts: readonly string[], round = 0): Record<string, Dns> {
   const [answers, setAnswers] = useState<{ key: string; round: number; dns: Record<string, Dns> } | null>(null)
   // The server refuses the whole list over one name it doesn't take, so only names an admin host can be are sent.
-  const key = hosts.filter(isAdminHost).slice(0, MAX_DNS_CHECKS).join(' ')
+  const key = publicHosts(hosts).slice(0, MAX_DNS_CHECKS).join(' ')
   useEffect(() => {
     if (key === '') return
     let current = true
@@ -127,5 +140,7 @@ export function useDns(hosts: readonly string[], round = 0): Record<string, Dns>
     }
   }, [key, round])
   const fresh = answers !== null && answers.key === key && answers.round === round ? answers.dns : {}
-  return Object.fromEntries(hosts.map((host) => [host, fresh[host] ?? (isAdminHost(host) ? 'checking' : 'failed')]))
+  return Object.fromEntries(
+    hosts.map((host): [string, Dns] => [host, privateName(host) ? 'private' : (fresh[host] ?? (isAdminHost(host) ? 'checking' : 'failed'))]),
+  )
 }

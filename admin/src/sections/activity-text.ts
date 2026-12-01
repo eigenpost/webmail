@@ -20,7 +20,9 @@ const ACTIONS: Record<string, TranslationKey> = {
   'alias.add': 'admin.activity.alias.add',
   'alias.update': 'admin.activity.alias.update',
   'alias.remove': 'admin.activity.alias.remove',
+  'brand.create': 'admin.activity.brand.create',
   'brand.set': 'admin.activity.brand.set',
+  'brand.assign': 'admin.activity.brand.assign',
   'brand.remove': 'admin.activity.brand.remove',
   'provider.set': 'admin.activity.provider.set',
   'provider.remove': 'admin.activity.provider.remove',
@@ -37,10 +39,39 @@ const ACTIONS: Record<string, TranslationKey> = {
   'invitation.remove': 'admin.activity.invitation.remove',
   'import.start': 'admin.activity.import.start',
   'import.stop': 'admin.activity.import.stop',
+  'setup.finish': 'admin.activity.setup.finish',
+  'keys.rotate': 'admin.activity.keys.rotate',
+  'settings.signIn': 'admin.activity.settings.signIn',
+  'settings.addAccount': 'admin.activity.settings.addAccount',
+  'settings.assistants': 'admin.activity.settings.assistants',
+  'settings.mailServers': 'admin.activity.settings.mailServers',
+  'settings.webmail': 'admin.activity.settings.webmail',
+  'settings.systemMail': 'admin.activity.settings.systemMail',
+  'settings.adminHosts': 'admin.activity.settings.adminHosts',
 }
 
-/** An entry's action in words; one this app doesn't know shows as sent. */
+/**
+ * A name this app doesn't know yet, from a newer server, in readable words rather than the dotted name:
+ * "settings.fooBar" reads "Settings: foo bar".
+ */
+function readable(action: string): string {
+  const [area = '', ...rest] = action
+    .split('.')
+    .map((part) =>
+      part
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .replace(/[_-]+/g, ' ')
+        .trim()
+        .toLowerCase(),
+    )
+    .filter((part) => part !== '')
+  const head = area.charAt(0).toUpperCase() + area.slice(1)
+  return rest.length === 0 ? head : `${head}: ${rest.join(' ')}`
+}
+
+/** An entry's action in words; one this app doesn't know is spelled out from its name. */
 export function activityText(entry: ActivityEntry, t: Translate): string {
   const key = ACTIONS[entry.action]
-  return key === undefined ? entry.action : t(key)
+  if (key !== undefined) return t(key)
+  return readable(entry.action) || entry.action
 }

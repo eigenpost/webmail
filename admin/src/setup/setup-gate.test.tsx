@@ -1,36 +1,17 @@
 /**
- * Setup in the browser, every screen: the code, the mail server (bundled, found by domain, or by its
- * addresses, the unreachable one named and focused), the first administrator, who may sign in, the
- * admin app's addresses and their records, the brand, two-factor and Finish, then Ready. Someone else
- * finishing first sends this one to sign in.
+ * Setup in the browser, every screen: the code (from the link without showing it, or typed), the mail
+ * server (bundled, found by domain, or by its addresses, the unreachable one named and focused), the
+ * first administrator, who may sign in, the admin app's addresses and their records, then Ready, which
+ * opens the admin app signed in at its address. Someone else finishing first sends this one to sign in.
  */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  ApiError,
-  enrollTwoFactor,
-  enterSetupCode,
-  finishSetup,
-  createBrand,
-  listBrands,
-  getSession,
-  getSettings,
-  getSetup,
-  listAccounts,
-  putSetting,
-  setBrandAssignments,
-  setupAdministrator,
-  setupServer,
-  verifyAction,
-  verifyTwoFactor,
-} from '@imapio/api'
+import { ApiError, enterSetupCode, getSession, getSettings, getSetup, handoff, listAccounts, putSetting, setupAdministrator, setupServer } from '@imapio/api'
 import type { OperatorSettings, SetupState } from '@imapio/api/types'
 import { currentUrl, openOn, renderApp } from '@/test-render'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
-// jsdom has no canvas to draw the QR code on.
-vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,' } }))
 
 const CODE = 'ABCD-EFGH-JKLM-NPQR-STUV-WXYZ'
 const ADDRESSES = { ipv4: '198.51.100.20', ipv6: null }
@@ -89,7 +70,7 @@ describe('Setup: the code', () => {
     const field = screen.getByLabelText('Setup code')
     expect(field).toHaveAccessibleDescription("In the install's output or the server log")
     const steps = within(screen.getByRole('list', { name: 'Setup steps' })).getAllByRole('listitem')
-    expect(steps).toHaveLength(6)
+    expect(steps).toHaveLength(4)
     for (const step of steps) {
       expect(step).not.toHaveAttribute('aria-current')
       expect(step.textContent).not.toMatch(/done/)
@@ -97,11 +78,23 @@ describe('Setup: the code', () => {
     expect(screen.queryByRole('navigation', { name: 'Administration' })).not.toBeInTheDocument()
   })
 
-  it('takes the code from the setup link and takes it out of the address', async () => {
+  it('enters the code from the setup link without showing it, and takes it out of the address', async () => {
     needsSetup('code')
-    renderApp(`/?code=${CODE.toLowerCase().replaceAll('-', '')}`)
-    expect(await screen.findByLabelText('Setup code')).toHaveValue(CODE)
+    vi.mocked(enterSetupCode).mockResolvedValue(undefined)
+    renderApp(`/?code=${CODE}`)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Mail server' })).toBeInTheDocument()
+    expect(enterSetupCode).toHaveBeenCalledTimes(1)
+    expect(enterSetupCode).toHaveBeenCalledWith(CODE)
+    expect(screen.queryByLabelText('Setup code')).not.toBeInTheDocument()
     await waitFor(() => expect(currentUrl().searchParams.has('code')).toBe(false))
+  })
+
+  it('shows the code screen only when the link’s code is wrong, saying so', async () => {
+    needsSetup('code')
+    vi.mocked(enterSetupCode).mockRejectedValue(new ApiError({ status: 403, code: 'setup_code_invalid', message: 'invalid' }))
+    renderApp(`/?code=${CODE.toLowerCase().replaceAll('-', '')}`)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong setup code.')
+    expect(screen.getByLabelText('Setup code')).toHaveValue(CODE)
   })
 
   it('takes the code typed in any case, with or without dashes, and shows it in groups', async () => {
@@ -133,18 +126,17 @@ describe('Setup: the code', () => {
     const user = setup()
     needsSetup('code')
     vi.mocked(enterSetupCode).mockRejectedValue(new ApiError({ status: 403, code: 'setup_code_invalid', message: 'invalid' }))
-    renderApp(`/?code=${CODE}`)
-    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    renderApp('/')
+    await user.type(await screen.findByLabelText('Setup code'), CODE)
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Wrong setup code.')
     expect(screen.getByLabelText('Setup code')).toHaveFocus()
   })
 
   it('sends to sign-in when someone else finished setup first', async () => {
-    const user = setup()
     needsSetup('code')
     vi.mocked(enterSetupCode).mockRejectedValue(new ApiError({ status: 409, code: 'setup_done', message: 'done' }))
     renderApp(`/?code=${CODE}`)
-    await user.click(await screen.findByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(currentUrl().pathname).toBe('/login'))
   })
 })
@@ -316,8 +308,14 @@ describe('Setup: the admin app’s addresses', () => {
     expect(within(records).getAllByRole('listitem')).toHaveLength(1)
     expect(records).not.toHaveTextContent('localhost')
     expect(records).not.toHaveTextContent('CNAME')
+    // Public DNS has no say in such a name: only whether it reaches this server.
+    const status = screen.getByRole('region', { name: 'Status' })
+    const local = within(status).getByText('admin.localhost').closest('li')!
+    await waitFor(() => expect(local).toHaveTextContent('Reachable'))
+    expect(local).not.toHaveTextContent('Checking…')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalledWith('adminHosts', { hosts: ['admin.example.org', '203.0.113.5', 'admin.localhost'] }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ready' })).toBeInTheDocument()
   })
 
   it('beside the bundled server, never adds the mail host setup runs on', async () => {
@@ -343,117 +341,35 @@ describe('Setup: the admin app’s addresses', () => {
   })
 })
 
-describe('Setup: the brand', () => {
-  it('saves a name without an accent, which is optional', async () => {
+describe('Setup: ready', () => {
+  it('lists the admin addresses and the mail server, every step done, and opens the admin app signed in at the first that answers', async () => {
     const user = setup()
-    needsSetup('brand')
-    vi.mocked(listBrands).mockResolvedValue([])
-    vi.mocked(createBrand).mockResolvedValue({ id: 'b1', name: 'Example', accent: null, accentDark: null, radius: null, logoUrl: null, logoDarkUrl: null, iconUrl: null, faviconUrl: null, language: null, hosts: [], domains: [], users: [] })
-    vi.mocked(setBrandAssignments).mockResolvedValue({ id: 'b1', name: 'Example', accent: null, accentDark: null, radius: null, logoUrl: null, logoDarkUrl: null, iconUrl: null, faviconUrl: null, language: null, hosts: [], domains: ['example.org'], users: [] })
+    openOn('https://203.0.113.5/')
+    needsSetup('hosts', { bundled: false })
+    vi.mocked(getSettings).mockResolvedValue(
+      settings({ mailServers: { value: { default: { imap: { host: 'imap.example.net', port: 993, tls: 'tls' }, smtp: { host: 'smtp.example.net', port: 465, tls: 'tls' }, sieve: null }, domains: [] }, source: 'dashboard', fileSet: false } }),
+    )
+    // admin.example.org doesn't answer yet; the page's own address does.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => (String(url).includes('admin.example.org') ? Promise.reject(new TypeError('Failed to fetch')) : new Response(null))),
+    )
+    vi.mocked(handoff).mockResolvedValue({ url: 'https://panel.example.org/api/v1/auth/handoff?token=t' })
     renderApp('/')
-    await user.type(await screen.findByLabelText('Name'), 'Example')
+    await user.click(await screen.findByRole('button', { name: 'Remove 203.0.113.5' }))
+    await user.type(screen.getByRole('textbox', { name: 'Hosts' }), 'panel.example.org{Enter}')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(createBrand).toHaveBeenCalledWith({ name: 'Example', accent: '' }, {}))
-    await waitFor(() => expect(setBrandAssignments).toHaveBeenCalledWith('b1', { hosts: [], domains: ['example.org'], users: [] }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Two-factor' })).toBeInTheDocument()
-  })
-
-  it('can be skipped', async () => {
-    const user = setup()
-    needsSetup('brand')
-    vi.mocked(listBrands).mockResolvedValue([])
-    renderApp('/')
-    await user.click(await screen.findByRole('button', { name: 'Skip' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Two-factor' })).toBeInTheDocument()
-    expect(createBrand).not.toHaveBeenCalled()
-  })
-
-  it('shows a load error rather than starting empty over a brand it couldn’t read', async () => {
-    needsSetup('brand')
-    vi.mocked(listBrands).mockRejectedValue(new ApiError({ status: 500, code: 'internal_error', message: 'internal' }))
-    renderApp('/')
-    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
-  })
-})
-
-describe('Setup: finishing', () => {
-  const HOSTS = settings({ adminHosts: { value: { hosts: ['admin.example.org'] }, source: 'dashboard', fileSet: false } })
-
-  it('asks before finishing when no admin address reaches this server yet', async () => {
-    const user = setup()
-    needsSetup('done')
-    vi.mocked(getSettings).mockResolvedValue(HOSTS)
-    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
-    vi.mocked(finishSetup).mockResolvedValue(undefined)
-    renderApp('/')
-    await user.click(await screen.findByRole('button', { name: 'Skip' }))
-    const dialog = await screen.findByRole('alertdialog', { name: 'Finish setup?' })
-    expect(dialog).toHaveTextContent('Not reachable yet: admin.example.org')
-    expect(finishSetup).not.toHaveBeenCalled()
-    await user.click(within(dialog).getByRole('button', { name: 'Finish' }))
-    await waitFor(() => expect(finishSetup).toHaveBeenCalled())
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Leave out' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Ready' })).toBeInTheDocument()
-  })
-
-  it('ends on Ready: the admin addresses as links, the webmail, the mail server and two-factor', async () => {
-    const user = setup()
-    needsSetup('done')
-    vi.mocked(getSettings).mockResolvedValue(HOSTS)
-    vi.mocked(finishSetup).mockResolvedValue(undefined)
-    renderApp('/')
-    await user.click(await screen.findByRole('button', { name: 'Skip' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Ready' })).toBeInTheDocument()
-    expect(await screen.findByRole('link', { name: 'admin.example.org' })).toHaveAttribute('href', 'http://admin.example.org:3000/')
-    expect(screen.getByRole('link', { name: 'https://mail.example.org' })).toBeInTheDocument()
-    expect(screen.getByText('Mail server on this machine')).toBeInTheDocument()
-    const twoFactor = screen.getByText('Two-factor').closest('div')!
-    expect(twoFactor).toHaveTextContent('Off')
-    // Every step is done.
+    expect(screen.getByRole('link', { name: 'admin.example.org' })).toHaveAttribute('href', 'https://admin.example.org/')
+    expect(screen.getByRole('link', { name: 'panel.example.org' })).toHaveAttribute('href', 'https://panel.example.org/')
+    expect(await screen.findByText('imap.example.net')).toBeInTheDocument()
+    expect(screen.queryByText('Two-factor')).not.toBeInTheDocument()
     for (const step of within(screen.getByRole('list', { name: 'Setup steps' })).getAllByRole('listitem')) {
       expect(step.textContent).toMatch(/, done$/)
     }
-    expect(screen.getByRole('button', { name: 'Open admin app' })).toBeInTheDocument()
-  })
-
-  it('sends to sign-in when someone else finished first', async () => {
-    const user = setup()
-    needsSetup('done')
-    vi.mocked(getSettings).mockResolvedValue(HOSTS)
-    vi.mocked(finishSetup).mockRejectedValue(new ApiError({ status: 409, code: 'setup_done', message: 'done' }))
-    renderApp('/')
-    await user.click(await screen.findByRole('button', { name: 'Skip' }))
-    await waitFor(() => expect(currentUrl().pathname).toBe('/login'))
-  })
-
-  it('turns two-factor on: the password again after a reload, the app’s code, then the recovery codes to keep', async () => {
-    const user = setup()
-    needsSetup('done')
-    vi.mocked(getSettings).mockResolvedValue(HOSTS)
-    vi.mocked(verifyAction).mockRejectedValueOnce(new ApiError({ status: 401, code: 'invalid_password', message: 'wrong' })).mockResolvedValue('grant')
-    vi.mocked(enrollTwoFactor).mockResolvedValue({ provisioningUri: 'otpauth://totp/Imapio:alice@example.org?secret=JBSWY3DPEHPK3PXP&issuer=Imapio' })
-    vi.mocked(verifyTwoFactor).mockResolvedValue({ recoveryCodes: ['aaaa-1111', 'bbbb-2222'] })
-    vi.mocked(finishSetup).mockResolvedValue(undefined)
-    renderApp('/')
-    await user.click(await screen.findByRole('button', { name: 'Set up' }))
-
-    const password = await screen.findByLabelText('Password')
-    await user.type(password, 'wrong{Enter}')
-    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong password')
-    await user.clear(password)
-    await user.type(password, 'correct horse{Enter}')
-    await waitFor(() => expect(verifyAction).toHaveBeenLastCalledWith('two_factor_on', 'password', 'correct horse'))
-
-    expect(await screen.findByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument()
-    await user.type(screen.getByLabelText('Code from the app'), '123456')
-    await user.click(screen.getByRole('button', { name: 'Turn on' }))
-    await waitFor(() => expect(verifyTwoFactor).toHaveBeenCalledWith('123456'))
-
-    expect(await screen.findByText('aaaa-1111')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Copy recovery codes' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Download recovery codes' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Finish' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Ready' })).toBeInTheDocument()
-    expect(screen.getByText('Two-factor').closest('div')!).toHaveTextContent('On')
+    await waitFor(() => expect(screen.getByText('panel.example.org').closest('li')!).toHaveTextContent('Reachable'))
+    await user.click(screen.getByRole('button', { name: 'Open admin app' }))
+    await waitFor(() => expect(handoff).toHaveBeenCalledWith('panel.example.org'))
   })
 })

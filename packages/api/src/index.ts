@@ -226,5 +226,6 @@ export {
   getImport,
   stopImport,
   probeImport,
+  handoff,
 } from './admin'
 export { getSetup, enterSetupCode, setupServer, setupAdministrator, finishSetup } from './setup'

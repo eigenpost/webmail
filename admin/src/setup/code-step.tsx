@@ -1,15 +1,16 @@
 /**
  * The way into setup: the one-time code from the install's output or the server log. One field takes
- * it typed or pasted whole, with or without its dashes, in any case, and shows it in its groups.
+ * it typed or pasted whole, with or without its dashes, in any case, and shows it in its groups. A code
+ * from the setup link is entered before this screen shows; it shows only when that one was refused.
  */
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { ApiError, enterSetupCode } from '@imapio/api'
+import { enterSetupCode } from '@imapio/api'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { SetupActions, SetupShell } from '@/setup/setup-shell'
-import { isSetupOver, setupErrorText } from '@/setup/setup-errors'
+import { codeErrorText, isSetupOver } from '@/setup/setup-errors'
 import { useT } from '@/i18n'
 
 const GROUPS = 6
@@ -32,11 +33,14 @@ function formatCode(text: string): string {
 
 export function CodeStep({
   initialCode,
+  initialError = null,
   notice,
   onEntered,
   onOver,
 }: {
   initialCode: string
+  /** Why the link's code was refused. */
+  initialError?: string | null
   /** Why the code is asked for again. */
   notice: string | null
   onEntered: () => void
@@ -45,7 +49,7 @@ export function CodeStep({
   const t = useT()
   const id = useId()
   const [code, setCode] = useState(() => formatCode(initialCode))
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(initialError)
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const complete = codeCharacters(code).length === LENGTH
@@ -67,9 +71,7 @@ export function CodeStep({
         onOver()
         return
       }
-      setError(
-        err instanceof ApiError && err.code === 'setup_code_invalid' ? t('admin.setup.code.wrong') : setupErrorText(err, 'admin.setup.code.failed'),
-      )
+      setError(codeErrorText(err))
       // The button went busy and back; focus returns to the field to fix.
       input.current?.focus()
     } finally {

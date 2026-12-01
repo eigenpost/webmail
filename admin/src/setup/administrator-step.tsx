@@ -30,7 +30,7 @@ export function AdministratorStep({
   bundled: boolean
   /** The shortest password the server takes; `null` when unknown. */
   passwordMinLength: number | null
-  onDone: (address: string, password: string) => void
+  onDone: (address: string) => void
   onBack: () => void
   onCodeNeeded: () => void
   onOver: () => void
@@ -87,12 +87,12 @@ export function AdministratorStep({
     if (result.status === 'two_factor_required') {
       // The mailbox already had Imapio's two-factor: the sign-in screen asks for the code.
       setTwoFactorPending(result.pendingLoginToken)
-      onDone(typed, password)
+      onDone(typed)
       return
     }
     setAccessToken(result.accessToken)
     setAuthenticated(result.userId, true, false)
-    onDone(typed, password)
+    onDone(typed)
   }
 
   const describedBy = (field: Field) => (error?.field === field ? `${id}-${field}-error` : undefined)

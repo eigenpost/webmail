@@ -2,11 +2,11 @@
  * Before anything else, asks whether this install still needs setting up. While it does, every
  * address shows setup and nothing else, resuming at the screen it stopped at; the screens after the
  * first administrator need that administrator signed in, so after a reload they ask for sign-in
- * first. Once finished, or when someone else finishes first, the admin app opens as usual.
+ * first. A setup link's code is entered without showing the code screen. Once finished, or when someone else finishes first, the admin app opens as usual.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { ApiError, getSetup } from '@imapio/api'
+import { ApiError, enterSetupCode, getSetup } from '@imapio/api'
 import type { SetupState } from '@imapio/api/types'
 import { LoginScreen } from '@imapio/session/login-screen'
 import { useSession } from '@imapio/session/use-session'
@@ -17,11 +17,10 @@ import { ServerStep } from '@/setup/server-step'
 import { AdministratorStep } from '@/setup/administrator-step'
 import { SignInStep } from '@/setup/sign-in-step'
 import { HostsStep } from '@/setup/hosts-step'
-import { BrandStep } from '@/setup/brand-step'
-import { TwoFactorStep } from '@/setup/two-factor-step'
 import { ReadyStep } from '@/setup/ready-step'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import type { SetupScreen } from '@/setup/setup-steps'
+import { codeErrorText, isSetupOver } from '@/setup/setup-errors'
 import { useT } from '@/i18n'
 
 type GateState = { status: 'loading' } | { status: 'failed' } | { status: 'done' } | { status: 'needed'; setup: SetupState }
@@ -86,20 +85,34 @@ export function SetupGate({ children }: { children: ReactNode }) {
 }
 
 function firstScreen(step: SetupState['step']): SetupScreen {
-  return step === 'done' ? 'twoFactor' : step
+  // A stored `brand` step, from before setup ended at the admin app's addresses, reads as done.
+  return step === 'done' || step === 'brand' ? 'ready' : step
 }
+
+/** The steps a setup link's code is entered for: the ones before the administrator signs in. */
+const CODE_STEPS: ReadonlySet<SetupState['step']> = new Set(['code', 'server', 'administrator'])
+
+/** The way on once the code is taken: the stored step, the mail server when that was the code. */
+function afterCode(step: SetupState['step']): SetupScreen {
+  return step === 'administrator' ? 'administrator' : 'server'
+}
+
+type LinkCode = { status: 'none' } | { status: 'checking' } | { status: 'refused'; error: string }
 
 function SetupFlow({ setup, onFinished }: { setup: SetupState; onFinished: () => void }) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const { session } = useSession()
-  const [screen, setScreen] = useState<SetupScreen>(() => firstScreen(setup.step))
   // The code a setup link carries, read once and taken out of the address.
   const [linkCode] = useState(() => params.get('code') ?? '')
+  const enterLink = linkCode !== '' && CODE_STEPS.has(setup.step)
+  const [link, setLink] = useState<LinkCode>(() => (enterLink ? { status: 'checking' } : { status: 'none' }))
+  const [screen, setScreen] = useState<SetupScreen>(() => firstScreen(setup.step))
   const [codeNotice, setCodeNotice] = useState<string | null>(null)
-  const [administrator, setAdministrator] = useState<{ address: string; password: string } | null>(null)
+  const [administrator, setAdministrator] = useState<string | null>(null)
+  const [adminHosts, setAdminHosts] = useState<string[]>([])
   const signedIn = session.status === 'authenticated'
-  const address = useAdministratorAddress(signedIn ? (administrator?.address ?? null) : '')
+  const address = useAdministratorAddress(signedIn ? administrator : '')
   const t = useT()
 
   useEffect(() => {
@@ -119,22 +132,55 @@ function SetupFlow({ setup, onFinished }: { setup: SetupState; onFinished: () =>
     onFinished()
     void navigate('/login', { replace: true })
   }
+  // The link's code is entered once, though `over` changes as the address does.
+  const overRef = useRef(over)
+  useEffect(() => {
+    overRef.current = over
+  })
+
+  // The link's code is entered at once; the code screen shows only when it is refused.
+  useEffect(() => {
+    if (!enterLink) return
+    let current = true
+    enterSetupCode(linkCode).then(
+      () => {
+        if (!current) return
+        setScreen(afterCode(setup.step))
+        setLink({ status: 'none' })
+      },
+      (err: unknown) => {
+        if (!current) return
+        if (isSetupOver(err)) {
+          overRef.current()
+          return
+        }
+        setScreen('code')
+        setLink({ status: 'refused', error: codeErrorText(err) })
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [enterLink, linkCode, setup.step])
 
   function codeNeeded() {
     setCodeNotice(t('admin.setup.code.again'))
     setScreen('code')
   }
 
+  if (link.status === 'checking') return <Loading />
+
   switch (screen) {
     case 'code':
       return (
         <CodeStep
           initialCode={linkCode}
+          initialError={link.status === 'refused' ? link.error : null}
           notice={codeNotice}
           onOver={over}
           onEntered={() => {
             setCodeNotice(null)
-            setScreen(setup.step === 'administrator' ? 'administrator' : 'server')
+            setScreen(afterCode(setup.step))
           }}
         />
       )
@@ -148,8 +194,8 @@ function SetupFlow({ setup, onFinished }: { setup: SetupState; onFinished: () =>
           onOver={over}
           onCodeNeeded={codeNeeded}
           onBack={() => setScreen('server')}
-          onDone={(typed, password) => {
-            setAdministrator({ address: typed, password })
+          onDone={(typed) => {
+            setAdministrator(typed)
             setScreen('signin')
           }}
         />
@@ -164,22 +210,23 @@ function SetupFlow({ setup, onFinished }: { setup: SetupState; onFinished: () =>
     case 'signin':
       return <SignInStep address={address} onDone={() => setScreen('hosts')} />
     case 'hosts':
-      return <HostsStep address={address} bundled={setup.bundled} addresses={setup.publicAddresses} onBack={() => setScreen('signin')} onDone={() => setScreen('brand')} />
-    case 'brand':
-      return <BrandStep address={address} onBack={() => setScreen('hosts')} onDone={() => setScreen('twoFactor')} />
-    case 'twoFactor':
       return (
-        <TwoFactorStep
-          password={administrator?.password ?? null}
-          onOver={over}
-          onBack={() => setScreen('brand')}
-          onFinished={() => setScreen('ready')}
+        <HostsStep
+          address={address}
+          bundled={setup.bundled}
+          addresses={setup.publicAddresses}
+          onBack={() => setScreen('signin')}
+          onDone={(hosts) => {
+            setAdminHosts(hosts)
+            setScreen('ready')
+          }}
         />
       )
     case 'ready':
       return (
         <ReadyStep
           bundled={setup.bundled}
+          hosts={adminHosts}
           onOpen={() => {
             onFinished()
             void navigate('/', { replace: true })

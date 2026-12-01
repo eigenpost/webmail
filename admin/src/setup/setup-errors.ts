@@ -21,3 +21,8 @@ export function setupErrorText(err: unknown, fallback: TranslationKey): string {
   if (err instanceof TypeError) return t('auth.errors.serverUnreachable')
   return t(fallback)
 }
+
+/** Why a setup code wasn't taken. */
+export function codeErrorText(err: unknown): string {
+  return needsCode(err) ? t('admin.setup.code.wrong') : setupErrorText(err, 'admin.setup.code.failed')
+}

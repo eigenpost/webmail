@@ -2,7 +2,7 @@
  * The admin app's own addresses, `admin.<domain>` suggested and the host this page is open on kept
  * where it can be one. On the mail server Imapio installed they are added to its web server, which
  * gets their certificates; either way the DNS records that point the names here are shown to copy,
- * and whether each name reaches this server yet.
+ * and whether each name reaches this server yet. Saving them is setup's last step.
  */
 import { useState } from 'react'
 import { ApiError, getSettings, putSetting } from '@imapio/api'
@@ -28,7 +28,8 @@ export function HostsStep({
   address: string | null
   bundled: boolean
   addresses: PublicAddresses | undefined
-  onDone: () => void
+  /** Called with the hosts saved; saving them ends setup. */
+  onDone: (hosts: string[]) => void
   onBack: () => void
 }) {
   const t = useT()
@@ -71,7 +72,7 @@ function HostsForm({
   existing: string[]
   domain: string
   addresses: PublicAddresses | undefined
-  onDone: () => void
+  onDone: (hosts: string[]) => void
   onBack: () => void
 }) {
   const t = useT()
@@ -93,7 +94,7 @@ function HostsForm({
       return
     }
     setBusy(false)
-    onDone()
+    onDone(hosts)
   }
 
   function save() {

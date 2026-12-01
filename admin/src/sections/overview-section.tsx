@@ -4,11 +4,20 @@
  * the latest activity, failed sign-ins and the outgoing queue. The server answers from what it already
  * knows, so this never waits on DNS. An administrator without two-factor needs attention too: the
  * overview doesn't carry it, so it is read from the people list here.
+ *
+ * Setup ends once the admin app has its addresses; what is left to do (a brand, Google or Microsoft
+ * sign-in, two-factor for whoever is signed in, the webmail's address) is a checklist here, built from
+ * what these pages already load. It opens as a welcome across the page; "Done for now" folds it into a
+ * card beside the activity, remembered on this device. Once everything is done neither shows.
  */
 import { Link } from 'react-router'
-import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon } from 'lucide-react'
-import { listActivity, getOverview, listQueue, listSignIns, listUsers } from '@imapio/api'
+import { useState } from 'react'
+import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleIcon } from 'lucide-react'
+import { getSettings, listActivity, listBrands, listProviders, getOverview, listQueue, listSignIns, listUsers } from '@imapio/api'
 import type { AdminOverview } from '@imapio/api/types'
+import { brand, useBrand } from '@imapio/session/brand'
+import { useSession } from '@imapio/session/use-session'
+import { Button } from '@imapio/ui/components/button'
 import type { AdminDomain, AttentionItem } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { cn } from '@imapio/ui/lib/utils'
@@ -18,7 +27,7 @@ import { ResultBadge } from '@/sections/sign-ins-section'
 import { domainStatus } from '@/sections/domain-checks'
 import { RefreshButton } from '@/data-table'
 import { useAdminLoad } from '@/use-admin'
-import { useBundled } from '@/app-info-state'
+import { useAppInfo, useBundled } from '@/app-info-state'
 import { DOMAIN_HOME, domainPath, useDomains } from '@/domains-state'
 import { formatCount } from '@/format'
 import { useT, type Translate } from '@/i18n'
@@ -76,9 +85,21 @@ export function OverviewSection() {
   const overview = useAdminLoad(bundled === undefined ? null : bundled ? getOverview : overviewWithoutServer)
   const { data: domains } = useDomains()
   const { data, error, reload } = overview
+  const steps = useNextSteps()
+  const [dismissed, setDismissed] = useState(readWelcomeDismissed)
+  const undone = steps !== null && steps.some((step) => !step.done)
+  // The signed-in administrator's own two-factor is a next step; it isn't said twice.
+  const ownTwoFactorStep = steps?.some((step) => step.id === 'twoFactor' && !step.done) === true
+  const { session } = useSession()
+  const ownId = session.status === 'authenticated' ? session.userId : null
   // A failed people list only costs this one item; the load logs it.
   const users = useAdminLoad(listUsers)
-  const unprotected = (users.data ?? []).filter((user) => user.administrator && !user.twoFactor)
+  const unprotected = (users.data ?? []).filter((user) => user.administrator && !user.twoFactor && !(ownTwoFactorStep && user.id === ownId))
+
+  function dismissWelcome() {
+    keepWelcomeDismissed()
+    setDismissed(true)
+  }
 
   const attention = data?.attention ?? []
   const count = attention.length + unprotected.length
@@ -117,6 +138,8 @@ export function OverviewSection() {
 
       {data !== null && (
         <>
+          {undone && !dismissed && steps !== null && <Welcome steps={steps} onDismiss={dismissWelcome} />}
+
           <section aria-labelledby="overview-counts" className="flex flex-col gap-3">
             <h2 id="overview-counts" className="sr-only">
               {t('admin.overview.counts')}
@@ -174,6 +197,7 @@ export function OverviewSection() {
               {bundled === true && <DomainsPanel domains={domains} />}
             </div>
             <div className="flex min-w-0 flex-col gap-8">
+              {undone && dismissed && steps !== null && <NextStepsCard steps={steps} />}
               <ActivityPanel />
               {bundled === true && <SignInsPanel />}
               {bundled === true && <QueuePanel />}
@@ -333,5 +357,200 @@ function AttentionRow({ item, domains }: { item: AttentionItem; domains: AdminDo
         <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
       </Link>
     </li>
+  )
+}
+
+type StepId = 'brand' | 'providers' | 'twoFactor' | 'webmail'
+
+interface Step {
+  id: StepId
+  done: boolean
+  label: string
+  /** Why it matters, in one line; or why its action can't be taken yet. */
+  why: string
+  action: string
+  /** A page in this app, or a full address elsewhere (the webmail's); `null` when there is nowhere to go yet. */
+  to: string | null
+  external?: boolean
+}
+
+const loadBrands = () => listBrands()
+const loadProviders = () => listProviders()
+const loadSettings = () => getSettings()
+
+/**
+ * The next steps, from what the Brands, Sign-in providers and Settings pages load and the session; `null`
+ * until every load has answered, so the list never jumps. A load that fails drops its one step.
+ */
+function useNextSteps(): Step[] | null {
+  const t = useT()
+  const app = useAppInfo()
+  const { session } = useSession()
+  const brands = useAdminLoad(loadBrands)
+  const providers = useAdminLoad(loadProviders)
+  const settings = useAdminLoad(loadSettings)
+  const pending = [brands, providers, settings].some((load) => load.data === null && load.error === null)
+  if (pending || session.status !== 'authenticated') return null
+
+  const webmailUrl = settings.data?.webmail.value.url ?? ''
+  // Two-factor is set up in the webmail's own settings; the admin app has no page for it.
+  const webmail = (webmailUrl || app?.webmailUrl || '').replace(/\/+$/, '')
+  const steps: Step[] = []
+  if (brands.data !== null) {
+    steps.push({
+      id: 'brand',
+      done: brands.data.length > 0,
+      label: t('admin.overview.step.brand'),
+      why: t('admin.overview.step.brandWhy'),
+      action: t('admin.overview.step.brandAction'),
+      to: '/brands/new',
+    })
+  }
+  if (providers.data !== null) {
+    steps.push({
+      id: 'providers',
+      done: providers.data.some((provider) => provider.configured),
+      label: t('admin.overview.step.providers'),
+      why: t('admin.overview.step.providersWhy'),
+      action: t('admin.overview.step.providersAction'),
+      to: '/providers',
+    })
+  }
+  steps.push({
+    id: 'twoFactor',
+    done: session.twoFactorEnabled,
+    label: t('admin.overview.step.twoFactor'),
+    why: webmail ? t('admin.overview.step.twoFactorWhy') : t('admin.overview.step.twoFactorNoWebmail'),
+    action: t('admin.overview.step.twoFactorAction'),
+    to: webmail ? `${webmail}/settings/security` : null,
+    external: true,
+  })
+  if (settings.data !== null) {
+    steps.push({
+      id: 'webmail',
+      done: webmailUrl !== '',
+      label: t('admin.overview.step.webmail'),
+      why: t('admin.overview.step.webmailWhy'),
+      action: t('admin.overview.step.webmailAction'),
+      to: '/settings/mail',
+    })
+  }
+  return steps
+}
+
+const WELCOME_KEY = 'imapio-admin-welcome-dismissed'
+
+/** Blocked storage only means the welcome shows again on the next visit. */
+function readWelcomeDismissed(): boolean {
+  try {
+    return localStorage.getItem(WELCOME_KEY) === '1'
+  } catch (err) {
+    console.warn(`Couldn't read ${WELCOME_KEY} from this device`, err)
+    return false
+  }
+}
+
+function keepWelcomeDismissed(): void {
+  try {
+    localStorage.setItem(WELCOME_KEY, '1')
+  } catch (err) {
+    console.warn(`Couldn't keep ${WELCOME_KEY} on this device`, err)
+  }
+}
+
+function StepsDone({ steps }: { steps: Step[] }) {
+  const t = useT()
+  const done = steps.filter((step) => step.done).length
+  return (
+    <span className="text-sm text-muted-foreground tabular-nums">
+      {t('admin.overview.stepsDone', { done: formatCount(done), total: formatCount(steps.length) })}
+    </span>
+  )
+}
+
+/** A new install's first view: what is left to do, across the page above the counts. */
+function Welcome({ steps, onDismiss }: { steps: Step[]; onDismiss: () => void }) {
+  const t = useT()
+  useBrand()
+  return (
+    <section aria-labelledby="overview-welcome" className="flex flex-col gap-4 rounded-lg border p-4 sm:p-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id="overview-welcome" className="text-xl font-semibold tracking-tight text-balance break-words">
+            {t('admin.overview.welcome', { name: brand.name })}
+          </h2>
+          <p className="text-sm text-muted-foreground">{t('admin.overview.welcomeLine')}</p>
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <StepsDone steps={steps} />
+          <Button type="button" variant="outline" onClick={onDismiss} className="max-sm:w-full">
+            {t('admin.overview.doneForNow')}
+          </Button>
+        </div>
+      </div>
+      <StepList steps={steps} />
+    </section>
+  )
+}
+
+/** The welcome once put away: the same steps, beside the activity. */
+function NextStepsCard({ steps }: { steps: Step[] }) {
+  const t = useT()
+  return (
+    <section aria-labelledby="overview-next-steps" className="flex flex-col gap-3">
+      <SectionHeading id="overview-next-steps" title={t('admin.overview.nextSteps')}>
+        <StepsDone steps={steps} />
+      </SectionHeading>
+      <StepList steps={steps} />
+    </section>
+  )
+}
+
+function StepList({ steps }: { steps: Step[] }) {
+  const t = useT()
+  return (
+    <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
+      {steps.map((step) => (
+        <li key={step.id} className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            {step.done ? (
+              <CircleCheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />
+            ) : (
+              <CircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            )}
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className={cn('text-sm font-medium break-words', step.done && 'text-muted-foreground')}>
+                <span className="sr-only">{step.done ? t('admin.overview.stepDone') : t('admin.overview.stepTodo')}: </span>
+                {step.label}
+              </span>
+              {!step.done && <span className="text-xs text-muted-foreground">{step.why}</span>}
+            </div>
+          </div>
+          {!step.done && <StepAction step={step} />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function StepAction({ step }: { step: Step }) {
+  const className = 'shrink-0 max-sm:w-full'
+  if (step.to === null) {
+    return (
+      <Button type="button" variant="outline" size="sm" disabled className={className}>
+        {step.action}
+      </Button>
+    )
+  }
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      nativeButton={false}
+      className={className}
+      render={step.external ? <a href={step.to} target="_blank" rel="noreferrer" /> : <Link to={step.to} />}
+    >
+      {step.action}
+    </Button>
   )
 }

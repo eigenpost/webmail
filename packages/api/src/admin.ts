@@ -492,3 +492,12 @@ export async function probeImport(source: ServerEndpoint, baseUrl: string = DEFA
   const response = await call('/import/probe', json('POST', { source }), baseUrl)
   return (await response.json()) as ImportProbe
 }
+
+/**
+ * POST /api/v1/admin/handoff: a one-use link, valid for a minute, that signs the same person in on
+ * `host` (one of the admin hosts), where this page's session cookie isn't sent.
+ */
+export async function handoff(host: string, baseUrl: string = DEFAULT_BASE_URL): Promise<{ url: string }> {
+  const response = await call('/handoff', json('POST', { host }), baseUrl)
+  return (await response.json()) as { url: string }
+}

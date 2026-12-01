@@ -5,7 +5,8 @@
  * host there would hide the webmail) and, beside the mail server Imapio installed, an IP address, which
  * its web server can't serve. The DNS records each name needs point it at the server's public address; a name only this
  * machine or a private network resolves gets none, nor does the one in use. What each name points at
- * in public DNS is asked of the server, and whether it already reaches this server of the host itself.
+ * in public DNS is asked of the server, except for such a private name, and whether it already reaches
+ * this server of the host itself.
  */
 import { useState } from 'react'
 import { PlusIcon } from 'lucide-react'
@@ -70,9 +71,10 @@ export function ReachBadge({ reach }: { reach: Reach }) {
   return <StatusBadge tone="neutral">{t('admin.hosts.checking')}</StatusBadge>
 }
 
-/** What a host points at in public DNS, as a status word and, when elsewhere, the addresses. */
+/** What a host points at in public DNS, as a status word and, when elsewhere, the addresses; nothing for a private name. */
 function DnsBadge({ dns }: { dns: Dns }) {
   const t = useT()
+  if (dns === 'private') return null
   if (dns === 'checking') return <StatusBadge tone="neutral">{t('admin.hosts.checking')}</StatusBadge>
   if (dns === 'failed') return <StatusBadge tone="neutral">{t('admin.hosts.dnsFailed')}</StatusBadge>
   if (dns.ok) return <StatusBadge tone="good">{t('admin.hosts.pointsHere')}</StatusBadge>
