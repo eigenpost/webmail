@@ -7,8 +7,9 @@
  *
  * Setup ends once the admin app has its addresses; what is left to do (a brand, Google or Microsoft
  * sign-in, two-factor for whoever is signed in, the webmail's address) is a checklist here, built from
- * what these pages already load. It opens as a welcome across the page; "Done for now" folds it into a
- * card beside the activity, remembered on this device. Once everything is done neither shows.
+ * what these pages already load, on a card at the top of the right column. A step can be skipped on
+ * this device and the skip undone; the card goes once every step is done or skipped, and a link at the
+ * foot of the page brings the skipped ones back.
  */
 import { Link } from 'react-router'
 import { useState } from 'react'
@@ -86,20 +87,19 @@ export function OverviewSection() {
   const { data: domains } = useDomains()
   const { data, error, reload } = overview
   const steps = useNextSteps()
-  const [dismissed, setDismissed] = useState(readWelcomeDismissed)
-  const undone = steps !== null && steps.some((step) => !step.done)
-  // The signed-in administrator's own two-factor is a next step; it isn't said twice.
-  const ownTwoFactorStep = steps?.some((step) => step.id === 'twoFactor' && !step.done) === true
+  const { skipped, skip, undo } = useSkipped()
+  // Reopened from the skipped link once every step is done or skipped.
+  const [reopened, setReopened] = useState(false)
+  const open = (steps ?? []).filter((step) => !step.done && !skipped.includes(step.id))
+  const skippedUndone = (steps ?? []).filter((step) => !step.done && skipped.includes(step.id)).length
+  const showSteps = steps !== null && (open.length > 0 || (reopened && skippedUndone > 0))
+  // The signed-in administrator's own two-factor, while it is a step on the card, isn't said twice.
+  const ownTwoFactorStep = open.some((step) => step.id === 'twoFactor')
   const { session } = useSession()
   const ownId = session.status === 'authenticated' ? session.userId : null
   // A failed people list only costs this one item; the load logs it.
   const users = useAdminLoad(listUsers)
   const unprotected = (users.data ?? []).filter((user) => user.administrator && !user.twoFactor && !(ownTwoFactorStep && user.id === ownId))
-
-  function dismissWelcome() {
-    keepWelcomeDismissed()
-    setDismissed(true)
-  }
 
   const attention = data?.attention ?? []
   const count = attention.length + unprotected.length
@@ -138,8 +138,6 @@ export function OverviewSection() {
 
       {data !== null && (
         <>
-          {undone && !dismissed && steps !== null && <Welcome steps={steps} onDismiss={dismissWelcome} />}
-
           <section aria-labelledby="overview-counts" className="flex flex-col gap-3">
             <h2 id="overview-counts" className="sr-only">
               {t('admin.overview.counts')}
@@ -197,12 +195,20 @@ export function OverviewSection() {
               {bundled === true && <DomainsPanel domains={domains} />}
             </div>
             <div className="flex min-w-0 flex-col gap-8">
-              {undone && dismissed && steps !== null && <NextStepsCard steps={steps} />}
+              {showSteps && steps !== null && <NextStepsCard steps={steps} skipped={skipped} onSkip={skip} onUndo={undo} showSkipped={open.length === 0} />}
               <ActivityPanel />
               {bundled === true && <SignInsPanel />}
               {bundled === true && <QueuePanel />}
             </div>
           </div>
+
+          {!showSteps && skippedUndone > 0 && (
+            <footer className="flex">
+              <Button type="button" variant="link" size="sm" className="px-0 text-muted-foreground hover:text-foreground" onClick={() => setReopened(true)}>
+                {t('admin.overview.skippedSteps', { count: formatCount(skippedUndone) })}
+              </Button>
+            </footer>
+          )}
         </>
       )}
     </Page>
@@ -438,106 +444,161 @@ function useNextSteps(): Step[] | null {
   return steps
 }
 
-const WELCOME_KEY = 'imapio-admin-welcome-dismissed'
+const SKIPPED_KEY = 'imapio-admin-skipped-steps'
+const STEP_IDS: readonly StepId[] = ['brand', 'providers', 'twoFactor', 'webmail']
 
-/** Blocked storage only means the welcome shows again on the next visit. */
-function readWelcomeDismissed(): boolean {
+/** The steps skipped on this device. Blocked storage only means they show again on the next visit. */
+function readSkipped(): StepId[] {
+  let raw: string | null
   try {
-    return localStorage.getItem(WELCOME_KEY) === '1'
+    raw = localStorage.getItem(SKIPPED_KEY)
   } catch (err) {
-    console.warn(`Couldn't read ${WELCOME_KEY} from this device`, err)
-    return false
+    console.warn(`Couldn't read ${SKIPPED_KEY} from this device`, err)
+    return []
+  }
+  if (raw === null) return []
+  try {
+    const value: unknown = JSON.parse(raw)
+    return Array.isArray(value) ? STEP_IDS.filter((id) => value.includes(id)) : []
+  } catch (err) {
+    console.warn(`Ignoring an unreadable ${SKIPPED_KEY}`, err)
+    return []
   }
 }
 
-function keepWelcomeDismissed(): void {
+function keepSkipped(ids: StepId[]): void {
   try {
-    localStorage.setItem(WELCOME_KEY, '1')
+    if (ids.length === 0) localStorage.removeItem(SKIPPED_KEY)
+    else localStorage.setItem(SKIPPED_KEY, JSON.stringify(ids))
   } catch (err) {
-    console.warn(`Couldn't keep ${WELCOME_KEY} on this device`, err)
+    console.warn(`Couldn't keep ${SKIPPED_KEY} on this device`, err)
   }
 }
 
-function StepsDone({ steps }: { steps: Step[] }) {
-  const t = useT()
-  const done = steps.filter((step) => step.done).length
-  return (
-    <span className="text-sm text-muted-foreground tabular-nums">
-      {t('admin.overview.stepsDone', { done: formatCount(done), total: formatCount(steps.length) })}
-    </span>
-  )
+/** The skipped steps, kept on this device, with skip and undo. */
+function useSkipped(): { skipped: StepId[]; skip: (id: StepId) => void; undo: (id: StepId) => void } {
+  const [skipped, setSkipped] = useState(readSkipped)
+  function change(next: StepId[]) {
+    keepSkipped(next)
+    setSkipped(next)
+  }
+  return {
+    skipped,
+    skip: (id) => change(skipped.includes(id) ? skipped : [...skipped, id]),
+    undo: (id) => change(skipped.filter((other) => other !== id)),
+  }
 }
 
-/** A new install's first view: what is left to do, across the page above the counts. */
-function Welcome({ steps, onDismiss }: { steps: Step[]; onDismiss: () => void }) {
+/** What is left to do, at the top of the right column: done steps checked, skipped ones folded away at the end. */
+function NextStepsCard({
+  steps,
+  skipped,
+  onSkip,
+  onUndo,
+  showSkipped,
+}: {
+  steps: Step[]
+  skipped: StepId[]
+  onSkip: (id: StepId) => void
+  onUndo: (id: StepId) => void
+  showSkipped: boolean
+}) {
   const t = useT()
   useBrand()
-  return (
-    <section aria-labelledby="overview-welcome" className="flex flex-col gap-4 rounded-lg border p-4 sm:p-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 id="overview-welcome" className="text-xl font-semibold tracking-tight text-balance break-words">
-            {t('admin.overview.welcome', { name: brand.name })}
-          </h2>
-          <p className="text-sm text-muted-foreground">{t('admin.overview.welcomeLine')}</p>
-        </div>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <StepsDone steps={steps} />
-          <Button type="button" variant="outline" onClick={onDismiss} className="max-sm:w-full">
-            {t('admin.overview.doneForNow')}
-          </Button>
-        </div>
-      </div>
-      <StepList steps={steps} />
-    </section>
-  )
-}
-
-/** The welcome once put away: the same steps, beside the activity. */
-function NextStepsCard({ steps }: { steps: Step[] }) {
-  const t = useT()
+  const [open, setOpen] = useState(showSkipped)
+  const isSkipped = (step: Step) => !step.done && skipped.includes(step.id)
+  const listed = steps.filter((step) => !isSkipped(step))
+  const set = steps.filter(isSkipped)
+  const handled = steps.length - steps.filter((step) => !step.done && !skipped.includes(step.id)).length
   return (
     <section aria-labelledby="overview-next-steps" className="flex flex-col gap-3">
-      <SectionHeading id="overview-next-steps" title={t('admin.overview.nextSteps')}>
-        <StepsDone steps={steps} />
-      </SectionHeading>
-      <StepList steps={steps} />
+      <div className="flex flex-col gap-0.5 border-b pb-2">
+        <h2 id="overview-next-steps" className="text-lg font-semibold tracking-tight text-balance break-words">
+          {t('admin.overview.welcome', { name: brand.name })}
+        </h2>
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {t('admin.overview.nextSteps')} · {t('admin.overview.stepsDone', { done: formatCount(handled), total: formatCount(steps.length) })}
+        </p>
+      </div>
+      {listed.length > 0 && (
+        <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
+          {listed.map((step) => (
+            <StepRow key={step.id} step={step}>
+              {!step.done && (
+                <>
+                  <StepAction step={step} />
+                  <Button type="button" variant="ghost" size="sm" aria-label={t('admin.overview.skipStep', { step: step.label })} onClick={() => onSkip(step.id)}>
+                    {t('admin.overview.skip')}
+                  </Button>
+                </>
+              )}
+            </StepRow>
+          ))}
+        </ul>
+      )}
+      {set.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="flex items-center gap-1 text-sm text-muted-foreground">
+            <span className="tabular-nums">{t('admin.overview.skipped', { count: formatCount(set.length) })}</span>
+            <span aria-hidden="true">·</span>
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto px-0 text-muted-foreground hover:text-foreground"
+              aria-expanded={open}
+              aria-controls="overview-skipped-steps"
+              onClick={() => setOpen(!open)}
+            >
+              {open ? t('admin.overview.hideSkipped') : t('admin.overview.showSkipped')}
+            </Button>
+          </p>
+          {open && (
+            <ul id="overview-skipped-steps" className="flex flex-col divide-y overflow-hidden rounded-lg border">
+              {set.map((step) => (
+                <StepRow key={step.id} step={step} skipped>
+                  <Button type="button" variant="outline" size="sm" aria-label={t('admin.overview.undoSkip', { step: step.label })} onClick={() => onUndo(step.id)}>
+                    {t('admin.overview.undo')}
+                  </Button>
+                </StepRow>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   )
 }
 
-function StepList({ steps }: { steps: Step[] }) {
+/** One step: its status, label and reason; its buttons beside it, below it on a phone. */
+function StepRow({ step, skipped = false, children }: { step: Step; skipped?: boolean; children: ReactNode }) {
   const t = useT()
+  const status = step.done ? t('admin.overview.stepDone') : skipped ? t('admin.overview.stepSkipped') : t('admin.overview.stepTodo')
   return (
-    <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
-      {steps.map((step) => (
-        <li key={step.id} className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
-            {step.done ? (
-              <CircleCheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />
-            ) : (
-              <CircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            )}
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className={cn('text-sm font-medium break-words', step.done && 'text-muted-foreground')}>
-                <span className="sr-only">{step.done ? t('admin.overview.stepDone') : t('admin.overview.stepTodo')}: </span>
-                {step.label}
-              </span>
-              {!step.done && <span className="text-xs text-muted-foreground">{step.why}</span>}
-            </div>
-          </div>
-          {!step.done && <StepAction step={step} />}
-        </li>
-      ))}
-    </ul>
+    <li className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        {step.done ? (
+          <CircleCheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />
+        ) : (
+          <CircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        )}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className={cn('text-sm font-medium break-words', (step.done || skipped) && 'text-muted-foreground')}>
+            <span className="sr-only">{status}: </span>
+            {step.label}
+          </span>
+          {!step.done && !skipped && <span className="text-xs text-muted-foreground">{step.why}</span>}
+        </div>
+      </div>
+      {!step.done && <div className="flex shrink-0 items-center gap-2 max-sm:*:flex-1">{children}</div>}
+    </li>
   )
 }
 
 function StepAction({ step }: { step: Step }) {
-  const className = 'shrink-0 max-sm:w-full'
   if (step.to === null) {
     return (
-      <Button type="button" variant="outline" size="sm" disabled className={className}>
+      <Button type="button" variant="outline" size="sm" disabled>
         {step.action}
       </Button>
     )
@@ -547,7 +608,6 @@ function StepAction({ step }: { step: Step }) {
       variant="outline"
       size="sm"
       nativeButton={false}
-      className={className}
       render={step.external ? <a href={step.to} target="_blank" rel="noreferrer" /> : <Link to={step.to} />}
     >
       {step.action}
