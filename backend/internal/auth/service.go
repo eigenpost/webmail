@@ -51,7 +51,7 @@ type AccountSummary struct {
 	// SignInMicrosoft.
 	SignIn string
 	// NoServerSieve means the account's mail server offers no filters or
-	// auto-reply, as a bundled server without ManageSieve doesn't.
+	// auto-reply: it has no ManageSieve, none configured and none found.
 	NoServerSieve    bool
 	NewSignatureID   *string
 	ReplySignatureID *string

@@ -168,14 +168,28 @@ func sameMailHost(a, b string) bool {
 }
 
 // brandable is which domains may get a brand in the dashboard: those the
-// bundled server serves, and those a `servers` entry names.
+// bundled server serves, those a `servers` entry names, and those the sign-in
+// allow list names outright. Without a bundled server or `servers` entries,
+// the allow list is where the domains people use are written down.
 func brandable(cfg *config.Config, resolver *discovery.Resolver) func(domain string) bool {
 	return func(domain string) bool {
 		if resolver.ServesBundled(domain) {
 			return true
 		}
-		s, ok := cfg.ServerFor(domain)
-		return ok && !s.IsDefault
+		if s, ok := cfg.ServerFor(domain); ok && !s.IsDefault {
+			return true
+		}
+		domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
+		if domain == "" {
+			return false
+		}
+		// A wildcard names no one domain, and an address names a mailbox.
+		for _, entry := range cfg.SignIn().Allow() {
+			if entry == domain && !strings.ContainsAny(entry, "*@") {
+				return true
+			}
+		}
+		return false
 	}
 }
 

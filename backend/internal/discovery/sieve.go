@@ -25,6 +25,12 @@ func guardedSieveProbe(dial imap.DialFunc) SieveProbe {
 	}
 }
 
+// ConfiguredSieve reports, without the network, whether the operator's
+// configuration names a Sieve server for the mail server at imapHost.
+func (r *Resolver) ConfiguredSieve(imapHost string) bool {
+	return r.cfg.SieveAtIMAPHost(imapHost)
+}
+
 // Sieve finds the ManageSieve server for an account: the
 // `sieve` of the operator's server for domain (a `servers` entry, else
 // `default`), else the domain's `_sieve._tcp` SRV record, else imapHost on

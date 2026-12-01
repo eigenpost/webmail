@@ -152,6 +152,11 @@ func setupSteps(state *setup.Service, logger *slog.Logger) func(ctx context.Cont
 	}
 }
 
+// setupNeeded reports whether setup is still to finish; never without one.
+func setupNeeded(state *setup.Service) func() bool {
+	return func() bool { return state != nil && state.Needed() }
+}
+
 // adminHere decides which hosts get the admin app's pages: its own hosts, and
 // every host while setup is to finish, so the setup link works at the mail
 // host too.
@@ -185,7 +190,7 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 	}
 	settingsHandler := d.requireUser(api.NewSettingsAdminHandlers(api.SettingsAdmin{
 		Auth: d.service, Settings: d.settings, Activity: d.activity, Test: testServer(d.logger),
-		AdminHosts: adminHosts, Changed: setupSteps(d.state, d.logger), Keys: d.keys,
+		AdminHosts: adminHosts, Changed: setupSteps(d.state, d.logger), InSetup: setupNeeded(d.state), Keys: d.keys,
 		Discover: discoverServer(d.resolver), LookupHost: lookupHost, PublicAddresses: d.publicAddresses.Get,
 	}))
 	for _, pattern := range api.SettingsAdminRoutes {

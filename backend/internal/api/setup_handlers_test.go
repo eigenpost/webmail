@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/discovery"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
 	"github.com/imapio/webmail/backend/internal/publicaddr"
@@ -161,7 +161,7 @@ func newSetupFixture(t *testing.T, bundled bool, store *memSetupStore) *setupFix
 		State: f.state, Auth: f.auth, Settings: settingsStore,
 		Discover: func(_ context.Context, domain string) (config.Server, error) {
 			if domain != "example.org" {
-				return config.Server{}, errors.New("nothing found")
+				return config.Server{}, discovery.ErrNotFound
 			}
 			return config.Server{IMAP: config.Endpoint{Host: "imap.example.org", Port: 993, TLS: config.TLS}, SMTP: config.Endpoint{Host: "smtp.example.org", Port: 465, TLS: config.TLS}}, nil
 		},
@@ -365,9 +365,8 @@ func TestSetupExisting(t *testing.T) {
 	f.giveCode()
 	f.expect("POST", "/api/v1/setup/server", `{"kind":"bundled"}`, 400, "invalid_request")
 	f.expect("POST", "/api/v1/setup/administrator", `{"address":"alice@example.org","password":"right-password-1"}`, 400, "invalid_request")
-	if out := f.expect("POST", "/api/v1/setup/server", `{"kind":"existing","domain":"example.net"}`, 422, "mail_server_unreachable"); out["which"] != "imap" {
-		t.Errorf("nothing found = %v", out)
-	}
+	// Nothing found isn't a server that doesn't answer.
+	f.expect("POST", "/api/v1/setup/server", `{"kind":"existing","domain":"example.net"}`, 404, "not_found")
 	out := f.expect("POST", "/api/v1/setup/server", `{"kind":"existing","imap":{"host":"imap.example.net","port":993,"tls":"tls"},"smtp":{"host":"down.example.org","port":465,"tls":"tls"}}`, 422, "mail_server_unreachable")
 	if out["which"] != "smtp" {
 		t.Errorf("SMTP down = %v", out)

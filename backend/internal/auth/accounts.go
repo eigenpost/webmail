@@ -25,10 +25,52 @@ func (s *service) fillSieve(ctx context.Context, userID, accountID, address stri
 		slog.Default().WarnContext(ctx, "auth: reading the account for its sieve settings failed", "accountID", accountID, "error", err)
 		return
 	}
-	if account.IsProvider() || s.noServerSieve(account) {
+	if account.IsProvider() || s.bundledWithoutSieve(account) {
 		return
 	}
 	s.sieve.Fill(ctx, account, address)
+}
+
+// sieveRefreshTimeout bounds one sign-in's background look for its
+// accounts' Sieve servers; each look has discovery's own limit too.
+const sieveRefreshTimeout = time.Minute
+
+// refreshSieve looks again, in the background, for the Sieve servers of the
+// User's accounts that have none, so a server that gained ManageSieve, or
+// one a lookup missed, gets filters and auto-reply back. The finder looks
+// for each account at most once an hour; the sign-in doesn't wait.
+func (s *service) refreshSieve(ctx context.Context, user User) {
+	if s.sieve == nil {
+		return
+	}
+	// The work keeps the request's values but not its end, and stops with
+	// the server.
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), sieveRefreshTimeout)
+	stop := func() bool { return false }
+	if s.background != nil {
+		stop = context.AfterFunc(s.background, cancel)
+	}
+	go func() {
+		defer cancel()
+		defer stop()
+		accounts, err := s.store.ListMailAccounts(work, user.ID)
+		if err != nil {
+			slog.Default().WarnContext(work, "auth: reading the accounts to look for their sieve servers failed", "userID", user.ID, "error", err)
+			return
+		}
+		for _, a := range accounts {
+			if a.IsProvider() || s.bundledWithoutSieve(a) || HasSieve(a) {
+				continue
+			}
+			// A primary account's address is the User's sign-in address;
+			// another's is its IMAP username, which may not be an address.
+			address := a.IMAPUsername
+			if a.IsPrimary && user.SignInAddress != nil {
+				address = *user.SignInAddress
+			}
+			s.sieve.Fill(work, a, address)
+		}
+	}()
 }
 
 // toAccountSummary maps a Store-level MailAccount to the caller-facing
@@ -258,8 +300,12 @@ func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConf
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
 	}
-	if s.sieve != nil {
-		s.sieve.Fill(ctx, created, address)
+	// The summary says whether the account has filters, so it reflects
+	// what was found.
+	if s.sieve != nil && !s.bundledWithoutSieve(created) {
+		if found, ok := s.sieve.Fill(ctx, created, address); ok {
+			created = found
+		}
 	}
 
 	return s.toAccountSummary(created), nil

@@ -47,10 +47,25 @@ func (s *service) onBundled(a MailAccount) bool {
 	return s.bundledIMAPHost != "" && !a.IsProvider() && normalHost(a.IMAPHost) == s.bundledIMAPHost
 }
 
-// noServerSieve reports whether the account's mail server is known to offer
-// no ManageSieve: the bundled server without one.
-func (s *service) noServerSieve(a MailAccount) bool {
+// bundledWithoutSieve reports whether the account is on a bundled server
+// that offers no ManageSieve, so there is nothing to look for.
+func (s *service) bundledWithoutSieve(a MailAccount) bool {
 	return !s.bundledSieve && s.onBundled(a)
+}
+
+// noServerSieve reports whether the account's mail server offers no
+// ManageSieve: the bundled server without one, or any other server where
+// none is stored or configured, since discovery stores what it finds at
+// sign-in and when the account is added. Google and Microsoft accounts say
+// so through their sign-in kind instead.
+func (s *service) noServerSieve(a MailAccount) bool {
+	if a.IsProvider() {
+		return false
+	}
+	if s.onBundled(a) {
+		return !s.bundledSieve
+	}
+	return !s.sieve.Offers(a)
 }
 
 func normalHost(host string) string {

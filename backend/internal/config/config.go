@@ -401,6 +401,26 @@ func (c *Config) TrustedHost(host string) bool {
 	return c.def != nil && named(*c.def)
 }
 
+// SieveAtIMAPHost reports whether a configured server, a `servers` entry or
+// `default` from the file or the admin app, has imapHost as its IMAP host
+// and names a Sieve server. The comparison ignores case, surrounding space
+// and a trailing dot. A nil Config names none.
+func (c *Config) SieveAtIMAPHost(imapHost string) bool {
+	if c == nil {
+		return false
+	}
+	h := normalHost(imapHost)
+	if h == "" {
+		return false
+	}
+	for _, s := range c.allServers() {
+		if s.Sieve != nil && normalHost(s.IMAP.Host) == h {
+			return true
+		}
+	}
+	return false
+}
+
 // Limits returns the failure limits.
 func (c *Config) Limits() Limits { return c.limits }
 

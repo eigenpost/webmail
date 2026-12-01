@@ -96,7 +96,7 @@ type accountSummaryResponse struct {
 	SignIn string `json:"signIn"`
 	// Features says which Sieve features the account can have; a provider
 	// account has neither, since Google and Microsoft offer no ManageSieve,
-	// and nor does an account on the bundled server, which says why.
+	// and nor does an account whose server has none, which says why.
 	Features accountFeatures `json:"features"`
 }
 

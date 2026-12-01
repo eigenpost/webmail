@@ -130,6 +130,7 @@ type settingsFixture struct {
 	keys     *fakeKeys
 	fake     *moxtest.Server
 	changed  []string
+	inSetup  bool
 	handler  http.Handler
 }
 
@@ -159,6 +160,7 @@ webmail: "https://mail.example.com"
 			return ""
 		},
 		Changed: func(_ context.Context, key string) { f.changed = append(f.changed, key) },
+		InSetup: func() bool { return f.inSetup },
 		Discover: func(ctx context.Context, domain string) (config.Server, error) {
 			switch domain {
 			case "example.org":
@@ -278,6 +280,26 @@ func TestSettingsAdminPutAndDelete(t *testing.T) {
 	if !slices.Equal(f.changed, []string{"signIn"}) {
 		t.Errorf("changed = %v", f.changed)
 	}
+}
+
+// During setup the sign-in list must name someone; after it, empty means
+// anyone.
+func TestSettingsAdminSetupAllowList(t *testing.T) {
+	f := newSettingsFixture(t)
+	f.inSetup = true
+	for _, body := range []string{`{"allow":[],"block":[]}`, `{"block":["bob@example.org"]}`} {
+		if out := f.expect("PUT", "/api/v1/admin/settings/signIn", body, 400, "invalid_request"); out["field"] != "allow" {
+			t.Errorf("%s: field = %v", body, out["field"])
+		}
+	}
+	if len(f.changed) != 0 {
+		t.Errorf("setup moved on: %v", f.changed)
+	}
+	// Only sign-in's list; adding accounts may still be open to anyone.
+	f.expect("PUT", "/api/v1/admin/settings/addAccount", `{"allow":[],"block":[]}`, 200, "")
+	f.expect("PUT", "/api/v1/admin/settings/signIn", `{"allow":["example.org"],"block":[]}`, 200, "")
+	f.inSetup = false
+	f.expect("PUT", "/api/v1/admin/settings/signIn", `{"allow":[],"block":[]}`, 200, "")
 }
 
 // The system mailbox's password goes in, and never comes back out: not in

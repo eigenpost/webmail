@@ -56,6 +56,10 @@ type SettingsAdmin struct {
 	// Changed, when set, hears of each setting kept: setup moves on when its
 	// screens are answered.
 	Changed func(ctx context.Context, key string)
+	// InSetup, when set, reports whether setup is still to finish: until it
+	// does, the sign-in list must name someone, or nobody chosen could sign
+	// in to finish it.
+	InSetup func() bool
 	Keys    KeysAdmin
 	// Discover finds a domain's mail servers as setup does; an error that is
 	// discovery.ErrNotFound means nothing answered.
@@ -137,6 +141,15 @@ func (d SettingsAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 		}
 		writeInvalid(w, key, "The value couldn't be read.")
 		return
+	}
+	if key == config.KeySignIn && d.InSetup != nil && d.InSetup() {
+		var v settings.Lists
+		// A value that doesn't decode is refused by the store below, with
+		// its own field.
+		if json.Unmarshal(body, &v) == nil && len(v.Allow) == 0 {
+			writeInvalid(w, "allow", "Allow at least one domain.")
+			return
+		}
 	}
 	if key == config.KeyAdminHosts && d.AdminHosts != nil {
 		var v settings.AdminHosts
@@ -328,6 +341,13 @@ func (d SettingsAdmin) resolveHost(ctx context.Context, host string) []netip.Add
 	return out
 }
 
+// discoveredNothing tells a discovery that found nothing from one that
+// failed: discovery giving up in its own time, while the request still waits,
+// found nothing either.
+func discoveredNothing(ctx context.Context, err error) bool {
+	return errors.Is(err, discovery.ErrNotFound) || errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
+}
+
 // findServer finds a domain's mail servers the way setup does, and tests
 // them before offering them.
 func (d SettingsAdmin) findServer(w http.ResponseWriter, r *http.Request, _ string) {
@@ -351,8 +371,8 @@ func (d SettingsAdmin) findServer(w http.ResponseWriter, r *http.Request, _ stri
 	}
 	server, err := d.Discover(r.Context(), name)
 	switch {
-	case errors.Is(err, discovery.ErrNotFound), errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil:
-		// Discovery giving up in its own time found nothing either.
+	case discoveredNothing(r.Context(), err):
+		slog.Default().InfoContext(r.Context(), "settings: no mail server found", "domain", name, "error", err)
 		notFound()
 		return
 	case err != nil:

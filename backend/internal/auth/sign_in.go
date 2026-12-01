@@ -121,6 +121,7 @@ func (s *service) finishSignIn(ctx context.Context, user User) (LoginResult, err
 		slog.Default().InfoContext(ctx, "auth: login refused: the admin app admits administrators only", "userID", user.ID)
 		return LoginResult{}, ErrNotAdministrator
 	}
+	s.refreshSieve(ctx, user)
 	cred, hasCred, err := s.store.GetTwoFactorCredential(ctx, user.ID)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: login: %w", err)

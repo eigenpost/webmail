@@ -249,8 +249,14 @@ func (d Setup) existing(w http.ResponseWriter, r *http.Request, domain string, i
 			writeInvalid(w, "domain", "That isn't a domain.")
 			return config.Server{}, false
 		}
-		if server, err = d.Discover(r.Context(), name); err != nil {
-			writeUnreachable(w, "imap")
+		server, err = d.Discover(r.Context(), name)
+		switch {
+		case discoveredNothing(r.Context(), err):
+			slog.Default().InfoContext(r.Context(), "setup: no mail server found", "domain", name, "error", err)
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "No mail server was found for that domain."})
+			return config.Server{}, false
+		case err != nil:
+			writeInternalError(w, r, err)
 			return config.Server{}, false
 		}
 	default:
