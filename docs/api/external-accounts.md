@@ -109,6 +109,34 @@ Domains a brand can be given to: `example.org`, `example.net`.
 - Recognising a password address for these checks uses the domains above, and MX for Google and Microsoft only
   when that provider's rule could refuse it (so a default install asks no more DNS than today).
 
+## When the lists already decide
+
+The sign-in and add-account lists can rule a whole service out: a list whose `allow` is not empty and holds only
+plain domains and addresses (no `*` in them), none of whose domains belongs to the service (by its domains, and
+MX for Google and Microsoft), admits none of its addresses; a `block` entry that is one of the service's domains
+(or `*`) refuses it. Then:
+
+- `GET /api/v1/auth/options` leaves the provider out of `signIn` (sign-in lists) or `addAccount` (add-account
+  lists), so its button is disabled with "Not available here" / "Turned off by your administrator";
+- `GET /api/v1/admin/settings/externalAccounts/effect` → `{services: {<service>: {signIn: bool, addAccount:
+  bool}}}`, every service in table order: false where the lists rule it out whatever its rule says, so the admin
+  app can say so.
+
+MX answers are cached as discovery's are; a failed lookup counts as not the service.
+
+### Test vectors
+
+| Sign-in `allow` | `block` | MX of `example.org` | Google may sign in |
+|---|---|---|---|
+| (empty) | (empty) | — | yes |
+| `example.org` | (empty) | `mail.example.org` | no |
+| `example.org` | (empty) | `aspmx.l.google.com` | yes |
+| `example.org`, `gmail.com` | (empty) | `mail.example.org` | yes |
+| `alice@gmail.com` | (empty) | — | yes |
+| `*.example.org` | (empty) | — | yes |
+| (empty) | `gmail.com` | — | yes (Workspace domains still pass) |
+| (empty) | `*` | — | no |
+
 ## Admin app
 
 `externalAccounts` is read and changed through the settings routes; the provider set-up routes stay as they are.
