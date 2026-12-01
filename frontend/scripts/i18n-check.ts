@@ -29,6 +29,8 @@ interface Report {
 const localesDirs = [
   fileURLToPath(new URL("../src/i18n/locales/", import.meta.url)),
   fileURLToPath(new URL("../../packages/i18n/locales/", import.meta.url)),
+  // The admin app's own phrases, in the same languages.
+  fileURLToPath(new URL("../../admin/src/i18n/locales/", import.meta.url)),
 ];
 const complete = process.argv.includes("--complete");
 
