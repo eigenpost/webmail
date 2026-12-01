@@ -7,10 +7,16 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/discovery"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/publicaddr"
 	"github.com/imapio/webmail/backend/internal/settings"
 )
 
@@ -51,6 +57,17 @@ type SettingsAdmin struct {
 	// screens are answered.
 	Changed func(ctx context.Context, key string)
 	Keys    KeysAdmin
+	// Discover finds a domain's mail servers as setup does; an error that is
+	// discovery.ErrNotFound means nothing answered.
+	Discover func(ctx context.Context, domain string) (config.Server, error)
+	// LookupHost resolves a name to its IPv4 and IPv6 addresses, for the
+	// admin host check.
+	LookupHost func(ctx context.Context, host string) ([]netip.Addr, error)
+	// PublicAddresses are the server's own public addresses; nil for none.
+	PublicAddresses func(ctx context.Context) publicaddr.Addresses
+	// checkTimeout replaces hostCheckTimeout when set, so a test needn't
+	// wait the full time.
+	checkTimeout time.Duration
 }
 
 // SettingsAdminRoutes are the patterns NewSettingsAdminHandlers serves.
@@ -61,6 +78,8 @@ var SettingsAdminRoutes = []string{
 	"POST /api/v1/admin/settings/mailServers/test",
 	"GET /api/v1/admin/keys",
 	"POST /api/v1/admin/keys/rotate",
+	"POST /api/v1/admin/settings/adminHosts/check",
+	"POST /api/v1/admin/settings/mailServers/find",
 }
 
 // NewSettingsAdminHandlers serves the settings the operator file holds, and
@@ -73,6 +92,8 @@ func NewSettingsAdminHandlers(d SettingsAdmin) http.Handler {
 	mux.Handle(SettingsAdminRoutes[3], adminOnly(d.Auth, d.testServer))
 	mux.Handle(SettingsAdminRoutes[4], adminOnly(d.Auth, d.listKeys))
 	mux.Handle(SettingsAdminRoutes[5], adminOnly(d.Auth, d.rotateKeys))
+	mux.Handle(SettingsAdminRoutes[6], adminOnly(d.Auth, d.checkHosts))
+	mux.Handle(SettingsAdminRoutes[7], adminOnly(d.Auth, d.findServer))
 	return mux
 }
 
@@ -222,4 +243,125 @@ func (d SettingsAdmin) rotateKeys(w http.ResponseWriter, r *http.Request, adminI
 	}
 	audit(r, d.Activity, adminID, "keys.rotate", id)
 	w.WriteHeader(http.StatusAccepted)
+}
+
+const (
+	// maxHostChecks is the most names one admin host check takes.
+	maxHostChecks = 20
+	// hostCheckTimeout bounds the whole check: the names are looked up side
+	// by side, and one that hasn't answered by then counts as unresolved.
+	hostCheckTimeout = 3 * time.Second
+)
+
+// checkHosts tells, for each name, what it resolves to and whether that is
+// this server, so the admin app can show which records are still missing.
+func (d SettingsAdmin) checkHosts(w http.ResponseWriter, r *http.Request, _ string) {
+	var body struct {
+		Hosts []string `json:"hosts"`
+	}
+	if !decodeStrictJSON(w, r, &body, invalidRequestBody) {
+		return
+	}
+	if len(body.Hosts) > maxHostChecks {
+		writeInvalid(w, "hosts", "Check at most 20 names at once.")
+		return
+	}
+	hosts, err := config.NewAdminHosts(body.Hosts)
+	if err != nil {
+		writeSettingError(w, r, err)
+		return
+	}
+	timeout := hostCheckTimeout
+	if d.checkTimeout > 0 {
+		timeout = d.checkTimeout
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	ours := publicAddresses(ctx, d.PublicAddresses)
+
+	type result struct {
+		Host      string   `json:"host"`
+		OK        bool     `json:"ok"`
+		Addresses []string `json:"addresses"`
+	}
+	out := make([]result, len(hosts))
+	var wg sync.WaitGroup
+	for i, host := range hosts {
+		wg.Go(func() {
+			addrs := d.resolveHost(ctx, host)
+			res := result{Host: host, Addresses: make([]string, 0, len(addrs))}
+			for _, ip := range addrs {
+				res.Addresses = append(res.Addresses, ip.String())
+				if ip == ours.IPv4 || ip == ours.IPv6 {
+					res.OK = true
+				}
+			}
+			out[i] = res
+		})
+	}
+	wg.Wait()
+	writeJSON(w, http.StatusOK, out)
+}
+
+// resolveHost is the addresses host stands for, in order and without
+// repeats: an address given outright stands for itself. A name that doesn't
+// resolve has none.
+func (d SettingsAdmin) resolveHost(ctx context.Context, host string) []netip.Addr {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return []netip.Addr{ip.Unmap()}
+	}
+	if d.LookupHost == nil {
+		return nil
+	}
+	found, err := d.LookupHost(ctx, host)
+	if err != nil {
+		slog.Default().InfoContext(ctx, "admin: an admin host didn't resolve", "host", host, "error", err)
+		return nil
+	}
+	out := make([]netip.Addr, 0, len(found))
+	for _, ip := range found {
+		ip = ip.Unmap().WithZone("")
+		if ip.IsValid() && !slices.Contains(out, ip) {
+			out = append(out, ip)
+		}
+	}
+	return out
+}
+
+// findServer finds a domain's mail servers the way setup does, and tests
+// them before offering them.
+func (d SettingsAdmin) findServer(w http.ResponseWriter, r *http.Request, _ string) {
+	var body struct {
+		Domain string `json:"domain"`
+	}
+	if !decodeStrictJSON(w, r, &body, invalidRequestBody) {
+		return
+	}
+	name, err := config.NewMailDomain(body.Domain)
+	if err != nil || strings.HasPrefix(name, "*") || strings.TrimSpace(body.Domain) == "" {
+		writeInvalid(w, "domain", "That isn't a domain.")
+		return
+	}
+	notFound := func() {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "No mail server was found for that domain."})
+	}
+	if d.Discover == nil {
+		notFound()
+		return
+	}
+	server, err := d.Discover(r.Context(), name)
+	switch {
+	case errors.Is(err, discovery.ErrNotFound), errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil:
+		// Discovery giving up in its own time found nothing either.
+		notFound()
+		return
+	case err != nil:
+		writeInternalError(w, r, err)
+		return
+	}
+	if which := d.Test(r.Context(), server); which != "" {
+		writeUnreachable(w, which)
+		return
+	}
+	writeJSON(w, http.StatusOK, serverJSON(server))
 }

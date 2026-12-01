@@ -11,6 +11,10 @@ import (
 // The mailbox operations Imapio's own flows need on the bundled server:
 // invitations create mailboxes, and people change their own passwords.
 
+// MoxPasswordMinLength is the shortest password mox takes: it refuses one
+// under 8 bytes once normalised, so 8 characters always pass.
+const MoxPasswordMinLength = 8
+
 // AllowOwnPassword lets the account choose its own password, which mox turns
 // off for every account it creates. Its other settings stay as they are.
 func (m *Mox) AllowOwnPassword(ctx context.Context, name string) error {

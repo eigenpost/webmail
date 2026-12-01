@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,8 +18,10 @@ import (
 
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/discovery"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/imapio/webmail/backend/internal/publicaddr"
 	"github.com/imapio/webmail/backend/internal/settings"
 )
 
@@ -154,6 +159,39 @@ webmail: "https://mail.example.com"
 			return ""
 		},
 		Changed: func(_ context.Context, key string) { f.changed = append(f.changed, key) },
+		Discover: func(ctx context.Context, domain string) (config.Server, error) {
+			switch domain {
+			case "example.org":
+				sieve := config.Endpoint{Host: "imap.example.org", Port: 4190, TLS: config.StartTLS}
+				return config.Server{IMAP: config.Endpoint{Host: "imap.example.org", Port: 993, TLS: config.TLS},
+					SMTP: config.Endpoint{Host: "smtp.example.org", Port: 465, TLS: config.TLS}, Sieve: &sieve}, nil
+			case "example.net":
+				return config.Server{IMAP: config.Endpoint{Host: "imap.example.net", Port: 993, TLS: config.TLS},
+					SMTP: config.Endpoint{Host: "down.example.org", Port: 465, TLS: config.TLS}}, nil
+			case "giveup.example.com":
+				return config.Server{}, fmt.Errorf("discovery: %w", context.DeadlineExceeded)
+			case "slow.example.com":
+				<-ctx.Done()
+				return config.Server{}, fmt.Errorf("discovery: %w", ctx.Err())
+			}
+			return config.Server{}, discovery.ErrNotFound
+		},
+		LookupHost: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			switch host {
+			case "admin.example.com":
+				return []netip.Addr{netip.MustParseAddr("192.0.2.10"), netip.MustParseAddr("::ffff:192.0.2.10"), netip.MustParseAddr("2001:db8::10")}, nil
+			case "admin.example.org":
+				return []netip.Addr{netip.MustParseAddr("198.51.100.7")}, nil
+			case "slow.example.net":
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+		},
+		PublicAddresses: func(context.Context) publicaddr.Addresses {
+			return publicaddr.Addresses{IPv4: netip.MustParseAddr("192.0.2.10")}
+		},
+		checkTimeout: 200 * time.Millisecond,
 	})
 	return f
 }
@@ -356,4 +394,85 @@ func TestSettingsAdminKeys(t *testing.T) {
 		t.Errorf("after rotating = %v", out)
 	}
 	f.activity.expect(t, adminID+" keys.rotate 3003")
+}
+
+// Each name answers what it resolves to, and whether that is this server;
+// one that doesn't answer in time costs the check no more than its limit.
+func TestSettingsAdminCheckHosts(t *testing.T) {
+	f := newSettingsFixture(t)
+	req := httptest.NewRequest("POST", "/api/v1/admin/settings/adminHosts/check",
+		strings.NewReader(`{"hosts":["Admin.example.com","admin.example.org","nowhere.example.net","slow.example.net","192.0.2.10","[2001:db8::5]"]}`))
+	req = req.WithContext(withUserContext(req.Context(), auth.User{ID: adminID}))
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	f.handler.ServeHTTP(rec, req)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("the check took %v", took)
+	}
+	if rec.Code != 200 {
+		t.Fatalf("check = %d %s", rec.Code, rec.Body)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{"host": "admin.example.com", "ok": true, "addresses": []any{"192.0.2.10", "2001:db8::10"}},
+		{"host": "admin.example.org", "ok": false, "addresses": []any{"198.51.100.7"}},
+		{"host": "nowhere.example.net", "ok": false, "addresses": []any{}},
+		{"host": "slow.example.net", "ok": false, "addresses": []any{}},
+		{"host": "192.0.2.10", "ok": true, "addresses": []any{"192.0.2.10"}},
+		{"host": "2001:db8::5", "ok": false, "addresses": []any{"2001:db8::5"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("check = %v\nwant    %v", got, want)
+	}
+
+	many := make([]string, 21)
+	for i := range many {
+		many[i] = fmt.Sprintf(`"h%d.example.com"`, i)
+	}
+	if out := f.expect("POST", "/api/v1/admin/settings/adminHosts/check", `{"hosts":[`+strings.Join(many, ",")+`]}`, 400, "invalid_request"); out["field"] != "hosts" {
+		t.Errorf("21 names = %v", out)
+	}
+	if out := f.expect("POST", "/api/v1/admin/settings/adminHosts/check", `{"hosts":["admin.example.com","a b"]}`, 400, "invalid_request"); out["field"] != "hosts[1]" {
+		t.Errorf("a bad name = %v", out)
+	}
+	if len(f.activity.lines()) != 0 {
+		t.Error("a check was written to the activity log")
+	}
+}
+
+// A domain's servers are found as setup finds them, and tested.
+func TestSettingsAdminFindServer(t *testing.T) {
+	f := newSettingsFixture(t)
+	out := f.expect("POST", "/api/v1/admin/settings/mailServers/find", `{"domain":"Example.ORG"}`, 200, "")
+	want := map[string]any{
+		"imap":  map[string]any{"host": "imap.example.org", "port": float64(993), "tls": "tls"},
+		"smtp":  map[string]any{"host": "smtp.example.org", "port": float64(465), "tls": "tls"},
+		"sieve": map[string]any{"host": "imap.example.org", "port": float64(4190), "tls": "starttls"},
+	}
+	if !reflect.DeepEqual(out, want) {
+		t.Errorf("found = %v", out)
+	}
+	if out := f.expect("POST", "/api/v1/admin/settings/mailServers/find", `{"domain":"example.net"}`, 422, "mail_server_unreachable"); out["which"] != "smtp" {
+		t.Errorf("found but down = %v", out)
+	}
+	f.expect("POST", "/api/v1/admin/settings/mailServers/find", `{"domain":"nothing.example.com"}`, 404, "not_found")
+	// Discovery running out of its own time found nothing either.
+	f.expect("POST", "/api/v1/admin/settings/mailServers/find", `{"domain":"giveup.example.com"}`, 404, "not_found")
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequest("POST", "/api/v1/admin/settings/mailServers/find", strings.NewReader(`{"domain":"slow.example.com"}`))
+	req = req.WithContext(withUserContext(ctx, auth.User{ID: adminID}))
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code == http.StatusOK || rec.Code == http.StatusNotFound {
+		t.Errorf("a request that ended = %d", rec.Code)
+	}
+	for _, body := range []string{`{"domain":""}`, `{"domain":"*.example.com"}`, `{"domain":"alice@example.com"}`} {
+		if out := f.expect("POST", "/api/v1/admin/settings/mailServers/find", body, 400, "invalid_request"); out["field"] != "domain" {
+			t.Errorf("%s = %v", body, out)
+		}
+	}
 }

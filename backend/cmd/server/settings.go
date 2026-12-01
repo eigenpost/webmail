@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/api"
@@ -126,6 +127,12 @@ func discoverServer(resolver *discovery.Resolver) func(ctx context.Context, doma
 	}
 }
 
+// lookupHost resolves a name's IPv4 and IPv6 addresses through the system's
+// resolver, as the browsers reaching the admin host would.
+func lookupHost(ctx context.Context, host string) ([]netip.Addr, error) {
+	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+}
+
 // setupSteps moves setup on as its screens are answered in the admin app.
 func setupSteps(state *setup.Service, logger *slog.Logger) func(ctx context.Context, key string) {
 	return func(ctx context.Context, key string) {
@@ -179,6 +186,7 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 	settingsHandler := d.requireUser(api.NewSettingsAdminHandlers(api.SettingsAdmin{
 		Auth: d.service, Settings: d.settings, Activity: d.activity, Test: testServer(d.logger),
 		AdminHosts: adminHosts, Changed: setupSteps(d.state, d.logger), Keys: d.keys,
+		Discover: discoverServer(d.resolver), LookupHost: lookupHost, PublicAddresses: d.publicAddresses.Get,
 	}))
 	for _, pattern := range api.SettingsAdminRoutes {
 		mux.Handle(pattern, settingsHandler)

@@ -213,7 +213,9 @@ func (s *Store) entry(key string) Entry {
 	case config.KeySystemMail:
 		if dashboard {
 			v := value.(SystemMail)
-			v.PasswordSet = s.stored[key].Sealed != nil || s.env(SystemMailSecretEnv) != ""
+			// Without a username the mail goes out without signing in, so
+			// the environment's password isn't used.
+			v.PasswordSet = s.stored[key].Sealed != nil || (v.Username != "" && s.env(SystemMailSecretEnv) != "")
 			value = v
 		} else if m, ok := s.file.FileSystemMail(); ok {
 			value = SystemMail{Address: m.From, SMTP: endpointOf(m.Server), Username: m.Username, PasswordSet: s.env(SystemMailSecretEnv) != ""}

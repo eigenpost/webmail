@@ -254,7 +254,7 @@ func (f *setupFixture) giveCode() {
 func TestSetupCodeGate(t *testing.T) {
 	f := newSetupFixture(t, true, &memSetupStore{})
 	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["needed"] != true || out["step"] != "code" || out["bundled"] != true ||
-		!reflect.DeepEqual(out["publicAddresses"], map[string]any{"ipv4": "192.0.2.10", "ipv6": nil}) {
+		!reflect.DeepEqual(out["publicAddresses"], map[string]any{"ipv4": "192.0.2.10", "ipv6": nil}) || out["passwordMinLength"] != float64(8) {
 		t.Fatalf("GET = %v", out)
 	}
 	f.expect("POST", "/api/v1/setup/server", `{"kind":"bundled"}`, 403, "setup_code_invalid")
@@ -358,7 +358,8 @@ func TestSetupBundled(t *testing.T) {
 // tested, and made the default; the administrator signs in there.
 func TestSetupExisting(t *testing.T) {
 	f := newSetupFixture(t, false, &memSetupStore{})
-	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["bundled"] != false || !reflect.DeepEqual(out["publicAddresses"], map[string]any{"ipv4": nil, "ipv6": nil}) {
+	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["bundled"] != false || !reflect.DeepEqual(out["publicAddresses"], map[string]any{"ipv4": nil, "ipv6": nil}) ||
+		out["passwordMinLength"] != nil {
 		t.Errorf("GET = %v", out)
 	}
 	f.giveCode()
@@ -457,4 +458,21 @@ func TestSetupResume(t *testing.T) {
 		t.Errorf("resumed at %v", out)
 	}
 	f.expect("POST", "/api/v1/setup/administrator", `{"address":"alice@example.com","password":"`+password+`"}`, 200, "")
+}
+
+// The shortest password is the bundled server's while it's the one chosen;
+// another server's rule isn't known.
+func TestSetupPasswordMinLength(t *testing.T) {
+	f := newSetupFixture(t, true, &memSetupStore{})
+	f.giveCode()
+	f.expect("POST", "/api/v1/setup/server", `{"kind":"bundled"}`, 200, "")
+	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["passwordMinLength"] != float64(8) {
+		t.Errorf("bundled chosen = %v", out)
+	}
+	f = newSetupFixture(t, true, &memSetupStore{})
+	f.giveCode()
+	f.expect("POST", "/api/v1/setup/server", `{"kind":"existing","domain":"example.org"}`, 200, "")
+	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["step"] != "administrator" || out["passwordMinLength"] != nil {
+		t.Errorf("another server chosen = %v", out)
+	}
 }

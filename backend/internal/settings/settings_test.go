@@ -291,6 +291,30 @@ func TestSettingsSystemMailPassword(t *testing.T) {
 	}
 }
 
+// A sender without a username signs in as no one: an empty password removes
+// the stored one, and the environment's isn't counted as set.
+func TestSettingsSystemMailWithoutSignIn(t *testing.T) {
+	f := newFixture(t, file)
+	f.env[SystemMailSecretEnv] = "env-secret"
+	f.put("systemMail", `{"address":"no-reply@example.org","smtp":{"host":"smtp.example.org","port":25,"tls":"starttls"},"username":"no-reply@example.org","password":"system-secret-3"}`)
+	e := f.put("systemMail", `{"address":"no-reply@example.org","smtp":{"host":"smtp.example.org","port":25,"tls":"starttls"},"username":"","password":""}`)
+	if v := e.Value.(SystemMail); v.PasswordSet || v.Username != "" {
+		t.Errorf("value = %+v", v)
+	}
+	if f.rows.rows["systemMail"].Sealed != nil {
+		t.Error("the stored password stays")
+	}
+	if m, ok := f.cfg.SystemMailbox(); !ok || m.Username != "" {
+		t.Errorf("sender in force = %+v, %v", m, ok)
+	}
+	// Left out, a stored password stays, even unused.
+	f.put("systemMail", `{"address":"no-reply@example.org","smtp":{"host":"smtp.example.org","port":25,"tls":"starttls"},"username":"","password":"system-secret-4"}`)
+	e = f.put("systemMail", `{"address":"no-reply@example.org","smtp":{"host":"smtp.example.org","port":25,"tls":"starttls"},"username":""}`)
+	if !e.Value.(SystemMail).PasswordSet || f.rows.rows["systemMail"].Sealed == nil {
+		t.Error("an omitted password removed the stored one")
+	}
+}
+
 func mustString(t *testing.T, v any) string {
 	t.Helper()
 	data, err := json.Marshal(v)

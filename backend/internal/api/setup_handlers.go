@@ -107,9 +107,16 @@ func (d Setup) get(w http.ResponseWriter, r *http.Request) {
 	if (step == setup.StepServer || step == setup.StepAdministrator) && !d.hasCookie(r) {
 		step = setup.StepCode
 	}
+	// Only the bundled server's rule is known; a server Imapio didn't
+	// install says no to a short password only when it is tried.
+	var minLength any
+	if d.Bundled != nil && st.Server != setup.ServerExisting {
+		minLength = mailadmin.MoxPasswordMinLength
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"needed": step != setup.StepDone, "step": step, "bundled": d.Bundled != nil,
-		"publicAddresses": publicAddresses(r.Context(), d.PublicAddresses),
+		"publicAddresses":   publicAddresses(r.Context(), d.PublicAddresses),
+		"passwordMinLength": minLength,
 	})
 }
 
