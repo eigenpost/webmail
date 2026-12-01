@@ -133,7 +133,7 @@ func runBrandScript(t *testing.T, h http.Handler, host, stored string) pageResul
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("node is not installed; the script's text is checked by TestBrandScriptPrefersTheHost")
+		t.Skip("node is not installed; the script's text is checked by TestBrandScriptPrefersStored")
 	}
 	dir := t.TempDir()
 	script := filepath.Join(dir, "brand.js")
@@ -160,12 +160,13 @@ func runBrandScript(t *testing.T, h http.Handler, host, stored string) pageResul
 	return res
 }
 
-// TestBrandScriptPrefersTheHost: the script consults the brand stored by an
-// earlier sign-in only when the address has no brand of its own.
-func TestBrandScriptPrefersTheHost(t *testing.T) {
+// TestBrandScriptPrefersStored: the brand an earlier sign-in at this address
+// stored is the person's, more specific than the address's, so the script
+// reads it first and falls back on the address's brand.
+func TestBrandScriptPrefersStored(t *testing.T) {
 	body := get(Handler(testConfig(t), ""), "mail.example.org", "/brand.js").Body.String()
-	if !strings.Contains(body, "if(b==null)try{var k=localStorage.getItem('imapio-brand')") {
-		t.Errorf("the stored brand is read even when the address has one:\n%s", body)
+	if !strings.Contains(body, "localStorage.getItem('imapio-brand')") || !strings.Contains(body, "if(b==null)b=window.imapioHostBrand;") {
+		t.Errorf("the stored brand isn't read before the address's:\n%s", body)
 	}
 	if strings.Contains(body, "setItem") || strings.Contains(body, "removeItem") {
 		t.Errorf("the script changes what the browser keeps; only signing in does:\n%s", body)
@@ -173,8 +174,8 @@ func TestBrandScriptPrefersTheHost(t *testing.T) {
 }
 
 // TestBrandScriptVectors runs the served script for the rows where no one has
-// signed in yet: the address's brand wins, and only an unbranded address shows
-// what an earlier sign-in stored. The script never changes what is stored.
+// signed in yet: what an earlier sign-in stored shows, else the address's
+// brand, else the default. The script never changes what is stored.
 func TestBrandScriptVectors(t *testing.T) {
 	h := Handler(testConfig(t), "")
 	const other = `{"name":"Other Co"}`
@@ -183,7 +184,8 @@ func TestBrandScriptVectors(t *testing.T) {
 		want               string // brand name shown, "" for the default look
 	}{
 		{name: "branded address, nothing stored", host: "mail.example.org", want: "Example </script> Co"},
-		{name: "branded address, another brand stored", host: "mail.example.org", stored: other, want: "Example </script> Co"},
+		{name: "branded address, another brand stored", host: "mail.example.org", stored: other, want: "Other Co"},
+		{name: "branded address, unreadable brand stored", host: "mail.example.org", stored: "{not json", want: "Example </script> Co"},
 		{name: "unbranded address, nothing stored", host: "mail.example.net"},
 		{name: "unbranded address, a brand stored", host: "mail.example.net", stored: other, want: "Other Co"},
 		{name: "unbranded address, unreadable brand stored", host: "mail.example.net", stored: "{not json"},

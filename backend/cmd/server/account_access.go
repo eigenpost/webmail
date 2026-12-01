@@ -40,9 +40,10 @@ func (a *adapters) forManage(m *config.Manage) auth.MailAdmin {
 
 // accountAccessOptions connects the auth service to what the operator configured:
 // each domain's adapter and address, the invitations key, and the system mailbox.
-// brandFor gives each mail domain's brand, the dashboard's over the file's;
-// store the system mailbox's password.
-func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *slog.Logger, brandFor func(domain string) *config.Brand, store *settings.Store) []auth.ServiceOption {
+// brandFor gives the brand of the person signing in with an address (theirs,
+// else their domain's), the dashboard's over the file's; store the system
+// mailbox's password.
+func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *slog.Logger, brandFor func(address string) *config.Brand, store *settings.Store) []auth.ServiceOption {
 	all := &adapters{byAddr: map[string]auth.MailAdmin{}}
 	opts := []auth.ServiceOption{
 		auth.WithSignInAddresses(cfg.SignInAt),
@@ -69,10 +70,10 @@ func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *s
 	// change it or take it away without a restart.
 	opts = append(opts, auth.WithSystemMail(&systemMailer{
 		cfg: cfg, settings: store, client: &smtp.Client{Logger: logger}, dialFor: dialFor,
-		brandLook: func(domain string) auth.MailLook { return mailLook(brandFor(domain)) },
+		brandLook: func(address string) auth.MailLook { return mailLook(brandFor(address)) },
 	}, cfg.WebmailFor))
-	opts = append(opts, auth.WithBrandLanguage(func(domain string) string {
-		if b := brandFor(domain); b != nil {
+	opts = append(opts, auth.WithBrandLanguage(func(address string) string {
+		if b := brandFor(address); b != nil {
 			return b.Language
 		}
 		return ""

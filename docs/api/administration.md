@@ -22,8 +22,10 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 | `POST mailboxes/{address}/addresses` | `{address}` → 201; `DELETE mailboxes/{address}/addresses/{extra}` → 204 |
 | `GET aliases?domain=` | `[{address, members[], public}]` |
 | `POST aliases` | `{address, members[], public}` → 201; `PUT aliases/{address}` same body; `DELETE aliases/{address}` |
-| `GET brands/{domain}` | `{name, accent, radius, logoUrl, source: "dashboard"\|"file"\|"none"}` |
-| `PUT brands/{domain}` | multipart: fields + optional `logo` → 200; `DELETE brands/{domain}` back to the file's |
+| `GET brands` | `[{id, name, accent, radius, logoUrl, source: "dashboard"\|"file", hosts[], domains[], users[]}]` |
+| `POST brands` | multipart: fields + optional `logo` → 201 with the brand |
+| `PUT brands/{id}` | multipart, same fields → 200; `DELETE brands/{id}` → 204 |
+| `PUT brands/{id}/assignments` | `{hosts[], domains[], users[]}` → 200 with the brand |
 
 | `GET providers` | `[{provider, configured, source: "dashboard"\|"file"\|"none", clientId, tenant, secretSetAt, redirectUris[], consoleUrl}]` |
 | `POST providers/{provider}/test` | `{clientId, secret, tenant}` → `{ok, problem: "client_id"\|"secret"\|"unreachable"\|null}` |
@@ -47,10 +49,19 @@ Answers in detail:
   `200`/`201` with the alias. Every `DELETE` → `204`.
 - `GET mailboxes?domain=` lists mailboxes whose own address is in that domain; `addresses` are only the extra
   ones.
-- `PUT brands/{domain}` takes multipart fields `name`, `accent`, `radius` (optional) and file `logo`
-  (optional; `removeLogo=true` drops it), and answers the brand object. `radius` is a CSS length string;
-  `logoUrl` is a string or `null`. In `GET`, `accent` and `radius` are `null` when unset, and `name` is `""`
-  when `source` is `none`.
+- Brands are named designs given to web addresses (`hosts`), mail domains (`domains`) and people (`users`,
+  their sign-in addresses). Which one is shown is in [pages-and-branding.md](pages-and-branding.md#branding).
+  `POST brands` and `PUT brands/{id}` take multipart fields `name` (required, 1–64 characters, unique, else
+  `409 brand_name_taken`), `accent`, `radius` (optional) and file `logo` (optional; `removeLogo=true` drops it).
+  `radius` is a CSS length string; `logoUrl` is a string or `null`; `accent` and `radius` are `null` when
+  unset. The `id` is opaque.
+- `PUT brands/{id}/assignments` replaces the brand's lists. A host, domain or user is given to one brand at a
+  time: giving it here takes it from another brand. Hosts and domains are lower-cased names; users are
+  addresses of existing Imapio users (`400 invalid_request`, `field: "users"`, otherwise).
+- Brands from the operator file (`servers[].brand`) are listed with `source: "file"` and their entry's
+  webmail hosts and domains; they can't be changed or deleted here (`409 brand_from_file`). A dashboard brand
+  given the same host or domain wins over the file's.
+- Brands that existed per domain before become one brand each, named after the domain and given to it.
 - Providers: `tenant` is `null` for Google; `clientId` and `secretSetAt` are `null` when it isn't set up. `POST providers/{provider}/test` without `secret` tests the stored
   one (`problem: "secret"` when none is stored).
 - `GET domains`: `ready` is true when mox's required checks (`reverse_dns`, `mx`, `tls`, `spf`, `dkim`,
@@ -59,8 +70,12 @@ Answers in detail:
   most 4 at once, one per domain). `mailboxes` counts every mailbox with any address in the domain (what
   blocks removing it), so it can exceed the domain's own list. `catchAll` is the mailbox taking mail for
   unknown addresses, or `null`.
-- `GET domains/{domain}/checks` answers the last result when under 5 minutes old, else checks and waits;
-  requests for the same domain share one check. `POST` always checks afresh. `records` are record lines
+- Check results are stored, so a restart or deploy keeps the last ones. Each domain object also carries
+  `checking` (boolean): a check for it is running now.
+- `GET domains/{domain}/checks` answers the stored result at once, with `checkedAt`, and starts a check in the
+  background when it is missing or over 5 minutes old; `checking` says so. With no stored result it answers
+  `{ready: null, checkedAt: null, checking: true, checks: []}`. Requests for the same domain share one check.
+  `POST` always checks afresh and waits. `records` are record lines
   only, each one string (DKIM joined). `checks[].area` is one of `dnssec`, `reverse_dns`, `mx`, `tls`,
   `dane`, `spf`, `dkim`, `dmarc`, `host_tls_rpt`, `domain_tls_rpt`, `mta_sts`, `srv`, `autoconfig`,
   `autodiscover`.
@@ -154,7 +169,7 @@ first, 100 a page. `id` is a string; `next` is the `before` value for the next p
 `action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`,
 `mailbox.add`, `mailbox.invite`, `mailbox.password`, `mailbox.disable`, `mailbox.enable`, `mailbox.remove`,
 `mailbox.limits`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
-`brand.set`, `brand.remove`, `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
+`brand.create`, `brand.set`, `brand.assign`, `brand.remove`, `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
 `queue.release`, `queue.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,
 `user.sign_out`, `invitation.add`, `invitation.resend`, `invitation.remove`, `settings.<key>` (the
 settings key, as `settings.signIn`), `keys.rotate`, `setup.finish`, `import.start`, `import.stop` ([moving-in.md](moving-in.md)). `target` is the address,

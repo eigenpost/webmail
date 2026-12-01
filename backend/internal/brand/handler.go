@@ -37,10 +37,12 @@ document.title=b?b.name:'Imapio';
 window.imapioBrand=b};
 `
 
-// load shows the address's own brand whenever it has one, whoever signed in. Only an address
-// without one shows the brand its last sign-in stored, which the browser keeps per address.
-const load = `(function(){var b=window.imapioHostBrand;
-if(b==null)try{var k=localStorage.getItem('imapio-brand');if(k)b=JSON.parse(k)}catch(e){b=null}
+// load shows the brand the last sign-in at this address stored, which is the person's own or
+// their domain's and so more specific than the address's; without one, the address's brand. The
+// browser keeps the stored brand per address, and the app changes it, never this script.
+const load = `(function(){var b=null;
+try{var k=localStorage.getItem('imapio-brand');if(k)b=JSON.parse(k)}catch(e){b=null}
+if(b==null)b=window.imapioHostBrand;
 window.imapioApplyBrand(b)})();
 `
 
@@ -118,7 +120,8 @@ func manifestFor(b *config.Brand) manifest {
 }
 
 // Source is where the served brands come from: the operator file
-// (*config.Config), or the Store, which puts the dashboard's over it.
+// (*config.Config), or the Store, which puts the dashboard's over it. Before
+// sign-in only the host is known, so these pages follow the host's brand.
 type Source interface {
 	BrandForHost(host string) *config.Brand
 	BrandLogo(hash string) (data []byte, contentType string, ok bool)

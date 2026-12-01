@@ -74,7 +74,7 @@ func TestBrandRefused(t *testing.T) {
 	tests := map[string]string{
 		"no name":       `    brand: {accent: "#0a66c2"}`,
 		"bad color":     `    brand: {name: "Example Co", accent: "blue"}`,
-		"long name":     `    brand: {name: "` + strings.Repeat("x", 61) + `"}`,
+		"long name":     `    brand: {name: "` + strings.Repeat("x", 65) + `"}`,
 		"light surface": `    brand: {name: "Example Co", surfaces: {card: "#eeeeee"}}`,
 		"bad surface":   `    brand: {name: "Example Co", surfaces: {card: "dark"}}`,
 		"bad radius":    `    brand: {name: "Example Co", radius: "6px"}`,

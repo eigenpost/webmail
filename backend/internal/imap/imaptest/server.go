@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,6 +59,11 @@ type Server struct {
 	plainAuths []string
 	// greeting overrides the server greeting line (WithGreeting).
 	greeting string
+	// id is the answer to ID, nil to refuse the command (WithID).
+	id map[string]string
+	// rejectAuthzID refuses AUTHENTICATE PLAIN with an authorization
+	// identity (WithRejectAuthzID).
+	rejectAuthzID bool
 	// appendFails makes APPEND respond NO (WithAppendFailure).
 	appendFails bool
 	// copyFails makes COPY/UID COPY respond NO (WithCopyFailure).
@@ -456,6 +462,27 @@ func (s *Server) handleConn(conn net.Conn) {
 		case "AUTHENTICATE":
 			s.handleAuthenticate(r, w, tag, rest)
 
+		case "ID":
+			s.mu.Lock()
+			id := s.id
+			s.mu.Unlock()
+			if id == nil {
+				writeLine(w, tag+" BAD unrecognized command")
+			} else {
+				keys := make([]string, 0, len(id))
+				for k := range id {
+					keys = append(keys, k)
+				}
+				sort.Strings(keys)
+				fields := make([]string, 0, 2*len(keys))
+				for _, k := range keys {
+					fields = append(fields, strconv.Quote(k), strconv.Quote(id[k]))
+				}
+				writeLine(w, "* ID ("+strings.Join(fields, " ")+")")
+				writeLine(w, tag+" OK ID completed")
+			}
+			w.Flush()
+
 		case "LIST":
 			s.handleList(w, tag, rest)
 
@@ -585,6 +612,9 @@ func (s *Server) handleAuthenticate(r *bufio.Reader, w *bufio.Writer, tag, rest 
 	if mechanism == "PLAIN" {
 		if raw, err := base64.StdEncoding.DecodeString(response); err == nil {
 			s.plainAuths = append(s.plainAuths, string(raw))
+			if authzid, _, _ := strings.Cut(string(raw), "\x00"); s.rejectAuthzID && authzid != "" {
+				reject = true
+			}
 		}
 	}
 	s.mu.Unlock()

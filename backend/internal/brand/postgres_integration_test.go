@@ -4,7 +4,9 @@ package brand
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,9 +29,14 @@ func TestPostgresRows_Integration(t *testing.T) {
 		t.Fatal(err)
 	}
 	const domain = "brand-integration.example.net"
+	const host = "mail.brand-integration.example.net"
+	name := "Net Co " + adminID[:8]
+	ids := []string{}
 	t.Cleanup(func() {
-		if _, err := pool.Exec(context.Background(), `DELETE FROM domain_brands WHERE domain = $1`, domain); err != nil {
-			t.Error(err)
+		for _, id := range ids {
+			if _, err := pool.Exec(context.Background(), `DELETE FROM brands WHERE id::text = $1`, id); err != nil {
+				t.Error(err)
+			}
 		}
 	})
 
@@ -37,28 +44,51 @@ func TestPostgresRows_Integration(t *testing.T) {
 	if err := s.Open(ctx, &PostgresRows{Pool: pool}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Put(ctx, Row{Domain: domain, Name: "Net Co", Accent: "#0a66c2", Logo: testPNG, LogoType: LogoPNG, UpdatedBy: adminID}); err != nil {
-		t.Fatalf("put: %v", err)
+	id, err := s.Create(ctx, Row{Name: name, Accent: "#0a66c2", Logo: testPNG, LogoType: LogoPNG, UpdatedBy: adminID})
+	if err != nil {
+		t.Fatalf("create: %v", err)
 	}
-	stored, ok := s.Stored(domain)
+	ids = append(ids, id)
+	stored, ok := s.Stored(id)
 	if !ok || stored.UpdatedBy != adminID || stored.UpdatedAt.IsZero() || string(stored.Logo) != string(testPNG) {
 		t.Fatalf("stored = %+v", stored)
 	}
+	if _, err := s.Create(ctx, Row{Name: strings.ToUpper(name)}); !errors.Is(err, ErrNameTaken) {
+		t.Errorf("a second brand of the same name: %v", err)
+	}
+	if err := s.Assign(ctx, id, []string{host}, []string{domain}, nil); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
 	// Saved again without a logo: the row has none, and reads back that way.
-	if err := s.Put(ctx, Row{Domain: domain, Name: "Net Co 2"}); err != nil {
-		t.Fatalf("put again: %v", err)
+	if err := s.Update(ctx, Row{ID: id, Name: name + " 2"}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	// A second brand given the same host takes it.
+	other, err := s.Create(ctx, Row{Name: name + " other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids = append(ids, other)
+	if err := s.Assign(ctx, other, []string{host}, nil, nil); err != nil {
+		t.Fatalf("assign the host again: %v", err)
 	}
 	again := NewStore(testConfig(t))
 	if err := again.Open(ctx, &PostgresRows{Pool: pool}); err != nil {
 		t.Fatal(err)
 	}
-	if b, origin := again.Served(domain); origin != SourceDashboard || b.Name != "Net Co 2" || b.LogoURL != "" || b.BrandAccent() != "" {
-		t.Errorf("read back = %+v %s", b, origin)
+	if b := again.BrandFor(domain); b == nil || b.Name != name+" 2" || b.LogoURL != "" || b.BrandAccent() != "" {
+		t.Errorf("read back = %+v", b)
 	}
-	if err := s.Delete(ctx, domain); err != nil {
+	if b := again.BrandForHost(host); b == nil || b.Name != name+" other" {
+		t.Errorf("host after the move = %+v", b)
+	}
+	if err := s.Delete(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete(ctx, domain); err != ErrNoBrand {
+	if err := s.Delete(ctx, id); !errors.Is(err, ErrNoBrand) {
 		t.Errorf("delete twice: %v", err)
+	}
+	if err := s.Assign(ctx, id, nil, nil, nil); !errors.Is(err, ErrNoBrand) {
+		t.Errorf("assign to a deleted brand: %v", err)
 	}
 }

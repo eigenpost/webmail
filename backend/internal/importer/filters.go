@@ -84,7 +84,7 @@ func (r *run) copyFilters(ctx context.Context, log *slog.Logger) error {
 	srcEndpoint := r.req.Source.Sieve
 	if srcEndpoint == nil {
 		discovered := r.req.Source.sieveDiscovered()
-		if !r.mayLookFor(discovered) {
+		if !r.im.mayLookFor(r.req.Source, discovered) {
 			return errSieveNotLooked
 		}
 		srcEndpoint = &discovered
@@ -166,11 +166,11 @@ func (r *run) copyFilters(ctx context.Context, log *slog.Logger) error {
 // the bundled server's own ManageSieve: there the source's login would be
 // tried at the bundled server, and the operator names the source's
 // ManageSieve instead.
-func (r *run) mayLookFor(ep Endpoint) bool {
-	if loopback(r.req.Source.Host) {
+func (im *Importer) mayLookFor(src Source, ep Endpoint) bool {
+	if loopback(src.Host) {
 		return false
 	}
-	bundled := r.im.TargetSieve
+	bundled := im.TargetSieve
 	if ep.Port != bundled.Port {
 		return true
 	}
@@ -178,7 +178,7 @@ func (r *run) mayLookFor(ep Endpoint) bool {
 	if loopback(host) {
 		return false
 	}
-	for _, h := range []string{bundled.Host, r.im.Target.Host} {
+	for _, h := range []string{bundled.Host, im.Target.Host} {
 		if hostName(h) == host {
 			return false
 		}

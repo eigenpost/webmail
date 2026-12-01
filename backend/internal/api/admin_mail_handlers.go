@@ -41,7 +41,32 @@ type MailAdmin struct {
 	// Background is what checks run under once their request has its answer;
 	// they stop when it ends. Nil runs them until they finish.
 	Background context.Context
+	// Checks keeps each domain's last DNS check past a restart; nil keeps
+	// them in memory only.
+	Checks DomainCheckStore
 }
+
+// DomainCheckStore keeps each domain's last DNS check past a restart;
+// *mailadmin.PostgresChecks is one.
+type DomainCheckStore interface {
+	LoadDomainChecks(ctx context.Context) ([]mailadmin.StoredCheck, error)
+	SaveDomainChecks(ctx context.Context, domain string, checks []mailadmin.MoxCheck, at time.Time) error
+	DeleteDomainChecks(ctx context.Context, domain string) error
+}
+
+// checkStore is a DomainCheckStore as the refresher keeps results.
+type checkStore struct{ DomainCheckStore }
+
+func (s checkStore) save(ctx context.Context, domain string, f fetched[[]mailadmin.MoxCheck]) error {
+	return s.SaveDomainChecks(ctx, domain, f.value, f.at)
+}
+
+func (s checkStore) remove(ctx context.Context, domain string) error {
+	return s.DeleteDomainChecks(ctx, domain)
+}
+
+// loadChecksTimeout bounds reading the kept checks at start.
+const loadChecksTimeout = 10 * time.Second
 
 // NewMailAdminHandlers serves the dashboard's domains, mailboxes, addresses and
 // aliases on the bundled mail server (docs/api/administration.md). Every route
@@ -59,6 +84,10 @@ func newMailAdminHandlers(d MailAdmin, now func() time.Time) (*mailAdminHandlers
 	h.checks = newRefresher(d.Background, parallelChecks, checkFresh, now, func(ctx context.Context, domain string) ([]mailadmin.MoxCheck, error) {
 		return d.Server.CheckDomain(ctx, domain)
 	})
+	if d.Checks != nil {
+		h.checks.store = checkStore{d.Checks}
+		h.loadChecks()
+	}
 	h.blocklists = newRefresher(d.Background, 1, checkFresh, now, func(ctx context.Context, _ string) ([]mailadmin.MoxBlocklist, error) {
 		return d.Server.Blocklists(ctx)
 	})
@@ -71,6 +100,26 @@ func newMailAdminHandlers(d MailAdmin, now func() time.Time) (*mailAdminHandlers
 		mux.Handle(route.pattern, h.gate(route.handler(h)))
 	}
 	return h, mux
+}
+
+// loadChecks reads the kept checks back, so pages show them at once after a
+// restart. Without them every domain is checked again, so a failure is only
+// logged.
+func (h *mailAdminHandlers) loadChecks() {
+	background := h.Background
+	if background == nil {
+		background = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(background, loadChecksTimeout)
+	defer cancel()
+	stored, err := h.Checks.LoadDomainChecks(ctx)
+	if err != nil {
+		slog.Default().WarnContext(ctx, "admin: reading the kept domain checks failed; each domain is checked again", "error", err)
+		return
+	}
+	for _, c := range stored {
+		h.checks.seed(c.Domain, fetched[[]mailadmin.MoxCheck]{value: c.Checks, at: c.At})
+	}
 }
 
 // MailAdminRoutes are the patterns NewMailAdminHandlers serves, for mounting.
@@ -259,9 +308,13 @@ func failingAreas(checks []mailadmin.MoxCheck) int {
 	return len(failing)
 }
 
-// domainJSON is a domain as the contract shows it, with its last check.
+// domainJSON is a domain as the contract shows it, with its last check and
+// whether one is running.
 func (h *mailAdminHandlers) domainJSON(name string, mailboxes int, disabled bool, catchAll string) map[string]any {
-	out := map[string]any{"domain": name, "ready": nil, "checkedAt": nil, "mailboxes": mailboxes, "disabled": disabled, "catchAll": nil}
+	out := map[string]any{
+		"domain": name, "ready": nil, "checkedAt": nil, "checking": h.checks.checking(name),
+		"mailboxes": mailboxes, "disabled": disabled, "catchAll": nil,
+	}
 	if last, ok := h.checks.last(name); ok {
 		out["ready"], out["checkedAt"] = ready(last.value), last.at.UTC().Format(time.RFC3339)
 	}
@@ -295,7 +348,11 @@ func (h *mailAdminHandlers) listDomains(w http.ResponseWriter, r *http.Request, 
 		writeMailAdminError(w, r, err)
 		return
 	}
-	out := make([]map[string]any, len(domains))
+	type listed struct {
+		mailboxes int
+		catchAll  string
+	}
+	found := make([]listed, len(domains))
 	names := make([]string, len(domains))
 	for i, d := range domains {
 		localparts, _, err := h.Server.DomainLocalparts(ctx, d.Name)
@@ -308,11 +365,16 @@ func (h *mailAdminHandlers) listDomains(w http.ResponseWriter, r *http.Request, 
 			writeMailAdminError(w, r, err)
 			return
 		}
-		out[i] = h.domainJSON(d.Name, len(domainMailboxes(d.Name, localparts)), d.Disabled, catchAll)
+		found[i] = listed{mailboxes: len(domainMailboxes(d.Name, localparts)), catchAll: catchAll}
 		names[i] = d.Name
 	}
+	// Started before answering, so each domain says whether it is being checked.
 	h.checks.refreshStale(names...)
 	h.records.refreshStale(names...)
+	out := make([]map[string]any, len(domains))
+	for i, d := range domains {
+		out[i] = h.domainJSON(d.Name, found[i].mailboxes, d.Disabled, found[i].catchAll)
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -396,8 +458,14 @@ func (h *mailAdminHandlers) removeDomain(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	h.refreshRouting(r)
-	h.checks.forget(domain)
-	h.records.forget(domain)
+	if err := h.checks.forget(context.WithoutCancel(ctx), domain); err != nil {
+		// The domain is gone either way; a kept check left behind is only
+		// shown again if the domain is added back, and is checked afresh then.
+		slog.Default().WarnContext(ctx, "admin: removing the removed domain's kept check failed", "domain", domain, "error", err)
+	}
+	if err := h.records.forget(ctx, domain); err != nil {
+		slog.Default().WarnContext(ctx, "admin: forgetting the removed domain's records failed", "domain", domain, "error", err)
+	}
 	audit(r, h.Activity, adminID, "domain.remove", domain)
 	if hasOwn && len(elsewhere) == 0 {
 		// The domain is gone already, so a postmaster left behind is only
@@ -457,9 +525,10 @@ func (h *mailAdminHandlers) domainRecords(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"records": records.value})
 }
 
-// domainChecks answers the domain's DNS checks: the last while fresh, else
-// new ones, waited for; afresh always checks again. Requests for the same
-// domain share one check.
+// domainChecks answers the domain's DNS checks. GET never waits: it answers
+// the last result, and starts a check in the background when there is none or
+// it is older than checkFresh. afresh (POST) checks again and waits. Requests
+// for the same domain share one check.
 func (h *mailAdminHandlers) domainChecks(afresh bool) adminHandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, _ string) {
 		domain := normalDomain(r.PathValue("domain"))
@@ -467,14 +536,26 @@ func (h *mailAdminHandlers) domainChecks(afresh bool) adminHandlerFunc {
 			writeMailAdminError(w, r, mailadmin.ErrNotFound)
 			return
 		}
-		result, err := h.checks.get(r.Context(), domain, afresh)
-		if r.Context().Err() != nil {
-			// Nobody is waiting for the answer; the check carries on for the next.
-			return
-		}
-		if err != nil {
-			writeMailAdminError(w, r, err)
-			return
+		var result fetched[[]mailadmin.MoxCheck]
+		if afresh {
+			var err error
+			result, err = h.checks.get(r.Context(), domain, true)
+			if r.Context().Err() != nil {
+				// Nobody is waiting for the answer; the check carries on for the next.
+				return
+			}
+			if err != nil {
+				writeMailAdminError(w, r, err)
+				return
+			}
+		} else {
+			h.checks.refreshStale(domain)
+			last, ok := h.checks.last(domain)
+			if !ok {
+				writeJSON(w, http.StatusOK, map[string]any{"ready": nil, "checkedAt": nil, "checking": true, "checks": []any{}})
+				return
+			}
+			result = last
 		}
 		type check struct {
 			Area         string   `json:"area"`
@@ -490,7 +571,10 @@ func (h *mailAdminHandlers) domainChecks(afresh bool) adminHandlerFunc {
 				Errors: nonNil(c.Errors), Warnings: nonNil(c.Warnings), Instructions: nonNil(c.Instructions),
 			})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ready": ready(result.value), "checkedAt": result.at.UTC().Format(time.RFC3339), "checks": out})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ready": ready(result.value), "checkedAt": result.at.UTC().Format(time.RFC3339),
+			"checking": h.checks.checking(domain), "checks": out,
+		})
 	}
 }
 

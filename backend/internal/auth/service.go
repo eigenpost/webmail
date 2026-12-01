@@ -474,7 +474,7 @@ type service struct {
 	// mailer sends Imapio's own mail; webmailFor gives its links' address.
 	mailer     SystemMailer
 	webmailFor WebmailFinder
-	// brandLanguage gives a domain's brand language for system mail; nil means none.
+	// brandLanguage gives an address's brand language for system mail; nil means none.
 	brandLanguage BrandLanguageFinder
 	// background bounds work that outlives its request; nil means none.
 	background context.Context

@@ -69,9 +69,13 @@ func (m *recordingMailer) withSubject(lang, key string) []recordedMail {
 	return out
 }
 
-// brandLanguages answers the brand language of the listed domains, "" for others.
+// brandLanguages answers the brand language of addresses at the listed
+// domains, "" for others.
 func brandLanguages(byDomain map[string]string) BrandLanguageFinder {
-	return func(domain string) string { return byDomain[domain] }
+	return func(address string) string {
+		_, domain, _ := strings.Cut(address, "@")
+		return byDomain[domain]
+	}
 }
 
 func setLanguage(t *testing.T, store *fakeStore, userID, lang string) {

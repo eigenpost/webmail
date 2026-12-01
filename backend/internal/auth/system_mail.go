@@ -173,8 +173,9 @@ type SMTPSystemMailer struct {
 	Config smtp.SMTPConfig
 	// From is the operator's sender, such as "Mail <no-reply@example.com>".
 	From string
-	// BrandLook returns how a domain's brand changes the mail, its name "" for none.
-	BrandLook func(domain string) MailLook
+	// BrandLook returns how the brand of the person signing in with an
+	// address (theirs, else their domain's) changes the mail, its name "" for none.
+	BrandLook func(address string) MailLook
 }
 
 // SendSystemMail implements SystemMailer.
@@ -203,7 +204,7 @@ func (m *SMTPSystemMailer) SendSystemMail(ctx context.Context, to string, msg Sy
 func (m *SMTPSystemMailer) lookOf(msg SystemMessage, senderName string) MailLook {
 	var look MailLook
 	if m.BrandLook != nil {
-		look = m.BrandLook(domainOf(msg.Account))
+		look = m.BrandLook(msg.Account)
 	}
 	if look.Name == "" {
 		look = MailLook{Name: senderName}
@@ -226,8 +227,9 @@ func WithSystemMail(m SystemMailer, webmail WebmailFinder) ServiceOption {
 	}
 }
 
-// BrandLanguageFinder returns the language a domain's brand sets, "" for none.
-type BrandLanguageFinder func(domain string) string
+// BrandLanguageFinder returns the language the brand of the person signing
+// in with an address sets (theirs, else their domain's), "" for none.
+type BrandLanguageFinder func(address string) string
 
 // WithBrandLanguage lets system mail fall back on the language of the brand
 // its address belongs to, for people who haven't chosen one.
@@ -235,12 +237,12 @@ func WithBrandLanguage(f BrandLanguageFinder) ServiceOption {
 	return func(s *service) { s.brandLanguage = f }
 }
 
-// brandLanguageOf is the brand language of address's domain, "" for none.
+// brandLanguageOf is the brand language of address's person, "" for none.
 func (s *service) brandLanguageOf(address string) string {
 	if s.brandLanguage == nil || address == "" {
 		return ""
 	}
-	return s.brandLanguage(domainOf(address))
+	return s.brandLanguage(address)
 }
 
 // preferredLanguage is the language userID chose in their preferences, ""

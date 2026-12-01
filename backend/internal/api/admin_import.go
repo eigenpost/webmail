@@ -20,6 +20,9 @@ type ImportRunner interface {
 	Job(id string) (importer.Job, bool)
 	Jobs() []importer.Job
 	Stop(ctx context.Context, id string) (importer.Job, error)
+	// Probe looks at a source without signing in (importer.ErrUnreachable
+	// when its IMAP can't be reached).
+	Probe(ctx context.Context, src importer.Source) (importer.Probe, error)
 }
 
 // ImportAdmin is what the import routes act on.
@@ -33,6 +36,7 @@ type ImportAdmin struct {
 // ImportAdminRoutes are the patterns NewImportAdminHandlers serves.
 var ImportAdminRoutes = []string{
 	"POST /api/v1/admin/import",
+	"POST /api/v1/admin/import/probe",
 	"GET /api/v1/admin/import",
 	"GET /api/v1/admin/import/{id}",
 	"DELETE /api/v1/admin/import/{id}",
@@ -44,6 +48,7 @@ func NewImportAdminHandlers(d ImportAdmin) http.Handler {
 	h := &importHandlers{ImportAdmin: d}
 	mux := http.NewServeMux()
 	mux.Handle("POST /api/v1/admin/import", adminOnly(d.Auth, h.withRunner(h.start)))
+	mux.Handle("POST /api/v1/admin/import/probe", adminOnly(d.Auth, h.withRunner(h.probe)))
 	mux.Handle("GET /api/v1/admin/import", adminOnly(d.Auth, h.withRunner(h.list)))
 	mux.Handle("GET /api/v1/admin/import/{id}", adminOnly(d.Auth, h.withRunner(h.get)))
 	mux.Handle("DELETE /api/v1/admin/import/{id}", adminOnly(d.Auth, h.withRunner(h.stop)))
@@ -134,6 +139,35 @@ func (h *importHandlers) start(w http.ResponseWriter, r *http.Request, adminID s
 	writeJSON(w, http.StatusAccepted, importJobJSON(job))
 }
 
+// probe answers what the source shows without signing in, for the admin app
+// to fill in the import's form.
+func (h *importHandlers) probe(w http.ResponseWriter, r *http.Request, _ string) {
+	var body struct {
+		Source struct {
+			Host string `json:"host"`
+			Port int    `json:"port"`
+			TLS  string `json:"tls"`
+		} `json:"source"`
+	}
+	if !decodeJSON(w, r, &body, invalidRequestBody) {
+		return
+	}
+	found, err := h.Runner.Probe(r.Context(), importer.Source{Host: body.Source.Host, Port: body.Source.Port, TLS: body.Source.TLS})
+	var field *importer.FieldError
+	switch {
+	case errors.As(err, &field):
+		writeInvalid(w, field.Field, field.Message)
+		return
+	case errors.Is(err, importer.ErrUnreachable):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "source_unreachable", "message": "The server couldn't be reached."})
+		return
+	case err != nil:
+		writeInternalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"server": found.Server, "sieve": found.Sieve, "contacts": nullable(found.Contacts)})
+}
+
 func (h *importHandlers) list(w http.ResponseWriter, _ *http.Request, _ string) {
 	jobs := h.Runner.Jobs()
 	out := make([]map[string]any, 0, len(jobs))
@@ -179,7 +213,7 @@ func importJobJSON(j importer.Job) map[string]any {
 			"address": m.Address, "state": m.State, "folders": m.Folders, "foldersDone": m.FoldersDone,
 			"messages": m.Messages, "copied": m.Copied, "skipped": m.Skipped,
 			"contacts": m.Contacts, "filters": m.Filters, "filtersRefused": nonNil(m.FiltersRefused),
-			"password": nullable(m.Password), "error": nullable(m.Error),
+			"password": nullable(m.Password), "error": nullable(m.Error), "form": nullable(m.Form),
 		})
 	}
 	var finished any

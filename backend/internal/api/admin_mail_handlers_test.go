@@ -182,8 +182,12 @@ func TestMailAdminDomains(t *testing.T) {
 		t.Errorf("bad domain names %v", got["field"])
 	}
 
-	// Not checked yet; its postmaster isn't a mailbox.
-	unchecked := map[string]any{"domain": "example.org", "ready": nil, "checkedAt": nil, "mailboxes": float64(0), "disabled": false, "catchAll": nil}
+	// Not checked yet but being checked; its postmaster isn't a mailbox.
+	unchecked := map[string]any{"domain": "example.org", "ready": nil, "checkedAt": nil, "checking": true, "mailboxes": float64(0), "disabled": false, "catchAll": nil}
+	waiting := f.expect("GET", "/api/v1/admin/domains/example.org/checks", nil, 200, "")
+	if want := map[string]any{"ready": nil, "checkedAt": nil, "checking": true, "checks": []any{}}; !reflect.DeepEqual(waiting, want) {
+		t.Errorf("checks before the first result = %v", waiting)
+	}
 	if got := f.list("/api/v1/admin/domains"); !reflect.DeepEqual(got, []any{unchecked}) {
 		t.Errorf("domains = %v", got)
 	}
@@ -201,9 +205,10 @@ func TestMailAdminDomains(t *testing.T) {
 
 	// The fake's MX check fails, so the domain isn't ready.
 	release()
+	waitFor(t, "the first check", func() bool { return f.list("/api/v1/admin/domains")[0].(map[string]any)["checkedAt"] != nil })
 	result := f.expect("GET", "/api/v1/admin/domains/example.org/checks", nil, 200, "")
 	checks, _ := result["checks"].([]any)
-	if len(checks) != 14 || result["ready"] != false || result["checkedAt"] == nil {
+	if len(checks) != 14 || result["ready"] != false || result["checkedAt"] == nil || result["checking"] != false {
 		t.Fatalf("checks = %v", result)
 	}
 	areas := map[string]bool{}
@@ -221,7 +226,7 @@ func TestMailAdminDomains(t *testing.T) {
 		t.Errorf("dnssec check = %v", dnssec)
 	}
 	f.expect("GET", "/api/v1/admin/domains/example.com/records", nil, 404, "not_found")
-	f.expect("GET", "/api/v1/admin/domains/example.com/checks", nil, 404, "not_found")
+	f.expect("POST", "/api/v1/admin/domains/example.com/checks", nil, 404, "not_found")
 	if got := f.list("/api/v1/admin/domains"); got[0].(map[string]any)["ready"] != false || got[0].(map[string]any)["checkedAt"] == nil {
 		t.Errorf("domains after the check = %v", got)
 	}

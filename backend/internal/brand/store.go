@@ -2,6 +2,7 @@ package brand
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,8 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,9 +28,10 @@ const (
 	LogoSVG = "image/svg+xml"
 )
 
-// Row is one domain's brand as the dashboard stored it.
+// Row is one brand as the dashboard stored it, with what it is given to.
 type Row struct {
-	Domain   string
+	// ID is the brand's opaque id, set by the database.
+	ID       string
 	Name     string
 	Accent   string // "" for none
 	Radius   string // "" for none
@@ -37,45 +41,82 @@ type Row struct {
 	// that user is gone.
 	UpdatedAt time.Time
 	UpdatedBy string
+	// Hosts, Domains and Users are the web addresses, mail domains and
+	// sign-in addresses the brand is given to, lower case and sorted.
+	Hosts, Domains, Users []string
 }
 
 // Rows keeps the dashboard's brands. *PostgresRows is the one the server uses.
 type Rows interface {
 	ListBrands(ctx context.Context) ([]Row, error)
-	PutBrand(ctx context.Context, row Row) error
-	// DeleteBrand reports whether there was a row to delete.
-	DeleteBrand(ctx context.Context, domain string) (bool, error)
+	// CreateBrand stores a new brand without assignments and returns its id.
+	CreateBrand(ctx context.Context, row Row) (string, error)
+	// UpdateBrand changes the brand's name, look and logo; ErrNoBrand when
+	// there is no such brand.
+	UpdateBrand(ctx context.Context, row Row) error
+	// DeleteBrand reports whether there was a brand to delete.
+	DeleteBrand(ctx context.Context, id string) (bool, error)
+	// AssignBrand replaces the brand's hosts, domains and users, taking each
+	// from any brand that had it; ErrNoBrand when there is no such brand.
+	AssignBrand(ctx context.Context, id string, hosts, domains, users []string) error
 }
 
-// ErrNoBrand means the domain has no dashboard brand.
-var ErrNoBrand = errors.New("brand: no brand set in the dashboard")
+// ErrNoBrand means there is no dashboard brand with that id.
+var ErrNoBrand = errors.New("brand: no such brand in the dashboard")
 
-// Origin says where a domain's brand comes from.
+// ErrNameTaken means another brand has the name, in any case.
+var ErrNameTaken = errors.New("brand: the name is taken")
+
+// ErrFromFile means the brand comes from the operator file and can't be
+// changed in the dashboard.
+var ErrFromFile = errors.New("brand: the brand comes from the operator file")
+
+// Origin says where a brand comes from.
 type Origin string
 
-// The sources, in the order they win.
+// The sources a brand comes from.
 const (
 	SourceDashboard Origin = "dashboard"
 	SourceFile      Origin = "file"
-	SourceNone      Origin = "none"
 )
 
-// Store serves each domain's brand: the dashboard's row over the operator
-// file's entry. The rows live in memory, read again after each change, so a
-// change shows on the next page load without a restart.
+// fileIDPrefix starts the id of a file brand, followed by its entry's place
+// in the file. Dashboard ids are UUIDs, so the two never meet.
+const fileIDPrefix = "file-"
+
+// Listed is a brand as the dashboard lists it.
+type Listed struct {
+	ID     string
+	Source Origin
+	Brand  *config.Brand
+	// Hosts, Domains and Users are what it is given to; a file brand's are
+	// its entry's, and it has no users.
+	Hosts, Domains, Users []string
+}
+
+// Store serves the brands: the dashboard's over the operator file's. The
+// most specific wins: a person's own, then their mail domain's, then the
+// host's. The rows live in memory, read again after each change, so a change
+// shows on the next page load without a restart.
 type Store struct {
 	file *config.Config
 
-	mu     sync.RWMutex
-	rows   Rows
-	brands map[string]*config.Brand // by domain
-	stored map[string]Row           // by domain
-	logos  map[string]Row           // by the logo's content hash
+	mu      sync.RWMutex
+	rows    Rows
+	stored  []Row                    // in name order
+	brands  map[string]*config.Brand // by id
+	hosts   map[string]string        // host to brand id
+	domains map[string]string        // domain to brand id
+	users   map[string]string        // sign-in address to brand id
+	logos   map[string]Row           // by the logo's content hash
 }
 
 // NewStore serves the file's brands until Open gives it the dashboard's.
 func NewStore(file *config.Config) *Store {
-	return &Store{file: file, brands: map[string]*config.Brand{}, stored: map[string]Row{}, logos: map[string]Row{}}
+	return &Store{
+		file: file, brands: map[string]*config.Brand{}, hosts: map[string]string{},
+		domains: map[string]string{}, users: map[string]string{}, logos: map[string]Row{},
+	}
 }
 
 // Open reads the dashboard's brands from rows, which later changes go to.
@@ -88,9 +129,7 @@ func (s *Store) Open(ctx context.Context, rows Rows) error {
 
 // reload reads every row again and swaps the served brands at once.
 func (s *Store) reload(ctx context.Context) error {
-	s.mu.RLock()
-	rows := s.rows
-	s.mu.RUnlock()
+	rows := s.database()
 	if rows == nil {
 		return nil
 	}
@@ -98,27 +137,49 @@ func (s *Store) reload(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("brand: read the dashboard's brands: %w", err)
 	}
-	brands, stored, logos := map[string]*config.Brand{}, map[string]Row{}, map[string]Row{}
+	brands, logos := map[string]*config.Brand{}, map[string]Row{}
+	hosts, domains, users := map[string]string{}, map[string]string{}, map[string]string{}
+	stored := make([]Row, 0, len(list))
 	for _, row := range list {
+		stored = append(stored, row)
 		logoURL := ""
 		if len(row.Logo) > 0 {
 			hash := logoHash(row.Logo)
 			logoURL = "/brand/logo/" + hash
 			logos[hash] = row
 		}
-		b, err := config.DashboardBrand(row.Domain, row.Name, row.Accent, row.Radius, logoURL)
+		b, err := config.DashboardBrand(row.Name, row.Name, row.Accent, row.Radius, logoURL)
 		if err != nil {
 			// The row was checked when it was saved; one that no longer
-			// passes (the rules changed) falls back to the file's brand.
-			slog.Default().WarnContext(ctx, "brand: a dashboard brand no longer passes its checks; the file's is served", "domain", row.Domain, "error", err)
+			// passes (the rules changed) isn't served, and what it was given
+			// to falls back to the next brand in line.
+			slog.Default().WarnContext(ctx, "brand: a dashboard brand no longer passes its checks; it isn't served", "brand", row.ID, "error", err)
 			continue
 		}
-		brands[row.Domain], stored[row.Domain] = b, row
+		brands[row.ID] = b
+		for _, h := range row.Hosts {
+			hosts[h] = row.ID
+		}
+		for _, d := range row.Domains {
+			domains[d] = row.ID
+		}
+		for _, u := range row.Users {
+			users[u] = row.ID
+		}
 	}
+	slices.SortFunc(stored, func(a, b Row) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+	})
 	s.mu.Lock()
-	s.brands, s.stored, s.logos = brands, stored, logos
+	s.stored, s.brands, s.hosts, s.domains, s.users, s.logos = stored, brands, hosts, domains, users, logos
 	s.mu.Unlock()
 	return nil
+}
+
+func (s *Store) database() Rows {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.rows
 }
 
 func logoHash(data []byte) string {
@@ -126,33 +187,79 @@ func logoHash(data []byte) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// Put stores row as the domain's brand and serves it at once. The caller has
-// checked its fields (config.BrandFieldsValid) and logo (CheckLogo).
-func (s *Store) Put(ctx context.Context, row Row) error {
-	if _, err := config.DashboardBrand(row.Domain, row.Name, row.Accent, row.Radius, ""); err != nil {
+// IsFileID reports whether id names a brand from the operator file.
+func IsFileID(id string) bool { return strings.HasPrefix(id, fileIDPrefix) }
+
+// fileNameTaken reports whether a file brand is called name, in any case.
+func (s *Store) fileNameTaken(name string) bool {
+	for _, fb := range s.file.FileBrands() {
+		if strings.EqualFold(fb.Brand.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// Create stores row as a new brand, given to nothing yet, serves it at once
+// and returns its id. The caller has checked its fields
+// (config.BrandFieldsValid) and logo (CheckLogo).
+func (s *Store) Create(ctx context.Context, row Row) (string, error) {
+	if _, err := config.DashboardBrand(row.Name, row.Name, row.Accent, row.Radius, ""); err != nil {
+		return "", err
+	}
+	rows := s.database()
+	if rows == nil {
+		return "", errors.New("brand: no database to keep the brand in")
+	}
+	if s.fileNameTaken(row.Name) {
+		return "", ErrNameTaken
+	}
+	id, err := rows.CreateBrand(ctx, row)
+	if errors.Is(err, ErrNameTaken) {
+		return "", err
+	}
+	if err != nil {
+		return "", fmt.Errorf("brand: create: %w", err)
+	}
+	return id, s.reload(ctx)
+}
+
+// Update changes the brand's name, look and logo and serves it at once.
+func (s *Store) Update(ctx context.Context, row Row) error {
+	if IsFileID(row.ID) {
+		return ErrFromFile
+	}
+	if _, err := config.DashboardBrand(row.Name, row.Name, row.Accent, row.Radius, ""); err != nil {
 		return err
 	}
-	s.mu.RLock()
-	rows := s.rows
-	s.mu.RUnlock()
+	rows := s.database()
 	if rows == nil {
-		return errors.New("brand: no database to keep the brand in")
+		return ErrNoBrand
 	}
-	if err := rows.PutBrand(ctx, row); err != nil {
-		return fmt.Errorf("brand: save: %w", err)
+	if s.fileNameTaken(row.Name) {
+		return ErrNameTaken
+	}
+	err := rows.UpdateBrand(ctx, row)
+	if errors.Is(err, ErrNoBrand) || errors.Is(err, ErrNameTaken) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("brand: update: %w", err)
 	}
 	return s.reload(ctx)
 }
 
-// Delete removes the domain's dashboard brand, so the file's serves again.
-func (s *Store) Delete(ctx context.Context, domain string) error {
-	s.mu.RLock()
-	rows := s.rows
-	s.mu.RUnlock()
+// Delete removes a dashboard brand; what it was given to falls back to the
+// next brand in line.
+func (s *Store) Delete(ctx context.Context, id string) error {
+	if IsFileID(id) {
+		return ErrFromFile
+	}
+	rows := s.database()
 	if rows == nil {
 		return ErrNoBrand
 	}
-	found, err := rows.DeleteBrand(ctx, domain)
+	found, err := rows.DeleteBrand(ctx, id)
 	if err != nil {
 		return fmt.Errorf("brand: delete: %w", err)
 	}
@@ -162,57 +269,150 @@ func (s *Store) Delete(ctx context.Context, domain string) error {
 	return s.reload(ctx)
 }
 
-// Stored returns the domain's dashboard row, for keeping its logo on an edit.
-func (s *Store) Stored(domain string) (Row, bool) {
+// Assign gives the brand exactly these hosts, domains and users, taking
+// each from any brand that had it. The caller has normalized and checked
+// them.
+func (s *Store) Assign(ctx context.Context, id string, hosts, domains, users []string) error {
+	if IsFileID(id) {
+		return ErrFromFile
+	}
+	rows := s.database()
+	if rows == nil {
+		return ErrNoBrand
+	}
+	err := rows.AssignBrand(ctx, id, sortedSet(hosts), sortedSet(domains), sortedSet(users))
+	if errors.Is(err, ErrNoBrand) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("brand: assign: %w", err)
+	}
+	return s.reload(ctx)
+}
+
+// sortedSet is list sorted without repeats.
+func sortedSet(list []string) []string {
+	out := slices.Clone(list)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// Stored returns the dashboard brand with id, for keeping its logo on an edit.
+func (s *Store) Stored(id string) (Row, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	row, ok := s.stored[domain]
-	return row, ok
+	for _, row := range s.stored {
+		if row.ID == id {
+			return row, true
+		}
+	}
+	return Row{}, false
 }
 
-// Served returns the domain's brand and where it comes from.
-func (s *Store) Served(domain string) (*config.Brand, Origin) {
+// List returns every brand: the dashboard's in name order, then the file's
+// in the file's order.
+func (s *Store) List() []Listed {
 	s.mu.RLock()
-	b := s.brands[domain]
+	out := make([]Listed, 0, len(s.stored))
+	for _, row := range s.stored {
+		b := s.brands[row.ID]
+		if b == nil {
+			continue
+		}
+		out = append(out, Listed{
+			ID: row.ID, Source: SourceDashboard, Brand: b,
+			Hosts: nonNil(row.Hosts), Domains: nonNil(row.Domains), Users: nonNil(row.Users),
+		})
+	}
+	s.mu.RUnlock()
+	for _, fb := range s.file.FileBrands() {
+		out = append(out, Listed{
+			ID: fileIDPrefix + strconv.Itoa(fb.Entry), Source: SourceFile, Brand: fb.Brand,
+			Hosts: fb.Hosts, Domains: fb.Domains, Users: []string{},
+		})
+	}
+	return out
+}
+
+// Listed returns the brand with id as List shows it.
+func (s *Store) Listed(id string) (Listed, bool) {
+	for _, l := range s.List() {
+		if l.ID == id {
+			return l, true
+		}
+	}
+	return Listed{}, false
+}
+
+func nonNil(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
+}
+
+// BrandFor returns the brand of a mail domain, nil for none: the dashboard
+// brand given that domain, else the file's.
+func (s *Store) BrandFor(domain string) *config.Brand {
+	domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
+	s.mu.RLock()
+	b := s.brands[s.domains[domain]]
 	s.mu.RUnlock()
 	if b != nil {
-		return b, SourceDashboard
+		return b
 	}
-	if b := s.file.BrandFor(domain); b != nil {
-		return b, SourceFile
-	}
-	return nil, SourceNone
+	return s.file.BrandFor(domain)
 }
 
-// BrandFor returns the brand of a mail domain, nil for none.
-func (s *Store) BrandFor(domain string) *config.Brand {
-	b, _ := s.Served(strings.ToLower(domain))
-	return b
+// BrandForPerson returns the brand of the person signing in with address,
+// nil for none: the brand given to them, else their mail domain's.
+func (s *Store) BrandForPerson(address string) *config.Brand {
+	address = strings.ToLower(strings.TrimSpace(address))
+	s.mu.RLock()
+	b := s.brands[s.users[address]]
+	s.mu.RUnlock()
+	if b != nil {
+		return b
+	}
+	_, domain, ok := strings.Cut(address, "@")
+	if !ok {
+		return nil
+	}
+	return s.BrandFor(domain)
 }
 
-// BrandForHost returns the brand of the address at host: the dashboard's
-// brand for the host's domain or the closest domain it is under (the brand
-// of example.com shows at mail.example.com), else the file's for an entry
-// whose webmail address is at host.
+// BrandForHost returns the brand of the web address at host, nil for none:
+// the dashboard brand given that host, else the file's for an entry whose
+// webmail address is at host, else the dashboard brand of the longest mail
+// domain the host is or is under, so a domain's people see its brand on its
+// sign-in page (example.com's at mail.example.com) without listing each host.
 func (s *Store) BrandForHost(host string) *config.Brand {
-	name := strings.ToLower(host)
+	name := strings.TrimSuffix(strings.ToLower(host), ".")
 	if h, _, ok := strings.Cut(name, ":"); ok {
 		name = h
 	}
 	s.mu.RLock()
+	b := s.brands[s.hosts[name]]
+	s.mu.RUnlock()
+	if b != nil {
+		return b
+	}
+	if b := s.file.BrandForHost(host); b != nil {
+		return b
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	for d := name; d != ""; {
-		if b := s.brands[d]; b != nil {
-			s.mu.RUnlock()
+		if b := s.brands[s.domains[d]]; b != nil {
 			return b
 		}
 		_, rest, ok := strings.Cut(d, ".")
-		if !ok || !strings.Contains(rest, ".") {
+		if !ok {
 			break
 		}
 		d = rest
 	}
-	s.mu.RUnlock()
-	return s.file.BrandForHost(host)
+	return nil
 }
 
 // BrandLogo returns a logo's bytes and type by its content hash.

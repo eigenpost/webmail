@@ -45,8 +45,11 @@ gets the admin app's page and assets; every other host gets the webmail. `/api/v
 
 ## Branding
 
-An operator may give each domain a brand: a name, a logo, an accent colour, surfaces and a corner radius. The brand
-follows the address the app is opened at (the host) and, once someone signs in, their mailbox's domain.
+An operator makes named brands (a name, a logo, an accent colour, surfaces and a corner radius) and gives each to
+web addresses (hosts), mail domains and people ([administration.md](administration.md)). The most specific one
+wins: the person's own brand, then their mailbox's domain's, then the host's, then the default. Before anyone
+signs in only the host is known. A host with no brand of its own uses the brand of the longest assigned domain it
+equals or ends with (`mail.example.com` gets `example.com`'s).
 
 ### Brand script
 
@@ -96,14 +99,20 @@ brand wins is pinned by the [brand choice vectors](#test-vectors-brand-choice).
 
 `/brand.js` and the app pick the brand like this (both sides implement it):
 
-| Host has a brand | Person signed in, their domain has a brand | Shown | Stored in the browser |
+The session's `brand` is already the person's choice (their own brand, else their domain's); the host's
+brand is the one `/brand.js` gives.
+
+| Host has a brand | Signed-in person's brand (own or domain's) | Shown | Stored in the browser |
 |---|---|---|---|
-| yes | no one signed in | host's | nothing |
-| yes | yes (other brand) | host's | nothing; an earlier stored brand is removed |
-| yes | no brand | host's | nothing |
+| yes | no one signed in | stored, else host's | unchanged |
+| yes | yes (other brand) | person's | person's |
+| yes | none | host's | removed |
 | no | no one signed in | stored, else default | unchanged |
 | no | yes | person's | person's |
-| no | no brand | default | removed |
+| no | none | default | removed |
+
+Storage is per origin, so a stored brand only shows again at the host where that person signed in; sign-out
+removes it.
 
 ### System mail
 

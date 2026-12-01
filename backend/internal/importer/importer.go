@@ -38,6 +38,9 @@ const (
 	// FormAuthzID signs in as the master with the address as SASL PLAIN's
 	// authorization identity.
 	FormAuthzID = "authzid"
+	// FormAuto reads which server the source is and picks the form for it
+	// (ResolveForm).
+	FormAuto = "auto"
 )
 
 // Source is the server mail is copied from.
@@ -79,6 +82,9 @@ type Login struct {
 	Mailboxes []string
 	// Passwords are each mailbox's own, by address.
 	Passwords map[string]string
+	// fallback is the form tried when the source refuses Form, "" for
+	// none; set only by ResolveForm.
+	fallback string
 }
 
 // Request is one import: every mailbox named, from Source, into the bundled
@@ -165,9 +171,11 @@ func Normalize(r Request) (Request, error) {
 			return r, &FieldError{"login.password", "required"}
 		}
 		switch r.Login.Form {
-		case FormPercent, FormAsterisk, FormAuthzID:
+		case FormPercent, FormAsterisk, FormAuthzID, FormAuto:
+		case "":
+			r.Login.Form = FormAuto
 		default:
-			return r, &FieldError{"login.form", "target%master, target*master or authzid"}
+			return r, &FieldError{"login.form", "target%master, target*master, authzid or auto"}
 		}
 		r.Login.User = strings.TrimSpace(r.Login.User)
 		list, err := addresses(r.Domain, r.Login.Mailboxes)
@@ -191,7 +199,7 @@ func Normalize(r Request) (Request, error) {
 		for _, address := range keys {
 			passwords[strings.ToLower(strings.TrimSpace(address))] = r.Login.Passwords[address]
 		}
-		r.Login.Passwords, r.Login.User, r.Login.Password, r.Login.Form, r.Login.Mailboxes = passwords, "", "", "", nil
+		r.Login.Passwords, r.Login.User, r.Login.Password, r.Login.Form, r.Login.Mailboxes, r.Login.fallback = passwords, "", "", "", nil, ""
 	default:
 		return r, &FieldError{"login.kind", "master or per_mailbox"}
 	}
@@ -336,6 +344,9 @@ const (
 	// ErrFiltersFailed comes with StateDone: the mail is in, the Sieve
 	// scripts aren't.
 	ErrFiltersFailed = "filters_failed"
+	// ErrFormUnknown is a master login left to FormAuto at a source the
+	// import can't name: the administrator has to give the form.
+	ErrFormUnknown = "form_unknown"
 )
 
 // MailboxProgress is how far one mailbox has got.
@@ -356,6 +367,9 @@ type MailboxProgress struct {
 	FiltersRefused []string
 	// Password is PasswordKept, PasswordReset, or "" before the mailbox is reached.
 	Password string
+	// Form is the master login's form the source took, "" before it signed
+	// in or with each mailbox's own password.
+	Form string
 	// Error is one of the Err codes, "" without one.
 	Error string
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/imap/pool"
 	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/mcp"
 	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/publicaddr"
@@ -165,14 +166,15 @@ func main() {
 		auth.WithLimits(operatorConfig.Limits()),
 		auth.WithBackground(jobs),
 	}
-	// Each domain's brand: the dashboard's over the operator file's, read
-	// again on each change; the file's alone until the database is up.
+	// The brands given to hosts, domains and people: the dashboard's over
+	// the operator file's, read again on each change; the file's alone until
+	// the database is up.
 	brands := brand.NewStore(operatorConfig)
 	// The admin app's settings over the file's: the file's alone until the
 	// database is up, then put in force through operatorConfig, which every
 	// part of the server reads.
 	operatorSettings := settings.NewStore(operatorConfig, keyring)
-	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandFor, operatorSettings)...)
+	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandForPerson, operatorSettings)...)
 	authOpts = append(authOpts, bundled.authOptions(resolver)...)
 	// The bootstrap address becomes an administrator as it signs in, so a
 	// fresh install needs no restart; it is also promoted at start below.
@@ -266,7 +268,7 @@ func main() {
 
 		// The client IP the limits count comes from X-Forwarded-For only on
 		// connections from a trustProxy range.
-		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies(), api.WithTrustedProxies(operatorConfig.TrustedProxies()), api.WithBrands(brands.BrandFor),
+		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies(), api.WithTrustedProxies(operatorConfig.TrustedProxies()), api.WithBrands(brands.BrandForPerson),
 			// Sign-in on the admin app's host admits administrators only.
 			api.WithAdminHost(operatorConfig.IsAdminHost)))
 
@@ -369,10 +371,11 @@ func main() {
 		// The dashboard's domains, mailboxes and aliases on the bundled mail
 		// server. The handlers check the administrator role on every call; an
 		// access token exists only once two-factor is done.
-		// DNS checks run in the background and stop with the server.
+		// DNS checks run in the background and stop with the server; the
+		// last of each domain is kept, so a restart shows it at once.
 		mailAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewMailAdminHandlers(api.MailAdmin{
 			Auth: authService, Server: bundled.server(), Refresh: resolver.Refresh, Activity: activity, Background: jobs,
-			RoutedElsewhere: routedElsewhere(operatorConfig),
+			RoutedElsewhere: routedElsewhere(operatorConfig), Checks: &mailadmin.PostgresChecks{Pool: dbPool},
 		}))
 		for _, pattern := range api.MailAdminRoutes() {
 			mux.Handle(pattern, mailAdminHandler)
@@ -399,7 +402,7 @@ func main() {
 		}
 		// Brands and sign-in providers in the dashboard, for administrators.
 		brandAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewBrandAdminHandlers(api.BrandAdmin{
-			Auth: authService, Brands: brands, Brandable: brandable(operatorConfig, resolver), Activity: activity,
+			Auth: authService, Brands: brands, Activity: activity,
 		}))
 		for _, pattern := range api.BrandAdminRoutes {
 			mux.Handle(pattern, brandAdminHandler)
@@ -619,7 +622,7 @@ func main() {
 				logger.Warn("push notifications off: reading the push keys failed", "error", err)
 				break
 			}
-			pushManager = push.NewManager(pushStore, push.NewSender(logger), keys, pushPreferences(store, brands.BrandFor), logger)
+			pushManager = push.NewManager(pushStore, push.NewSender(logger), keys, pushPreferences(store, brands.BrandForPerson), logger)
 			pushConfig.Enabled, pushConfig.PublicKey, pushConfig.Watcher = true, keys.PublicKeyString(), pushManager
 			statuses.push = pushManager
 		}
@@ -771,7 +774,7 @@ func main() {
 			return sess, nil
 		}
 		if err := mountAssistants(assistantDeps{
-			brandFor:     brands.BrandFor,
+			brandFor:     brands.BrandForPerson,
 			brandForHost: brands.BrandForHost,
 			mux:          mux,
 			operator:     operatorConfig,

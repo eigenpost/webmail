@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	maxBrandName = 60
+	maxBrandName = 64
 	maxBrandLogo = 512 << 10
 	maxBrandIcon = 512 << 10
 	// Home screens and install dialogs want a square icon of at least this many pixels a side.
@@ -443,6 +443,35 @@ func (c *Config) BrandForHost(host string) *Brand {
 		}
 	}
 	return nil
+}
+
+// FileBrand is a `servers` entry's brand with what it is given to: the
+// entry's webmail host and its domains, as written (a pattern may hold '*').
+type FileBrand struct {
+	// Entry is the entry's place in the file, which names the brand.
+	Entry   int
+	Brand   *Brand
+	Hosts   []string
+	Domains []string
+}
+
+// FileBrands returns every `servers` entry with a brand, in the file's order.
+func (c *Config) FileBrands() []FileBrand {
+	out := []FileBrand{}
+	for i, e := range c.servers {
+		if e.server.Brand == nil {
+			continue
+		}
+		fb := FileBrand{Entry: i, Brand: e.server.Brand, Hosts: []string{}, Domains: []string{}}
+		if _, h, ok := strings.Cut(e.server.Webmail, "://"); ok && h != "" {
+			fb.Hosts = append(fb.Hosts, strings.ToLower(h))
+		}
+		for _, p := range e.domains {
+			fb.Domains = append(fb.Domains, p.String())
+		}
+		out = append(out, fb)
+	}
+	return out
 }
 
 // BrandLogo returns a logo's bytes and type by its content hash.

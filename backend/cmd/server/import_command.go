@@ -23,7 +23,7 @@ import (
 
 const importUsage = `usage:
   imapio import --domain <domain> --host <host> --port <port> --tls tls|starttls|none \
-    --master-user <user> --form 'target%master'|'target*master'|authzid --mailboxes <address,...> \
+    --master-user <user> [--form 'target%master'|'target*master'|authzid|auto] --mailboxes <address,...> \
     [--password-file <file>] [--contacts <url>] [--sieve-host <host> --sieve-port <port> --sieve-tls <tls>]
   imapio import --domain <domain> --host <host> --port <port> --tls tls|starttls|none \
     --passwords <file> [--contacts <url>] [--sieve-host <host> --sieve-port <port> --sieve-tls <tls>]
@@ -121,10 +121,20 @@ func importCommand(ctx context.Context, im *importer.Importer, req importer.Requ
 	hooks := importer.Hooks{Folder: func(address, folder string, copied, skipped int) {
 		fmt.Fprintf(stdout, "%s: %s: %d copied, %d already there\n", address, folder, copied, skipped)
 	}}
+	// The form is read from the source once, for every mailbox.
+	req, err = im.ResolveForm(ctx, req)
+	if err != nil {
+		for _, address := range req.Addresses() {
+			fmt.Fprintf(stdout, "%s: failed: %s\n", address, importer.Code(err))
+		}
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	var reset []string
 	failed := false
 	for _, address := range req.Addresses() {
 		p, err := im.Mailbox(ctx, req, address, hooks)
+		req = req.Settled(p)
 		if p.Password == importer.PasswordReset {
 			reset = append(reset, address)
 		}

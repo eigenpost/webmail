@@ -52,7 +52,7 @@ func TestMailAdmin_Integration(t *testing.T) {
 	if lines, _ := records["records"].([]any); len(lines) == 0 {
 		t.Errorf("records = %v", records)
 	}
-	checks := f.expect("GET", "/api/v1/admin/domains/"+domain+"/checks", nil, 200, "")
+	checks := f.expect("POST", "/api/v1/admin/domains/"+domain+"/checks", nil, 200, "")
 	if list, _ := checks["checks"].([]any); len(list) != 14 || checks["ready"] != false {
 		t.Errorf("checks = %v", checks)
 	}

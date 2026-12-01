@@ -24,7 +24,13 @@ import (
 // error; any other error carries the contract's code (Code).
 func (im *Importer) Mailbox(ctx context.Context, req Request, address string, hooks Hooks) (MailboxProgress, error) {
 	r := &run{im: im, req: req, address: address, hooks: hooks, p: MailboxProgress{Address: address, State: StateCopying}}
-	err := r.mailbox(ctx)
+	// Callers settle the form once for every mailbox (ResolveForm); one
+	// that didn't still signs in with the right one.
+	resolved, err := im.ResolveForm(ctx, req)
+	if err == nil {
+		r.req = resolved
+		err = r.mailbox(ctx)
+	}
 	switch {
 	case err == nil:
 		r.p.State = StateDone
@@ -57,11 +63,22 @@ func (r *run) mailbox(ctx context.Context) error {
 	r.report()
 	log := r.im.logger().With("mailbox", r.address)
 	src, err := connect(ctx, r.im.DialSource, r.req.Source.imap(), r.req.Login.credential(r.address), log)
+	if errors.Is(err, errRefused) && r.req.Login.fallback != "" {
+		// A Dovecot without master users refuses an authorization identity;
+		// one with a separator configured takes the next form.
+		log.Info("import: the source refused the first form; trying the next", "form", r.req.Login.Form, "next", r.req.Login.fallback)
+		r.req.Login.Form, r.req.Login.fallback = r.req.Login.fallback, ""
+		src, err = connect(ctx, r.im.DialSource, r.req.Source.imap(), r.req.Login.credential(r.address), log)
+	}
 	switch {
 	case errors.Is(err, errRefused):
 		return fail(ErrSourceSignIn, err)
 	case err != nil:
 		return fail(ErrSourceUnavailable, err)
+	}
+	if r.req.Login.Kind == KindMaster {
+		r.p.Form = r.req.Login.Form
+		r.report()
 	}
 	defer func() {
 		if err := src.close(); err != nil {

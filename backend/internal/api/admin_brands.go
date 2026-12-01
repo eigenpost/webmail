@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/brand"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/provider"
@@ -35,87 +36,107 @@ func adminOnly(check AdminCheck, fn adminHandlerFunc) http.Handler {
 	})
 }
 
+// BrandAdminAuth is what the brand routes ask of the accounts: the role, and
+// the people a brand can be given to.
+type BrandAdminAuth interface {
+	AdminCheck
+	ListUsers(ctx context.Context, adminUserID string) ([]auth.UserSummary, error)
+}
+
 // BrandAdmin is what the dashboard's brand routes act on.
 type BrandAdmin struct {
-	Auth   AdminCheck
+	Auth   BrandAdminAuth
 	Brands *brand.Store
-	// Brandable reports whether a domain may have a brand: one the bundled
-	// server serves or a `servers` entry names.
-	Brandable func(domain string) bool
 	// Activity is the activity log changes are written to; nil for none.
 	Activity ActivityLog
 }
 
 // BrandAdminRoutes are the patterns NewBrandAdminHandlers serves.
 var BrandAdminRoutes = []string{
-	"GET /api/v1/admin/brands/{domain}",
-	"PUT /api/v1/admin/brands/{domain}",
-	"DELETE /api/v1/admin/brands/{domain}",
+	"GET /api/v1/admin/brands",
+	"POST /api/v1/admin/brands",
+	"PUT /api/v1/admin/brands/{id}",
+	"DELETE /api/v1/admin/brands/{id}",
+	"PUT /api/v1/admin/brands/{id}/assignments",
 }
 
-// NewBrandAdminHandlers serves each domain's brand in the dashboard.
+// NewBrandAdminHandlers serves the named brands in the dashboard and what
+// each is given to.
 func NewBrandAdminHandlers(d BrandAdmin) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle(BrandAdminRoutes[0], adminOnly(d.Auth, d.get))
-	mux.Handle(BrandAdminRoutes[1], adminOnly(d.Auth, d.put))
-	mux.Handle(BrandAdminRoutes[2], adminOnly(d.Auth, d.remove))
+	mux.Handle(BrandAdminRoutes[0], adminOnly(d.Auth, d.list))
+	mux.Handle(BrandAdminRoutes[1], adminOnly(d.Auth, d.create))
+	mux.Handle(BrandAdminRoutes[2], adminOnly(d.Auth, d.update))
+	mux.Handle(BrandAdminRoutes[3], adminOnly(d.Auth, d.remove))
+	mux.Handle(BrandAdminRoutes[4], adminOnly(d.Auth, d.assign))
 	return mux
 }
 
-// brandDomain is the path's domain, or false after answering 404.
-func (d BrandAdmin) brandDomain(w http.ResponseWriter, r *http.Request) (string, bool) {
-	domain := normalDomain(r.PathValue("domain"))
-	if domain == "" || d.Brandable == nil || !d.Brandable(domain) {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no such domain"})
-		return "", false
+// brandJSON is a brand as the contract shows it.
+func brandJSON(l brand.Listed) map[string]any {
+	out := map[string]any{
+		"id": l.ID, "name": l.Brand.Name, "accent": nil, "radius": nil, "logoUrl": nil, "source": l.Source,
+		"hosts": nonNil(l.Hosts), "domains": nonNil(l.Domains), "users": nonNil(l.Users),
 	}
-	return domain, true
-}
-
-// brandJSON is a domain's served brand as the contract shows it.
-func (d BrandAdmin) brandJSON(domain string) map[string]any {
-	b, origin := d.Brands.Served(domain)
-	out := map[string]any{"name": "", "accent": nil, "radius": nil, "logoUrl": nil, "source": origin}
-	if b == nil {
-		return out
-	}
-	out["name"] = b.Name
-	if accent := b.BrandAccent(); accent != "" {
+	if accent := l.Brand.BrandAccent(); accent != "" {
 		out["accent"] = accent
 	}
-	if b.Radius != "" {
-		out["radius"] = b.Radius
+	if l.Brand.Radius != "" {
+		out["radius"] = l.Brand.Radius
 	}
-	if b.LogoURL != "" {
-		out["logoUrl"] = b.LogoURL
+	if l.Brand.LogoURL != "" {
+		out["logoUrl"] = l.Brand.LogoURL
 	}
 	return out
 }
 
-func (d BrandAdmin) get(w http.ResponseWriter, r *http.Request, _ string) {
-	domain, ok := d.brandDomain(w, r)
+func (d BrandAdmin) list(w http.ResponseWriter, _ *http.Request, _ string) {
+	listed := d.Brands.List()
+	out := make([]map[string]any, 0, len(listed))
+	for _, l := range listed {
+		out = append(out, brandJSON(l))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// writeBrandError answers the store's refusals as the contract names them.
+func writeBrandError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, brand.ErrNoBrand):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no such brand"})
+	case errors.Is(err, brand.ErrFromFile):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "brand_from_file", "message": "This brand is set in the operator file."})
+	case errors.Is(err, brand.ErrNameTaken):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "brand_name_taken", "message": "Another brand has this name."})
+	default:
+		writeInternalError(w, r, err)
+	}
+}
+
+// answerBrand answers the brand with id as it is now.
+func (d BrandAdmin) answerBrand(w http.ResponseWriter, r *http.Request, status int, id string) {
+	l, ok := d.Brands.Listed(id)
 	if !ok {
+		writeInternalError(w, r, errors.New("admin: a brand just saved isn't served"))
 		return
 	}
-	writeJSON(w, http.StatusOK, d.brandJSON(domain))
+	writeJSON(w, status, brandJSON(l))
 }
 
 // maxBrandForm is the logo and room for the other fields.
 const maxBrandForm = brand.MaxLogo + 16<<10
 
-func (d BrandAdmin) put(w http.ResponseWriter, r *http.Request, adminID string) {
-	domain, ok := d.brandDomain(w, r)
-	if !ok {
-		return
-	}
+// brandForm reads a brand's multipart fields over keep, the stored brand
+// being edited (zero for a new one), answering any problem itself.
+func brandForm(w http.ResponseWriter, r *http.Request, keep brand.Row) (brand.Row, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBrandForm)
 	if err := r.ParseMultipartForm(maxBrandForm); err != nil {
 		if isBodyTooLarge(err) {
 			writePayloadTooLarge(w, maxBrandForm)
-			return
+			return brand.Row{}, false
 		}
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "Send the brand as a multipart form."})
-		return
+		return brand.Row{}, false
 	}
 	defer func() {
 		if err := r.MultipartForm.RemoveAll(); err != nil {
@@ -127,12 +148,9 @@ func (d BrandAdmin) put(w http.ResponseWriter, r *http.Request, adminID string) 
 	radius := strings.TrimSpace(r.FormValue("radius"))
 	if field, message := config.BrandFieldsValid(name, accent, radius); field != "" {
 		writeInvalid(w, field, message)
-		return
+		return brand.Row{}, false
 	}
-	row := brand.Row{Domain: domain, Name: name, Accent: accent, Radius: radius, UpdatedBy: adminID}
-	if stored, ok := d.Brands.Stored(domain); ok && r.FormValue("removeLogo") != "true" {
-		row.Logo, row.LogoType = stored.Logo, stored.LogoType
-	}
+	row := brand.Row{ID: keep.ID, Name: name, Accent: accent, Radius: radius, Logo: keep.Logo, LogoType: keep.LogoType}
 	if r.FormValue("removeLogo") == "true" {
 		row.Logo, row.LogoType = nil, ""
 	}
@@ -141,7 +159,7 @@ func (d BrandAdmin) put(w http.ResponseWriter, r *http.Request, adminID string) 
 	case errors.Is(err, http.ErrMissingFile):
 	case err != nil:
 		writeInvalid(w, "logo", "The logo couldn't be read.")
-		return
+		return brand.Row{}, false
 	default:
 		data, readErr := io.ReadAll(io.LimitReader(file, brand.MaxLogo+1))
 		if closeErr := file.Close(); readErr == nil {
@@ -149,44 +167,148 @@ func (d BrandAdmin) put(w http.ResponseWriter, r *http.Request, adminID string) 
 		}
 		if readErr != nil {
 			writeInvalid(w, "logo", "The logo couldn't be read.")
-			return
+			return brand.Row{}, false
 		}
 		logoType, err := brand.CheckLogo(data)
 		var refused *brand.ErrLogo
 		if errors.As(err, &refused) {
 			writeInvalid(w, "logo", refused.Reason)
-			return
+			return brand.Row{}, false
 		}
 		if err != nil {
 			writeInternalError(w, r, err)
-			return
+			return brand.Row{}, false
 		}
 		row.Logo, row.LogoType = data, logoType
 	}
-	if err := d.Brands.Put(r.Context(), row); err != nil {
-		writeInternalError(w, r, err)
-		return
-	}
-	audit(r, d.Activity, adminID, "brand.set", domain, "logo", len(row.Logo) > 0)
-	writeJSON(w, http.StatusOK, d.brandJSON(domain))
+	return row, true
 }
 
-func (d BrandAdmin) remove(w http.ResponseWriter, r *http.Request, adminID string) {
-	domain, ok := d.brandDomain(w, r)
+func (d BrandAdmin) create(w http.ResponseWriter, r *http.Request, adminID string) {
+	row, ok := brandForm(w, r, brand.Row{})
 	if !ok {
 		return
 	}
-	err := d.Brands.Delete(r.Context(), domain)
-	if errors.Is(err, brand.ErrNoBrand) {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no brand set in the dashboard"})
-		return
-	}
+	row.UpdatedBy = adminID
+	id, err := d.Brands.Create(r.Context(), row)
 	if err != nil {
-		writeInternalError(w, r, err)
+		writeBrandError(w, r, err)
 		return
 	}
-	audit(r, d.Activity, adminID, "brand.remove", domain)
+	audit(r, d.Activity, adminID, "brand.create", row.Name, "brand", id, "logo", len(row.Logo) > 0)
+	d.answerBrand(w, r, http.StatusCreated, id)
+}
+
+// pathBrand is the dashboard brand the path names, or false after answering
+// 409 for a file brand or 404 for none.
+func (d BrandAdmin) pathBrand(w http.ResponseWriter, r *http.Request) (brand.Row, bool) {
+	id := r.PathValue("id")
+	if _, ok := d.Brands.Listed(id); ok && brand.IsFileID(id) {
+		writeBrandError(w, r, brand.ErrFromFile)
+		return brand.Row{}, false
+	}
+	row, ok := d.Brands.Stored(id)
+	if !ok {
+		writeBrandError(w, r, brand.ErrNoBrand)
+		return brand.Row{}, false
+	}
+	return row, true
+}
+
+func (d BrandAdmin) update(w http.ResponseWriter, r *http.Request, adminID string) {
+	stored, ok := d.pathBrand(w, r)
+	if !ok {
+		return
+	}
+	row, ok := brandForm(w, r, stored)
+	if !ok {
+		return
+	}
+	row.UpdatedBy = adminID
+	if err := d.Brands.Update(r.Context(), row); err != nil {
+		writeBrandError(w, r, err)
+		return
+	}
+	audit(r, d.Activity, adminID, "brand.set", row.Name, "brand", row.ID, "logo", len(row.Logo) > 0)
+	d.answerBrand(w, r, http.StatusOK, row.ID)
+}
+
+func (d BrandAdmin) remove(w http.ResponseWriter, r *http.Request, adminID string) {
+	stored, ok := d.pathBrand(w, r)
+	if !ok {
+		return
+	}
+	if err := d.Brands.Delete(r.Context(), stored.ID); err != nil {
+		writeBrandError(w, r, err)
+		return
+	}
+	audit(r, d.Activity, adminID, "brand.remove", stored.Name, "brand", stored.ID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// assignmentNames lower-cases and checks a list of hosts or domains, or
+// answers 400 naming field.
+func assignmentNames(w http.ResponseWriter, field string, in []string) ([]string, bool) {
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		name := normalDomain(raw)
+		if name == "" || strings.ContainsAny(name, "@/:\\ \t") || strings.HasPrefix(name, ".") || strings.Contains(name, "..") {
+			writeInvalid(w, field, "Enter names such as mail.example.com.")
+			return nil, false
+		}
+		out = append(out, name)
+	}
+	return out, true
+}
+
+func (d BrandAdmin) assign(w http.ResponseWriter, r *http.Request, adminID string) {
+	stored, ok := d.pathBrand(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Hosts   []string `json:"hosts"`
+		Domains []string `json:"domains"`
+		Users   []string `json:"users"`
+	}
+	if !decodeJSON(w, r, &body, invalidRequestBody) {
+		return
+	}
+	hosts, ok := assignmentNames(w, "hosts", body.Hosts)
+	if !ok {
+		return
+	}
+	domains, ok := assignmentNames(w, "domains", body.Domains)
+	if !ok {
+		return
+	}
+	users := make([]string, 0, len(body.Users))
+	if len(body.Users) > 0 {
+		people, err := d.Auth.ListUsers(r.Context(), adminID)
+		if err != nil {
+			writeMailAdminError(w, r, err)
+			return
+		}
+		known := make(map[string]bool, len(people))
+		for _, p := range people {
+			known[strings.ToLower(p.Address)] = true
+		}
+		for _, raw := range body.Users {
+			address := strings.ToLower(strings.TrimSpace(raw))
+			if !known[address] {
+				writeInvalid(w, "users", "Give the brand to people who sign in to Imapio.")
+				return
+			}
+			users = append(users, address)
+		}
+	}
+	if err := d.Brands.Assign(r.Context(), stored.ID, hosts, domains, users); err != nil {
+		writeBrandError(w, r, err)
+		return
+	}
+	audit(r, d.Activity, adminID, "brand.assign", stored.Name, "brand", stored.ID,
+		"hosts", len(hosts), "domains", len(domains), "users", len(users))
+	d.answerBrand(w, r, http.StatusOK, stored.ID)
 }
 
 // ProviderAdmin is what the dashboard's sign-in provider routes act on.

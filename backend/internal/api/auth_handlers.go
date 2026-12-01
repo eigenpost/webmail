@@ -42,7 +42,7 @@ type AuthHandlerOption func(*authHandlerOptions)
 
 type authHandlerOptions struct {
 	trustProxy  []netip.Prefix
-	brandFor    func(domain string) *config.Brand
+	brandFor    func(address string) *config.Brand
 	isAdminHost func(host string) bool
 }
 
@@ -68,8 +68,9 @@ func writeAdministratorRequired(w http.ResponseWriter) {
 	writeJSON(w, http.StatusForbidden, map[string]any{"error": "administrator_required", "message": "administrators only"})
 }
 
-// WithBrands gives the session response each mail domain's brand.
-func WithBrands(brandFor func(domain string) *config.Brand) AuthHandlerOption {
+// WithBrands gives the session response the signed-in person's brand, from
+// their sign-in address: the brand given to them, else their domain's.
+func WithBrands(brandFor func(address string) *config.Brand) AuthHandlerOption {
 	return func(o *authHandlerOptions) { o.brandFor = brandFor }
 }
 
@@ -263,8 +264,7 @@ func handleGetSession(service auth.Service, secureCookies bool, brandFor func(st
 
 		var brand *config.Brand
 		if brandFor != nil {
-			_, domain, _ := strings.Cut(user.SignInSubject(), "@")
-			brand = brandFor(domain)
+			brand = brandFor(user.SignInSubject())
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"userId":               user.ID,

@@ -397,7 +397,7 @@ func TestMayLookFor(t *testing.T) {
 				im:  &Importer{TargetSieve: &bundled, Target: Endpoint{Host: "imap.example.com", Port: 143}},
 				req: Request{Source: Source{Host: c.source, Port: 993, TLS: "tls"}},
 			}
-			if got := r.mayLookFor(c.at); got != c.want {
+			if got := r.im.mayLookFor(r.req.Source, c.at); got != c.want {
 				t.Errorf("mayLookFor(%v) = %v, want %v", c.at, got, c.want)
 			}
 		})

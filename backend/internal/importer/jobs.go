@@ -109,8 +109,19 @@ func (r *Runner) Start(ctx context.Context, req Request) (Job, error) {
 func (r *Runner) run(ctx context.Context, j *job, req Request) {
 	defer close(j.done)
 	defer j.cancel()
+	// The form is read from the source once for the whole job; a source
+	// that can't be named, or reached, fails every mailbox alike.
+	req, unsettled := r.importer.ResolveForm(ctx, req)
+	if unsettled != nil && ctx.Err() == nil {
+		r.importer.logger().Warn("import: the source's sign-in form couldn't be settled", "code", Code(unsettled), "error", unsettled)
+		r.mu.Lock()
+		for i := range j.Mailboxes {
+			j.Mailboxes[i].State, j.Mailboxes[i].Error = StateFailed, Code(unsettled)
+		}
+		r.mu.Unlock()
+	}
 	for i, address := range req.Addresses() {
-		if ctx.Err() != nil {
+		if unsettled != nil || ctx.Err() != nil {
 			break
 		}
 		hooks := Hooks{Progress: func(p MailboxProgress) {
@@ -118,10 +129,11 @@ func (r *Runner) run(ctx context.Context, j *job, req Request) {
 			defer r.mu.Unlock()
 			j.Mailboxes[i] = p
 		}}
-		_, err := r.importer.Mailbox(ctx, req, address, hooks)
+		p, err := r.importer.Mailbox(ctx, req, address, hooks)
 		if err != nil && ctx.Err() == nil {
 			r.importer.logger().Warn("import: a mailbox failed", "mailbox", address, "code", Code(err), "error", err)
 		}
+		req = req.Settled(p)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -154,6 +166,11 @@ func (j *job) snapshot() Job {
 		out.FinishedAt = &at
 	}
 	return out
+}
+
+// Probe looks at a source without signing in (Importer.Probe).
+func (r *Runner) Probe(ctx context.Context, src Source) (Probe, error) {
+	return r.importer.Probe(ctx, src)
 }
 
 // Job returns the job with id.

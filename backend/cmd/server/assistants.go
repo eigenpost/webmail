@@ -20,8 +20,9 @@ import (
 type assistantDeps struct {
 	mux      *http.ServeMux
 	operator *config.Config
-	// brandFor is each domain's brand, the dashboard's over the file's.
-	brandFor func(domain string) *config.Brand
+	// brandFor is the brand of the person signing in with an address: theirs,
+	// else their domain's, the dashboard's over the file's.
+	brandFor func(address string) *config.Brand
 	// brandForHost is the brand of the address at a host, from the same store.
 	brandForHost func(host string) *config.Brand
 	service      auth.Service

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/brand"
 	"github.com/imapio/webmail/backend/internal/discovery"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/secrets"
@@ -63,7 +64,7 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 	// The admin app's settings, the sender of the invitation among them, apply
 	// here as in the server.
 	operatorSettings := settings.NewStore(cfg, keyring)
-	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, cfg.BrandFor, operatorSettings), bundled.authOptions(resolver)...)...)
+	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, brand.NewStore(cfg).BrandForPerson, operatorSettings), bundled.authOptions(resolver)...)...)
 	if !ok {
 		fmt.Fprintln(stderr, "could not reach the database (IMAPIO_DATABASE_URL, IMAPIO_MASTER_KEY)")
 		return 1

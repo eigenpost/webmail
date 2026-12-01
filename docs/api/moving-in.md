@@ -115,6 +115,17 @@ A job lives in the server's memory; after a restart, start the import again and 
 | `target*master` | login name `<address>*<user>`, the master's password | Dovecot with `auth_master_user_separator = *` |
 | `authzid` | SASL PLAIN: authorization identity `<address>`, authentication identity `<user>` | Dovecot master users |
 
+`form` may be left out, or be `"auto"`: the import then reads which server the source is (its IMAP `ID`
+answer, else its greeting) and uses `target%master` for Stalwart, and for Dovecot `authzid`, then
+`target*master` if that is refused. A source it can't name fails the job with error `form_unknown`; the
+admin app then asks for the form. Each mailbox in the job reports the form it used as `form`.
+
+`POST import/probe` with `{"source": {host, port, tls}}` (as in the request) answers
+`{"server": "stalwart" | "dovecot" | "unknown", "sieve": bool, "contacts": string | null}` within 10 s: the
+server kind as above, whether ManageSieve answers where the import would look, and the source's CardDAV address
+when it publishes one (`/.well-known/carddav`). It signs in to nothing. A source that can't be reached answers
+`422 source_unreachable`. The admin app uses it to fill the form and asks for `form` only on `unknown`.
+
 ManageSieve gets the same login, always as SASL PLAIN; Stalwart 0.16 (`target%master`) and Dovecot
 (`target*master`, `authzid`) take it there as for IMAP.
 

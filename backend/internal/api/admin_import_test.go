@@ -71,6 +71,10 @@ func (f *fakeImports) Stop(_ context.Context, id string) (importer.Job, error) {
 	return j, nil
 }
 
+func (f *fakeImports) Probe(context.Context, importer.Source) (importer.Probe, error) {
+	return importer.Probe{Server: importer.ServerUnknown}, nil
+}
+
 func importDo(t *testing.T, h http.Handler, userID, method, path, body string) (int, string) {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -111,9 +115,9 @@ func TestImportRoutes(t *testing.T) {
 		"resetPasswords": []any{},
 		"mailboxes": []any{
 			map[string]any{"address": "alice@example.com", "state": "waiting", "folders": 0.0, "foldersDone": 0.0, "messages": 0.0,
-				"copied": 0.0, "skipped": 0.0, "contacts": nil, "filters": nil, "filtersRefused": []any{}, "password": nil, "error": nil},
+				"copied": 0.0, "skipped": 0.0, "contacts": nil, "filters": nil, "filtersRefused": []any{}, "password": nil, "error": nil, "form": nil},
 			map[string]any{"address": "bob@example.com", "state": "waiting", "folders": 0.0, "foldersDone": 0.0, "messages": 0.0,
-				"copied": 0.0, "skipped": 0.0, "contacts": nil, "filters": nil, "filtersRefused": []any{}, "password": nil, "error": nil},
+				"copied": 0.0, "skipped": 0.0, "contacts": nil, "filters": nil, "filtersRefused": []any{}, "password": nil, "error": nil, "form": nil},
 		},
 	}
 	if !reflect.DeepEqual(job, want) {

@@ -98,36 +98,6 @@ func TestBundledPublicAddresses(t *testing.T) {
 	}
 }
 
-// A brand can go to a bundled domain, a `servers` entry's domain, or a plain
-// domain the sign-in allow list names; not to a wildcard, an address's domain
-// or anything else.
-func TestBrandable(t *testing.T) {
-	lists, resolver := listsWith(t, `
-signin: {allow: [example.com, "*.example.net", bob@example.edu, Example.INFO]}
-servers:
-  - domains: [mail.example.org]
-    imap: {host: imap.example.org, port: 993, tls: tls}
-    smtp: {host: smtp.example.org, port: 465, tls: tls}
-`+testBundled)
-	ok := brandable(lists.cfg, resolver)
-	for domain, want := range map[string]bool{
-		"example.org":      true, // bundled
-		"mail.example.org": true, // servers entry
-		"example.com":      true, // allow list
-		"Example.COM.":     true,
-		"example.info":     true,
-		"a.example.net":    false, // only a wildcard names it
-		"*.example.net":    false,
-		"example.edu":      false, // only an address there
-		"example.biz":      false,
-		"":                 false,
-	} {
-		if got := ok(domain); got != want {
-			t.Errorf("brandable(%q) = %v, want %v", domain, got, want)
-		}
-	}
-}
-
 // A servers entry, in the file or set in the admin app, sends a domain away
 // from the bundled server, unless it names the bundled server itself; the
 // default server doesn't.

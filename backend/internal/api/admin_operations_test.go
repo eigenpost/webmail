@@ -83,10 +83,14 @@ func TestMailAdminChecksShared(t *testing.T) {
 	release := f.fake.SlowChecks()
 	defer release()
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
+	// GET answers at once while the check runs, and starts no second one.
+	if got := f.expect("GET", "/api/v1/admin/domains/example.org/checks", nil, 200, ""); got["checking"] != true {
+		t.Errorf("GET while checking = %v", got)
+	}
 	var wg sync.WaitGroup
 	results := make([]map[string]any, 3)
 	for i := range results {
-		wg.Go(func() { results[i] = f.expect("GET", "/api/v1/admin/domains/example.org/checks", nil, 200, "") })
+		wg.Go(func() { results[i] = f.expect("POST", "/api/v1/admin/domains/example.org/checks", nil, 200, "") })
 	}
 	waitFor(t, "the check to reach the mail server", func() bool { return f.fake.ChecksWaiting() == 1 })
 	time.Sleep(20 * time.Millisecond)

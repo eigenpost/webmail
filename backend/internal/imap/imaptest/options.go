@@ -42,6 +42,23 @@ func WithGreeting(line string) Option {
 	}
 }
 
+// WithID makes the server answer ID with fields, as a server names itself
+// (RFC 2971). Without it ID is refused. Advertise ID with WithCapabilities
+// for a client that asks only when it is offered.
+func WithID(fields map[string]string) Option {
+	return func(s *Server) {
+		s.id = fields
+	}
+}
+
+// WithRejectAuthzID makes AUTHENTICATE PLAIN fail when it carries an
+// authorization identity, as a Dovecot without master users configured does.
+func WithRejectAuthzID() Option {
+	return func(s *Server) {
+		s.rejectAuthzID = true
+	}
+}
+
 // WithAppendFailure makes every APPEND respond NO, after consuming the
 // literal, for the drafts' "APPEND fails" cases.
 func WithAppendFailure() Option {

@@ -28,7 +28,7 @@ type systemMailer struct {
 	settings  *settings.Store
 	client    *smtp.Client
 	dialFor   auth.DialPolicy
-	brandLook func(domain string) auth.MailLook
+	brandLook func(address string) auth.MailLook
 }
 
 // MailOn implements auth.SwitchableMailer.
