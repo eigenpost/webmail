@@ -3,10 +3,10 @@ package config
 import (
 	"fmt"
 	"maps"
-	"net"
 	"slices"
 	"strings"
-	"unicode"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // KeyExternalAccounts is the setting for mail services outside this install
@@ -17,106 +17,65 @@ const KeyExternalAccounts = "externalAccounts"
 // app and the API list them.
 var ExternalServices = []string{"google", "microsoft", "yahoo", "icloud", "fastmail", "zoho", "aol", "gmx"}
 
-// Where an outside service's accounts may sign in.
-const (
-	// ExternalSignInAll: at every web address.
-	ExternalSignInAll = "all"
-	// ExternalSignInSome: only at the web addresses of the rule's domains.
-	ExternalSignInSome = "some"
-	// ExternalSignInNone: nowhere.
-	ExternalSignInNone = "none"
-)
-
-// MaxExternalSignInDomains is how many domains one service's sign-in rule
-// may name.
-const MaxExternalSignInDomains = 100
-
 // ExternalService is what one outside mail service's accounts may do here.
 type ExternalService struct {
-	// Enabled off means its addresses can neither sign in nor be added.
-	Enabled bool
-	// SignInMode is ExternalSignInAll, ExternalSignInSome or
-	// ExternalSignInNone.
-	SignInMode string
-	// SignInDomains are the mail domains whose web addresses it signs in
-	// at, read only with ExternalSignInSome but kept with the others.
-	SignInDomains []string
+	// SignIn says its addresses may sign in to the webmail.
+	SignIn bool
 	// AddAccount says its addresses may be added as another account.
 	AddAccount bool
 }
 
-// DefaultExternalService is a service no one set: on, everywhere, and
-// addable.
+// DefaultExternalService is a service no one set: it may do both.
 func DefaultExternalService() ExternalService {
-	return ExternalService{Enabled: true, SignInMode: ExternalSignInAll, SignInDomains: []string{}, AddAccount: true}
+	return ExternalService{SignIn: true, AddAccount: true}
 }
 
 // ExternalAccounts are the services someone set, by name; the others have
 // the defaults.
 type ExternalAccounts map[string]ExternalService
 
-func (e ExternalAccounts) clone() ExternalAccounts {
-	if e == nil {
-		return nil
-	}
-	out := make(ExternalAccounts, len(e))
-	for name, s := range e {
-		s.SignInDomains = slices.Clone(s.SignInDomains)
-		out[name] = s
-	}
-	return out
-}
+func (e ExternalAccounts) clone() ExternalAccounts { return maps.Clone(e) }
 
 // IsExternalService reports whether name is one of ExternalServices.
 func IsExternalService(name string) bool { return slices.Contains(ExternalServices, name) }
 
 // NewExternalService checks one service's rule as the file and the admin app
-// take it. A field left nil has its default. The error is a *SettingError
-// whose field is a path such as "services.google.signIn.domains[0]".
-func NewExternalService(name string, enabled *bool, mode *string, domains []string, addAccount *bool) (ExternalService, error) {
-	field := "services." + name
+// take it. A field left nil is true. The error is a *SettingError whose field
+// is "services.<name>".
+func NewExternalService(name string, signIn, addAccount *bool) (ExternalService, error) {
 	if !IsExternalService(name) {
-		return ExternalService{}, &SettingError{Key: KeyExternalAccounts, Field: field, Reason: fmt.Sprintf("%q is not a known service", name)}
+		return ExternalService{}, &SettingError{Key: KeyExternalAccounts, Field: "services." + name, Reason: fmt.Sprintf("%q is not a known service", name)}
 	}
 	s := DefaultExternalService()
-	if enabled != nil {
-		s.Enabled = *enabled
+	if signIn != nil {
+		s.SignIn = *signIn
 	}
 	if addAccount != nil {
 		s.AddAccount = *addAccount
 	}
-	if mode != nil {
-		switch m := strings.TrimSpace(*mode); m {
-		case ExternalSignInAll, ExternalSignInSome, ExternalSignInNone:
-			s.SignInMode = m
-		default:
-			return ExternalService{}, &SettingError{Key: KeyExternalAccounts, Field: field + ".signIn.mode", Reason: "must be all, some or none"}
-		}
-	}
-	if len(domains) > MaxExternalSignInDomains {
-		return ExternalService{}, &SettingError{Key: KeyExternalAccounts, Field: field + ".signIn.domains", Reason: fmt.Sprintf("at most %d domains", MaxExternalSignInDomains)}
-	}
-	for i, raw := range domains {
-		d, ok := plainDomain(raw)
-		if !ok {
-			return ExternalService{}, &SettingError{Key: KeyExternalAccounts, Field: fmt.Sprintf("%s.signIn.domains[%d]", field, i), Reason: fmt.Sprintf("%q is not a domain such as example.com", raw)}
-		}
-		if !slices.Contains(s.SignInDomains, d) {
-			s.SignInDomains = append(s.SignInDomains, d)
-		}
-	}
 	return s, nil
 }
 
-// plainDomain is s as a lower-case domain name without a trailing dot, or
-// false when it is a pattern, an address, a URL or empty.
-func plainDomain(s string) (string, bool) {
-	d := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
-	if d == "" || strings.HasPrefix(d, ".") || strings.Contains(d, "..") ||
-		strings.ContainsAny(d, "*@/:\\?#[]") || strings.IndexFunc(d, unicode.IsSpace) >= 0 {
-		return "", false
+// OldExternalService reads a rule kept in the earlier shape, {enabled,
+// signIn: {mode, domains}, addAccount}: it signs in when enabled and mode is
+// not none (the web addresses mode some named are no longer told apart), and
+// may be added when enabled and addAccount. A field left nil has its old
+// default: enabled, mode all, addAccount. The domains are not read. The error
+// names "services.<name>.signIn.mode" for a mode that was never valid.
+func OldExternalService(name string, enabled *bool, mode *string, addAccount *bool) (ExternalService, error) {
+	on := enabled == nil || *enabled
+	signIn := on
+	if mode != nil {
+		switch m := strings.TrimSpace(*mode); m {
+		case "all", "some":
+		case "none":
+			signIn = false
+		default:
+			return ExternalService{}, &SettingError{Key: KeyExternalAccounts, Field: "services." + name + ".signIn.mode", Reason: "must be all, some or none"}
+		}
 	}
-	return d, true
+	add := on && (addAccount == nil || *addAccount)
+	return NewExternalService(name, &signIn, &add)
 }
 
 // ExternalService is the rule in force for the outside service name: the
@@ -136,109 +95,17 @@ func (c *Config) ExternalService(name string) ExternalService {
 // FileExternalAccounts is the services the operator file sets.
 func (c *Config) FileExternalAccounts() ExternalAccounts { return c.externalAccounts.clone() }
 
-// MailDomainsForHost is the mail domains the web address at host belongs to,
-// as brands decide it: the domains of the `servers` entries whose webmail
-// address is at host, else the longest of brandable (and of the domains this
-// configuration names, BrandableDomains) that host is or ends with. None
-// when it belongs to no domain. A port in host is ignored.
-func (c *Config) MailDomainsForHost(host string, brandable []string) []string {
-	h := hostName(host)
-	if h == "" {
-		return nil
-	}
-	var assigned []string
-	if c != nil {
-		for _, e := range c.servers {
-			_, at, ok := strings.Cut(e.server.Webmail, "://")
-			if !ok || hostName(at) != h {
-				continue
-			}
-			for _, p := range e.domains {
-				if !strings.Contains(p.domain, "*") && !slices.Contains(assigned, p.domain) {
-					assigned = append(assigned, p.domain)
-				}
-			}
-		}
-	}
-	if len(assigned) > 0 {
-		return assigned
-	}
-	known := map[string]bool{}
-	for _, d := range brandable {
-		if d, ok := plainDomain(d); ok {
-			known[d] = true
-		}
-	}
-	for _, d := range c.BrandableDomains() {
-		known[d] = true
-	}
-	for d := h; d != ""; {
-		if known[d] {
-			return []string{d}
-		}
-		_, rest, ok := strings.Cut(d, ".")
-		if !ok {
-			break
-		}
-		d = rest
-	}
-	return nil
-}
-
-// BrandableDomains is, sorted, the domains this configuration lets a brand be
-// given to: the plain domains of the `servers` entries, the file's and the
-// admin app's, and the plain domains in the sign-in allow list. The bundled
-// server's domains are the caller's to add.
-func (c *Config) BrandableDomains() []string {
-	if c == nil {
-		return nil
-	}
-	set := map[string]bool{}
-	for _, e := range c.servers {
-		for _, p := range e.domains {
-			if !strings.Contains(p.domain, "*") {
-				set[p.domain] = true
-			}
-		}
-	}
-	if ms := c.overrides().MailServers; ms != nil {
-		for _, d := range ms.Domains {
-			if !strings.Contains(d.Domain, "*") {
-				set[d.Domain] = true
-			}
-		}
-	}
-	for _, p := range c.signInList().allow {
-		if p.local == "*" && !strings.Contains(p.domain, "*") {
-			set[p.domain] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(set))
-}
-
-// hostName is a request's or an address's host without its port, lower
-// case and without a trailing dot.
-func hostName(host string) string {
-	h := strings.ToLower(strings.TrimSpace(host))
-	if name, _, err := net.SplitHostPort(h); err == nil {
-		h = name
-	}
-	return strings.TrimSuffix(h, ".")
-}
-
 type rawExternalAccounts struct {
 	Services map[string]*rawExternalService `yaml:"services"`
 }
 
+// rawExternalService is one service's rule as the file has it: signIn is
+// true or false, or, in the earlier shape, {mode, domains} beside enabled.
+// The fields stay nodes so a wrong one is named by its path.
 type rawExternalService struct {
-	Enabled    *yBool             `yaml:"enabled"`
-	SignIn     *rawExternalSignIn `yaml:"signIn"`
-	AddAccount *yBool             `yaml:"addAccount"`
-}
-
-type rawExternalSignIn struct {
-	Mode    yString   `yaml:"mode"`
-	Domains []yString `yaml:"domains"`
+	Enabled    yaml.Node `yaml:"enabled"`
+	SignIn     yaml.Node `yaml:"signIn"`
+	AddAccount yaml.Node `yaml:"addAccount"`
 }
 
 // buildExternalAccounts reads the file's externalAccounts, checked as the
@@ -253,35 +120,79 @@ func buildExternalAccounts(r *rawExternalAccounts) (ExternalAccounts, error) {
 		if rs == nil {
 			rs = &rawExternalService{}
 		}
-		var enabled, addAccount *bool
-		if rs.Enabled != nil {
-			enabled = &rs.Enabled.val
-		}
-		if rs.AddAccount != nil {
-			addAccount = &rs.AddAccount.val
-		}
-		var mode *string
-		var domains []string
-		lines := map[string]int{}
-		if rs.SignIn != nil {
-			if rs.SignIn.Mode.set {
-				mode = &rs.SignIn.Mode.val
-				lines["services."+name+".signIn.mode"] = rs.SignIn.Mode.line
-			}
-			for i, d := range rs.SignIn.Domains {
-				domains = append(domains, d.val)
-				lines[fmt.Sprintf("services.%s.signIn.domains[%d]", name, i)] = d.line
-			}
-		}
-		s, err := NewExternalService(name, enabled, mode, domains, addAccount)
+		s, err := rs.build(name)
 		if err != nil {
-			se, ok := err.(*SettingError)
-			if !ok {
-				return nil, err
-			}
-			return nil, fieldErr("externalAccounts."+se.Field, lines[se.Field], "%s", se.Reason)
+			return nil, err
 		}
 		out[name] = s
 	}
 	return out, nil
+}
+
+// build checks the rule, in either shape.
+func (rs *rawExternalService) build(name string) (ExternalService, error) {
+	field := "externalAccounts.services." + name
+	if !IsExternalService(name) {
+		return ExternalService{}, fieldErr(field, 0, "%q is not a known service", name)
+	}
+	addAccount, err := nodeBool(&rs.AddAccount, field+".addAccount")
+	if err != nil {
+		return ExternalService{}, err
+	}
+	if rs.Enabled.Kind == 0 && rs.SignIn.Kind != yaml.MappingNode {
+		signIn, err := nodeBool(&rs.SignIn, field+".signIn")
+		if err != nil {
+			return ExternalService{}, err
+		}
+		return NewExternalService(name, signIn, addAccount)
+	}
+	// The earlier shape.
+	enabled, err := nodeBool(&rs.Enabled, field+".enabled")
+	if err != nil {
+		return ExternalService{}, err
+	}
+	var mode *string
+	line := rs.SignIn.Line
+	switch rs.SignIn.Kind {
+	case 0:
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(rs.SignIn.Content); i += 2 {
+			k, v := rs.SignIn.Content[i], rs.SignIn.Content[i+1]
+			switch k.Value {
+			case "mode":
+				if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!str" {
+					return ExternalService{}, fieldErr(field+".signIn.mode", v.Line, "must be all, some or none")
+				}
+				mode, line = &v.Value, v.Line
+			case "domains":
+				// No longer read: the web addresses aren't told apart.
+			default:
+				return ExternalService{}, fieldErr(field+".signIn", k.Line, "field %s not found", k.Value)
+			}
+		}
+	default:
+		return ExternalService{}, fieldErr(field+".signIn", rs.SignIn.Line, "true or false, without enabled")
+	}
+	s, err := OldExternalService(name, enabled, mode, addAccount)
+	if err != nil {
+		se, ok := err.(*SettingError)
+		if !ok {
+			return ExternalService{}, err
+		}
+		return ExternalService{}, fieldErr("externalAccounts."+se.Field, line, "%s", se.Reason)
+	}
+	return s, nil
+}
+
+// nodeBool is n's true or false, nil when n is absent; anything else is an
+// error naming field and n's line.
+func nodeBool(n *yaml.Node, field string) (*bool, error) {
+	if n.Kind == 0 {
+		return nil, nil
+	}
+	var v bool
+	if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!bool" || n.Decode(&v) != nil {
+		return nil, fieldErr(field, n.Line, "expected true or false")
+	}
+	return &v, nil
 }

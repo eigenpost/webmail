@@ -123,7 +123,7 @@ func TestDefaultsAskNoDNS(t *testing.T) {
 	mx := &countingMX{records: map[string][]*net.MX{"example.com": {{Host: "aspmx.l.google.com.", Pref: 1}}}}
 	p := Policy{Config: parse(t, ""), Resolver: mx}
 	for _, a := range []string{"alice@example.com", "alice@gmail.com", "alice@yahoo.com"} {
-		if !p.SignInAllowed(context.Background(), a, "mail.example.org") {
+		if !p.SignInAllowed(context.Background(), a) {
 			t.Errorf("%s refused sign-in", a)
 		}
 		if got := p.AddRefused(context.Background(), a); got != "" {
@@ -142,15 +142,15 @@ func TestRulesAskDNSOnlyForGoogleOrMicrosoft(t *testing.T) {
 	p := Policy{Config: parse(t, `
 externalAccounts:
   services:
-    yahoo: {enabled: false}
+    yahoo: {signIn: false, addAccount: false}
 `), Resolver: mx}
-	if p.SignInAllowed(context.Background(), "alice@yahoo.com", "") {
+	if p.SignInAllowed(context.Background(), "alice@yahoo.com") {
 		t.Error("yahoo signs in while off")
 	}
 	if got := p.AddRefused(context.Background(), "alice@ymail.com"); got != Yahoo {
 		t.Errorf("adding yahoo: %q", got)
 	}
-	if !p.SignInAllowed(context.Background(), "alice@example.com", "") {
+	if !p.SignInAllowed(context.Background(), "alice@example.com") {
 		t.Error("a Google domain of its own refused")
 	}
 	if q := mx.questions(); len(q) != 0 {
@@ -162,7 +162,7 @@ externalAccounts:
   services:
     google: {addAccount: false}
 `)
-	if !p.SignInAllowed(context.Background(), "alice@example.com", "") {
+	if !p.SignInAllowed(context.Background(), "alice@example.com") {
 		t.Error("google may sign in but was refused")
 	}
 	if q := mx.questions(); len(q) != 0 {
@@ -176,60 +176,36 @@ externalAccounts:
 	}
 }
 
-// The contract's rule vectors, with example.org and example.net as the
-// domains a brand can be given to.
-func TestSignInRuleVectors(t *testing.T) {
-	for _, tc := range []struct {
-		rule string
-		host string
-		want bool
-	}{
-		{`{enabled: true, signIn: {mode: all}}`, "mail.example.org", true},
-		{`{enabled: true, signIn: {mode: all}}`, "localhost", true},
-		{`{enabled: true, signIn: {mode: none}}`, "mail.example.org", false},
-		{`{enabled: true, signIn: {mode: some, domains: [example.net]}}`, "mail.example.org", false},
-		{`{enabled: true, signIn: {mode: some, domains: [example.net]}}`, "webmail.example.net", true},
-		{`{enabled: true, signIn: {mode: some, domains: [example.net]}}`, "localhost", false},
-		{`{enabled: false, signIn: {mode: all}}`, "mail.example.org", false},
+// Each service's two switches decide on their own, and the default is both
+// on.
+func TestSwitches(t *testing.T) {
+	p := Policy{Config: parse(t, `
+externalAccounts:
+  services:
+    google: {signIn: false}
+    microsoft: {addAccount: false}
+    yahoo: {signIn: false, addAccount: false}
+`)}
+	for service, want := range map[string][2]bool{
+		Google:    {false, true},
+		Microsoft: {true, false},
+		Yahoo:     {false, false},
+		GMX:       {true, true},
 	} {
-		c := parse(t, "signin:\n  allow: [\"example.org\", \"example.net\"]\nexternalAccounts:\n  services:\n    google: "+tc.rule+"\n")
-		p := Policy{Config: c}
-		if got := p.MaySignIn(Google, tc.host); got != tc.want {
-			t.Errorf("%s at %s: %v, want %v", tc.rule, tc.host, got, tc.want)
-		}
-		// The pure rule says the same for the host's domains.
-		if got := SignInAllowed(c.ExternalService(Google), c.MailDomainsForHost(tc.host, nil)); got != tc.want {
-			t.Errorf("SignInAllowed %s at %s: %v, want %v", tc.rule, tc.host, got, tc.want)
+		if got := [2]bool{p.MaySignIn(service), p.MayAdd(service)}; got != want {
+			t.Errorf("%s: sign in, add = %v, want %v", service, got, want)
 		}
 	}
-}
-
-// A host belongs to the domains of the servers entry whose webmail is at it,
-// before any domain it sits under; a port is ignored; the bundled server's
-// domains count.
-func TestHostDomains(t *testing.T) {
-	cfg := parse(t, `
-signin:
-  allow: ["example.org", "*.example.com", "bob@example.net"]
-servers:
-  - domains: ["example.com", "*.example.com"]
-    imap: {host: "mail.example.com", port: 993, tls: "tls"}
-    smtp: {host: "mail.example.com", port: 465, tls: "tls"}
-    webmail: "https://webmail.example.org"
-`)
-	p := Policy{Config: cfg, BundledDomains: func() []string { return []string{"example.net", "deep.example.org"} }}
-	for host, want := range map[string][]string{
-		"webmail.example.org":      {"example.com"},
-		"webmail.example.org:8443": {"example.com"},
-		"mail.example.org":         {"example.org"},
-		"a.deep.example.org":       {"deep.example.org"},
-		"mail.example.net":         {"example.net"},
-		"mail.example.com":         {"example.com"},
-		"localhost":                nil,
-		"":                         nil,
-	} {
-		if got := p.HostDomains(host); !slices.Equal(got, want) {
-			t.Errorf("%q: %v, want %v", host, got, want)
-		}
+	if p.SignInAllowed(context.Background(), "alice@gmail.com") {
+		t.Error("google signs in while off")
+	}
+	if got := p.AddRefused(context.Background(), "alice@gmail.com"); got != "" {
+		t.Errorf("adding google: %q", got)
+	}
+	if !p.SignInAllowed(context.Background(), "alice@hotmail.co.uk") {
+		t.Error("microsoft refused sign-in")
+	}
+	if got := p.AddRefused(context.Background(), "alice@live.nl"); got != Microsoft {
+		t.Errorf("adding microsoft: %q", got)
 	}
 }

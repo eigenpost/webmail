@@ -598,9 +598,8 @@ func (s *service) addAccountAllowed(mailbox string) bool {
 // Yahoo and the like) may do here. external.Policy implements it. Besides
 // memory it may ask DNS for the address's MX, only when a rule could refuse.
 type ExternalAccounts interface {
-	// SignInAllowed reports whether address may sign in with a password at
-	// host (the request's, "" when not from a browser).
-	SignInAllowed(ctx context.Context, address, host string) bool
+	// SignInAllowed reports whether address may sign in with a password.
+	SignInAllowed(ctx context.Context, address string) bool
 	// AddRefused is the service whose rule refuses adding address, "" for
 	// none.
 	AddRefused(ctx context.Context, address string) string
@@ -614,9 +613,9 @@ func WithExternalAccounts(e ExternalAccounts) ServiceOption {
 }
 
 // externalSignInAllowed reports whether the outside services' rules let addr
-// sign in at host.
-func (s *service) externalSignInAllowed(ctx context.Context, addr, host string) bool {
-	return s.external == nil || s.external.SignInAllowed(ctx, addr, host)
+// sign in.
+func (s *service) externalSignInAllowed(ctx context.Context, addr string) bool {
+	return s.external == nil || s.external.SignInAllowed(ctx, addr)
 }
 
 // externalAddRefused is the error for adding mailbox when an outside

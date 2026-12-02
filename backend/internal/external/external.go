@@ -1,5 +1,5 @@
 // Package external decides what accounts at mail services outside this
-// install may do here: which service an address belongs to, where each
+// install may do here: which service an address belongs to, whether each
 // service's accounts may sign in, and whether they may be added as another
 // account. The rules themselves are the externalAccounts setting, read from
 // the configuration in force.
@@ -60,36 +60,12 @@ func ByDomain(domain string) string {
 	return ""
 }
 
-// SignInAllowed reports whether rule lets the service's accounts sign in at
-// a web address belonging to the mail domains hostDomains (none when it
-// belongs to no domain).
-func SignInAllowed(rule config.ExternalService, hostDomains []string) bool {
-	if !rule.Enabled {
-		return false
-	}
-	switch rule.SignInMode {
-	case config.ExternalSignInAll:
-		return true
-	case config.ExternalSignInSome:
-		for _, d := range hostDomains {
-			if slices.Contains(rule.SignInDomains, d) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// AddAllowed reports whether rule lets the service's accounts be added as
-// another account.
-func AddAllowed(rule config.ExternalService) bool { return rule.Enabled && rule.AddAccount }
-
 // mxTimeout bounds the one MX lookup a check may make.
 const mxTimeout = 3 * time.Second
 
-// Policy applies the rules in force to addresses and web addresses.
+// Policy applies the rules in force to addresses.
 type Policy struct {
-	// Config holds the rules, the servers entries and the sign-in lists.
+	// Config holds the rules, the servers entries and the access lists.
 	Config *config.Config
 	// Resolver looks up MX hosts, to recognise Google's and Microsoft's
 	// accounts on domains of their own; nil decides by domains alone.
@@ -97,32 +73,13 @@ type Policy struct {
 	// Bundled reports whether the bundled server serves a domain; nil when
 	// there is none.
 	Bundled func(domain string) bool
-	// BundledDomains lists the bundled server's domains, which a brand can be
-	// given to; nil when there is none.
-	BundledDomains func() []string
 }
 
-// HostDomains is the mail domains the web address at host belongs to.
-func (p Policy) HostDomains(host string) []string {
-	var bundled []string
-	if p.BundledDomains != nil {
-		bundled = p.BundledDomains()
-	}
-	return p.Config.MailDomainsForHost(host, bundled)
-}
-
-// MaySignIn reports whether service's accounts may sign in at host.
-func (p Policy) MaySignIn(service, host string) bool {
-	rule := p.Config.ExternalService(service)
-	if rule.Enabled && rule.SignInMode == config.ExternalSignInAll {
-		// Needs no domain: the default install never works one out.
-		return true
-	}
-	return SignInAllowed(rule, p.HostDomains(host))
-}
+// MaySignIn reports whether service's accounts may sign in.
+func (p Policy) MaySignIn(service string) bool { return p.Config.ExternalService(service).SignIn }
 
 // MayAdd reports whether service's accounts may be added.
-func (p Policy) MayAdd(service string) bool { return AddAllowed(p.Config.ExternalService(service)) }
+func (p Policy) MayAdd(service string) bool { return p.Config.ExternalService(service).AddAccount }
 
 // Service is the service address belongs to, "" for none. A domain with a
 // servers entry, or one the bundled server serves, is never one. MX is
@@ -163,10 +120,10 @@ func (p Policy) domainService(ctx context.Context, domain string, byMX func() bo
 	return name
 }
 
-// SignInAllowed reports whether address may sign in with a password at host
-// as far as the outside services go: true for an address of none.
-func (p Policy) SignInAllowed(ctx context.Context, address, host string) bool {
-	refuses := func(service string) bool { return !p.MaySignIn(service, host) }
+// SignInAllowed reports whether address may sign in with a password as far
+// as the outside services go: true for an address of none.
+func (p Policy) SignInAllowed(ctx context.Context, address string) bool {
+	refuses := func(service string) bool { return !p.MaySignIn(service) }
 	name := p.Service(ctx, address, refuses)
 	return name == "" || !refuses(name)
 }

@@ -10,18 +10,18 @@ import (
 // fakeExternal refuses the addresses it names and records what it was
 // asked.
 type fakeExternal struct {
-	mu        sync.Mutex
-	noSignIn  map[string]bool   // address -> refused sign-in
-	noAdd     map[string]string // address -> service refusing the add
-	signHosts []string
-	asked     int
+	mu       sync.Mutex
+	noSignIn map[string]bool   // address -> refused sign-in
+	noAdd    map[string]string // address -> service refusing the add
+	signedIn []string
+	asked    int
 }
 
-func (f *fakeExternal) SignInAllowed(_ context.Context, address, host string) bool {
+func (f *fakeExternal) SignInAllowed(_ context.Context, address string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked++
-	f.signHosts = append(f.signHosts, host)
+	f.signedIn = append(f.signedIn, address)
 	return !f.noSignIn[address]
 }
 
@@ -39,7 +39,8 @@ func (f *fakeExternal) questions() int {
 }
 
 // A password sign-in an outside service's rule refuses answers as the
-// sign-in lists do, before any lookup or connection, and is told the host.
+// sign-in lists do, before any lookup or connection, and is asked about the
+// normalised address.
 func TestLogin_ExternalAccounts(t *testing.T) {
 	res := &fakeResolver{}
 	svc, fs, conn := newLoginService(t, res)
@@ -53,8 +54,8 @@ func TestLogin_ExternalAccounts(t *testing.T) {
 	if res.calls() != 0 || conn.count() != 0 || userCount(fs) != 0 {
 		t.Errorf("resolved %d, connected %d, users %d; want none", res.calls(), conn.count(), userCount(fs))
 	}
-	if len(ext.signHosts) != 1 || ext.signHosts[0] != "mail.example.org" {
-		t.Errorf("hosts asked = %v", ext.signHosts)
+	if len(ext.signedIn) != 1 || ext.signedIn[0] != "alice@example.com" {
+		t.Errorf("addresses asked = %v", ext.signedIn)
 	}
 
 	// Another address signs in.

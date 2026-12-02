@@ -333,19 +333,12 @@ func (e ExternalServices) MarshalJSON() ([]byte, error) {
 
 // ExternalService is one service's rule.
 type ExternalService struct {
-	Enabled    bool           `json:"enabled"`
-	SignIn     ExternalSignIn `json:"signIn"`
-	AddAccount bool           `json:"addAccount"`
-}
-
-// ExternalSignIn is where a service's accounts sign in.
-type ExternalSignIn struct {
-	Mode    string   `json:"mode"`
-	Domains []string `json:"domains"`
+	SignIn     bool `json:"signIn"`
+	AddAccount bool `json:"addAccount"`
 }
 
 func externalServiceOf(s config.ExternalService) ExternalService {
-	return ExternalService{Enabled: s.Enabled, SignIn: ExternalSignIn{Mode: s.SignInMode, Domains: orEmpty(slices.Clone(s.SignInDomains))}, AddAccount: s.AddAccount}
+	return ExternalService{SignIn: s.SignIn, AddAccount: s.AddAccount}
 }
 
 // externalAccountsOf is every service as cfg has it in force.
@@ -394,9 +387,10 @@ func parsedExternalAccounts(set config.ExternalAccounts) parsed {
 	return parsed{value: newExternalAccounts(set), apply: func(o *config.Overrides) { o.ExternalAccounts = set }}
 }
 
-// parseExternalAccounts reads {services: {name: {enabled, signIn: {mode,
-// domains}, addAccount}}}: any subset of the services, each field left out
-// taking its default.
+// parseExternalAccounts reads {services: {name: {signIn, addAccount}}}: any
+// subset of the services, each field left out true. A service in the
+// earlier shape, {enabled, signIn: {mode, domains}, addAccount}, as a row
+// kept before may hold, is read as config.OldExternalService says.
 func parseExternalAccounts(body []byte) (parsed, error) {
 	key := config.KeyExternalAccounts
 	var v struct {
@@ -407,31 +401,7 @@ func parseExternalAccounts(body []byte) (parsed, error) {
 	}
 	set := config.ExternalAccounts{}
 	for _, name := range slices.Sorted(maps.Keys(v.Services)) {
-		if !config.IsExternalService(name) {
-			return parsed{}, &config.SettingError{Key: key, Field: "services." + name, Reason: "not a known service"}
-		}
-		var s struct {
-			Enabled *bool `json:"enabled"`
-			SignIn  *struct {
-				Mode    *string  `json:"mode"`
-				Domains []string `json:"domains"`
-			} `json:"signIn"`
-			AddAccount *bool `json:"addAccount"`
-		}
-		if err := decodeStrict(key, v.Services[name], &s); err != nil {
-			reason := err.Error()
-			var se *config.SettingError
-			if errors.As(err, &se) {
-				reason = se.Reason
-			}
-			return parsed{}, &config.SettingError{Key: key, Field: "services." + name, Reason: reason}
-		}
-		var mode *string
-		var domains []string
-		if s.SignIn != nil {
-			mode, domains = s.SignIn.Mode, s.SignIn.Domains
-		}
-		rule, err := config.NewExternalService(name, s.Enabled, mode, domains, s.AddAccount)
+		rule, err := parseExternalService(name, v.Services[name])
 		if err != nil {
 			return parsed{}, err
 		}
@@ -439,3 +409,76 @@ func parseExternalAccounts(body []byte) (parsed, error) {
 	}
 	return parsedExternalAccounts(set), nil
 }
+
+// parseExternalService reads one service's rule, in either shape. An error
+// names the service, or the field that isn't true or false.
+func parseExternalService(name string, body json.RawMessage) (config.ExternalService, error) {
+	key, field := config.KeyExternalAccounts, "services."+name
+	if !config.IsExternalService(name) {
+		return config.ExternalService{}, &config.SettingError{Key: key, Field: field, Reason: "not a known service"}
+	}
+	var s struct {
+		Enabled    json.RawMessage `json:"enabled"`
+		SignIn     json.RawMessage `json:"signIn"`
+		AddAccount json.RawMessage `json:"addAccount"`
+	}
+	if err := decodeStrict(key, body, &s); err != nil {
+		reason := err.Error()
+		var se *config.SettingError
+		if errors.As(err, &se) {
+			reason = se.Reason
+		}
+		return config.ExternalService{}, &config.SettingError{Key: key, Field: field, Reason: reason}
+	}
+	addAccount, err := jsonBool(s.AddAccount, field+".addAccount")
+	if err != nil {
+		return config.ExternalService{}, err
+	}
+	oldSignIn := bytes.HasPrefix(bytes.TrimSpace(s.SignIn), []byte("{"))
+	if s.Enabled == nil && !oldSignIn {
+		signIn, err := jsonBool(s.SignIn, field+".signIn")
+		if err != nil {
+			return config.ExternalService{}, err
+		}
+		return config.NewExternalService(name, signIn, addAccount)
+	}
+	enabled, err := jsonBool(s.Enabled, field+".enabled")
+	if err != nil {
+		return config.ExternalService{}, err
+	}
+	var mode *string
+	if s.SignIn != nil && !isJSONNull(s.SignIn) {
+		var old struct {
+			Mode    *string         `json:"mode"`
+			Domains json.RawMessage `json:"domains"`
+		}
+		if !oldSignIn {
+			return config.ExternalService{}, &config.SettingError{Key: key, Field: field + ".signIn", Reason: "true or false, without enabled"}
+		}
+		if err := decodeStrict(key, s.SignIn, &old); err != nil {
+			reason := err.Error()
+			var se *config.SettingError
+			if errors.As(err, &se) {
+				reason = se.Reason
+			}
+			return config.ExternalService{}, &config.SettingError{Key: key, Field: field + ".signIn", Reason: reason}
+		}
+		mode = old.Mode
+	}
+	return config.OldExternalService(name, enabled, mode, addAccount)
+}
+
+// jsonBool is raw's true or false, nil when it is left out or null; anything
+// else is an error naming field.
+func jsonBool(raw json.RawMessage, field string) (*bool, error) {
+	if raw == nil || isJSONNull(raw) {
+		return nil, nil
+	}
+	var v bool
+	if json.Unmarshal(raw, &v) != nil {
+		return nil, &config.SettingError{Key: config.KeyExternalAccounts, Field: field, Reason: "must be true or false"}
+	}
+	return &v, nil
+}
+
+func isJSONNull(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("null")) }

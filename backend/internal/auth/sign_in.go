@@ -46,7 +46,7 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		}
 		return LoginResult{}, err
 	}
-	result, err := s.login(ctx, addr, req.Password, req.Host)
+	result, err := s.login(ctx, addr, req.Password)
 	switch {
 	case errors.Is(err, ErrInvalidCredentials):
 		// A failure: the attempt stays counted.
@@ -69,7 +69,7 @@ func (s *service) tooManyAttempts(ctx context.Context, limit, addr string, wait 
 }
 
 // login is Login after normalisation and the failure limit.
-func (s *service) login(ctx context.Context, addr, password, host string) (LoginResult, error) {
+func (s *service) login(ctx context.Context, addr, password string) (LoginResult, error) {
 	// The sign-in lists come before any lookup, resolve or connection:
 	// a refused domain never reaches discovery.
 	if !s.signInAllowed(addr) {
@@ -77,8 +77,8 @@ func (s *service) login(ctx context.Context, addr, password, host string) (Login
 		return LoginResult{}, ErrInvalidCredentials
 	}
 	// The outside services' rules answer as the lists do.
-	if !s.externalSignInAllowed(ctx, addr, host) {
-		slog.Default().InfoContext(ctx, "auth: login refused: the address's mail service may not sign in here", "domain", domainOf(addr), "host", host)
+	if !s.externalSignInAllowed(ctx, addr) {
+		slog.Default().InfoContext(ctx, "auth: login refused: the address's mail service may not sign in", "domain", domainOf(addr))
 		return LoginResult{}, ErrInvalidCredentials
 	}
 

@@ -29,7 +29,7 @@ func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) 
 // providers returns the sign-in providers set up now, listed by
 // GET /api/v1/auth/options; nil for none. An administrator can change them
 // at any time, so they are read on every request. rules narrows them to
-// those that may sign in at the request's host and those that may be added,
+// those that may sign in and those that may be added,
 // by the services' rules and by the sign-in and add-account lists; nil
 // narrows nothing. isAdminHost tells the admin app's hosts, which take only
 // password sign-in, so no provider signs in there; nil means there is no
@@ -48,7 +48,7 @@ func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, provid
 		}
 		onAdminHost := isAdminHost != nil && isAdminHost(r.Host)
 		for _, name := range listed {
-			if !onAdminHost && (rules == nil || (rules.MaySignIn(name, r.Host) && !signInOut[name])) {
+			if !onAdminHost && (rules == nil || (rules.MaySignIn(name) && !signInOut[name])) {
 				signIn = append(signIn, name)
 			}
 			if rules == nil || (rules.MayAdd(name) && !addOut[name]) {

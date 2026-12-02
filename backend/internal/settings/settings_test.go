@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -243,13 +242,15 @@ func TestSettingsRefused(t *testing.T) {
 		{"systemMail", `{"address":"not an address","smtp":{"host":"s","port":465,"tls":"tls"},"username":""}`, "address"},
 		{"systemMail", `{"address":"no-reply@example.org","smtp":{"host":"s","port":465,"tls":"tls"},"username":""}`, ""},
 		{"adminHosts", `{"hosts":["admin.example.org/x"]}`, "hosts[0]"},
-		{"externalAccounts", `{"services":{"foo":{"enabled":false}}}`, "services.foo"},
-		{"externalAccounts", `{"services":{"google":{"enabled":false,"extra":1}}}`, "services.google"},
+		{"externalAccounts", `{"services":{"foo":{"signIn":false}}}`, "services.foo"},
+		{"externalAccounts", `{"services":{"google":{"signIn":false,"extra":1}}}`, "services.google"},
+		{"externalAccounts", `{"services":{"google":{"signIn":"no"}}}`, "services.google.signIn"},
+		{"externalAccounts", `{"services":{"google":{"signIn":0}}}`, "services.google.signIn"},
+		{"externalAccounts", `{"services":{"yahoo":{"addAccount":"false"}}}`, "services.yahoo.addAccount"},
+		{"externalAccounts", `{"services":{"yahoo":{"enabled":1}}}`, "services.yahoo.enabled"},
+		{"externalAccounts", `{"services":{"yahoo":{"enabled":true,"signIn":true}}}`, "services.yahoo.signIn"},
 		{"externalAccounts", `{"services":{"google":{"signIn":{"mode":"most","domains":[]}}}}`, "services.google.signIn.mode"},
-		{"externalAccounts", `{"services":{"google":{"signIn":{"mode":"some","domains":["example.org","*.example.net"]}}}}`, "services.google.signIn.domains[1]"},
-		{"externalAccounts", `{"services":{"yahoo":{"signIn":{"mode":"some","domains":["alice@example.org"]}}}}`, "services.yahoo.signIn.domains[0]"},
-		{"externalAccounts", `{"services":{"yahoo":{"signIn":{"mode":"some","domains":["https://example.org"]}}}}`, "services.yahoo.signIn.domains[0]"},
-		{"externalAccounts", `{"services":{"gmx":{"signIn":{"mode":"some","domains":` + manyDomains(101) + `}}}}`, "services.gmx.signIn.domains"},
+		{"externalAccounts", `{"services":{"google":{"signIn":{"mode":"all","where":1}}}}`, "services.google.signIn"},
 	} {
 		_, err := f.store.Put(context.Background(), c.key, []byte(c.body), "user-1")
 		var se *config.SettingError
@@ -390,18 +391,10 @@ func TestSettingsWebmailNeededBySystemMail(t *testing.T) {
 var allDefaultServices = func() string {
 	var parts []string
 	for _, name := range config.ExternalServices {
-		parts = append(parts, `"`+name+`":{"enabled":true,"signIn":{"mode":"all","domains":[]},"addAccount":true}`)
+		parts = append(parts, `"`+name+`":{"signIn":true,"addAccount":true}`)
 	}
 	return strings.Join(parts, ",")
 }()
-
-func manyDomains(n int) string {
-	var parts []string
-	for i := range n {
-		parts = append(parts, fmt.Sprintf(`"d%d.example.org"`, i))
-	}
-	return "[" + strings.Join(parts, ",") + "]"
-}
 
 // externalJSON is the externalAccounts entry as the API writes it.
 func externalJSON(t *testing.T, s *Store) string {
@@ -424,40 +417,40 @@ func TestSettingsExternalAccounts(t *testing.T) {
 	f := newFixture(t, file+`
 externalAccounts:
   services:
-    yahoo: {enabled: false}
-    gmx: {signIn: {mode: some, domains: [Example.com.]}}
+    yahoo: {signIn: false}
+    gmx: {addAccount: false}
 `)
 	fileServices := strings.NewReplacer(
-		`"yahoo":{"enabled":true,`, `"yahoo":{"enabled":false,`,
-		`"gmx":{"enabled":true,"signIn":{"mode":"all","domains":[]}`, `"gmx":{"enabled":true,"signIn":{"mode":"some","domains":["example.com"]}`,
+		`"yahoo":{"signIn":true,`, `"yahoo":{"signIn":false,`,
+		`"gmx":{"signIn":true,"addAccount":true}`, `"gmx":{"signIn":true,"addAccount":false}`,
 	).Replace(allDefaultServices)
 	if got, want := externalJSON(t, f.store), `{"value":{"services":{`+fileServices+`}},"source":"file","fileSet":true}`; got != want {
 		t.Errorf("from the file:\n%s\nwant\n%s", got, want)
 	}
 
-	// A subset: Google limited, Microsoft not addable. Fields left out take
-	// the defaults; repeated domains are kept once.
-	f.put("externalAccounts", `{"services":{"google":{"enabled":true,"signIn":{"mode":"some","domains":["example.org","EXAMPLE.org"]},"addAccount":true},"microsoft":{"addAccount":false}}}`)
-	if s := f.cfg.ExternalService("google"); s.SignInMode != config.ExternalSignInSome || !reflect.DeepEqual(s.SignInDomains, []string{"example.org"}) {
+	// A subset: Google may not sign in, Microsoft not be added. A field left
+	// out is true.
+	f.put("externalAccounts", `{"services":{"google":{"signIn":false,"addAccount":true},"microsoft":{"addAccount":false}}}`)
+	if s := f.cfg.ExternalService("google"); s != (config.ExternalService{SignIn: false, AddAccount: true}) {
 		t.Errorf("google = %+v", s)
 	}
-	if s := f.cfg.ExternalService("microsoft"); s.AddAccount || !s.Enabled || s.SignInMode != config.ExternalSignInAll {
+	if s := f.cfg.ExternalService("microsoft"); s != (config.ExternalService{SignIn: true, AddAccount: false}) {
 		t.Errorf("microsoft = %+v", s)
 	}
 	// The file's still serve for the services the admin app left alone.
-	if f.cfg.ExternalService("yahoo").Enabled {
+	if f.cfg.ExternalService("yahoo").SignIn {
 		t.Error("the file's yahoo rule went")
 	}
 
 	// A second PUT names only Yahoo: Google and Microsoft stay as they were.
-	f.put("externalAccounts", `{"services":{"yahoo":{"enabled":true,"signIn":{"mode":"none","domains":[]},"addAccount":true}}}`)
-	if f.cfg.ExternalService("google").SignInMode != config.ExternalSignInSome || f.cfg.ExternalService("microsoft").AddAccount {
+	f.put("externalAccounts", `{"services":{"yahoo":{"signIn":true,"addAccount":false}}}`)
+	if f.cfg.ExternalService("google").SignIn || f.cfg.ExternalService("microsoft").AddAccount {
 		t.Error("a PUT of yahoo changed the others")
 	}
 	want := strings.NewReplacer(
-		`"google":{"enabled":true,"signIn":{"mode":"all","domains":[]}`, `"google":{"enabled":true,"signIn":{"mode":"some","domains":["example.org"]}`,
-		`"microsoft":{"enabled":true,"signIn":{"mode":"all","domains":[]},"addAccount":true}`, `"microsoft":{"enabled":true,"signIn":{"mode":"all","domains":[]},"addAccount":false}`,
-		`"yahoo":{"enabled":false,"signIn":{"mode":"all","domains":[]}`, `"yahoo":{"enabled":true,"signIn":{"mode":"none","domains":[]}`,
+		`"google":{"signIn":true,"addAccount":true}`, `"google":{"signIn":false,"addAccount":true}`,
+		`"microsoft":{"signIn":true,"addAccount":true}`, `"microsoft":{"signIn":true,"addAccount":false}`,
+		`"yahoo":{"signIn":false,"addAccount":true}`, `"yahoo":{"signIn":true,"addAccount":false}`,
 	).Replace(fileServices)
 	if got := externalJSON(t, f.store); got != `{"value":{"services":{`+want+`}},"source":"dashboard","fileSet":true}` {
 		t.Errorf("after two PUTs:\n%s\nwant services\n%s", got, want)
@@ -477,7 +470,7 @@ externalAccounts:
 	if err := again.Open(context.Background(), f.rows); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ExternalService("microsoft").AddAccount || cfg.ExternalService("google").SignInMode != config.ExternalSignInSome {
+	if cfg.ExternalService("microsoft").AddAccount || cfg.ExternalService("google").SignIn {
 		t.Error("the kept rules don't serve after a restart")
 	}
 
@@ -486,5 +479,44 @@ externalAccounts:
 	}
 	if got := externalJSON(t, f.store); got != `{"value":{"services":{`+fileServices+`}},"source":"file","fileSet":true}` {
 		t.Errorf("after DELETE: %s", got)
+	}
+}
+
+// A value kept in the earlier shape, {enabled, signIn: {mode, domains},
+// addAccount}, serves as signIn: enabled && mode != none, addAccount:
+// enabled && addAccount, and the next PUT writes it back in the new shape.
+func TestSettingsExternalAccountsOldShapeStored(t *testing.T) {
+	f := newFixture(t, file)
+	f.rows.rows["externalAccounts"] = Row{Key: "externalAccounts", UpdatedBy: "user-1", Value: []byte(`{"services":{` +
+		`"google":{"enabled":true,"signIn":{"mode":"some","domains":["example.org"]},"addAccount":false},` +
+		`"microsoft":{"enabled":true,"signIn":{"mode":"none","domains":[]},"addAccount":true},` +
+		`"yahoo":{"enabled":false,"signIn":{"mode":"all","domains":[]},"addAccount":true}}}`)}
+	if err := f.store.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]config.ExternalService{
+		"google":    {SignIn: true, AddAccount: false},
+		"microsoft": {SignIn: false, AddAccount: true},
+		"yahoo":     {SignIn: false, AddAccount: false},
+		"gmx":       config.DefaultExternalService(),
+	} {
+		if got := f.cfg.ExternalService(name); got != want {
+			t.Errorf("%s = %+v, want %+v", name, got, want)
+		}
+	}
+	want := strings.NewReplacer(
+		`"google":{"signIn":true,"addAccount":true}`, `"google":{"signIn":true,"addAccount":false}`,
+		`"microsoft":{"signIn":true,"addAccount":true}`, `"microsoft":{"signIn":false,"addAccount":true}`,
+		`"yahoo":{"signIn":true,"addAccount":true}`, `"yahoo":{"signIn":false,"addAccount":false}`,
+	).Replace(allDefaultServices)
+	if got := externalJSON(t, f.store); got != `{"value":{"services":{`+want+`}},"source":"dashboard","fileSet":false}` {
+		t.Errorf("read from the old shape:\n%s\nwant services\n%s", got, want)
+	}
+
+	f.put("externalAccounts", `{"services":{"gmx":{"signIn":false}}}`)
+	if got, want := string(f.rows.rows["externalAccounts"].Value), `{"services":{`+
+		`"google":{"signIn":true,"addAccount":false},"microsoft":{"signIn":false,"addAccount":true},`+
+		`"yahoo":{"signIn":false,"addAccount":false},"gmx":{"signIn":false,"addAccount":true}}}`; got != want {
+		t.Errorf("kept after a PUT:\n%s\nwant\n%s", got, want)
 	}
 }

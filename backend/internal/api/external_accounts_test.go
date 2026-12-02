@@ -17,19 +17,17 @@ import (
 )
 
 // switchRules are outside-service rules a test changes as it goes: the
-// providers that may sign in at each host ("*" for every host), and those
-// turned off for adding.
+// providers turned off for signing in, and those turned off for adding.
 type switchRules struct {
-	mu     sync.Mutex
-	signIn map[string]string // provider -> host it may sign in at, "*" for any
-	noAdd  map[string]bool
+	mu       sync.Mutex
+	noSignIn map[string]bool
+	noAdd    map[string]bool
 }
 
-func (s *switchRules) MaySignIn(service, host string) bool {
+func (s *switchRules) MaySignIn(service string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	at, ok := s.signIn[service]
-	return !ok || at == "*" || at == host
+	return !s.noSignIn[service]
 }
 
 func (s *switchRules) MayAdd(service string) bool {
@@ -43,19 +41,20 @@ func (s *switchRules) ListsRuleOut(context.Context, []string) (signIn, addAccoun
 	return nil, nil
 }
 
-func (s *switchRules) set(signIn map[string]string, noAdd map[string]bool) {
+func (s *switchRules) set(noSignIn, noAdd map[string]bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.signIn, s.noAdd = signIn, noAdd
+	s.noSignIn, s.noAdd = noSignIn, noAdd
 }
 
-// The options narrow the providers set up for the requesting host.
+// The options narrow the providers set up by the rules, the same on every
+// webmail host.
 func TestOptionsNarrowedByExternalRules(t *testing.T) {
 	rules := &switchRules{}
-	rules.set(map[string]string{"google": "mail.example.org"}, map[string]bool{"microsoft": true})
+	rules.set(map[string]bool{"google": true}, map[string]bool{"microsoft": true})
 	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} }, rules, nil)
 	for host, want := range map[string]string{
-		"mail.example.org": `{"addAccount":["google"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["google","microsoft"]}`,
+		"mail.example.org": `{"addAccount":["google"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["microsoft"]}`,
 		"mail.example.net": `{"addAccount":["google"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["microsoft"]}`,
 	} {
 		rec := httptest.NewRecorder()
@@ -78,7 +77,7 @@ func TestOptionsNarrowedByExternalRules(t *testing.T) {
 // sign in with, whatever the rules say; the webmail's hosts are as before.
 func TestOptionsOnTheAdminHost(t *testing.T) {
 	rules := &switchRules{}
-	rules.set(map[string]string{"google": "*", "microsoft": "*"}, nil)
+	rules.set(nil, nil)
 	isAdmin := func(host string) bool { return host == "admin.example.org" }
 	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} }, rules, isAdmin)
 	for host, want := range map[string]string{
@@ -100,14 +99,13 @@ signin:
   allow: ["example.org"]
 externalAccounts:
   services:
-    microsoft: {signIn: {mode: some, domains: [example.net]}}
+    microsoft: {signIn: false}
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
 	// example.org's mail is at Google, so the allow list leaves Google to
-	// its rule; Microsoft is refused at this host by its rule (and by the
-	// lists).
+	// its rule; Microsoft is refused by its rule (and by the lists).
 	mx := &tableMX{records: map[string][]*net.MX{"example.org": {{Host: "aspmx.l.google.com.", Pref: 1}}}}
 	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} },
 		external.Policy{Config: cfg, Resolver: mx}, nil)
@@ -161,8 +159,8 @@ func (f *tableMX) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
 	return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 }
 
-// Provider sign-in where the provider may not sign in at the host answers
-// as the sign-in lists do, at start and, when the rule changed meanwhile, at
+// Provider sign-in where the provider may not sign in answers as the
+// sign-in lists do, at start and, when the rule changed meanwhile, at
 // the callback, which never reaches the service.
 func TestProviderSignInRefusedByExternalRules(t *testing.T) {
 	pt := newProviderTest(t)
@@ -174,7 +172,7 @@ func TestProviderSignInRefusedByExternalRules(t *testing.T) {
 		return auth.LoginResult{Session: auth.Session{Token: "s"}}, nil
 	}
 
-	rules.set(map[string]string{"google": "webmail.example.net"}, nil)
+	rules.set(map[string]bool{"google": true}, nil)
 	rec, flow, _ := pt.start("intent=signin&email=alice@gmail.com")
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login?error=invalid_credentials" || flow != nil {
 		t.Errorf("start: %d %s, flow cookie %v", rec.Code, rec.Header().Get("Location"), flow != nil)
@@ -186,14 +184,15 @@ func TestProviderSignInRefusedByExternalRules(t *testing.T) {
 	if rec.Code != http.StatusFound || flow == nil {
 		t.Fatalf("start when allowed: %d %s", rec.Code, rec.Body)
 	}
-	rules.set(map[string]string{"google": "webmail.example.net"}, nil)
+	rules.set(map[string]bool{"google": true}, nil)
 	loc, _ := pt.callback("code=the-code&state="+url.QueryEscape(q.Get("state")), flow)
 	if loc != "/login?error=invalid_credentials" || called {
 		t.Errorf("callback: %s, service called %v", loc, called)
 	}
 
-	// Signing in at the host the rule names works.
-	rules.set(map[string]string{"google": "mail.example.com"}, nil)
+	// Turned on again, signing in works; another provider's rule is
+	// another's.
+	rules.set(map[string]bool{"microsoft": true}, nil)
 	if loc, _ := pt.round("intent=signin&email=alice@gmail.com"); loc != "/" || !called {
 		t.Errorf("allowed sign-in: %s, service called %v", loc, called)
 	}
@@ -305,7 +304,7 @@ addAccount:
   block: ["*"]
 externalAccounts:
   services:
-    google: {enabled: false}
+    google: {signIn: false, addAccount: false}
 `))
 	if err != nil {
 		t.Fatal(err)

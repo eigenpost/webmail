@@ -66,7 +66,7 @@ type ProviderHandlers struct {
 	// takes only password sign-in: no provider sign-in, and no account is
 	// added or renewed. Nil means there is no admin app.
 	IsAdminHost func(host string) bool
-	// External limits where each provider's accounts sign in and whether
+	// External limits whether each provider's accounts sign in and whether
 	// they may be added; nil limits nothing.
 	External ExternalAccountRules
 	Now      func() time.Time
@@ -75,8 +75,8 @@ type ProviderHandlers struct {
 // ExternalAccountRules says what accounts at outside mail services may do
 // here, by service. external.Policy implements it.
 type ExternalAccountRules interface {
-	// MaySignIn reports whether service's accounts may sign in at host.
-	MaySignIn(service, host string) bool
+	// MaySignIn reports whether service's accounts may sign in.
+	MaySignIn(service string) bool
 	// MayAdd reports whether service's accounts may be added.
 	MayAdd(service string) bool
 }
@@ -228,7 +228,7 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 
 // externalRefusal is the error code for a flow the outside services' rules
 // refuse, "" when they don't: a sign-in where the provider may not sign in
-// at the flow's host answers as the sign-in lists do; an add or switch to a
+// answers as the sign-in lists do; an add or switch to a
 // provider turned off for adding says so. Renewing an account already added
 // is never refused.
 func (h *ProviderHandlers) externalRefusal(ctx context.Context, flow providerFlow) string {
@@ -237,8 +237,8 @@ func (h *ProviderHandlers) externalRefusal(ctx context.Context, flow providerFlo
 	}
 	switch flow.Intent {
 	case intentSignIn:
-		if !h.External.MaySignIn(flow.Provider, flow.Host) {
-			slog.Default().InfoContext(ctx, "api: provider sign-in refused: the provider may not sign in here", "provider", flow.Provider, "host", flow.Host)
+		if !h.External.MaySignIn(flow.Provider) {
+			slog.Default().InfoContext(ctx, "api: provider sign-in refused: the provider may not sign in", "provider", flow.Provider)
 			return "invalid_credentials"
 		}
 	case intentAdd, intentSwitch:
@@ -416,8 +416,7 @@ func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, flow, code)
 		return
 	}
-	// The rules may have changed since start; the flow's host is the one
-	// the person signs in at.
+	// The rules may have changed since start.
 	if refusal := h.externalRefusal(r.Context(), flow); refusal != "" {
 		h.fail(w, r, flow, refusal)
 		return
