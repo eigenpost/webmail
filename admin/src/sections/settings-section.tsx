@@ -6,6 +6,7 @@
  */
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
+import { FilePenLineIcon, PlugIcon, PowerIcon } from 'lucide-react'
 import { ApiError, getSettings, testSystemMail } from '@imapio/api'
 import type {
   AssistantsSetting,
@@ -129,8 +130,33 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
         </div>
       )}
 
+      {group === 'assistants' && <AssistantsIntro />}
+
       {cards !== null && <div className="flex flex-col gap-6">{cards}</div>}
     </Page>
+  )
+}
+
+/** What assistants are and what they may do, so the choice below is made knowing it. */
+function AssistantsIntro() {
+  const t = useT()
+  const facts = [
+    { icon: PlugIcon, text: t('admin.settings.assistants.factConnect') },
+    { icon: FilePenLineIcon, text: t('admin.settings.assistants.factCan') },
+    { icon: PowerIcon, text: t('admin.settings.assistants.factOff') },
+  ]
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-pretty">{t('admin.settings.assistants.lead')}</p>
+      <ul className="flex flex-col gap-3 text-sm text-muted-foreground">
+        {facts.map(({ icon: Icon, text }) => (
+          <li key={text} className="flex gap-3">
+            <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <span className="text-pretty">{text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
