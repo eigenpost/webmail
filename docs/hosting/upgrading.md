@@ -10,7 +10,7 @@ Each release publishes `ghcr.io/imapio/webmail:<version>` and moves `latest`. Pi
 2. If the release notes say `compose.prod.yaml` or `.env.prod.example` changed, download the new
    `compose.prod.yaml` from the release tag, as in [Install](install.md#1-get-the-files), and compare
    the new `.env.prod.example` and `imapio.example.yaml` with your copies for new settings.
-3. Set `IMAPIO_VERSION=0.5.0` in `.env.prod`.
+3. Set `IMAPIO_VERSION=0.5.1` in `.env.prod`.
 4. Pull and start:
 
    ```sh
