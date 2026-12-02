@@ -65,3 +65,8 @@ export function useSettingSave<K extends OperatorSettingKey>(
     },
   }
 }
+
+/** Whether a card's fields still hold what is stored. */
+export function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}

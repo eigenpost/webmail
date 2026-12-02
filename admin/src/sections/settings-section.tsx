@@ -1,15 +1,12 @@
 /**
- * The admin app's Settings pages, one per group (Access, Mail, Admin app): what the server file
- * holds, set here instead, one card per setting. Each card says where its value comes from; one set here
- * wins over the file's and applies at once, and Reset goes back to the file's value or the default.
- * Passwords are only ever replaced, never shown. Keys has a page of its own (`keys-card.tsx`). Enter
- * saves a card only once something changed, and sign-in lists that would refuse the administrator
- * saving them can't be saved.
+ * The admin app's Settings pages, one per group (Assistants, Mail, Admin app), one card per setting. Each
+ * card's fields start from the value in force, and a save applies at once. Passwords are only ever
+ * replaced, never shown. Keys has a page of its own (`keys-section.tsx`), and the sign-in and add-account
+ * lists are on Accounts. Enter saves a card only once something changed.
  */
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
-import { PlusIcon } from 'lucide-react'
-import { ApiError, getSettings, resetSetting, testSystemMail } from '@imapio/api'
+import { ApiError, getSettings, testSystemMail } from '@imapio/api'
 import type {
   AccessLists,
   AssistantsSetting,
@@ -17,7 +14,6 @@ import type {
   OperatorSettings,
   ServerEndpoint,
   Setting,
-  SettingSource,
   SystemMailSetting,
   SystemMailUpdate,
 } from '@imapio/api/types'
@@ -30,33 +26,31 @@ import { Switch } from '@imapio/ui/components/switch'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
-import { SettingCard, TakeOverButton } from '@/sections/settings-card'
-import { useSettingSave } from '@/sections/settings-save'
+import { SaveButton, SettingCard } from '@/sections/settings-card'
+import { same, useSettingSave } from '@/sections/settings-save'
 import { EndpointFields } from '@/server-fields'
 import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { adminErrorText } from '@/use-admin'
 import { PatternList } from '@/pattern-list'
-import { refusingList } from '@/patterns'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
 import { hostOf, hostsErrorText, leftOutHost, type HostRules } from '@/admin-host-rules'
 import { Segmented } from '@/sections/admin-shared'
-import { useAppInfo, useBundled } from '@/app-info-state'
-import { useDomains } from '@/domains-state'
+import { useAppInfo } from '@/app-info-state'
 import { useAdminLoad } from '@/use-admin'
 import { useOfflineReason } from '@/offline'
 import { useT, type TranslationKey } from '@/i18n'
 
-type SettingsGroup = 'access' | 'mail' | 'adminApp'
+type SettingsGroup = 'assistants' | 'mail' | 'adminApp'
 
 const TITLES: Record<SettingsGroup, TranslationKey> = {
-  access: 'admin.settings.group.access',
+  assistants: 'admin.settings.assistants.title',
   mail: 'admin.settings.group.mail',
   adminApp: 'admin.settings.group.adminApp',
 }
 
-export function AccessSettingsSection() {
-  return <SettingsPage group="access" />
+export function AssistantsSettingsSection() {
+  return <SettingsPage group="assistants" />
 }
 
 export function MailSettingsSection() {
@@ -86,40 +80,14 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
     setSaved((previous) => ({ ...previous, [key]: setting }))
   }
 
-  /** Back to the file's value or the default, which only a fresh load can tell. */
-  async function reset(key: OperatorSettingKey) {
-    await resetSetting(key)
-    const fresh = await getSettings()
-    update(key, fresh[key])
-  }
-
   let cards: ReactNode = null
-  if (settings !== null && group === 'access') {
+  if (settings !== null && group === 'assistants') {
     cards = (
-      <>
-        <AccessCard
-          key={`signIn-${JSON.stringify(settings.signIn)}`}
-          settingKey="signIn"
-          title="admin.settings.signIn.title"
-          setting={settings.signIn}
-          onSaved={(next) => update('signIn', next)}
-          onReset={() => reset('signIn')}
-        />
-        <AccessCard
-          key={`addAccount-${JSON.stringify(settings.addAccount)}`}
-          settingKey="addAccount"
-          title="admin.settings.addAccount.title"
-          setting={settings.addAccount}
-          onSaved={(next) => update('addAccount', next)}
-          onReset={() => reset('addAccount')}
-        />
-        <AssistantsCard
-          key={`assistants-${JSON.stringify(settings.assistants)}`}
-          setting={settings.assistants}
-          onSaved={(next) => update('assistants', next)}
-          onReset={() => reset('assistants')}
-        />
-      </>
+      <AssistantsCard
+        key={`assistants-${JSON.stringify(settings.assistants)}`}
+        setting={settings.assistants}
+        onSaved={(next) => update('assistants', next)}
+      />
     )
   } else if (settings !== null && group === 'mail') {
     cards = (
@@ -128,15 +96,13 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
           key={`webmail-${JSON.stringify(settings.webmail)}`}
           setting={settings.webmail}
           onSaved={(next) => update('webmail', next)}
-          onReset={() => reset('webmail')}
         />
         <SystemMailCard
           key={`systemMail-${JSON.stringify(settings.systemMail)}`}
           setting={settings.systemMail}
           onSaved={(next) => update('systemMail', next)}
-          onReset={() => reset('systemMail')}
         />
-        <MailServersCard setting={settings.mailServers} onSaved={(next) => update('mailServers', next)} onReset={() => reset('mailServers')} />
+        <MailServersCard setting={settings.mailServers} onSaved={(next) => update('mailServers', next)} />
       </>
     )
   } else if (settings !== null) {
@@ -146,7 +112,6 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
         setting={settings.adminHosts}
         webmailUrl={settings.webmail.value.url}
         onSaved={(next) => update('adminHosts', next)}
-        onReset={() => reset('adminHosts')}
       />
     )
   }
@@ -171,171 +136,8 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
   )
 }
 
-/** Save, unavailable while offline, until something changed, or for `reason`, each said. */
-function SaveButton({ busy, dirty, reason }: { busy: boolean; dirty: boolean; reason?: string }) {
-  const t = useT()
-  const offlineReason = useOfflineReason()
-  return (
-    <UnavailableIf reason={offlineReason ?? (dirty ? reason : t('admin.settings.noChanges'))}>
-      <Button type="submit" disabled={busy}>
-        {busy ? t('admin.saving') : t('admin.save')}
-      </Button>
-    </UnavailableIf>
-  )
-}
-
-/** A value from the server file, unchanged, is taken over by Set here; anything else is saved. */
-function SaveOrTakeOver({
-  source,
-  busy,
-  dirty,
-  reason,
-  onTakeOver,
-}: {
-  source: SettingSource
-  busy: boolean
-  dirty: boolean
-  reason?: string
-  onTakeOver: () => void
-}) {
-  if (source === 'file' && !dirty) return <TakeOverButton busy={busy} onClick={onTakeOver} />
-  return <SaveButton busy={busy} dirty={dirty} reason={reason} />
-}
-
-function same(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
-}
-
 /** What an allow or block entry looks like; addresses and domains, not words to translate. */
 const PATTERN_EXAMPLE = 'example.com, *.example.net, alice@example.org'
-
-/** The same for the sign-in and add-account lists, in the order people meet them. */
-const PLAIN_EXAMPLE = 'example.com, *.example.org, alice@example.net'
-
-/**
- * The list that would refuse the signed-in administrator if `lists` were saved for sign-in, with the
- * bundled server's domains allowed as the server allows them; `null` while who they are, or those
- * domains, aren't known yet.
- */
-function useLockout(lists: AccessLists, check: boolean): 'allow' | 'block' | null {
-  const address = useAdministratorAddress(null)
-  const bundled = useBundled()
-  const domains = useDomains().data
-  if (!check || address === null || address === '' || bundled === undefined) return null
-  if (bundled && domains === null) return null
-  return refusingList(lists, address, bundled ? (domains ?? []).map((entry) => entry.domain) : [])
-}
-
-function AccessCard({
-  settingKey,
-  title,
-  setting,
-  onSaved,
-  onReset,
-}: {
-  settingKey: 'signIn' | 'addAccount'
-  title: TranslationKey
-  setting: Setting<AccessLists>
-  onSaved: (setting: Setting<AccessLists>) => void
-  onReset: () => Promise<void>
-}) {
-  const t = useT()
-  const id = useId()
-  const [value, setValue] = useState<AccessLists>(setting.value)
-  const [refused, setRefused] = useState({ allow: false, block: false })
-  const { save, busy, error, field, code, clearError } = useSettingSave(settingKey, t(title), onSaved)
-  // "Only these" stays chosen while its list is being filled, though an empty list saves as anyone.
-  const [only, setOnly] = useState(setting.value.allow.length > 0)
-  const [exceptOpen, setExceptOpen] = useState(false)
-  const ownDomains = (useDomains().data ?? []).map((entry) => entry.domain)
-  const dirty = !same(value, setting.value)
-  // Only sign-in can lock the administrator out; the server refuses such a save too.
-  const lockout = useLockout(value, settingKey === 'signIn')
-  const serverLockout = code === 'signin_locks_you_out' && (field === 'allow' || field === 'block') ? field : null
-  const lockedList = lockout ?? serverLockout
-  let reason: string | undefined
-  if (refused.allow || refused.block) reason = t('admin.patterns.fixEntry')
-  else if (lockout !== null) reason = t('admin.settings.locksYouOut')
-  else if (only && value.allow.length === 0) reason = t('admin.settings.access.addOne')
-
-  function change(next: AccessLists) {
-    setValue(next)
-    if (serverLockout !== null) clearError()
-  }
-
-  return (
-    <form
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (dirty && reason === undefined) void save(value)
-      }}
-    >
-      <SettingCard
-        id={id}
-        title={t(title)}
-        source={setting.source}
-        fileSet={setting.fileSet}
-        error={serverLockout === null ? error : null}
-        errorField={field}
-        onReset={onReset}
-        footer={<SaveOrTakeOver source={setting.source} busy={busy} dirty={dirty} reason={reason} onTakeOver={() => void save(setting.value)} />}
-      >
-        <Segmented
-          label={t(title)}
-          value={only ? 'only' : 'any'}
-          disabled={busy}
-          options={[
-            { value: 'any', label: t(settingKey === 'signIn' ? 'admin.settings.access.anyone' : 'admin.settings.access.anyAccount') },
-            { value: 'only', label: t('admin.settings.access.onlyThese') },
-          ]}
-          onChange={(choice) => {
-            if (choice === 'any') {
-              setOnly(false)
-              change({ ...value, allow: [] })
-              return
-            }
-            setOnly(true)
-            // A fresh "Only these" starts from this install's own mail domains.
-            if (value.allow.length === 0 && ownDomains.length > 0) change({ ...value, allow: ownDomains })
-          }}
-        />
-        {only && (
-          <PatternList
-            label={t('admin.settings.access.entries')}
-            context={t(title)}
-            values={value.allow}
-            onChange={(allow) => change({ ...value, allow })}
-            invalidText={t('admin.patterns.invalid')}
-            placeholder={PLAIN_EXAMPLE}
-            error={lockedList === 'allow' ? t('admin.settings.locksYouOut') : undefined}
-            onInvalidChange={(entry) => setRefused((previous) => ({ ...previous, allow: entry }))}
-            disabled={busy}
-          />
-        )}
-        {exceptOpen || value.block.length > 0 ? (
-          <PatternList
-            label={t('admin.settings.access.except')}
-            context={t(title)}
-            values={value.block}
-            onChange={(block) => change({ ...value, block })}
-            invalidText={t('admin.patterns.invalid')}
-            placeholder={PLAIN_EXAMPLE}
-            autoFocus={exceptOpen && value.block.length === 0}
-            error={lockedList === 'block' ? t('admin.settings.locksYouOut') : undefined}
-            onInvalidChange={(entry) => setRefused((previous) => ({ ...previous, block: entry }))}
-            disabled={busy}
-          />
-        ) : (
-          <Button type="button" variant="outline" className="self-start pointer-coarse:min-h-11" disabled={busy} onClick={() => setExceptOpen(true)}>
-            <PlusIcon data-icon="inline-start" />
-            {t('admin.settings.access.addExceptions')}
-          </Button>
-        )}
-      </SettingCard>
-    </form>
-  )
-}
 
 function AccessFields({
   value,
@@ -398,11 +200,9 @@ function AccessFields({
 function AssistantsCard({
   setting,
   onSaved,
-  onReset,
 }: {
   setting: Setting<AssistantsSetting>
   onSaved: (setting: Setting<AssistantsSetting>) => void
-  onReset: () => Promise<void>
 }) {
   const t = useT()
   const id = useId()
@@ -424,12 +224,9 @@ function AssistantsCard({
       <SettingCard
         id={id}
         title={title}
-        source={setting.source}
-        fileSet={setting.fileSet}
         error={error}
         errorField={field}
-        onReset={onReset}
-        footer={<SaveOrTakeOver source={setting.source} busy={busy} dirty={dirty} reason={reason} onTakeOver={() => void save(setting.value)} />}
+        footer={<SaveButton busy={busy} dirty={dirty} reason={reason} />}
       >
         {/* The label is part of the target, so a finger has the whole row to hit. */}
         <div className="flex items-center gap-3 pointer-coarse:min-h-11">
@@ -473,11 +270,9 @@ function webmailUrlProblem(url: string): boolean {
 function WebmailCard({
   setting,
   onSaved,
-  onReset,
 }: {
   setting: Setting<{ url: string }>
   onSaved: (setting: Setting<{ url: string }>) => void
-  onReset: () => Promise<void>
 }) {
   const t = useT()
   const id = useId()
@@ -506,16 +301,13 @@ function WebmailCard({
         id={id}
         anchor="webmail"
         title={title}
-        source={setting.source}
-        fileSet={setting.fileSet}
         unset={stored === ''}
         effect={t('admin.settings.webmail.effect')}
         warnUnset
         error={error}
         errorField={field}
         fieldId={() => `${id}-url`}
-        onReset={onReset}
-        footer={<SaveOrTakeOver source={setting.source} busy={busy} dirty={dirty} onTakeOver={() => void save({ url: stored })} />}
+        footer={<SaveButton busy={busy} dirty={dirty} />}
       >
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-url`}>{t('admin.settings.webmail.url')}</Label>
@@ -561,11 +353,9 @@ const STAGE_TEXT = {
 function SystemMailCard({
   setting,
   onSaved,
-  onReset,
 }: {
   setting: Setting<SystemMailSetting>
   onSaved: (setting: Setting<SystemMailSetting>) => void
-  onReset: () => Promise<void>
 }) {
   const t = useT()
   const id = useId()
@@ -670,24 +460,15 @@ function SystemMailCard({
       <SettingCard
         id={id}
         title={title}
-        source={setting.source}
-        fileSet={setting.fileSet}
         unset={(stored.address ?? '') === ''}
         effect={t('admin.settings.systemMail.effect')}
         warnUnset
         error={error}
         errorField={field}
         fieldId={(name) => fields[name]}
-        onReset={onReset}
         footer={
           <>
-            <SaveOrTakeOver
-              source={setting.source}
-              busy={busy}
-              dirty={dirty}
-              reason={incomplete === null ? undefined : t(incomplete)}
-              onTakeOver={() => void save(body())}
-            />
+            <SaveButton busy={busy} dirty={dirty} reason={incomplete === null ? undefined : t(incomplete)} />
             <UnavailableIf reason={offlineReason ?? (incomplete === null ? undefined : t(incomplete))}>
               <Button type="button" variant="outline" disabled={testing} onClick={() => void runTest()}>
                 {testing ? t('admin.settings.systemMail.sending') : t('admin.settings.systemMail.sendTest')}
@@ -825,12 +606,10 @@ function AdminHostsCard({
   setting,
   webmailUrl,
   onSaved,
-  onReset,
 }: {
   setting: Setting<{ hosts: string[] }>
   webmailUrl: string
   onSaved: (setting: Setting<{ hosts: string[] }>) => void
-  onReset: () => Promise<void>
 }) {
   const t = useT()
   const id = useId()
@@ -862,20 +641,11 @@ function AdminHostsCard({
       <SettingCard
         id={id}
         title={title}
-        source={setting.source}
-        fileSet={setting.fileSet}
         unset={(setting.value.hosts ?? []).length === 0}
         error={error}
         errorField={field}
-        onReset={onReset}
         footer={
-          <SaveOrTakeOver
-            source={setting.source}
-            busy={busy}
-            dirty={dirty}
-            reason={empty ? t('admin.setup.hosts.needOne') : undefined}
-            onTakeOver={() => void save({ hosts: setting.value.hosts ?? [] })}
-          />
+          <SaveButton busy={busy} dirty={dirty} reason={empty ? t('admin.setup.hosts.needOne') : undefined} />
         }
       >
         <AdminHostsField hosts={hosts} rules={rules} onChange={setHosts} disabled={busy} />

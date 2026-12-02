@@ -1,7 +1,7 @@
 /**
  * The mail servers card of Settings: the servers for any other domain and any per domain, each a line
  * with Edit and a menu holding Remove. Beside the mail server Imapio installed, these are for the domains
- * it doesn't serve, so the card is folded until one is set here. A server is edited in a dialog:
+ * it doesn't serve, so the card is folded until one is set. A server is edited in a dialog:
  * Test first, which names the one that doesn't answer and keeps saying so until a test passes; Save
  * there applies the change at once. Find fills the fields from a domain, found as setup finds a server
  * and already tested.
@@ -24,7 +24,7 @@ import { CancelButton, ConfirmDialog } from '@/sections/admin-shared'
 import { RowMenu } from '@/data-table'
 import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
 import { useBundled } from '@/app-info-state'
-import { SettingCard, TakeOverButton } from '@/sections/settings-card'
+import { SettingCard } from '@/sections/settings-card'
 import { EndpointFields, EndpointText } from '@/server-fields'
 import { PART_NAME, emptyEndpoint, emptyServer, endpointComplete } from '@/server-endpoint'
 import { isHostName } from '@/patterns'
@@ -38,11 +38,9 @@ type Editing = { kind: 'default' } | { kind: 'domain'; domain: string } | { kind
 export function MailServersCard({
   setting,
   onSaved,
-  onReset,
 }: {
   setting: Setting<MailServersSetting>
   onSaved: (setting: Setting<MailServersSetting>) => void
-  onReset: () => Promise<void>
 }) {
   const t = useT()
   const id = useId()
@@ -53,11 +51,9 @@ export function MailServersCard({
   const [dialogOpen, setDialogOpen] = useState(false)
   const [opened, setOpened] = useState(0)
   const [removing, setRemoving] = useState<{ kind: 'default' } | { kind: 'domain'; domain: string } | null>(null)
-  const [takingOver, setTakingOver] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const bundled = useBundled()
   const title = bundled === true ? t('admin.settings.mailServers.otherTitle') : t('admin.settings.mailServers.title')
-  const setHere = setting.source === 'dashboard' && (value.default !== null || value.domains.length > 0)
+  const anySet = value.default !== null || value.domains.length > 0
 
   async function store(next: MailServersSetting) {
     const startedAt = Date.now()
@@ -70,18 +66,6 @@ export function MailServersCard({
     setEditing(next)
     setDialogOpen(true)
     setOpened((count) => count + 1)
-  }
-
-  async function takeOver() {
-    setTakingOver(true)
-    setError(null)
-    try {
-      await store(value)
-    } catch (err) {
-      setError(adminErrorText(err, 'admin.settings.saveFailed'))
-    } finally {
-      setTakingOver(false)
-    }
   }
 
   const rows: Array<{ key: string; label: string; server: MailServer | null; edit: Editing; remove: { kind: 'default' } | { kind: 'domain'; domain: string } }> = [
@@ -102,31 +86,17 @@ export function MailServersCard({
         ? value.default
         : (value.domains.find((entry) => entry.domain === editing.domain)?.server ?? null)
 
-  // Reset takes every server set here away, so it asks as a removal and counts the domains.
-  const resetWords = {
-    title:
-      value.domains.length > 0
-        ? t('admin.settings.mailServers.resetDomains', { count: value.domains.length })
-        : t('admin.settings.mailServers.resetAll'),
-    confirm: t('admin.remove'),
-    destructive: true,
-  }
-
-  // Beside the bundled server these are rarely needed: folded until one is set here.
+  // Beside the bundled server these are rarely needed: folded until one is set.
   const card: ReactNode = (
     <SettingCard
       id={id}
       title={title}
-      source={setting.source}
-      fileSet={setting.fileSet}
-      unset={value.default === null && value.domains.length === 0}
-      error={error}
-      onReset={onReset}
-      reset={setHere ? resetWords : undefined}
+      unset={!anySet}
+      error={null}
       fold={
         bundled === true
           ? {
-              defaultOpen: setHere,
+              defaultOpen: anySet,
               summary:
                 value.domains.length === 0
                   ? t('admin.settings.mailServers.countNone')
@@ -135,13 +105,10 @@ export function MailServersCard({
           : undefined
       }
       footer={
-        <>
-          {setting.source === 'file' && <TakeOverButton busy={takingOver} onClick={() => void takeOver()} />}
-          <Button type="button" variant="outline" onClick={() => edit({ kind: 'new' })}>
-            <PlusIcon data-icon="inline-start" />
-            {t('admin.settings.mailServers.addDomain')}
-          </Button>
-        </>
+        <Button type="button" variant="outline" onClick={() => edit({ kind: 'new' })}>
+          <PlusIcon data-icon="inline-start" />
+          {t('admin.settings.mailServers.addDomain')}
+        </Button>
       }
     >
       {/* Rows in the card, not a box in it: dividers between them only. */}

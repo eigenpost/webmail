@@ -6,13 +6,13 @@ import type { ComponentType } from 'react'
 import {
   ActivityIcon,
   AtSignIcon,
+  BotIcon,
   GlobeIcon,
   ImportIcon,
   InboxIcon,
   KeyRoundIcon,
   KeySquareIcon,
   LayoutDashboardIcon,
-  LockIcon,
   LogInIcon,
   MailCheckIcon,
   MailIcon,
@@ -36,9 +36,9 @@ import { MailboxesSection } from '@/sections/mailboxes-section'
 import { OutgoingSection } from '@/sections/outgoing-section'
 import { OverviewSection } from '@/sections/overview-section'
 import { UsersSection } from '@/sections/users-section'
-import { ProvidersSection } from '@/sections/providers-section'
+import { AccountsSection } from '@/sections/accounts-section'
 import { SignInsSection } from '@/sections/sign-ins-section'
-import { AccessSettingsSection, AdminAppSettingsSection, MailSettingsSection } from '@/sections/settings-section'
+import { AdminAppSettingsSection, AssistantsSettingsSection, MailSettingsSection } from '@/sections/settings-section'
 
 export interface Section {
   /** `''` is the index page. */
@@ -72,7 +72,7 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
     label: 'admin.group.people',
     sections: [
       { path: 'users', label: 'admin.section.users', icon: UsersIcon, Component: UsersSection },
-      { path: 'providers', label: 'admin.section.providers', icon: KeyRoundIcon, Component: ProvidersSection },
+      { path: 'accounts', label: 'admin.section.accounts', icon: KeyRoundIcon, Component: AccountsSection },
     ],
   },
   {
@@ -90,7 +90,7 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
   {
     label: 'admin.section.settings',
     sections: [
-      { path: 'settings/access', label: 'admin.settings.group.access', icon: LockIcon, Component: AccessSettingsSection },
+      { path: 'settings/assistants', label: 'admin.settings.assistants.title', icon: BotIcon, Component: AssistantsSettingsSection },
       { path: 'settings/mail', label: 'admin.settings.group.mail', icon: MailIcon, Component: MailSettingsSection },
       { path: 'settings/admin-app', label: 'admin.settings.group.adminApp', icon: ShieldCheckIcon, Component: AdminAppSettingsSection },
       { path: 'settings/keys', label: 'admin.keys.title', icon: KeySquareIcon, Component: KeysSection },

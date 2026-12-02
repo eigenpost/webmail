@@ -1,43 +1,24 @@
-/** One setting's card on a Settings page. */
+/** One setting's card, and its Save. */
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
-import { ChevronRightIcon, EllipsisIcon } from 'lucide-react'
-import type { SettingSource } from '@imapio/api/types'
+import { ChevronRightIcon } from 'lucide-react'
 import { Button } from '@imapio/ui/components/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
 import { Card, CardContent, CardHeader, CardTitle } from '@imapio/ui/components/card'
-import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
 import { Notice } from '@imapio/ui/components/notice'
-import { Unavailable, UnavailableIf } from '@imapio/ui/components/unavailable'
-import { ConfirmDialog, StatusBadge } from '@/sections/admin-shared'
-import { RowMenu } from '@/data-table'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { StatusBadge } from '@/sections/admin-shared'
 import { useOfflineReason } from '@/offline'
-import { useT, type TranslationKey } from '@/i18n'
-
-const SOURCE_TEXT: Record<SettingSource, TranslationKey> = {
-  dashboard: 'admin.source.dashboard',
-  file: 'admin.source.file',
-  default: 'admin.source.default',
-}
-
-const NOTHING_TO_RESET: Record<Exclude<SettingSource, 'dashboard'>, TranslationKey> = {
-  file: 'admin.settings.nothingToResetFile',
-  default: 'admin.settings.nothingToResetDefault',
-}
+import { useT } from '@/i18n'
 
 /**
- * One setting's card: its title, where the value comes from and, while nothing is set, what that
- * costs; the fields, any failure, then Save and the card's own actions. Reset sits in the header's
- * menu and works only where the value was set here; elsewhere the menu button itself is disabled, saying
- * the value is already the file's or the default, rather than opening on one item that can't be used. A
- * failed save moves focus to the field it names, or to the failure. A card that is rarely needed can be
- * folded: its title then opens and closes it, and a short summary stands beside it.
+ * One setting's card: its title and, while nothing is set, what that costs; the fields, prefilled with
+ * the value in force, any failure, then Save and the card's own actions. A failed save moves focus to the
+ * field it names, or to the failure. A card that is rarely needed can be folded: its title then opens and
+ * closes it, and a short summary stands beside it.
  */
 export function SettingCard({
   id,
   anchor,
   title,
-  source,
-  fileSet,
   unset = false,
   effect,
   warnUnset = false,
@@ -45,8 +26,6 @@ export function SettingCard({
   errorField = null,
   fieldId,
   footer,
-  onReset,
-  reset,
   fold,
   children,
 }: {
@@ -54,10 +33,7 @@ export function SettingCard({
   /** The card's address on the page (`#webmail`). */
   anchor?: string
   title: string
-  source: SettingSource
-  /** The server file sets this key: Reset goes back to the file's value, not the default. */
-  fileSet: boolean
-  /** Nothing is set at all: the badge says so rather than naming a default. */
+  /** Nothing is set at all: a badge says so. */
   unset?: boolean
   /** What going without the setting costs, shown only while it is unset. */
   effect?: string
@@ -70,24 +46,16 @@ export function SettingCard({
   fieldId?: (field: string) => string | undefined
   /** Save and anything else the card acts with. */
   footer?: ReactNode
-  onReset: () => Promise<void>
-  /** The confirmation's words, where Reset takes more than the one value away. */
-  reset?: { title: string; confirm: string; destructive: boolean }
   /** Folded until opened: what the card holds, said beside the title, and whether it starts open. */
   fold?: { summary: string; defaultOpen: boolean }
   children: ReactNode
 }) {
   const t = useT()
-  const [resetOpen, setResetOpen] = useState(false)
   const [open, setOpen] = useState(fold?.defaultOpen ?? true)
   const shown = fold === undefined || open
   const errorRef = useRef<HTMLDivElement>(null)
-  const fromDashboard = source === 'dashboard'
-  const showUnset = unset && !fromDashboard
   const showEffect = unset && effect !== undefined
-  // Reset drops the dashboard's value, so the item names what takes over.
-  const resetText: TranslationKey = fileSet ? 'admin.settings.resetToFile' : 'admin.settings.resetToDefault'
-  const describedBy = [`${id}-source`, showEffect ? `${id}-effect` : null].filter((part) => part !== null).join(' ')
+  const describedBy = [unset ? `${id}-unset` : null, showEffect ? `${id}-effect` : null].filter((part) => part !== null).join(' ')
 
   const focusFailure = useEffectEvent((field: string | null) => {
     const named = field === null ? undefined : fieldId?.(field)
@@ -108,7 +76,7 @@ export function SettingCard({
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <CardTitle className="min-w-0 text-lg font-semibold tracking-tight">
-                <h2 id={`${id}-title`} aria-describedby={describedBy} className="break-words">
+                <h2 id={`${id}-title`} aria-describedby={describedBy === '' ? undefined : describedBy} className="break-words">
                   {fold === undefined ? (
                     title
                   ) : (
@@ -125,9 +93,11 @@ export function SettingCard({
                   )}
                 </h2>
               </CardTitle>
-              <StatusBadge id={`${id}-source`} tone={showUnset && warnUnset ? 'warning' : 'neutral'}>
-                {showUnset ? t('admin.source.none') : t(SOURCE_TEXT[source])}
-              </StatusBadge>
+              {unset && (
+                <StatusBadge id={`${id}-unset`} tone={warnUnset ? 'warning' : 'neutral'}>
+                  {t('admin.source.none')}
+                </StatusBadge>
+              )}
               {fold !== undefined && <span className="text-sm text-muted-foreground tabular-nums">{fold.summary}</span>}
             </div>
             {showEffect && (
@@ -136,19 +106,6 @@ export function SettingCard({
               </p>
             )}
           </div>
-          {fromDashboard ? (
-            <RowMenu label={t('admin.actionsFor', { name: title })}>
-              <DropdownMenuItem variant={reset?.destructive ? 'destructive' : 'default'} onClick={() => setResetOpen(true)}>
-                {t(resetText)}
-              </DropdownMenuItem>
-            </RowMenu>
-          ) : (
-            <Unavailable reason={t(NOTHING_TO_RESET[source])}>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={t('admin.actionsFor', { name: title })} className="pointer-coarse:size-11">
-                <EllipsisIcon />
-              </Button>
-            </Unavailable>
-          )}
         </CardHeader>
         <CardContent id={`${id}-content`} hidden={!shown} className="flex flex-col gap-4">
           {children}
@@ -159,40 +116,20 @@ export function SettingCard({
           )}
           {footer !== undefined && <div className="flex flex-wrap items-center gap-2">{footer}</div>}
         </CardContent>
-        <ConfirmDialog
-          open={resetOpen}
-          title={reset?.title ?? t(fileSet ? 'admin.settings.resetToFileTitle' : 'admin.settings.resetToDefaultTitle', { setting: title })}
-          confirm={reset?.confirm ?? t(resetText)}
-          destructive={reset?.destructive ?? false}
-          failed="admin.settings.resetFailed"
-          onConfirm={onReset}
-          onClose={() => setResetOpen(false)}
-        />
       </Card>
     </section>
   )
 }
 
-/**
- * Set here: the server file's value taken over as it is, so it can be changed here from then on. Its
- * tooltip says so, since the two words alone don't.
- */
-export function TakeOverButton({ busy, onClick }: { busy: boolean; onClick: () => void }) {
+/** Save, unavailable while offline, until something changed, or for `reason`, each said. */
+export function SaveButton({ busy, dirty, reason }: { busy: boolean; dirty: boolean; reason?: string }) {
   const t = useT()
   const offlineReason = useOfflineReason()
-  const button = (
-    <Button type="button" variant="outline" disabled={busy} onClick={onClick}>
-      {busy ? t('admin.saving') : t('admin.settings.takeOver')}
-    </Button>
-  )
-  if (offlineReason !== undefined) return <UnavailableIf reason={offlineReason}>{button}</UnavailableIf>
-  const description = t('admin.settings.takeOverHint')
   return (
-    <Tooltip>
-      <TooltipTrigger render={<Button type="button" variant="outline" disabled={busy} aria-description={description} onClick={onClick} />}>
-        {busy ? t('admin.saving') : t('admin.settings.takeOver')}
-      </TooltipTrigger>
-      <TooltipContent>{description}</TooltipContent>
-    </Tooltip>
+    <UnavailableIf reason={offlineReason ?? (dirty ? reason : t('admin.settings.noChanges'))}>
+      <Button type="submit" disabled={busy}>
+        {busy ? t('admin.saving') : t('admin.save')}
+      </Button>
+    </UnavailableIf>
   )
 }

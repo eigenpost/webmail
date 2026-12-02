@@ -1,5 +1,5 @@
 /**
- * Settings: each card's source, Save once changed, Reset only for what was set here; what an empty list
+ * Settings: each card's fields start from the value in force, Save once changed; what an empty list
  * means; the mail server dialog's Test and Find; the sender without sign-in; the admin app's addresses
  * kept on the host in use, their records and their reach; the keys.
  */
@@ -10,17 +10,18 @@ import {
   ApiError,
   checkAdminHosts,
   findMailServer,
+  getExternalAccountsEffect,
   getSettings,
   listDomains,
   listKeys,
   putSetting,
-  resetSetting,
   rotateKeys,
   testMailServer,
 } from '@imapio/api'
 import type { MailServer, OperatorSettingKey, OperatorSettings } from '@imapio/api/types'
 import { domain, externalAccounts, openOn, renderPage } from '@/test-render'
-import { AccessSettingsSection, AdminAppSettingsSection, MailSettingsSection } from '@/sections/settings-section'
+import { AdminAppSettingsSection, AssistantsSettingsSection, MailSettingsSection } from '@/sections/settings-section'
+import { AccountsSection } from '@/sections/accounts-section'
 import { KeysSection } from '@/sections/keys-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
@@ -74,7 +75,7 @@ afterEach(() => {
   openOn('http://localhost:3000/')
 })
 
-const PAGES = { access: AccessSettingsSection, mail: MailSettingsSection, adminApp: AdminAppSettingsSection, keys: KeysSection }
+const PAGES = { accounts: AccountsSection, assistants: AssistantsSettingsSection, mail: MailSettingsSection, adminApp: AdminAppSettingsSection, keys: KeysSection }
 
 /** One Settings page, or all of them one after another. */
 function render({ bundled = false, page }: { bundled?: boolean; page?: keyof typeof PAGES } = {}) {
@@ -95,9 +96,10 @@ function card(name: string) {
 }
 
 describe('Settings: the cards', () => {
-  it('puts the cards on the Access, Mail and Admin app pages', async () => {
+  it('puts the cards on the Accounts, Assistants, Mail and Admin app pages', async () => {
     for (const [page, title, cards] of [
-      ['access', 'Access', ['Who may sign in', 'Accounts people may add', 'Assistants']],
+      ['accounts', 'Accounts', ['Who may sign in', 'Accounts people may add']],
+      ['assistants', 'Assistants', ['Assistants']],
       ['mail', 'Mail', ['Webmail address', 'Emails Imapio sends', 'Mail servers']],
       ['adminApp', 'Admin app', ['Addresses']],
     ] as const) {
@@ -108,11 +110,12 @@ describe('Settings: the cards', () => {
     }
   })
 
-  it('says where each value comes from', async () => {
+  it('says nothing of where a value comes from, and has nothing to reset it with', async () => {
     render()
-    expect(within(await card('Who may sign in')).getByText('Set in the server file')).toBeInTheDocument()
-    expect(within(await card('Accounts people may add')).getByText('Default')).toBeInTheDocument()
-    expect(within(await card('Emails Imapio sends')).getByText('Set in the dashboard')).toBeInTheDocument()
+    const signIn = await card('Who may sign in')
+    expect(within(signIn).queryByText(/server file|dashboard|Default/)).not.toBeInTheDocument()
+    expect(within(signIn).queryByRole('button', { name: 'Actions for Who may sign in' })).not.toBeInTheDocument()
+    expect(within(await card('Emails Imapio sends')).queryByRole('button', { name: 'Actions for Emails Imapio sends' })).not.toBeInTheDocument()
   })
 
   it('shows an empty list as Any account, and a list with entries as Only these with them', async () => {
@@ -131,16 +134,15 @@ describe('Settings: the cards', () => {
     const unchanged = within(await card('Accounts people may add')).getByRole('button', { name: 'Save' })
     expect(unchanged).toHaveAttribute('aria-disabled', 'true')
     expect(unchanged).toHaveAccessibleDescription('No changes')
-    // The file's value, unchanged, is taken over rather than saved.
     const signIn = await card('Who may sign in')
-    expect(within(signIn).getByRole('button', { name: 'Set here' })).toBeInTheDocument()
+    expect(within(signIn).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
     await user.type(within(signIn).getByRole('textbox', { name: 'Add to Addresses and domains, Who may sign in' }), 'example.net{Enter}')
     const save = within(signIn).getByRole('button', { name: 'Save' })
     expect(save).not.toHaveAttribute('aria-disabled')
     await user.click(save)
     await waitFor(() => expect(putSetting).toHaveBeenCalledWith('signIn', { allow: ['example.org', 'example.net'], block: [] }))
-    // The card shows the saved value as set here.
-    await waitFor(async () => expect(within(await card('Who may sign in')).getByText('Set in the dashboard')).toBeInTheDocument())
+    // What the lists leave of the outside services is asked again.
+    await waitFor(() => expect(getExternalAccountsEffect).toHaveBeenCalledTimes(2))
   })
 
   it('refuses an entry that is not a domain, a *.domain or an address', async () => {
@@ -150,41 +152,7 @@ describe('Settings: the cards', () => {
     await user.click(within(signIn).getByRole('button', { name: 'Add exceptions' }))
     await user.type(within(signIn).getByRole('textbox', { name: 'Add to Except, Who may sign in' }), 'not_a_domain{Enter}')
     expect(within(signIn).getByRole('alert')).toHaveTextContent('Use a domain, *.domain or an address.')
-    expect(within(signIn).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
-  })
-
-  it('offers the card’s menu disabled, with the reason, for a value not set here', async () => {
-    render()
-    const fromFile = within(await card('Who may sign in')).getByRole('button', { name: 'Actions for Who may sign in' })
-    expect(fromFile).toHaveAttribute('aria-disabled', 'true')
-    expect(fromFile).toHaveAccessibleDescription("Nothing to reset: already the server file's value")
-    const asDefault = within(await card('Accounts people may add')).getByRole('button', { name: 'Actions for Accounts people may add' })
-    expect(asDefault).toHaveAttribute('aria-disabled', 'true')
-    expect(asDefault).toHaveAccessibleDescription('Nothing to reset: already the default')
-  })
-
-  it('names what a dashboard value resets to: the server file’s value, or the default', async () => {
-    const user = setup()
-    render()
-    await user.click(within(await card('Emails Imapio sends')).getByRole('button', { name: 'Actions for Emails Imapio sends' }))
-    expect(await screen.findByRole('menuitem', { name: "Use the server file's value" })).not.toHaveAttribute('aria-disabled')
-    await user.keyboard('{Escape}')
-    await user.click(within(await card('Addresses')).getByRole('button', { name: 'Actions for Addresses' }))
-    expect(await screen.findByRole('menuitem', { name: 'Reset to default' })).not.toHaveAttribute('aria-disabled')
-  })
-
-  it('resets a value set here after asking, showing the file’s or the default value again', async () => {
-    const user = setup()
-    vi.mocked(resetSetting).mockResolvedValue(undefined)
-    render()
-    const sender = await card('Emails Imapio sends')
-    await user.click(within(sender).getByRole('button', { name: 'Actions for Emails Imapio sends' }))
-    await user.click(await screen.findByRole('menuitem', { name: "Use the server file's value" }))
-    const dialog = await screen.findByRole('alertdialog', { name: "Use the server file's value for Emails Imapio sends?" })
-    vi.mocked(getSettings).mockResolvedValue({ ...settings(), systemMail: { ...settings().systemMail, source: 'file' } })
-    await user.click(within(dialog).getByRole('button', { name: "Use the server file's value" }))
-    await waitFor(() => expect(resetSetting).toHaveBeenCalledWith('systemMail'))
-    expect(await within(await card('Emails Imapio sends')).findByText('Set in the server file')).toBeInTheDocument()
+    expect(within(signIn).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('turns assistants off, their lists then not editable', async () => {
@@ -281,14 +249,6 @@ describe('Settings: the sender and the webmail address', () => {
         password: '',
       }),
     )
-  })
-
-  it('takes the file’s webmail address over as it is', async () => {
-    const user = setup()
-    render()
-    const webmail = await card('Webmail address')
-    await user.click(within(webmail).getByRole('button', { name: 'Set here' }))
-    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('webmail', { url: 'https://mail.example.org' }))
   })
 
   it('refuses a webmail address that is not https, focusing the field', async () => {

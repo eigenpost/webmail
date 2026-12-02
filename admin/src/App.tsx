@@ -66,7 +66,7 @@ function Moved({ page }: { page: 'mailboxes' | 'addresses' | 'import' | 'domains
   const params = new URLSearchParams(search)
   if (page === 'settings') {
     const group = hash.slice(1)
-    return <Navigate to={group === 'mail' || group === 'admin-app' ? `/settings/${group}` : '/settings/access'} replace />
+    return <Navigate to={group === 'mail' || group === 'admin-app' || group === 'assistants' ? `/settings/${group}` : '/accounts'} replace />
   }
   const domain = params.get('domain')?.toLowerCase()
   if (!domain) return <Navigate to="/domains" replace />

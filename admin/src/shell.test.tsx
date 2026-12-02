@@ -24,7 +24,7 @@ beforeEach(() => {
 })
 
 describe('Admin shell: the sidebar', () => {
-  it('groups the sections under Mail, Access, Server, Appearance and Settings, Overview first', async () => {
+  it('groups the sections under Mail, People, Server, Appearance and Settings, Overview first', async () => {
     renderApp('/')
     const nav = await screen.findByRole('navigation', { name: 'Administration' })
     const links = within(nav).getAllByRole('link').map((link) => link.textContent)
@@ -34,12 +34,12 @@ describe('Admin shell: the sidebar', () => {
       'Domains',
       'Outgoing mail',
       'Users',
-      'External accounts',
+      'Accounts',
       'Deliverability',
       'Sign-ins',
       'Activity',
       'Brands',
-      'Access',
+      'Assistants',
       'Mail',
       'Admin app',
       'Keys',
@@ -167,7 +167,7 @@ describe('Admin shell: a server Imapio did not install', () => {
       expect(item).toHaveAttribute('aria-disabled', 'true')
       expect(item).toHaveAccessibleDescription('Not available on this server')
     }
-    for (const name of ['Users', 'External accounts', 'Activity', 'Brands', 'Access', 'Keys']) {
+    for (const name of ['Users', 'Accounts', 'Activity', 'Brands', 'Assistants', 'Keys']) {
       expect(within(nav).getByRole('link', { name })).toBeInTheDocument()
     }
   })

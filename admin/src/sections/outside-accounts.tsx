@@ -1,9 +1,8 @@
 /**
- * The admin app's External accounts page: every mail service outside this install whose accounts people
- * may use here, one row each with what its accounts may do, the Access lists counted. A row opens the
- * service's dialog: whether its accounts can sign in and be added, each switch disabled with its reason where
- * the sign-in or add-account list already rules it out, saved for that service alone; closing with changes
- * asks first.
+ * Accounts' Outside accounts: every mail service outside this install whose accounts people may use here,
+ * one row each with what its accounts may do, the sign-in and add-account lists above counted. A row opens
+ * the service's dialog: whether its accounts can sign in and be added, each switch disabled with its reason
+ * where a list already rules it out, saved for that service alone; closing with changes asks first.
  *
  * Google's and Microsoft's dialogs also hold their sign-in set-up, as numbered steps in a dialog of its own:
  * open the provider's console, copy the redirect addresses into it, paste the client id and secret (and
@@ -12,10 +11,8 @@
  * organization. The secret is write-only: once set, the block says when, with Replace.
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { Link } from 'react-router'
 import { ArrowRightIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
-import { AdminListSkeleton, AdminLoadError, ConfirmDialog, CopyButton, Disclosure, Facts, Page, PageHeader, Segmented, StatusBadge } from '@/sections/admin-shared'
-import { RowMenu, UnavailableItem } from '@/data-table'
+import { AdminListSkeleton, AdminLoadError, CopyButton, Disclosure, Facts, SectionHeading, Segmented, StatusBadge } from '@/sections/admin-shared'
 import { useSettingSave } from '@/sections/settings-save'
 import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import {
@@ -29,7 +26,6 @@ import {
 } from '@imapio/ui/components/alert-dialog'
 import { Button, buttonVariants } from '@imapio/ui/components/button'
 import { Card } from '@imapio/ui/components/card'
-import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
@@ -43,23 +39,19 @@ import { adminErrorText, useAdminLoad } from '@/use-admin'
 import {
   ApiError,
   deleteProvider,
-  getExternalAccountsEffect,
-  getSettings,
   listProviders,
   putProvider,
-  resetSetting,
   testProvider,
 } from '@imapio/api'
 import type {
   AdminProvider,
-  AdminSettingSource,
+  ExternalAccountsEffect,
   ExternalAccountsSetting,
   ExternalService,
   ExternalServiceRule,
   ProviderProblem,
   ProviderSettings,
   Setting,
-  SettingSource,
   SignInProvider,
 } from '@imapio/api/types'
 import { formatFullDate } from '@imapio/i18n/format-date'
@@ -69,12 +61,6 @@ import { useT, type Translate, type TranslationKey } from '@/i18n'
 const PROVIDER_NAME: Record<SignInProvider, TranslationKey> = {
   google: 'admin.providers.google',
   microsoft: 'admin.providers.microsoft',
-}
-
-const SOURCE_TEXT: Record<AdminSettingSource, TranslationKey> = {
-  dashboard: 'admin.source.dashboard',
-  file: 'admin.source.file',
-  none: 'admin.source.none',
 }
 
 /** Microsoft's shared tenants; anything else is one organization's tenant id. */
@@ -180,70 +166,40 @@ function AdminNote({ text }: { text: string }) {
   )
 }
 
-export function ProvidersSection() {
+export function OutsideAccounts({
+  setting,
+  effect,
+  onSaved,
+}: {
+  setting: Setting<ExternalAccountsSetting>
+  /** What the sign-in and add-account lists leave of each service; null (not loaded, or an older server) adds nothing. */
+  effect: ExternalAccountsEffect | null
+  /** A save answers the setting as it now stands. */
+  onSaved: (setting: Setting<ExternalAccountsSetting>) => void
+}) {
   const t = useT()
-  const settings = useAdminLoad(getSettings)
+  const id = useId()
   const providers = useAdminLoad(listProviders)
-  // What the Access lists leave of each service. An older server without the route, or a failed load, adds nothing.
-  const effect = useAdminLoad(getExternalAccountsEffect)
-  // A save or reset answers the setting as it now stands; it stands in for the loaded one from then on.
-  const [current, setCurrent] = useState<Setting<ExternalAccountsSetting> | null>(null)
-  const [resetOpen, setResetOpen] = useState(false)
   const [opened, setOpened] = useState<ExternalService | null>(null)
   // The dialog keeps showing its service while it closes; each opening starts it afresh from what is stored.
   const [shown, setShown] = useState<ExternalService>('google')
   const [openings, setOpenings] = useState(0)
-  const setting = current ?? settings.data?.externalAccounts ?? null
-  const error = settings.error ?? providers.error
-
-  async function reset() {
-    await resetSetting('externalAccounts')
-    const fresh = await getSettings()
-    setCurrent(fresh.externalAccounts)
-  }
-
-  const title = t('admin.section.providers')
-  const resetText: TranslationKey = setting?.fileSet ? 'admin.settings.resetToFile' : 'admin.settings.resetToDefault'
-  const rules = setting === null ? null : rulesOf(setting.value)
+  const rules = rulesOf(setting.value)
   const lists = (service: ExternalService) => ({
-    signIn: effect.data?.services[service]?.signIn !== false,
-    addAccount: effect.data?.services[service]?.addAccount !== false,
+    signIn: effect?.services[service]?.signIn !== false,
+    addAccount: effect?.services[service]?.addAccount !== false,
   })
 
   return (
-    <Page width="form">
-      <PageHeader title={title}>
-        {setting !== null && (
-          <>
-            <StatusBadge tone="neutral">{t(SETTING_SOURCE_TEXT[setting.source])}</StatusBadge>
-            <RowMenu label={t('admin.actionsFor', { name: title })}>
-              {setting.source === 'dashboard' ? (
-                <DropdownMenuItem onClick={() => setResetOpen(true)}>{t(resetText)}</DropdownMenuItem>
-              ) : (
-                <UnavailableItem reason={t(setting.source === 'file' ? 'admin.settings.alreadyFile' : 'admin.settings.alreadyDefault')}>
-                  {t(resetText)}
-                </UnavailableItem>
-              )}
-            </RowMenu>
-          </>
-        )}
-      </PageHeader>
+    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
+      <SectionHeading id={`${id}-title`} title={t('admin.accounts.outside')} />
 
-      {error !== null && (
-        <AdminLoadError
-          error={error}
-          fallback="admin.providers.loadFailed"
-          onRetry={() => {
-            if (settings.error !== null) settings.reload()
-            if (providers.error !== null) providers.reload()
-          }}
-        />
-      )}
-      {(rules === null || providers.data === null) && error === null && <AdminListSkeleton rows={4} />}
+      {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
+      {providers.data === null && providers.error === null && <AdminListSkeleton rows={4} />}
 
-      {rules !== null && providers.data !== null && (
+      {providers.data !== null && (
         <>
-          <PresetChoice rules={rules} lists={lists} onSaved={setCurrent} />
+          <PresetChoice labelledBy={`${id}-title`} rules={rules} lists={lists} onSaved={onSaved} />
           <Card className="overflow-hidden py-0">
             <ul className="flex flex-col divide-y">
               {EXTERNAL_SERVICES.map((service) => {
@@ -295,41 +251,14 @@ export function ProvidersSection() {
             reloadingProviders={providers.loading}
             onProvidersChanged={providers.reload}
             onSaved={(next) => {
-              setCurrent(next)
+              onSaved(next)
               setOpened(null)
             }}
             onClose={() => setOpened(null)}
           />
         </>
       )}
-
-      <ConfirmDialog
-        open={resetOpen}
-        title={t(setting?.fileSet ? 'admin.settings.resetToFileTitle' : 'admin.settings.resetToDefaultTitle', { setting: title })}
-        confirm={t(resetText)}
-        destructive={false}
-        failed="admin.settings.resetFailed"
-        onConfirm={reset}
-        onClose={() => setResetOpen(false)}
-      />
-    </Page>
-  )
-}
-
-const ACCESS_PATH = '/settings/access'
-
-/** A sentence with a link to Access where the language puts the linked words. */
-function WithAccessLink({ text, link }: { text: (marker: string) => string; link: string }) {
-  const marker = '\u0000'
-  const [before = '', after = ''] = text(marker).split(marker)
-  return (
-    <>
-      {before}
-      <Link to={ACCESS_PATH} className="underline underline-offset-2 hover:text-foreground">
-        {link}
-      </Link>
-      {after}
-    </>
+    </section>
   )
 }
 
@@ -362,13 +291,7 @@ const SERVICE_ADDRESSES: Record<ExternalService, string> = {
 
 const DEFAULT_RULE: ExternalServiceRule = { signIn: true, addAccount: true }
 
-const SETTING_SOURCE_TEXT: Record<SettingSource, TranslationKey> = {
-  dashboard: 'admin.source.dashboard',
-  file: 'admin.source.file',
-  default: 'admin.source.default',
-}
-
-/** A row's short status: what its accounts may do here, the Access lists counted. */
+/** A row's short status: what its accounts may do here, the sign-in and add-account lists counted. */
 const STATUS_TEXT: Record<'both' | 'signIn' | 'add' | 'off', TranslationKey> = {
   both: 'admin.external.status.both',
   signIn: 'admin.external.status.signIn',
@@ -402,10 +325,10 @@ const PRESET_LABEL: Record<Preset, TranslationKey> = {
 
 const PRESETS: readonly Preset[] = ['both', 'add', 'off']
 
-/** Why a preset needing this use can't take effect: the Access list rules it out for every service. */
+/** Why a preset needing this use can't take effect: the list above rules it out for every service. */
 const PRESET_RULED_OUT: Record<Use, TranslationKey> = {
-  signIn: 'admin.external.preset.signInRuledOut',
-  addAccount: 'admin.external.preset.addRuledOut',
+  signIn: 'admin.external.preset.signInNotOnList',
+  addAccount: 'admin.external.preset.addNotOnList',
 }
 
 /** The preset every service's rule matches, or null when they differ. */
@@ -421,16 +344,19 @@ function presetOf(rules: Rules): Preset | null {
 
 /**
  * One choice for every service at once. Choosing saves all of them right away. It shows what the rows show:
- * the stored rules with the Access lists applied. A preset that needs a use the lists rule out for every
+ * the stored rules with the sign-in and add-account lists applied. A preset that needs a use the lists rule out for every
  * service can't take effect anywhere, so it is disabled with why.
  */
 function PresetChoice({
+  labelledBy,
   rules,
   lists,
   onSaved,
 }: {
+  /** The section's heading, which names the choice. */
+  labelledBy: string
   rules: Rules
-  /** Whether the Access lists leave each use open for a service. */
+  /** Whether the sign-in and add-account lists leave each use open for a service. */
   lists: (service: ExternalService) => Record<Use, boolean>
   onSaved: (setting: Setting<ExternalAccountsSetting>) => void
 }) {
@@ -464,12 +390,9 @@ function PresetChoice({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <span id={`${id}-label`} className="text-sm font-medium">
-        {label}
-      </span>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Segmented
-          labelledBy={`${id}-label`}
+          labelledBy={labelledBy}
           describedBy={describedBy === '' ? undefined : describedBy}
           stack
           value={chosen}
@@ -487,7 +410,7 @@ function PresetChoice({
           <span id={`${id}-ruled-out`} className="flex flex-col text-xs text-muted-foreground">
             {reasons.map((use) => (
               <span key={use}>
-                <WithAccessLink text={(list) => t(PRESET_RULED_OUT[use], { list })} link={t(USE_LIST[use])} />
+                {t(PRESET_RULED_OUT[use])}
               </span>
             ))}
           </span>
@@ -505,14 +428,15 @@ const USE_LABEL: Record<Use, TranslationKey> = {
   addAccount: 'admin.external.canBeAdded',
 }
 
-const USE_LIST: Record<Use, TranslationKey> = {
-  signIn: 'admin.external.signInList',
-  addAccount: 'admin.external.addList',
+/** Why a use is off for a service: the list above rules it out. */
+const NOT_ON_LIST: Record<Use, TranslationKey> = {
+  signIn: 'admin.external.notOnSignInList',
+  addAccount: 'admin.external.notOnAddList',
 }
 
 /**
  * One service's dialog: whether its accounts can sign in and be added, each switch disabled with its reason
- * where the Access lists rule it out; Google's and Microsoft's also hold their sign-in set-up. Save sends
+ * where those lists rule it out; Google's and Microsoft's also hold their sign-in set-up. Save sends
  * this service alone; closing with changes asks first.
  */
 function ServiceDialog({
@@ -529,7 +453,7 @@ function ServiceDialog({
   open: boolean
   service: ExternalService
   rule: ExternalServiceRule
-  /** Whether the Access lists leave each use open. */
+  /** Whether the sign-in and add-account lists leave each use open. */
   lists: Record<Use, boolean>
   providers: readonly AdminProvider[]
   reloadingProviders: boolean
@@ -602,7 +526,7 @@ function ServiceDialog({
                 </div>
                 {ruledOut && (
                   <p id={`${id}-${use}-reason`} className="text-xs text-muted-foreground">
-                    <WithAccessLink text={(list) => t('admin.external.notOnList', { list })} link={t(USE_LIST[use])} />
+                    {t(NOT_ON_LIST[use])}
                   </p>
                 )}
               </div>
@@ -819,7 +743,8 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
     { value: 'organizations', label: t('admin.providers.tenantOrganizations') },
     { value: 'id', label: t('admin.providers.tenantId') },
   ]
-  const fromDashboard = settings.source === 'dashboard'
+  // Only a set-up stored here can be removed; any other is what the server starts with.
+  const removable = settings.source === 'dashboard'
   const sourceBadge = (
     <StatusBadge tone={settings.configured ? 'good' : 'neutral'}>
       {settings.configured ? t('admin.providers.isSetUp') : t('admin.external.notSetUp')}
@@ -884,7 +809,7 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
     )
   } else if (checked && settings.configured) {
     checkResult = (
-      <Notice tone="success">{settings.source === 'file' ? t('admin.providers.setUpFromFile') : t('admin.providers.isSetUp')}</Notice>
+      <Notice tone="success">{t('admin.providers.isSetUp')}</Notice>
     )
   } else if (checked) {
     checkResult = <Notice tone="warning">{t('admin.providers.notSetUpYet')}</Notice>
@@ -1343,23 +1268,14 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
     )
 
   const remove = (
-    <span className="flex items-center gap-2">
-      {!fromDashboard && (
-        <span id={`${id}-remove-reason`} className="text-xs text-muted-foreground">
-          {settings.source === 'none' ? t('admin.providers.nothingSet') : t('admin.providers.fromFile')}
-        </span>
-      )}
-      <Button
-        type="button"
-        variant="ghost"
-        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-        disabled={!fromDashboard}
-        aria-describedby={fromDashboard ? undefined : `${id}-remove-reason`}
-        onClick={() => setRemoveOpen(true)}
-      >
-        {t('admin.removeEllipsis')}
-      </Button>
-    </span>
+    <Button
+      type="button"
+      variant="ghost"
+      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+      onClick={() => setRemoveOpen(true)}
+    >
+      {t('admin.removeEllipsis')}
+    </Button>
   )
 
   const nothingSet = settings.clientId === null && !settings.configured
@@ -1374,7 +1290,7 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
         </h3>
         {sourceBadge}
         <span className="ms-auto flex flex-wrap items-center gap-2">
-          {!nothingSet && remove}
+          {removable && remove}
           <Button type="button" variant="outline" size="sm" onClick={() => openWizard(settings.configured ? 'save' : 'start')}>
             {settings.configured ? t('admin.providers.change') : t('admin.providers.setUp')}
           </Button>
@@ -1392,7 +1308,6 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
                   value: settings.secretSetAt === null ? '–' : t('admin.providers.setOn', { date: formatFullDate(settings.secretSetAt) }),
                 },
                 ...(microsoft ? [{ label: t('admin.providers.tenant'), value: settings.tenant ?? '–' }] : []),
-                { label: t('admin.providers.source'), value: t(SOURCE_TEXT[settings.source]) },
               ]}
             />
             {settings.configured && storedNote !== null && (

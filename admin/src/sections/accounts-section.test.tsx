@@ -1,11 +1,11 @@
-/** External accounts: every service a row opening its own dialog; Google's and Microsoft's hold their sign-in set-up with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then check; Remove. */
+/** Accounts' outside accounts: every service a row opening its own dialog; Google's and Microsoft's hold their sign-in set-up with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then check; Remove. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, deleteProvider, getSettings, listDomains, listProviders, putProvider, testProvider } from '@imapio/api'
 import type { AdminProvider, OperatorSettings } from '@imapio/api/types'
 import { domain, externalAccounts, renderPage } from '@/test-render'
-import { ProvidersSection } from '@/sections/providers-section'
+import { AccountsSection } from '@/sections/accounts-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
@@ -56,11 +56,11 @@ async function open(user: ReturnType<typeof setup>, name: string) {
   return dialog
 }
 
-describe('External accounts', () => {
+describe('Accounts: outside accounts', () => {
   it('folds a provider not set up to its name and Set up; one the server lacks shows Set up disabled, with why', async () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' })])
-    renderPage(<ProvidersSection />, '/providers')
+    renderPage(<AccountsSection />, '/accounts')
     const microsoftDialog = await open(user, 'Microsoft')
     const microsoft = within(card('Microsoft')).getByRole('button', { name: 'Set up' })
     expect(microsoft).toBeDisabled()
@@ -81,7 +81,7 @@ describe('External accounts', () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google', source: 'file', configured: true, clientId: 'abc' })])
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
-    renderPage(<ProvidersSection />, '/providers')
+    renderPage(<AccountsSection />, '/accounts')
     await open(user, 'Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
@@ -101,7 +101,7 @@ describe('External accounts', () => {
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google', source: 'file', configured: true, clientId: 'abc' })])
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
     vi.mocked(putProvider).mockRejectedValue(new ApiError({ status: 422, code: 'provider_test_failed', message: 'refused', problem: 'secret' }))
-    renderPage(<ProvidersSection />, '/providers')
+    renderPage(<AccountsSection />, '/accounts')
     await open(user, 'Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
@@ -118,7 +118,7 @@ describe('External accounts', () => {
     vi.mocked(listProviders)
       .mockResolvedValueOnce([provider({ provider: 'microsoft' })])
       .mockResolvedValue([provider({ provider: 'microsoft', source: 'file', configured: true, clientId: 'def', tenant: 'common' })])
-    renderPage(<ProvidersSection />, '/providers')
+    renderPage(<AccountsSection />, '/accounts')
     await open(user, 'Microsoft')
     await user.click(within(card('Microsoft')).getByRole('button', { name: 'Set up' }))
     const dialog = await screen.findByRole('dialog', { name: 'Set up Microsoft' })
@@ -129,7 +129,7 @@ describe('External accounts', () => {
     expect(await within(dialog).findByRole('heading', { name: 'Restart, then check' })).toBeInTheDocument()
     expect(within(dialog).queryByText('Paste, test and save')).not.toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Check' }))
-    expect(await within(dialog).findByText('Set up from the server file')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Ready')).toBeInTheDocument()
     expect(listProviders).toHaveBeenCalledTimes(2)
   })
 
@@ -138,7 +138,7 @@ describe('External accounts', () => {
     vi.mocked(listProviders).mockResolvedValue([
       provider({ provider: 'google', source: 'dashboard', configured: true, clientId: 'abc', secretSetAt: '2026-11-01T10:00:00Z' }),
     ])
-    renderPage(<ProvidersSection />, '/providers')
+    renderPage(<AccountsSection />, '/accounts')
     await open(user, 'Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Details' }))
     expect(await screen.findByText(/^Set on /)).toBeInTheDocument()
@@ -146,18 +146,16 @@ describe('External accounts', () => {
     expect(await screen.findByRole('button', { name: 'Replace' })).toBeInTheDocument()
   })
 
-  it('removes settings made here after asking; Remove is disabled with why when nothing is set here', async () => {
+  it('removes settings made here after asking; offers no Remove for a set-up not made here', async () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([
       provider({ provider: 'google', source: 'dashboard', configured: true, clientId: 'abc', secretSetAt: '2026-11-01T10:00:00Z' }),
       provider({ provider: 'microsoft', source: 'file', configured: true, clientId: 'def', tenant: 'common', secretSetAt: '2026-11-01T10:00:00Z' }),
     ])
     vi.mocked(deleteProvider).mockResolvedValue(undefined)
-    renderPage(<ProvidersSection />, '/providers')
+    renderPage(<AccountsSection />, '/accounts')
     const microsoftDialog = await open(user, 'Microsoft')
-    const microsoftRemove = within(card('Microsoft')).getByRole('button', { name: 'Remove…' })
-    expect(microsoftRemove).toBeDisabled()
-    expect(microsoftRemove).toHaveAccessibleDescription('From the server file')
+    expect(within(card('Microsoft')).queryByRole('button', { name: 'Remove…' })).not.toBeInTheDocument()
     await user.click(within(microsoftDialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Microsoft' })).not.toBeInTheDocument())
 
