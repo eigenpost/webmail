@@ -1,21 +1,23 @@
 /**
  * Who may use this webmail: one row for this install's own domains, one per outside service, one per address or
- * domain added, then everything else, each signing in and adding, adding only, or off. The most specific row
- * covering an address decides, so what a row says is what happens. One Save stores every row.
+ * domain added, then everything else, each with a Sign in and an Add switch. The most specific row covering an
+ * address decides, so what a row says is what happens. One Save stores every row.
  *
- * A preset sets every outside service at once. Google's and Microsoft's rows also hold their sign-in page's
- * set-up, which saves on its own. A change that would refuse the signed-in administrator names the row that
- * would, and can't be saved.
+ * "Only your domains can sign in" turns every other row's Sign in off and holds it there; it is read from the rows,
+ * never stored. A row whose service can't work without its sign-in page set up (Microsoft) is off and disabled,
+ * saying why, with Set up now; Google works with app passwords meanwhile, so its row only says so. The smaller
+ * services fold away while they follow Everything else. A change that would refuse the signed-in administrator
+ * names the row that would, and can't be saved.
  */
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 import { listProviders } from '@imapio/api'
-import type { AccessRule, AccessSetting, ExternalService, Setting } from '@imapio/api/types'
+import type { AccessRule, AccessSetting, AdminProvider, ExternalService, Setting } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import { Switch } from '@imapio/ui/components/switch'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { AdminLoadError, Segmented } from '@/sections/admin-shared'
+import { AdminLoadError, Disclosure } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { ProviderCard, ProviderUnavailable } from '@/sections/outside-accounts'
@@ -25,46 +27,24 @@ import { useAdministratorAddress } from '@/setup/setup-address'
 import { useBundled } from '@/app-info-state'
 import { useDomains } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
-import { useT, type TranslationKey } from '@/i18n'
+import { useT } from '@/i18n'
 
-type Choice = 'both' | 'add' | 'off' | 'signIn'
-
-const RULE_OF: Record<Choice, { signIn: boolean; addAccount: boolean }> = {
-  both: { signIn: true, addAccount: true },
-  add: { signIn: false, addAccount: true },
-  off: { signIn: false, addAccount: false },
-  signIn: { signIn: true, addAccount: false },
-}
-
-const CHOICE_LABEL: Record<Choice, TranslationKey> = {
-  both: 'admin.external.status.both',
-  add: 'admin.external.status.add',
-  off: 'admin.external.off',
-  signIn: 'admin.external.status.signIn',
-}
-
-function choiceOf(rule: { signIn: boolean; addAccount: boolean }): Choice {
-  if (rule.signIn) return rule.addAccount ? 'both' : 'signIn'
-  return rule.addAccount ? 'add' : 'off'
-}
-
-function isChoice(value: unknown): value is Choice {
-  return value === 'both' || value === 'add' || value === 'off' || value === 'signIn'
-}
-
-type Preset = 'both' | 'add' | 'off'
-const PRESETS: readonly Preset[] = ['both', 'add', 'off']
-const PRESET_LABEL: Record<Preset, TranslationKey> = {
-  both: 'admin.external.preset.both',
-  add: 'admin.external.preset.add',
-  off: 'admin.external.preset.off',
-}
+type Use = 'signIn' | 'addAccount'
 
 const serviceMatch = (service: ExternalService) => `service:${service}`
 const isBuiltIn = (match: string) => match === 'own' || match === '*' || match.startsWith('service:')
+const sameUses = (a: AccessRule, b: AccessRule) => a.signIn === b.signIn && a.addAccount === b.addAccount
 
 /** What an entry looks like. */
 const PLAIN_EXAMPLE = 'example.com, *.example.org, alice@example.net'
+
+/** Every row but your domains refuses sign-in: what "Only your domains can sign in" reads from the rows. */
+function onlyOwnSignIn(rules: readonly AccessRule[]): boolean {
+  return rules.some((rule) => rule.match === 'own') && rules.every((rule) => rule.match === 'own' || !rule.signIn)
+}
+
+/** Whether a service's sign-in page is ready, as far as it matters to its row. */
+type Readiness = 'ready' | 'notSetUp' | 'unavailable'
 
 export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSetting>; onSaved: (setting: Setting<AccessSetting>) => void }) {
   const t = useT()
@@ -72,13 +52,14 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   const title = t('admin.access.title')
   const stored = setting.value.rules
   const [rules, setRules] = useState<AccessRule[]>(stored)
+  const [onlyOwn, setOnlyOwn] = useState(() => onlyOwnSignIn(stored))
   const providers = useAdminLoad(listProviders)
   const { save, busy, error, field, code, clearError } = useSettingSave('access', title, (next) => {
     setRules(next.value.rules)
     onSaved(next)
   })
   const [draft, setDraft] = useState('')
-  const [problem, setProblem] = useState<'invalid' | 'duplicate' | null>(null)
+  const [problem, setProblem] = useState<'invalid' | 'duplicate' | 'own' | null>(null)
   const dirty = !same(rules, stored)
 
   const domains = useDomains().data
@@ -93,22 +74,45 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   const serverIndex = error !== null && code === 'signin_locks_you_out' ? /^rules\[(\d+)\]$/.exec(field ?? '')?.[1] : undefined
   const serverMatch = serverIndex === undefined ? null : (rules[Number(serverIndex)]?.match ?? null)
   const locked = lockedMatch ?? serverMatch
+  const lockedText = t('admin.access.locksYouOut', { address: address ?? '' })
 
   let reason: string | undefined
   if (problem === 'invalid') reason = t('admin.patterns.fixEntry')
   else if (lockedMatch !== null) reason = t('admin.settings.locksYouOut')
+
+  const own = rules.find((rule) => rule.match === 'own')
+  const rest = rules.find((rule) => rule.match === '*')
+  const patterns = rules.filter((rule) => !isBuiltIn(rule.match))
+  const services = EXTERNAL_SERVICES.flatMap((service) => {
+    const rule = rules.find((item) => item.match === serviceMatch(service))
+    return rule === undefined ? [] : [{ service, rule }]
+  })
+  const larger = services.filter(({ service }) => isSignInProvider(service))
+  const smaller = services.filter(({ service }) => !isSignInProvider(service))
+  // The smaller services follow Everything else while every one of them matches it.
+  const following = rest !== undefined && smaller.length > 0 && smaller.every(({ rule }) => sameUses(rule, rest))
 
   function change(next: (previous: AccessRule[]) => AccessRule[]) {
     setRules(next)
     if (serverMatch !== null) clearError()
   }
 
-  function choose(match: string, choice: Choice) {
-    change((previous) => previous.map((rule) => (rule.match === match ? { ...rule, ...RULE_OF[choice] } : rule)))
+  function turn(match: string, use: Use, on: boolean) {
+    change((previous) => {
+      const before = previous.find((rule) => rule.match === match)
+      const carried = match === '*' && before !== undefined && following
+      return previous.map((rule) => {
+        if (rule.match === match) return { ...rule, [use]: on }
+        // Folded under "Same as Everything else", the smaller services change with it.
+        if (carried && smaller.some(({ service }) => serviceMatch(service) === rule.match)) return { ...rule, [use]: on }
+        return rule
+      })
+    })
   }
 
-  function preset(choice: Preset) {
-    change((previous) => previous.map((rule) => (rule.match.startsWith('service:') ? { ...rule, ...RULE_OF[choice] } : rule)))
+  function chooseOnlyOwn(on: boolean) {
+    setOnlyOwn(on)
+    if (on) change((previous) => previous.map((rule) => (rule.match === 'own' ? rule : { ...rule, signIn: false })))
   }
 
   /** Adds what's typed as a row before Everything else, signing in and adding; anything refused stays to be fixed. */
@@ -126,10 +130,14 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
       setProblem('duplicate')
       return
     }
+    if (ownDomains.includes(entry)) {
+      setProblem('own')
+      return
+    }
     change((previous) => {
-      const rest = previous.findIndex((rule) => rule.match === '*')
-      const at = rest === -1 ? previous.length : rest
-      return [...previous.slice(0, at), { match: entry, ...RULE_OF.both }, ...previous.slice(at)]
+      const at = previous.findIndex((rule) => rule.match === '*')
+      const before = at === -1 ? previous.length : at
+      return [...previous.slice(0, before), { match: entry, signIn: !onlyOwn, addAccount: true }, ...previous.slice(before)]
     })
     setDraft('')
     setProblem(null)
@@ -142,33 +150,53 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     add()
   }
 
-  const storedChoice = (match: string) => {
-    const rule = stored.find((item) => item.match === match)
-    return rule === undefined ? null : choiceOf(rule)
+  function readiness(service: ExternalService): { state: Readiness; provider?: AdminProvider } {
+    // Until the providers are known, nothing is held back.
+    if (!isSignInProvider(service) || providers.data === null) return { state: 'ready' }
+    const provider = providers.data.find((item) => item.provider === service)
+    if (provider === undefined) return { state: 'unavailable' }
+    return { state: provider.configured ? 'ready' : 'notSetUp', provider }
   }
-  const own = rules.find((rule) => rule.match === 'own')
-  const rest = rules.find((rule) => rule.match === '*')
-  const patterns = rules.filter((rule) => !isBuiltIn(rule.match))
-  const services = EXTERNAL_SERVICES.flatMap((service) => {
-    const rule = rules.find((item) => item.match === serviceMatch(service))
-    return rule === undefined ? [] : [{ service, rule }]
-  })
-  const chosenPreset = PRESETS.find((choice) => services.every(({ rule }) => choiceOf(rule) === choice)) ?? null
 
-  const row = (rule: AccessRule, name: ReactNode, props: Omit<RowProps, 'name' | 'choice' | 'storedChoice' | 'onChange' | 'locked' | 'disabled'> = {}) => (
+  const onlyOwnId = `${id}-only-own`
+  const row = (rule: AccessRule, label: string, props: Partial<RowProps> = {}) => (
     <AccessRow
       key={rule.match}
-      name={name}
-      choice={choiceOf(rule)}
-      storedChoice={storedChoice(rule.match)}
-      onChange={(choice) => choose(rule.match, choice)}
-      locked={locked === rule.match}
+      label={label}
+      name={label}
+      rule={rule}
+      onTurn={(use, on) => turn(rule.match, use, on)}
+      locked={locked === rule.match ? lockedText : null}
       disabled={busy}
+      signInHeld={onlyOwn && rule.match !== 'own' ? onlyOwnId : undefined}
       {...props}
     />
   )
 
-  const message = problem === null ? null : t(problem === 'invalid' ? 'admin.patterns.invalid' : 'admin.access.duplicate')
+  const serviceRow = ({ service, rule }: { service: ExternalService; rule: AccessRule }) => {
+    const name = SERVICE_NAME[service]
+    const reasonId = `${id}-${service}-why`
+    const { state, provider } = readiness(service)
+    let setUp: ReactNode = null
+    if (provider !== undefined) setUp = <ProviderCard settings={provider} reloading={providers.loading} onChanged={providers.reload} reasonId={reasonId} />
+    else if (state === 'unavailable' && isSignInProvider(service)) setUp = <ProviderUnavailable provider={service} reasonId={reasonId} />
+    // Microsoft's accounts can't be used at all without its sign-in page; Google's still can, with app passwords.
+    const held = state !== 'ready' && service === 'microsoft' ? reasonId : undefined
+    return row(rule, name, {
+      detail: (
+        <>
+          <span dir="ltr">{SERVICE_ADDRESSES[service]}</span>
+          {isSignInProvider(service) && <> {t('admin.external.hosted', { provider: name })}</>}
+        </>
+      ),
+      held,
+      children: setUp,
+    })
+  }
+
+  const message = problem === null ? null : t(problem === 'invalid' ? 'admin.patterns.invalid' : problem === 'own' ? 'admin.access.ownAlready' : 'admin.access.duplicate')
+  let onlyOwnReason: string | undefined
+  if (bundled === false) onlyOwnReason = t('admin.access.noOwnDomains')
 
   return (
     <form
@@ -187,197 +215,220 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         error={serverMatch === null ? error : null}
         footer={<SaveButton busy={busy} dirty={dirty} reason={reason} />}
       >
-        {own !== undefined && (
-          <ul className="flex flex-col divide-y rounded-lg border">
-            {row(own, t('admin.access.own'), {
-              detail: domains !== null && domains.length > 0 ? <span dir="ltr">{domains.map((entry) => entry.domain).join(', ')}</span> : undefined,
-            })}
-          </ul>
-        )}
-
-        <div className="flex flex-col gap-3">
-          <h3 id={`${id}-services`} className="text-sm font-semibold">
-            {t('admin.access.services')}
-          </h3>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Segmented
-              labelledBy={`${id}-services`}
-              stack
-              value={chosenPreset}
-              disabled={busy}
-              options={PRESETS.map((choice) => ({ value: choice, label: t(PRESET_LABEL[choice]) }))}
-              onChange={preset}
-            />
-            {chosenPreset === null && <span className="text-sm text-muted-foreground">{t('admin.external.preset.custom')}</span>}
-          </div>
-          {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
-          <ul aria-labelledby={`${id}-services`} className="flex flex-col divide-y rounded-lg border">
-            {services.map(({ service, rule }) => {
-              const name = SERVICE_NAME[service]
-              const inUse = choiceOf(rule) !== 'off'
-              let setUp: ReactNode = null
-              if (isSignInProvider(service) && providers.data !== null) {
-                const provider = providers.data.find((item) => item.provider === service)
-                setUp =
-                  provider === undefined ? (
-                    <ProviderUnavailable provider={service} inUse={inUse} />
-                  ) : (
-                    <ProviderCard settings={provider} reloading={providers.loading} onChanged={providers.reload} inUse={inUse} />
-                  )
-              }
-              return row(rule, name, {
-                detail: (
-                  <>
-                    <span dir="ltr">{SERVICE_ADDRESSES[service]}</span>
-                    {isSignInProvider(service) && <> {t('admin.external.hosted', { provider: name })}</>}
-                  </>
-                ),
-                children: setUp,
-              })
-            })}
-          </ul>
-        </div>
-
-        <div className="flex flex-col gap-3">
-          <h3 id={`${id}-patterns`} className="text-sm font-semibold">
-            {t('admin.settings.access.entries')}
-          </h3>
-          {patterns.length > 0 && (
-            <ul aria-labelledby={`${id}-patterns`} className="flex flex-col divide-y rounded-lg border">
-              {patterns.map((rule) =>
-                row(
-                  rule,
-                  <span dir="ltr" className="font-mono text-xs break-all">
-                    {rule.match}
-                  </span>,
-                  {
-                    action: (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11"
-                        disabled={busy}
-                        aria-label={t('admin.patterns.remove', { value: rule.match })}
-                        onClick={() => change((previous) => previous.filter((item) => item.match !== rule.match))}
-                      >
-                        <XIcon />
-                      </Button>
-                    ),
-                  },
-                ),
-              )}
-            </ul>
-          )}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex gap-2">
-              <Input
-                dir="ltr"
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                disabled={busy}
-                placeholder={PLAIN_EXAMPLE}
-                className="min-w-0 flex-1 font-mono"
-                value={draft}
-                aria-label={t('admin.access.add')}
-                aria-invalid={problem !== null}
-                aria-describedby={message === null ? undefined : `${id}-entry`}
-                onChange={(event) => {
-                  setDraft(event.target.value)
-                  setProblem(null)
-                }}
-                onKeyDown={onKeyDown}
-                // What's typed and left counts, so Save never drops it silently.
-                onBlur={() => {
-                  if (draft.trim() !== '') add()
-                }}
-              />
-              <UnavailableIf reason={draft.trim() === '' ? t('admin.patterns.typeFirst') : undefined}>
-                <Button type="button" variant="outline" disabled={busy} onClick={add}>
-                  {t('admin.patterns.add')}
-                </Button>
-              </UnavailableIf>
-            </div>
-            {message !== null && (
-              <p id={`${id}-entry`} role="alert" className="text-sm text-destructive">
-                {message}
-              </p>
+        <div className="flex items-center gap-3 rounded-lg bg-muted/50 px-4 py-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
+            <span id={onlyOwnId} className="font-medium">
+              {t('admin.access.onlyOwn')}
+            </span>
+            {onlyOwnReason !== undefined && (
+              <span id={`${onlyOwnId}-why`} className="text-xs text-muted-foreground">
+                {onlyOwnReason}
+              </span>
             )}
           </div>
+          <Switch
+            checked={onlyOwn && own !== undefined}
+            disabled={busy || own === undefined}
+            aria-labelledby={onlyOwnId}
+            aria-describedby={onlyOwnReason === undefined ? undefined : `${onlyOwnId}-why`}
+            onCheckedChange={chooseOnlyOwn}
+          />
         </div>
 
-        {rest !== undefined && <ul className="flex flex-col divide-y rounded-lg border">{row(rest, t('admin.access.everythingElse'))}</ul>}
+        <div className="flex flex-col">
+          <ColumnHeads />
+          {own !== undefined && (
+            <ul className="flex flex-col divide-y border-t">
+              {row(own, t('admin.access.own'), {
+                detail: domains !== null && domains.length > 0 ? <span dir="ltr">{domains.map((entry) => entry.domain).join(', ')}</span> : undefined,
+              })}
+            </ul>
+          )}
+
+          <Heading id={`${id}-services`}>{t('admin.access.services')}</Heading>
+          {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
+          <ul aria-labelledby={`${id}-services`} className="flex flex-col divide-y border-t">
+            {larger.map(serviceRow)}
+            {smaller.length > 0 && (
+              <li className="px-4 py-2">
+                <Disclosure
+                  defaultOpen={!following}
+                  label={
+                    <>
+                      {smaller.map(({ service }) => SERVICE_NAME[service]).join(', ')}
+                      {following && <span className="font-normal"> · {t('admin.access.followsEverythingElse')}</span>}
+                    </>
+                  }
+                >
+                  <ul className="-mx-4 flex flex-col divide-y">{smaller.map(serviceRow)}</ul>
+                </Disclosure>
+              </li>
+            )}
+          </ul>
+
+          <Heading id={`${id}-patterns`} hint={t('admin.access.patternsHint')}>
+            {t('admin.settings.access.entries')}
+          </Heading>
+          <ul aria-labelledby={`${id}-patterns`} className="flex flex-col divide-y border-t">
+            {patterns.map((rule) =>
+              row(rule, rule.match, {
+                name: (
+                  <span dir="ltr" className="font-mono text-xs break-all">
+                    {rule.match}
+                  </span>
+                ),
+                action: (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="text-muted-foreground hover:text-foreground pointer-coarse:size-11"
+                    disabled={busy}
+                    aria-label={t('admin.patterns.remove', { value: rule.match })}
+                    onClick={() => change((previous) => previous.filter((item) => item.match !== rule.match))}
+                  >
+                    <XIcon />
+                  </Button>
+                ),
+              }),
+            )}
+            <li className="flex flex-col gap-1.5 px-4 py-3">
+              <div className="flex gap-2">
+                <Input
+                  dir="ltr"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  disabled={busy}
+                  placeholder={PLAIN_EXAMPLE}
+                  className="min-w-0 flex-1 font-mono"
+                  value={draft}
+                  aria-label={t('admin.access.add')}
+                  aria-invalid={problem !== null}
+                  aria-describedby={message === null ? undefined : `${id}-entry`}
+                  onChange={(event) => {
+                    setDraft(event.target.value)
+                    setProblem(null)
+                  }}
+                  onKeyDown={onKeyDown}
+                  // What's typed and left counts, so Save never drops it silently.
+                  onBlur={() => {
+                    if (draft.trim() !== '') add()
+                  }}
+                />
+                <UnavailableIf reason={draft.trim() === '' ? t('admin.patterns.typeFirst') : undefined}>
+                  <Button type="button" variant="outline" disabled={busy} onClick={add}>
+                    {t('admin.patterns.add')}
+                  </Button>
+                </UnavailableIf>
+              </div>
+              {message !== null && (
+                <p id={`${id}-entry`} role="alert" className="text-sm text-destructive">
+                  {message}
+                </p>
+              )}
+            </li>
+          </ul>
+
+          {rest !== undefined && (
+            <>
+              <Heading>{t('admin.access.everythingElse')}</Heading>
+              <ul className="flex flex-col divide-y border-y">{row(rest, t('admin.access.everythingElse'), { name: t('admin.access.anyOther') })}</ul>
+            </>
+          )}
+        </div>
       </SettingCard>
     </form>
   )
 }
 
+/** The switch columns' widths, shared by the heads and every row so they line up. */
+const CELL = 'flex w-14 shrink-0 flex-col items-center gap-1'
+const ACTION = 'flex w-8 shrink-0 justify-center'
+
+/** Sign in and Add over the switch columns, for the eye; each switch carries its own name. */
+function ColumnHeads() {
+  const t = useT()
+  return (
+    <div aria-hidden="true" className="hidden items-end gap-1 px-4 pb-1.5 text-xs font-medium text-muted-foreground sm:flex">
+      <span className="flex-1" />
+      <span className={CELL}>{t('admin.access.signIn')}</span>
+      <span className={CELL}>{t('admin.access.addAccount')}</span>
+      <span className={ACTION} />
+    </div>
+  )
+}
+
+function Heading({ id, hint, children }: { id?: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5 px-4 pt-5 pb-2">
+      <h3 id={id} className="text-sm font-semibold">
+        {children}
+      </h3>
+      {hint !== undefined && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  )
+}
+
 interface RowProps {
+  /** The row's name in words, for its switches' names. */
+  label: string
+  /** The row's name as shown. */
   name: ReactNode
   /** A line under the name: the domains it covers. */
   detail?: ReactNode
-  choice: Choice
-  /** What is stored for the row, so "Sign in only" stays offered where it was chosen before. */
-  storedChoice: Choice | null
-  onChange: (choice: Choice) => void
-  /** This row would refuse the signed-in administrator. */
-  locked: boolean
+  rule: AccessRule
+  onTurn: (use: Use, on: boolean) => void
+  /** This row would refuse the signed-in administrator: the line saying so. */
+  locked: string | null
   disabled: boolean
-  /** Beside the choice: Remove. */
+  /** Both switches off and held, by the element that says why (a service that needs its set-up). */
+  held?: string
+  /** Sign in off and held, by the element that says why ("Only your domains can sign in"). */
+  signInHeld?: string
+  /** After the switches: Remove. */
   action?: ReactNode
   /** Under the row: a provider's sign-in set-up. */
   children?: ReactNode
 }
 
-/** One row: its name and what it covers, its choice beside it (under it when narrow), and anything it holds. */
-function AccessRow({ name, detail, choice, storedChoice, onChange, locked, disabled, action, children }: RowProps) {
+/** One row: its name and what it covers, its two switches beside it (under it when narrow), and anything it holds. */
+function AccessRow({ label, name, detail, rule, onTurn, locked, disabled, held, signInHeld, action, children }: RowProps) {
   const t = useT()
   const id = useId()
-  const choices: Choice[] = ['both', 'add', 'off']
-  // "Sign in only" is kept for a row set so before, never offered to a new one.
-  if (choice === 'signIn' || storedChoice === 'signIn') choices.splice(1, 0, 'signIn')
-  const items = choices.map((value) => ({ value, label: t(CHOICE_LABEL[value]) }))
+  const lockedId = `${id}-locked`
+  const cell = (use: Use, heading: string, heldBy: string | undefined) => (
+    <div className={CELL}>
+      {/* For the eye on a narrow screen, where the column heads are gone; the switch is named on its own. */}
+      <span aria-hidden="true" className="text-xs text-muted-foreground sm:hidden">
+        {heading}
+      </span>
+      <Switch
+        checked={heldBy === undefined && rule[use]}
+        disabled={disabled || heldBy !== undefined}
+        aria-label={t('admin.access.switchName', { row: label, use: heading })}
+        aria-invalid={use === 'signIn' && locked !== null}
+        aria-describedby={[heldBy, use === 'signIn' && locked !== null ? lockedId : undefined].filter(Boolean).join(' ') || undefined}
+        onCheckedChange={(on) => onTurn(use, on)}
+      />
+    </div>
+  )
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5 text-sm">
-          <span id={`${id}-name`} className="font-medium break-words">
-            {name}
-          </span>
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5 pe-2 text-sm">
+          <span className="font-medium break-words">{name}</span>
           {detail !== undefined && <span className="text-xs break-words text-muted-foreground">{detail}</span>}
         </div>
         <div className="flex items-center gap-1">
-          <Select
-            value={choice}
-            items={items}
-            disabled={disabled}
-            onValueChange={(value) => {
-              if (isChoice(value)) onChange(value)
-            }}
-          >
-            <SelectTrigger
-              aria-labelledby={`${id}-name`}
-              aria-invalid={locked}
-              aria-describedby={locked ? `${id}-locked` : undefined}
-              className="w-40"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {items.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {action}
+          {cell('signIn', t('admin.access.signIn'), held ?? signInHeld)}
+          {cell('addAccount', t('admin.access.addAccount'), held)}
+          <span className={ACTION}>{action}</span>
         </div>
       </div>
-      {locked && (
-        <p id={`${id}-locked`} className="text-sm text-destructive">
-          {t('admin.settings.locksYouOut')}
+      {locked !== null && (
+        <p id={lockedId} className="text-sm text-destructive">
+          {locked}
         </p>
       )}
       {children}

@@ -154,31 +154,30 @@ function AdminNote({ text }: { text: string }) {
   )
 }
 
-/** What going without a provider's sign-in page costs: Microsoft's accounts can't be used, Google's only with app passwords. */
-function NotSetUpNote({ provider }: { provider: SignInProvider }) {
+/**
+ * What going without a provider's sign-in page costs, and Set up now: Microsoft's accounts can't be used at all,
+ * Google's only with app passwords. Without `onSetUp` the server doesn't offer the set-up, and Set up now says so.
+ */
+function SetUpLine({ provider, id, onSetUp }: { provider: SignInProvider; id: string; onSetUp?: () => void }) {
   const t = useT()
-  return <p className="text-xs text-muted-foreground">{t(provider === 'microsoft' ? 'admin.access.microsoftNotSetUp' : 'admin.access.googleNotSetUp')}</p>
+  return (
+    <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+      <span id={id}>{t(provider === 'microsoft' ? 'admin.access.needsMicrosoft' : 'admin.access.appPasswordsOnly')}</span>
+      <UnavailableIf reason={onSetUp === undefined ? t('admin.providers.unavailable') : undefined}>
+        <Button type="button" variant="link" size="xs" className="h-auto p-0 text-xs underline" onClick={onSetUp}>
+          {t('admin.access.setUpNow')}
+        </Button>
+      </UnavailableIf>
+    </p>
+  )
 }
 
-/** Google or Microsoft sign-in on a server that doesn't offer it: Set up shown, disabled, with why. */
-export function ProviderUnavailable({ provider, inUse }: { provider: SignInProvider; inUse: boolean }) {
+/** Google or Microsoft sign-in on a server that doesn't offer it: why the row is limited, Set up now disabled. */
+export function ProviderUnavailable({ provider, reasonId }: { provider: SignInProvider; reasonId: string }) {
   const t = useT()
-  const id = useId()
-  const name = t(PROVIDER_NAME[provider])
   return (
-    <div role="group" aria-label={t('admin.external.providerTitle', { provider: name })} className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <StatusBadge tone="neutral">{t('admin.external.notSetUp')}</StatusBadge>
-        <span className="ms-auto flex items-center gap-2">
-          <span id={`${id}-unavailable`} className="text-xs text-muted-foreground">
-            {t('admin.providers.unavailable')}
-          </span>
-          <Button type="button" variant="outline" size="sm" disabled aria-describedby={`${id}-unavailable`}>
-            {t('admin.providers.setUp')}
-          </Button>
-        </span>
-      </div>
-      {inUse && <NotSetUpNote provider={provider} />}
+    <div role="group" aria-label={t('admin.external.providerTitle', { provider: t(PROVIDER_NAME[provider]) })}>
+      <SetUpLine provider={provider} id={reasonId} />
     </div>
   )
 }
@@ -212,10 +211,11 @@ interface GuideStep {
 }
 
 /**
- * A provider's sign-in page on its row: whether it is set up, Set up or Change opening the wizard in a dialog,
- * Remove for a set-up made here, and its details. `inUse`: the row lets its accounts in, so not being set up matters.
+ * A provider's sign-in page on its row. Not set up: why the row is limited, with Set up now opening the wizard in a
+ * dialog. Set up: Change, Remove for a set-up made here, and its details. `reasonId` names the why line, which the
+ * row's switches point at.
  */
-export function ProviderCard({ settings, reloading, onChanged, inUse }: { settings: AdminProvider; reloading: boolean; onChanged: () => void; inUse: boolean }) {
+export function ProviderCard({ settings, reloading, onChanged, reasonId }: { settings: AdminProvider; reloading: boolean; onChanged: () => void; reasonId: string }) {
   const t = useT()
   const id = useId()
   const notify = useNotify()
@@ -356,11 +356,7 @@ export function ProviderCard({ settings, reloading, onChanged, inUse }: { settin
   ]
   // Only a set-up stored here can be removed; any other is what the server starts with.
   const removable = settings.source === 'dashboard'
-  const sourceBadge = (
-    <StatusBadge tone={settings.configured ? 'good' : 'neutral'}>
-      {settings.configured ? t('admin.providers.isSetUp') : t('admin.external.notSetUp')}
-    </StatusBadge>
-  )
+  const sourceBadge = <StatusBadge tone="good">{t('admin.providers.isSetUp')}</StatusBadge>
 
   const typedClientId = clientId.trim()
   const note = typedClientId === '' ? null : adminNote(settings.provider, typedClientId, tenant, t)
@@ -893,16 +889,22 @@ export function ProviderCard({ settings, reloading, onChanged, inUse }: { settin
 
   return (
     <div role="group" aria-label={t('admin.external.providerTitle', { provider: name })} className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {sourceBadge}
-        <span className="ms-auto flex flex-wrap items-center gap-2">
-          {removable && remove}
-          <Button type="button" variant="outline" size="sm" onClick={() => openWizard(settings.configured ? 'save' : 'start')}>
-            {settings.configured ? t('admin.providers.change') : t('admin.providers.setUp')}
-          </Button>
-        </span>
-      </div>
-      {!settings.configured && inUse && <NotSetUpNote provider={settings.provider} />}
+      {settings.configured ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {sourceBadge}
+          <span className="ms-auto flex flex-wrap items-center gap-2">
+            {removable && remove}
+            <Button type="button" variant="outline" size="sm" onClick={() => openWizard('save')}>
+              {t('admin.providers.change')}
+            </Button>
+          </span>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <SetUpLine provider={settings.provider} id={reasonId} onSetUp={() => openWizard('start')} />
+          {removable && <span className="ms-auto">{remove}</span>}
+        </div>
+      )}
       {!nothingSet && (
         <Disclosure label={t('admin.external.details')}>
           <div className="flex flex-col gap-4">
