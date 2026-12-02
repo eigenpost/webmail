@@ -180,12 +180,12 @@ function AssistantsCard({
           label={title}
           anyLabel={t('admin.settings.assistants.anyone')}
           value={{ allow: value.allow, block: value.block }}
-          onChange={(lists) => setValue({ ...value, ...lists })}
+          onChange={(lists) => setValue((previous) => ({ ...previous, ...lists }))}
           only={only}
           onOnlyChange={setOnly}
           onRefusedChange={(list, entry) => setRefused((previous) => ({ ...previous, [list]: entry }))}
           disabled={busy}
-          off={{ label: t('admin.settings.assistants.noOne'), on: value.enabled, onChange: (enabled) => setValue({ ...value, enabled }) }}
+          off={{ label: t('admin.settings.assistants.noOne'), on: value.enabled, onChange: (enabled) => setValue((previous) => ({ ...previous, enabled })) }}
         />
       </SettingCard>
     </form>
