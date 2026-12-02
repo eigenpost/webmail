@@ -65,8 +65,9 @@ on the next `PUT`.
 
 A failed MX lookup (other than "no such domain") counts as no service, so DNS trouble never shuts anyone out.
 
-These rules add to the sign-in and add-account lists, never replace them: an address must pass both. Turning one
-off never signs anyone out or removes an account already added; it takes effect at the next sign-in or add.
+With a stored [`access`](access.md) setting, these rules are its `service:` rules and the most specific rule decides; without one, they are read into it as in [access.md](access.md#older-values). Turning one
+off never removes an account already added; a person it now refuses to sign in is signed out on their next request,
+as the rules do for everyone ([access.md](access.md#where-it-applies)).
 
 ## Where it applies
 
@@ -100,32 +101,8 @@ is a webmail action and doesn't happen there.
 
 ## When the lists already decide
 
-The sign-in and add-account lists can rule a whole service out: a list whose `allow` is not empty and holds only
-plain domains and addresses (no `*` in them), none of whose domains belongs to the service (by its domains, and
-MX for Google and Microsoft), admits none of its addresses; a `block` holding `*` refuses every one. (Blocking
-some of a service's domains doesn't rule it out: its other domains, and for Google and Microsoft any company
-domain they host, still pass.) Then:
-
-- `GET /api/v1/auth/options` leaves the provider out of `signIn` (sign-in lists) or `addAccount` (add-account
-  lists), so its button is disabled with "Not available here" / "Turned off by your administrator";
-- `GET /api/v1/admin/settings/externalAccounts/effect` → `{services: {<service>: {signIn: bool, addAccount:
-  bool}}}`, every service in table order: false where the lists rule it out whatever its rule says, so the admin
-  app can say so.
-
-MX answers are cached as discovery's are; a failed lookup counts as not the service.
-
-### Test vectors
-
-| Sign-in `allow` | `block` | MX of `example.org` | Google may sign in |
-|---|---|---|---|
-| (empty) | (empty) | — | yes |
-| `example.org` | (empty) | `mail.example.org` | no |
-| `example.org` | (empty) | `aspmx.l.google.com` | yes |
-| `example.org`, `gmail.com` | (empty) | `mail.example.org` | yes |
-| `alice@gmail.com` | (empty) | — | yes |
-| `*.example.org` | (empty) | — | yes |
-| (empty) | `gmail.com` | — | yes (Workspace domains still pass) |
-| (empty) | `*` | — | no |
+Replaced by [access.md](access.md): a service's rule decides only where no more specific rule covers the
+address, and `GET /api/v1/auth/options` follows the rules as described there.
 
 ## Admin app
 

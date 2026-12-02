@@ -34,6 +34,7 @@ default. `400 invalid_request` with `field`. Changes apply within a second, no r
 | `assistants` | `{enabled, allow: [pattern], block: [pattern]}` |
 | `mailServers` | `{default: server \| null, domains: [{domain, server}]}`, server `{imap: {host, port, tls}, smtp: {host, port, tls}, sieve: {host, port, tls} \| null}` |
 | `externalAccounts` | `{services: {<service>: {signIn, addAccount}}}` (booleans), as in [external-accounts.md](external-accounts.md#the-setting) |
+| `access` | `{rules: [{match, signIn, addAccount}]}`, as in [access.md](access.md); once stored it alone decides who may sign in and be added, over `signIn`, `addAccount` and `externalAccounts` |
 | `webmail` | `{url}` (absolute `https`, `http` only for `localhost`) |
 | `systemMail` | `{address, smtp: {host, port, tls}, username, passwordSet}`; `PUT` takes `password` (omitted keeps the stored one), never answers it |
 | `POST settings/systemMail/test` | the same body as `PUT` (all optional: what is left out comes from the setting in force) → `204` once a test message to the signed-in administrator's address was accepted; `422 system_mail_failed` with `stage: "connect"\|"tls"\|"auth"\|"send"` and a plain `message`; `400 invalid_request` with `field` for a body that fails validation; `429 too_many_attempts` with `Retry-After` past 5 tests a minute per administrator (each sends real mail). Nothing is saved |

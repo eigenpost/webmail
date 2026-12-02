@@ -61,9 +61,9 @@ Bulk actions answer `200` with one result per target. A failed target's `error` 
 | `too_many_attempts` | 429 | A sign-in, two-factor, forgotten-password or password-check limit is reached; with `Retry-After` |
 | `wrong_address` | 403 | The mailbox's domain signs in at its own address; carries `signInAt` |
 | `administrator_required` | 403 | An administrator route called by someone else |
-| `account_not_allowed` | 403 | Adding a mailbox the add-account lists refuse |
+| `account_not_allowed` | 403 | Adding a mailbox the add-account lists, or the [access rules](access.md), refuse |
 | `external_account_off` | 403 | Adding an account of an external service an administrator turned off for adding; carries `service` |
-| `signin_locks_you_out` | 422 | Saving sign-in lists that would refuse the administrator saving them; carries `field` |
+| `signin_locks_you_out` | 422 | Saving sign-in lists or [access rules](access.md) that would refuse the administrator saving them; carries `field` |
 | `verification_required` | 403 | An action that needs a `grant` got none or an invalid one |
 | `primary_account_immutable` | 400 | Removing the primary account |
 | `invalid_account` | 422 | Connection details failed the live check, or a secret was sent for a protocol the account has no settings for |

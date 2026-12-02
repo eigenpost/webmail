@@ -1,0 +1,106 @@
+# Who may use this webmail
+
+One set of rules decides, for every address, whether it may **sign in** to the webmail and whether it may be
+**added** as another account. It replaces reading the sign-in lists, the add-account lists and the outside
+services' rules ([external-accounts.md](external-accounts.md)) side by side: those are still read from the
+operator file and older stored values, as rules ([Older values](#older-values)).
+
+## The setting
+
+A settings key ([setup-and-settings.md](setup-and-settings.md#settings-administrators)), `access`, with the usual
+`{value, source, fileSet}`, `PUT` and `DELETE`:
+
+```json
+{"rules": [
+  {"match": "own", "signIn": true, "addAccount": true},
+  {"match": "service:google", "signIn": false, "addAccount": true},
+  {"match": "alice@example.net", "signIn": true, "addAccount": true},
+  {"match": "*", "signIn": false, "addAccount": false}
+]}
+```
+
+| `match` | Covers |
+|---|---|
+| `own` | the domains the bundled mail server serves (only with a bundled server) |
+| `service:<service>` | the addresses of one outside service, recognised as in [external-accounts.md](external-accounts.md#the-services) |
+| a pattern | `example.com`, `*.example.org`, `alice@example.net`, as in [server-config.md](server-config.md#test-vectors-address-patterns) |
+| `*` | every address no other rule covers ("Everything else") |
+
+`signIn` and `addAccount` are booleans. **`GET`** always answers, in this order: `own` (with a bundled server),
+every service in the table order of external-accounts.md, the pattern rules in their stored order, then `*`; a
+built-in rule not stored has both true. **`PUT`** takes any rules; a built-in rule left out takes both true.
+`400 invalid_request` with `field: "rules[i]"` for a pattern that doesn't parse, an unknown service, `own` without
+a bundled server, `*` written as a pattern other than the last built-in, or a `match` given twice (patterns
+compared lower-cased). `DELETE` drops the stored rules, back to [Older values](#older-values). Activity:
+`settings.access`.
+
+## Which rule decides
+
+Every rule covering the address is looked at; the most specific decides each use:
+
+1. an address without `*` (`alice@example.net`)
+2. an address with `*` (`a*@example.net`); `*@example.net` counts as the domain `example.net`
+3. a domain without `*`, and `own` for each of its domains
+4. a domain with `*` (`*.example.org`)
+5. a service
+6. `*`
+
+Between rules equally specific, the one refusing the use wins. A value that is not an address (an older IMAP
+username) is covered by `*` alone. A service is recognised by its domains, and Google and Microsoft also by MX,
+looked up only when a service rule could decide (no rule of levels 1–4 covers the address) and that service's
+rule differs from the `*` rule. A failed MX lookup counts as not the service at sign-in and adding; on a request
+from someone already signed in it never signs them out.
+
+### Test vectors
+
+Rules: `own` (serves `example.org`) both; `service:google` add only; `example.net` both; `bob@example.org` off;
+`*` off. `example.com`'s MX is Google's; `example.edu`'s is not.
+
+| Address | Sign in | Add | Decided by |
+|---|---|---|---|
+| alice@example.org | yes | yes | `own` |
+| Alice@Example.ORG | yes | yes | `own` |
+| bob@example.org | no | no | `bob@example.org` |
+| alice@sub.example.org | no | no | `*` |
+| alice@example.net | yes | yes | `example.net` |
+| alice@gmail.com | no | yes | `service:google` |
+| alice@example.com | no | yes | `service:google` (MX) |
+| alice@example.edu | no | no | `*` |
+| alice (not an address) | no | no | `*` |
+
+Added rule `example.com` both: alice@example.com signs in and adds (level 3 beats the service). Added rule
+`example.org` off beside `own`: alice@example.org is refused both (equal level, refusal wins).
+
+## Where it applies
+
+As the lists did: password sign-in (`401 invalid_credentials`), provider sign-in, adding an account (`403
+account_not_allowed`; `403 external_account_off` with `service` when a service rule decided), and a signed-in
+person whose address the rules now refuse to sign in is signed out on their next request
+([accounts.md](accounts.md#refused-users)). `GET /api/v1/auth/options` lists in `signIn` (and `addAccount`) a
+provider set up here when its service rule allows that use, or a rule of levels 1–4 allowing it covers one of the
+service's domains (by the table, or by MX for a domain rule without `*`); on the admin app `signIn` stays `[]`.
+
+**Not locking oneself out:** a `PUT access` whose rules would refuse sign-in to the administrator saving it
+answers `422 signin_locks_you_out` with `field: "rules[i]"`, the rule that decides, and saves nothing.
+
+**Brands:** a pattern rule naming a plain domain with `signIn` true can be branded, as a plain domain in
+`signIn.allow` could.
+
+## Older values
+
+Without a stored `access`, the rules in force are read from the stored or file `signIn`, `addAccount` and
+`externalAccounts`, and `GET` answers them (`source` that of the newest of the three):
+
+- `*`: a use is on when its list's `allow` is empty and its `block` has no `*`;
+- `own` (with a bundled server): both on, as before;
+- each pattern of `allow` or `block` of either list, once, in that order: a use is on when the pattern is in that
+  list's `allow` (or the `allow` is empty), and not in its `block`;
+- each service: its rule.
+
+A stored `access` alone decides; `signIn`, `addAccount` and `externalAccounts` are still accepted (setup writes
+`signIn`) and apply again after `DELETE access`. Read this way, the rules decide as the lists did except where the
+older reading was "a block entry always wins" or "the lists and the service must both allow": now the more
+specific rule decides (an allowed `alice@example.org` beside a blocked `example.org`, or an allowed `example.com`
+hosted at Google with Google's sign-in off, now pass).
+
+`GET /api/v1/admin/settings/externalAccounts/effect` is gone: nothing else decides beside the rules.

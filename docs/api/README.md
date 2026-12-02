@@ -26,6 +26,7 @@ the app manifest, icons) are in [pages-and-branding.md](pages-and-branding.md).
 | [assistants.md](assistants.md) | Assistant connections in Settings, and signing in from a web assistant |
 | [mcp.md](mcp.md) | The MCP endpoint assistants call: its tools, results, refusals and limits |
 | [administration.md](administration.md) | The administrators' dashboard: domains, mailboxes, addresses, aliases, brands and Google and Microsoft set-up on the bundled mail server |
+| [access.md](access.md) | Who may sign in and who may be added: one set of rules over own domains, outside services, addresses and everything else |
 | [external-accounts.md](external-accounts.md) | Mail services outside the install (Google, Microsoft, Yahoo and others): which may sign in where, and which may be added |
 | [setup-and-settings.md](setup-and-settings.md) | Setup in the browser on first start, the settings that replace the operator file, and keys |
 | [moving-in.md](moving-in.md) | Copying another IMAP server's mailboxes, contacts and passwords into the bundled mail server |
