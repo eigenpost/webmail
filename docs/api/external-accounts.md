@@ -74,9 +74,10 @@ off never signs anyone out or removes an account already added; it takes effect 
   `{forgotPassword, providers, signIn, addAccount}`. `providers` stays the services set up to sign in through
   their page (`["google", "microsoft"]` or fewer); `signIn` lists those of `providers` that may sign in here
   (always `[]` on the admin app); `addAccount` lists those of `providers` that may be added.
-- **Sign-in screen:** both buttons always show. A provider not in `providers` is disabled with "Not set up on this
-  server"; one in `providers` but not in `signIn`, with "Not available here". An address recognised for such a
-  provider keeps the password field, as today.
+- **Sign-in screen:** shows only the buttons of `signIn`; one that can't be used here isn't shown at all (whether
+  a service is set up or allowed is the administrator's business, shown in the admin app, not to people signing
+  in). With none, there is no "or" line either. An address recognised for a provider not in `signIn` keeps the
+  password field.
 - **Add-account dialog:** a provider not in `providers` is disabled with "Not set up on this server"; one in
   `providers` but not in `addAccount`, with "Turned off by your administrator".
 - **The server enforces it** whatever the page shows:

@@ -1,7 +1,7 @@
 /**
- * "Continue with Google" and "Continue with Microsoft"; a press starts that provider's flow. Both
- * always show: one that can't be used here (not set up, or limited by an administrator) is disabled
- * with the reason, not hidden.
+ * "Continue with Google" and "Continue with Microsoft"; a press starts that provider's flow. Where an
+ * account is being added, both show, one that can't be used disabled with the reason; the sign-in page
+ * shows only the usable ones, since why one isn't offered is the administrator's business.
  */
 import type { ComponentProps } from 'react'
 import { Button } from '@imapio/ui/components/button'
@@ -79,12 +79,16 @@ export interface ProviderButtonsProps {
   intent: ProviderIntent
   email?: string
   disabled?: boolean
+  /** Leaves out the providers that can't be used instead of disabling them (the sign-in page). */
+  hideUnavailable?: boolean
 }
 
-/** Both providers' buttons, full width under an "or" line; one that can't be used here is disabled. */
-export function ProviderButtons({ reasonFor, intent, email, disabled }: ProviderButtonsProps) {
+/** The providers' buttons, full width under an "or" line; one that can't be used is disabled or left out. */
+export function ProviderButtons({ reasonFor, intent, email, disabled, hideUnavailable = false }: ProviderButtonsProps) {
   const t = useT()
   if (reasonFor === null) return null
+  const shown = hideUnavailable ? SIGN_IN_PROVIDERS.filter((provider) => reasonFor(provider) === undefined) : SIGN_IN_PROVIDERS
+  if (shown.length === 0) return null
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -92,7 +96,7 @@ export function ProviderButtons({ reasonFor, intent, email, disabled }: Provider
         {t('auth.provider.or')}
         <span className="h-px flex-1 bg-border" />
       </div>
-      {SIGN_IN_PROVIDERS.map((provider) => {
+      {shown.map((provider) => {
         const reason = reasonFor(provider)
         return (
           <div key={provider} className="flex flex-col gap-1">

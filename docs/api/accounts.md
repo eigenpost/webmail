@@ -94,10 +94,10 @@ address with an XOAUTH2 login before any user or account is stored. Grants and t
 No credentials needed; same sign-in rate limit as login. `provider` is `null` when the address isn't recognised;
 `configured` says whether the operator set that provider up. The answer never says whether an Imapio user exists.
 
-The sign-in screen and the add-account dialog always show both buttons. A provider the operator didn't set up is
-shown **disabled**, with the reason "Not set up on this server"; one an administrator limited, as
-[external-accounts.md](external-accounts.md#where-it-applies) says. An address recognised for an unconfigured
-provider keeps the password field and shows that provider's disabled button with the reason.
+The sign-in screen shows only the providers that may sign in there; the add-account dialog always shows both, a
+provider that can't be added there **disabled** with its reason ("Not set up on this server", or as
+[external-accounts.md](external-accounts.md#where-it-applies) says). An address recognised for a provider that
+can't be used keeps the password field.
 
 When no provider is configured, only known domains are recognised and DNS isn't asked.
 

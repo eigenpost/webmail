@@ -191,6 +191,7 @@ export function LoginForm({
             <div className="mt-4">
               <ProviderButtons
                 reasonFor={(provider) => signInReason(provider, options)}
+                hideUnavailable
                 intent="signin"
                 email={form.email}
                 disabled={submitting}
