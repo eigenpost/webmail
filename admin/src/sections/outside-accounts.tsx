@@ -378,7 +378,7 @@ function PresetChoice({
   const unavailable = (preset: Preset) =>
     (PRESET_RULE[preset].signIn && ruledOut.signIn) || (PRESET_RULE[preset].addAccount && ruledOut.addAccount)
   const reasons = (['signIn', 'addAccount'] as const).filter((use) => ruledOut[use])
-  const describedBy = [offlineReason !== null ? `${id}-reason` : null, reasons.length > 0 ? `${id}-ruled-out` : null]
+  const describedBy = [offlineReason !== undefined ? `${id}-reason` : null, reasons.length > 0 ? `${id}-ruled-out` : null]
     .filter((part) => part !== null)
     .join(' ')
 
@@ -396,12 +396,12 @@ function PresetChoice({
           describedBy={describedBy === '' ? undefined : describedBy}
           stack
           value={chosen}
-          disabled={busy || offlineReason !== null}
+          disabled={busy || offlineReason !== undefined}
           options={PRESETS.map((preset) => ({ value: preset, label: t(PRESET_LABEL[preset]), disabled: unavailable(preset) }))}
           onChange={choose}
         />
         {chosen === null && <span className="text-sm text-muted-foreground">{t('admin.external.preset.custom')}</span>}
-        {offlineReason !== null && (
+        {offlineReason !== undefined && (
           <span id={`${id}-reason`} className="text-xs text-muted-foreground">
             {offlineReason}
           </span>

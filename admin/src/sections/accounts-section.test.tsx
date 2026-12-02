@@ -57,6 +57,12 @@ async function open(user: ReturnType<typeof setup>, name: string) {
 }
 
 describe('Accounts: outside accounts', () => {
+  it('lets the preset be chosen while online', async () => {
+    vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' }), provider({ provider: 'microsoft' })])
+    renderPage(<AccountsSection />, '/accounts')
+    expect(await screen.findByRole('radio', { name: 'Sign in and add' })).toBeEnabled()
+  })
+
   it('folds a provider not set up to its name and Set up; one the server lacks shows Set up disabled, with why', async () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' })])
