@@ -696,5 +696,6 @@
   "admin.import.mailboxesNeeded": "Mindestens ein Postfach eingeben",
   "admin.import.tooMany": "Höchstens {{max}} Postfächer",
   "admin.import.listedTwice": "{{address}} ist doppelt aufgeführt",
-  "admin.import.rowPasswordNeeded": "Passwort für {{address}} eingeben"
+  "admin.import.rowPasswordNeeded": "Passwort für {{address}} eingeben",
+  "admin.providers.isSetUp": "Bereit"
 }

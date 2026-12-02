@@ -1,4 +1,4 @@
-/** External accounts: every service with its switch; Google and Microsoft with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then check; Remove. */
+/** External accounts: every service a row opening its own dialog; Google's and Microsoft's hold their sign-in set-up with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then check; Remove. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -45,12 +45,15 @@ beforeEach(() => {
 })
 
 function card(name: string) {
-  return screen.getByRole('heading', { name }).closest('[data-slot=card]') as HTMLElement
+  return screen.getByRole('region', { name: `Sign in with ${name}` })
 }
 
-async function findCard(name: string) {
-  await screen.findByRole('heading', { name })
-  return card(name)
+/** Opens a service's dialog from its row; its sign-in set-up is in it. */
+async function open(user: ReturnType<typeof setup>, name: string) {
+  await user.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }))
+  const dialog = await screen.findByRole('dialog', { name })
+  await within(dialog).findByRole('region', { name: `Sign in with ${name}` })
+  return dialog
 }
 
 describe('External accounts', () => {
@@ -58,11 +61,14 @@ describe('External accounts', () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' })])
     renderPage(<ProvidersSection />, '/providers')
-    await screen.findByRole('heading', { name: 'Google' })
-    expect(within(card('Google')).queryByLabelText('Client ID')).not.toBeInTheDocument()
+    const microsoftDialog = await open(user, 'Microsoft')
     const microsoft = within(card('Microsoft')).getByRole('button', { name: 'Set up' })
     expect(microsoft).toBeDisabled()
     expect(microsoft).toHaveAccessibleDescription('Not offered by this server')
+    await user.click(within(microsoftDialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Microsoft' })).not.toBeInTheDocument())
+    await open(user, 'Google')
+    expect(within(card('Google')).queryByLabelText('Client ID')).not.toBeInTheDocument()
     await user.click(within(card('Google')).getByRole('button', { name: 'Set up' }))
     // The wizard opens in a dialog at the first step; someone with a client already goes straight to pasting it.
     const dialog = await screen.findByRole('dialog', { name: 'Set up Google' })
@@ -76,7 +82,8 @@ describe('External accounts', () => {
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google', source: 'file', configured: true, clientId: 'abc' })])
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
     renderPage(<ProvidersSection />, '/providers')
-    await user.click(await screen.findByRole('button', { name: 'Change' }))
+    await open(user, 'Google')
+    await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
     const test = await within(dialog).findByRole('button', { name: 'Test' })
     expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
@@ -95,7 +102,8 @@ describe('External accounts', () => {
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
     vi.mocked(putProvider).mockRejectedValue(new ApiError({ status: 422, code: 'provider_test_failed', message: 'refused', problem: 'secret' }))
     renderPage(<ProvidersSection />, '/providers')
-    await user.click(await screen.findByRole('button', { name: 'Change' }))
+    await open(user, 'Google')
+    await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
     await user.type(await within(dialog).findByLabelText('Client secret'), 'wrong')
     await user.click(within(dialog).getByRole('button', { name: 'Test' }))
@@ -111,7 +119,7 @@ describe('External accounts', () => {
       .mockResolvedValueOnce([provider({ provider: 'microsoft' })])
       .mockResolvedValue([provider({ provider: 'microsoft', source: 'file', configured: true, clientId: 'def', tenant: 'common' })])
     renderPage(<ProvidersSection />, '/providers')
-    await screen.findByRole('heading', { name: 'Microsoft' })
+    await open(user, 'Microsoft')
     await user.click(within(card('Microsoft')).getByRole('button', { name: 'Set up' }))
     const dialog = await screen.findByRole('dialog', { name: 'Set up Microsoft' })
     await user.click(within(dialog).getByRole('radio', { name: 'One command' }))
@@ -131,9 +139,10 @@ describe('External accounts', () => {
       provider({ provider: 'google', source: 'dashboard', configured: true, clientId: 'abc', secretSetAt: '2026-11-01T10:00:00Z' }),
     ])
     renderPage(<ProvidersSection />, '/providers')
-    await user.click(await within(await findCard('Google')).findByRole('button', { name: 'Details' }))
+    await open(user, 'Google')
+    await user.click(within(card('Google')).getByRole('button', { name: 'Details' }))
     expect(await screen.findByText(/^Set on /)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Change' }))
+    await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     expect(await screen.findByRole('button', { name: 'Replace' })).toBeInTheDocument()
   })
 
@@ -145,11 +154,14 @@ describe('External accounts', () => {
     ])
     vi.mocked(deleteProvider).mockResolvedValue(undefined)
     renderPage(<ProvidersSection />, '/providers')
-    await screen.findByRole('heading', { name: 'Microsoft' })
+    const microsoftDialog = await open(user, 'Microsoft')
     const microsoftRemove = within(card('Microsoft')).getByRole('button', { name: 'Remove…' })
     expect(microsoftRemove).toBeDisabled()
     expect(microsoftRemove).toHaveAccessibleDescription('From the server file')
+    await user.click(within(microsoftDialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Microsoft' })).not.toBeInTheDocument())
 
+    await open(user, 'Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Remove…' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove Google sign-in settings?' })
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }))

@@ -1,20 +1,21 @@
 /**
  * The admin app's External accounts page: every mail service outside this install whose accounts people
- * may use here, each on by default, with where its accounts may sign in and whether they may be added,
- * saved one service at a time. Google and Microsoft sign-in is also set up from here, as numbered
- * steps: open the provider's console, copy the redirect addresses into it, paste the client id and
- * secret (and Microsoft's tenant) back, test, then save. Save waits for a passing test; a refused id or
- * secret is named on its field. The last step is a note to copy for each client's IT administrator, who
- * allows the app in their organization. A provider shows whether it is set up, its settings and the note
- * folded under Details, and the steps under Change. The secret is write-only: once set, the card says when, with Replace. Every button
- * that can't be used says why beside it.
+ * may use here, one row each with what its accounts may do, the Access lists counted. A row opens the
+ * service's dialog: whether its accounts can sign in and be added, each switch disabled with its reason where
+ * the sign-in or add-account list already rules it out, saved for that service alone; closing with changes
+ * asks first.
+ *
+ * Google's and Microsoft's dialogs also hold their sign-in set-up, as numbered steps in a dialog of its own:
+ * open the provider's console, copy the redirect addresses into it, paste the client id and secret (and
+ * Microsoft's tenant) back, test, then save. Save waits for a passing test; a refused id or secret is named on
+ * its field. The last step is a note to copy for each client's IT administrator, who allows the app in their
+ * organization. The secret is write-only: once set, the block says when, with Replace.
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRightIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
+import { Link } from 'react-router'
+import { ArrowRightIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
 import { AdminListSkeleton, AdminLoadError, ConfirmDialog, CopyButton, Disclosure, Facts, Page, PageHeader, Segmented, StatusBadge } from '@/sections/admin-shared'
 import { RowMenu, UnavailableItem } from '@/data-table'
-import { ChipPicker } from '@/chip-picker'
-import { useDomains } from '@/domains-state'
 import { useSettingSave } from '@/sections/settings-save'
 import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import {
@@ -27,7 +28,7 @@ import {
   AlertDialogTitle,
 } from '@imapio/ui/components/alert-dialog'
 import { Button, buttonVariants } from '@imapio/ui/components/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@imapio/ui/components/card'
+import { Card } from '@imapio/ui/components/card'
 import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
@@ -39,14 +40,22 @@ import { useOfflineReason } from '@/offline'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
-import { ApiError, deleteProvider, getSettings, listProviders, putProvider, resetSetting, testProvider } from '@imapio/api'
+import {
+  ApiError,
+  deleteProvider,
+  getExternalAccountsEffect,
+  getSettings,
+  listProviders,
+  putProvider,
+  resetSetting,
+  testProvider,
+} from '@imapio/api'
 import type {
   AdminProvider,
   AdminSettingSource,
   ExternalAccountsSetting,
   ExternalService,
   ExternalServiceRule,
-  ExternalSignInMode,
   ProviderProblem,
   ProviderSettings,
   Setting,
@@ -74,7 +83,6 @@ type TenantChoice = 'common' | 'organizations' | 'id'
 /** The field a failed Test or Save names. */
 type FieldProblem = 'client_id' | 'secret' | 'directoryId'
 
-/** What Test and Save send: Microsoft's shared tenants also need the app's own directory, for the test only. */
 
 /** The note for a client's IT administrator, which allows the app in their organization. */
 function adminNote(provider: SignInProvider, clientId: string, tenant: string | null, t: Translate): string {
@@ -176,9 +184,15 @@ export function ProvidersSection() {
   const t = useT()
   const settings = useAdminLoad(getSettings)
   const providers = useAdminLoad(listProviders)
+  // What the Access lists leave of each service. An older server without the route, or a failed load, adds nothing.
+  const effect = useAdminLoad(getExternalAccountsEffect)
   // A save or reset answers the setting as it now stands; it stands in for the loaded one from then on.
   const [current, setCurrent] = useState<Setting<ExternalAccountsSetting> | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
+  const [opened, setOpened] = useState<ExternalService | null>(null)
+  // The dialog keeps showing its service while it closes; each opening starts it afresh from what is stored.
+  const [shown, setShown] = useState<ExternalService>('google')
+  const [openings, setOpenings] = useState(0)
   const setting = current ?? settings.data?.externalAccounts ?? null
   const error = settings.error ?? providers.error
 
@@ -190,6 +204,11 @@ export function ProvidersSection() {
 
   const title = t('admin.section.providers')
   const resetText: TranslationKey = setting?.fileSet ? 'admin.settings.resetToFile' : 'admin.settings.resetToDefault'
+  const rules = setting === null ? null : rulesOf(setting.value)
+  const lists = (service: ExternalService) => ({
+    signIn: effect.data?.services[service]?.signIn !== false,
+    addAccount: effect.data?.services[service]?.addAccount !== false,
+  })
 
   return (
     <Page width="form">
@@ -220,26 +239,67 @@ export function ProvidersSection() {
           }}
         />
       )}
-      {(setting === null || providers.data === null) && error === null && <AdminListSkeleton rows={4} />}
+      {(rules === null || providers.data === null) && error === null && <AdminListSkeleton rows={4} />}
 
-      {setting !== null && providers.data !== null && (
-        <div className="flex flex-col gap-4">
-          {EXTERNAL_SERVICES.map((service) => {
-            const rule = setting.value.services[service] ?? DEFAULT_RULE
-            return (
-              <ServiceCard
-                // A save elsewhere on the page leaves this card's unsaved changes alone; its own fresh value starts it over.
-                key={`${service}-${JSON.stringify(rule)}`}
-                service={service}
-                rule={rule}
-                providers={providers.data ?? []}
-                reloadingProviders={providers.loading}
-                onProvidersChanged={providers.reload}
-                onSaved={setCurrent}
-              />
-            )
-          })}
-        </div>
+      {rules !== null && providers.data !== null && (
+        <>
+          <Card className="overflow-hidden py-0">
+            <ul className="flex flex-col divide-y">
+              {EXTERNAL_SERVICES.map((service) => {
+                const rule = rules[service]
+                const open = lists(service)
+                const signIn = rule.signIn && open.signIn
+                const add = rule.addAccount && open.addAccount
+                const provider = isSignInProvider(service) ? providers.data?.find((item) => item.provider === service) : undefined
+                const notSetUp = isSignInProvider(service) && provider?.configured !== true
+                const name = SERVICE_NAME[service]
+                const hosted = isSignInProvider(service) ? t('admin.external.hosted', { provider: name }) : null
+                return (
+                  <li key={service}>
+                    <button
+                      type="button"
+                      className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-start outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      onClick={() => {
+                        setShown(service)
+                        setOpened(service)
+                        setOpenings((count) => count + 1)
+                      }}
+                    >
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
+                        <span className="font-medium">{name}</span>
+                        <span className="text-xs break-words text-muted-foreground">
+                          <span dir="ltr">{SERVICE_ADDRESSES[service]}</span>
+                          {hosted !== null && <> {hosted}</>}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 flex-col items-end gap-1 text-end text-sm text-muted-foreground">
+                        {t(STATUS_TEXT[signIn ? (add ? 'both' : 'signIn') : add ? 'add' : 'off'])}
+                        {notSetUp && <StatusBadge tone="neutral">{t('admin.external.notSetUp')}</StatusBadge>}
+                      </span>
+                      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </Card>
+
+          <ServiceDialog
+            key={openings}
+            open={opened !== null}
+            service={shown}
+            rule={rules[shown]}
+            lists={lists(shown)}
+            providers={providers.data}
+            reloadingProviders={providers.loading}
+            onProvidersChanged={providers.reload}
+            onSaved={(next) => {
+              setCurrent(next)
+              setOpened(null)
+            }}
+            onClose={() => setOpened(null)}
+          />
+        </>
       )}
 
       <ConfirmDialog
@@ -252,6 +312,23 @@ export function ProvidersSection() {
         onClose={() => setResetOpen(false)}
       />
     </Page>
+  )
+}
+
+const ACCESS_PATH = '/settings/access'
+
+/** A sentence with a link to Access where the language puts the linked words. */
+function WithAccessLink({ text, link }: { text: (marker: string) => string; link: string }) {
+  const marker = '\u0000'
+  const [before = '', after = ''] = text(marker).split(marker)
+  return (
+    <>
+      {before}
+      <Link to={ACCESS_PATH} className="underline underline-offset-2 hover:text-foreground">
+        {link}
+      </Link>
+      {after}
+    </>
   )
 }
 
@@ -282,7 +359,7 @@ const SERVICE_ADDRESSES: Record<ExternalService, string> = {
   gmx: 'gmx.com, gmx.net, gmx.de',
 }
 
-const DEFAULT_RULE: ExternalServiceRule = { enabled: true, signIn: { mode: 'all', domains: [] }, addAccount: true }
+const DEFAULT_RULE: ExternalServiceRule = { signIn: true, addAccount: true }
 
 const SETTING_SOURCE_TEXT: Record<SettingSource, TranslationKey> = {
   dashboard: 'admin.source.dashboard',
@@ -290,151 +367,151 @@ const SETTING_SOURCE_TEXT: Record<SettingSource, TranslationKey> = {
   default: 'admin.source.default',
 }
 
-function isSignInProvider(service: ExternalService): service is SignInProvider {
-  return (SIGN_IN_PROVIDERS as readonly string[]).includes(service)
+/** A row's short status: what its accounts may do here, the Access lists counted. */
+const STATUS_TEXT: Record<'both' | 'signIn' | 'add' | 'off', TranslationKey> = {
+  both: 'admin.external.status.both',
+  signIn: 'admin.external.status.signIn',
+  add: 'admin.external.status.add',
+  off: 'admin.external.off',
+}
+
+type Rules = Record<ExternalService, ExternalServiceRule>
+
+/** Every service's rule, the defaults where one is missing. */
+function rulesOf(setting: ExternalAccountsSetting): Rules {
+  const rules = {} as Rules
+  for (const service of EXTERNAL_SERVICES) rules[service] = setting.services[service] ?? DEFAULT_RULE
+  return rules
+}
+
+type Use = 'signIn' | 'addAccount'
+
+const USE_LABEL: Record<Use, TranslationKey> = {
+  signIn: 'admin.external.canSignIn',
+  addAccount: 'admin.external.canBeAdded',
+}
+
+const USE_LIST: Record<Use, TranslationKey> = {
+  signIn: 'admin.external.signInList',
+  addAccount: 'admin.external.addList',
 }
 
 /**
- * One service: its name and addresses with an on/off switch, and while on, where its accounts may sign
- * in and whether they may be added. Google and Microsoft also carry their sign-in set-up. Saved on its
- * own; the others on the page are left as they were.
+ * One service's dialog: whether its accounts can sign in and be added, each switch disabled with its reason
+ * where the Access lists rule it out; Google's and Microsoft's also hold their sign-in set-up. Save sends
+ * this service alone; closing with changes asks first.
  */
-function ServiceCard({
+function ServiceDialog({
+  open,
   service,
   rule,
+  lists,
   providers,
   reloadingProviders,
   onProvidersChanged,
   onSaved,
+  onClose,
 }: {
+  open: boolean
   service: ExternalService
   rule: ExternalServiceRule
+  /** Whether the Access lists leave each use open. */
+  lists: Record<Use, boolean>
   providers: readonly AdminProvider[]
   reloadingProviders: boolean
   onProvidersChanged: () => void
   onSaved: (setting: Setting<ExternalAccountsSetting>) => void
+  onClose: () => void
 }) {
   const t = useT()
   const id = useId()
-  const domains = useDomains()
   const offlineReason = useOfflineReason()
   const name = SERVICE_NAME[service]
   const [value, setValue] = useState<ExternalServiceRule>(rule)
-  const { save, busy, error, field } = useSettingSave('externalAccounts', name, onSaved)
-  const dirty = JSON.stringify(value) !== JSON.stringify(rule)
-
-  const domainChoices = [...new Set([...(domains.data ?? []).map((item) => item.domain), ...value.signIn.domains])].sort()
-  const noDomains = domainChoices.length === 0
-  const some = value.signIn.mode === 'some'
-  const needsDomain = value.enabled && some && value.signIn.domains.length === 0
-  // A refusal naming this service's domains is said under the picker; anything else under the card.
-  const domainsRefused = error !== null && field !== null && field.startsWith(`services.${service}.signIn`)
-
-  let saveReason: string | undefined = offlineReason ?? undefined
-  if (saveReason === undefined && !dirty) saveReason = t('admin.settings.noChanges')
-  else if (saveReason === undefined && needsDomain) saveReason = t('admin.external.chooseDomain')
-
-  function handleSave() {
-    const services: Partial<Record<ExternalService, ExternalServiceRule>> = {}
-    services[service] = value
-    void save({ services })
-  }
-
+  const { save, busy, error } = useSettingSave('externalAccounts', name, onSaved)
+  const dirty = value.signIn !== rule.signIn || value.addAccount !== rule.addAccount
+  const saveReason = offlineReason ?? (dirty ? null : t('admin.settings.noChanges'))
   const provider = isSignInProvider(service) ? service : null
   const providerSettings = provider === null ? undefined : providers.find((item) => item.provider === provider)
 
   return (
-    <section aria-labelledby={`${id}-title`}>
-      <Card>
-        <CardHeader className="flex flex-row items-start gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <CardTitle className="text-lg font-semibold tracking-tight">
-              <h2 id={`${id}-title`}>{name}</h2>
-            </CardTitle>
-            <p className="text-xs text-muted-foreground">
-              <span dir="ltr">{SERVICE_ADDRESSES[service]}</span>
-            </p>
-          </div>
-          <Switch
-            className="mt-1"
-            aria-label={t('admin.external.enabled', { service: name })}
-            checked={value.enabled}
-            disabled={busy}
-            onCheckedChange={(enabled: boolean) => setValue({ ...value, enabled })}
-          />
-        </CardHeader>
-        <CardContent className="flex flex-col gap-5">
-          {provider !== null &&
-            (providerSettings === undefined ? (
+    <WizardDialog
+      open={open}
+      title={name}
+      size="form"
+      dirty={dirty && !busy}
+      discardTitle={t('admin.brands.discardTitle')}
+      onClose={onClose}
+      footer={
+        <>
+          {saveReason !== null && (
+            <span id={`${id}-save-reason`} className="me-auto text-xs text-muted-foreground">
+              {saveReason}
+            </span>
+          )}
+          <Button type="button" variant="outline" className="pointer-coarse:min-h-11" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            type="button"
+            className="pointer-coarse:min-h-11"
+            disabled={busy || saveReason !== null}
+            aria-describedby={saveReason !== null ? `${id}-save-reason` : undefined}
+            onClick={() => void save({ services: { [service]: value } })}
+          >
+            {busy ? t('admin.saving') : t('admin.save')}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+        <p className="text-sm text-muted-foreground">
+          <span dir="ltr">{SERVICE_ADDRESSES[service]}</span>
+          {provider !== null && <> {t('admin.external.hosted', { provider: name })}</>}
+        </p>
+        <div className="flex flex-col divide-y">
+          {(['signIn', 'addAccount'] as const).map((use) => {
+            const ruledOut = !lists[use]
+            return (
+              <div key={use} className="flex flex-col gap-1 py-2 first:pt-0">
+                <div className="flex min-h-11 items-center justify-between gap-3">
+                  <span id={`${id}-${use}`} className="text-sm font-medium">
+                    {t(USE_LABEL[use])}
+                  </span>
+                  <Switch
+                    aria-labelledby={`${id}-${use}`}
+                    aria-describedby={ruledOut ? `${id}-${use}-reason` : undefined}
+                    checked={!ruledOut && value[use]}
+                    disabled={busy || ruledOut}
+                    onCheckedChange={(next: boolean) => setValue({ ...value, [use]: next })}
+                  />
+                </div>
+                {ruledOut && (
+                  <p id={`${id}-${use}-reason`} className="text-xs text-muted-foreground">
+                    <WithAccessLink text={(list) => t('admin.external.notOnList', { list })} link={t(USE_LIST[use])} />
+                  </p>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        {error !== null && <Notice tone="danger">{error}</Notice>}
+        {provider !== null && (
+          <div className="border-t pt-4">
+            {providerSettings === undefined ? (
               <ProviderUnavailable provider={provider} />
             ) : (
               <ProviderCard settings={providerSettings} reloading={reloadingProviders} onChanged={onProvidersChanged} />
-            ))}
-
-          {value.enabled ? (
-            <>
-              <div className="flex flex-col gap-2">
-                <span id={`${id}-sign-in`} className="text-sm font-medium">
-                  {t('admin.external.signIn')}
-                </span>
-                <Segmented
-                  labelledBy={`${id}-sign-in`}
-                  describedBy={noDomains && !some ? `${id}-no-domains` : undefined}
-                  value={value.signIn.mode}
-                  disabled={busy}
-                  stack
-                  options={[
-                    { value: 'all', label: t('admin.external.signIn.all') },
-                    { value: 'some', label: t('admin.external.signIn.some'), disabled: noDomains && !some },
-                    { value: 'none', label: t('admin.external.signIn.none') },
-                  ]}
-                  onChange={(mode: ExternalSignInMode) => setValue({ ...value, signIn: { ...value.signIn, mode } })}
-                />
-                {noDomains && !some && (
-                  <p id={`${id}-no-domains`} className="text-xs text-muted-foreground">
-                    {t('admin.external.noDomains')}
-                  </p>
-                )}
-                {some && (
-                  <ChipPicker
-                    id={`${id}-domains`}
-                    label={t('admin.external.domains')}
-                    values={value.signIn.domains}
-                    choices={domainChoices}
-                    error={domainsRefused ? error : null}
-                    disabled={busy}
-                    onChange={(next) => setValue({ ...value, signIn: { ...value.signIn, domains: next } })}
-                  />
-                )}
-              </div>
-              <div className="flex items-center gap-3 pointer-coarse:min-h-11">
-                <Switch
-                  id={`${id}-add`}
-                  checked={value.addAccount}
-                  disabled={busy}
-                  onCheckedChange={(addAccount: boolean) => setValue({ ...value, addAccount })}
-                />
-                <Label htmlFor={`${id}-add`} className="pointer-coarse:min-h-11 pointer-coarse:flex-1">
-                  {t('admin.external.addAccount')}
-                </Label>
-              </div>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">{t('admin.external.off')}</p>
-          )}
-
-          {error !== null && !domainsRefused && <Notice tone="danger">{error}</Notice>}
-          <div className="flex flex-wrap items-center gap-2">
-            <UnavailableIf reason={saveReason}>
-              <Button type="button" disabled={busy} onClick={handleSave}>
-                {busy ? t('admin.saving') : t('admin.save')}
-              </Button>
-            </UnavailableIf>
+            )}
           </div>
-        </CardContent>
-      </Card>
-    </section>
+        )}
+      </div>
+    </WizardDialog>
   )
+}
+
+function isSignInProvider(service: ExternalService): service is SignInProvider {
+  return (SIGN_IN_PROVIDERS as readonly string[]).includes(service)
 }
 
 /** Google or Microsoft sign-in on a server that doesn't offer it: Set up shown, disabled, with why. */
@@ -443,9 +520,11 @@ function ProviderUnavailable({ provider }: { provider: SignInProvider }) {
   const id = useId()
   const name = t(PROVIDER_NAME[provider])
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3">
-      <h3 className="text-sm font-semibold">{t('admin.external.providerTitle', { provider: name })}</h3>
-      <StatusBadge tone="neutral">{t('admin.source.none')}</StatusBadge>
+    <section aria-labelledby={`${id}-title`} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
+      <h3 id={`${id}-title`} className="text-sm font-semibold">
+        {t('admin.external.providerTitle', { provider: name })}
+      </h3>
+      <StatusBadge tone="neutral">{t('admin.external.notSetUp')}</StatusBadge>
       <span className="ms-auto flex items-center gap-2">
         <span id={`${id}-unavailable`} className="text-xs text-muted-foreground">
           {t('admin.providers.unavailable')}
@@ -454,9 +533,10 @@ function ProviderUnavailable({ provider }: { provider: SignInProvider }) {
           {t('admin.providers.setUp')}
         </Button>
       </span>
-    </div>
+    </section>
   )
 }
+
 
 /** Redirect addresses on this machine only mean something while developing; a live install shows its public one. */
 function shownRedirects(uris: string[]): string[] {
@@ -628,7 +708,7 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
   const fromDashboard = settings.source === 'dashboard'
   const sourceBadge = (
     <StatusBadge tone={settings.configured ? 'good' : 'neutral'}>
-      {settings.configured ? t('admin.providers.isSetUp') : t(SOURCE_TEXT[settings.source])}
+      {settings.configured ? t('admin.providers.isSetUp') : t('admin.external.notSetUp')}
     </StatusBadge>
   )
 
@@ -1018,8 +1098,8 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
       for (const item of before) if (next[item.id] === undefined) next[item.id] = 'skipped'
       return next
     })
+    // Jumping ahead alone loses nothing, so closing right after doesn't ask.
     setStepId('save')
-    setMoved(true)
   }
 
   /** Opens the wizard at `at`, the fields as the provider now stands. */
@@ -1173,9 +1253,11 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
   const notSetUpText = microsoft ? t('admin.external.microsoftNeedsSetUp') : t('admin.external.googleAppPasswords')
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border p-3">
+    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 className="text-sm font-semibold">{t('admin.external.providerTitle', { provider: name })}</h3>
+        <h3 id={`${id}-title`} className="text-sm font-semibold">
+          {t('admin.external.providerTitle', { provider: name })}
+        </h3>
         {sourceBadge}
         <span className="ms-auto flex flex-wrap items-center gap-2">
           {!nothingSet && remove}
@@ -1184,7 +1266,7 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
           </Button>
         </span>
       </div>
-      {!settings.configured && <p className={microsoft ? 'text-xs text-warning' : 'text-xs text-muted-foreground'}>{notSetUpText}</p>}
+      {!settings.configured && <p className="text-xs text-muted-foreground">{notSetUpText}</p>}
       {!nothingSet && (
         <Disclosure label={t('admin.external.details')}>
           <div className="flex flex-col gap-4">
@@ -1233,6 +1315,6 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </section>
   )
 }

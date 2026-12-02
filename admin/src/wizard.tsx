@@ -275,13 +275,16 @@ function wizardOpeningFocus(): HTMLElement | null {
  * whole screen on a phone, the step scrolling inside and the actions always in view at the bottom. Esc,
  * the close button or a click outside close it; with something typed or a step passed (`dirty`), it asks
  * first, in a confirmation that holds focus and opens on Keep editing. It opens with focus on the step's
- * heading and gives focus back to what opened it.
+ * heading and gives focus back to what opened it. `size="form"` is the same dialog for a short form: as
+ * tall as its fields on a desktop, opening on the first control, with `footer` (Cancel, Save) kept in view.
  */
 export function WizardDialog({
   open,
   title,
   dirty,
   discardTitle,
+  size = 'wizard',
+  footer,
   onClose,
   children,
 }: {
@@ -291,6 +294,8 @@ export function WizardDialog({
   dirty: boolean
   /** The question asked before losing it: "Discard this setup?". */
   discardTitle: string
+  size?: 'wizard' | 'form'
+  footer?: ReactNode
   onClose: () => void
   children: ReactNode
 }) {
@@ -311,8 +316,11 @@ export function WizardDialog({
       }}
     >
       <DialogContent
-        initialFocus={wizardOpeningFocus}
-        className="flex flex-col gap-0 overflow-hidden p-0 sm:top-[4dvh] sm:h-[min(92dvh,40rem)] sm:max-w-4xl sm:translate-y-0 max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none"
+        initialFocus={size === 'wizard' ? wizardOpeningFocus : undefined}
+        className={cn(
+          'flex flex-col gap-0 overflow-hidden p-0 sm:top-[4dvh] sm:translate-y-0 max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none',
+          size === 'wizard' ? 'sm:h-[min(92dvh,40rem)] sm:max-w-4xl' : 'sm:max-h-[92dvh] sm:max-w-lg',
+        )}
       >
         <DialogHeader className="shrink-0 border-b px-4 py-3 pe-12">
           <DialogTitle className="text-lg font-semibold tracking-tight">{title}</DialogTitle>
@@ -321,6 +329,7 @@ export function WizardDialog({
         <div className="flex min-h-0 flex-1 flex-col [&>form]:flex [&>form]:min-h-0 [&>form]:flex-1 [&>form]:flex-col">
           <InDialog.Provider value={true}>{children}</InDialog.Provider>
         </div>
+        {footer !== undefined && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-muted/50 px-4 py-3">{footer}</div>}
         {/* Inside the dialog, so it is the dialog's child: it holds focus while open, not the page behind. */}
         <AlertDialog open={asking} onOpenChange={setAsking}>
           <AlertDialogContent initialFocus={keepEditing}>

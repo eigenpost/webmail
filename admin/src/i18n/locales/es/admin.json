@@ -720,5 +720,6 @@
   "admin.import.mailboxesNeeded": "Introduce al menos un buzón",
   "admin.import.tooMany": "Como máximo {{max}} buzones",
   "admin.import.listedTwice": "{{address}} aparece dos veces",
-  "admin.import.rowPasswordNeeded": "Introduce la contraseña de {{address}}"
+  "admin.import.rowPasswordNeeded": "Introduce la contraseña de {{address}}",
+  "admin.providers.isSetUp": "Listo"
 }

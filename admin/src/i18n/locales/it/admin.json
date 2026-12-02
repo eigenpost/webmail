@@ -720,5 +720,6 @@
   "admin.import.mailboxesNeeded": "Inserisci almeno una casella",
   "admin.import.tooMany": "Al massimo {{max}} caselle",
   "admin.import.listedTwice": "{{address}} compare due volte",
-  "admin.import.rowPasswordNeeded": "Inserisci la password di {{address}}"
+  "admin.import.rowPasswordNeeded": "Inserisci la password di {{address}}",
+  "admin.providers.isSetUp": "Pronto"
 }

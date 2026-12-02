@@ -744,5 +744,6 @@
   "admin.import.mailboxesNeeded": "Wpisz co najmniej jedną skrzynkę",
   "admin.import.tooMany": "Najwyżej {{max}} skrzynek",
   "admin.import.listedTwice": "{{address}} jest wymieniony dwa razy",
-  "admin.import.rowPasswordNeeded": "Wpisz hasło do {{address}}"
+  "admin.import.rowPasswordNeeded": "Wpisz hasło do {{address}}",
+  "admin.providers.isSetUp": "Gotowe"
 }

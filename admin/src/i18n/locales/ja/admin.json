@@ -672,5 +672,6 @@
   "admin.import.mailboxesNeeded": "メールボックスを1件以上入力してください",
   "admin.import.tooMany": "メールボックスは最大{{max}}件です",
   "admin.import.listedTwice": "{{address}}が重複しています",
-  "admin.import.rowPasswordNeeded": "{{address}}のパスワードを入力してください"
+  "admin.import.rowPasswordNeeded": "{{address}}のパスワードを入力してください",
+  "admin.providers.isSetUp": "準備完了"
 }

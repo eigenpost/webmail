@@ -672,5 +672,6 @@
   "admin.import.mailboxesNeeded": "메일함을 하나 이상 입력하세요",
   "admin.import.tooMany": "메일함은 최대 {{max}}개입니다",
   "admin.import.listedTwice": "{{address}}이(가) 두 번 나열되었습니다",
-  "admin.import.rowPasswordNeeded": "{{address}}의 비밀번호를 입력하세요"
+  "admin.import.rowPasswordNeeded": "{{address}}의 비밀번호를 입력하세요",
+  "admin.providers.isSetUp": "준비됨"
 }

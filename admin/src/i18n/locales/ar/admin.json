@@ -792,5 +792,6 @@
   "admin.import.mailboxesNeeded": "أدخل صندوق بريد واحدًا على الأقل",
   "admin.import.tooMany": "{{max}} صناديق بريد على الأكثر",
   "admin.import.listedTwice": "{{address}} مذكور مرتين",
-  "admin.import.rowPasswordNeeded": "أدخل كلمة المرور لـ {{address}}"
+  "admin.import.rowPasswordNeeded": "أدخل كلمة المرور لـ {{address}}",
+  "admin.providers.isSetUp": "جاهز"
 }

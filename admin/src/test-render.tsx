@@ -22,9 +22,9 @@ export function domain(name: string, rest: Partial<AdminDomain> = {}): AdminDoma
   return { domain: name, ready: true, checkedAt: '2026-11-30T10:00:00Z', mailboxes: 0, disabled: false, catchAll: null, checking: false, ...rest }
 }
 
-/** The `externalAccounts` setting as a fresh install answers it: every service on, everywhere. */
+/** The `externalAccounts` setting as a fresh install answers it: every service may sign in and be added. */
 export function externalAccounts(rest: Partial<ExternalAccountsSetting['services']> = {}): Setting<ExternalAccountsSetting> {
-  const rule = (): ExternalServiceRule => ({ enabled: true, signIn: { mode: 'all', domains: [] }, addAccount: true })
+  const rule = (): ExternalServiceRule => ({ signIn: true, addAccount: true })
   return {
     value: {
       services: {

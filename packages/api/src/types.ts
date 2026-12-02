@@ -1374,14 +1374,11 @@ export interface AdminHostsSetting {
 /** A mail service outside this install whose accounts people may use here, in the order the settings answer them. */
 export type ExternalService = 'google' | 'microsoft' | 'yahoo' | 'icloud' | 'fastmail' | 'zoho' | 'aol' | 'gmx'
 
-/** Where a service's accounts may sign in: every web address, only those of `domains`, or never. */
-export type ExternalSignInMode = 'all' | 'some' | 'none'
-
-/** What one external service's accounts may be used for. */
+/** What one external service's accounts may be used for; both default to true. */
 export interface ExternalServiceRule {
-  enabled: boolean
-  /** `domains` is only read with `some`, and kept with the others. */
-  signIn: { mode: ExternalSignInMode; domains: string[] }
+  /** The service's addresses may sign in to the webmail. */
+  signIn: boolean
+  /** The service's addresses may be added as another account. */
   addAccount: boolean
 }
 
@@ -1392,6 +1389,11 @@ export interface ExternalAccountsSetting {
 
 export interface ExternalAccountsUpdate {
   services: Partial<Record<ExternalService, ExternalServiceRule>>
+}
+
+/** `GET /api/v1/admin/settings/externalAccounts/effect`: every service, false where the lists rule it out whatever its rule says. */
+export interface ExternalAccountsEffect {
+  services: Record<ExternalService, { signIn: boolean; addAccount: boolean }>
 }
 
 /** `GET /api/v1/admin/settings`. */

@@ -696,5 +696,6 @@
   "admin.import.mailboxesNeeded": "En az bir posta kutusu girin",
   "admin.import.tooMany": "En fazla {{max}} posta kutusu",
   "admin.import.listedTwice": "{{address}} iki kez listelenmiş",
-  "admin.import.rowPasswordNeeded": "{{address}} için parolayı girin"
+  "admin.import.rowPasswordNeeded": "{{address}} için parolayı girin",
+  "admin.providers.isSetUp": "Hazır"
 }

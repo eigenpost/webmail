@@ -720,5 +720,6 @@
   "admin.setup.administrator.passwordShort_many": "Utilisez au moins {{count}} de caractères.",
   "admin.import.failedCount_many": "{{count}} en échec",
   "admin.import.skipped_many": "{{shown}} ignorés",
-  "admin.import.mailboxCount_many": "{{shown}} de boîtes mail"
+  "admin.import.mailboxCount_many": "{{shown}} de boîtes mail",
+  "admin.providers.isSetUp": "Prêt"
 }

@@ -23,6 +23,7 @@ import type {
   DeliverabilityReports,
   DomainChecks,
   DomainRecords,
+  ExternalAccountsEffect,
   FinishedDelivery,
   ImportJob,
   ImportProbe,
@@ -431,6 +432,12 @@ export async function putSetting<K extends OperatorSettingKey>(
 /** DELETE /api/v1/admin/settings/{key}: back to the operator file's value, or the default. */
 export async function resetSetting(key: OperatorSettingKey, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/settings/${part(key)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** GET /api/v1/admin/settings/externalAccounts/effect: per service, false where the sign-in or add-account lists already rule it out. */
+export async function getExternalAccountsEffect(baseUrl: string = DEFAULT_BASE_URL): Promise<ExternalAccountsEffect> {
+  const response = await call('/settings/externalAccounts/effect', { method: 'GET' }, baseUrl)
+  return (await response.json()) as ExternalAccountsEffect
 }
 
 /** POST /api/v1/admin/settings/mailServers/test: whether each server answers; `which` is the first that didn't. */

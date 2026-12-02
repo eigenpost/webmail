@@ -97,7 +97,7 @@ function card(name: string) {
 describe('Settings: the cards', () => {
   it('puts the cards on the Access, Mail and Admin app pages', async () => {
     for (const [page, title, cards] of [
-      ['access', 'Access', ['Who may sign in', 'Mailboxes people may add', 'Assistants']],
+      ['access', 'Access', ['Who may sign in', 'Accounts people may add', 'Assistants']],
       ['mail', 'Mail', ['Webmail address', 'Emails Imapio sends', 'Mail servers']],
       ['adminApp', 'Admin app', ['Addresses']],
     ] as const) {
@@ -111,31 +111,30 @@ describe('Settings: the cards', () => {
   it('says where each value comes from', async () => {
     render()
     expect(within(await card('Who may sign in')).getByText('Set in the server file')).toBeInTheDocument()
-    expect(within(await card('Mailboxes people may add')).getByText('Default')).toBeInTheDocument()
+    expect(within(await card('Accounts people may add')).getByText('Default')).toBeInTheDocument()
     expect(within(await card('Emails Imapio sends')).getByText('Set in the dashboard')).toBeInTheDocument()
   })
 
-  it('shows what an empty list means: Anyone for Allow, None for Block', async () => {
+  it('shows an empty list as Any account, and a list with entries as Only these with them', async () => {
     render()
-    const addAccount = await card('Mailboxes people may add')
-    expect(within(addAccount).getByText('Anyone')).toBeInTheDocument()
-    expect(within(addAccount).getByText('None')).toBeInTheDocument()
-    // A list with entries shows them, not its empty meaning.
+    const addAccount = await card('Accounts people may add')
+    expect(within(addAccount).getByRole('radio', { name: 'Any account' })).toBeChecked()
+    expect(within(addAccount).getByRole('button', { name: 'Add exceptions' })).toBeInTheDocument()
     const signIn = await card('Who may sign in')
-    expect(within(signIn).queryByText('Anyone')).not.toBeInTheDocument()
-    expect(within(signIn).getByRole('list', { name: 'Allow, Who may sign in' })).toHaveTextContent('example.org')
+    expect(within(signIn).getByRole('radio', { name: 'Only these' })).toBeChecked()
+    expect(within(signIn).getByRole('list', { name: 'Addresses and domains, Who may sign in' })).toHaveTextContent('example.org')
   })
 
   it('enables Save only once the card changed, then saves its value', async () => {
     const user = setup()
     render()
-    const unchanged = within(await card('Mailboxes people may add')).getByRole('button', { name: 'Save' })
+    const unchanged = within(await card('Accounts people may add')).getByRole('button', { name: 'Save' })
     expect(unchanged).toHaveAttribute('aria-disabled', 'true')
     expect(unchanged).toHaveAccessibleDescription('No changes')
     // The file's value, unchanged, is taken over rather than saved.
     const signIn = await card('Who may sign in')
     expect(within(signIn).getByRole('button', { name: 'Set here' })).toBeInTheDocument()
-    await user.type(within(signIn).getByRole('textbox', { name: 'Add to Allow, Who may sign in' }), 'example.net{Enter}')
+    await user.type(within(signIn).getByRole('textbox', { name: 'Add to Addresses and domains, Who may sign in' }), 'example.net{Enter}')
     const save = within(signIn).getByRole('button', { name: 'Save' })
     expect(save).not.toHaveAttribute('aria-disabled')
     await user.click(save)
@@ -148,7 +147,8 @@ describe('Settings: the cards', () => {
     const user = setup()
     render()
     const signIn = await card('Who may sign in')
-    await user.type(within(signIn).getByRole('textbox', { name: 'Add to Block, Who may sign in' }), 'not_a_domain{Enter}')
+    await user.click(within(signIn).getByRole('button', { name: 'Add exceptions' }))
+    await user.type(within(signIn).getByRole('textbox', { name: 'Add to Except, Who may sign in' }), 'not_a_domain{Enter}')
     expect(within(signIn).getByRole('alert')).toHaveTextContent('Use a domain, *.domain or an address.')
     expect(within(signIn).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
@@ -158,7 +158,7 @@ describe('Settings: the cards', () => {
     const fromFile = within(await card('Who may sign in')).getByRole('button', { name: 'Actions for Who may sign in' })
     expect(fromFile).toHaveAttribute('aria-disabled', 'true')
     expect(fromFile).toHaveAccessibleDescription("Nothing to reset: already the server file's value")
-    const asDefault = within(await card('Mailboxes people may add')).getByRole('button', { name: 'Actions for Mailboxes people may add' })
+    const asDefault = within(await card('Accounts people may add')).getByRole('button', { name: 'Actions for Accounts people may add' })
     expect(asDefault).toHaveAttribute('aria-disabled', 'true')
     expect(asDefault).toHaveAccessibleDescription('Nothing to reset: already the default')
   })

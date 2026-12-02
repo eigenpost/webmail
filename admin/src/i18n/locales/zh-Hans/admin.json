@@ -672,5 +672,6 @@
   "admin.import.mailboxesNeeded": "请至少输入一个邮箱",
   "admin.import.tooMany": "最多 {{max}} 个邮箱",
   "admin.import.listedTwice": "{{address}} 重复列出",
-  "admin.import.rowPasswordNeeded": "请输入 {{address}} 的密码"
+  "admin.import.rowPasswordNeeded": "请输入 {{address}} 的密码",
+  "admin.providers.isSetUp": "已就绪"
 }

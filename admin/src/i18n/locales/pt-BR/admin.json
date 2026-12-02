@@ -720,5 +720,6 @@
   "admin.import.mailboxesNeeded": "Informe pelo menos uma caixa de correio",
   "admin.import.tooMany": "No máximo {{max}} caixas de correio",
   "admin.import.listedTwice": "{{address}} aparece duas vezes",
-  "admin.import.rowPasswordNeeded": "Informe a senha de {{address}}"
+  "admin.import.rowPasswordNeeded": "Informe a senha de {{address}}",
+  "admin.providers.isSetUp": "Pronto"
 }

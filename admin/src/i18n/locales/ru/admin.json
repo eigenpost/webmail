@@ -744,5 +744,6 @@
   "admin.import.mailboxesNeeded": "Введите хотя бы один почтовый ящик",
   "admin.import.tooMany": "Не более {{max}} почтовых ящиков",
   "admin.import.listedTwice": "{{address}} указан дважды",
-  "admin.import.rowPasswordNeeded": "Введите пароль для {{address}}"
+  "admin.import.rowPasswordNeeded": "Введите пароль для {{address}}",
+  "admin.providers.isSetUp": "Готово"
 }
