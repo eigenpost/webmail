@@ -109,6 +109,13 @@ Domains a brand can be given to: `example.org`, `example.net`.
 - Recognising a password address for these checks uses the domains above, and MX for Google and Microsoft only
   when that provider's rule could refuse it (so a default install asks no more DNS than today).
 
+## The admin app
+
+The admin app's addresses (`adminHosts`) take only password sign-in: there, `GET /api/v1/auth/options` answers
+`signIn: []`, its sign-in page shows no Google or Microsoft buttons, and provider `start` with `intent=signin` (and
+its callback) whose return host is an admin host redirects to `/login?error=invalid_credentials`. Adding accounts
+is a webmail action and doesn't happen there.
+
 ## When the lists already decide
 
 The sign-in and add-account lists can rule a whole service out: a list whose `allow` is not empty and holds only
