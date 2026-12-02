@@ -14,7 +14,7 @@ Compose reads these from `--env-file .env.prod` to build the stack; the backend 
 
 | Name | Default | What it does |
 |---|---|---|
-| `IMAPIO_VERSION` | `latest` | The release to run, such as `0.5.0`: the image's tag. Pin it: `latest` moves on every release ([Upgrading](upgrading.md)). |
+| `IMAPIO_VERSION` | `latest` | The release to run, such as `0.5.1`: the image's tag. Pin it: `latest` moves on every release ([Upgrading](upgrading.md)). |
 | `IMAPIO_IMAGE` | `ghcr.io/imapio/webmail` | The image to run, as `<IMAPIO_IMAGE>:<IMAPIO_VERSION>`. Set it to run an image you built ([Install](install.md#from-a-checkout-with-your-own-image)). |
 | `IMAPIO_PUBLISH` | `127.0.0.1:8090` | Where the host publishes the backend's port, for your own proxy. Keep it on loopback: ports Docker publishes skip the host firewall. |
 | `IMAPIO_LOCAL_MAIL_HOST` | unset (`mail.invalid`) | The mail server's name, when it runs on this same machine. The backend then reaches it through the host ([Network](network.md#a-mail-server-on-the-same-machine)). |
