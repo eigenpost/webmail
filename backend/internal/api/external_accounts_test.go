@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -34,6 +36,11 @@ func (s *switchRules) MayAdd(service string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return !s.noAdd[service]
+}
+
+// ListsRuleOut rules nothing out: these tests are about the rules.
+func (s *switchRules) ListsRuleOut(context.Context, []string) (signIn, addAccount map[string]bool) {
+	return nil, nil
 }
 
 func (s *switchRules) set(signIn map[string]string, noAdd map[string]bool) {
@@ -79,7 +86,12 @@ externalAccounts:
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} }, external.Policy{Config: cfg})
+	// example.org's mail is at Google, so the allow list leaves Google to
+	// its rule; Microsoft is refused at this host by its rule (and by the
+	// lists).
+	mx := &tableMX{records: map[string][]*net.MX{"example.org": {{Host: "aspmx.l.google.com.", Pref: 1}}}}
+	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} },
+		external.Policy{Config: cfg, Resolver: mx})
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://mail.example.org/api/v1/auth/options", nil))
 	var body struct {
@@ -92,6 +104,42 @@ externalAccounts:
 	if strings.Join(body.SignIn, ",") != "google" || strings.Join(body.AddAccount, ",") != "google,microsoft" {
 		t.Errorf("options = %s", rec.Body)
 	}
+}
+
+// The lists already decide: an allow list naming only a company domain
+// whose MX is elsewhere rules Google and Microsoft out of signIn, and a
+// block of everything rules them out of addAccount, whatever their rules.
+func TestOptionsNarrowedByLists(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+signin:
+  allow: ["example.org", "alice@hotmail.com"]
+addAccount:
+  block: ["*"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mx := &tableMX{records: map[string][]*net.MX{"example.org": {{Host: "mail.example.org.", Pref: 10}}}}
+	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} },
+		external.Policy{Config: cfg, Resolver: mx})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://mail.example.org/api/v1/auth/options", nil))
+	want := `{"addAccount":[],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["microsoft"]}`
+	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != want {
+		t.Errorf("options: %d %s\nwant %s", rec.Code, got, want)
+	}
+}
+
+// tableMX answers MX from a table; any other domain doesn't exist.
+type tableMX struct {
+	records map[string][]*net.MX
+}
+
+func (f *tableMX) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
+	if r, ok := f.records[name]; ok {
+		return r, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 }
 
 // Provider sign-in where the provider may not sign in at the host answers
@@ -224,5 +272,61 @@ externalAccounts:
 // The rules are interfaces the policy fills.
 var (
 	_ ExternalAccountRules  = external.Policy{}
+	_ ExternalOptionRules   = external.Policy{}
 	_ auth.ExternalAccounts = external.Policy{}
 )
+
+// The effect route answers every service in table order: false where the
+// lists rule it out, whatever its rule says; administrators only.
+func TestExternalAccountsEffect(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+signin:
+  allow: ["example.org", "bob@yahoo.fr"]
+addAccount:
+  block: ["*"]
+externalAccounts:
+  services:
+    google: {enabled: false}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mx := &tableMX{records: map[string][]*net.MX{"example.org": {{Host: "aspmx.l.google.com.", Pref: 1}}}}
+	policy := external.Policy{Config: cfg, Resolver: mx}
+	effect := func(d SettingsAdmin, userID string) (int, string) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings/externalAccounts/effect", nil)
+		if userID != "" {
+			req = req.WithContext(withUserContext(req.Context(), auth.User{ID: userID}))
+		}
+		rec := httptest.NewRecorder()
+		NewSettingsAdminHandlers(d).ServeHTTP(rec, req)
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+
+	code, body := effect(SettingsAdmin{Auth: &mailAdminAuth{}, ExternalLists: policy.ListsRuleOut}, adminID)
+	want := `{"services":{` +
+		`"google":{"signIn":true,"addAccount":false},` +
+		`"microsoft":{"signIn":false,"addAccount":false},` +
+		`"yahoo":{"signIn":true,"addAccount":false},` +
+		`"icloud":{"signIn":false,"addAccount":false},` +
+		`"fastmail":{"signIn":false,"addAccount":false},` +
+		`"zoho":{"signIn":false,"addAccount":false},` +
+		`"aol":{"signIn":false,"addAccount":false},` +
+		`"gmx":{"signIn":false,"addAccount":false}}}`
+	if code != http.StatusOK || body != want {
+		t.Errorf("effect: %d %s\nwant %s", code, body, want)
+	}
+
+	// Without lists to read, nothing is ruled out.
+	code, body = effect(SettingsAdmin{Auth: &mailAdminAuth{}}, adminID)
+	if code != http.StatusOK || strings.Contains(body, "false") || !strings.HasPrefix(body, `{"services":{"google":`) {
+		t.Errorf("without lists: %d %s", code, body)
+	}
+
+	if code, _ := effect(SettingsAdmin{Auth: &mailAdminAuth{}, ExternalLists: policy.ListsRuleOut}, "someone-else"); code != http.StatusForbidden {
+		t.Errorf("non-administrator: %d", code)
+	}
+	if code, _ := effect(SettingsAdmin{Auth: &mailAdminAuth{}, ExternalLists: policy.ListsRuleOut}, ""); code != http.StatusUnauthorized {
+		t.Errorf("no session: %d", code)
+	}
+}

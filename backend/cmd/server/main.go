@@ -428,7 +428,7 @@ func main() {
 		recordCancel()
 		mountSetup(mux, setupDeps{
 			cfg: operatorConfig, state: setupState, service: authService, settings: operatorSettings, bundled: bundled,
-			resolver: resolver, activity: activity, keys: keys, logger: logger, publicAddresses: publicAddresses,
+			resolver: resolver, external: externalRules, activity: activity, keys: keys, logger: logger, publicAddresses: publicAddresses,
 			dialFor: dialFor, brandFor: brands.BrandForPerson,
 			requireUser: func(h http.Handler) http.Handler { return api.RequireAccessToken(tokens, accessCheck)(h) },
 		})

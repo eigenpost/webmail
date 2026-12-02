@@ -82,6 +82,10 @@ type SettingsAdmin struct {
 	// sender to try, MailTest sends through it.
 	MailTest  SystemMailTester
 	SenderFor SystemMailSenderFor
+	// ExternalLists reports, of services, those whose every address the
+	// sign-in lists refuse, and those the add-account lists do; nil rules
+	// none out.
+	ExternalLists func(ctx context.Context, services []string) (signIn, addAccount map[string]bool)
 	// checkTimeout replaces hostCheckTimeout when set, so a test needn't
 	// wait the full time.
 	checkTimeout time.Duration
@@ -100,6 +104,7 @@ var SettingsAdminRoutes = []string{
 	"POST /api/v1/admin/settings/adminHosts/check",
 	"POST /api/v1/admin/settings/mailServers/find",
 	"POST /api/v1/admin/settings/systemMail/test",
+	"GET /api/v1/admin/settings/externalAccounts/effect",
 }
 
 // NewSettingsAdminHandlers serves the settings the operator file holds, and
@@ -116,6 +121,7 @@ func NewSettingsAdminHandlers(d SettingsAdmin) http.Handler {
 	mux.Handle(SettingsAdminRoutes[6], adminOnly(d.Auth, d.checkHosts))
 	mux.Handle(SettingsAdminRoutes[7], adminOnly(d.Auth, d.findServer))
 	mux.Handle(SettingsAdminRoutes[8], adminOnly(d.Auth, d.testSystemMail))
+	mux.Handle(SettingsAdminRoutes[9], adminOnly(d.Auth, d.externalEffect))
 	return mux
 }
 

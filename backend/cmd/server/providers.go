@@ -23,7 +23,7 @@ func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers *pro
 	h := &api.ProviderHandlers{
 		Service:   service,
 		Providers: providers,
-		Matcher:   provider.Matcher{Config: cfg, Resolver: net.DefaultResolver},
+		Matcher:   provider.Matcher{Config: cfg, Resolver: rules.Resolver},
 		Sealer:    keyring,
 		Tokens:    tokens,
 		// Address lookups are slowed as failed sign-ins are, per client.
@@ -44,11 +44,12 @@ func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers *pro
 
 // externalPolicy is the outside mail services' rules in force in cfg. MX
 // answers recognise Google's and Microsoft's accounts on domains of their
-// own, asked only when a rule could refuse. The bundled server's domains are
+// own, asked only when a rule or the lists could refuse, and kept a while:
+// the sign-in page asks what the lists decide on every load. The bundled server's domains are
 // never an outside service's, and count as domains a web address can belong
 // to.
 func externalPolicy(cfg *config.Config, resolver *discovery.Resolver) external.Policy {
-	p := external.Policy{Config: cfg, Resolver: net.DefaultResolver}
+	p := external.Policy{Config: cfg, Resolver: provider.NewMXCache(net.DefaultResolver)}
 	if _, ok := cfg.Bundled(); ok {
 		p.Bundled = resolver.ServesBundled
 		p.BundledDomains = resolver.BundledDomainList

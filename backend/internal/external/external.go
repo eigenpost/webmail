@@ -135,7 +135,12 @@ func (p Policy) Service(ctx context.Context, address string, refuses func(servic
 		return ""
 	}
 	_, domain, _ := strings.Cut(addr, "@")
-	domain = strings.TrimSuffix(domain, ".")
+	return p.domainService(ctx, strings.TrimSuffix(domain, "."), func() bool { return refuses(Google) || refuses(Microsoft) })
+}
+
+// domainService is the service domain (lower case) belongs to, "" for none.
+// MX is asked only when byMX says so, and then within mxTimeout of ctx.
+func (p Policy) domainService(ctx context.Context, domain string, byMX func() bool) string {
 	if s, ok := p.Config.ServerFor(domain); ok && !s.IsDefault {
 		return ""
 	}
@@ -145,14 +150,14 @@ func (p Policy) Service(ctx context.Context, address string, refuses func(servic
 	if name := ByDomain(domain); name != "" {
 		return name
 	}
-	if p.Resolver == nil || !(refuses(Google) || refuses(Microsoft)) {
+	if p.Resolver == nil || !byMX() {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, mxTimeout)
 	defer cancel()
-	name, err := provider.Matcher{Config: p.Config, Resolver: p.Resolver}.Match(ctx, addr)
+	name, err := provider.Matcher{Config: p.Config, Resolver: p.Resolver}.MatchDomain(ctx, domain)
 	if err != nil {
-		slog.Default().InfoContext(ctx, "external: MX lookup failed; the address counts as no outside service", "domain", domain, "error", err)
+		slog.Default().InfoContext(ctx, "external: MX lookup failed; the domain counts as no outside service", "domain", domain, "error", err)
 		return ""
 	}
 	return name
