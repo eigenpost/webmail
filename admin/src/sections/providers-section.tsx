@@ -243,6 +243,7 @@ export function ProvidersSection() {
 
       {rules !== null && providers.data !== null && (
         <>
+          <PresetChoice rules={rules} lists={lists} onSaved={setCurrent} />
           <Card className="overflow-hidden py-0">
             <ul className="flex flex-col divide-y">
               {EXTERNAL_SERVICES.map((service) => {
@@ -382,6 +383,119 @@ function rulesOf(setting: ExternalAccountsSetting): Rules {
   const rules = {} as Rules
   for (const service of EXTERNAL_SERVICES) rules[service] = setting.services[service] ?? DEFAULT_RULE
   return rules
+}
+
+type Preset = 'both' | 'add' | 'off'
+
+/** What each preset sets every service to. */
+const PRESET_RULE: Record<Preset, ExternalServiceRule> = {
+  both: { signIn: true, addAccount: true },
+  add: { signIn: false, addAccount: true },
+  off: { signIn: false, addAccount: false },
+}
+
+const PRESET_LABEL: Record<Preset, TranslationKey> = {
+  both: 'admin.external.preset.both',
+  add: 'admin.external.preset.add',
+  off: 'admin.external.preset.off',
+}
+
+const PRESETS: readonly Preset[] = ['both', 'add', 'off']
+
+/** Why a preset needing this use can't take effect: the Access list rules it out for every service. */
+const PRESET_RULED_OUT: Record<Use, TranslationKey> = {
+  signIn: 'admin.external.preset.signInRuledOut',
+  addAccount: 'admin.external.preset.addRuledOut',
+}
+
+/** The preset every service's rule matches, or null when they differ. */
+function presetOf(rules: Rules): Preset | null {
+  return (
+    PRESETS.find((preset) =>
+      EXTERNAL_SERVICES.every(
+        (service) => rules[service].signIn === PRESET_RULE[preset].signIn && rules[service].addAccount === PRESET_RULE[preset].addAccount,
+      ),
+    ) ?? null
+  )
+}
+
+/**
+ * One choice for every service at once. Choosing saves all of them right away. It shows what the rows show:
+ * the stored rules with the Access lists applied. A preset that needs a use the lists rule out for every
+ * service can't take effect anywhere, so it is disabled with why.
+ */
+function PresetChoice({
+  rules,
+  lists,
+  onSaved,
+}: {
+  rules: Rules
+  /** Whether the Access lists leave each use open for a service. */
+  lists: (service: ExternalService) => Record<Use, boolean>
+  onSaved: (setting: Setting<ExternalAccountsSetting>) => void
+}) {
+  const t = useT()
+  const id = useId()
+  const offlineReason = useOfflineReason()
+  const label = t('admin.external.preset.label')
+  const { save, busy, error } = useSettingSave('externalAccounts', label, onSaved)
+  const effective = {} as Rules
+  for (const service of EXTERNAL_SERVICES) {
+    const open = lists(service)
+    effective[service] = { signIn: rules[service].signIn && open.signIn, addAccount: rules[service].addAccount && open.addAccount }
+  }
+  const chosen = presetOf(effective)
+  const ruledOut = {
+    signIn: EXTERNAL_SERVICES.every((service) => !lists(service).signIn),
+    addAccount: EXTERNAL_SERVICES.every((service) => !lists(service).addAccount),
+  }
+  const unavailable = (preset: Preset) =>
+    (PRESET_RULE[preset].signIn && ruledOut.signIn) || (PRESET_RULE[preset].addAccount && ruledOut.addAccount)
+  const reasons = (['signIn', 'addAccount'] as const).filter((use) => ruledOut[use])
+  const describedBy = [offlineReason !== null ? `${id}-reason` : null, reasons.length > 0 ? `${id}-ruled-out` : null]
+    .filter((part) => part !== null)
+    .join(' ')
+
+  function choose(preset: Preset) {
+    const services = {} as Rules
+    for (const service of EXTERNAL_SERVICES) services[service] = PRESET_RULE[preset]
+    void save({ services })
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span id={`${id}-label`} className="text-sm font-medium">
+        {label}
+      </span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Segmented
+          labelledBy={`${id}-label`}
+          describedBy={describedBy === '' ? undefined : describedBy}
+          stack
+          value={chosen}
+          disabled={busy || offlineReason !== null}
+          options={PRESETS.map((preset) => ({ value: preset, label: t(PRESET_LABEL[preset]), disabled: unavailable(preset) }))}
+          onChange={choose}
+        />
+        {chosen === null && <span className="text-sm text-muted-foreground">{t('admin.external.preset.custom')}</span>}
+        {offlineReason !== null && (
+          <span id={`${id}-reason`} className="text-xs text-muted-foreground">
+            {offlineReason}
+          </span>
+        )}
+        {reasons.length > 0 && (
+          <span id={`${id}-ruled-out`} className="flex flex-col text-xs text-muted-foreground">
+            {reasons.map((use) => (
+              <span key={use}>
+                <WithAccessLink text={(list) => t(PRESET_RULED_OUT[use], { list })} link={t(USE_LIST[use])} />
+              </span>
+            ))}
+          </span>
+        )}
+      </div>
+      {error !== null && <Notice tone="danger">{error}</Notice>}
+    </div>
+  )
 }
 
 type Use = 'signIn' | 'addAccount'

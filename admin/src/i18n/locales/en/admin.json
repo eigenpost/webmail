@@ -1037,5 +1037,12 @@
   "admin.external.notOnList": "Not on your {{list}}",
   "admin.external.signInList": "sign-in list",
   "admin.external.addList": "add-account list",
+  "admin.external.preset.label": "Outside accounts",
+  "admin.external.preset.both": "Sign in and add",
+  "admin.external.preset.add": "Add only",
+  "admin.external.preset.off": "Off",
+  "admin.external.preset.custom": "Custom",
+  "admin.external.preset.signInRuledOut": "Sign-in: not on your {{list}}",
+  "admin.external.preset.addRuledOut": "Adding: not on your {{list}}",
   "admin.activity.settings.externalAccounts": "Changed external accounts"
 }
