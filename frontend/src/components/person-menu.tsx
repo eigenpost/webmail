@@ -110,8 +110,7 @@ function usePerson(person: { name: string; email: string }) {
     search: () => {
       const query = { query: address, scope: 'all_folders' } as const
       // A phone or tablet shows one pane, and the open message covers the results: drop it so they show.
-      // No account ids: an old address that named the account doesn't parse and keeps today's search.
-      const route = singlePane ? parseMailRoute(location.pathname, location.search, []) : null
+      const route = singlePane ? parseMailRoute(location.pathname, location.search) : null
       if (route) navigate(mailPath(route.folder, null, query))
       else navigate(location.pathname + withSearch(location.search, query))
     },

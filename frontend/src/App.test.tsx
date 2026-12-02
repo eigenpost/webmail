@@ -2042,7 +2042,7 @@ describe('App URLs', () => {
     expect(currentUrl()).toBe('/mail/INBOX')
   })
 
-  it('an old address whose first segment is not an account is read as a folder name', async () => {
+  it('a folder named like an account is read as a folder', async () => {
     vi.mocked(listMessagesByUid).mockReset().mockResolvedValue({ messages: [makeMessage(5)], uidValidity: 7 })
     window.history.pushState({}, '', '/mail/acct-9/5')
     render(<App />)
@@ -2135,19 +2135,6 @@ describe('App tab account', () => {
     expect(currentUrl()).toBe('/mail/INBOX/12')
   })
 
-  it('an old address naming an account switches the tab to it and is rewritten', async () => {
-    setTabAccount('acct-1')
-    window.history.pushState({}, '', '/mail/acct-2/INBOX/12?v=9')
-    render(<App />)
-
-    expect(await screen.findByRole('article', { name: 'Message 12' })).toBeInTheDocument()
-    expect(setActiveAccountId).toHaveBeenCalledWith('acct-2')
-    expect(listMessagesByUid).toHaveBeenCalledWith('acct-2', 'INBOX', [12])
-    expect(listMessagesByUid).not.toHaveBeenCalledWith('acct-1', expect.anything(), expect.anything())
-    expect(currentUrl()).toBe('/mail/INBOX/12')
-    expect(window.sessionStorage.getItem('imapio-tab-account')).toBe('acct-2')
-  })
-
   it('a folder name with a slash is one segment', async () => {
     setTabAccount('acct-1')
     window.history.pushState({}, '', '/mail/Work%2F2026')
@@ -2158,9 +2145,9 @@ describe('App tab account', () => {
     expect(currentUrl()).toBe('/mail/Work%2F2026')
   })
 
-  it('/mail opens the tab account INBOX', async () => {
+  it('/ opens the tab account INBOX', async () => {
     setTabAccount('acct-2')
-    window.history.pushState({}, '', '/mail')
+    window.history.pushState({}, '', '/')
     render(<App />)
 
     expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
@@ -2568,23 +2555,6 @@ describe('App review follow-up', () => {
       expect(currentUrl()).toBe('/mail/INBOX')
     })
 
-    it('/ opens a URL remembered in the old form, in the new form', async () => {
-      vi.mocked(listMessagesByUid).mockReset().mockResolvedValue({ messages: [makeMessage(3)], uidValidity: 7 })
-      remember('user-1', '/mail/acct-1/Work/3?v=7')
-      render(<App />)
-
-      expect(await screen.findByRole('article', { name: 'Message 3' })).toHaveAttribute('data-folder', 'Work')
-      await waitFor(() => expect(currentUrl()).toBe('/mail/Work/3'))
-    })
-
-    it("/ ignores an old-form URL whose account is gone", async () => {
-      remember('user-1', '/mail/acct-9/Work/3')
-      render(<App />)
-
-      expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
-      expect(currentUrl()).toBe('/mail/INBOX')
-    })
-
     it('/ ignores a stored path that is not a mail URL', async () => {
       remember('user-1', '/settings/reading')
       render(<App />)
@@ -2635,14 +2605,6 @@ describe('App review follow-up', () => {
 
       expect(await screen.findByLabelText(/password/i)).toBeInTheDocument()
       expect(window.location.pathname).toBe('/login')
-    })
-
-    it('/mail goes to /, the mail screen', async () => {
-      window.history.pushState({}, '', '/mail')
-      render(<App />)
-
-      expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
-      expect(currentUrl()).toBe('/mail/INBOX')
     })
   })
 })

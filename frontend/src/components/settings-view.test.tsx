@@ -250,24 +250,6 @@ describe('SettingsView routes', () => {
     expect(screen.getByText('Appearance section content')).toBeInTheDocument()
   })
 
-  it('redirects Recovery to Appearance for a non-administrator', () => {
-    renderAt('/settings/recovery')
-
-    expect(screen.getByTestId('location')).toHaveTextContent('/settings/appearance')
-    expect(screen.queryByText('Recovery section content')).not.toBeInTheDocument()
-  })
-
-  it('redirects Recovery to Appearance for an administrator too', () => {
-    mockedUseSession.mockReturnValue(
-      makeSessionResult({
-        session: { status: 'authenticated', userId: 'user-1', isAdministrator: true, twoFactorEnabled: false },
-      }),
-    )
-    renderAt('/settings/recovery')
-
-    expect(screen.getByTestId('location')).toHaveTextContent('/settings/appearance')
-  })
-
   it('shows Accounts for /settings/accounts/:accountId', () => {
     renderAt('/settings/accounts/acct-2')
 

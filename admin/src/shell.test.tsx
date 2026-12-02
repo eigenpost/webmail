@@ -117,12 +117,6 @@ describe('Admin shell: the trail', () => {
     expect(within(trail).getByText('Mailboxes')).toHaveAttribute('aria-current', 'page')
   })
 
-  it('takes an old address with ?domain= to that domain’s page', async () => {
-    vi.mocked(listMailboxes).mockResolvedValue([])
-    renderApp('/mailboxes?domain=example.net&mailbox=bob%40example.net')
-    await waitFor(() => expect(currentUrl().pathname).toBe('/domains/example.net/mailboxes'))
-    expect(currentUrl().searchParams.get('mailbox')).toBe('bob@example.net')
-  })
 })
 
 describe('Admin shell: the command menu', () => {

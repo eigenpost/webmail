@@ -66,7 +66,7 @@ function heading() {
 describe('Setup: the code', () => {
   it('asks for the code and nothing else, saying where it is, every step ahead shown not done', async () => {
     needsSetup('code')
-    renderApp('/mailboxes')
+    renderApp('/users')
     expect(await heading()).toHaveTextContent('Set up')
     const field = screen.getByLabelText('Setup code')
     expect(field).toHaveAccessibleDescription("In the install's output or the server log")

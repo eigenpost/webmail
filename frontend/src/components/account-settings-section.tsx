@@ -2,7 +2,7 @@
  * `AccountSettingsSection` is the Accounts section of Settings (`settings-view.tsx`):
  * every account with its primary/active/needs-update badges, and Add account.
  * A row expands in place at `/settings/accounts/:accountId` (the sidebar's
- * account card links there, and the old `/accounts/:id` redirects there) to Switch to,
+ * account card links there) to Switch to,
  * Change password, Connection details, Remove and the account's default signatures.
  *
  * Connection details only corrects what Imapio has saved for the account; it never touches the

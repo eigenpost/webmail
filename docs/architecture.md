@@ -450,9 +450,8 @@ Traps:
 - **Mail addresses carry no account.** `/mail/<folder>[/<uid>]` (`lib/mail-route.ts`). The account is the
   tab's: `lib/tab-account.ts` keeps it in `sessionStorage` (inherited by tabs opened from this one) and the
   device's last-used in `localStorage`. `MailEntry` in `App.tsx` is the one place that fetches the account
-  list, rewrites old-style addresses (`/mail/<accountId>/…`, recognised only when the segment is one of the
-  person's account ids) and settles the tab's account before `Mailbox` renders; `Mailbox` only ever sees
-  the new form. UIDVALIDITY isn't in the address: the open message's is remembered per tab, so a reload of
+  list; it replaces a uid that isn't a number with the folder's address and settles the tab's account
+  before `Mailbox` renders. UIDVALIDITY isn't in the address: the open message's is remembered per tab, so a reload of
   a live tab still catches a rebuilt folder.
 - **Switching accounts** goes through the session's `setActiveAccountId`, which also remembers it.
   Notifications for another account switch the tab first.

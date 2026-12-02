@@ -92,8 +92,8 @@ function AccountLayer({
     [setActiveAccountState],
   )
 
-  // An update from the current value, so an account set by an old address in the same render isn't
-  // overwritten by a fallback computed before it.
+  // An update from the current value, so an account set in the same render isn't overwritten by a
+  // fallback computed before it.
   const adoptAccounts = useCallback(
     (accountIds: string[], primaryId: string | null) => {
       setActiveAccountState((current) =>

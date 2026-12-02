@@ -6,7 +6,6 @@ import {
   Routes,
   useLocation,
   useNavigate,
-  useParams,
   useSearchParams,
 } from 'react-router'
 import { ConnectionBanner } from '@/components/connection-banner'
@@ -87,17 +86,8 @@ function MailRedirect() {
   const accountId = useTabAccount(accounts)
   const lastUrl = session.status === 'authenticated' ? readLastMailUrl(session.userId) : null
   const [lastPath, lastSearch = ''] = lastUrl?.split('?') ?? []
-  // Only an address that still reads as a mailbox for this person's accounts.
-  const returnTo =
-    lastUrl !== null &&
-    accounts !== null &&
-    parseMailRoute(
-      lastPath,
-      lastSearch,
-      accounts.map((account) => account.id),
-    ) !== null
-      ? lastUrl
-      : null
+  // Only an address that still reads as a mailbox.
+  const returnTo = lastUrl !== null && parseMailRoute(lastPath, lastSearch) !== null ? lastUrl : null
   const startFolder = usePreference('startFolder')
   const lastFolder = startFolder === 'last' && accountId !== null ? readLastFolder(accountId) : null
   const remembered = lastFolder !== null && lastFolder.toUpperCase() !== 'INBOX' ? lastFolder : null
@@ -128,40 +118,27 @@ function useEntryAccounts() {
 }
 
 /**
- * A mailbox address. It is read against the account list, which only this entry fetches
- * for the mail screen: the mailbox below gets the list from here. The mailbox renders
- * once the address is in the current form and the tab has an account: an old address
- * that named an account switches the tab to it and is replaced, and so is one with a uid
- * that isn't a number.
+ * A mailbox address. Only this entry fetches the account list for the mail screen: the mailbox
+ * below gets it from here. A uid that isn't a number is replaced by the folder's address first.
  */
 function MailEntry() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { setActiveAccountId } = useSession()
   const { accounts, error } = useEntryAccounts()
-  const route =
-    accounts === null
-      ? null
-      : parseMailRoute(
-          location.pathname,
-          location.search,
-          accounts.map((account) => account.id),
-        )
-  const named = route?.accountId
+  const accountId = useTabAccount(accounts)
+  const route = parseMailRoute(location.pathname, location.search)
   const rewriteTo = route?.rewriteTo
-  // An address that names the account decides it; the tab's saved account would only flicker first.
-  const accountId = useTabAccount(named === undefined ? accounts : null)
   const state: unknown = location.state
 
   useEffect(() => {
-    if (named !== undefined) setActiveAccountId(named)
     if (rewriteTo !== undefined) void navigate(rewriteTo, { replace: true, state })
-  }, [named, rewriteTo, state, navigate, setActiveAccountId])
+  }, [rewriteTo, state, navigate])
 
+  if (route === null) return <Navigate to="/" replace />
+  if (rewriteTo !== undefined) return <Loading />
   if (accounts === null) return error ? <AccountsError error={error} /> : <Loading />
   if (accounts.length === 0) return <NoAccounts />
-  if (route === null) return <Navigate to="/" replace />
-  if (named !== undefined || rewriteTo !== undefined || accountId === null) return <Loading />
+  if (accountId === null) return <Loading />
   return <Mailbox accounts={accounts} accountId={accountId} route={route} />
 }
 
@@ -235,12 +212,6 @@ function LoginRoute() {
   return <LoginScreen />
 }
 
-/** `/accounts/:accountId`, the old address: the account's row in Settings. */
-function AccountRedirect() {
-  const { accountId = '' } = useParams()
-  return <Navigate to={`/settings/accounts/${encodeURIComponent(accountId)}`} replace />
-}
-
 /** Notices, with the Z keycap on Undo while keyboard shortcuts are on. */
 function Notices({ children }: { children: ReactNode }) {
   const shortcuts = usePreference('shortcuts')
@@ -286,7 +257,6 @@ function App() {
                           </ProtectedRoute>
                         }
                       />
-                      <Route path="/mail" element={<Navigate to="/" replace />} />
                       <Route
                         path="/settings"
                         element={
@@ -311,7 +281,6 @@ function App() {
                           </ProtectedRoute>
                         }
                       />
-                      <Route path="/accounts/:accountId" element={<AccountRedirect />} />
                       <Route
                         path="/"
                         element={
@@ -349,15 +318,6 @@ function App() {
                         element={
                           <ProtectedRoute>
                             <ComposeEntry />
-                          </ProtectedRoute>
-                        }
-                      />
-                      {/* The old form, which named the account first; it is rewritten. */}
-                      <Route
-                        path="/mail/:accountId/:folder/:uid"
-                        element={
-                          <ProtectedRoute>
-                            <MailEntry />
                           </ProtectedRoute>
                         }
                       />
