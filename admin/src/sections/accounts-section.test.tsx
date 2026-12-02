@@ -2,7 +2,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, deleteProvider, getSettings, listDomains, listProviders, putProvider, testProvider } from '@imapio/api'
+import { ApiError, deleteProvider, getSettings, listDomains, listProviders, putProvider, putSetting, testProvider } from '@imapio/api'
 import type { AdminProvider, OperatorSettings } from '@imapio/api/types'
 import { domain, externalAccounts, renderPage } from '@/test-render'
 import { AccountsSection } from '@/sections/accounts-section'
@@ -45,14 +45,14 @@ beforeEach(() => {
 })
 
 function card(name: string) {
-  return screen.getByRole('region', { name: `Sign in with ${name}` })
+  return screen.getByRole('region', { name: `${name} sign-in page` })
 }
 
 /** Opens a service's dialog from its row; its sign-in set-up is in it. */
 async function open(user: ReturnType<typeof setup>, name: string) {
   await user.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }))
   const dialog = await screen.findByRole('dialog', { name })
-  await within(dialog).findByRole('region', { name: `Sign in with ${name}` })
+  await within(dialog).findByRole('region', { name: `${name} sign-in page` })
   return dialog
 }
 
@@ -61,6 +61,24 @@ describe('Accounts: outside accounts', () => {
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' }), provider({ provider: 'microsoft' })])
     renderPage(<AccountsSection />, '/accounts')
     expect(await screen.findByRole('radio', { name: 'Sign in and add' })).toBeEnabled()
+  })
+
+  it('saves a preset and a service changed in its dialog together, with the card', async () => {
+    const user = setup()
+    vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' }), provider({ provider: 'microsoft' })])
+    renderPage(<AccountsSection />, '/accounts')
+    await user.click(await screen.findByRole('radio', { name: 'Add only' }))
+    await user.click(screen.getByRole('button', { name: /^Yahoo/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Yahoo' })
+    await user.click(within(dialog).getByRole('switch', { name: 'Can be added' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+    expect(putSetting).not.toHaveBeenCalled()
+    const outside = screen.getByRole('region', { name: 'Outside accounts' })
+    await user.click(within(outside).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(putSetting).toHaveBeenCalledTimes(1))
+    const sent = vi.mocked(putSetting).mock.calls[0]?.[1] as { services: Record<string, { signIn: boolean; addAccount: boolean }> }
+    expect(sent.services.google).toEqual({ signIn: false, addAccount: true })
+    expect(sent.services.yahoo).toEqual({ signIn: false, addAccount: false })
   })
 
   it('folds a provider not set up to its name and Set up; one the server lacks shows Set up disabled, with why', async () => {

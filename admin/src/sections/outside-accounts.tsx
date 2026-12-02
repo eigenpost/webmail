@@ -12,8 +12,9 @@
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRightIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
-import { AdminListSkeleton, AdminLoadError, CopyButton, Disclosure, Facts, SectionHeading, Segmented, StatusBadge } from '@/sections/admin-shared'
+import { AdminListSkeleton, AdminLoadError, CopyButton, Disclosure, Facts, Segmented, StatusBadge } from '@/sections/admin-shared'
 import { useSettingSave } from '@/sections/settings-save'
+import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import {
   AlertDialog,
@@ -25,7 +26,6 @@ import {
   AlertDialogTitle,
 } from '@imapio/ui/components/alert-dialog'
 import { Button, buttonVariants } from '@imapio/ui/components/button'
-import { Card } from '@imapio/ui/components/card'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
@@ -180,30 +180,63 @@ export function OutsideAccounts({
   const t = useT()
   const id = useId()
   const providers = useAdminLoad(listProviders)
+  const stored = rulesOf(setting.value)
+  // The preset and each service's dialog change this; the card's Save stores it, as on the cards above.
+  const [value, setValue] = useState<Rules>(stored)
+  const title = t('admin.accounts.outside')
+  const { save, busy, error } = useSettingSave('externalAccounts', title, (next) => {
+    setValue(rulesOf(next.value))
+    onSaved(next)
+  })
+  const dirty = EXTERNAL_SERVICES.some(
+    (service) => value[service].signIn !== stored[service].signIn || value[service].addAccount !== stored[service].addAccount,
+  )
   const [opened, setOpened] = useState<ExternalService | null>(null)
-  // The dialog keeps showing its service while it closes; each opening starts it afresh from what is stored.
+  // The dialog keeps showing its service while it closes; each opening starts it afresh from the card.
   const [shown, setShown] = useState<ExternalService>('google')
   const [openings, setOpenings] = useState(0)
-  const rules = rulesOf(setting.value)
   const lists = (service: ExternalService) => ({
     signIn: effect?.services[service]?.signIn !== false,
     addAccount: effect?.services[service]?.addAccount !== false,
   })
+  const ruledOut = {
+    signIn: EXTERNAL_SERVICES.every((service) => !lists(service).signIn),
+    addAccount: EXTERNAL_SERVICES.every((service) => !lists(service).addAccount),
+  }
 
   return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
-      <SectionHeading id={`${id}-title`} title={t('admin.accounts.outside')} />
-
-      {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
-      {providers.data === null && providers.error === null && <AdminListSkeleton rows={4} />}
-
-      {providers.data !== null && (
-        <>
-          <PresetChoice labelledBy={`${id}-title`} rules={rules} lists={lists} onSaved={onSaved} />
-          <Card className="overflow-hidden py-0">
-            <ul className="flex flex-col divide-y">
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        // A form inside a service's dialog submits through here too; only this card's own Save saves it.
+        if (event.target !== event.currentTarget) return
+        if (dirty) void save({ services: value })
+      }}
+    >
+      <SettingCard id={id} anchor="outside-accounts" title={title} error={error} footer={<SaveButton busy={busy} dirty={dirty} />}>
+        {(ruledOut.signIn || ruledOut.addAccount) && (
+          <ul id={`${id}-follows`} className="flex flex-col gap-1 text-sm text-muted-foreground">
+            {ruledOut.signIn && <Follows use="signIn" />}
+            {ruledOut.addAccount && <Follows use="addAccount" />}
+          </ul>
+        )}
+        {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
+        {providers.data === null && providers.error === null && <AdminListSkeleton rows={4} />}
+        {providers.data !== null && (
+          <>
+            <PresetChoice
+              labelledBy={`${id}-title`}
+              describedBy={ruledOut.signIn || ruledOut.addAccount ? `${id}-follows` : undefined}
+              rules={value}
+              lists={lists}
+              ruledOut={ruledOut}
+              disabled={busy}
+              onChange={setValue}
+            />
+            <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
               {EXTERNAL_SERVICES.map((service) => {
-                const rule = rules[service]
+                const rule = value[service]
                 const open = lists(service)
                 const signIn = rule.signIn && open.signIn
                 const add = rule.addAccount && open.addAccount
@@ -211,11 +244,17 @@ export function OutsideAccounts({
                 const notSetUp = isSignInProvider(service) && provider?.configured !== true
                 const name = SERVICE_NAME[service]
                 const hosted = isSignInProvider(service) ? t('admin.external.hosted', { provider: name }) : null
+                let status = t(STATUS_TEXT[signIn ? (add ? 'both' : 'signIn') : add ? 'add' : 'off'])
+                // Without its sign-in page set up, Microsoft's accounts can't be used at all, Google's only with an app password.
+                if (notSetUp && (signIn || add)) status = service === 'microsoft' ? t('admin.external.needsSetUp') : `${status} · ${t('admin.external.appPasswords')}`
                 return (
                   <li key={service}>
                     <button
                       type="button"
-                      className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-start outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      aria-haspopup="dialog"
+                      aria-label={`${name}, ${status}`}
+                      disabled={busy}
+                      className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-start outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none"
                       onClick={() => {
                         setShown(service)
                         setOpened(service)
@@ -229,36 +268,46 @@ export function OutsideAccounts({
                           {hosted !== null && <> {hosted}</>}
                         </span>
                       </span>
-                      <span className="flex shrink-0 flex-col items-end gap-1 text-end text-sm text-muted-foreground">
-                        {t(STATUS_TEXT[signIn ? (add ? 'both' : 'signIn') : add ? 'add' : 'off'])}
-                        {notSetUp && <StatusBadge tone="neutral">{t('admin.external.notSetUp')}</StatusBadge>}
-                      </span>
+                      <span className="shrink-0 text-end text-sm text-muted-foreground">{status}</span>
                       <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
                     </button>
                   </li>
                 )
               })}
             </ul>
-          </Card>
 
-          <ServiceDialog
-            key={openings}
-            open={opened !== null}
-            service={shown}
-            rule={rules[shown]}
-            lists={lists(shown)}
-            providers={providers.data}
-            reloadingProviders={providers.loading}
-            onProvidersChanged={providers.reload}
-            onSaved={(next) => {
-              onSaved(next)
-              setOpened(null)
-            }}
-            onClose={() => setOpened(null)}
-          />
-        </>
-      )}
-    </section>
+            <ServiceDialog
+              key={openings}
+              open={opened !== null}
+              service={shown}
+              rule={value[shown]}
+              lists={lists(shown)}
+              providers={providers.data}
+              reloadingProviders={providers.loading}
+              onProvidersChanged={providers.reload}
+              onDone={(rule) => {
+                setValue((previous) => ({ ...previous, [shown]: rule }))
+                setOpened(null)
+              }}
+              onClose={() => setOpened(null)}
+            />
+          </>
+        )}
+      </SettingCard>
+    </form>
+  )
+}
+
+/** Where a use is decided for every service at once: the card above, named and linked. */
+function Follows({ use }: { use: Use }) {
+  const t = useT()
+  return (
+    <li>
+      {t(use === 'signIn' ? 'admin.external.signInFollows' : 'admin.external.addFollows')}{' '}
+      <a href={use === 'signIn' ? '#sign-in' : '#add-account'} className="font-medium text-foreground underline underline-offset-4">
+        {t(use === 'signIn' ? 'admin.settings.signIn.title' : 'admin.settings.addAccount.title')}
+      </a>
+    </li>
   )
 }
 
@@ -325,12 +374,6 @@ const PRESET_LABEL: Record<Preset, TranslationKey> = {
 
 const PRESETS: readonly Preset[] = ['both', 'add', 'off']
 
-/** Why a preset needing this use can't take effect: the list above rules it out for every service. */
-const PRESET_RULED_OUT: Record<Use, TranslationKey> = {
-  signIn: 'admin.external.preset.signInNotOnList',
-  addAccount: 'admin.external.preset.addNotOnList',
-}
-
 /** The preset every service's rule matches, or null when they differ. */
 function presetOf(rules: Rules): Preset | null {
   return (
@@ -343,80 +386,57 @@ function presetOf(rules: Rules): Preset | null {
 }
 
 /**
- * One choice for every service at once. Choosing saves all of them right away. It shows what the rows show:
- * the stored rules with the sign-in and add-account lists applied. A preset that needs a use the lists rule out for every
- * service can't take effect anywhere, so it is disabled with why.
+ * One choice for every service at once, saved with the card. It shows what the rows show: the rules with
+ * the sign-in and add-account lists applied. A preset needing a use the lists rule out for every service
+ * can't take effect anywhere, so it is disabled, the card saying where that is decided.
  */
 function PresetChoice({
   labelledBy,
+  describedBy,
   rules,
   lists,
-  onSaved,
+  ruledOut,
+  disabled,
+  onChange,
 }: {
-  /** The section's heading, which names the choice. */
+  /** The card's title, which names the choice. */
   labelledBy: string
+  describedBy?: string
   rules: Rules
   /** Whether the sign-in and add-account lists leave each use open for a service. */
   lists: (service: ExternalService) => Record<Use, boolean>
-  onSaved: (setting: Setting<ExternalAccountsSetting>) => void
+  ruledOut: Record<Use, boolean>
+  disabled: boolean
+  onChange: (rules: Rules) => void
 }) {
   const t = useT()
-  const id = useId()
-  const offlineReason = useOfflineReason()
-  const label = t('admin.external.preset.label')
-  const { save, busy, error } = useSettingSave('externalAccounts', label, onSaved)
   const effective = {} as Rules
   for (const service of EXTERNAL_SERVICES) {
     const open = lists(service)
     effective[service] = { signIn: rules[service].signIn && open.signIn, addAccount: rules[service].addAccount && open.addAccount }
   }
   const chosen = presetOf(effective)
-  const ruledOut = {
-    signIn: EXTERNAL_SERVICES.every((service) => !lists(service).signIn),
-    addAccount: EXTERNAL_SERVICES.every((service) => !lists(service).addAccount),
-  }
   const unavailable = (preset: Preset) =>
     (PRESET_RULE[preset].signIn && ruledOut.signIn) || (PRESET_RULE[preset].addAccount && ruledOut.addAccount)
-  const reasons = (['signIn', 'addAccount'] as const).filter((use) => ruledOut[use])
-  const describedBy = [offlineReason !== undefined ? `${id}-reason` : null, reasons.length > 0 ? `${id}-ruled-out` : null]
-    .filter((part) => part !== null)
-    .join(' ')
 
   function choose(preset: Preset) {
     const services = {} as Rules
     for (const service of EXTERNAL_SERVICES) services[service] = PRESET_RULE[preset]
-    void save({ services })
+    onChange(services)
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Segmented
-          labelledBy={labelledBy}
-          describedBy={describedBy === '' ? undefined : describedBy}
-          stack
-          value={chosen}
-          disabled={busy || offlineReason !== undefined}
-          options={PRESETS.map((preset) => ({ value: preset, label: t(PRESET_LABEL[preset]), disabled: unavailable(preset) }))}
-          onChange={choose}
-        />
-        {chosen === null && <span className="text-sm text-muted-foreground">{t('admin.external.preset.custom')}</span>}
-        {offlineReason !== undefined && (
-          <span id={`${id}-reason`} className="text-xs text-muted-foreground">
-            {offlineReason}
-          </span>
-        )}
-        {reasons.length > 0 && (
-          <span id={`${id}-ruled-out`} className="flex flex-col text-xs text-muted-foreground">
-            {reasons.map((use) => (
-              <span key={use}>
-                {t(PRESET_RULED_OUT[use])}
-              </span>
-            ))}
-          </span>
-        )}
-      </div>
-      {error !== null && <Notice tone="danger">{error}</Notice>}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Segmented
+        labelledBy={labelledBy}
+        describedBy={describedBy}
+        stack
+        value={chosen}
+        disabled={disabled}
+        options={PRESETS.map((preset) => ({ value: preset, label: t(PRESET_LABEL[preset]), disabled: unavailable(preset) }))}
+        onChange={choose}
+      />
+      {chosen === null && <span className="text-sm text-muted-foreground">{t('admin.external.preset.custom')}</span>}
     </div>
   )
 }
@@ -436,8 +456,8 @@ const NOT_ON_LIST: Record<Use, TranslationKey> = {
 
 /**
  * One service's dialog: whether its accounts can sign in and be added, each switch disabled with its reason
- * where those lists rule it out; Google's and Microsoft's also hold their sign-in set-up. Save sends
- * this service alone; closing with changes asks first.
+ * where those lists rule it out; Google's and Microsoft's also hold their sign-in page's set-up, which
+ * saves on its own. Done puts the switches on the card, whose Save stores them; closing with changes asks first.
  */
 function ServiceDialog({
   open,
@@ -447,7 +467,7 @@ function ServiceDialog({
   providers,
   reloadingProviders,
   onProvidersChanged,
-  onSaved,
+  onDone,
   onClose,
 }: {
   open: boolean
@@ -458,17 +478,14 @@ function ServiceDialog({
   providers: readonly AdminProvider[]
   reloadingProviders: boolean
   onProvidersChanged: () => void
-  onSaved: (setting: Setting<ExternalAccountsSetting>) => void
+  onDone: (rule: ExternalServiceRule) => void
   onClose: () => void
 }) {
   const t = useT()
   const id = useId()
-  const offlineReason = useOfflineReason()
   const name = SERVICE_NAME[service]
   const [value, setValue] = useState<ExternalServiceRule>(rule)
-  const { save, busy, error } = useSettingSave('externalAccounts', name, onSaved)
   const dirty = value.signIn !== rule.signIn || value.addAccount !== rule.addAccount
-  const saveReason = offlineReason ?? (dirty ? null : t('admin.settings.noChanges'))
   const provider = isSignInProvider(service) ? service : null
   const providerSettings = provider === null ? undefined : providers.find((item) => item.provider === provider)
 
@@ -477,27 +494,16 @@ function ServiceDialog({
       open={open}
       title={name}
       size="form"
-      dirty={dirty && !busy}
+      dirty={dirty}
       discardTitle={t('admin.brands.discardTitle')}
       onClose={onClose}
       footer={
         <>
-          {saveReason !== null && (
-            <span id={`${id}-save-reason`} className="me-auto text-xs text-muted-foreground">
-              {saveReason}
-            </span>
-          )}
           <Button type="button" variant="outline" className="pointer-coarse:min-h-11" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button
-            type="button"
-            className="pointer-coarse:min-h-11"
-            disabled={busy || saveReason !== null}
-            aria-describedby={saveReason !== null ? `${id}-save-reason` : undefined}
-            onClick={() => void save({ services: { [service]: value } })}
-          >
-            {busy ? t('admin.saving') : t('admin.save')}
+          <Button type="button" className="pointer-coarse:min-h-11" onClick={() => onDone(value)}>
+            {t('admin.external.done')}
           </Button>
         </>
       }
@@ -520,7 +526,7 @@ function ServiceDialog({
                     aria-labelledby={`${id}-${use}`}
                     aria-describedby={ruledOut ? `${id}-${use}-reason` : undefined}
                     checked={!ruledOut && value[use]}
-                    disabled={busy || ruledOut}
+                    disabled={ruledOut}
                     onCheckedChange={(next: boolean) => setValue({ ...value, [use]: next })}
                   />
                 </div>
@@ -533,7 +539,6 @@ function ServiceDialog({
             )
           })}
         </div>
-        {error !== null && <Notice tone="danger">{error}</Notice>}
         {provider !== null && (
           <div className="border-t pt-4">
             {providerSettings === undefined ? (

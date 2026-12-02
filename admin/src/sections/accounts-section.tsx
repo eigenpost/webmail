@@ -29,6 +29,7 @@ export function AccountsSection() {
   return (
     <Page width="form">
       <PageHeader title={t('admin.section.accounts')} />
+      <p className="text-pretty">{t('admin.accounts.lead')}</p>
 
       {error !== null && <AdminLoadError error={error} fallback="admin.settings.loadFailed" onRetry={reload} />}
 
@@ -42,31 +43,29 @@ export function AccountsSection() {
       )}
 
       {settings !== null && (
-        <>
-          <div className="flex flex-col gap-6">
-            <AccessCard
-              key={`signIn-${JSON.stringify(settings.signIn)}`}
-              settingKey="signIn"
-              title="admin.settings.signIn.title"
-              setting={settings.signIn}
-              onSaved={(next) => {
-                update('signIn', next)
-                effect.reload()
-              }}
-            />
-            <AccessCard
-              key={`addAccount-${JSON.stringify(settings.addAccount)}`}
-              settingKey="addAccount"
-              title="admin.settings.addAccount.title"
-              setting={settings.addAccount}
-              onSaved={(next) => {
-                update('addAccount', next)
-                effect.reload()
-              }}
-            />
-          </div>
+        <div className="flex flex-col gap-6">
+          <AccessCard
+            key={`signIn-${JSON.stringify(settings.signIn)}`}
+            settingKey="signIn"
+            title="admin.settings.signIn.title"
+            setting={settings.signIn}
+            onSaved={(next) => {
+              update('signIn', next)
+              effect.reload()
+            }}
+          />
+          <AccessCard
+            key={`addAccount-${JSON.stringify(settings.addAccount)}`}
+            settingKey="addAccount"
+            title="admin.settings.addAccount.title"
+            setting={settings.addAccount}
+            onSaved={(next) => {
+              update('addAccount', next)
+              effect.reload()
+            }}
+          />
           <OutsideAccounts setting={settings.externalAccounts} effect={effect.data} onSaved={(next) => update('externalAccounts', next)} />
-        </>
+        </div>
       )}
     </Page>
   )

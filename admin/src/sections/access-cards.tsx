@@ -76,6 +76,7 @@ export function AccessCard({
     >
       <SettingCard
         id={id}
+        anchor={settingKey === 'signIn' ? 'sign-in' : 'add-account'}
         title={t(title)}
         error={serverLockout === null ? error : null}
         errorField={field}
@@ -127,6 +128,8 @@ export function AccessChoice({
 }) {
   const t = useT()
   const [exceptOpen, setExceptOpen] = useState(false)
+  // The list as it was before Anyone, so choosing Only these again brings it back.
+  const [kept, setKept] = useState<string[]>([])
   const ownDomains = (useDomains().data ?? []).map((entry) => entry.domain)
   const isOff = off !== undefined && !off.on
   let choice = only ? 'only' : 'any'
@@ -149,13 +152,15 @@ export function AccessChoice({
           }
           if (isOff) off?.onChange(true)
           if (choice === 'any') {
+            if (value.allow.length > 0) setKept(value.allow)
             onOnlyChange(false)
             onChange({ ...value, allow: [] })
             return
           }
           onOnlyChange(true)
-          // A fresh "Only these" starts from this install's own mail domains.
-          if (value.allow.length === 0 && ownDomains.length > 0) onChange({ ...value, allow: ownDomains })
+          // Back to the list given before Anyone; a fresh "Only these" starts from this install's own mail domains.
+          if (value.allow.length === 0 && kept.length > 0) onChange({ ...value, allow: kept })
+          else if (value.allow.length === 0 && ownDomains.length > 0) onChange({ ...value, allow: ownDomains })
         }}
       />
       {only && !isOff && (
