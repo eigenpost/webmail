@@ -111,7 +111,7 @@ export function AccessChoice({
   onRefusedChange,
   lockedList = null,
   disabled,
-  describedBy,
+  off,
 }: {
   label: string
   anyLabel: string
@@ -122,24 +122,32 @@ export function AccessChoice({
   onRefusedChange: (list: 'allow' | 'block', refused: boolean) => void
   lockedList?: 'allow' | 'block' | null
   disabled: boolean
-  /** Why the whole choice is unavailable, said once for all of it. */
-  describedBy?: string
+  /** A third answer, "No one", for a feature that can be turned off as a whole. */
+  off?: { label: string; on: boolean; onChange: (on: boolean) => void }
 }) {
   const t = useT()
   const [exceptOpen, setExceptOpen] = useState(false)
   const ownDomains = (useDomains().data ?? []).map((entry) => entry.domain)
+  const isOff = off !== undefined && !off.on
+  let choice = only ? 'only' : 'any'
+  if (isOff) choice = 'off'
   return (
-    <fieldset disabled={disabled} aria-describedby={describedBy} className="flex min-w-0 flex-col gap-4">
-      <legend className="sr-only">{label}</legend>
+    <div className="flex min-w-0 flex-col gap-4">
       <Segmented
         label={label}
-        value={only ? 'only' : 'any'}
+        value={choice}
         disabled={disabled}
         options={[
           { value: 'any', label: anyLabel },
           { value: 'only', label: t('admin.settings.access.onlyThese') },
+          ...(off === undefined ? [] : [{ value: 'off', label: off.label }]),
         ]}
         onChange={(choice) => {
+          if (choice === 'off') {
+            off?.onChange(false)
+            return
+          }
+          if (isOff) off?.onChange(true)
           if (choice === 'any') {
             onOnlyChange(false)
             onChange({ ...value, allow: [] })
@@ -150,7 +158,7 @@ export function AccessChoice({
           if (value.allow.length === 0 && ownDomains.length > 0) onChange({ ...value, allow: ownDomains })
         }}
       />
-      {only && (
+      {only && !isOff && (
         <PatternList
           label={t('admin.settings.access.entries')}
           context={label}
@@ -163,7 +171,7 @@ export function AccessChoice({
           disabled={disabled}
         />
       )}
-      {exceptOpen || value.block.length > 0 ? (
+      {isOff ? null : exceptOpen || value.block.length > 0 ? (
         <PatternList
           label={t('admin.settings.access.except')}
           context={label}
@@ -182,6 +190,6 @@ export function AccessChoice({
           {t('admin.settings.access.addExceptions')}
         </Button>
       )}
-    </fieldset>
+    </div>
   )
 }

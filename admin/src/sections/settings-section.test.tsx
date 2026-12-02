@@ -155,12 +155,12 @@ describe('Settings: the cards', () => {
     expect(within(signIn).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('turns assistants off, who may connect then not editable', async () => {
+  it('turns assistants off with No one', async () => {
     const user = setup()
     render()
     const assistants = await card('Who may connect')
-    await user.click(within(assistants).getByRole('switch', { name: 'Let assistants connect' }))
-    expect(within(assistants).getByRole('group', { name: 'Who may connect' })).toBeDisabled()
+    await user.click(within(assistants).getByRole('radio', { name: 'No one' }))
+    expect(within(assistants).queryByRole('button', { name: 'Add exceptions' })).not.toBeInTheDocument()
     expect(within(assistants).getByText('Connected assistants will be refused')).toBeInTheDocument()
     await user.click(within(assistants).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalledWith('assistants', { enabled: false, allow: [], block: [] }))

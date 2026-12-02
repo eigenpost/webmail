@@ -21,7 +21,6 @@ import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { Skeleton } from '@imapio/ui/components/skeleton'
-import { Switch } from '@imapio/ui/components/switch'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
@@ -177,24 +176,6 @@ function AssistantsCard({
           </div>
         }
       >
-        {/* The label is part of the target, so a finger has the whole row to hit. */}
-        <div className="flex items-center gap-3 pointer-coarse:min-h-11">
-          <Switch
-            id={`${id}-enabled`}
-            checked={value.enabled}
-            disabled={busy}
-            onCheckedChange={(enabled: boolean) => setValue({ ...value, enabled })}
-          />
-          <Label htmlFor={`${id}-enabled`} className="pointer-coarse:min-h-11 pointer-coarse:flex-1">
-            {t('admin.settings.assistants.connect')}
-          </Label>
-        </div>
-        {/* Off, no assistant connects: the choice stays in view, unusable, with the reason said once. */}
-        {!value.enabled && (
-          <p id={`${id}-off`} className="text-sm text-muted-foreground">
-            {t('admin.settings.assistants.off')}
-          </p>
-        )}
         <AccessChoice
           label={title}
           anyLabel={t('admin.settings.assistants.anyone')}
@@ -203,8 +184,8 @@ function AssistantsCard({
           only={only}
           onOnlyChange={setOnly}
           onRefusedChange={(list, entry) => setRefused((previous) => ({ ...previous, [list]: entry }))}
-          disabled={busy || !value.enabled}
-          describedBy={value.enabled ? undefined : `${id}-off`}
+          disabled={busy}
+          off={{ label: t('admin.settings.assistants.noOne'), on: value.enabled, onChange: (enabled) => setValue({ ...value, enabled }) }}
         />
       </SettingCard>
     </form>
