@@ -134,6 +134,8 @@ export function NavUser() {
       onAdded={(account) => {
         refetch()
         requestAccountSwitch(account.id)
+        // On a phone the sheet stayed open under the dialog; the new account's mail shows now.
+        setOpenMobile(false)
       }}
     />
   )
@@ -176,7 +178,15 @@ export function NavUser() {
                     ))}
                   </ul>
                 )}
-                <SidebarMenuButton className="h-11" onClick={leave(() => setAddOpen(true))}>
+                {/* The dialog lives in the sidebar, so on a phone the sheet must stay open under
+                    it: closing the sheet would unmount the dialog the moment it opens. */}
+                <SidebarMenuButton
+                  className="h-11"
+                  onClick={() => {
+                    setExpanded(false)
+                    setAddOpen(true)
+                  }}
+                >
                   <UserPlusIcon />
                   <span>{t('shell.navUser.addAccount')}</span>
                 </SidebarMenuButton>
