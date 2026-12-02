@@ -181,10 +181,10 @@ func sameMailHost(a, b string) bool {
 	return norm(a) == norm(b)
 }
 
-// accessLists are the operator file's sign-in and add-account lists, with
-// every domain the bundled server serves allowed too: a domain added in the
-// dashboard signs in at once, with no edit to the file. A block entry still
-// refuses it.
+// accessLists are the sign-in lists in force, with every domain the bundled
+// server serves allowed too, for the domains invitations are offered in. A
+// block entry still refuses it. Who may sign in is decided by the access
+// rules (accessRules).
 type accessLists struct {
 	cfg *config.Config
 	// bundled reports whether the bundled server serves a domain, from its
@@ -198,29 +198,6 @@ func newAccessLists(cfg *config.Config, resolver *discovery.Resolver) accessList
 		l.bundled = resolver.ServesBundled
 	}
 	return l
-}
-
-// onBundled reports whether address is in a domain the bundled server serves.
-func (l accessLists) onBundled(address string) bool {
-	if l.bundled == nil {
-		return false
-	}
-	normal, err := config.NormalizeAddress(address)
-	if err != nil {
-		return false
-	}
-	_, domain, _ := strings.Cut(normal, "@")
-	return l.bundled(domain)
-}
-
-// SignInAllowed implements auth.SignInLists and api's access check.
-func (l accessLists) SignInAllowed(address string) bool {
-	return l.cfg.SignInAllowed(address) || (l.onBundled(address) && !l.cfg.SignInBlocked(address))
-}
-
-// AddAccountAllowed implements auth.AddAccountLists.
-func (l accessLists) AddAccountAllowed(address string) bool {
-	return l.cfg.AddAccountAllowed(address) || (l.onBundled(address) && !l.cfg.AddAccountBlocked(address))
 }
 
 // domainAllowed reports whether some address in domain may sign in.

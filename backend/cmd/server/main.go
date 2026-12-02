@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -98,11 +99,12 @@ func main() {
 	resolver := discovery.New(operatorConfig, append([]discovery.Option{discovery.WithLogger(logger)}, bundled.resolverOptions()...)...)
 	bundled.firstRefresh(resolver, logger)
 	dialFor := dialPolicy(operatorConfig, discovery.NewSafeDialer(nil).DialContext)
-	// The sign-in and add-account lists, with the bundled server's domains allowed.
+	// The sign-in lists with the bundled server's domains allowed, for the
+	// domains invitations are offered in.
 	lists := newAccessLists(operatorConfig, resolver)
-	// What accounts at outside mail services (Gmail, Yahoo and the like)
-	// may do here, beside the lists.
-	externalRules := externalPolicy(operatorConfig, resolver)
+	// Who may sign in and be added: one set of rules, the admin app's or
+	// those read from the lists and the outside services' rules.
+	rules := accessRules(operatorConfig, resolver, provider.NewMXCache(net.DefaultResolver))
 
 	// Set once the database is up, before the server starts. Without a database the
 	// server runs degraded on purpose, so only a database it has can fail this.
@@ -159,11 +161,7 @@ func main() {
 	defer stopJobs()
 	go resolver.KeepBundledFresh(jobs)
 	authOpts := []auth.ServiceOption{
-		auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithSignInLists(lists),
-		// Adding a mailbox checks the add-account lists; mailboxes already
-		// added are not checked again.
-		auth.WithAddAccountLists(lists),
-		auth.WithExternalAccounts(externalRules),
+		auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithAccess(rules),
 		// Failed sign-ins and wrong two-factor codes are slowed per address
 		// and per client IP; a limit with attempts 0 is off
 		// and was warned about when the configuration loaded.
@@ -278,10 +276,10 @@ func main() {
 			// Sign-in on the admin app's host admits administrators only.
 			api.WithAdminHost(operatorConfig.IsAdminHost)))
 
-		// Every access-token request is checked against the sign-in lists
-		// loaded at this start; a refused User's sessions end. Session
-		// lookups get the same check inside the auth service.
-		accessCheck := api.AccessCheck{Lists: lists, Service: authService, SecureCookies: secureCookies()}
+		// Every access-token request is checked against the rules in force;
+		// a refused User's sessions end. Session lookups get the same check
+		// inside the auth service.
+		accessCheck := api.AccessCheck{Access: rules, Service: authService, SecureCookies: secureCookies()}
 
 		// --- Two-factor authentication wiring ---
 		//
@@ -316,9 +314,9 @@ func main() {
 		// Signed out: forgetting a password, and the links Imapio mails.
 		// Signing in through Google and Microsoft: the routes are there only
 		// when the operator configured a provider.
-		mountProviderRoutes(mux, logger, providerSet, operatorConfig, externalRules, authService, keyring, grants, secureCookies())
+		mountProviderRoutes(mux, logger, providerSet, operatorConfig, rules, authService, keyring, grants, secureCookies())
 
-		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), providerSet.Names, externalRules, operatorConfig.IsAdminHost, operatorConfig.TrustedProxies()...)
+		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), providerSet.Names, rules, operatorConfig.IsAdminHost, operatorConfig.TrustedProxies()...)
 		mux.Handle("GET /api/v1/auth/options", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/forgot", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/reset", accountRecoveryHandler)
@@ -428,7 +426,7 @@ func main() {
 		recordCancel()
 		mountSetup(mux, setupDeps{
 			cfg: operatorConfig, state: setupState, service: authService, settings: operatorSettings, bundled: bundled,
-			resolver: resolver, external: externalRules, activity: activity, keys: keys, logger: logger, publicAddresses: publicAddresses,
+			resolver: resolver, access: rules, activity: activity, keys: keys, logger: logger, publicAddresses: publicAddresses,
 			dialFor: dialFor, brandFor: brands.BrandForPerson,
 			requireUser: func(h http.Handler) http.Handler { return api.RequireAccessToken(tokens, accessCheck)(h) },
 		})

@@ -1,0 +1,262 @@
+// Package access decides, for every address, whether it may sign in to the
+// webmail and whether it may be added as another account, by one set of
+// rules: the access setting, or the sign-in and add-account lists and the
+// outside services' rules read into it. The most specific rule covering an
+// address decides each use; between rules equally specific, the one refusing
+// it does.
+package access
+
+import (
+	"context"
+	"strings"
+	"sync"
+
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/external"
+	"github.com/imapio/webmail/backend/internal/provider"
+)
+
+// Use is what an address is to be used for.
+type Use int
+
+const (
+	// SignIn is signing in to the webmail.
+	SignIn Use = iota
+	// Add is adding the address as another account.
+	Add
+)
+
+func (u Use) String() string {
+	if u == SignIn {
+		return "sign-in"
+	}
+	return "add"
+}
+
+// Decision is what the rules say about one use of one address.
+type Decision struct {
+	Allowed bool
+	// Index is the deciding rule's position in the rules, -1 when none
+	// decided (only when a failed lookup let someone already signed in
+	// stay).
+	Index int
+	// Rule is the deciding rule.
+	Rule config.AccessRule
+	// Service is the outside service whose rule decided, "" when another
+	// rule did.
+	Service string
+	// LookupFailed says an MX lookup that could have decided failed: the
+	// address then counted as no service's.
+	LookupFailed bool
+}
+
+// Evaluator applies the rules in force.
+type Evaluator struct {
+	// Config holds the rules in force and the servers entries, whose
+	// domains are never an outside service's. Nil allows everyone.
+	Config *config.Config
+	// Resolver looks up MX hosts, to recognise Google's and Microsoft's
+	// accounts on domains of their own; nil recognises by domains alone.
+	Resolver provider.MXResolver
+	// Bundled reports whether the bundled server serves a domain; nil
+	// without one.
+	Bundled func(domain string) bool
+
+	// rules, when set, replaces the rules in force, to try rules before
+	// they are kept.
+	rules config.AccessRules
+	tried bool
+}
+
+// WithRules is e deciding by rules instead of the rules in force.
+func (e Evaluator) WithRules(rules config.AccessRules) Evaluator {
+	e.rules, e.tried = rules, true
+	return e
+}
+
+func (e Evaluator) current() config.AccessRules {
+	if e.tried {
+		return e.rules
+	}
+	return e.Config.AccessRules()
+}
+
+func (e Evaluator) policy() external.Policy {
+	return external.Policy{Config: e.Config, Resolver: e.Resolver, Bundled: e.Bundled}
+}
+
+// Decide decides use for address. service, when not "", is the outside
+// service the address is known to be at (its sign-in page proved it); else
+// the service is recognised by the domain, and for Google and Microsoft by
+// MX, looked up only when no rule more specific covers the address and their
+// rule for use differs from "*"'s. A failed lookup counts as no service.
+func (e Evaluator) Decide(ctx context.Context, address string, use Use, service string) Decision {
+	rules := e.current()
+	all := rules.All()
+	if all < 0 {
+		// No rules at all: nothing refuses.
+		return Decision{Allowed: true, Index: -1}
+	}
+	decided := func(i int) Decision {
+		return Decision{Allowed: rules[i].Allows(use == SignIn), Index: i, Rule: rules[i]}
+	}
+	addr, err := config.NormalizeAddress(address)
+	if err != nil {
+		// A value that is not an address is covered by "*" alone.
+		return decided(all)
+	}
+	_, domain, _ := strings.Cut(addr, "@")
+	domain = strings.TrimSuffix(domain, ".")
+	best, level := -1, 0
+	for i, r := range rules {
+		l := r.Level()
+		if l > 4 || !e.covers(r, addr, domain) {
+			continue
+		}
+		switch {
+		case best < 0 || l < level:
+			best, level = i, l
+		case l == level && rules[best].Allows(use == SignIn) && !r.Allows(use == SignIn):
+			// Equally specific: the refusal wins.
+			best = i
+		}
+	}
+	if best >= 0 {
+		return decided(best)
+	}
+	failed := false
+	if service == "" {
+		star := rules[all].Allows(use == SignIn)
+		byMX := false
+		for _, name := range []string{external.Google, external.Microsoft} {
+			if i := rules.ServiceRule(name); i >= 0 && rules[i].Allows(use == SignIn) != star {
+				byMX = true
+			}
+		}
+		service, failed = e.policy().Recognise(ctx, domain, byMX)
+	}
+	if i := rules.ServiceRule(service); service != "" && i >= 0 {
+		d := decided(i)
+		d.Service = service
+		return d
+	}
+	d := decided(all)
+	d.LookupFailed = failed
+	return d
+}
+
+// covers reports whether a rule of levels 1 to 4 covers addr.
+func (e Evaluator) covers(r config.AccessRule, addr, domain string) bool {
+	if r.IsOwn() {
+		return e.Bundled != nil && e.Bundled(domain)
+	}
+	return r.MatchesAddress(addr)
+}
+
+// SignIn reports whether address may sign in. service is the outside
+// service the address was proven at, "" when not known.
+func (e Evaluator) SignIn(ctx context.Context, address, service string) bool {
+	return e.Decide(ctx, address, SignIn, service).Allowed
+}
+
+// StillSignedIn reports whether someone already signed in with address may
+// stay: as SignIn, but a failed lookup never signs anyone out.
+func (e Evaluator) StillSignedIn(ctx context.Context, address string) bool {
+	d := e.Decide(ctx, address, SignIn, "")
+	return d.Allowed || d.LookupFailed
+}
+
+// MayAdd reports whether mailbox may be added as another account; when it
+// may not and an outside service's rule decided, refusedBy names it.
+// service is as for SignIn.
+func (e Evaluator) MayAdd(ctx context.Context, mailbox, service string) (ok bool, refusedBy string) {
+	d := e.Decide(ctx, mailbox, Add, service)
+	if d.Allowed {
+		return true, ""
+	}
+	return false, d.Service
+}
+
+// providerLookups is how many MX lookups ProviderUses runs at once.
+const providerLookups = 8
+
+// sampleDomains are well-known domains of each service with a sign-in
+// page, to tell whether a domain pattern with "*" covers some of them.
+var sampleDomains = map[string][]string{
+	external.Google:    {"gmail.com", "googlemail.com"},
+	external.Microsoft: {"outlook.com", "hotmail.com", "live.com", "msn.com"},
+}
+
+// ProviderUses reports whether anyone at service could sign in, and be
+// added, through its sign-in page: its rule allows the use, or a rule of
+// levels 1 to 4 allowing it covers one of the service's domains, by their
+// names or, for a domain rule without "*", by MX. Lookups are made only for
+// a use the service's rule refuses; all of them together take at most
+// external.MXTimeout, and a failed one counts as not the service.
+func (e Evaluator) ProviderUses(ctx context.Context, service string) (signIn, add bool) {
+	rules := e.current()
+	if i := rules.ServiceRule(service); i >= 0 {
+		signIn, add = rules[i].SignIn, rules[i].AddAccount
+	} else {
+		signIn, add = true, true
+	}
+	var lookup []config.AccessRule
+	for _, r := range rules {
+		if signIn && add {
+			return signIn, add
+		}
+		if !r.IsPattern() || r.Level() > 4 || !(r.SignIn && !signIn || r.AddAccount && !add) {
+			continue
+		}
+		domain := r.Domain()
+		switch {
+		case !strings.Contains(domain, "*"):
+			if external.ByDomain(domain) == service {
+				signIn, add = signIn || r.SignIn, add || r.AddAccount
+			} else if r.Level() == 3 {
+				lookup = append(lookup, r)
+			}
+		default:
+			for _, d := range sampleDomains[service] {
+				if r.MatchesDomain(d) {
+					signIn, add = signIn || r.SignIn, add || r.AddAccount
+					break
+				}
+			}
+		}
+	}
+	// Only the rules that could still turn a use on are asked about.
+	var ask []config.AccessRule
+	for _, r := range lookup {
+		if r.SignIn && !signIn || r.AddAccount && !add {
+			ask = append(ask, r)
+		}
+	}
+	if len(ask) == 0 || e.Resolver == nil {
+		return signIn, add
+	}
+	ctx, cancel := context.WithTimeout(ctx, external.MXTimeout)
+	defer cancel()
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		sem = make(chan struct{}, providerLookups)
+	)
+	p := e.policy()
+	for _, r := range ask {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			// A failed lookup counts as not the service.
+			name, failed := p.Recognise(ctx, r.Domain(), true)
+			if failed || name != service {
+				return
+			}
+			mu.Lock()
+			signIn, add = signIn || r.SignIn, add || r.AddAccount
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	return signIn, add
+}

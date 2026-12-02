@@ -94,7 +94,7 @@ func (s *service) completeTwoFactorLogin(ctx context.Context, pendingLoginToken,
 		return LoginResult{}, false, ErrInvalidCredentials
 	}
 
-	// The lists are checked again: the User may have been blocked between
+	// The rules are checked again: the User may have been blocked between
 	// the password and the code.
 	user, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
@@ -105,9 +105,9 @@ func (s *service) completeTwoFactorLogin(ctx context.Context, pendingLoginToken,
 		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the admin app admits administrators only", "userID", userID)
 		return LoginResult{}, false, ErrNotAdministrator
 	}
-	if subject := user.SignInSubject(); !s.signInAllowed(subject) {
+	if subject := user.SignInSubject(); !s.signInAllowed(ctx, subject, "") {
 		s.consumePendingLogin(pendingLoginToken)
-		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the sign-in lists do not allow the user", "domain", domainOf(subject))
+		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the rules do not let the user sign in", "domain", domainOf(subject))
 		return LoginResult{}, false, ErrInvalidCredentials
 	}
 

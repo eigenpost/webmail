@@ -27,6 +27,10 @@ type Overrides struct {
 	// one it names wins over the file's for that service, the others keep
 	// the file's. Nil sets none.
 	ExternalAccounts ExternalAccounts
+	// Access is the rules the admin app stored; once there they alone
+	// decide who may sign in and be added, over the lists and the services'
+	// rules. Nil reads those into rules.
+	Access *AccessRules
 }
 
 // AssistantAccess is who may use assistants: the switch and the lists.
@@ -132,6 +136,10 @@ func (o Overrides) clone() Overrides {
 		o.AdminHosts = &hosts
 	}
 	o.ExternalAccounts = o.ExternalAccounts.clone()
+	if o.Access != nil {
+		rules := slices.Clone(*o.Access)
+		o.Access = &rules
+	}
 	return o
 }
 

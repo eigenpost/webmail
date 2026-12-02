@@ -182,9 +182,15 @@ type parsed struct {
 	apply func(o *config.Overrides)
 }
 
-// parse reads key's value from its stored or sent JSON.
-func parse(key string, body []byte) (parsed, error) {
+// parse reads key's value from its stored (stored true) or sent JSON.
+func (s *Store) parse(key string, body []byte, stored bool) (parsed, error) {
 	switch key {
+	case config.KeyAccess:
+		rules, err := parseAccess(s.file, body, stored)
+		if err != nil {
+			return parsed{}, err
+		}
+		return parsed{value: accessOf(rules), apply: func(o *config.Overrides) { o.Access = &rules }}, nil
 	case config.KeySignIn, config.KeyAddAccount:
 		var v Lists
 		if err := decodeStrict(key, body, &v); err != nil {
@@ -482,3 +488,65 @@ func jsonBool(raw json.RawMessage, field string) (*bool, error) {
 }
 
 func isJSONNull(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("null")) }
+
+// Access is the access rules as the API shows them.
+type Access struct {
+	Rules []AccessRule `json:"rules"`
+}
+
+// AccessRule is one rule as the API shows it.
+type AccessRule struct {
+	Match      string `json:"match"`
+	SignIn     bool   `json:"signIn"`
+	AddAccount bool   `json:"addAccount"`
+}
+
+func accessOf(rules config.AccessRules) Access {
+	out := Access{Rules: make([]AccessRule, 0, len(rules))}
+	for _, r := range rules {
+		out.Rules = append(out.Rules, AccessRule{Match: r.Match, SignIn: r.SignIn, AddAccount: r.AddAccount})
+	}
+	return out
+}
+
+// parseAccess reads {rules: [{match, signIn, addAccount}]}, every field
+// required. Stored rules keep working when the bundled server has gone: their
+// own rule is left out, as it covers nothing.
+func parseAccess(file *config.Config, body []byte, stored bool) (config.AccessRules, error) {
+	key := config.KeyAccess
+	var v struct {
+		Rules []json.RawMessage `json:"rules"`
+	}
+	if err := decodeStrict(key, body, &v); err != nil {
+		return nil, err
+	}
+	if v.Rules == nil {
+		return nil, &config.SettingError{Key: key, Field: "rules", Reason: "required"}
+	}
+	_, bundled := file.Bundled()
+	in := make([]config.AccessRuleInput, 0, len(v.Rules))
+	for i, raw := range v.Rules {
+		field := fmt.Sprintf("rules[%d]", i)
+		var r struct {
+			Match      *string `json:"match"`
+			SignIn     *bool   `json:"signIn"`
+			AddAccount *bool   `json:"addAccount"`
+		}
+		if err := decodeStrict(key, raw, &r); err != nil {
+			reason := err.Error()
+			var se *config.SettingError
+			if errors.As(err, &se) {
+				reason = se.Reason
+			}
+			return nil, &config.SettingError{Key: key, Field: field, Reason: reason}
+		}
+		if r.Match == nil || r.SignIn == nil || r.AddAccount == nil {
+			return nil, &config.SettingError{Key: key, Field: field, Reason: "match, signIn and addAccount are required"}
+		}
+		if stored && !bundled && *r.Match == config.AccessOwn {
+			continue
+		}
+		in = append(in, config.AccessRuleInput{Match: *r.Match, SignIn: *r.SignIn, AddAccount: *r.AddAccount})
+	}
+	return config.NewAccessRules(in, bundled)
+}

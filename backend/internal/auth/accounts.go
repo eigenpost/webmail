@@ -156,11 +156,7 @@ func (s *service) AddAccount(ctx context.Context, userID string, cfg AccountConf
 	if addr, err := config.NormalizeAddress(mailbox); err == nil {
 		mailbox = addr
 	}
-	if !s.addAccountAllowed(mailbox) {
-		slog.Default().InfoContext(ctx, "auth: add account refused: the add-account lists do not allow the mailbox", "domain", domainOf(mailbox))
-		return AccountSummary{}, ErrAccountNotAllowed
-	}
-	if err := s.externalAddRefused(ctx, mailbox); err != nil {
+	if err := s.addRefused(ctx, mailbox, ""); err != nil {
 		return AccountSummary{}, err
 	}
 	return s.addAccount(ctx, userID, cfg, true, mailbox)
@@ -177,12 +173,8 @@ func (s *service) AddAccountByAddress(ctx context.Context, userID string, email,
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
 	}
-	// The lists come before any lookup, resolve or connection.
-	if !s.addAccountAllowed(addr) {
-		slog.Default().InfoContext(ctx, "auth: add account refused: the add-account lists do not allow the address", "domain", domainOf(addr))
-		return AccountSummary{}, ErrAccountNotAllowed
-	}
-	if err := s.externalAddRefused(ctx, addr); err != nil {
+	// The rules come before any resolve or connection.
+	if err := s.addRefused(ctx, addr, ""); err != nil {
 		return AccountSummary{}, err
 	}
 

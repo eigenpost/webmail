@@ -73,11 +73,11 @@ func (s *service) keyInvitations() bool {
 }
 
 // invitationTarget returns where to create a mailbox for address, or why not.
-func (s *service) invitationTarget(address string) (invitationTarget, error) {
+func (s *service) invitationTarget(ctx context.Context, address string) (invitationTarget, error) {
 	if !s.mailOn() || (!s.keyInvitations() && s.findBundled == nil) {
 		return invitationTarget{}, ErrInvitationsOff
 	}
-	if !s.signInAllowed(address) {
+	if !s.signInAllowed(ctx, address, "") {
 		return invitationTarget{}, ErrDomainNotAllowed
 	}
 	if bundled := s.bundledFor(domainOf(address)); bundled != nil {
@@ -135,7 +135,7 @@ func (s *service) CreateInvitation(ctx context.Context, by Inviter, address, rec
 	if err != nil || recoveryAddress == address {
 		return Invitation{}, ErrInvalidAddress
 	}
-	target, err := s.invitationTarget(address)
+	target, err := s.invitationTarget(ctx, address)
 	if err != nil {
 		return Invitation{}, err
 	}
@@ -276,7 +276,7 @@ func (s *service) ResendInvitation(ctx context.Context, by Inviter, id string) e
 	if link.UsedAt != nil {
 		return ErrLinkInvalid
 	}
-	if _, err := s.invitationTarget(link.Address); err != nil {
+	if _, err := s.invitationTarget(ctx, link.Address); err != nil {
 		return err
 	}
 	if _, err := s.sendInvitation(ctx, inviter, link.Address, link.RecoveryAddress); err != nil {
@@ -313,7 +313,7 @@ func (s *service) AcceptInvitation(ctx context.Context, token, password string, 
 	if password == "" {
 		return LoginResult{}, &mailadmin.ErrRejected{Reason: "Enter a password."}
 	}
-	target, err := s.invitationTarget(link.Address)
+	target, err := s.invitationTarget(ctx, link.Address)
 	if err != nil {
 		return LoginResult{}, err
 	}

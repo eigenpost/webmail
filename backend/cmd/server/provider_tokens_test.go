@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/access"
 	"github.com/imapio/webmail/backend/internal/api"
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/external"
 	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/imap/imaptest"
 	"github.com/imapio/webmail/backend/internal/provider"
@@ -341,7 +341,7 @@ func TestMountProviderRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	none := http.NewServeMux()
-	mountProviderRoutes(none, slog.Default(), nil, cfg, external.Policy{Config: cfg}, nil, secretstest.Keyring(t), nil, true)
+	mountProviderRoutes(none, slog.Default(), nil, cfg, access.Evaluator{Config: cfg}, nil, secretstest.Keyring(t), nil, true)
 	rec := httptest.NewRecorder()
 	none.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/providers/google/start?intent=signin", nil))
 	if rec.Code != http.StatusNotFound {
@@ -358,7 +358,7 @@ func TestMountProviderRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mountProviderRoutes(mux, slog.Default(), provider.NewSet(map[string]*provider.Provider{provider.Google: p}), cfg, external.Policy{Config: cfg}, nil, secretstest.Keyring(t), nil, true)
+	mountProviderRoutes(mux, slog.Default(), provider.NewSet(map[string]*provider.Provider{provider.Google: p}), cfg, access.Evaluator{Config: cfg}, nil, secretstest.Keyring(t), nil, true)
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://mail.example.com/api/v1/auth/providers/google/start?intent=signin", nil))
 	if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), "https://accounts.google.com/") ||

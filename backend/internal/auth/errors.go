@@ -91,10 +91,10 @@ var ErrLastAdministrator = fmt.Errorf("auth: the last administrator")
 var ErrUnauthenticated = fmt.Errorf("auth: unauthenticated")
 
 // ErrSignInRefused is CurrentUser's answer for a live Session whose User the
-// sign-in lists no longer allow; the User's Sessions are
+// access rules no longer let sign in; the User's Sessions are
 // already deleted. It wraps ErrUnauthenticated, so callers that only know
 // "not logged in" treat it the same.
-var ErrSignInRefused = fmt.Errorf("%w: refused by the sign-in lists", ErrUnauthenticated)
+var ErrSignInRefused = fmt.Errorf("%w: refused by the access rules", ErrUnauthenticated)
 
 // ErrInvalidAccount is returned by AddAccount/UpdateCredentials when cfg's
 // live pre-flight connectivity check fails for any of its configured
@@ -182,9 +182,10 @@ func (e *ErrTooManyAttempts) Error() string {
 }
 
 // ErrAccountNotAllowed is returned by AddAccount and AddAccountByAddress
-// when the add-account lists refuse the mailbox. Nothing was
+// when the access rules refuse the mailbox, by a rule other than an outside
+// service's. Nothing was
 // looked up or dialled.
-var ErrAccountNotAllowed = fmt.Errorf("auth: the add-account lists do not allow the mailbox")
+var ErrAccountNotAllowed = fmt.Errorf("auth: the access rules do not allow adding the mailbox")
 
 // ErrExternalAccountOff is returned by AddAccount and AddAccountByAddress
 // when the mailbox is at an outside mail service an administrator turned

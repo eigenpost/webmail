@@ -23,7 +23,7 @@ import (
 // Keys lists every setting, in the order the admin app shows them.
 var Keys = []string{
 	config.KeySignIn, config.KeyAddAccount, config.KeyAssistants, config.KeyMailServers,
-	config.KeyExternalAccounts, config.KeyWebmail, config.KeySystemMail, config.KeyAdminHosts,
+	config.KeyExternalAccounts, config.KeyAccess, config.KeyWebmail, config.KeySystemMail, config.KeyAdminHosts,
 }
 
 // SealedColumn is where the system mailbox's password is kept, sealed with
@@ -130,7 +130,7 @@ func (s *Store) reload(ctx context.Context) error {
 	stored, values := map[string]Row{}, map[string]any{}
 	var o config.Overrides
 	for _, row := range list {
-		p, err := parse(row.Key, row.Value)
+		p, err := s.parse(row.Key, row.Value, true)
 		if err != nil {
 			slog.Default().WarnContext(ctx, "settings: a stored setting no longer passes its checks; the file's serves", "key", row.Key, "error", err)
 			continue
@@ -236,8 +236,45 @@ func (s *Store) entry(key string) Entry {
 		// Every service, each as in force: the admin app's over the
 		// file's over the default.
 		value = externalAccountsOf(s.file)
+	case config.KeyAccess:
+		// Every rule in force, built-in ones filled in; without stored rules,
+		// those read from the lists and the services' rules, whose newest
+		// source they share.
+		value = accessOf(s.file.AccessRules())
+		if !dashboard {
+			older := []string{config.KeySignIn, config.KeyAddAccount, config.KeyExternalAccounts}
+			source = SourceDefault
+			for _, k := range older {
+				_, set := s.values[k]
+				switch {
+				case set:
+					source = SourceDashboard
+				case s.file.FileSets(k) && source == SourceDefault:
+					source = SourceFile
+				}
+			}
+		}
+		return Entry{Value: value, Source: source, FileSet: s.accessFileSet()}
 	}
 	return Entry{Value: value, Source: source, FileSet: s.file.FileSets(key)}
+}
+
+// accessFileSet reports whether the operator file sets one of the values the
+// rules are read from without stored ones: what DELETE goes back to.
+func (s *Store) accessFileSet() bool {
+	for _, k := range []string{config.KeySignIn, config.KeyAddAccount, config.KeyExternalAccounts} {
+		if s.file.FileSets(k) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseAccess reads body as PUT access takes it, without keeping it: the
+// rules in the order the API shows them. A value that doesn't fit is a
+// *config.SettingError naming the rule.
+func (s *Store) ParseAccess(body []byte) (config.AccessRules, error) {
+	return parseAccess(s.file, body, false)
 }
 
 // Put checks body as key's new value and, when it fits, keeps it and puts it
@@ -248,7 +285,7 @@ func (s *Store) Put(ctx context.Context, key string, body []byte, adminID string
 	if !known(key) {
 		return Entry{}, ErrUnknownKey
 	}
-	p, err := parse(key, body)
+	p, err := s.parse(key, body, false)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -292,7 +329,7 @@ func (s *Store) Put(ctx context.Context, key string, body []byte, adminID string
 		if k == key {
 			continue
 		}
-		other, err := parse(k, row.Value)
+		other, err := s.parse(k, row.Value, true)
 		if err != nil {
 			continue
 		}
@@ -329,7 +366,7 @@ func (s *Store) Delete(ctx context.Context, key string) (Entry, error) {
 		if k == key {
 			continue
 		}
-		if other, err := parse(k, row.Value); err == nil {
+		if other, err := s.parse(k, row.Value, true); err == nil {
 			other.apply(&o)
 		}
 	}

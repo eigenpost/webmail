@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/imapio/webmail/backend/internal/access"
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/discovery"
@@ -114,11 +115,10 @@ func (r *stubResolver) ConfiguredOnly(address string) (discovery.Result, error) 
 	return discovery.Result{}, discovery.ErrNotFound
 }
 
-// switchLists are add-account lists a test can change after start: block
-// refuses every address on that domain.
+// switchLists are the rules read from lists a test can change after start.
 type switchLists struct {
 	mu    sync.Mutex
-	lists config.AccessList
+	rules access.Evaluator
 }
 
 func (l *switchLists) set(t *testing.T, yaml string) {
@@ -129,13 +129,25 @@ func (l *switchLists) set(t *testing.T, yaml string) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.lists = cfg.AddAccount()
+	l.rules = access.Evaluator{Config: cfg}
 }
 
-func (l *switchLists) AddAccountAllowed(address string) bool {
+func (l *switchLists) current() access.Evaluator {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.lists.Allowed(address)
+	return l.rules
+}
+
+func (l *switchLists) SignIn(ctx context.Context, address, service string) bool {
+	return l.current().SignIn(ctx, address, service)
+}
+
+func (l *switchLists) StillSignedIn(ctx context.Context, address string) bool {
+	return l.current().StillSignedIn(ctx, address)
+}
+
+func (l *switchLists) MayAdd(ctx context.Context, address, service string) (bool, string) {
+	return l.current().MayAdd(ctx, address, service)
 }
 
 // countingPolicy counts how often a dialer is asked for and used. Hosts in
@@ -217,7 +229,7 @@ func newAddAccountRig(t *testing.T, extra ...auth.ServiceOption) *addAccountRig 
 	svc := auth.NewService(rig.store, rig.keys, enc, append([]auth.ServiceOption{
 		auth.WithServerResolver(rig.resolver),
 		auth.WithDialPolicy(rig.dial.policy),
-		auth.WithAddAccountLists(rig.lists),
+		auth.WithAccess(rig.lists),
 	}, extra...)...)
 	rig.handler = withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
 	return rig

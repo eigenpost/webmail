@@ -98,8 +98,8 @@ func (s *service) useHandoff(ctx context.Context, token string) (User, error) {
 	if err != nil {
 		return User{}, fmt.Errorf("auth: handoff: %w", err)
 	}
-	if subject := user.SignInSubject(); !s.signInAllowed(subject) {
-		slog.Default().InfoContext(ctx, "auth: handoff refused: the sign-in lists do not allow the user", "userID", user.ID, "domain", domainOf(subject))
+	if subject := user.SignInSubject(); !s.stillSignedIn(ctx, subject) {
+		slog.Default().InfoContext(ctx, "auth: handoff refused: the rules do not let the user sign in", "userID", user.ID, "domain", domainOf(subject))
 		return User{}, ErrLinkInvalid
 	}
 	if IsAdministratorsOnly(ctx) && !user.IsAdministrator {

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/access"
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/discovery"
@@ -82,10 +83,9 @@ type SettingsAdmin struct {
 	// sender to try, MailTest sends through it.
 	MailTest  SystemMailTester
 	SenderFor SystemMailSenderFor
-	// ExternalLists reports, of services, those whose every address the
-	// sign-in lists refuse, and those the add-account lists do; nil rules
-	// none out.
-	ExternalLists func(ctx context.Context, services []string) (signIn, addAccount map[string]bool)
+	// Access decides who may sign in, to refuse access rules that would
+	// refuse the administrator saving them; nil skips that check.
+	Access *access.Evaluator
 	// checkTimeout replaces hostCheckTimeout when set, so a test needn't
 	// wait the full time.
 	checkTimeout time.Duration
@@ -104,7 +104,6 @@ var SettingsAdminRoutes = []string{
 	"POST /api/v1/admin/settings/adminHosts/check",
 	"POST /api/v1/admin/settings/mailServers/find",
 	"POST /api/v1/admin/settings/systemMail/test",
-	"GET /api/v1/admin/settings/externalAccounts/effect",
 }
 
 // NewSettingsAdminHandlers serves the settings the operator file holds, and
@@ -121,7 +120,6 @@ func NewSettingsAdminHandlers(d SettingsAdmin) http.Handler {
 	mux.Handle(SettingsAdminRoutes[6], adminOnly(d.Auth, d.checkHosts))
 	mux.Handle(SettingsAdminRoutes[7], adminOnly(d.Auth, d.findServer))
 	mux.Handle(SettingsAdminRoutes[8], adminOnly(d.Auth, d.testSystemMail))
-	mux.Handle(SettingsAdminRoutes[9], adminOnly(d.Auth, d.externalEffect))
 	return mux
 }
 
@@ -192,6 +190,28 @@ func (d SettingsAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 					})
 					return
 				}
+			}
+		}
+	}
+	if key == config.KeyAccess && d.Users != nil && d.Access != nil {
+		// Rules that don't pass are refused by the store below, with the
+		// rule at fault.
+		if rules, err := d.Settings.ParseAccess(body); err == nil {
+			admin, err := d.Users.GetUser(r.Context(), adminID)
+			if err != nil {
+				writeInternalError(w, r, err)
+				return
+			}
+			decision := d.Access.WithRules(rules).Decide(r.Context(), admin.SignInSubject(), access.SignIn, "")
+			if !decision.Allowed {
+				field := "rules"
+				if i, ok := decision.Rule.Sent(); ok {
+					field = fmt.Sprintf("rules[%d]", i)
+				}
+				writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+					"error": "signin_locks_you_out", "field": field, "message": "These rules would stop you signing in.",
+				})
+				return
 			}
 		}
 	}

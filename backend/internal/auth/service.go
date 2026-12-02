@@ -154,13 +154,13 @@ type Service interface {
 
 	// CurrentUser resolves token to the authenticated User, or
 	// ErrUnauthenticated if token doesn't map to a live Session. A User the
-	// sign-in lists no longer allow has every Session ended
+	// access rules no longer let sign in has every Session ended
 	// and gets ErrSignInRefused, which wraps ErrUnauthenticated.
 	CurrentUser(ctx context.Context, token string) (User, error)
 
 	// EndSessions deletes every Session of userID and closes the User's
 	// kept-open mail connections: the access checks' answer to a User the
-	// sign-in lists no longer allow.
+	// rules no longer let sign in.
 	EndSessions(ctx context.Context, userID string) error
 
 	// ListAccounts returns every Mail Account owned by userID (scoped by
@@ -182,13 +182,14 @@ type Service interface {
 	// AddAccount validates cfg live (same pre-flight-check pattern
 	// as internal/smtp.OutgoingMessage.validate) before creating a new,
 	// non-primary Mail Account owned by userID. When the IMAP username is
-	// refused by the add-account lists it returns ErrAccountNotAllowed
-	// before any connection.
+	// refused by the access rules it returns ErrAccountNotAllowed, or
+	// *ErrExternalAccountOff when an outside service's rule decided, before
+	// any connection.
 	AddAccount(ctx context.Context, userID string, cfg AccountConfig) (AccountSummary, error)
 
 	// AddAccountByAddress adds a mailbox from its address and password
-	// in this order: the add-account lists (ErrAccountNotAllowed, before
-	// any lookup or connection), then the servers found as at sign-in
+	// in this order: the access rules (ErrAccountNotAllowed or
+	// *ErrExternalAccountOff, before any resolve or connection), then the servers found as at sign-in
 	// (ErrDiscoveryFailed when none), then the IMAP login (ErrInvalidAccount
 	// on failure). IMAP and SMTP are stored with the same password. An
 	// email that is not an address wraps config.ErrInvalidAddress.
@@ -299,7 +300,7 @@ type Service interface {
 
 	// ProviderSignIn signs a person in through Google or Microsoft, as
 	// Login does with a password: the sign-in limit, the address's own
-	// webmail (*ErrWrongAddress), the sign-in lists, then an IMAP sign-in
+	// webmail (*ErrWrongAddress), the access rules, then an IMAP sign-in
 	// with the access token proves the mailbox before anything is stored.
 	// The first time it creates the User with a provider primary account; a
 	// User of this provider gets the new grant when one came, and
@@ -308,7 +309,7 @@ type Service interface {
 	ProviderSignIn(ctx context.Context, p ProviderLogin) (LoginResult, error)
 
 	// AddProviderAccount adds a provider account to userID after the
-	// add-account lists (ErrAccountNotAllowed), a check that they don't
+	// access rules (ErrAccountNotAllowed or *ErrExternalAccountOff), a check that they don't
 	// have the address already (ErrAccountExists) and the IMAP proof.
 	AddProviderAccount(ctx context.Context, userID string, p ProviderLogin) (AccountSummary, error)
 
@@ -468,15 +469,9 @@ type service struct {
 	// every host directly.
 	dialFor DialPolicy
 
-	// lists are the operator's sign-in lists. nil lets
-	// every address sign in.
-	lists SignInLists
-
-	// addAccountLists are the operator's add-account lists,
-	// checked only when a mailbox is added. nil lets every mailbox be added.
-	addAccountLists AddAccountLists
-	// external are the rules for outside mail services; nil allows all.
-	external ExternalAccounts
+	// access decides who may sign in and which mailboxes may be added; nil
+	// allows everyone.
+	access Access
 
 	// signInLimit/twoFactorLimit slow repeated failures.
 	// nil limits nothing.
@@ -555,80 +550,58 @@ func ipKey(ip netip.Addr) string {
 	return "ip:" + ip.String()
 }
 
-// SignInLists decides who may sign in. *config.Config
-// implements it; the answer comes from memory, never the network.
-type SignInLists interface {
-	SignInAllowed(address string) bool
+// Access decides who may sign in and which mailboxes may be added, by one
+// set of rules. *access.Evaluator implements it; besides memory it may ask
+// DNS for an address's MX, only when that could decide.
+type Access interface {
+	// SignIn reports whether address (or a legacy IMAP username) may sign
+	// in. service is the outside service the address was proven at by its
+	// sign-in page, "" when not known.
+	SignIn(ctx context.Context, address, service string) bool
+	// StillSignedIn reports whether someone already signed in with address
+	// may stay: a failed lookup never signs anyone out.
+	StillSignedIn(ctx context.Context, address string) bool
+	// MayAdd reports whether mailbox may be added as another account; when
+	// it may not and an outside service's rule decided, refusedBy names it.
+	MayAdd(ctx context.Context, mailbox, service string) (ok bool, refusedBy string)
 }
 
-// WithSignInLists sets the sign-in lists Login, CompleteTwoFactorLogin and
-// CurrentUser check.
-func WithSignInLists(l SignInLists) ServiceOption {
-	return func(s *service) { s.lists = l }
+// WithAccess sets the rules Login, CompleteTwoFactorLogin, CurrentUser,
+// AddAccount and AddAccountByAddress check. Mailboxes already added are not
+// checked again.
+func WithAccess(a Access) ServiceOption {
+	return func(s *service) { s.access = a }
 }
 
-// signInAllowed reports whether the sign-in lists let subject (an address,
-// or a legacy User's IMAP username) in.
-func (s *service) signInAllowed(subject string) bool {
-	return s.lists == nil || s.lists.SignInAllowed(subject)
+// signInAllowed reports whether the rules let subject (an address, or a
+// legacy User's IMAP username) sign in. service is as for Access.SignIn.
+func (s *service) signInAllowed(ctx context.Context, subject, service string) bool {
+	return s.access == nil || s.access.SignIn(ctx, subject, service)
 }
 
-// AddAccountLists decides which mailboxes may be added.
-// *config.Config implements it; the answer comes from memory.
-type AddAccountLists interface {
-	AddAccountAllowed(address string) bool
+// stillSignedIn reports whether the rules let a User already signed in with
+// subject stay.
+func (s *service) stillSignedIn(ctx context.Context, subject string) bool {
+	return s.access == nil || s.access.StillSignedIn(ctx, subject)
 }
 
-// WithAddAccountLists sets the add-account lists AddAccount and
-// AddAccountByAddress check. They are not checked again for mailboxes
-// already added.
-func WithAddAccountLists(l AddAccountLists) ServiceOption {
-	return func(s *service) { s.addAccountLists = l }
-}
-
-// addAccountAllowed reports whether the add-account lists let mailbox (an
-// address, or an IMAP username that is not one) be added. A non-address
-// passes only when the allow list is empty or matches everything, and no
-// block entry matches everything (the matcher's rule, config.AccessList).
-func (s *service) addAccountAllowed(mailbox string) bool {
-	return s.addAccountLists == nil || s.addAccountLists.AddAccountAllowed(mailbox)
-}
-
-// ExternalAccounts decides what accounts at outside mail services (Gmail,
-// Yahoo and the like) may do here. external.Policy implements it. Besides
-// memory it may ask DNS for the address's MX, only when a rule could refuse.
-type ExternalAccounts interface {
-	// SignInAllowed reports whether address may sign in with a password.
-	SignInAllowed(ctx context.Context, address string) bool
-	// AddRefused is the service whose rule refuses adding address, "" for
-	// none.
-	AddRefused(ctx context.Context, address string) string
-}
-
-// WithExternalAccounts sets the outside services' rules Login, AddAccount
-// and AddAccountByAddress check, beside the lists. Accounts already added
-// and sessions already open are never checked again.
-func WithExternalAccounts(e ExternalAccounts) ServiceOption {
-	return func(s *service) { s.external = e }
-}
-
-// externalSignInAllowed reports whether the outside services' rules let addr
-// sign in.
-func (s *service) externalSignInAllowed(ctx context.Context, addr string) bool {
-	return s.external == nil || s.external.SignInAllowed(ctx, addr)
-}
-
-// externalAddRefused is the error for adding mailbox when an outside
-// service's rule refuses it, nil when none does.
-func (s *service) externalAddRefused(ctx context.Context, mailbox string) error {
-	if s.external == nil {
+// addRefused is the error for adding mailbox when the rules refuse it, nil
+// when they don't: *ErrExternalAccountOff when an outside service's rule
+// decided, else ErrAccountNotAllowed. service is as for Access.SignIn.
+func (s *service) addRefused(ctx context.Context, mailbox, service string) error {
+	if s.access == nil {
 		return nil
 	}
-	if name := s.external.AddRefused(ctx, mailbox); name != "" {
-		slog.Default().InfoContext(ctx, "auth: add account refused: the service is turned off for adding", "service", name, "domain", domainOf(mailbox))
-		return &ErrExternalAccountOff{Service: name}
+	ok, by := s.access.MayAdd(ctx, mailbox, service)
+	switch {
+	case ok:
+		return nil
+	case by != "":
+		slog.Default().InfoContext(ctx, "auth: add account refused: the service is turned off for adding", "service", by, "domain", domainOf(mailbox))
+		return &ErrExternalAccountOff{Service: by}
 	}
-	return nil
+	slog.Default().InfoContext(ctx, "auth: add account refused: the rules do not allow the mailbox", "domain", domainOf(mailbox))
+	return ErrAccountNotAllowed
 }
 
 // ServerResolver finds the mail servers for an address. internal/discovery's

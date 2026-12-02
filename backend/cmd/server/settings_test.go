@@ -146,7 +146,8 @@ webmail: "https://mail.example.com"
 	if err := resolver.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	lists := newAccessLists(cfg, resolver)
+	rules := accessRules(cfg, resolver, nil)
+	signIn := func(address string) bool { return rules.SignIn(context.Background(), address, "") }
 	store := settings.NewStore(cfg, secretstest.Keyring(t))
 	if err := store.Open(context.Background(), &memRows{rows: map[string]settings.Row{}}); err != nil {
 		t.Fatal(err)
@@ -158,7 +159,7 @@ webmail: "https://mail.example.com"
 		site.ServeHTTP(rec, httptest.NewRequest("GET", "http://"+host+"/", nil))
 		return rec.Code == 299
 	}
-	if lists.SignInAllowed("alice@example.net") || mailer.MailOn() || admin("admin.example.net") {
+	if signIn("alice@example.net") || mailer.MailOn() || admin("admin.example.net") {
 		t.Fatal("the start isn't as the file says")
 	}
 
@@ -172,9 +173,9 @@ webmail: "https://mail.example.com"
 	put("systemMail", `{"address":"no-reply@example.net","smtp":{"host":"smtp.example.net","port":465,"tls":"tls"},"username":"","password":"system-secret-3"}`)
 	put("adminHosts", `{"hosts":["admin.example.net"]}`)
 	switch {
-	case !lists.SignInAllowed("alice@example.net"), lists.SignInAllowed("alice@example.com"):
+	case !signIn("alice@example.net"), signIn("alice@example.com"):
 		t.Error("the sign-in lists don't follow")
-	case lists.SignInAllowed("alice@example.org"):
+	case signIn("alice@example.org"):
 		t.Error("a block entry doesn't refuse a bundled domain")
 	case !mailer.MailOn():
 		t.Error("system mail isn't on")

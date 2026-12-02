@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -58,10 +59,7 @@ func TestServicesMatchConfig(t *testing.T) {
 // The contract's vectors: which service an address belongs to.
 func TestServiceVectors(t *testing.T) {
 	mx := &countingMX{records: map[string][]*net.MX{}}
-	// A rule refusing Google and Microsoft everywhere, so MX is asked for
-	// the addresses no domain names.
 	p := Policy{Config: parse(t, ""), Resolver: mx}
-	refuseAll := func(string) bool { return true }
 	for _, tc := range []struct {
 		addresses []string
 		want      string
@@ -74,11 +72,16 @@ func TestServiceVectors(t *testing.T) {
 		{[]string{"alice@zohomail.eu"}, Zoho},
 		{[]string{"alice@aim.com"}, AOL},
 		{[]string{"alice@gmx.de"}, GMX},
-		{[]string{"alice@yahoo.example.com", "alice@notgmail.com", "alice@example.com", "not-an-address"}, ""},
+		{[]string{"alice@yahoo.example.com", "alice@notgmail.com", "alice@example.com"}, ""},
 	} {
 		for _, a := range tc.addresses {
-			if got := p.Service(context.Background(), a, refuseAll); got != tc.want {
-				t.Errorf("%s: %q, want %q", a, got, tc.want)
+			addr, err := config.NormalizeAddress(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, domain, _ := strings.Cut(addr, "@")
+			if got, failed := p.Recognise(context.Background(), domain, true); got != tc.want || failed {
+				t.Errorf("%s: %q (failed %v), want %q", a, got, failed, tc.want)
 			}
 		}
 	}
@@ -104,108 +107,39 @@ default:
 	mx.records["routed.example.com"] = mx.records["example.com"]
 	mx.records["bundled.example.com"] = mx.records["example.com"]
 	p := Policy{Config: cfg, Resolver: mx, Bundled: func(d string) bool { return d == "bundled.example.com" }}
-	refuseAll := func(string) bool { return true }
-	for address, want := range map[string]string{
-		"alice@example.com":         Google,
-		"alice@example.org":         Microsoft,
-		"alice@example.net":         "",
-		"alice@routed.example.com":  "",
-		"alice@bundled.example.com": "",
+	for domain, want := range map[string]string{
+		"example.com":         Google,
+		"example.org":         Microsoft,
+		"example.net":         "",
+		"routed.example.com":  "",
+		"bundled.example.com": "",
 	} {
-		if got := p.Service(context.Background(), address, refuseAll); got != want {
-			t.Errorf("%s: %q, want %q", address, got, want)
+		if got, failed := p.Recognise(context.Background(), domain, true); got != want || failed {
+			t.Errorf("%s: %q (failed %v), want %q", domain, got, failed, want)
 		}
+	}
+	// Without byMX, no lookup is made: a Google domain of its own is none.
+	before := len(mx.questions())
+	if got, _ := p.Recognise(context.Background(), "example.com", false); got != "" || len(mx.questions()) != before {
+		t.Errorf("without byMX: %q, questions %v", got, mx.questions())
 	}
 }
 
-// With the default rules nothing is refused, so no MX is asked.
-func TestDefaultsAskNoDNS(t *testing.T) {
-	mx := &countingMX{records: map[string][]*net.MX{"example.com": {{Host: "aspmx.l.google.com.", Pref: 1}}}}
-	p := Policy{Config: parse(t, ""), Resolver: mx}
-	for _, a := range []string{"alice@example.com", "alice@gmail.com", "alice@yahoo.com"} {
-		if !p.SignInAllowed(context.Background(), a) {
-			t.Errorf("%s refused sign-in", a)
-		}
-		if got := p.AddRefused(context.Background(), a); got != "" {
-			t.Errorf("%s refused adding: %s", a, got)
-		}
-	}
-	if q := mx.questions(); len(q) != 0 {
-		t.Errorf("asked DNS: %v", q)
-	}
+// failingMX fails every lookup, as DNS trouble does.
+type failingMX struct{}
+
+func (failingMX) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
+	return nil, &net.DNSError{Err: "server misbehaving", Name: name, IsTemporary: true}
 }
 
-// A rule that refuses only Yahoo asks no DNS either; one that refuses
-// Google asks, and refuses a Google domain of its own.
-func TestRulesAskDNSOnlyForGoogleOrMicrosoft(t *testing.T) {
-	mx := &countingMX{records: map[string][]*net.MX{"example.com": {{Host: "aspmx.l.google.com.", Pref: 1}}}}
-	p := Policy{Config: parse(t, `
-externalAccounts:
-  services:
-    yahoo: {signIn: false, addAccount: false}
-`), Resolver: mx}
-	if p.SignInAllowed(context.Background(), "alice@yahoo.com") {
-		t.Error("yahoo signs in while off")
+// A failed lookup counts as no service, and says so; "no such domain" is no
+// failure.
+func TestRecogniseFailedLookup(t *testing.T) {
+	p := Policy{Config: parse(t, ""), Resolver: failingMX{}}
+	if got, failed := p.Recognise(context.Background(), "example.com", true); got != "" || !failed {
+		t.Errorf("failing DNS: %q, failed %v", got, failed)
 	}
-	if got := p.AddRefused(context.Background(), "alice@ymail.com"); got != Yahoo {
-		t.Errorf("adding yahoo: %q", got)
-	}
-	if !p.SignInAllowed(context.Background(), "alice@example.com") {
-		t.Error("a Google domain of its own refused")
-	}
-	if q := mx.questions(); len(q) != 0 {
-		t.Errorf("asked DNS: %v", q)
-	}
-
-	p.Config = parse(t, `
-externalAccounts:
-  services:
-    google: {addAccount: false}
-`)
-	if !p.SignInAllowed(context.Background(), "alice@example.com") {
-		t.Error("google may sign in but was refused")
-	}
-	if q := mx.questions(); len(q) != 0 {
-		t.Errorf("asked DNS for a sign-in Google's rule allows: %v", q)
-	}
-	if got := p.AddRefused(context.Background(), "alice@example.com"); got != Google {
-		t.Errorf("adding a Google domain: %q", got)
-	}
-	if q := mx.questions(); !slices.Equal(q, []string{"example.com"}) {
-		t.Errorf("questions = %v", q)
-	}
-}
-
-// Each service's two switches decide on their own, and the default is both
-// on.
-func TestSwitches(t *testing.T) {
-	p := Policy{Config: parse(t, `
-externalAccounts:
-  services:
-    google: {signIn: false}
-    microsoft: {addAccount: false}
-    yahoo: {signIn: false, addAccount: false}
-`)}
-	for service, want := range map[string][2]bool{
-		Google:    {false, true},
-		Microsoft: {true, false},
-		Yahoo:     {false, false},
-		GMX:       {true, true},
-	} {
-		if got := [2]bool{p.MaySignIn(service), p.MayAdd(service)}; got != want {
-			t.Errorf("%s: sign in, add = %v, want %v", service, got, want)
-		}
-	}
-	if p.SignInAllowed(context.Background(), "alice@gmail.com") {
-		t.Error("google signs in while off")
-	}
-	if got := p.AddRefused(context.Background(), "alice@gmail.com"); got != "" {
-		t.Errorf("adding google: %q", got)
-	}
-	if !p.SignInAllowed(context.Background(), "alice@hotmail.co.uk") {
-		t.Error("microsoft refused sign-in")
-	}
-	if got := p.AddRefused(context.Background(), "alice@live.nl"); got != Microsoft {
-		t.Errorf("adding microsoft: %q", got)
+	if got, failed := p.Recognise(context.Background(), "gmail.com", true); got != Google || failed {
+		t.Errorf("gmail.com needs no lookup: %q, failed %v", got, failed)
 	}
 }

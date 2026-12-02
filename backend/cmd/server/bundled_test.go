@@ -38,7 +38,7 @@ func listsWith(t *testing.T, yaml string) (accessLists, *discovery.Resolver) {
 }
 
 // A domain the bundled server serves signs in and can be added without
-// being in the allow lists; a block entry still refuses it.
+// being in the allow lists, read into rules; a block entry still refuses it.
 func TestAccessListsAllowBundledDomains(t *testing.T) {
 	for _, tc := range []struct {
 		name, yaml, address string
@@ -56,12 +56,13 @@ func TestAccessListsAllowBundledDomains(t *testing.T) {
 		{"not an address", "signin: {allow: [example.com]}\n" + testBundled, "alice", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			lists, _ := listsWith(t, tc.yaml)
-			if got := lists.SignInAllowed(tc.address); got != tc.signIn {
-				t.Errorf("SignInAllowed(%q) = %v, want %v", tc.address, got, tc.signIn)
+			lists, resolver := listsWith(t, tc.yaml)
+			rules := accessRules(lists.cfg, resolver, nil)
+			if got := rules.SignIn(context.Background(), tc.address, ""); got != tc.signIn {
+				t.Errorf("SignIn(%q) = %v, want %v", tc.address, got, tc.signIn)
 			}
-			if got := lists.AddAccountAllowed(tc.address); got != tc.addAccount {
-				t.Errorf("AddAccountAllowed(%q) = %v, want %v", tc.address, got, tc.addAccount)
+			if got, _ := rules.MayAdd(context.Background(), tc.address, ""); got != tc.addAccount {
+				t.Errorf("MayAdd(%q) = %v, want %v", tc.address, got, tc.addAccount)
 			}
 		})
 	}

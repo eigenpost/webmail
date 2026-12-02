@@ -30,7 +30,7 @@ A settings key ([setup-and-settings.md](setup-and-settings.md#settings-administr
 every service in the table order of external-accounts.md, the pattern rules in their stored order, then `*`; a
 built-in rule not stored has both true. **`PUT`** takes any rules; a built-in rule left out takes both true.
 `400 invalid_request` with `field: "rules[i]"` for a pattern that doesn't parse, an unknown service, `own` without
-a bundled server, `*` written as a pattern other than the last built-in, or a `match` given twice (patterns
+a bundled server, a pattern covering everyone other than `*` itself (`*@*`), or a `match` given twice (patterns
 compared lower-cased). `DELETE` drops the stored rules, back to [Older values](#older-values). Activity:
 `settings.access`.
 
@@ -91,11 +91,13 @@ answers `422 signin_locks_you_out` with `field: "rules[i]"`, the rule that decid
 Without a stored `access`, the rules in force are read from the stored or file `signIn`, `addAccount` and
 `externalAccounts`, and `GET` answers them (`source` that of the newest of the three):
 
-- `*`: a use is on when its list's `allow` is empty and its `block` has no `*`;
-- `own` (with a bundled server): both on, as before;
+- `*`: a use is on when its list's `allow` is empty (or holds an entry covering everyone) and no `block` entry
+  covers everyone;
+- `own` (with a bundled server): as if named in both `allow` lists, so a `block` entry covering everyone turns it
+  off;
 - each pattern of `allow` or `block` of either list, once, in that order: a use is on when the pattern is in that
-  list's `allow` (or the `allow` is empty), and not in its `block`;
-- each service: its rule.
+  list's `allow` (or the `allow` is empty), not in its `block`, and no `block` entry of that list covers everyone;
+- each service: its rule, a use on only where `*`'s is (the lists had to allow a service's address too).
 
 A stored `access` alone decides; `signIn`, `addAccount` and `externalAccounts` are still accepted (setup writes
 `signIn`) and apply again after `DELETE access`. Read this way, the rules decide as the lists did except where the

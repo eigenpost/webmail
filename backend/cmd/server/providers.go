@@ -2,14 +2,13 @@ package main
 
 import (
 	"log/slog"
-	"net"
 	"net/http"
 
+	"github.com/imapio/webmail/backend/internal/access"
 	"github.com/imapio/webmail/backend/internal/api"
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/external"
 	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/secrets"
 )
@@ -19,7 +18,7 @@ import (
 // button disabled; start and callback answer 404 for a provider that isn't
 // configured.
 func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers *provider.Set, cfg *config.Config,
-	rules external.Policy, service auth.Service, keyring *secrets.Keyring, tokens *provider.Tokens, secureCookies bool) {
+	rules access.Evaluator, service auth.Service, keyring *secrets.Keyring, tokens *provider.Tokens, secureCookies bool) {
 	h := &api.ProviderHandlers{
 		Service:   service,
 		Providers: providers,
@@ -42,15 +41,15 @@ func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers *pro
 	}
 }
 
-// externalPolicy is the outside mail services' rules in force in cfg. MX
-// answers recognise Google's and Microsoft's accounts on domains of their
-// own, asked only when a rule or the lists could refuse, and kept a while:
-// the sign-in page asks what the lists decide on every load. The bundled
-// server's domains are never an outside service's.
-func externalPolicy(cfg *config.Config, resolver *discovery.Resolver) external.Policy {
-	p := external.Policy{Config: cfg, Resolver: provider.NewMXCache(net.DefaultResolver)}
+// accessRules decides who may sign in and be added by the rules in force in
+// cfg. MX answers recognise Google's and Microsoft's accounts on domains of
+// their own, asked only when that could decide, and kept a while: the
+// middleware asks on every request. The bundled server's domains are its own
+// rule's, never an outside service's. mx nil recognises by domains alone.
+func accessRules(cfg *config.Config, resolver *discovery.Resolver, mx provider.MXResolver) access.Evaluator {
+	e := access.Evaluator{Config: cfg, Resolver: mx}
 	if _, ok := cfg.Bundled(); ok {
-		p.Bundled = resolver.ServesBundled
+		e.Bundled = resolver.ServesBundled
 	}
-	return p
+	return e
 }

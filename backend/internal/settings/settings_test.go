@@ -151,6 +151,19 @@ func TestSettingsFromFileAndDefault(t *testing.T) {
 		"systemMail":       `{"value":{"address":"","smtp":{"host":"","port":0,"tls":"tls"},"username":"","passwordSet":false},"source":"default","fileSet":false}`,
 		"adminHosts":       `{"value":{"hosts":[]},"source":"default","fileSet":false}`,
 		"externalAccounts": `{"value":{"services":{` + allDefaultServices + `}},"source":"default","fileSet":false}`,
+		// Read from the file's sign-in list: outside services sign in only
+		// where the list let everyone in.
+		"access": `{"value":{"rules":[` +
+			`{"match":"service:google","signIn":false,"addAccount":true},` +
+			`{"match":"service:microsoft","signIn":false,"addAccount":true},` +
+			`{"match":"service:yahoo","signIn":false,"addAccount":true},` +
+			`{"match":"service:icloud","signIn":false,"addAccount":true},` +
+			`{"match":"service:fastmail","signIn":false,"addAccount":true},` +
+			`{"match":"service:zoho","signIn":false,"addAccount":true},` +
+			`{"match":"service:aol","signIn":false,"addAccount":true},` +
+			`{"match":"service:gmx","signIn":false,"addAccount":true},` +
+			`{"match":"example.com","signIn":true,"addAccount":true},` +
+			`{"match":"*","signIn":false,"addAccount":true}]},"source":"file","fileSet":true}`,
 	}
 	all := f.store.All()
 	if len(all) != len(want) {

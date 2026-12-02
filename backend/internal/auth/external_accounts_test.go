@@ -7,45 +7,45 @@ import (
 	"testing"
 )
 
-// fakeExternal refuses the addresses it names and records what it was
-// asked.
-type fakeExternal struct {
+// fakeAccess refuses the addresses it names and records what it was asked.
+type fakeAccess struct {
 	mu       sync.Mutex
 	noSignIn map[string]bool   // address -> refused sign-in
-	noAdd    map[string]string // address -> service refusing the add
+	noAdd    map[string]string // address -> service refusing the add ("" for another rule)
 	signedIn []string
-	asked    int
+	services []string
 }
 
-func (f *fakeExternal) SignInAllowed(_ context.Context, address string) bool {
+func (f *fakeAccess) SignIn(_ context.Context, address, service string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.asked++
 	f.signedIn = append(f.signedIn, address)
+	f.services = append(f.services, service)
 	return !f.noSignIn[address]
 }
 
-func (f *fakeExternal) AddRefused(_ context.Context, address string) string {
+func (f *fakeAccess) StillSignedIn(_ context.Context, address string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.asked++
-	return f.noAdd[address]
+	return !f.noSignIn[address]
 }
 
-func (f *fakeExternal) questions() int {
+func (f *fakeAccess) MayAdd(_ context.Context, address, service string) (bool, string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.asked
+	f.services = append(f.services, service)
+	by, refused := f.noAdd[address]
+	return !refused, by
 }
 
-// A password sign-in an outside service's rule refuses answers as the
-// sign-in lists do, before any lookup or connection, and is asked about the
-// normalised address.
-func TestLogin_ExternalAccounts(t *testing.T) {
+// A password sign-in the rules refuse is invalid_credentials before any
+// lookup or connection, and the rules are asked about the normalised address
+// with no service known.
+func TestLogin_AccessRules(t *testing.T) {
 	res := &fakeResolver{}
 	svc, fs, conn := newLoginService(t, res)
-	ext := &fakeExternal{noSignIn: map[string]bool{"alice@example.com": true}}
-	svc.external = ext
+	rules := &fakeAccess{noSignIn: map[string]bool{"alice@example.com": true}}
+	svc.access = rules
 
 	_, err := svc.Login(context.Background(), LoginRequest{Email: "Alice@Example.com", Password: "hunter2", Host: "mail.example.org"})
 	if !errors.Is(err, ErrInvalidCredentials) {
@@ -54,42 +54,31 @@ func TestLogin_ExternalAccounts(t *testing.T) {
 	if res.calls() != 0 || conn.count() != 0 || userCount(fs) != 0 {
 		t.Errorf("resolved %d, connected %d, users %d; want none", res.calls(), conn.count(), userCount(fs))
 	}
-	if len(ext.signedIn) != 1 || ext.signedIn[0] != "alice@example.com" {
-		t.Errorf("addresses asked = %v", ext.signedIn)
+	if len(rules.signedIn) != 1 || rules.signedIn[0] != "alice@example.com" || rules.services[0] != "" {
+		t.Errorf("asked %v with services %v", rules.signedIn, rules.services)
 	}
-
-	// Another address signs in.
 	if _, err := svc.Login(context.Background(), LoginRequest{Email: "bob@example.com", Password: "hunter2", Host: "mail.example.org"}); err != nil {
 		t.Fatalf("Login(bob): %v", err)
 	}
-
-	// The lists come first: an address they refuse never reaches the rules.
-	svc.lists = signInLists(t, `signin: {block: ["carol@example.com"]}`)
-	before := ext.questions()
-	if _, err := svc.Login(context.Background(), LoginRequest{Email: "carol@example.com", Password: "hunter2"}); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("Login(carol) error = %v", err)
-	}
-	if ext.questions() != before {
-		t.Error("the rules were asked about an address the lists refuse")
-	}
 }
 
-// Narrowing a service never signs anyone out: a session already open stays.
-func TestCurrentUser_ExternalAccountsNotChecked(t *testing.T) {
+// A person the rules now refuse is signed out on their next request.
+func TestCurrentUser_AccessRulesSignOut(t *testing.T) {
 	svc, _, _ := newLoginService(t, &fakeResolver{})
 	result, err := svc.Login(context.Background(), sampleLoginRequest())
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.external = &fakeExternal{noSignIn: map[string]bool{"alice@example.com": true}}
-	if _, err := svc.CurrentUser(context.Background(), result.Session.Token); err != nil {
-		t.Errorf("CurrentUser after the rule changed: %v", err)
+	svc.access = &fakeAccess{noSignIn: map[string]bool{"alice@example.com": true}}
+	if _, err := svc.CurrentUser(context.Background(), result.Session.Token); !errors.Is(err, ErrSignInRefused) {
+		t.Errorf("CurrentUser after the rule changed: %v, want ErrSignInRefused", err)
 	}
 }
 
-// Adding an account of a service turned off for adding is refused with the
-// service, before any lookup or connection, in both shapes.
-func TestAddAccount_ExternalAccounts(t *testing.T) {
+// Adding an account a service's rule refuses is refused with the service,
+// one another rule refuses with account_not_allowed, before any lookup or
+// connection, in both shapes.
+func TestAddAccount_AccessRules(t *testing.T) {
 	res := &fakeResolver{}
 	svc, fs, conn := newLoginService(t, res)
 	login, err := svc.Login(context.Background(), sampleLoginRequest())
@@ -97,7 +86,7 @@ func TestAddAccount_ExternalAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	userID := login.Session.UserID
-	svc.external = &fakeExternal{noAdd: map[string]string{"alice@example.org": "yahoo"}}
+	svc.access = &fakeAccess{noAdd: map[string]string{"alice@example.org": "yahoo"}}
 	resolvedBefore, connectedBefore := res.calls(), conn.count()
 
 	_, err = svc.AddAccountByAddress(context.Background(), userID, "Alice@example.org", "hunter3")
@@ -117,9 +106,8 @@ func TestAddAccount_ExternalAccounts(t *testing.T) {
 		t.Errorf("accounts = %d (%v), want only the primary", len(accounts), err)
 	}
 
-	// The add-account lists answer first.
-	svc.addAccountLists = signInLists(t, `addAccount: {block: ["example.org"]}`)
+	svc.access = &fakeAccess{noAdd: map[string]string{"alice@example.org": ""}}
 	if _, err := svc.AddAccountByAddress(context.Background(), userID, "alice@example.org", "hunter3"); !errors.Is(err, ErrAccountNotAllowed) {
-		t.Errorf("with the lists refusing too: %v", err)
+		t.Errorf("refused by another rule: %v", err)
 	}
 }

@@ -127,7 +127,7 @@ func TestProviderSignIn_Refusals(t *testing.T) {
 	t.Run("lists", func(t *testing.T) {
 		n := 0
 		svc, _ := newTestService(t, tokenConnect("access-token", &n))
-		svc.lists = signInLists(t, `signin: {block: ["alice@gmail.com"]}`)
+		svc.access = signInLists(t, `signin: {block: ["alice@gmail.com"]}`)
 		if _, err := svc.ProviderSignIn(ctx, googleLogin("alice@gmail.com")); !errors.Is(err, ErrInvalidCredentials) {
 			t.Fatalf("err = %v, want ErrInvalidCredentials", err)
 		}
@@ -293,7 +293,7 @@ func TestAddProviderAccount(t *testing.T) {
 	if _, err := svc.AddProviderAccount(ctx, user.ID, noGrant); !errors.Is(err, ErrProviderGrantNeeded) {
 		t.Fatalf("no grant: %v", err)
 	}
-	svc.addAccountLists = signInLists(t, `addAccount: {block: ["dave@gmail.com"]}`)
+	svc.access = signInLists(t, `addAccount: {block: ["dave@gmail.com"]}`)
 	if _, err := svc.AddProviderAccount(ctx, user.ID, googleLogin("dave@gmail.com")); !errors.Is(err, ErrAccountNotAllowed) {
 		t.Fatalf("lists: %v", err)
 	}

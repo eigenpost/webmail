@@ -29,7 +29,7 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		slog.Default().InfoContext(ctx, "auth: login refused: not an email address")
 		return LoginResult{}, ErrInvalidCredentials
 	}
-	// The limit comes before the lists, any lookup and any connection, so
+	// The limit comes before the rules, any lookup and any connection, so
 	// a refused attempt costs nothing. The attempt counts as a failure
 	// unless it is handed back below.
 	attempt, wait, ok := s.signInLimit.Acquire(addressKey(addr), ip)
@@ -70,15 +70,10 @@ func (s *service) tooManyAttempts(ctx context.Context, limit, addr string, wait 
 
 // login is Login after normalisation and the failure limit.
 func (s *service) login(ctx context.Context, addr, password string) (LoginResult, error) {
-	// The sign-in lists come before any lookup, resolve or connection:
-	// a refused domain never reaches discovery.
-	if !s.signInAllowed(addr) {
-		slog.Default().InfoContext(ctx, "auth: login refused: the sign-in lists do not allow the address", "domain", domainOf(addr))
-		return LoginResult{}, ErrInvalidCredentials
-	}
-	// The outside services' rules answer as the lists do.
-	if !s.externalSignInAllowed(ctx, addr) {
-		slog.Default().InfoContext(ctx, "auth: login refused: the address's mail service may not sign in", "domain", domainOf(addr))
+	// The rules come before any resolve or connection: a refused domain
+	// never reaches discovery.
+	if !s.signInAllowed(ctx, addr, "") {
+		slog.Default().InfoContext(ctx, "auth: login refused: the rules do not let the address sign in", "domain", domainOf(addr))
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
@@ -241,9 +236,9 @@ func (s *service) signInTarget(ctx context.Context, addr string) (signIn, error)
 func (s *service) existingSignIn(ctx context.Context, addr string, user User) (signIn, error) {
 	// The User keeps the address they first signed in with (recordSignIn),
 	// so that is what every later request is checked against: an alias of
-	// an address the lists refuse doesn't get in either.
-	if user.SignInAddress != nil && !s.signInAllowed(*user.SignInAddress) {
-		slog.Default().InfoContext(ctx, "auth: login refused: the sign-in lists do not allow the user's address", "domain", domainOf(*user.SignInAddress))
+	// an address the rules refuse doesn't get in either.
+	if user.SignInAddress != nil && !s.signInAllowed(ctx, *user.SignInAddress, "") {
+		slog.Default().InfoContext(ctx, "auth: login refused: the rules do not let the user's address sign in", "domain", domainOf(*user.SignInAddress))
 		return signIn{}, ErrInvalidCredentials
 	}
 	primary, err := s.store.GetMailAccount(ctx, user.ID, user.PrimaryAccountID)
@@ -481,10 +476,10 @@ func (s *service) CurrentUser(ctx context.Context, token string) (User, error) {
 		return User{}, ErrUnauthenticated
 	}
 
-	// A session outlives a restart; the lists loaded at this start decide,
-	// so a list change applies to sessions already open.
-	if subject := user.SignInSubject(); !s.signInAllowed(subject) {
-		slog.Default().InfoContext(ctx, "auth: session ended: the sign-in lists do not allow the user", "userID", user.ID, "domain", domainOf(subject))
+	// A session outlives a restart; the rules in force decide, so a change
+	// applies to sessions already open.
+	if subject := user.SignInSubject(); !s.stillSignedIn(ctx, subject) {
+		slog.Default().InfoContext(ctx, "auth: session ended: the rules do not let the user sign in", "userID", user.ID, "domain", domainOf(subject))
 		if err := s.EndSessions(ctx, user.ID); err != nil {
 			return User{}, fmt.Errorf("auth: current user: %w", err)
 		}

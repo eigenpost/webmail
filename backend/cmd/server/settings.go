@@ -9,11 +9,11 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/access"
 	"github.com/imapio/webmail/backend/internal/api"
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/external"
 	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/publicaddr"
 	"github.com/imapio/webmail/backend/internal/settings"
@@ -234,7 +234,7 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 		AdminHosts: adminHosts, Changed: setupSteps(d.state, d.logger), InSetup: setupNeeded(d.state), Keys: d.keys,
 		Discover: discoverServer(d.resolver), LookupHost: lookupHost, PublicAddresses: d.publicAddresses.Get,
 		MailTest: d.service, SenderFor: trialSender(d.cfg, d.dialFor, d.brandFor, d.logger),
-		Users: d.service, Bundled: bundledDomains(d.cfg, d.resolver), ExternalLists: d.external.ListsRuleOut,
+		Users: d.service, Bundled: bundledDomains(d.cfg, d.resolver), Access: &d.access,
 	}))
 	for _, pattern := range api.SettingsAdminRoutes {
 		mux.Handle(pattern, settingsHandler)
@@ -249,9 +249,9 @@ type setupDeps struct {
 	settings *settings.Store
 	bundled  *bundledServer
 	resolver *discovery.Resolver
-	// external is the outside mail services' rules, for what the lists
-	// already decide of them.
-	external    external.Policy
+	// access is the rules deciding who may sign in, to refuse rules that
+	// would refuse the administrator saving them.
+	access      access.Evaluator
 	activity    api.ActivityLog
 	keys        api.KeysAdmin
 	requireUser func(http.Handler) http.Handler

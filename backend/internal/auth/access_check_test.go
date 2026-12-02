@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/access"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/imap"
 )
@@ -20,14 +21,15 @@ func sessionCount(fs *fakeStore) int {
 	return len(fs.sessions)
 }
 
-// signInLists parses an operator configuration holding only sign-in lists.
-func signInLists(t *testing.T, yaml string) *config.Config {
+// signInLists is the rules read from an operator configuration holding only
+// lists.
+func signInLists(t *testing.T, yaml string) access.Evaluator {
 	t.Helper()
 	cfg, err := config.Parse([]byte(yaml))
 	if err != nil {
 		t.Fatalf("config.Parse: %v", err)
 	}
-	return cfg
+	return access.Evaluator{Config: cfg}
 }
 
 const (
@@ -63,7 +65,7 @@ func TestLogin_SignInLists(t *testing.T) {
 			svc, fs, conn := newLoginService(t, res)
 			store := &countingStore{fakeStore: fs}
 			svc.store = store
-			svc.lists = signInLists(t, tt.lists)
+			svc.access = signInLists(t, tt.lists)
 
 			_, err := svc.Login(context.Background(), LoginRequest{Email: tt.address, Password: "hunter2"})
 			if tt.allowed {
@@ -96,7 +98,7 @@ func TestLogin_SignInLists(t *testing.T) {
 func TestLogin_RestrictedListsNeverResolveRefusedDomain(t *testing.T) {
 	res := &fakeResolver{}
 	svc, _, _ := newLoginService(t, res)
-	svc.lists = signInLists(t, allowExampleCom)
+	svc.access = signInLists(t, allowExampleCom)
 
 	for _, addr := range []string{"alice@example.org", "bob@example.net", "alice@sub.example.com"} {
 		if _, err := svc.Login(context.Background(), LoginRequest{Email: addr, Password: "hunter2"}); !errors.Is(err, ErrInvalidCredentials) {
@@ -121,7 +123,7 @@ func TestLogin_RestrictedListsNeverResolveRefusedDomain(t *testing.T) {
 func TestLogin_AliasOfRefusedAddressRefused(t *testing.T) {
 	svc, fs, conn := newLoginService(t, &fakeResolver{})
 	legacyUser(t, svc, fs, "imap.example.org", "alice@example.org", "alice@example.com", true)
-	svc.lists = signInLists(t, blockAlice)
+	svc.access = signInLists(t, blockAlice)
 
 	_, err := svc.Login(context.Background(), LoginRequest{Email: "alice@example.org", Password: "hunter2"})
 	if !errors.Is(err, ErrInvalidCredentials) {
@@ -136,7 +138,7 @@ func TestLogin_AliasOfRefusedAddressRefused(t *testing.T) {
 // password and the code gets no session, and the pending sign-in is gone.
 func TestCompleteTwoFactorLogin_BlockedInBetween(t *testing.T) {
 	svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
-	svc.lists = signInLists(t, openLists)
+	svc.access = signInLists(t, openLists)
 
 	userID, secret := loginAndEnrollTwoFactor(t, svc)
 	if _, err := svc.VerifyTwoFactor(context.Background(), userID, currentTOTPCode(t, secret)); err != nil {
@@ -149,7 +151,7 @@ func TestCompleteTwoFactorLogin_BlockedInBetween(t *testing.T) {
 	}
 	sessionsBefore := sessionCount(fs)
 
-	svc.lists = signInLists(t, blockAlice)
+	svc.access = signInLists(t, blockAlice)
 	if _, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret), netip.Addr{}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin error = %v, want ErrInvalidCredentials", err)
 	}
@@ -158,7 +160,7 @@ func TestCompleteTwoFactorLogin_BlockedInBetween(t *testing.T) {
 	}
 
 	// Unblocking doesn't revive the pending sign-in.
-	svc.lists = signInLists(t, openLists)
+	svc.access = signInLists(t, openLists)
 	if _, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret), netip.Addr{}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin after unblocking error = %v, want ErrInvalidCredentials", err)
 	}
@@ -198,7 +200,7 @@ func TestCurrentUser_SignInLists(t *testing.T) {
 			}
 
 			// The new start's configuration.
-			svc.lists = signInLists(t, tt.lists)
+			svc.access = signInLists(t, tt.lists)
 			got, err := svc.CurrentUser(context.Background(), first.Token)
 			if tt.allowed {
 				if err != nil {
