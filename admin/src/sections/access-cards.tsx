@@ -1,6 +1,6 @@
 /**
  * Who may sign in and which accounts people may add: each list a card, Anyone or Only these with
- * exceptions. A sign-in list that would refuse the signed-in administrator can't be saved.
+ * exceptions (`AccessChoice`, which Assistants shares). A sign-in list that would refuse the signed-in administrator can't be saved.
  */
 import { useId, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
@@ -51,8 +51,6 @@ export function AccessCard({
   const { save, busy, error, field, code, clearError } = useSettingSave(settingKey, t(title), onSaved)
   // "Only these" stays chosen while its list is being filled, though an empty list saves as anyone.
   const [only, setOnly] = useState(setting.value.allow.length > 0)
-  const [exceptOpen, setExceptOpen] = useState(false)
-  const ownDomains = (useDomains().data ?? []).map((entry) => entry.domain)
   const dirty = !same(value, setting.value)
   // Only sign-in can lock the administrator out; the server refuses such a save too.
   const lockout = useLockout(value, settingKey === 'signIn')
@@ -83,58 +81,107 @@ export function AccessCard({
         errorField={field}
         footer={<SaveButton busy={busy} dirty={dirty} reason={reason} />}
       >
-        <Segmented
+        <AccessChoice
           label={t(title)}
-          value={only ? 'only' : 'any'}
+          anyLabel={t(settingKey === 'signIn' ? 'admin.settings.access.anyone' : 'admin.settings.access.anyAccount')}
+          value={value}
+          onChange={change}
+          only={only}
+          onOnlyChange={setOnly}
+          onRefusedChange={(list, entry) => setRefused((previous) => ({ ...previous, [list]: entry }))}
+          lockedList={lockedList}
           disabled={busy}
-          options={[
-            { value: 'any', label: t(settingKey === 'signIn' ? 'admin.settings.access.anyone' : 'admin.settings.access.anyAccount') },
-            { value: 'only', label: t('admin.settings.access.onlyThese') },
-          ]}
-          onChange={(choice) => {
-            if (choice === 'any') {
-              setOnly(false)
-              change({ ...value, allow: [] })
-              return
-            }
-            setOnly(true)
-            // A fresh "Only these" starts from this install's own mail domains.
-            if (value.allow.length === 0 && ownDomains.length > 0) change({ ...value, allow: ownDomains })
-          }}
         />
-        {only && (
-          <PatternList
-            label={t('admin.settings.access.entries')}
-            context={t(title)}
-            values={value.allow}
-            onChange={(allow) => change({ ...value, allow })}
-            invalidText={t('admin.patterns.invalid')}
-            placeholder={PLAIN_EXAMPLE}
-            error={lockedList === 'allow' ? t('admin.settings.locksYouOut') : undefined}
-            onInvalidChange={(entry) => setRefused((previous) => ({ ...previous, allow: entry }))}
-            disabled={busy}
-          />
-        )}
-        {exceptOpen || value.block.length > 0 ? (
-          <PatternList
-            label={t('admin.settings.access.except')}
-            context={t(title)}
-            values={value.block}
-            onChange={(block) => change({ ...value, block })}
-            invalidText={t('admin.patterns.invalid')}
-            placeholder={PLAIN_EXAMPLE}
-            autoFocus={exceptOpen && value.block.length === 0}
-            error={lockedList === 'block' ? t('admin.settings.locksYouOut') : undefined}
-            onInvalidChange={(entry) => setRefused((previous) => ({ ...previous, block: entry }))}
-            disabled={busy}
-          />
-        ) : (
-          <Button type="button" variant="outline" className="self-start pointer-coarse:min-h-11" disabled={busy} onClick={() => setExceptOpen(true)}>
-            <PlusIcon data-icon="inline-start" />
-            {t('admin.settings.access.addExceptions')}
-          </Button>
-        )}
       </SettingCard>
     </form>
+  )
+}
+
+/**
+ * Anyone or Only these, the list of those, and exceptions behind "Add exceptions": the shape every
+ * who-may list takes. `only` is the caller's, so it can tell an "Only these" still being filled.
+ */
+export function AccessChoice({
+  label,
+  anyLabel,
+  value,
+  onChange,
+  only,
+  onOnlyChange,
+  onRefusedChange,
+  lockedList = null,
+  disabled,
+  describedBy,
+}: {
+  label: string
+  anyLabel: string
+  value: AccessLists
+  onChange: (value: AccessLists) => void
+  only: boolean
+  onOnlyChange: (only: boolean) => void
+  onRefusedChange: (list: 'allow' | 'block', refused: boolean) => void
+  lockedList?: 'allow' | 'block' | null
+  disabled: boolean
+  /** Why the whole choice is unavailable, said once for all of it. */
+  describedBy?: string
+}) {
+  const t = useT()
+  const [exceptOpen, setExceptOpen] = useState(false)
+  const ownDomains = (useDomains().data ?? []).map((entry) => entry.domain)
+  return (
+    <fieldset disabled={disabled} aria-describedby={describedBy} className="flex min-w-0 flex-col gap-4">
+      <legend className="sr-only">{label}</legend>
+      <Segmented
+        label={label}
+        value={only ? 'only' : 'any'}
+        disabled={disabled}
+        options={[
+          { value: 'any', label: anyLabel },
+          { value: 'only', label: t('admin.settings.access.onlyThese') },
+        ]}
+        onChange={(choice) => {
+          if (choice === 'any') {
+            onOnlyChange(false)
+            onChange({ ...value, allow: [] })
+            return
+          }
+          onOnlyChange(true)
+          // A fresh "Only these" starts from this install's own mail domains.
+          if (value.allow.length === 0 && ownDomains.length > 0) onChange({ ...value, allow: ownDomains })
+        }}
+      />
+      {only && (
+        <PatternList
+          label={t('admin.settings.access.entries')}
+          context={label}
+          values={value.allow}
+          onChange={(allow) => onChange({ ...value, allow })}
+          invalidText={t('admin.patterns.invalid')}
+          placeholder={PLAIN_EXAMPLE}
+          error={lockedList === 'allow' ? t('admin.settings.locksYouOut') : undefined}
+          onInvalidChange={(entry) => onRefusedChange('allow', entry)}
+          disabled={disabled}
+        />
+      )}
+      {exceptOpen || value.block.length > 0 ? (
+        <PatternList
+          label={t('admin.settings.access.except')}
+          context={label}
+          values={value.block}
+          onChange={(block) => onChange({ ...value, block })}
+          invalidText={t('admin.patterns.invalid')}
+          placeholder={PLAIN_EXAMPLE}
+          autoFocus={exceptOpen && value.block.length === 0}
+          error={lockedList === 'block' ? t('admin.settings.locksYouOut') : undefined}
+          onInvalidChange={(entry) => onRefusedChange('block', entry)}
+          disabled={disabled}
+        />
+      ) : (
+        <Button type="button" variant="outline" className="self-start pointer-coarse:min-h-11" disabled={disabled} onClick={() => setExceptOpen(true)}>
+          <PlusIcon data-icon="inline-start" />
+          {t('admin.settings.access.addExceptions')}
+        </Button>
+      )}
+    </fieldset>
   )
 }

@@ -8,7 +8,6 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import { useLocation } from 'react-router'
 import { ApiError, getSettings, testSystemMail } from '@imapio/api'
 import type {
-  AccessLists,
   AssistantsSetting,
   OperatorSettingKey,
   OperatorSettings,
@@ -32,7 +31,7 @@ import { EndpointFields } from '@/server-fields'
 import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { adminErrorText } from '@/use-admin'
-import { PatternList } from '@/pattern-list'
+import { AccessChoice } from '@/sections/access-cards'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
 import { hostOf, hostsErrorText, leftOutHost, type HostRules } from '@/admin-host-rules'
 import { Segmented } from '@/sections/admin-shared'
@@ -136,67 +135,6 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
   )
 }
 
-/** What an allow or block entry looks like; addresses and domains, not words to translate. */
-const PATTERN_EXAMPLE = 'example.com, *.example.net, alice@example.org'
-
-function AccessFields({
-  value,
-  onChange,
-  context,
-  onRefusedChange,
-  lockedList = null,
-  disabled,
-  disabledReason,
-  emptyAllow,
-}: {
-  value: AccessLists
-  onChange: (value: AccessLists) => void
-  /** The card's title, so each list's name says whose it is. */
-  context: string
-  /** A list's field holds an entry it refused, or no longer does. */
-  onRefusedChange?: (list: 'allow' | 'block', refused: boolean) => void
-  /** The list that would sign the administrator out, said under it. */
-  lockedList?: 'allow' | 'block' | null
-  disabled?: boolean
-  disabledReason?: string
-  /** What an empty Allow means here, when not "Anyone". */
-  emptyAllow?: string
-}) {
-  const t = useT()
-  const lockedText = t('admin.settings.locksYouOut')
-  return (
-    <>
-      <PatternList
-        label={t('admin.settings.allow')}
-        context={context}
-        values={value.allow}
-        onChange={(allow) => onChange({ ...value, allow })}
-        emptyText={emptyAllow ?? t('admin.settings.allowEmpty')}
-        invalidText={t('admin.patterns.invalid')}
-        placeholder={PATTERN_EXAMPLE}
-        error={lockedList === 'allow' ? lockedText : undefined}
-        onInvalidChange={(refused) => onRefusedChange?.('allow', refused)}
-        disabled={disabled}
-        disabledReason={disabledReason}
-      />
-      <PatternList
-        label={t('admin.settings.block')}
-        context={context}
-        values={value.block}
-        onChange={(block) => onChange({ ...value, block })}
-        emptyText={t('admin.settings.blockEmpty')}
-        invalidText={t('admin.patterns.invalid')}
-        placeholder={PATTERN_EXAMPLE}
-        hint={t('admin.settings.blockWins')}
-        error={lockedList === 'block' ? lockedText : undefined}
-        onInvalidChange={(refused) => onRefusedChange?.('block', refused)}
-        disabled={disabled}
-        disabledReason={disabledReason}
-      />
-    </>
-  )
-}
-
 function AssistantsCard({
   setting,
   onSaved,
@@ -208,10 +146,16 @@ function AssistantsCard({
   const id = useId()
   const [value, setValue] = useState<AssistantsSetting>(setting.value)
   const [refused, setRefused] = useState({ allow: false, block: false })
-  const title = t('admin.settings.assistants.title')
+  // "Only these" stays chosen while its list is being filled, though an empty list saves as anyone.
+  const [only, setOnly] = useState(setting.value.allow.length > 0)
+  const title = t('admin.settings.assistants.whoMay')
   const { save, busy, error, field } = useSettingSave('assistants', title, onSaved)
   const dirty = !same(value, setting.value)
-  const reason = refused.allow || refused.block ? t('admin.patterns.fixEntry') : undefined
+  // Turning off refuses the assistants people have connected; their connections stay.
+  const turningOff = setting.value.enabled && !value.enabled
+  let reason: string | undefined
+  if (refused.allow || refused.block) reason = t('admin.patterns.fixEntry')
+  else if (value.enabled && only && value.allow.length === 0) reason = t('admin.settings.access.addOne')
 
   return (
     <form
@@ -226,7 +170,12 @@ function AssistantsCard({
         title={title}
         error={error}
         errorField={field}
-        footer={<SaveButton busy={busy} dirty={dirty} reason={reason} />}
+        footer={
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <SaveButton busy={busy} dirty={dirty} reason={reason} />
+            {turningOff && <p className="text-sm text-muted-foreground">{t('admin.settings.assistants.refused')}</p>}
+          </div>
+        }
       >
         {/* The label is part of the target, so a finger has the whole row to hit. */}
         <div className="flex items-center gap-3 pointer-coarse:min-h-11">
@@ -240,15 +189,22 @@ function AssistantsCard({
             {t('admin.settings.assistants.connect')}
           </Label>
         </div>
-        {/* Off, no assistant connects: the lists stay in view, unusable, saying why. */}
-        <AccessFields
+        {/* Off, no assistant connects: the choice stays in view, unusable, with the reason said once. */}
+        {!value.enabled && (
+          <p id={`${id}-off`} className="text-sm text-muted-foreground">
+            {t('admin.settings.assistants.off')}
+          </p>
+        )}
+        <AccessChoice
+          label={title}
+          anyLabel={t('admin.settings.assistants.anyone')}
           value={{ allow: value.allow, block: value.block }}
-          context={title}
           onChange={(lists) => setValue({ ...value, ...lists })}
+          only={only}
+          onOnlyChange={setOnly}
           onRefusedChange={(list, entry) => setRefused((previous) => ({ ...previous, [list]: entry }))}
           disabled={busy || !value.enabled}
-          disabledReason={value.enabled ? undefined : t('admin.settings.assistants.off')}
-          emptyAllow={value.enabled ? undefined : t('admin.settings.assistants.noOne')}
+          describedBy={value.enabled ? undefined : `${id}-off`}
         />
       </SettingCard>
     </form>

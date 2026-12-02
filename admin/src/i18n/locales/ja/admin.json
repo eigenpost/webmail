@@ -576,8 +576,6 @@
   "admin.brand.noLogoHint": "ロゴなし · SVGまたはPNG、256 KBまで",
   "admin.settings.group.mail": "メール",
   "admin.settings.group.adminApp": "管理アプリ",
-  "admin.settings.allowEmpty": "誰でも",
-  "admin.settings.blockEmpty": "なし",
   "admin.settings.systemMail.from": "差出人",
   "admin.settings.systemMail.signIn": "サインイン",
   "admin.settings.systemMail.withPassword": "ユーザー名とパスワード",

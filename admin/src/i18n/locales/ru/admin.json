@@ -639,8 +639,6 @@
   "admin.brand.noLogoHint": "Нет логотипа · SVG или PNG, до 256 КБ",
   "admin.settings.group.mail": "Почта",
   "admin.settings.group.adminApp": "Приложение администрирования",
-  "admin.settings.allowEmpty": "Все",
-  "admin.settings.blockEmpty": "Никто",
   "admin.settings.systemMail.from": "От кого",
   "admin.settings.systemMail.signIn": "Вход",
   "admin.settings.systemMail.withPassword": "Имя пользователя и пароль",

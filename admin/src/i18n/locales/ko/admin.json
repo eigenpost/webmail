@@ -576,8 +576,6 @@
   "admin.brand.noLogoHint": "로고 없음 · SVG 또는 PNG, 최대 256KB",
   "admin.settings.group.mail": "메일",
   "admin.settings.group.adminApp": "관리 앱",
-  "admin.settings.allowEmpty": "누구나",
-  "admin.settings.blockEmpty": "없음",
   "admin.settings.systemMail.from": "보낸 사람",
   "admin.settings.systemMail.signIn": "로그인",
   "admin.settings.systemMail.withPassword": "사용자 이름과 비밀번호",

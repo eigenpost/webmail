@@ -618,8 +618,6 @@
   "admin.brand.noLogoHint": "Sin logotipo · SVG o PNG, hasta 256 KB",
   "admin.settings.group.mail": "Correo",
   "admin.settings.group.adminApp": "App de administración",
-  "admin.settings.allowEmpty": "Cualquiera",
-  "admin.settings.blockEmpty": "Ninguno",
   "admin.settings.systemMail.from": "De",
   "admin.settings.systemMail.signIn": "Inicio de sesión",
   "admin.settings.systemMail.withPassword": "Usuario y contraseña",

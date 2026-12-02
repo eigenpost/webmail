@@ -576,8 +576,6 @@
   "admin.brand.noLogoHint": "无徽标 · SVG 或 PNG，最大 256 KB",
   "admin.settings.group.mail": "邮件",
   "admin.settings.group.adminApp": "管理应用",
-  "admin.settings.allowEmpty": "任何人",
-  "admin.settings.blockEmpty": "无",
   "admin.settings.systemMail.from": "发件人",
   "admin.settings.systemMail.signIn": "登录",
   "admin.settings.systemMail.withPassword": "用户名和密码",

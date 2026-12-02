@@ -639,8 +639,6 @@
   "admin.brand.noLogoHint": "Brak logo · SVG lub PNG, do 256 KB",
   "admin.settings.group.mail": "Poczta",
   "admin.settings.group.adminApp": "Aplikacja administracyjna",
-  "admin.settings.allowEmpty": "Każdy",
-  "admin.settings.blockEmpty": "Brak",
   "admin.settings.systemMail.from": "Od",
   "admin.settings.systemMail.signIn": "Logowanie",
   "admin.settings.systemMail.withPassword": "Nazwa użytkownika i hasło",

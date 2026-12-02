@@ -681,8 +681,6 @@
   "admin.brand.noLogoHint": "بلا شعار · SVG أو PNG، حتى 256 ك.ب",
   "admin.settings.group.mail": "البريد",
   "admin.settings.group.adminApp": "تطبيق الإدارة",
-  "admin.settings.allowEmpty": "أي شخص",
-  "admin.settings.blockEmpty": "لا أحد",
   "admin.settings.systemMail.from": "من",
   "admin.settings.systemMail.signIn": "تسجيل الدخول",
   "admin.settings.systemMail.withPassword": "اسم المستخدم وكلمة المرور",

@@ -99,7 +99,7 @@ describe('Settings: the cards', () => {
   it('puts the cards on the Accounts, Assistants, Mail and Admin app pages', async () => {
     for (const [page, title, cards] of [
       ['accounts', 'Accounts', ['Who may sign in', 'Accounts people may add']],
-      ['assistants', 'Assistants', ['Assistants']],
+      ['assistants', 'Assistants', ['Who may connect']],
       ['mail', 'Mail', ['Webmail address', 'Emails Imapio sends', 'Mail servers']],
       ['adminApp', 'Admin app', ['Addresses']],
     ] as const) {
@@ -155,12 +155,13 @@ describe('Settings: the cards', () => {
     expect(within(signIn).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('turns assistants off, their lists then not editable', async () => {
+  it('turns assistants off, who may connect then not editable', async () => {
     const user = setup()
     render()
-    const assistants = await card('Assistants')
+    const assistants = await card('Who may connect')
     await user.click(within(assistants).getByRole('switch', { name: 'Let assistants connect' }))
-    expect(within(assistants).getByRole('textbox', { name: 'Add to Allow, Assistants' })).toBeDisabled()
+    expect(within(assistants).getByRole('group', { name: 'Who may connect' })).toBeDisabled()
+    expect(within(assistants).getByText('Connected assistants will be refused')).toBeInTheDocument()
     await user.click(within(assistants).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalledWith('assistants', { enabled: false, allow: [], block: [] }))
   })

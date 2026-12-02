@@ -597,8 +597,6 @@
   "admin.brand.noLogoHint": "Logo yok · SVG veya PNG, en fazla 256 KB",
   "admin.settings.group.mail": "Posta",
   "admin.settings.group.adminApp": "Yönetim uygulaması",
-  "admin.settings.allowEmpty": "Herkes",
-  "admin.settings.blockEmpty": "Yok",
   "admin.settings.systemMail.from": "Kimden",
   "admin.settings.systemMail.signIn": "Oturum açma",
   "admin.settings.systemMail.withPassword": "Kullanıcı adı ve parola",

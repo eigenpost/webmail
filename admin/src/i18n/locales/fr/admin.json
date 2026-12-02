@@ -597,8 +597,6 @@
   "admin.brand.noLogoHint": "Aucun logo · SVG ou PNG, 256 Ko maximum",
   "admin.settings.group.mail": "Messagerie",
   "admin.settings.group.adminApp": "Application d’administration",
-  "admin.settings.allowEmpty": "Tout le monde",
-  "admin.settings.blockEmpty": "Aucun",
   "admin.settings.systemMail.from": "De",
   "admin.settings.systemMail.signIn": "Connexion",
   "admin.settings.systemMail.withPassword": "Nom d’utilisateur et mot de passe",
