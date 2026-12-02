@@ -497,8 +497,6 @@
   "admin.settings.allow": "İzin ver",
   "admin.settings.block": "Engelle",
   "admin.settings.passwordSet": "Ayarlandı",
-  "admin.settings.signIn.title": "Kimler oturum açabilir",
-  "admin.settings.addAccount.title": "Kişilerin ekleyebileceği posta kutuları",
   "admin.settings.assistants.title": "Asistanlar",
   "admin.settings.webmail.title": "Web postası adresi",
   "admin.settings.webmail.url": "Adres",

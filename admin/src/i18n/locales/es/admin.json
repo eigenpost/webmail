@@ -516,8 +516,6 @@
   "admin.settings.allow": "Permitir",
   "admin.settings.block": "Bloquear",
   "admin.settings.passwordSet": "Definida",
-  "admin.settings.signIn.title": "Quién puede iniciar sesión",
-  "admin.settings.addAccount.title": "Buzones que se pueden añadir",
   "admin.settings.assistants.title": "Asistentes",
   "admin.settings.webmail.title": "Dirección del correo web",
   "admin.settings.webmail.url": "Dirección",

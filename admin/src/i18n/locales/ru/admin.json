@@ -535,8 +535,6 @@
   "admin.settings.allow": "Разрешить",
   "admin.settings.block": "Блокировать",
   "admin.settings.passwordSet": "Задан",
-  "admin.settings.signIn.title": "Кто может входить",
-  "admin.settings.addAccount.title": "Почтовые ящики, которые можно добавлять",
   "admin.settings.assistants.title": "Ассистенты",
   "admin.settings.webmail.title": "Адрес веб-почты",
   "admin.settings.webmail.url": "Адрес",

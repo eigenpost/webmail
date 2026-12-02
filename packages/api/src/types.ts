@@ -1391,9 +1391,19 @@ export interface ExternalAccountsUpdate {
   services: Partial<Record<ExternalService, ExternalServiceRule>>
 }
 
-/** `GET /api/v1/admin/settings/externalAccounts/effect`: every service, false where the lists rule it out whatever its rule says. */
-export interface ExternalAccountsEffect {
-  services: Record<ExternalService, { signIn: boolean; addAccount: boolean }>
+/**
+ * One rule of `access`: what the addresses it covers may do. `match` is `own` (the bundled server's domains),
+ * `service:<service>`, a pattern (`example.com`, `*.example.org`, `alice@example.net`), or `*` for everything else.
+ */
+export interface AccessRule {
+  match: string
+  signIn: boolean
+  addAccount: boolean
+}
+
+/** `access`: `GET` answers `own` (with a bundled server), every service, the patterns in order, then `*`. */
+export interface AccessSetting {
+  rules: AccessRule[]
 }
 
 /** `GET /api/v1/admin/settings`. */
@@ -1406,6 +1416,7 @@ export interface OperatorSettings {
   systemMail: Setting<SystemMailSetting>
   adminHosts: Setting<AdminHostsSetting>
   externalAccounts: Setting<ExternalAccountsSetting>
+  access: Setting<AccessSetting>
 }
 
 /** What each key's `PUT` takes. */
@@ -1418,6 +1429,7 @@ export interface OperatorSettingUpdates {
   systemMail: SystemMailUpdate
   adminHosts: AdminHostsSetting
   externalAccounts: ExternalAccountsUpdate
+  access: AccessSetting
 }
 
 export type OperatorSettingKey = keyof OperatorSettings

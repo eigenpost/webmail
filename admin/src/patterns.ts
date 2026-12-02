@@ -124,14 +124,3 @@ export function patternMatches(pattern: string, address: string): boolean {
   }
   return glob(local, lower.slice(0, at)) && glob(domain, lower.slice(at + 1))
 }
-
-/**
- * Which list refuses `address`: `block` wins; an empty allow list lets everyone else in, and so does one of
- * `allowedDomains` (the bundled server's, allowed as if listed). `null` when the address may pass.
- */
-export function refusingList(lists: { allow: readonly string[]; block: readonly string[] }, address: string, allowedDomains: readonly string[] = []): 'allow' | 'block' | null {
-  if (lists.block.some((pattern) => patternMatches(pattern, address))) return 'block'
-  if (lists.allow.length === 0) return null
-  if (allowedDomains.includes(domainOf(address.trim()))) return null
-  return lists.allow.some((pattern) => patternMatches(pattern, address)) ? null : 'allow'
-}

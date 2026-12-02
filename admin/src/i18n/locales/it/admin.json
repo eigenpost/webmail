@@ -516,8 +516,6 @@
   "admin.settings.allow": "Consenti",
   "admin.settings.block": "Blocca",
   "admin.settings.passwordSet": "Impostata",
-  "admin.settings.signIn.title": "Chi può accedere",
-  "admin.settings.addAccount.title": "Caselle che si possono aggiungere",
   "admin.settings.assistants.title": "Assistenti",
   "admin.settings.webmail.title": "Indirizzo della webmail",
   "admin.settings.webmail.url": "Indirizzo",

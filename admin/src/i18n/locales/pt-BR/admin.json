@@ -516,8 +516,6 @@
   "admin.settings.allow": "Permitir",
   "admin.settings.block": "Bloquear",
   "admin.settings.passwordSet": "Definida",
-  "admin.settings.signIn.title": "Quem pode entrar",
-  "admin.settings.addAccount.title": "Caixas de correio que as pessoas podem adicionar",
   "admin.settings.assistants.title": "Assistentes",
   "admin.settings.webmail.title": "Endereço do webmail",
   "admin.settings.webmail.url": "Endereço",

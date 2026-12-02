@@ -535,8 +535,6 @@
   "admin.settings.allow": "Zezwalaj",
   "admin.settings.block": "Blokuj",
   "admin.settings.passwordSet": "Ustawione",
-  "admin.settings.signIn.title": "Kto może się logować",
-  "admin.settings.addAccount.title": "Skrzynki, które można dodawać",
   "admin.settings.assistants.title": "Asystenci",
   "admin.settings.webmail.title": "Adres poczty w przeglądarce",
   "admin.settings.webmail.url": "Adres",

@@ -497,8 +497,6 @@
   "admin.settings.allow": "Autoriser",
   "admin.settings.block": "Bloquer",
   "admin.settings.passwordSet": "Défini",
-  "admin.settings.signIn.title": "Qui peut se connecter",
-  "admin.settings.addAccount.title": "Boîtes mail que l’on peut ajouter",
   "admin.settings.assistants.title": "Assistants",
   "admin.settings.webmail.title": "Adresse de la messagerie web",
   "admin.settings.webmail.url": "Adresse",

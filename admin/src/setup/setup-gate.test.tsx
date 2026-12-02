@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, enterSetupCode, getSession, getSettings, getSetup, handoff, listAccounts, putSetting, setupAdministrator, setupServer } from '@imapio/api'
 import type { OperatorSettings, SetupState } from '@imapio/api/types'
-import { currentUrl, externalAccounts, openOn, renderApp } from '@/test-render'
+import { access, currentUrl, externalAccounts, openOn, renderApp } from '@/test-render'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
@@ -26,6 +26,7 @@ function settings(rest: Partial<OperatorSettings> = {}): OperatorSettings {
     systemMail: { value: { address: '', smtp: { host: '', port: 587, tls: 'starttls' }, username: '', passwordSet: false }, source: 'default', fileSet: false },
     adminHosts: { value: { hosts: [] }, source: 'default', fileSet: false },
     externalAccounts: externalAccounts(),
+    access: access(),
     ...rest,
   }
 }

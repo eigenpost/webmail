@@ -49,6 +49,7 @@ const ACTIONS: Record<string, TranslationKey> = {
   'settings.systemMail': 'admin.activity.settings.systemMail',
   'settings.adminHosts': 'admin.activity.settings.adminHosts',
   'settings.externalAccounts': 'admin.activity.settings.externalAccounts',
+  'settings.access': 'admin.activity.settings.access',
 }
 
 /**

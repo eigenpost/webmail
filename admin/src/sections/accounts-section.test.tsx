@@ -1,10 +1,16 @@
-/** Accounts' outside accounts: every service a row opening its own dialog; Google's and Microsoft's hold their sign-in set-up with Set up or Change, each opening the wizard in a dialog (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then check; Remove. */
+/**
+ * Accounts: one card of rows, each signing in and adding, adding only or off, saved together; a preset over the
+ * services; addresses and domains added and removed; a change that would sign the administrator out held.
+ * Google's and Microsoft's rows hold their sign-in set-up, Set up or Change opening the wizard in a dialog
+ * (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at
+ * Restart, then check; Remove.
+ */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, deleteProvider, getSettings, listDomains, listProviders, putProvider, putSetting, testProvider } from '@imapio/api'
-import type { AdminProvider, OperatorSettings } from '@imapio/api/types'
-import { domain, externalAccounts, renderPage } from '@/test-render'
+import { ApiError, deleteProvider, getSettings, listAccounts, listDomains, listProviders, putProvider, putSetting, testProvider } from '@imapio/api'
+import type { AccessSetting, AdminProvider, OperatorSettings } from '@imapio/api/types'
+import { ADMIN_ADDRESS, access, domain, externalAccounts, renderPage } from '@/test-render'
 import { AccountsSection } from '@/sections/accounts-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
@@ -32,6 +38,7 @@ function settings(): OperatorSettings {
     systemMail: { value: { address: '', smtp: { host: '', port: 587, tls: 'starttls' }, username: '', passwordSet: false }, source: 'default', fileSet: false },
     adminHosts: { value: { hosts: [] }, source: 'default', fileSet: false },
     externalAccounts: externalAccounts(),
+    access: access(),
   }
 }
 
@@ -44,54 +51,106 @@ beforeEach(() => {
   vi.mocked(getSettings).mockResolvedValue(settings())
 })
 
+/** A provider's sign-in set-up, on its row. */
 function card(name: string) {
-  return screen.getByRole('region', { name: `${name} sign-in page` })
+  return screen.getByRole('group', { name: `${name} sign-in page` })
 }
 
-/** Opens a service's dialog from its row; its sign-in set-up is in it. */
-async function open(user: ReturnType<typeof setup>, name: string) {
-  await user.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }))
-  const dialog = await screen.findByRole('dialog', { name })
-  await within(dialog).findByRole('region', { name: `${name} sign-in page` })
-  return dialog
+/** Waits for a provider's set-up to show on its row. */
+async function open(name: string) {
+  return screen.findByRole('group', { name: `${name} sign-in page` })
 }
 
-describe('Accounts: outside accounts', () => {
-  it('lets the preset be chosen while online', async () => {
+/** Chooses `option` for the row named `row`. */
+async function choose(user: ReturnType<typeof setup>, row: string, option: string) {
+  await user.click(await screen.findByRole('combobox', { name: row }))
+  await user.click(await screen.findByRole('option', { name: option }))
+}
+
+function sent(): AccessSetting {
+  expect(putSetting).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(putSetting).mock.calls[0]?.[0]).toBe('access')
+  return vi.mocked(putSetting).mock.calls[0]?.[1] as AccessSetting
+}
+
+describe('Accounts: who may use this webmail', () => {
+  beforeEach(() => {
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' }), provider({ provider: 'microsoft' })])
-    renderPage(<AccountsSection />, '/accounts')
-    expect(await screen.findByRole('radio', { name: 'Sign in and add' })).toBeEnabled()
+    vi.mocked(putSetting).mockImplementation(async (_key, value) => ({ value, source: 'dashboard', fileSet: false }) as never)
   })
 
-  it('saves a preset and a service changed in its dialog together, with the card', async () => {
+  it('shows a row for each rule, in order', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ ...settings(), access: access([{ match: 'alice@example.net', signIn: false, addAccount: true }]) })
+    renderPage(<AccountsSection />, '/accounts')
+    const card = await screen.findByRole('region', { name: 'Who may use this webmail' })
+    expect(within(card).getAllByRole('combobox')).toHaveLength(11)
+    expect(within(card).getByRole('combobox', { name: 'Your domains' })).toHaveTextContent('Sign in and add')
+    expect(within(card).getByRole('combobox', { name: 'alice@example.net' })).toHaveTextContent('Add only')
+    expect(within(card).getByRole('combobox', { name: 'Everything else' })).toBeInTheDocument()
+  })
+
+  it('saves a changed row with every rule', async () => {
     const user = setup()
-    vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' }), provider({ provider: 'microsoft' })])
+    renderPage(<AccountsSection />, '/accounts')
+    await choose(user, 'Yahoo', 'Off')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(putSetting).toHaveBeenCalled())
+    const expected = access().value.rules.map((rule) => (rule.match === 'service:yahoo' ? { ...rule, signIn: false, addAccount: false } : rule))
+    expect(sent()).toEqual({ rules: expected })
+  })
+
+  it('sets every service with the preset', async () => {
+    const user = setup()
     renderPage(<AccountsSection />, '/accounts')
     await user.click(await screen.findByRole('radio', { name: 'Add only' }))
-    await user.click(screen.getByRole('button', { name: /^Yahoo/ }))
-    const dialog = await screen.findByRole('dialog', { name: 'Yahoo' })
-    await user.click(within(dialog).getByRole('switch', { name: 'Can be added' }))
-    await user.click(within(dialog).getByRole('button', { name: 'Done' }))
-    expect(putSetting).not.toHaveBeenCalled()
-    const outside = screen.getByRole('region', { name: 'Outside accounts' })
-    await user.click(within(outside).getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(putSetting).toHaveBeenCalledTimes(1))
-    const sent = vi.mocked(putSetting).mock.calls[0]?.[1] as { services: Record<string, { signIn: boolean; addAccount: boolean }> }
-    expect(sent.services.google).toEqual({ signIn: false, addAccount: true })
-    expect(sent.services.yahoo).toEqual({ signIn: false, addAccount: false })
+    expect(screen.getByRole('combobox', { name: 'GMX' })).toHaveTextContent('Add only')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(putSetting).toHaveBeenCalled())
+    for (const rule of sent().rules) {
+      expect({ signIn: rule.signIn, addAccount: rule.addAccount }).toEqual(rule.match.startsWith('service:') ? { signIn: false, addAccount: true } : { signIn: true, addAccount: true })
+    }
   })
 
-  it('folds a provider not set up to its name and Set up; one the server lacks shows Set up disabled, with why', async () => {
+  it('adds an address or domain before everything else, refuses it twice, and removes it', async () => {
+    const user = setup()
+    renderPage(<AccountsSection />, '/accounts')
+    const field = await screen.findByRole('textbox', { name: 'Add an address or domain' })
+    await user.type(field, 'Example.NET{Enter}')
+    expect(screen.getByRole('combobox', { name: 'example.net' })).toHaveTextContent('Sign in and add')
+    await user.type(field, 'example.net{Enter}')
+    expect(screen.getByRole('alert')).toHaveTextContent('Already in the list')
+    await user.clear(field)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(putSetting).toHaveBeenCalled())
+    expect(sent().rules.map((rule) => rule.match).slice(-2)).toEqual(['example.net', '*'])
+    await user.click(screen.getByRole('button', { name: 'Remove example.net' }))
+    expect(screen.queryByRole('combobox', { name: 'example.net' })).not.toBeInTheDocument()
+  })
+
+  it('holds a change that would sign the administrator out, naming its row', async () => {
+    const user = setup()
+    vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
+    renderPage(<AccountsSection />, '/accounts')
+    await choose(user, 'Your domains', 'Add only')
+    const own = screen.getByRole('combobox', { name: 'Your domains' })
+    await waitFor(() => expect(own).toHaveAccessibleDescription('This would sign you out'))
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save).toHaveAttribute('aria-disabled', 'true')
+    expect(save).toHaveAccessibleDescription('This would sign you out')
+  })
+
+})
+
+describe('Accounts: Google and Microsoft sign-in', () => {
+  it('offers Set up for a provider not set up; one the server lacks shows Set up disabled, with why', async () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' })])
     renderPage(<AccountsSection />, '/accounts')
-    const microsoftDialog = await open(user, 'Microsoft')
+    await open('Microsoft')
     const microsoft = within(card('Microsoft')).getByRole('button', { name: 'Set up' })
     expect(microsoft).toBeDisabled()
     expect(microsoft).toHaveAccessibleDescription('Not offered by this server')
-    await user.click(within(microsoftDialog).getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Microsoft' })).not.toBeInTheDocument())
-    await open(user, 'Google')
+    await open('Google')
     expect(within(card('Google')).queryByLabelText('Client ID')).not.toBeInTheDocument()
     await user.click(within(card('Google')).getByRole('button', { name: 'Set up' }))
     // The wizard opens in a dialog at the first step; someone with a client already goes straight to pasting it.
@@ -106,7 +165,7 @@ describe('Accounts: outside accounts', () => {
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google', source: 'file', configured: true, clientId: 'abc' })])
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
     renderPage(<AccountsSection />, '/accounts')
-    await open(user, 'Google')
+    await open('Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
     const test = await within(dialog).findByRole('button', { name: 'Test' })
@@ -126,7 +185,7 @@ describe('Accounts: outside accounts', () => {
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
     vi.mocked(putProvider).mockRejectedValue(new ApiError({ status: 422, code: 'provider_test_failed', message: 'refused', problem: 'secret' }))
     renderPage(<AccountsSection />, '/accounts')
-    await open(user, 'Google')
+    await open('Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
     await user.type(await within(dialog).findByLabelText('Client secret'), 'wrong')
@@ -143,7 +202,7 @@ describe('Accounts: outside accounts', () => {
       .mockResolvedValueOnce([provider({ provider: 'microsoft' })])
       .mockResolvedValue([provider({ provider: 'microsoft', source: 'file', configured: true, clientId: 'def', tenant: 'common' })])
     renderPage(<AccountsSection />, '/accounts')
-    await open(user, 'Microsoft')
+    await open('Microsoft')
     await user.click(within(card('Microsoft')).getByRole('button', { name: 'Set up' }))
     const dialog = await screen.findByRole('dialog', { name: 'Set up Microsoft' })
     await user.click(within(dialog).getByRole('radio', { name: 'One command' }))
@@ -163,7 +222,7 @@ describe('Accounts: outside accounts', () => {
       provider({ provider: 'google', source: 'dashboard', configured: true, clientId: 'abc', secretSetAt: '2026-11-01T10:00:00Z' }),
     ])
     renderPage(<AccountsSection />, '/accounts')
-    await open(user, 'Google')
+    await open('Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Details' }))
     expect(await screen.findByText(/^Set on /)).toBeInTheDocument()
     await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
@@ -178,12 +237,10 @@ describe('Accounts: outside accounts', () => {
     ])
     vi.mocked(deleteProvider).mockResolvedValue(undefined)
     renderPage(<AccountsSection />, '/accounts')
-    const microsoftDialog = await open(user, 'Microsoft')
+    await open('Microsoft')
     expect(within(card('Microsoft')).queryByRole('button', { name: 'Remove…' })).not.toBeInTheDocument()
-    await user.click(within(microsoftDialog).getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Microsoft' })).not.toBeInTheDocument())
 
-    await open(user, 'Google')
+    await open('Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Remove…' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove Google sign-in settings?' })
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }))

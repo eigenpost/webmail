@@ -20,8 +20,10 @@ const CHECKING_REFRESH_MS = 4000
  */
 async function signInDomains(): Promise<AdminDomain[]> {
   const settings = await getSettings()
-  return settings.signIn.value.allow
-    .filter(isHostName)
+  // The plain domains a rule lets sign in, as the server reads them (older lists included).
+  return settings.access.value.rules
+    .filter((rule) => rule.signIn && isHostName(rule.match))
+    .map((rule) => rule.match)
     .map((domain) => ({ domain, ready: null, checkedAt: null, mailboxes: 0, disabled: false, catchAll: null, checking: false }))
 }
 

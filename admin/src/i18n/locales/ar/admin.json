@@ -573,8 +573,6 @@
   "admin.settings.allow": "السماح",
   "admin.settings.block": "الحظر",
   "admin.settings.passwordSet": "مضبوطة",
-  "admin.settings.signIn.title": "من يمكنه تسجيل الدخول",
-  "admin.settings.addAccount.title": "صناديق البريد التي يمكن للمستخدمين إضافتها",
   "admin.settings.assistants.title": "المساعدون",
   "admin.settings.webmail.title": "عنوان البريد على الويب",
   "admin.settings.webmail.url": "العنوان",

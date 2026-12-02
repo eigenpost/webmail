@@ -478,8 +478,6 @@
   "admin.settings.allow": "允许",
   "admin.settings.block": "禁止",
   "admin.settings.passwordSet": "已设置",
-  "admin.settings.signIn.title": "允许登录的对象",
-  "admin.settings.addAccount.title": "允许添加的邮箱",
   "admin.settings.assistants.title": "助手",
   "admin.settings.webmail.title": "网页邮箱地址",
   "admin.settings.webmail.url": "地址",

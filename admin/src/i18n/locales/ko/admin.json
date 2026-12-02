@@ -478,8 +478,6 @@
   "admin.settings.allow": "허용",
   "admin.settings.block": "차단",
   "admin.settings.passwordSet": "설정됨",
-  "admin.settings.signIn.title": "로그인 가능한 사용자",
-  "admin.settings.addAccount.title": "추가할 수 있는 메일함",
   "admin.settings.assistants.title": "어시스턴트",
   "admin.settings.webmail.title": "웹메일 주소",
   "admin.settings.webmail.url": "주소",

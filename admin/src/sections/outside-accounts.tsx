@@ -1,20 +1,16 @@
 /**
- * Accounts' Outside accounts: every mail service outside this install whose accounts people may use here,
- * one row each with what its accounts may do, the sign-in and add-account lists above counted. A row opens
- * the service's dialog: whether its accounts can sign in and be added, each switch disabled with its reason
- * where a list already rules it out, saved for that service alone; closing with changes asks first.
+ * The mail services outside this install, by name and the addresses they are known by, and Google's and
+ * Microsoft's sign-in set-up, shown on their rows of Accounts.
  *
- * Google's and Microsoft's dialogs also hold their sign-in set-up, as numbered steps in a dialog of its own:
- * open the provider's console, copy the redirect addresses into it, paste the client id and secret (and
- * Microsoft's tenant) back, test, then save. Save waits for a passing test; a refused id or secret is named on
- * its field. The last step is a note to copy for each client's IT administrator, who allows the app in their
- * organization. The secret is write-only: once set, the block says when, with Replace.
+ * The set-up is numbered steps in a dialog of its own: open the provider's console, copy the redirect addresses
+ * into it, paste the client id and secret (and Microsoft's tenant) back, test, then save. Save waits for a passing
+ * test; a refused id or secret is named on its field. The last step is a note to copy for each client's IT
+ * administrator, who allows the app in their organization. The secret is write-only: once set, the details say
+ * when, with Replace.
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRightIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
-import { AdminListSkeleton, AdminLoadError, CopyButton, Disclosure, Facts, Segmented, StatusBadge } from '@/sections/admin-shared'
-import { useSettingSave } from '@/sections/settings-save'
-import { SaveButton, SettingCard } from '@/sections/settings-card'
+import { ArrowRightIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
+import { CopyButton, Disclosure, Facts, Segmented, StatusBadge } from '@/sections/admin-shared'
 import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import {
   AlertDialog,
@@ -29,33 +25,25 @@ import { Button, buttonVariants } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
-import { Switch } from '@imapio/ui/components/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useOfflineReason } from '@/offline'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
-import { adminErrorText, useAdminLoad } from '@/use-admin'
+import { adminErrorText } from '@/use-admin'
 import {
   ApiError,
   deleteProvider,
-  listProviders,
   putProvider,
   testProvider,
 } from '@imapio/api'
 import type {
   AdminProvider,
-  ExternalAccountsEffect,
-  ExternalAccountsSetting,
-  ExternalService,
-  ExternalServiceRule,
   ProviderProblem,
   ProviderSettings,
-  Setting,
   SignInProvider,
 } from '@imapio/api/types'
 import { formatFullDate } from '@imapio/i18n/format-date'
-import { SIGN_IN_PROVIDERS } from '@imapio/session/provider-sign-in'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
 
 const PROVIDER_NAME: Record<SignInProvider, TranslationKey> = {
@@ -166,420 +154,34 @@ function AdminNote({ text }: { text: string }) {
   )
 }
 
-export function OutsideAccounts({
-  setting,
-  effect,
-  onSaved,
-}: {
-  setting: Setting<ExternalAccountsSetting>
-  /** What the sign-in and add-account lists leave of each service; null (not loaded, or an older server) adds nothing. */
-  effect: ExternalAccountsEffect | null
-  /** A save answers the setting as it now stands. */
-  onSaved: (setting: Setting<ExternalAccountsSetting>) => void
-}) {
+/** What going without a provider's sign-in page costs: Microsoft's accounts can't be used, Google's only with app passwords. */
+function NotSetUpNote({ provider }: { provider: SignInProvider }) {
   const t = useT()
-  const id = useId()
-  const providers = useAdminLoad(listProviders)
-  const stored = rulesOf(setting.value)
-  // The preset and each service's dialog change this; the card's Save stores it, as on the cards above.
-  const [value, setValue] = useState<Rules>(stored)
-  const title = t('admin.accounts.outside')
-  const { save, busy, error } = useSettingSave('externalAccounts', title, (next) => {
-    setValue(rulesOf(next.value))
-    onSaved(next)
-  })
-  const dirty = EXTERNAL_SERVICES.some(
-    (service) => value[service].signIn !== stored[service].signIn || value[service].addAccount !== stored[service].addAccount,
-  )
-  const [opened, setOpened] = useState<ExternalService | null>(null)
-  // The dialog keeps showing its service while it closes; each opening starts it afresh from the card.
-  const [shown, setShown] = useState<ExternalService>('google')
-  const [openings, setOpenings] = useState(0)
-  const lists = (service: ExternalService) => ({
-    signIn: effect?.services[service]?.signIn !== false,
-    addAccount: effect?.services[service]?.addAccount !== false,
-  })
-  const ruledOut = {
-    signIn: EXTERNAL_SERVICES.every((service) => !lists(service).signIn),
-    addAccount: EXTERNAL_SERVICES.every((service) => !lists(service).addAccount),
-  }
-
-  return (
-    <form
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault()
-        // A form inside a service's dialog submits through here too; only this card's own Save saves it.
-        if (event.target !== event.currentTarget) return
-        if (dirty) void save({ services: value })
-      }}
-    >
-      <SettingCard id={id} anchor="outside-accounts" title={title} error={error} footer={<SaveButton busy={busy} dirty={dirty} />}>
-        {(ruledOut.signIn || ruledOut.addAccount) && (
-          <ul id={`${id}-follows`} className="flex flex-col gap-1 text-sm text-muted-foreground">
-            {ruledOut.signIn && <Follows use="signIn" />}
-            {ruledOut.addAccount && <Follows use="addAccount" />}
-          </ul>
-        )}
-        {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
-        {providers.data === null && providers.error === null && <AdminListSkeleton rows={4} />}
-        {providers.data !== null && (
-          <>
-            <PresetChoice
-              labelledBy={`${id}-title`}
-              describedBy={ruledOut.signIn || ruledOut.addAccount ? `${id}-follows` : undefined}
-              rules={value}
-              lists={lists}
-              ruledOut={ruledOut}
-              disabled={busy}
-              onChange={setValue}
-            />
-            <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
-              {EXTERNAL_SERVICES.map((service) => {
-                const rule = value[service]
-                const open = lists(service)
-                const signIn = rule.signIn && open.signIn
-                const add = rule.addAccount && open.addAccount
-                const provider = isSignInProvider(service) ? providers.data?.find((item) => item.provider === service) : undefined
-                const notSetUp = isSignInProvider(service) && provider?.configured !== true
-                const name = SERVICE_NAME[service]
-                const hosted = isSignInProvider(service) ? t('admin.external.hosted', { provider: name }) : null
-                let status = t(STATUS_TEXT[signIn ? (add ? 'both' : 'signIn') : add ? 'add' : 'off'])
-                // Without its sign-in page set up, Microsoft's accounts can't be used at all, Google's only with an app password.
-                if (notSetUp && (signIn || add)) status = service === 'microsoft' ? t('admin.external.needsSetUp') : `${status} · ${t('admin.external.appPasswords')}`
-                return (
-                  <li key={service}>
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-label={`${name}, ${status}`}
-                      disabled={busy}
-                      className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-start outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none"
-                      onClick={() => {
-                        setShown(service)
-                        setOpened(service)
-                        setOpenings((count) => count + 1)
-                      }}
-                    >
-                      <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-                        <span className="font-medium">{name}</span>
-                        <span className="text-xs break-words text-muted-foreground">
-                          <span dir="ltr">{SERVICE_ADDRESSES[service]}</span>
-                          {hosted !== null && <> {hosted}</>}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-end text-sm text-muted-foreground">{status}</span>
-                      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-
-            <ServiceDialog
-              key={openings}
-              open={opened !== null}
-              service={shown}
-              rule={value[shown]}
-              lists={lists(shown)}
-              providers={providers.data}
-              reloadingProviders={providers.loading}
-              onProvidersChanged={providers.reload}
-              onDone={(rule) => {
-                setValue((previous) => ({ ...previous, [shown]: rule }))
-                setOpened(null)
-              }}
-              onClose={() => setOpened(null)}
-            />
-          </>
-        )}
-      </SettingCard>
-    </form>
-  )
-}
-
-/** Where a use is decided for every service at once: the card above, named and linked. */
-function Follows({ use }: { use: Use }) {
-  const t = useT()
-  return (
-    <li>
-      {t(use === 'signIn' ? 'admin.external.signInFollows' : 'admin.external.addFollows')}{' '}
-      <a href={use === 'signIn' ? '#sign-in' : '#add-account'} className="font-medium text-foreground underline underline-offset-4">
-        {t(use === 'signIn' ? 'admin.settings.signIn.title' : 'admin.settings.addAccount.title')}
-      </a>
-    </li>
-  )
-}
-
-/** The order the contract lists them in. */
-const EXTERNAL_SERVICES: readonly ExternalService[] = ['google', 'microsoft', 'yahoo', 'icloud', 'fastmail', 'zoho', 'aol', 'gmx']
-
-/** Names of companies and products: the same in every language. */
-const SERVICE_NAME: Record<ExternalService, string> = {
-  google: 'Google',
-  microsoft: 'Microsoft',
-  yahoo: 'Yahoo',
-  icloud: 'iCloud',
-  fastmail: 'Fastmail',
-  zoho: 'Zoho',
-  aol: 'AOL',
-  gmx: 'GMX',
-}
-
-/** The addresses a service is known by, for recognising it at a glance; not the full list. */
-const SERVICE_ADDRESSES: Record<ExternalService, string> = {
-  google: 'gmail.com, googlemail.com',
-  microsoft: 'outlook.com, hotmail.com, live.com, msn.com',
-  yahoo: 'yahoo.com, ymail.com, rocketmail.com',
-  icloud: 'icloud.com, me.com, mac.com',
-  fastmail: 'fastmail.com, fastmail.fm',
-  zoho: 'zoho.com, zohomail.com, zoho.eu',
-  aol: 'aol.com, aim.com',
-  gmx: 'gmx.com, gmx.net, gmx.de',
-}
-
-const DEFAULT_RULE: ExternalServiceRule = { signIn: true, addAccount: true }
-
-/** A row's short status: what its accounts may do here, the sign-in and add-account lists counted. */
-const STATUS_TEXT: Record<'both' | 'signIn' | 'add' | 'off', TranslationKey> = {
-  both: 'admin.external.status.both',
-  signIn: 'admin.external.status.signIn',
-  add: 'admin.external.status.add',
-  off: 'admin.external.off',
-}
-
-type Rules = Record<ExternalService, ExternalServiceRule>
-
-/** Every service's rule, the defaults where one is missing. */
-function rulesOf(setting: ExternalAccountsSetting): Rules {
-  const rules = {} as Rules
-  for (const service of EXTERNAL_SERVICES) rules[service] = setting.services[service] ?? DEFAULT_RULE
-  return rules
-}
-
-type Preset = 'both' | 'add' | 'off'
-
-/** What each preset sets every service to. */
-const PRESET_RULE: Record<Preset, ExternalServiceRule> = {
-  both: { signIn: true, addAccount: true },
-  add: { signIn: false, addAccount: true },
-  off: { signIn: false, addAccount: false },
-}
-
-const PRESET_LABEL: Record<Preset, TranslationKey> = {
-  both: 'admin.external.preset.both',
-  add: 'admin.external.preset.add',
-  off: 'admin.external.preset.off',
-}
-
-const PRESETS: readonly Preset[] = ['both', 'add', 'off']
-
-/** The preset every service's rule matches, or null when they differ. */
-function presetOf(rules: Rules): Preset | null {
-  return (
-    PRESETS.find((preset) =>
-      EXTERNAL_SERVICES.every(
-        (service) => rules[service].signIn === PRESET_RULE[preset].signIn && rules[service].addAccount === PRESET_RULE[preset].addAccount,
-      ),
-    ) ?? null
-  )
-}
-
-/**
- * One choice for every service at once, saved with the card. It shows what the rows show: the rules with
- * the sign-in and add-account lists applied. A preset needing a use the lists rule out for every service
- * can't take effect anywhere, so it is disabled, the card saying where that is decided.
- */
-function PresetChoice({
-  labelledBy,
-  describedBy,
-  rules,
-  lists,
-  ruledOut,
-  disabled,
-  onChange,
-}: {
-  /** The card's title, which names the choice. */
-  labelledBy: string
-  describedBy?: string
-  rules: Rules
-  /** Whether the sign-in and add-account lists leave each use open for a service. */
-  lists: (service: ExternalService) => Record<Use, boolean>
-  ruledOut: Record<Use, boolean>
-  disabled: boolean
-  onChange: (rules: Rules) => void
-}) {
-  const t = useT()
-  const effective = {} as Rules
-  for (const service of EXTERNAL_SERVICES) {
-    const open = lists(service)
-    effective[service] = { signIn: rules[service].signIn && open.signIn, addAccount: rules[service].addAccount && open.addAccount }
-  }
-  const chosen = presetOf(effective)
-  const unavailable = (preset: Preset) =>
-    (PRESET_RULE[preset].signIn && ruledOut.signIn) || (PRESET_RULE[preset].addAccount && ruledOut.addAccount)
-
-  function choose(preset: Preset) {
-    const services = {} as Rules
-    for (const service of EXTERNAL_SERVICES) services[service] = PRESET_RULE[preset]
-    onChange(services)
-  }
-
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Segmented
-        labelledBy={labelledBy}
-        describedBy={describedBy}
-        stack
-        value={chosen}
-        disabled={disabled}
-        options={PRESETS.map((preset) => ({ value: preset, label: t(PRESET_LABEL[preset]), disabled: unavailable(preset) }))}
-        onChange={choose}
-      />
-      {chosen === null && <span className="text-sm text-muted-foreground">{t('admin.external.preset.custom')}</span>}
-    </div>
-  )
-}
-
-type Use = 'signIn' | 'addAccount'
-
-const USE_LABEL: Record<Use, TranslationKey> = {
-  signIn: 'admin.external.canSignIn',
-  addAccount: 'admin.external.canBeAdded',
-}
-
-/** Why a use is off for a service: the list above rules it out. */
-const NOT_ON_LIST: Record<Use, TranslationKey> = {
-  signIn: 'admin.external.notOnSignInList',
-  addAccount: 'admin.external.notOnAddList',
-}
-
-/**
- * One service's dialog: whether its accounts can sign in and be added, each switch disabled with its reason
- * where those lists rule it out; Google's and Microsoft's also hold their sign-in page's set-up, which
- * saves on its own. Done puts the switches on the card, whose Save stores them; closing with changes asks first.
- */
-function ServiceDialog({
-  open,
-  service,
-  rule,
-  lists,
-  providers,
-  reloadingProviders,
-  onProvidersChanged,
-  onDone,
-  onClose,
-}: {
-  open: boolean
-  service: ExternalService
-  rule: ExternalServiceRule
-  /** Whether the sign-in and add-account lists leave each use open. */
-  lists: Record<Use, boolean>
-  providers: readonly AdminProvider[]
-  reloadingProviders: boolean
-  onProvidersChanged: () => void
-  onDone: (rule: ExternalServiceRule) => void
-  onClose: () => void
-}) {
-  const t = useT()
-  const id = useId()
-  const name = SERVICE_NAME[service]
-  const [value, setValue] = useState<ExternalServiceRule>(rule)
-  const dirty = value.signIn !== rule.signIn || value.addAccount !== rule.addAccount
-  const provider = isSignInProvider(service) ? service : null
-  const providerSettings = provider === null ? undefined : providers.find((item) => item.provider === provider)
-
-  return (
-    <WizardDialog
-      open={open}
-      title={name}
-      size="form"
-      dirty={dirty}
-      discardTitle={t('admin.brands.discardTitle')}
-      onClose={onClose}
-      footer={
-        <>
-          <Button type="button" variant="outline" className="pointer-coarse:min-h-11" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button type="button" className="pointer-coarse:min-h-11" onClick={() => onDone(value)}>
-            {t('admin.external.done')}
-          </Button>
-        </>
-      }
-    >
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-        <p className="text-sm text-muted-foreground">
-          <span dir="ltr">{SERVICE_ADDRESSES[service]}</span>
-          {provider !== null && <> {t('admin.external.hosted', { provider: name })}</>}
-        </p>
-        <div className="flex flex-col divide-y">
-          {(['signIn', 'addAccount'] as const).map((use) => {
-            const ruledOut = !lists[use]
-            return (
-              <div key={use} className="flex flex-col gap-1 py-2 first:pt-0">
-                <div className="flex min-h-11 items-center justify-between gap-3">
-                  <span id={`${id}-${use}`} className="text-sm font-medium">
-                    {t(USE_LABEL[use])}
-                  </span>
-                  <Switch
-                    aria-labelledby={`${id}-${use}`}
-                    aria-describedby={ruledOut ? `${id}-${use}-reason` : undefined}
-                    checked={!ruledOut && value[use]}
-                    disabled={ruledOut}
-                    onCheckedChange={(next: boolean) => setValue({ ...value, [use]: next })}
-                  />
-                </div>
-                {ruledOut && (
-                  <p id={`${id}-${use}-reason`} className="text-xs text-muted-foreground">
-                    {t(NOT_ON_LIST[use])}
-                  </p>
-                )}
-              </div>
-            )
-          })}
-        </div>
-        {provider !== null && (
-          <div className="border-t pt-4">
-            {providerSettings === undefined ? (
-              <ProviderUnavailable provider={provider} />
-            ) : (
-              <ProviderCard settings={providerSettings} reloading={reloadingProviders} onChanged={onProvidersChanged} />
-            )}
-          </div>
-        )}
-      </div>
-    </WizardDialog>
-  )
-}
-
-function isSignInProvider(service: ExternalService): service is SignInProvider {
-  return (SIGN_IN_PROVIDERS as readonly string[]).includes(service)
+  return <p className="text-xs text-muted-foreground">{t(provider === 'microsoft' ? 'admin.access.microsoftNotSetUp' : 'admin.access.googleNotSetUp')}</p>
 }
 
 /** Google or Microsoft sign-in on a server that doesn't offer it: Set up shown, disabled, with why. */
-function ProviderUnavailable({ provider }: { provider: SignInProvider }) {
+export function ProviderUnavailable({ provider, inUse }: { provider: SignInProvider; inUse: boolean }) {
   const t = useT()
   const id = useId()
   const name = t(PROVIDER_NAME[provider])
   return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
-      <h3 id={`${id}-title`} className="text-sm font-semibold">
-        {t('admin.external.providerTitle', { provider: name })}
-      </h3>
-      <StatusBadge tone="neutral">{t('admin.external.notSetUp')}</StatusBadge>
-      <span className="ms-auto flex items-center gap-2">
-        <span id={`${id}-unavailable`} className="text-xs text-muted-foreground">
-          {t('admin.providers.unavailable')}
+    <div role="group" aria-label={t('admin.external.providerTitle', { provider: name })} className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <StatusBadge tone="neutral">{t('admin.external.notSetUp')}</StatusBadge>
+        <span className="ms-auto flex items-center gap-2">
+          <span id={`${id}-unavailable`} className="text-xs text-muted-foreground">
+            {t('admin.providers.unavailable')}
+          </span>
+          <Button type="button" variant="outline" size="sm" disabled aria-describedby={`${id}-unavailable`}>
+            {t('admin.providers.setUp')}
+          </Button>
         </span>
-        <Button type="button" variant="outline" size="sm" disabled aria-describedby={`${id}-unavailable`}>
-          {t('admin.providers.setUp')}
-        </Button>
-      </span>
-    </section>
+      </div>
+      {inUse && <NotSetUpNote provider={provider} />}
+    </div>
   )
 }
-
 
 /** Redirect addresses on this machine only mean something while developing; a live install shows its public one. */
 function shownRedirects(uris: string[]): string[] {
@@ -609,7 +211,11 @@ interface GuideStep {
   focusOnOpen?: string
 }
 
-function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvider; reloading: boolean; onChanged: () => void }) {
+/**
+ * A provider's sign-in page on its row: whether it is set up, Set up or Change opening the wizard in a dialog,
+ * Remove for a set-up made here, and its details. `inUse`: the row lets its accounts in, so not being set up matters.
+ */
+export function ProviderCard({ settings, reloading, onChanged, inUse }: { settings: AdminProvider; reloading: boolean; onChanged: () => void; inUse: boolean }) {
   const t = useT()
   const id = useId()
   const notify = useNotify()
@@ -1284,15 +890,10 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
   )
 
   const nothingSet = settings.clientId === null && !settings.configured
-  // Without it set up, Google accounts still sign in with an app password; Microsoft's don't at all.
-  const notSetUpText = microsoft ? t('admin.external.microsoftNeedsSetUp') : t('admin.external.googleAppPasswords')
 
   return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+    <div role="group" aria-label={t('admin.external.providerTitle', { provider: name })} className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 id={`${id}-title`} className="text-sm font-semibold">
-          {t('admin.external.providerTitle', { provider: name })}
-        </h3>
         {sourceBadge}
         <span className="ms-auto flex flex-wrap items-center gap-2">
           {removable && remove}
@@ -1301,7 +902,7 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
           </Button>
         </span>
       </div>
-      {!settings.configured && <p className="text-xs text-muted-foreground">{notSetUpText}</p>}
+      {!settings.configured && inUse && <NotSetUpNote provider={settings.provider} />}
       {!nothingSet && (
         <Disclosure label={t('admin.external.details')}>
           <div className="flex flex-col gap-4">
@@ -1349,6 +950,6 @@ function ProviderCard({ settings, reloading, onChanged }: { settings: AdminProvi
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </div>
   )
 }

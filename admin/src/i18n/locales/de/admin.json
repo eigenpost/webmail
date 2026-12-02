@@ -497,8 +497,6 @@
   "admin.settings.allow": "Erlauben",
   "admin.settings.block": "Sperren",
   "admin.settings.passwordSet": "Festgelegt",
-  "admin.settings.signIn.title": "Wer sich anmelden darf",
-  "admin.settings.addAccount.title": "Postfächer, die hinzugefügt werden dürfen",
   "admin.settings.assistants.title": "Assistenten",
   "admin.settings.webmail.title": "Webmail-Adresse",
   "admin.settings.webmail.url": "Adresse",

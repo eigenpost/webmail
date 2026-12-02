@@ -10,7 +10,6 @@ import {
   ApiError,
   checkAdminHosts,
   findMailServer,
-  getExternalAccountsEffect,
   getSettings,
   listDomains,
   listKeys,
@@ -19,7 +18,7 @@ import {
   testMailServer,
 } from '@imapio/api'
 import type { MailServer, OperatorSettingKey, OperatorSettings } from '@imapio/api/types'
-import { domain, externalAccounts, openOn, renderPage } from '@/test-render'
+import { access, domain, externalAccounts, openOn, renderPage } from '@/test-render'
 import { AdminAppSettingsSection, AssistantsSettingsSection, MailSettingsSection } from '@/sections/settings-section'
 import { AccountsSection } from '@/sections/accounts-section'
 import { KeysSection } from '@/sections/keys-section'
@@ -46,6 +45,7 @@ function settings(): OperatorSettings {
     },
     adminHosts: { value: { hosts: ['admin.example.org'] }, source: 'dashboard', fileSet: false },
     externalAccounts: externalAccounts(),
+    access: access(),
   }
 }
 
@@ -98,7 +98,7 @@ function card(name: string) {
 describe('Settings: the cards', () => {
   it('puts the cards on the Accounts, Assistants, Mail and Admin app pages', async () => {
     for (const [page, title, cards] of [
-      ['accounts', 'Accounts', ['Who may sign in', 'Accounts people may add']],
+      ['accounts', 'Accounts', ['Who may use this webmail']],
       ['assistants', 'Assistants', ['Who may connect']],
       ['mail', 'Mail', ['Webmail address', 'Emails Imapio sends', 'Mail servers']],
       ['adminApp', 'Admin app', ['Addresses']],
@@ -112,47 +112,35 @@ describe('Settings: the cards', () => {
 
   it('says nothing of where a value comes from, and has nothing to reset it with', async () => {
     render()
-    const signIn = await card('Who may sign in')
-    expect(within(signIn).queryByText(/server file|dashboard|Default/)).not.toBeInTheDocument()
-    expect(within(signIn).queryByRole('button', { name: 'Actions for Who may sign in' })).not.toBeInTheDocument()
+    const access = await card('Who may use this webmail')
+    expect(within(access).queryByText(/server file|dashboard|Default/)).not.toBeInTheDocument()
+    expect(within(access).queryByRole('button', { name: 'Actions for Who may use this webmail' })).not.toBeInTheDocument()
     expect(within(await card('Emails Imapio sends')).queryByRole('button', { name: 'Actions for Emails Imapio sends' })).not.toBeInTheDocument()
-  })
-
-  it('shows an empty list as Any account, and a list with entries as Only these with them', async () => {
-    render()
-    const addAccount = await card('Accounts people may add')
-    expect(within(addAccount).getByRole('radio', { name: 'Any account' })).toBeChecked()
-    expect(within(addAccount).getByRole('button', { name: 'Add exceptions' })).toBeInTheDocument()
-    const signIn = await card('Who may sign in')
-    expect(within(signIn).getByRole('radio', { name: 'Only these' })).toBeChecked()
-    expect(within(signIn).getByRole('list', { name: 'Addresses and domains, Who may sign in' })).toHaveTextContent('example.org')
   })
 
   it('enables Save only once the card changed, then saves its value', async () => {
     const user = setup()
-    render()
-    const unchanged = within(await card('Accounts people may add')).getByRole('button', { name: 'Save' })
+    render({ page: 'assistants' })
+    const assistants = await card('Who may connect')
+    const unchanged = within(assistants).getByRole('button', { name: 'Save' })
     expect(unchanged).toHaveAttribute('aria-disabled', 'true')
     expect(unchanged).toHaveAccessibleDescription('No changes')
-    const signIn = await card('Who may sign in')
-    expect(within(signIn).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
-    await user.type(within(signIn).getByRole('textbox', { name: 'Add to Addresses and domains, Who may sign in' }), 'example.net{Enter}')
-    const save = within(signIn).getByRole('button', { name: 'Save' })
+    await user.click(within(assistants).getByRole('button', { name: 'Add exceptions' }))
+    await user.type(within(assistants).getByRole('textbox', { name: 'Add to Except, Who may connect' }), 'example.net{Enter}')
+    const save = within(assistants).getByRole('button', { name: 'Save' })
     expect(save).not.toHaveAttribute('aria-disabled')
     await user.click(save)
-    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('signIn', { allow: ['example.org', 'example.net'], block: [] }))
-    // What the lists leave of the outside services is asked again.
-    await waitFor(() => expect(getExternalAccountsEffect).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('assistants', { enabled: true, allow: [], block: ['example.net'] }))
   })
 
   it('refuses an entry that is not a domain, a *.domain or an address', async () => {
     const user = setup()
-    render()
-    const signIn = await card('Who may sign in')
-    await user.click(within(signIn).getByRole('button', { name: 'Add exceptions' }))
-    await user.type(within(signIn).getByRole('textbox', { name: 'Add to Except, Who may sign in' }), 'not_a_domain{Enter}')
-    expect(within(signIn).getByRole('alert')).toHaveTextContent('Use a domain, *.domain or an address.')
-    expect(within(signIn).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
+    render({ page: 'assistants' })
+    const assistants = await card('Who may connect')
+    await user.click(within(assistants).getByRole('button', { name: 'Add exceptions' }))
+    await user.type(within(assistants).getByRole('textbox', { name: 'Add to Except, Who may connect' }), 'not_a_domain{Enter}')
+    expect(within(assistants).getByRole('alert')).toHaveTextContent('Use a domain, *.domain or an address.')
+    expect(within(assistants).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('turns assistants off with No one', async () => {

@@ -478,8 +478,6 @@
   "admin.settings.allow": "許可",
   "admin.settings.block": "ブロック",
   "admin.settings.passwordSet": "設定済み",
-  "admin.settings.signIn.title": "サインインできる人",
-  "admin.settings.addAccount.title": "追加できるメールボックス",
   "admin.settings.assistants.title": "アシスタント",
   "admin.settings.webmail.title": "ウェブメールのアドレス",
   "admin.settings.webmail.url": "アドレス",

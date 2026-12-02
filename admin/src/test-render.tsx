@@ -8,7 +8,7 @@ import { render } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { vi } from 'vitest'
 import { getAdminApp, getSession, getSetup, listAccounts, listDomains } from '@imapio/api'
-import type { AdminAppInfo, AdminDomain, ExternalAccountsSetting, ExternalServiceRule, Setting } from '@imapio/api/types'
+import type { AccessRule, AccessSetting, AdminAppInfo, AdminDomain, ExternalAccountsSetting, ExternalServiceRule, Setting } from '@imapio/api/types'
 import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { TooltipProvider } from '@imapio/ui/components/tooltip'
 import { SessionProvider } from '@imapio/session/session-context'
@@ -42,6 +42,16 @@ export function externalAccounts(rest: Partial<ExternalAccountsSetting['services
     source: 'default',
     fileSet: false,
   }
+}
+
+/**
+ * The `access` setting as a fresh install with a bundled server answers it: every built-in rule signing in and
+ * adding, with `patterns` between the services and everything else.
+ */
+export function access(patterns: AccessRule[] = []): Setting<AccessSetting> {
+  const both = (match: string): AccessRule => ({ match, signIn: true, addAccount: true })
+  const services = ['google', 'microsoft', 'yahoo', 'icloud', 'fastmail', 'zoho', 'aol', 'gmx'].map((service) => both(`service:${service}`))
+  return { value: { rules: [both('own'), ...services, ...patterns, both('*')] }, source: 'default', fileSet: false }
 }
 
 /** The answers behind sign-in: setup done, an administrator signed in, the app's information, domains. */
