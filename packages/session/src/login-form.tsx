@@ -70,9 +70,16 @@ export interface LoginFormProps {
   initialSignInAt?: string | null
   /** Offers "Forgot password?": the app has the screens for it. */
   forgotPassword?: boolean
+  /** Offers signing in through Google and Microsoft; the admin app takes only its own mailboxes. */
+  providers?: boolean
 }
 
-export function LoginForm({ initialError = null, initialSignInAt = null, forgotPassword = true }: LoginFormProps = {}) {
+export function LoginForm({
+  initialError = null,
+  initialSignInAt = null,
+  forgotPassword = true,
+  providers = true,
+}: LoginFormProps = {}) {
   const { setAuthenticated, setTwoFactorPending } = useSession()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -86,7 +93,8 @@ export function LoginForm({ initialError = null, initialSignInAt = null, forgotP
   const options = useSignInProviders()
   // Only a provider that may sign in here takes over; one that can't leaves the password, its button disabled.
   const match = useProviderMatch(form.email, options?.providers ?? null)
-  const matched = match !== null && options !== null && signInReason(match.provider, options) === undefined ? match.provider : null
+  const matched =
+    providers && match !== null && options !== null && signInReason(match.provider, options) === undefined ? match.provider : null
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -179,7 +187,7 @@ export function LoginForm({ initialError = null, initialSignInAt = null, forgotP
       </form>
       {matched === null && (
         <>
-          {options !== null && (
+          {providers && options !== null && (
             <div className="mt-4">
               <ProviderButtons
                 reasonFor={(provider) => signInReason(provider, options)}

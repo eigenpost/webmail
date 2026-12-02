@@ -20,8 +20,8 @@ import { TwoFactorChallenge } from './two-factor-challenge'
 import { useSession } from './use-session'
 import { providerErrorText } from './provider-sign-in'
 
-/** `forgotPassword`: the app has the screens to reset a password (see `LoginForm`). */
-export function LoginScreen({ forgotPassword = true }: { forgotPassword?: boolean } = {}) {
+/** `forgotPassword` and `providers`: what the sign-in form offers (see `LoginForm`). */
+export function LoginScreen({ forgotPassword = true, providers = true }: { forgotPassword?: boolean; providers?: boolean } = {}) {
   const { session, setTwoFactorPending } = useSession()
   const [searchParams, setSearchParams] = useSearchParams()
   // The cancelled second step's token and message, shown at the password step.
@@ -74,6 +74,7 @@ export function LoginScreen({ forgotPassword = true }: { forgotPassword?: boolea
       initialError={cancelled?.message ?? returned.error}
       initialSignInAt={cancelled === null ? returned.signInAt : null}
       forgotPassword={forgotPassword}
+      providers={providers}
     />
   )
 }

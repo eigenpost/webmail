@@ -54,7 +54,7 @@ function LoginRoute() {
     return <Navigate to={safeReturnTo(searchParams.get('returnTo'))} replace />
   }
   // The admin app has no password reset of its own: that is the webmail's.
-  return <LoginScreen forgotPassword={false} />
+  return <LoginScreen forgotPassword={false} providers={false} />
 }
 
 /**

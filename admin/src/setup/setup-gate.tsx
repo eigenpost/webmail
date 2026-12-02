@@ -204,7 +204,7 @@ function SetupFlow({ setup, onFinished }: { setup: SetupState; onFinished: () =>
 
   // The rest is done as the administrator, through the admin routes.
   if (session.status === 'loading') return <Loading />
-  if (!signedIn) return <LoginScreen forgotPassword={false} />
+  if (!signedIn) return <LoginScreen forgotPassword={false} providers={false} />
 
   switch (screen) {
     case 'signin':
