@@ -318,7 +318,7 @@ func main() {
 		// when the operator configured a provider.
 		mountProviderRoutes(mux, logger, providerSet, operatorConfig, externalRules, authService, keyring, grants, secureCookies())
 
-		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), providerSet.Names, externalRules, operatorConfig.TrustedProxies()...)
+		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), providerSet.Names, externalRules, operatorConfig.IsAdminHost, operatorConfig.TrustedProxies()...)
 		mux.Handle("GET /api/v1/auth/options", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/forgot", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/password/reset", accountRecoveryHandler)

@@ -62,9 +62,9 @@ type ProviderHandlers struct {
 	Webmail func(host string) (string, bool)
 	// MatchLimit counts address lookups that need DNS, per client.
 	MatchLimit *auth.Limiter
-	// IsAdminHost reports whether a host is one of the admin app's, where
-	// only administrators sign in and no account is added or renewed. Nil
-	// means there is no admin app.
+	// IsAdminHost reports whether a host is one of the admin app's, which
+	// takes only password sign-in: no provider sign-in, and no account is
+	// added or renewed. Nil means there is no admin app.
 	IsAdminHost func(host string) bool
 	// External limits where each provider's accounts sign in and whether
 	// they may be added; nil limits nothing.
@@ -169,8 +169,15 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	flow := providerFlow{Provider: name, Intent: q.Get("intent"), Email: strings.TrimSpace(q.Get("email")), Account: q.Get("account"), Host: r.Host}
-	if h.onAdminHost(r) && flow.Intent != intentSignIn {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "the admin app only signs in"})
+	if h.onAdminHost(r) {
+		// The admin app takes only password sign-in; adding accounts is a
+		// webmail action. A sign-in is refused as a wrong password would be.
+		if flow.Intent == intentSignIn {
+			slog.Default().InfoContext(r.Context(), "api: provider sign-in refused on the admin app", "provider", name)
+			h.fail(w, r, flow, "invalid_credentials")
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "the admin app only signs in with a password"})
 		return
 	}
 	switch flow.Intent {
@@ -398,6 +405,17 @@ func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, flow, "expired")
 		return
 	}
+	// The admin hosts may have changed since start: a flow returning to one
+	// is refused before the provider is asked for a grant.
+	if h.IsAdminHost != nil && h.IsAdminHost(flow.Host) {
+		code := "expired"
+		if flow.Intent == intentSignIn {
+			code = "invalid_credentials"
+		}
+		slog.Default().InfoContext(r.Context(), "api: provider flow refused on the admin app", "provider", name, "intent", flow.Intent)
+		h.fail(w, r, flow, code)
+		return
+	}
 	// The rules may have changed since start; the flow's host is the one
 	// the person signs in at.
 	if refusal := h.externalRefusal(r.Context(), flow); refusal != "" {
@@ -433,17 +451,9 @@ func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 		Host:         r.Host,
 	}
 
-	if h.onAdminHost(r) && flow.Intent != intentSignIn {
-		h.fail(w, r, flow, "expired")
-		return
-	}
 	switch flow.Intent {
 	case intentSignIn:
-		ctx := r.Context()
-		if h.onAdminHost(r) {
-			ctx = auth.AdministratorsOnly(ctx)
-		}
-		result, err := h.Service.ProviderSignIn(ctx, login)
+		result, err := h.Service.ProviderSignIn(r.Context(), login)
 		var twoFactor *auth.ErrTwoFactorRequired
 		switch {
 		case errors.As(err, &twoFactor):

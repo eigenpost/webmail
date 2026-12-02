@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -72,41 +73,25 @@ func TestLoginOnTheAdminHost(t *testing.T) {
 	}
 }
 
-// providerAdminService refuses a provider sign-in marked administrators only,
-// as the auth service does for someone who isn't one.
-type providerAdminService struct {
-	*fakeAuthService
-	marked bool
-}
-
-func (s *providerAdminService) ProviderSignIn(ctx context.Context, p auth.ProviderLogin) (auth.LoginResult, error) {
-	s.marked = auth.IsAdministratorsOnly(ctx)
-	if s.marked {
-		return auth.LoginResult{}, auth.ErrNotAdministrator
-	}
-	return s.fakeAuthService.ProviderSignIn(ctx, p)
-}
-
-// On an admin host a Google or Microsoft sign-in admits administrators only,
-// and adding, renewing or switching an account isn't offered.
+// The admin app takes only password sign-in: on an admin host a Google or
+// Microsoft sign-in is refused at start and at the callback, the provider is
+// never asked for a grant, and adding, renewing or switching an account
+// isn't offered. The webmail's hosts are as before.
 func TestProviderSignInOnTheAdminHost(t *testing.T) {
 	pt := newProviderTest(t)
-	svc := &providerAdminService{fakeAuthService: pt.svc}
+	signIns := 0
 	pt.svc.ProviderSignInFunc = func(auth.ProviderLogin) (auth.LoginResult, error) {
+		signIns++
 		return auth.LoginResult{Session: auth.Session{Token: "new-session", UserID: "u", ExpiresAt: time.Now().Add(time.Hour)}}, nil
 	}
-	pt.h.Service = svc
-	// The harness's requests come to mail.example.com; here that is an admin host.
-	pt.h.IsAdminHost = func(host string) bool { return host == "mail.example.com" }
+	// The harness's requests come to mail.example.com.
+	admin := false
+	pt.h.IsAdminHost = func(host string) bool { return admin && host == "mail.example.com" }
 
-	location, cookies := pt.round("intent=signin&email=alice@gmail.com")
-	if location != "/login?error=administrator_required" || !svc.marked {
-		t.Errorf("sign-in: redirect %q, marked %v", location, svc.marked)
-	}
-	for _, c := range cookies {
-		if c.Name == auth.SessionCookieName {
-			t.Errorf("a session cookie was set: %v", c)
-		}
+	admin = true
+	rec, flow, _ := pt.start("intent=signin&email=alice@gmail.com")
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login?error=invalid_credentials" || flow != nil {
+		t.Errorf("start on the admin host = %d %q, flow cookie %v", rec.Code, rec.Header().Get("Location"), flow)
 	}
 
 	session := &http.Cookie{Name: auth.SessionCookieName, Value: "session-alice"}
@@ -117,9 +102,27 @@ func TestProviderSignInOnTheAdminHost(t *testing.T) {
 		}
 	}
 
+	// A flow started while the host served the webmail, coming back once it
+	// serves the admin app, is refused before the code is exchanged.
+	admin = false
+	rec, flow, q := pt.start("intent=signin&email=alice@gmail.com")
+	if rec.Code != http.StatusFound || flow == nil {
+		t.Fatalf("start on the webmail = %d %s", rec.Code, rec.Body)
+	}
+	admin = true
+	location, cookies := pt.callback("code=the-code&state="+url.QueryEscape(q.Get("state")), flow)
+	if location != "/login?error=invalid_credentials" || signIns != 0 {
+		t.Errorf("callback on the admin host: redirect %q, sign-ins %d", location, signIns)
+	}
+	for _, c := range cookies {
+		if c.Name == auth.SessionCookieName {
+			t.Errorf("a session cookie was set: %v", c)
+		}
+	}
+
 	// Elsewhere, as before.
-	pt.h.IsAdminHost = func(string) bool { return false }
-	if location, _ := pt.round("intent=signin&email=alice@gmail.com"); location != "/" || svc.marked {
-		t.Errorf("sign-in on the webmail: redirect %q, marked %v", location, svc.marked)
+	admin = false
+	if location, _ := pt.round("intent=signin&email=alice@gmail.com"); location != "/" || signIns != 1 {
+		t.Errorf("sign-in on the webmail: redirect %q, sign-ins %d", location, signIns)
 	}
 }

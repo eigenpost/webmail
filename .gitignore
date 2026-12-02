@@ -51,3 +51,4 @@ pnpm-debug.log*
 
 # A server binary built in place by `go build` inside cmd/server.
 backend/cmd/server/server
+/backend/server

@@ -53,7 +53,7 @@ func (s *switchRules) set(signIn map[string]string, noAdd map[string]bool) {
 func TestOptionsNarrowedByExternalRules(t *testing.T) {
 	rules := &switchRules{}
 	rules.set(map[string]string{"google": "mail.example.org"}, map[string]bool{"microsoft": true})
-	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} }, rules)
+	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} }, rules, nil)
 	for host, want := range map[string]string{
 		"mail.example.org": `{"addAccount":["google"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["google","microsoft"]}`,
 		"mail.example.net": `{"addAccount":["google"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["microsoft"]}`,
@@ -66,11 +66,30 @@ func TestOptionsNarrowedByExternalRules(t *testing.T) {
 	}
 
 	// None set up: both lists are empty, never null.
-	none := NewAccountRecoveryHandlers(&fakeAuthService{}, false, nil, rules)
+	none := NewAccountRecoveryHandlers(&fakeAuthService{}, false, nil, rules, nil)
 	rec := httptest.NewRecorder()
 	none.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/options", nil))
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"addAccount":[],"forgotPassword":false,"providers":[],"signIn":[]}` {
 		t.Errorf("none set up: %s", got)
+	}
+}
+
+// The admin app takes only password sign-in: its hosts list no provider to
+// sign in with, whatever the rules say; the webmail's hosts are as before.
+func TestOptionsOnTheAdminHost(t *testing.T) {
+	rules := &switchRules{}
+	rules.set(map[string]string{"google": "*", "microsoft": "*"}, nil)
+	isAdmin := func(host string) bool { return host == "admin.example.org" }
+	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} }, rules, isAdmin)
+	for host, want := range map[string]string{
+		"admin.example.org": `{"addAccount":["google","microsoft"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":[]}`,
+		"mail.example.org":  `{"addAccount":["google","microsoft"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["google","microsoft"]}`,
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://"+host+"/api/v1/auth/options", nil))
+		if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != want {
+			t.Errorf("at %s: %d %s\nwant %s", host, rec.Code, got, want)
+		}
 	}
 }
 
@@ -91,7 +110,7 @@ externalAccounts:
 	// lists).
 	mx := &tableMX{records: map[string][]*net.MX{"example.org": {{Host: "aspmx.l.google.com.", Pref: 1}}}}
 	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} },
-		external.Policy{Config: cfg, Resolver: mx})
+		external.Policy{Config: cfg, Resolver: mx}, nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://mail.example.org/api/v1/auth/options", nil))
 	var body struct {
@@ -121,7 +140,7 @@ addAccount:
 	}
 	mx := &tableMX{records: map[string][]*net.MX{"example.org": {{Host: "mail.example.org.", Pref: 10}}}}
 	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} },
-		external.Policy{Config: cfg, Resolver: mx})
+		external.Policy{Config: cfg, Resolver: mx}, nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://mail.example.org/api/v1/auth/options", nil))
 	want := `{"addAccount":[],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["microsoft"]}`

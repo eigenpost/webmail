@@ -31,8 +31,10 @@ func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) 
 // at any time, so they are read on every request. rules narrows them to
 // those that may sign in at the request's host and those that may be added,
 // by the services' rules and by the sign-in and add-account lists; nil
-// narrows nothing.
-func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers func() []string, rules ExternalOptionRules, trustProxy ...netip.Prefix) http.Handler {
+// narrows nothing. isAdminHost tells the admin app's hosts, which take only
+// password sign-in, so no provider signs in there; nil means there is no
+// admin app.
+func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers func() []string, rules ExternalOptionRules, isAdminHost func(host string) bool, trustProxy ...netip.Prefix) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/auth/options", func(w http.ResponseWriter, r *http.Request) {
 		listed := []string{}
@@ -44,8 +46,9 @@ func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, provid
 		if rules != nil && len(listed) > 0 {
 			signInOut, addOut = rules.ListsRuleOut(r.Context(), listed)
 		}
+		onAdminHost := isAdminHost != nil && isAdminHost(r.Host)
 		for _, name := range listed {
-			if rules == nil || (rules.MaySignIn(name, r.Host) && !signInOut[name]) {
+			if !onAdminHost && (rules == nil || (rules.MaySignIn(name, r.Host) && !signInOut[name])) {
 				signIn = append(signIn, name)
 			}
 			if rules == nil || (rules.MayAdd(name) && !addOut[name]) {

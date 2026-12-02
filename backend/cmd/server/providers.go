@@ -31,7 +31,7 @@ func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers *pro
 		SecureCookies: secureCookies,
 		TrustProxy:    cfg.TrustedProxies(),
 		Webmail:       cfg.WebmailAtHost,
-		// On the admin app only administrators sign in, and no account is added there.
+		// The admin app takes only password sign-in, and no account is added there.
 		IsAdminHost: cfg.IsAdminHost,
 		External:    rules,
 	}
