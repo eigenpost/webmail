@@ -52,7 +52,7 @@ export function DeliverabilitySection() {
         {blocklists.data === null && blocklists.error === null && <AdminListSkeleton rows={2} />}
         {blocklists.data !== null && blocklists.data.length === 0 && (
           // The check exists but has nothing to look at: said as unavailable, with why.
-          <p className="flex items-center gap-2 rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
+          <p className="flex items-center gap-2 rounded-xl border border-dashed px-3 py-3 text-sm text-muted-foreground">
             <span className="opacity-60">{t('admin.deliverability.blocklistCheck')}</span>
             <span aria-hidden="true">·</span>
             <span>{t('admin.deliverability.noBlocklists')}</span>

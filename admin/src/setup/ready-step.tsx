@@ -14,6 +14,7 @@ import { SetupActions, SetupShell } from '@/setup/setup-shell'
 import { StepLoadError } from '@/setup/setup-load'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
+import { FRAME } from '@/frame'
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -55,7 +56,7 @@ export function ReadyStep({ bundled, hosts, onOpen }: { bundled: boolean; hosts:
   return (
     <SetupShell screen="ready" title={t('admin.setup.ready.title')}>
       <div className="flex flex-col gap-4">
-        <dl className="flex flex-col divide-y rounded-lg border">
+        <dl className={`${FRAME} flex flex-col divide-y`}>
           <Row label={t('admin.setup.step.hosts')}>
             <ul className="flex flex-col gap-1">
               {hosts.map((host) => (

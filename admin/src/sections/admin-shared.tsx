@@ -36,6 +36,7 @@ import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
 import { adminErrorText, isMailServerDown, isNoServer } from '@/use-admin'
 import { formatAge, formatCount } from '@/format'
 import { useT, type TranslationKey } from '@/i18n'
+import { FRAME } from '@/frame'
 
 /**
  * A page's frame. Lists take the room the screen has (up to a wide limit), forms keep a reading width;
@@ -147,7 +148,7 @@ export function AdminLoadError({ error, fallback, onRetry }: { error: unknown; f
 export function AdminListSkeleton({ rows = 3 }: { rows?: number }) {
   const t = useT()
   return (
-    <div className="flex flex-col divide-y overflow-hidden rounded-lg border" role="status">
+    <div className={`${FRAME} flex flex-col divide-y`} role="status">
       <span className="sr-only">{t('admin.loading')}</span>
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="px-3 py-2.5">
@@ -160,7 +161,7 @@ export function AdminListSkeleton({ rows = 3 }: { rows?: number }) {
 
 /** A short line where a list would be, when there is nothing in it. */
 export function EmptyLine({ children }: { children: ReactNode }) {
-  return <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">{children}</p>
+  return <p className="rounded-xl border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">{children}</p>
 }
 
 export type StatusTone = 'good' | 'warning' | 'bad' | 'neutral'

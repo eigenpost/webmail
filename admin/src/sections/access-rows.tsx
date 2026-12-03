@@ -13,6 +13,7 @@ import { ConfirmDialog } from '@/sections/admin-shared'
 import { SERVICE_ADDRESSES, SERVICE_NAME, isSignInProvider } from '@/access-rules'
 import { useLeaveGuard } from '@/use-leave-guard'
 import { useT } from '@/i18n'
+import { FRAME } from '@/frame'
 
 /** The heading of the question a list sits under, so two lists with the same title are told apart. */
 const QuestionHeading = createContext<string | undefined>(undefined)
@@ -157,7 +158,7 @@ export function EntryList({
   return (
     <section
       aria-labelledby={labelledBy ?? (question === undefined ? id : `${question} ${id}`)}
-      className="overflow-hidden rounded-xl border bg-card text-card-foreground"
+      className={FRAME}
     >
       {labelledBy === undefined && (
         <Heading id={id} className="sr-only">

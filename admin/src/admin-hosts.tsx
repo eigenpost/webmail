@@ -19,6 +19,7 @@ import { currentHost, isHostName, isIPv4, isIPv6, isPrivateAddress, isPrivateNam
 import { useDns, useReach, validFor, type Dns, type HostRules, type Reach } from '@/admin-host-rules'
 import type { RecordLine } from '@/dns-record'
 import { useT } from '@/i18n'
+import { FRAME } from '@/frame'
 
 export function AdminHostsField({
   hosts,
@@ -121,7 +122,7 @@ export function AdminHostReach({ hosts, heading: Heading }: { hosts: readonly st
           {t('admin.records.checkAgain')}
         </Button>
       </div>
-      <ul aria-live="polite" className="flex flex-col divide-y rounded-lg border">
+      <ul aria-live="polite" className={`${FRAME} flex flex-col divide-y`}>
         {hosts.map((host) => (
           <li key={host} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
             <span dir="ltr" className="min-w-0 flex-1 basis-40 font-mono text-xs break-all">

@@ -47,6 +47,7 @@ import { domainPath, useRouteDomain } from '@/domains-state'
 import { useOfflineReason } from '@/offline'
 import { formatCount } from '@/format'
 import { useT, type TranslationKey } from '@/i18n'
+import { FRAME } from '@/frame'
 
 /** How often a running job is asked for again. */
 const RUNNING_REFRESH_MS = 5000
@@ -198,7 +199,7 @@ export function ImportSection() {
       {jobs.data === null && jobs.error === null && <AdminListSkeleton rows={3} />}
 
       {jobs.data !== null && job === null && domain !== null && (
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-3 py-8 text-center">
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-3 py-8 text-center">
           <p className="text-sm text-muted-foreground">{t('admin.import.noneYet')}</p>
           {opener(t('admin.section.import'))}
         </div>
@@ -437,7 +438,7 @@ function ResetList({ domain, addresses }: { domain: string; addresses: string[] 
   return (
     <section className="flex flex-col gap-3" aria-labelledby="import-reset">
       <SectionHeading id="import-reset" title={t('admin.import.resetTitle')} count={formatCount(addresses.length)} />
-      <ul className="flex flex-col divide-y overflow-hidden rounded-lg border text-sm">
+      <ul className={`${FRAME} flex flex-col divide-y text-sm`}>
         {addresses.map((address) => {
           return (
             <li key={address}>

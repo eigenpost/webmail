@@ -13,6 +13,7 @@ import { RefreshButton } from '@/data-table'
 import { useOfflineReason } from '@/offline'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
+import { FRAME } from '@/frame'
 
 type Key = Awaited<ReturnType<typeof listKeys>>['keys'][number]
 
@@ -52,7 +53,7 @@ export function KeysSection() {
       {keys.error !== null && <AdminLoadError error={keys.error} fallback="admin.keys.loadFailed" onRetry={keys.reload} />}
       {keys.data === null && keys.error === null && <AdminListSkeleton rows={2} />}
       {keys.data !== null && (
-        <ul aria-label={t('admin.keys.title')} className="flex flex-col divide-y rounded-lg border">
+        <ul aria-label={t('admin.keys.title')} className={`${FRAME} flex flex-col divide-y`}>
           {byNewest(keys.data.keys).map((key) => (
             <li key={key.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
               {/* A key is known by when it was added; its id is there for the logs and the command line. */}

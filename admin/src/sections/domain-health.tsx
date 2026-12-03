@@ -17,6 +17,7 @@ import { parseRecordLine, type RecordLine } from '@/dns-record'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
 import { formatCount } from '@/format'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
+import { FRAME } from '@/frame'
 
 /** The check areas by their key in the answer, in people's words; an unknown key shows as sent. */
 const AREA_NAMES: Record<string, TranslationKey> = {
@@ -112,7 +113,7 @@ export function DomainHealth({ domain, state, status }: { domain: string; state:
         {state.error !== null && <Notice tone="danger">{adminErrorText(state.error, 'admin.records.checkFailed')}</Notice>}
         {nothingYet && checking && state.error === null && <PanelSkeleton rows={3} />}
         {checks.length > 0 && (
-          <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
+          <ul className={`${FRAME} flex flex-col divide-y`}>
             {[...problems, ...warnings].map((check) => (
               <CheckRow key={check.area} check={check} lines={lines.filter((line): line is Extract<RecordLine, { kind: 'record' }> => line.kind === 'record' && line.area === check.area)} />
             ))}

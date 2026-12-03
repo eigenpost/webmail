@@ -19,6 +19,7 @@ import { isHostName } from '@/patterns'
 import { SetupActions, SetupShell } from '@/setup/setup-shell'
 import { isSetupOver, needsCode, setupErrorText } from '@/setup/setup-errors'
 import { useT } from '@/i18n'
+import { FRAME } from '@/frame'
 
 type Mode = 'domain' | 'addresses'
 
@@ -73,7 +74,7 @@ export function ServerStep({
     return (
       <SetupShell screen="server" title={t('admin.setup.server.title')}>
         <div className="flex flex-col gap-4">
-          <div className="flex items-center gap-3 rounded-lg border px-3 py-3">
+          <div className={`${FRAME} flex items-center gap-3 px-3 py-3`}>
             <ServerIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 text-sm font-medium">{t('admin.setup.server.bundled')}</span>
             <StatusBadge tone="good">{t('admin.setup.server.found')}</StatusBadge>
@@ -266,7 +267,7 @@ function FoundServer({ found }: { found: SetupServerResult }) {
   ]
   return (
     <div role="status">
-      <ul aria-label={t('admin.setup.server.reached')} className="flex flex-col divide-y rounded-lg border text-sm">
+      <ul aria-label={t('admin.setup.server.reached')} className={`${FRAME} flex flex-col divide-y text-sm`}>
         {rows.map(({ part, endpoint }) => (
           <li key={part} className="flex min-w-0 items-center gap-3 px-3 py-2">
             <span className="w-12 shrink-0 font-medium">{t(PART_NAME[part])}</span>

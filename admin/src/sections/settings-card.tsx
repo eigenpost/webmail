@@ -129,8 +129,8 @@ export function SettingCard({
         <CardContent id={`${id}-content`} hidden={!shown} className="flex flex-col gap-4">
           {children}
           {failure}
-          {/* The page is the setting, often longer than the screen: Save stays in reach at its foot. */}
-        {footer !== undefined && <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t bg-background py-3">{footer}</div>}
+          {/* The page is the setting, often longer than the screen: Save stays in reach at its foot, on the card's colour. */}
+          {footer !== undefined && <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t bg-card py-3">{footer}</div>}
         </CardContent>
       </Card>
     </section>

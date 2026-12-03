@@ -13,6 +13,7 @@ import { DataCell, DataRow, DataTable, Pager, RefreshButton, SearchField } from 
 import { matches, usePaged } from '@/list-state'
 import { useAdminLoad } from '@/use-admin'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
+import { FRAME } from '@/frame'
 
 const RESULTS: Record<string, TranslationKey> = {
   ok: 'admin.signIns.result.ok',
@@ -76,7 +77,7 @@ function Count({ signIn }: { signIn: AdminSignIn }) {
 export function SignInList({ signIns }: { signIns: AdminSignIn[] }) {
   const t = useT()
   return (
-    <ul className="flex flex-col divide-y rounded-lg border">
+    <ul className={`${FRAME} flex flex-col divide-y`}>
       {signIns.map((signIn, index) => (
         <li key={`${signIn.at}-${index}`} className="flex flex-col gap-1 px-3 py-2 text-sm">
           <span className="flex flex-wrap items-center gap-1.5">

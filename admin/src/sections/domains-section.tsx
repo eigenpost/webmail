@@ -52,6 +52,7 @@ import { useBundled } from '@/app-info-state'
 import { useOfflineReason } from '@/offline'
 import { formatCount } from '@/format'
 import { useT } from '@/i18n'
+import { FRAME } from '@/frame'
 
 type Pending = { kind: 'turnOff' | 'delete'; domain: AdminDomain } | null
 
@@ -494,7 +495,7 @@ function Endpoint({ title, endpoint }: { title: string; endpoint: ClientEndpoint
     { label: t('admin.domains.security'), value: security },
   ]
   return (
-    <div className="flex flex-col gap-1 rounded-lg border p-3">
+    <div className={`${FRAME} flex flex-col gap-1 p-3`}>
       <h3 className="text-sm font-semibold">{title}</h3>
       <dl className="flex flex-col">
         {fields.map((field) => (

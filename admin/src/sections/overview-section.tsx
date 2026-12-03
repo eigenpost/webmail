@@ -52,6 +52,7 @@ import { domainOf } from '@/patterns'
 import { formatCount } from '@/format'
 import { useT, type Translate } from '@/i18n'
 import type { ReactNode } from 'react'
+import { FRAME } from '@/frame'
 
 /**
  * The overview where Imapio runs no mail server: there is no overview to ask for, so the
@@ -265,7 +266,7 @@ export function OverviewSection() {
                 {rows.length === 0 ? (
                   <QuietLine icon={<CircleCheckIcon aria-hidden="true" className="size-4 shrink-0 text-success" />}>{t('admin.overview.allClear')}</QuietLine>
                 ) : (
-                  <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
+                  <ul className={`${FRAME} flex flex-col divide-y`}>
                     {rows.map((row) => (
                       <AttentionRow key={row.key} row={row} />
                     ))}
@@ -284,7 +285,7 @@ export function OverviewSection() {
                     {/* The whole tile is the link, so it is a large target on any screen. */}
                     <Link
                       to={count.to}
-                      className="flex min-h-11 flex-col gap-0.5 rounded-lg border px-3 py-2 outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring sm:flex-row sm:items-center sm:justify-between sm:gap-2"
+                      className={`${FRAME} flex min-h-11 flex-col gap-0.5 px-3 py-2 outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring sm:flex-row sm:items-center sm:justify-between sm:gap-2`}
                     >
                       <span className="min-w-0 text-xs break-words text-muted-foreground sm:text-sm">{count.label}</span>
                       <span className="sr-only">,</span>{' '}
@@ -324,7 +325,7 @@ export function OverviewSection() {
 /** The one quiet line every part of the page uses for "nothing here" and "all clear". */
 function QuietLine({ icon, action, children }: { icon?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border px-3 py-3 text-sm text-muted-foreground">
+    <div className={`${FRAME} flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-3 text-sm text-muted-foreground`}>
       {icon}
       <span className="min-w-0 flex-1">{children}</span>
       {action}
@@ -389,7 +390,7 @@ function Panel({
           {t('admin.overview.panelFailed')}
         </QuietLine>
       ) : (
-        <div className={cn(old && 'opacity-60')}>{empty !== null ? empty : <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">{children}</ul>}</div>
+        <div className={cn(old && 'opacity-60')}>{empty !== null ? empty : <ul className={`${FRAME} flex flex-col divide-y`}>{children}</ul>}</div>
       )}
     </section>
   )
@@ -787,7 +788,7 @@ function NextStepsCard({
         </div>
       )}
       {listed.length > 0 && (
-        <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
+        <ul className={`${FRAME} flex flex-col divide-y`}>
           {listed.map((step) => (
             <StepRow key={step.id} step={step}>
               {!step.done && (
@@ -820,7 +821,7 @@ function NextStepsCard({
             </Button>
           </p>
           {open && (
-            <ul id="overview-skipped-steps" className="flex flex-col divide-y overflow-hidden rounded-lg border">
+            <ul id="overview-skipped-steps" className={`${FRAME} flex flex-col divide-y`}>
               {set.map((step) => (
                 <StepRow key={step.id} step={step} skipped>
                   <Button type="button" variant="outline" size="sm" aria-label={t('admin.overview.undoSkip', { step: step.label })} onClick={() => onUndo(step.id)}>

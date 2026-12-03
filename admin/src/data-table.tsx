@@ -15,6 +15,7 @@ import { cn } from '@imapio/ui/lib/utils'
 import { formatClock, formatCount } from '@/format'
 import { useT } from '@/i18n'
 import type { PagerState } from '@/list-state'
+import { FRAME } from '@/frame'
 
 /**
  * `columns` is the grid template at table width, e.g. `@3xl:grid-cols-[2rem_minmax(0,2fr)_8rem]`;
@@ -22,7 +23,7 @@ import type { PagerState } from '@/list-state'
  */
 export function DataTable({ label, columns, heads, children }: { label: string; columns: string; heads: ReactNode[]; children: ReactNode }) {
   return (
-    <div role="table" aria-label={label} className="flex flex-col overflow-hidden rounded-lg border text-sm">
+    <div role="table" aria-label={label} className={`${FRAME} flex flex-col text-sm`}>
       <div role="rowgroup" className="sr-only @3xl:not-sr-only">
         <div
           role="row"
@@ -166,7 +167,7 @@ export function BulkBar({ count, onClear, children }: { count: number; onClear: 
   const t = useT()
   if (count === 0) return null
   return (
-    <div role="toolbar" aria-label={t('admin.bulk.label')} className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-2 py-1.5">
+    <div role="toolbar" aria-label={t('admin.bulk.label')} className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/40 px-2 py-1.5">
       <span className="px-1 text-sm font-medium tabular-nums">{t('admin.bulk.selected', { count })}</span>
       <span className="flex flex-wrap gap-1.5">{children}</span>
       <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={onClear}>

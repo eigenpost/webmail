@@ -1,0 +1,72 @@
+---
+name: Imapio admin
+description: The admin app of Imapio, the self-hosted mail solution.
+---
+
+# Design System: Imapio admin
+
+## Overview
+
+The admin app uses the webmail's design ([`frontend/DESIGN.md`](../frontend/DESIGN.md)): the shadcn/ui tokens from
+`@imapio/ui`, Geist, light and dark, colours, contrast and brand. This file adds what is particular to the admin
+app. Every page is built from the shared pieces named here; a page that needs a new kind of piece adds it here
+and to the shared code first.
+
+## Pages
+
+- `Page` sets the width: `wide` for pages of tables, `form` for a setting or a question.
+- `PageHeader` holds the title, an optional count, and the page's actions on the right. Creating is
+  "New …" (New alias, New brand); adding to something that already exists is "Add …" (Add address,
+  Add domain).
+- Under the header, sections are one `gap-8` apart. A section in a wide page starts with `SectionHeading`
+  (the title and its count). A setting is a `SettingCard`.
+
+## Surfaces
+
+There is one frame for anything that holds rows: `FRAME` (`rounded-xl border bg-card`). Tables, list panels,
+the overview's lists, record lists and skeletons all use it. Inside a frame, rows are split by `divide-y`, never
+boxed one by one. Cards are the shadcn `Card` (the same radius, a ring instead of a border).
+
+- **Save bar.** A setting's Save sits in a sticky bar at its foot, with a `border-t` on the surface it is in:
+  `bg-card` inside a card, `bg-background` on a bare page. It never takes a darker colour than its surface.
+- **Dialog and wizard footers** are shadcn's `bg-muted/50` band. That band is only for footers.
+- **Values to copy** (a redirect address, a scope, a DNS record) are `CopyList` rows: `bg-muted/60`,
+  monospace, with a `CopyButton`. They are values to copy, not a list to edit.
+
+## Lists
+
+Every list someone edits is `EntryList` with `EntryField` on top:
+
+- The field is always open. Typing offers what it could add, each with its mark and what it is. Picking adds
+  it and empties the field. When nothing can be offered, the field's dropdown says why in a few words.
+- Each row is a mark (`size-8 rounded-md bg-muted`, a Lucide icon), the name, an optional detail line, and
+  Remove (×) or the row's own actions on the right. An entry that can't be removed shows why in its place.
+- Empty is one quiet line inside the frame: "Nothing listed".
+- The list's name comes from what is above it: an answer, an option, or a visible heading (`PickList`,
+  `labelledBy`). It is never named twice.
+- A list picked from what the install knows (domains, users, web addresses) is `PickList`.
+- No chips, no textareas of comma-separated values, and no list with its own Add button and footer.
+
+Tables are `DataTable` with `SearchField` above and `Pager` below; row actions go in `RowMenu` (⋯). When a whole
+section is empty, it shows `EmptyLine` in place of the table.
+
+## Questions
+
+A setting that is a choice is a plain question with `AnswerGroup`: one line per answer, with what it means under
+it. A list the answer needs opens under that answer (`ListOption`).
+
+- Questions say "can", never "may": "Who can sign in?", "What accounts can be added?".
+- No "people", "they" or "person": name the thing (users, accounts, addresses).
+
+## Actions
+
+- "Remove" takes something out of a list; "Delete…" destroys it and asks you to type its name
+  (`TypeToConfirmDialog`). Other confirmations are `ConfirmDialog`.
+- An ellipsis only when the item opens a dialog.
+- An action that isn't available stays visible, disabled, with its reason (`UnavailableIf`). It is never hidden.
+- Status is a `StatusBadge` with a tone (good, warning, danger, neutral), never coloured text on its own.
+
+## Copy
+
+Labels and essential errors only. No explanatory or reassuring prose. The admin app never mentions the
+operator file.

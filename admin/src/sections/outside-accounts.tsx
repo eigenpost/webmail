@@ -9,7 +9,7 @@
  * when, with Replace.
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRightIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
+import { ArrowRightIcon, ExternalLinkIcon } from 'lucide-react'
 import { CopyButton, Disclosure, Facts, Segmented, StatusBadge } from '@/sections/admin-shared'
 import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import {
@@ -29,7 +29,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useOfflineReason } from '@/offline'
 import { useNotify } from '@imapio/ui/lib/notify'
-import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
 import { adminErrorText } from '@/use-admin'
 import {
   ApiError,
@@ -232,7 +231,6 @@ export function ProviderCard({
   const t = useT()
   const id = useId()
   const notify = useNotify()
-  const copy = useCopyText()
   const offlineReason = useOfflineReason()
   const microsoft = settings.provider === 'microsoft'
   const name = t(PROVIDER_NAME[settings.provider])
@@ -387,25 +385,7 @@ export function ProviderCard({
     </a>
   )
   const redirects = (
-    <ul aria-label={t('admin.providers.redirects')} className="flex flex-col gap-1">
-      {shownRedirects(settings.redirectUris).map((uri) => (
-        <li key={uri} className="flex items-start gap-1 rounded-md bg-muted/60 py-1 ps-2.5 pe-1">
-          <code dir="ltr" className="min-w-0 flex-1 py-1 font-mono text-xs break-all">
-            {uri}
-          </code>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0"
-            aria-label={t('admin.providers.copyRedirect')}
-            onClick={() => void copy(uri)}
-          >
-            <CopyIcon />
-          </Button>
-        </li>
-      ))}
-    </ul>
+    <CopyList label={t('admin.providers.redirects')} values={shownRedirects(settings.redirectUris)} copyLabel={() => t('admin.providers.copyRedirect')} />
   )
   const say = (key: TranslationKey) => <Say text={t(key)} />
   const copyValue = (value: string) => t('admin.providers.copyValue', { value })
