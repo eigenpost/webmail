@@ -1,7 +1,7 @@
 /**
  * Who may use this webmail, as two plain questions: who can sign in, and what accounts they can add. Each answer
  * sets your organization's row and Everything else (see access-answers); under each question one list names what
- * differs from its answer, as "Keep out" or "Also let in" and the like. An address, a domain, or a service by name
+ * differs from its answer, as "Blocked" or "Also allowed". An address, a domain, or a service by name
  * goes on a list; a service also covers the domains it hosts. These are the defaults: a domain's own page can change
  * what its people add and where they sign in, and the page says so.
  *
@@ -158,8 +158,8 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     />
   )
 
-  const signInList = rest?.signIn === true ? t('admin.access.list.keepOut') : signIn === 'listed' ? t('admin.access.list.people') : t('admin.access.list.alsoLetIn')
-  const addList = rest?.addAccount === true ? t('admin.access.list.cantAdd') : t('admin.access.list.canAlsoAdd')
+  const signInList = rest?.signIn === true ? t('admin.access.list.blocked') : signIn === 'listed' ? t('admin.access.list.people') : t('admin.access.list.allowed')
+  const addList = rest?.addAccount === true ? t('admin.access.list.blocked') : t('admin.access.list.allowed')
   const noOrganization = bundled === false ? t('admin.access.noOwnDomains') : undefined
   const builtInLocked = locked !== null && isBuiltIn(locked)
   // Microsoft accounts can't connect at all until its sign-in is set up; until the providers are known, nothing is said.

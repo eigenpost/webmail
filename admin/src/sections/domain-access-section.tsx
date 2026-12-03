@@ -225,12 +225,7 @@ function SignInAt({
   )
   return (
     <section aria-label={t('admin.domainAccess.signInQuestion', { domain })} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-0.5">
-        {!anywhere && <p className="text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.signInAtDetail')}</p>}
-        <Link to="/accounts" className="w-fit text-[0.8rem] underline underline-offset-4">
-          {t('admin.domainAccess.whoOnAccounts')}
-        </Link>
-      </div>
+      {!anywhere && <p className="text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.signInAtDetail')}</p>}
       {anywhere ? (
         <p id={`${id}-anywhere`} className="text-sm text-muted-foreground">
           {t('admin.domainAccess.anywhere')}
@@ -297,7 +292,7 @@ function AddList({
   const t = useT()
   const [problem, setProblem] = useState<EntryProblem>(null)
   const rest = rules.find((rule) => rule.match === '*')
-  const title = rest?.addAccount === true ? t('admin.access.list.cantAdd') : t('admin.access.list.canAlsoAdd')
+  const title = rest?.addAccount === true ? t('admin.access.list.blocked') : t('admin.access.list.allowed')
 
   function add() {
     if (draft.trim() === '') {

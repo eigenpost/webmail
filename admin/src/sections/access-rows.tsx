@@ -3,7 +3,7 @@
  * a question's list, what a service on it covers, the field adding to it, and the leave guard both pages ask
  * before unsaved changes go.
  */
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, useContext, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { CheckIcon, PlusIcon, XIcon } from 'lucide-react'
 import type { ExternalService } from '@imapio/api/types'
@@ -14,6 +14,9 @@ import { ConfirmDialog } from '@/sections/admin-shared'
 import { SERVICE_ADDRESSES, SERVICE_NAME, isSignInProvider } from '@/access-rules'
 import { useLeaveGuard } from '@/use-leave-guard'
 import { useT } from '@/i18n'
+
+/** The heading of the question a list sits under, so two lists with the same title are told apart. */
+const QuestionHeading = createContext<string | undefined>(undefined)
 
 /**
  * One plain question and its answers, one line each with what it means under it. An answer that can't be chosen
@@ -42,7 +45,9 @@ export function AnswerGroup<A extends string>({
     <fieldset className="flex min-w-0 flex-col gap-3">
       <legend className="contents">
         {/* A heading too, so both pages' questions are found and announced alike. */}
-        <h2 className="text-base font-semibold">{question}</h2>
+        <h2 id={`${id}-question`} className="text-base font-semibold">
+          {question}
+        </h2>
       </legend>
       {hint !== undefined && <div className="-mt-2 text-[0.8rem] text-muted-foreground">{hint}</div>}
       <div className="flex flex-col">
@@ -76,7 +81,7 @@ export function AnswerGroup<A extends string>({
           )
         })}
       </div>
-      {children}
+      <QuestionHeading value={`${id}-question`}>{children}</QuestionHeading>
     </fieldset>
   )
 }
@@ -93,13 +98,15 @@ export interface ListEntry {
 
 /**
  * A question's one list: the addresses, domains and services it names, then the field adding one. Its title says
- * what being on it means under the answer chosen ("Keep out", "Also let in"); an empty list shows the field alone.
+ * what being on it means under the answer chosen ("Blocked", "Also allowed"); an empty list shows the field alone.
  */
 export function EntryList({ title, entries, disabled, onRemove, field }: { title: string; entries: readonly ListEntry[]; disabled: boolean; onRemove: (key: string) => void; field: ReactNode }) {
   const t = useT()
   const id = useId()
+  // Named with its question too: both questions can have a list called "Blocked".
+  const question = useContext(QuestionHeading)
   return (
-    <section aria-labelledby={id} className="flex flex-col">
+    <section aria-labelledby={question === undefined ? id : `${question} ${id}`} className="flex flex-col">
       <h3 id={id} className="pb-2 text-sm font-medium">
         {title}
       </h3>

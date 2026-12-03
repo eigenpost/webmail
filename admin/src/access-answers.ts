@@ -84,8 +84,8 @@ const isBuiltInMatch = (match: string) => match === 'own' || match === '*' || is
 export type ListMemory = Partial<Record<ListField, Partial<Record<'on' | 'off', string[]>>>>
 
 /**
- * Applies an answer without losing a list. A list means the opposite once Everything else flips ("Also let in"
- * becomes "Keep out"), so its entries can't carry over; they're kept for that side instead, and the side being
+ * Applies an answer without losing a list. A list means the opposite once Everything else flips ("Also allowed"
+ * becomes "Blocked"), so its entries can't carry over; they're kept for that side instead, and the side being
  * returned to gets back what it held.
  */
 export function reanswer<R extends Row>(rules: readonly R[], next: readonly R[], field: ListField, memory: ListMemory): { rules: R[]; memory: ListMemory } {
