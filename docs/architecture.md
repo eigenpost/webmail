@@ -173,16 +173,22 @@ destroys the first), so keep editor commands on that ref.
 ## Conversation view
 
 With Settings → Reading → Conversations on (the default), the list shows one row per conversation and the
-pane a stack of message cards; Drafts, Trash and Spam always stay per message, and off is the plain list.
+pane its messages, newest first; Drafts, Trash and Spam always stay per message, and off is the plain list.
 The backend links messages by `Message-ID`, `In-Reply-To` and `References` only (never subjects) in
 `internal/conversation/`, over an in-memory index per account and folder (`api/conversations_handlers.go`:
 the newest 2,000 of the folder and of Sent, grown by 500 as the list pages, updated incrementally, dropped
 after 10 minutes). Servers whose `HEADER.FIELDS` fetch returns nothing (Greenmail) are detected once per
 server with a one-message probe (`imap.ServerQuirks`, shared by the pool's sessions) and read whole
 headers instead, still never bodies. A row's actions expand to its members: moves take the members in the
-folder being read (Sent copies stay), read and flag take all. Cards reuse the message view's pieces
-(`message-content.tsx`, `pane-toolbar.tsx`); a reply's trailing quote hides when its parent is a member
-(`lib/quoted-history.ts`).
+folder being read (Sent copies stay), read and flag take all.
+
+**One layout.** A message read alone is a conversation of one, drawn by the same view
+(`conversation-view.tsx`): every open message is the single message's header, a hairline and its body, with
+no cards or boxes. The newest and the unread start open; the rest are the same header line with a preview
+where the recipients sit, and open in place. Past four messages, those between the second and the last fold
+into one "N earlier messages" line. Each open message has its own Reply, Reply all and Forward, the newest
+at the top; the pane bar acts on the whole conversation. A reply's trailing quote hides when its parent is
+a member (`lib/quoted-history.ts`).
 
 **Dark mode.** HTML whose only colours are a mail app's defaults (`setsColours`: black or grey text, white
 backgrounds, link colours) loses them and draws in the theme; mail with its own
