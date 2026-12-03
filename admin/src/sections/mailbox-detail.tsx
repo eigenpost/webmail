@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@imapio/ui/components/sheet'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { AtSignIcon } from 'lucide-react'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { cn } from '@imapio/ui/lib/utils'
 import { AdminLoadError, ConfirmDialog, StatusBadge } from '@/sections/admin-shared'
@@ -21,6 +22,8 @@ import type { MailboxAction } from '@/sections/mailboxes-section'
 import { SignInList } from '@/sections/sign-ins-section'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
 import { useOfflineReason } from '@/offline'
+import { EntryField, EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
+import { isPattern } from '@/patterns'
 import { formatSize } from '@/format'
 import { useT } from '@/i18n'
 
@@ -155,17 +158,20 @@ function ExtraAddresses({ mailbox, onChanged }: { mailbox: AdminMailboxDetail; o
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
+  const title = t('admin.extra.title')
 
-  async function handleAdd(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const typed = extra.trim()
-    if (!typed) return
-    const address = typed.includes('@') ? typed : `${typed}@${domain}`
+  // A name alone is taken at this mailbox's domain.
+  const typed = extra.trim().toLowerCase()
+  const address = typed === '' ? '' : typed.includes('@') ? typed : `${typed}@${domain}`
+  const taken = mailbox.addresses.includes(address) || address === mailbox.address
+  const valid = address !== '' && !address.startsWith('*') && address.includes('@') && isPattern(address)
+  const entry = (value: string): ListEntry => ({ key: value, label: value, name: <EntryName match={value} />, icon: AtSignIcon })
+
+  async function add(value: string) {
     setBusy(true)
     setError(null)
     try {
-      await addMailboxAddress(mailbox.address, address)
-      setExtra('')
+      await addMailboxAddress(mailbox.address, value)
       onChanged()
     } catch (err) {
       setError(adminErrorText(err, 'admin.extra.addFailed'))
@@ -175,53 +181,44 @@ function ExtraAddresses({ mailbox, onChanged }: { mailbox: AdminMailboxDetail; o
   }
 
   return (
-    <section className="flex flex-col gap-2" aria-labelledby={`${id}-title`}>
+    <div className="flex flex-col gap-2">
       <h3 id={`${id}-title`} className="text-sm font-semibold">
-        {t('admin.extra.title')}
+        {title}
       </h3>
-      {mailbox.addresses.length > 0 && (
-        <ul className="flex flex-col divide-y rounded-lg border text-sm">
-          {mailbox.addresses.map((address) => (
-            <li key={address} className="flex items-center gap-2 py-1 ps-3 pe-1">
-              <span className="min-w-0 flex-1 break-all">{address}</span>
-              <UnavailableIf reason={offlineReason}>
-                <Button type="button" variant="ghost" size="sm" aria-label={t('admin.extra.removeNamed', { address })} onClick={() => setRemoving(address)}>
-                  {t('admin.removeEllipsis')}
-                </Button>
-              </UnavailableIf>
-            </li>
-          ))}
-        </ul>
-      )}
-      <form className="flex flex-col gap-1.5" onSubmit={(event) => void handleAdd(event)}>
-        <Label htmlFor={`${id}-address`} className="sr-only">
-          {t('admin.extra.new')}
-        </Label>
-        <div className="flex gap-2">
-          <Input
-            id={`${id}-address`}
-            autoComplete="off"
-            spellCheck={false}
+      <EntryList
+        title={title}
+        labelledBy={`${id}-title`}
+        entries={mailbox.addresses.map(entry)}
+        empty={t('admin.access.list.empty')}
+        disabled={busy || offlineReason !== undefined}
+        onRemove={setRemoving}
+        field={
+          <EntryField
+            label={t('admin.extra.new')}
             placeholder={`hello@${domain}`}
-            className="min-w-0 flex-1"
             value={extra}
-            disabled={busy}
-            aria-invalid={error !== null}
-            aria-describedby={error !== null ? `${id}-error` : undefined}
-            onChange={(event) => setExtra(event.target.value)}
+            choices={valid && !taken ? [entry(address)] : []}
+            none={t(taken ? 'admin.access.duplicate' : 'admin.extra.invalid')}
+            disabled={busy || offlineReason !== undefined}
+            describedBy={offlineReason === undefined ? undefined : `${id}-offline`}
+            onChange={(value) => {
+              setExtra(value)
+              setError(null)
+            }}
+            onPick={(value) => void add(value)}
           />
-          <UnavailableIf reason={offlineReason}>
-            <Button type="submit" variant="outline" disabled={busy || extra.trim() === ''}>
-              {t('admin.extra.add')}
-            </Button>
-          </UnavailableIf>
-        </div>
-        {error !== null && (
-          <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-      </form>
+        }
+      />
+      {offlineReason !== undefined && (
+        <p id={`${id}-offline`} className="text-[0.8rem] text-muted-foreground">
+          {offlineReason}
+        </p>
+      )}
+      {error !== null && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
       <ConfirmDialog
         open={removing !== null}
         title={t('admin.extra.removeTitle', { address: removing ?? '' })}
@@ -235,7 +232,7 @@ function ExtraAddresses({ mailbox, onChanged }: { mailbox: AdminMailboxDetail; o
         }}
         onClose={() => setRemoving(null)}
       />
-    </section>
+    </div>
   )
 }
 

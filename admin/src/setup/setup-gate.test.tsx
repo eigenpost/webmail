@@ -261,10 +261,10 @@ describe('Setup: the first administrator', () => {
     await user.type(screen.getByLabelText('Repeat password'), 'correct horse')
     await user.click(screen.getByRole('button', { name: 'Create administrator' }))
     await waitFor(() => expect(setupAdministrator).toHaveBeenCalledWith('alice@example.org', 'correct horse'))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Who may sign in' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Who can sign in' })).toBeInTheDocument()
     // The administrator's own domain is allowed to start with; the blocked entries already set stay.
-    expect(await screen.findByRole('list', { name: 'Allow' })).toHaveTextContent('example.org')
-    expect(screen.getByRole('list', { name: 'Block' })).toHaveTextContent('spam.example.com')
+    expect(await screen.findByRole('region', { name: 'Allow' })).toHaveTextContent('example.org')
+    expect(screen.getByRole('region', { name: 'Block' })).toHaveTextContent('spam.example.com')
   })
 
   it('catches passwords that differ, focus on the repeat', async () => {

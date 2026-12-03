@@ -1,11 +1,13 @@
 /** Who may sign in: the domains allowed, starting with the administrator's own, and any already blocked. */
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { ApiError, getSettings, putSetting } from '@imapio/api'
 import type { AccessLists } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Notice } from '@imapio/ui/components/notice'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { PatternList } from '@/pattern-list'
+import { EntryField, EntryList } from '@/sections/access-rows'
+import { matchEntry, noneFor } from '@/access-entries'
+import { entryChoices } from '@/access-rules'
 import { domainOf } from '@/patterns'
 import { SetupActions, SetupShell } from '@/setup/setup-shell'
 import { StepLoadError, StepSkeleton } from '@/setup/setup-load'
@@ -58,24 +60,17 @@ function SignInForm({ current, domain, onDone }: { current: AccessLists; domain:
   return (
     <div className="flex flex-col gap-4">
       {error !== null && <Notice tone="danger">{error}</Notice>}
-      <PatternList
-        label={t('admin.settings.allow')}
-        values={allow}
+      <ListPanel
+        title={t('admin.settings.allow')}
+        list={allow}
+        disabled={busy}
+        error={allowError}
         onChange={(next) => {
           setAllow(next)
           setAllowError(null)
         }}
-        invalidText={t('admin.patterns.invalid')}
-        error={allowError ?? undefined}
-        disabled={busy}
       />
-      <PatternList
-        label={t('admin.settings.block')}
-        values={block}
-        onChange={setBlock}
-        invalidText={t('admin.patterns.invalid')}
-        disabled={busy}
-      />
+      <ListPanel title={t('admin.settings.block')} list={block} disabled={busy} error={null} onChange={setBlock} />
       <SetupActions>
         <UnavailableIf reason={allow.length === 0 ? t('admin.setup.signin.needOne') : undefined}>
           <Button type="button" disabled={busy} onClick={() => void save()}>
@@ -83,6 +78,58 @@ function SignInForm({ current, domain, onDone }: { current: AccessLists; domain:
           </Button>
         </UnavailableIf>
       </SetupActions>
+    </div>
+  )
+}
+
+/** One of the step's lists, the same panel as Access and the Blocklist: typing offers what could be added. */
+function ListPanel({
+  title,
+  list,
+  disabled,
+  error,
+  onChange,
+}: {
+  title: string
+  list: string[]
+  disabled: boolean
+  error: string | null
+  onChange: (next: string[]) => void
+}) {
+  const t = useT()
+  const id = useId()
+  const [draft, setDraft] = useState('')
+  return (
+    <div className="flex flex-col gap-2">
+      <h2 id={`${id}-title`} className="text-sm font-semibold">
+        {title}
+      </h2>
+      <EntryList
+        title={title}
+        labelledBy={`${id}-title`}
+        entries={list.map((match) => matchEntry(match, t))}
+        empty={t('admin.access.list.empty')}
+        disabled={disabled}
+        onRemove={(match) => onChange(list.filter((entry) => entry !== match))}
+        field={
+          <EntryField
+            label={t('admin.access.addTo', { list: title })}
+            placeholder={t('admin.access.entryPlaceholder')}
+            value={draft}
+            choices={entryChoices(draft, list).map((match) => matchEntry(match, t))}
+            none={noneFor(draft, list, [], t)}
+            disabled={disabled}
+            describedBy={error === null ? undefined : `${id}-error`}
+            onChange={setDraft}
+            onPick={(match) => onChange([...list, match])}
+          />
+        }
+      />
+      {error !== null && (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   )
 }

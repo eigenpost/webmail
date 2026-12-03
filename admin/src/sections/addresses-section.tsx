@@ -5,7 +5,7 @@
  * page's heading; removing an address and deleting an alias ask first.
  */
 import { useCallback, useId, useState, type FormEvent } from 'react'
-import { PlusIcon } from 'lucide-react'
+import { AtSignIcon, PlusIcon } from 'lucide-react'
 import { addAlias, addMailboxAddress, deleteAlias, listAliases, listMailboxes, removeMailboxAddress, updateAlias } from '@imapio/api'
 import type { AdminAlias, AdminMailbox } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
@@ -15,7 +15,6 @@ import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { Switch } from '@imapio/ui/components/switch'
-import { Textarea } from '@imapio/ui/components/textarea'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import {
   AdminListSkeleton,
@@ -35,6 +34,8 @@ import { matches, usePaged } from '@/list-state'
 import { adminErrorText, isNoServer, useAdminLoad, type Loaded } from '@/use-admin'
 import { useDomains, useRouteDomain } from '@/domains-state'
 import { CatchAll } from '@/sections/catch-all'
+import { EntryField, EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
+import { isPattern } from '@/patterns'
 import { useOfflineReason } from '@/offline'
 import { formatCount } from '@/format'
 import { useT } from '@/i18n'
@@ -82,7 +83,7 @@ export function AddressesSection() {
           {mailboxes.data !== null && (
             <AddAddressDialog open={adding} domain={domain} mailboxes={mailboxes.data} onClose={() => setAdding(false)} onAdded={mailboxes.reload} />
           )}
-          <AliasDialog domain={domain} alias={editing} onClose={() => setEditing(null)} onSaved={aliases.reload} />
+          <AliasDialog domain={domain} mailboxes={mailboxes.data ?? []} alias={editing} onClose={() => setEditing(null)} onSaved={aliases.reload} />
         </>
       )}
     </Page>
@@ -255,9 +256,64 @@ function AddAddressDialog({
   )
 }
 
-/** Members as typed: one per line, or split by commas or spaces. */
-function parseMembers(text: string): string[] {
-  return [...new Set(text.split(/[\s,;]+/).map((item) => item.trim()).filter(Boolean))]
+/**
+ * An alias's members as a list panel: typing offers the domain's mailboxes that match, or the typed address itself, a
+ * bare name taken at the alias's domain.
+ */
+function MemberEntries({
+  domain,
+  mailboxes,
+  members,
+  draft,
+  disabled,
+  onDraft,
+  onChange,
+}: {
+  domain: string
+  mailboxes: readonly AdminMailbox[]
+  members: readonly string[]
+  draft: string
+  disabled: boolean
+  onDraft: (value: string) => void
+  onChange: (next: string[]) => void
+}) {
+  const t = useT()
+  const title = t('admin.aliases.members')
+  const id = useId()
+  const entry = (value: string): ListEntry => ({ key: value, label: value, name: <EntryName match={value} />, icon: AtSignIcon })
+  const typed = draft.trim().toLowerCase()
+  const address = typed === '' ? '' : typed.includes('@') ? typed : `${typed}@${domain}`
+  const valid = address !== '' && !address.startsWith('*') && address.includes('@') && isPattern(address)
+  const offered = typed === '' ? [] : mailboxes.map((mailbox) => mailbox.address).filter((value) => value.startsWith(typed))
+  const choices = [...new Set(valid ? [...offered, address] : offered)].filter((value) => !members.includes(value))
+  const taken = valid && members.includes(address)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h3 id={`${id}-title`} className="text-sm font-medium">
+        {title}
+      </h3>
+      <EntryList
+        title={title}
+        labelledBy={`${id}-title`}
+        entries={members.map(entry)}
+        empty={t('admin.access.list.empty')}
+        disabled={disabled}
+        onRemove={(value) => onChange(members.filter((member) => member !== value))}
+        field={
+          <EntryField
+            label={t('admin.list.addTo', { list: title })}
+            placeholder={`bob@${domain}`}
+            value={draft}
+            choices={choices.map(entry)}
+            none={t(taken ? 'admin.access.duplicate' : 'admin.extra.invalid')}
+            disabled={disabled}
+            onChange={onDraft}
+            onPick={(value) => onChange([...members, value])}
+          />
+        }
+      />
+    </div>
+  )
 }
 
 const ALIAS_COLUMNS = '@3xl:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_9rem_2.25rem]'
@@ -338,11 +394,13 @@ function Aliases({ aliases, onEdit }: { aliases: Loaded<AdminAlias[]>; onEdit: (
 
 function AliasDialog({
   domain,
+  mailboxes,
   alias,
   onClose,
   onSaved,
 }: {
   domain: string
+  mailboxes: readonly AdminMailbox[]
   alias: AdminAlias | 'new' | null
   onClose: () => void
   onSaved: () => void
@@ -350,7 +408,8 @@ function AliasDialog({
   const t = useT()
   const id = useId()
   const [name, setName] = useState('')
-  const [members, setMembers] = useState('')
+  const [members, setMembers] = useState<string[]>([])
+  const [draft, setDraft] = useState('')
   const [isPublic, setPublic] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -358,7 +417,8 @@ function AliasDialog({
   if (alias !== null && alias !== kept) {
     setKept(alias)
     setName(alias === 'new' ? '' : alias.address)
-    setMembers(alias === 'new' ? '' : alias.members.join('\n'))
+    setMembers(alias === 'new' ? [] : alias.members)
+    setDraft('')
     setPublic(alias === 'new' ? false : alias.public)
     setError(null)
   }
@@ -367,7 +427,11 @@ function AliasDialog({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (alias === null) return
-    const list = parseMembers(members)
+    if (draft.trim() !== '') {
+      setError(t('admin.access.entryPending'))
+      return
+    }
+    const list = members
     if (list.length === 0) {
       setError(t('admin.aliases.membersNeeded'))
       return
@@ -421,19 +485,18 @@ function AliasDialog({
               </div>
             </div>
           )}
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-members`}>{t('admin.aliases.members')}</Label>
-            <Textarea
-              id={`${id}-members`}
-              required
-              autoFocus={!creating}
-              spellCheck={false}
-              rows={3}
-              value={members}
-              disabled={pending}
-              onChange={(event) => setMembers(event.target.value)}
-            />
-          </div>
+          <MemberEntries
+            domain={domain}
+            mailboxes={mailboxes}
+            members={members}
+            draft={draft}
+            disabled={pending}
+            onDraft={setDraft}
+            onChange={(next) => {
+              setMembers(next)
+              setError(null)
+            }}
+          />
           <div className="flex items-center gap-2">
             <Switch id={`${id}-public`} checked={isPublic} disabled={pending} onCheckedChange={setPublic} />
             <Label htmlFor={`${id}-public`}>{t('admin.aliases.public')}</Label>

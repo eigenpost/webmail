@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { PlusIcon } from 'lucide-react'
+import { AtSignIcon, GlobeIcon, MonitorIcon, PlusIcon } from 'lucide-react'
 import { ApiError, createBrand, deleteBrand, getSettings, listBrands, listUsers, setBrandAssignments, updateBrand } from '@imapio/api'
 import type { AdminBrand, AdminBrandAssignments, AdminBrandFields, AdminBrandFiles, BrandSurfaces } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
@@ -25,7 +25,7 @@ import { DEFAULT_RADIUS, DEFAULT_SURFACES, HEX, MIN_TEXT_CONTRAST, accentReads, 
 import { useLeaveGuard } from '@/use-leave-guard'
 import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Page, PageHeader, Segmented } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, RowMenu } from '@/data-table'
-import { ChipPicker } from '@/chip-picker'
+import { PickList } from '@/sections/access-rows'
 import { isHostName } from '@/patterns'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
 import { useDomains } from '@/domains-state'
@@ -668,7 +668,6 @@ function BrandForm({
 
               <BrandCard id={`${id}-applies`} title={t('admin.brands.appliesTo')}>
                 <Assignments
-                  id={id}
                   brand={brand}
                   brands={brands}
                   value={assignments}
@@ -994,7 +993,6 @@ function BrandPreviewPanel({
 
 /** What the brand applies to; saving takes each item from any brand that had it. */
 function Assignments({
-  id,
   brand,
   brands,
   value,
@@ -1003,7 +1001,6 @@ function Assignments({
   fieldError,
   onChange,
 }: {
-  id: string
   brand: AdminBrand | null
   brands: readonly AdminBrand[]
   value: AdminBrandAssignments
@@ -1037,30 +1034,33 @@ function Assignments({
 
   return (
     <>
-      <ChipPicker
-        id={`${id}-hosts`}
+      <PickList
         label={t('admin.brands.hosts')}
         values={value.hosts}
         choices={hostChoices}
         accepts={isHostName}
+        icon={MonitorIcon}
+        placeholder={t('admin.brands.hostPlaceholder')}
         error={fieldError('hosts')}
         disabled={disabled}
         onChange={(hosts) => onChange({ ...value, hosts })}
       />
-      <ChipPicker
-        id={`${id}-domains`}
+      <PickList
         label={t('admin.brands.domains')}
         values={value.domains}
         choices={domainChoices}
+        icon={GlobeIcon}
+        placeholder={t('admin.brands.domainPlaceholder')}
         error={fieldError('domains')}
         disabled={disabled}
         onChange={(next) => onChange({ ...value, domains: next })}
       />
-      <ChipPicker
-        id={`${id}-users`}
+      <PickList
         label={t('admin.brands.users')}
         values={value.users}
         choices={userChoices}
+        icon={AtSignIcon}
+        placeholder={t('admin.brands.userPlaceholder')}
         error={fieldError('users')}
         disabled={disabled || users.data === null}
         onChange={(next) => onChange({ ...value, users: next })}

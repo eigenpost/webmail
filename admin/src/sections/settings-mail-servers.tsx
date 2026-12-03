@@ -1,13 +1,13 @@
 /**
- * The mail servers card of Settings: the servers for any other domain and any per domain, each a line
- * with Edit and a menu holding Remove. Beside the mail server Imapio installed, these are for the domains
+ * The mail servers card of Settings: the servers for any other domain and any per domain, on the admin app's
+ * list panel, each with Edit and a menu holding Remove. Beside the mail server Imapio installed, these are for the domains
  * it doesn't serve, so the card is folded until one is set. A server is edited in a dialog:
  * Test first, which names the one that doesn't answer and keeps saying so until a test passes; Save
  * there applies the change at once. Find fills the fields from a domain, found as setup finds a server
  * and already tested.
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { PlusIcon } from 'lucide-react'
+import { AsteriskIcon, GlobeIcon, PlusIcon } from 'lucide-react'
 import { ApiError, findMailServer, putSetting, testMailServer } from '@imapio/api'
 import type { MailServer, MailServerPart, MailServersSetting, ServerEndpoint, Setting } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
@@ -25,6 +25,7 @@ import { RowMenu } from '@/data-table'
 import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
 import { useBundled } from '@/app-info-state'
 import { SettingCard } from '@/sections/settings-card'
+import { EntryList, EntryName } from '@/sections/access-rows'
 import { EndpointFields, EndpointText } from '@/server-fields'
 import { PART_NAME, emptyEndpoint, emptyServer, endpointComplete } from '@/server-endpoint'
 import { isHostName } from '@/patterns'
@@ -104,42 +105,23 @@ export function MailServersCard({
             }
           : undefined
       }
-      footer={
-        <Button type="button" variant="outline" onClick={() => edit({ kind: 'new' })}>
-          <PlusIcon data-icon="inline-start" />
-          {t('admin.settings.mailServers.addDomain')}
-        </Button>
-      }
     >
-      {/* Rows in the card, not a box in it: dividers between them only. */}
-      <ul className="flex flex-col divide-y">
-        {rows.map((row) => (
-          <li
-            key={row.key}
-            className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2 first:pt-0 last:pb-0 @xl:grid-cols-[10rem_minmax(0,1fr)_auto]"
-          >
-            {/* A long domain wraps rather than hiding behind a hover a finger can't make. */}
-            <span dir={row.key === '*' ? undefined : 'ltr'} className="min-w-0 text-sm font-medium break-all">
-              {row.label}
-            </span>
-            {/* On a narrow page the servers go under the name, the full width. */}
-            <span className="col-span-2 row-start-2 flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground @xl:col-span-1 @xl:col-start-2 @xl:row-start-1">
-              {row.server === null ? (
-                <span>{t('admin.settings.mailServers.none')}</span>
-              ) : (
-                <ServerLines server={row.server} />
-              )}
-            </span>
-            <span className="col-start-2 row-start-1 flex shrink-0 items-center gap-1 @xl:col-start-3">
+      {/* The same panel as every list in the admin app: adding on top, then each domain with its servers and actions. */}
+      <EntryList
+        title={t('admin.settings.mailServers.listName')}
+        entries={rows.map((row) => ({
+          key: row.key,
+          label: row.label,
+          name: row.key === '*' ? row.label : <EntryName match={row.label} />,
+          icon: row.key === '*' ? AsteriskIcon : GlobeIcon,
+          detail: <span className="flex min-w-0 flex-col gap-0.5">{row.server === null ? t('admin.settings.mailServers.none') : <ServerLines server={row.server} />}</span>,
+          fixed: (
+            <span className="flex shrink-0 items-center gap-1">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label={
-                  row.server === null
-                    ? t('admin.settings.mailServers.setFor', { name: row.label })
-                    : t('admin.settings.mailServers.editFor', { name: row.label })
-                }
+                aria-label={row.server === null ? t('admin.settings.mailServers.setFor', { name: row.label }) : t('admin.settings.mailServers.editFor', { name: row.label })}
                 onClick={() => edit(row.edit)}
               >
                 {row.server === null ? t('admin.settings.mailServers.set') : t('admin.settings.mailServers.edit')}
@@ -155,9 +137,17 @@ export function MailServersCard({
                 </RowMenu>
               )}
             </span>
-          </li>
-        ))}
-      </ul>
+          ),
+        }))}
+        disabled={false}
+        onRemove={() => undefined}
+        field={
+          <Button type="button" variant="outline" className="pointer-coarse:min-h-11" onClick={() => edit({ kind: 'new' })}>
+            <PlusIcon data-icon="inline-start" />
+            {t('admin.settings.mailServers.addDomain')}
+          </Button>
+        }
+      />
     </SettingCard>
   )
 

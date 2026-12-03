@@ -131,6 +131,7 @@ function EntryLook({ entry }: { entry: ListEntry }) {
  */
 export function EntryList({
   title,
+  labelledBy,
   level = 'h3',
   entries,
   empty,
@@ -139,6 +140,8 @@ export function EntryList({
   field,
 }: {
   title: string
+  /** A visible heading that names the list instead of its own hidden one. */
+  labelledBy?: string
   level?: 'h2' | 'h3' | 'h4'
   entries: readonly ListEntry[]
   /** What an empty list says. */
@@ -152,10 +155,15 @@ export function EntryList({
   const question = useContext(QuestionHeading)
   const Heading = level
   return (
-    <section aria-labelledby={question === undefined ? id : `${question} ${id}`} className="overflow-hidden rounded-xl border bg-card text-card-foreground">
-      <Heading id={id} className="sr-only">
-        {title}
-      </Heading>
+    <section
+      aria-labelledby={labelledBy ?? (question === undefined ? id : `${question} ${id}`)}
+      className="overflow-hidden rounded-xl border bg-card text-card-foreground"
+    >
+      {labelledBy === undefined && (
+        <Heading id={id} className="sr-only">
+          {title}
+        </Heading>
+      )}
       <div className="p-3">{field}</div>
       {entries.length === 0 ? (
         empty !== undefined && <p className="border-t px-3 py-2.5 text-sm text-muted-foreground">{empty}</p>
@@ -194,6 +202,76 @@ export function EntryName({ match }: { match: string }) {
     <span dir="ltr" className="break-all">
       {match}
     </span>
+  )
+}
+
+/**
+ * A named list picked from what this install knows, as the same panel: typing offers the known names that contain it,
+ * and with `accepts`, the typed name itself. The name shows as its own heading, for lists outside a question.
+ */
+export function PickList({
+  label,
+  level = 'h3',
+  values,
+  choices,
+  accepts,
+  icon,
+  placeholder,
+  error,
+  disabled,
+  onChange,
+}: {
+  label: string
+  level?: 'h2' | 'h3'
+  values: readonly string[]
+  choices: readonly string[]
+  accepts?: (typed: string) => boolean
+  icon: LucideIcon
+  placeholder: string
+  error: string | null
+  disabled: boolean
+  onChange: (values: string[]) => void
+}) {
+  const t = useT()
+  const id = useId()
+  const [draft, setDraft] = useState('')
+  const typed = draft.trim().toLowerCase()
+  const known = choices.filter((value) => !values.includes(value) && (typed === '' || value.toLowerCase().includes(typed)))
+  const offered = accepts !== undefined && typed !== '' && accepts(typed) && !choices.includes(typed) && !values.includes(typed) ? [typed] : []
+  const entry = (value: string): ListEntry => ({ key: value, label: value, name: <EntryName match={value} />, icon })
+  const Heading = level
+  return (
+    <div className="flex flex-col gap-2">
+      <Heading id={`${id}-title`} className="text-sm font-medium">
+        {label}
+      </Heading>
+      <EntryList
+        title={label}
+        labelledBy={`${id}-title`}
+        entries={values.map(entry)}
+        empty={t('admin.access.list.empty')}
+        disabled={disabled}
+        onRemove={(value) => onChange(values.filter((item) => item !== value))}
+        field={
+          <EntryField
+            label={t('admin.list.addTo', { list: label })}
+            placeholder={placeholder}
+            value={draft}
+            choices={[...offered, ...known].map(entry)}
+            none={t(typed !== '' && values.includes(typed) ? 'admin.access.duplicate' : 'admin.noMatch')}
+            disabled={disabled}
+            describedBy={error === null ? undefined : `${id}-error`}
+            onChange={setDraft}
+            onPick={(value) => onChange([...values, value])}
+          />
+        }
+      />
+      {error !== null && (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
   )
 }
 

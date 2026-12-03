@@ -98,7 +98,7 @@ function card(name: string) {
 describe('Settings: the cards', () => {
   it('puts the cards on the Access, Assistants, Mail and Admin app pages', async () => {
     for (const [page, title, cards] of [
-      ['access', 'Access', ['Who may use this webmail']],
+      ['access', 'Access', ['Who can use this webmail']],
       ['assistants', 'Assistants', ['Assistants']],
       ['mail', 'Mail', ['Webmail address', 'Emails Imapio sends', 'Mail servers']],
       ['adminApp', 'Admin app', ['Addresses']],
@@ -112,11 +112,11 @@ describe('Settings: the cards', () => {
 
   it('says nothing of where a value comes from, and has nothing to reset it with', async () => {
     render()
-    const access = await card('Who may use this webmail')
+    const access = await card('Who can use this webmail')
     expect(within(access).queryByText(/server file|dashboard/)).not.toBeInTheDocument()
     // No "Default" badge for a value; the page's own line saying it holds the defaults is fine.
     expect(within(access).queryByText('Default')).not.toBeInTheDocument()
-    expect(within(access).queryByRole('button', { name: 'Actions for Who may use this webmail' })).not.toBeInTheDocument()
+    expect(within(access).queryByRole('button', { name: 'Actions for Who can use this webmail' })).not.toBeInTheDocument()
     expect(within(await card('Emails Imapio sends')).queryByRole('button', { name: 'Actions for Emails Imapio sends' })).not.toBeInTheDocument()
   })
 
