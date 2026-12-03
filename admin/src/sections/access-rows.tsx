@@ -41,7 +41,8 @@ export function AnswerGroup<A extends string>({
   return (
     <fieldset className="flex min-w-0 flex-col gap-3">
       <legend className="contents">
-        <span className="text-base font-semibold">{question}</span>
+        {/* A heading too, so both pages' questions are found and announced alike. */}
+        <h2 className="text-base font-semibold">{question}</h2>
       </legend>
       {hint !== undefined && <div className="-mt-2 text-[0.8rem] text-muted-foreground">{hint}</div>}
       <div className="flex flex-col">

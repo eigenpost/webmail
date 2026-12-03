@@ -6,19 +6,18 @@
  * `access` setting, so a save sends the rules and every other domain back as they are.
  */
 import { useId, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { XIcon } from 'lucide-react'
 import { getSettings, listProviders } from '@imapio/api'
-import type { AccessAddRule, AccessDomain, AccessSetting, AdminDomain, ExternalService, Setting } from '@imapio/api/types'
+import type { AccessAddRule, AccessDomain, AccessSetting, AdminDomain, ExternalService, Setting, SignInProvider } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
-import { Notice } from '@imapio/ui/components/notice'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { AdminLoadError, Disclosure, PageHeader } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { SetUpLine } from '@/sections/outside-accounts'
 import { AnswerGroup, ChoiceRow, EntryField, EntryName, LeaveGuard, ServiceDetail, type EntryProblem } from '@/sections/access-rows'
-import { EXTERNAL_SERVICES, PLAIN_EXAMPLE, SERVICE_NAME, isBuiltIn, serviceMatch } from '@/access-rules'
+import { EXTERNAL_SERVICES, PLAIN_EXAMPLE, SERVICE_NAME, isBuiltIn, isSignInProvider, serviceMatch } from '@/access-rules'
 import { addAnswer, applyAdd, type AddAnswer } from '@/access-answers'
 import { useBundled } from '@/app-info-state'
 import { isPattern } from '@/patterns'
@@ -109,7 +108,9 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
     void save({ rules: setting.value.rules, domains: [...others, ...kept] })
   }
 
-  const microsoftReady = providers.data === null || providers.data.some((item) => item.provider === 'microsoft' && item.configured)
+  // Until the providers are known, nothing is held back.
+  const ready = (provider: SignInProvider) => providers.data === null || providers.data.some((item) => item.provider === provider && item.configured)
+  const signInReady = { google: ready('google'), microsoft: ready('microsoft') }
 
   return (
     <form
@@ -136,7 +137,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
             value={answer}
             disabled={busy}
             options={[
-              { value: 'same', label: t('admin.domainAccess.same'), detail: accounts === null ? t('admin.access.setByExceptions') : answerLabel[accounts] },
+              { value: 'same', label: t('admin.domainAccess.same'), detail: accounts === null ? t('admin.domainAccess.accountsMixed') : t('admin.domainAccess.accountsSays', { answer: answerLabel[accounts] }) },
               { value: 'any', label: answerLabel.any, detail: t('admin.access.answer.anyDetail') },
               { value: 'organization', label: answerLabel.organization, unavailable: bundled === false ? t('admin.access.noOwnDomains') : undefined },
               { value: 'nothing', label: answerLabel.nothing, detail: t('admin.access.answer.nothingDetail') },
@@ -146,8 +147,8 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
             {add !== null && (
               <>
                 {answer === null && <p className="text-[0.8rem] text-muted-foreground">{t('admin.access.setByExceptions')}</p>}
-                <Notice tone="neutral">{t('admin.domainAccess.instead', { domain: domain.domain })}</Notice>
-                <AddList rules={add} onChange={setAdd} busy={busy} microsoftReady={microsoftReady} draft={entryDraft} onDraft={setEntryDraft} />
+                <p className="text-sm">{t('admin.domainAccess.instead', { domain: domain.domain })}</p>
+                <AddList rules={add} onChange={setAdd} busy={busy} signInReady={signInReady} draft={entryDraft} onDraft={setEntryDraft} />
               </>
             )}
           </AnswerGroup>
@@ -207,6 +208,9 @@ function SignInAt({
           {t('admin.domainAccess.signInQuestion', { domain })}
         </h2>
         {!anywhere && <p className="text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.signInAtDetail')}</p>}
+        <Link to="/accounts" className="w-fit text-[0.8rem] underline underline-offset-4">
+          {t('admin.domainAccess.whoOnAccounts')}
+        </Link>
       </div>
       {anywhere ? (
         <p id={`${id}-anywhere`} className="text-sm text-muted-foreground">
@@ -273,14 +277,14 @@ function AddList({
   rules,
   onChange,
   busy,
-  microsoftReady,
+  signInReady,
   draft,
   onDraft,
 }: {
   rules: AccessAddRule[]
   onChange: (next: AccessAddRule[]) => void
   busy: boolean
-  microsoftReady: boolean
+  signInReady: Record<SignInProvider, boolean>
   draft: string
   onDraft: (value: string) => void
 }) {
@@ -295,7 +299,8 @@ function AddList({
     const rule = rules.find((item) => item.match === serviceMatch(service))
     return rule === undefined ? [] : [{ service, rule }]
   })
-  const count = patterns.length + services.filter(({ rule }) => rest !== undefined && rule.addAccount !== rest.addAccount).length
+  // A row is an exception only while it says something other than Everything else; one that agrees changes nothing.
+  const count = [...patterns, ...services.map(({ rule }) => rule)].filter((rule) => rest === undefined || rule.addAccount !== rest.addAccount).length
   const [open, setOpen] = useState(() => count > 0 || addAnswer(rules) === null)
 
   function choose(match: string, choice: Choice) {
@@ -350,12 +355,14 @@ function AddList({
 
   const serviceRow = ({ service, rule }: { service: ExternalService; rule: AccessAddRule }) => {
     const reasonId = `${id}-${service}-why`
-    const held = service === 'microsoft' && !microsoftReady ? reasonId : undefined
+    const notReady = isSignInProvider(service) && !signInReady[service]
+    // Microsoft's accounts can't be used at all without its sign-in page; Google's still can, with app passwords.
+    const held = notReady && service === 'microsoft' ? reasonId : undefined
     return row(rule, SERVICE_NAME[service], {
       detail: <ServiceDetail service={service} />,
       held,
       // The sign-in page is set up on Accounts, for every domain at once.
-      below: held !== undefined ? <SetUpLine provider="microsoft" id={reasonId} onSetUp={() => void navigate('/accounts')} /> : undefined,
+      below: notReady && isSignInProvider(service) ? <SetUpLine provider={service} id={reasonId} onSetUp={() => void navigate('/accounts')} /> : undefined,
     })
   }
 
@@ -380,6 +387,7 @@ function AddList({
             {patterns.map((rule) =>
               row(rule, rule.match, {
                 name: <EntryName match={rule.match} />,
+                detail: rest !== undefined && rule.addAccount === rest.addAccount ? t('admin.access.sameAsAnswers') : undefined,
                 remove: { label: t('admin.patterns.remove', { value: rule.match }), onRemove: () => onChange(rules.filter((item) => item.match !== rule.match)) },
               }),
             )}

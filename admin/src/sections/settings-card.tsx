@@ -82,7 +82,8 @@ export function SettingCard({
       <section id={anchor} aria-label={title} className="flex scroll-mt-6 flex-col gap-6">
         {children}
         {failure}
-        {footer !== undefined && <div className="flex flex-wrap items-center gap-2">{footer}</div>}
+        {/* The page is the setting, often longer than the screen: Save stays in reach at its foot. */}
+        {footer !== undefined && <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t bg-background py-3">{footer}</div>}
       </section>
     )
   }
@@ -128,7 +129,8 @@ export function SettingCard({
         <CardContent id={`${id}-content`} hidden={!shown} className="flex flex-col gap-4">
           {children}
           {failure}
-          {footer !== undefined && <div className="flex flex-wrap items-center gap-2">{footer}</div>}
+          {/* The page is the setting, often longer than the screen: Save stays in reach at its foot. */}
+        {footer !== undefined && <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t bg-background py-3">{footer}</div>}
         </CardContent>
       </Card>
     </section>

@@ -18,7 +18,6 @@ export function AccountsSection() {
   return (
     <Page width="form">
       <PageHeader title={t('admin.section.accounts')} />
-      <p className="text-pretty">{t('admin.accounts.lead')}</p>
 
       {error !== null && <AdminLoadError error={error} fallback="admin.settings.loadFailed" onRetry={reload} />}
 

@@ -2,7 +2,9 @@
  * Who may use this webmail, asked as two plain questions: who can sign in, and what accounts they can add. Each
  * answer sets your organization's row and Everything else (and the services while they follow it); see
  * access-answers. Everything finer, a service or an address or domain set apart, is an exception, folded under the
- * answers and counted, since the most specific row covering an address decides.
+ * answers, since the most specific row covering an address decides; only rows that say something other than
+ * Everything else are counted, and an entry that agrees says so. With "Only people you list", the entries are the
+ * answer, so they show under it.
  *
  * Answering so the signed-in administrator would be refused adds their address as an exception instead, and says
  * so; an exception that would refuse them names itself and can't be saved. Domains with their own add list are
@@ -43,6 +45,9 @@ function choiceOf(rule: AccessRule): Choice {
   if (rule.signIn) return 'signIn'
   return rule.addAccount ? 'add' : 'off'
 }
+
+/** Stands in the sentence for the linked domains, so it can be split where they go. */
+const DOMAINS_MARK = '\u0000'
 
 /** Whether a service's sign-in page is ready, as far as it matters to its row. */
 type Readiness = 'ready' | 'notSetUp' | 'unavailable'
@@ -92,10 +97,12 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     const rule = rules.find((item) => item.match === serviceMatch(service))
     return rule === undefined ? [] : [{ service, rule }]
   })
-  // A service counts as an exception once it says something other than Everything else.
-  const apart = services.filter(({ rule }) => rest !== undefined && (rule.signIn !== rest.signIn || rule.addAccount !== rest.addAccount))
-  const count = patterns.length + apart.length
-  const [open, setOpen] = useState(() => signIn === null || adds === null || signIn === 'listed')
+  // A row is an exception only while it says something other than Everything else; one that agrees changes nothing.
+  const differs = (rule: AccessRule) => rest === undefined || rule.signIn !== rest.signIn || rule.addAccount !== rest.addAccount
+  // With "Only people you list", the entries are the answer: they show under it, and Exceptions holds the services.
+  const listed = signIn === 'listed'
+  const count = services.filter(({ rule }) => differs(rule)).length + (listed ? 0 : patterns.filter(differs).length)
+  const [open, setOpen] = useState(() => signIn === null || adds === null)
 
   function change(next: (previous: AccessRule[]) => AccessRule[]) {
     setRules(next)
@@ -119,7 +126,6 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         setKept(address)
       }
     }
-    if (answer === 'listed') setOpen(true)
     change(() => next)
   }
 
@@ -214,6 +220,31 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
 
   const message = problem === null ? null : t(problem === 'invalid' ? 'admin.patterns.invalid' : problem === 'own' ? 'admin.access.ownAlready' : 'admin.access.duplicate')
   const noOrganization = bundled === false ? t('admin.access.noOwnDomains') : undefined
+  const entryRows = patterns.map((rule) => {
+    let detail: string | undefined
+    // Kept from before; adding it again is refused, and Remove clears it.
+    if (ownDomains.includes(rule.match.toLowerCase())) detail = t('admin.access.ownAlready')
+    else if (!listed && !differs(rule)) detail = t('admin.access.sameAsAnswers')
+    return row(rule, rule.match, {
+      name: <EntryName match={rule.match} />,
+      detail,
+      remove: { label: t('admin.patterns.remove', { value: rule.match }), onRemove: () => change((previous) => previous.filter((item) => item.match !== rule.match)) },
+    })
+  })
+  const entryField = (
+    <EntryField
+      label={t('admin.access.add')}
+      placeholder={PLAIN_EXAMPLE}
+      value={draft}
+      problem={message}
+      disabled={busy}
+      onChange={(value) => {
+        setDraft(value)
+        setProblem(null)
+      }}
+      onAdd={add}
+    />
+  )
   const setByExceptions = <p className="text-[0.8rem] text-muted-foreground">{t('admin.access.setByExceptions')}</p>
 
   return (
@@ -241,6 +272,14 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         >
           {signIn === null && setByExceptions}
           {signIn === 'anyone' && <Notice tone="warning">{t('admin.access.anyoneWarning')}</Notice>}
+          {listed && (
+            <div className="flex flex-col">
+              <ul aria-label={t('admin.access.answer.listed')} className="flex flex-col divide-y border-y">
+                {entryRows}
+              </ul>
+              {entryField}
+            </div>
+          )}
           {kept !== null && (
             <p role="status" className="text-[0.8rem] text-muted-foreground">
               {t('admin.access.keptYou', { address: kept })}
@@ -266,16 +305,24 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         >
           {adds === null && setByExceptions}
           {ownLists.length > 0 && (
-            <p className="text-[0.8rem]">
-              <span className="text-muted-foreground">{t('admin.access.ownListsAt')}</span>{' '}
-              {ownLists.map((domain, index) => (
-                <Fragment key={domain}>
-                  {index > 0 && ', '}
-                  <Link to={domainPath(domain, 'access')} dir="ltr" className="underline underline-offset-4">
-                    {domain}
-                  </Link>
-                </Fragment>
-              ))}
+            <p className="text-[0.8rem] text-muted-foreground">
+              {/* The sentence in its language, the domains linked where it puts them. */}
+              {t('admin.access.ownLists', { domains: DOMAINS_MARK })
+                .split(DOMAINS_MARK)
+                .map((part, at) => (
+                  <Fragment key={at}>
+                    {at > 0 &&
+                      ownLists.map((domain, index) => (
+                        <Fragment key={domain}>
+                          {index > 0 && ', '}
+                          <Link to={domainPath(domain, 'access')} dir="ltr" className="text-foreground underline underline-offset-4">
+                            {domain}
+                          </Link>
+                        </Fragment>
+                      ))}
+                    {part}
+                  </Fragment>
+                ))}
             </p>
           )}
         </AnswerGroup>
@@ -296,27 +343,9 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
             <div className="flex flex-col">
               <ul aria-label={t('admin.access.exceptions')} className="flex flex-col divide-y border-y">
                 {services.map(serviceRow)}
-                {patterns.map((rule) =>
-                  row(rule, rule.match, {
-                    name: <EntryName match={rule.match} />,
-                    // Kept from before; adding it again is refused, and Remove clears it.
-                    detail: ownDomains.includes(rule.match.toLowerCase()) ? t('admin.access.ownAlready') : undefined,
-                    remove: { label: t('admin.patterns.remove', { value: rule.match }), onRemove: () => change((previous) => previous.filter((item) => item.match !== rule.match)) },
-                  }),
-                )}
+                {!listed && entryRows}
               </ul>
-              <EntryField
-                label={t('admin.access.add')}
-                placeholder={PLAIN_EXAMPLE}
-                value={draft}
-                problem={message}
-                disabled={busy}
-                onChange={(value) => {
-                  setDraft(value)
-                  setProblem(null)
-                }}
-                onAdd={add}
-              />
+              {!listed && entryField}
             </div>
           </div>
         </Disclosure>

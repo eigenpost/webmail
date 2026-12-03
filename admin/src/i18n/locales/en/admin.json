@@ -1001,7 +1001,6 @@
   "admin.external.providerTitle": "{{provider}} sign-in page",
   "admin.external.details": "Details",
   "admin.external.hosted": "+ {{provider}}-hosted domains",
-  "admin.accounts.lead": "Who may sign in to this webmail, and which mail accounts they may add.",
   "admin.access.title": "Who may use this webmail",
   "admin.access.everythingElse": "Everything else",
   "admin.access.add": "Add an address or domain",
@@ -1012,7 +1011,6 @@
   "admin.access.signIn": "Sign in",
   "admin.access.addAccount": "Add",
   "admin.access.off": "Off",
-  "admin.access.ownListsAt": "Answered separately for:",
   "admin.access.entryPending": "Add or clear the entry first",
   "admin.domainAccess.title": "Sign-in and accounts",
   "admin.domainAccess.own": "This domain",
@@ -1029,7 +1027,7 @@
   "admin.access.answer.organization": "People in your organization",
   "admin.access.answer.organizationDetail": "Mailboxes on your domains, created here or invited.",
   "admin.access.answer.listed": "Only people you list",
-  "admin.access.answer.listedDetail": "The addresses and domains under Exceptions.",
+  "admin.access.answer.listedDetail": "The addresses and domains you add here.",
   "admin.access.answer.anyone": "Anyone",
   "admin.access.answer.anyoneDetail": "Any mail account, on any server.",
   "admin.access.anyoneWarning": "Anyone who can open this webmail can sign in with any mail account, and the passwords they use are kept on this server. Choose this only on a private network or behind a VPN.",
@@ -1046,5 +1044,10 @@
   "admin.domainAccess.signInQuestion": "Where can people at {{domain}} sign in?",
   "admin.domainAccess.signInAtDetail": "Its own webmail address, and any you add here.",
   "admin.domainAccess.addQuestion": "What accounts can people at {{domain}} add?",
-  "admin.domainAccess.same": "Same as Accounts"
+  "admin.domainAccess.same": "Same as Accounts",
+  "admin.access.sameAsAnswers": "Same as the answers above",
+  "admin.domainAccess.whoOnAccounts": "Who can sign in is set on Accounts",
+  "admin.domainAccess.accountsSays": "Accounts: {{answer}}",
+  "admin.domainAccess.accountsMixed": "Accounts: set by its exceptions",
+  "admin.access.ownLists": "People at {{domains}} follow their domain's own answer instead."
 }
