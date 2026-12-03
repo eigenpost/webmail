@@ -32,6 +32,71 @@ export function AccessGroup({ level = 'h2', title, hint, children }: { level?: '
   )
 }
 
+/**
+ * One plain question and its answers, one line each with what it means under it. An answer that can't be chosen
+ * says why in its place. Nothing chosen (`null`) leaves every answer unchecked; the page says what decides instead.
+ * Anything the chosen answer needs said, a warning or a list, comes after the answers.
+ */
+export function AnswerGroup<A extends string>({
+  question,
+  hint,
+  value,
+  options,
+  disabled,
+  onChoose,
+  children,
+}: {
+  question: string
+  hint?: ReactNode
+  value: A | null
+  options: ReadonlyArray<{ value: A; label: string; detail?: string; unavailable?: string }>
+  disabled: boolean
+  onChoose: (answer: A) => void
+  children?: ReactNode
+}) {
+  const id = useId()
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-3">
+      <legend className="contents">
+        <span className="text-base font-semibold">{question}</span>
+      </legend>
+      {hint !== undefined && <div className="-mt-2 text-[0.8rem] text-muted-foreground">{hint}</div>}
+      <div className="flex flex-col">
+        {options.map((option) => {
+          const detail = option.unavailable ?? option.detail
+          const off = disabled || option.unavailable !== undefined
+          return (
+            <label key={option.value} className={`flex items-start gap-3 py-2 ${off ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+              <input
+                type="radio"
+                name={id}
+                value={option.value}
+                checked={value === option.value}
+                disabled={off}
+                aria-labelledby={`${id}-${option.value}-label`}
+                aria-describedby={detail === undefined ? undefined : `${id}-${option.value}`}
+                className="mt-0.5 size-4 shrink-0 accent-primary pointer-coarse:size-5"
+                onChange={() => onChoose(option.value)}
+              />
+              <span className="flex min-w-0 flex-col gap-0.5 text-sm">
+                <span id={`${id}-${option.value}-label`} className="font-medium">
+                  {option.label}
+                </span>
+                {detail !== undefined && (
+                  <span id={`${id}-${option.value}`} className="text-[0.8rem] text-muted-foreground">
+                    {detail}
+                  </span>
+                )}
+              </span>
+            </label>
+          )
+        })}
+      </div>
+      {children}
+    </fieldset>
+  )
+}
+
 /** One row: its name and what it covers, its one choice beside it (under it when narrow), Remove when it has one. */
 export function ChoiceRow<C extends string>({
   label,

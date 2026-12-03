@@ -1,7 +1,7 @@
 /**
- * Accounts: one card of rows, each with a Sign in and an Add switch, saved together; "Only your domains can sign
- * in"; the smaller services following Everything else; Microsoft held off until set up; addresses and domains added
- * and removed; a change that would sign the administrator out held.
+ * Accounts: two questions, who can sign in and what they can add, with Anyone warned about; the exceptions folded
+ * under them, each a Sign in, Add or Off row; Microsoft held off until set up; addresses and domains added and
+ * removed; an answer that would refuse the administrator lists them instead; an exception that would is held.
  * Google's and Microsoft's rows hold their sign-in set-up, Set up now or Change opening the wizard in a dialog
  * (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at
  * Restart, then check; Remove.
@@ -57,8 +57,15 @@ function card(name: string) {
   return screen.getByRole('group', { name: `${name} sign-in page` })
 }
 
+/** Unfolds the exceptions, where the services and entries are. */
+async function showExceptions() {
+  const trigger = await screen.findByRole('button', { name: /^Exceptions/ })
+  if (trigger.getAttribute('aria-expanded') !== 'true') await setup().click(trigger)
+}
+
 /** Waits for a provider's set-up to show on its row. */
 async function open(name: string) {
+  await showExceptions()
   return screen.findByRole('group', { name: `${name} sign-in page` })
 }
 
@@ -83,58 +90,63 @@ describe('Accounts: who may use this webmail', () => {
     vi.mocked(putSetting).mockImplementation(async (_key, value) => ({ value, source: 'dashboard', fileSet: false }) as never)
   })
 
-  it('shows each row with its choice; your domains have none, and Microsoft is held off until set up', async () => {
+  it('asks who signs in and what they add, warns about Anyone, and folds the exceptions', async () => {
     vi.mocked(getSettings).mockResolvedValue({ ...settings(), access: access([{ match: 'alice@example.net', signIn: false, addAccount: true }]) })
     renderPage(<AccountsSection />, '/accounts')
-    await screen.findByRole('region', { name: 'Who may use this webmail' })
-    expect(screen.queryByRole('radiogroup', { name: 'Your domains' })).not.toBeInTheDocument()
-    expect(option('alice@example.net', 'Add')).toHaveAttribute('aria-checked', 'true')
-    expect(option('Everything else', 'Sign in')).toBeInTheDocument()
+    expect(await screen.findByRole('radio', { name: 'Anyone' })).toBeChecked()
+    expect(screen.getByRole('alert')).toHaveTextContent('private network')
+    expect(screen.getByRole('radio', { name: 'Any mail account' })).toBeChecked()
+    expect(screen.getByRole('button', { name: /^Exceptions/ })).toHaveTextContent('Exceptions · 1')
     await open('Microsoft')
+    expect(option('alice@example.net', 'Add')).toHaveAttribute('aria-checked', 'true')
     expect(option('Microsoft', 'Off')).toHaveAttribute('aria-checked', 'true')
     expect(option('Microsoft', 'Add')).toBeDisabled()
     expect(choiceOf('Microsoft')).toHaveAccessibleDescription('Needs Microsoft sign-in.')
     expect(option('Google', 'Sign in')).toHaveAttribute('aria-checked', 'true')
   })
 
-  it('saves a changed row with every rule', async () => {
+  it('lets only your organization sign in and add, the services following, a service set apart kept', async () => {
     const user = setup()
     renderPage(<AccountsSection />, '/accounts')
-    await screen.findByRole('region', { name: 'Who may use this webmail' })
+    await open('Google')
     await user.click(option('Google', 'Add'))
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(putSetting).toHaveBeenCalled())
-    const expected = access().value.rules.map((rule) => (rule.match === 'service:google' ? { ...rule, signIn: false } : rule))
-    expect(sent()).toEqual({ rules: expected, domains: [] })
-  })
-
-  it('lets only your domains sign in, and the smaller services follow Everything else', async () => {
-    const user = setup()
-    renderPage(<AccountsSection />, '/accounts')
-    await screen.findByRole('region', { name: 'Who may use this webmail' })
-    await user.click(screen.getByRole('switch', { name: 'Only your domains can sign in' }))
-    expect(option('Google', 'Add')).toHaveAttribute('aria-checked', 'true')
-    expect(option('Everything else', 'Sign in')).toBeDisabled()
-    await user.click(option('Everything else', 'Off'))
+    await user.click(screen.getByRole('radio', { name: 'Only mailboxes in your organization' }))
+    await user.click(screen.getByRole('radio', { name: 'People in your organization' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
     for (const rule of sent().rules) {
-      const follows = rule.match === '*' || ['yahoo', 'icloud', 'fastmail', 'zoho', 'aol', 'gmx'].some((service) => rule.match === `service:${service}`)
-      expect({ signIn: rule.signIn, addAccount: rule.addAccount }).toEqual({ signIn: rule.match === 'own', addAccount: !follows })
+      const expected = rule.match === 'own' || rule.match === 'service:google' ? { signIn: rule.match === 'own', addAccount: true } : { signIn: false, addAccount: false }
+      expect({ signIn: rule.signIn, addAccount: rule.addAccount }).toEqual(expected)
     }
+  })
+
+  it('lists the administrator when only listed people may sign in, saying so', async () => {
+    const user = setup()
+    vi.mocked(listDomains).mockResolvedValue([domain('example.com')])
+    vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
+    renderPage(<AccountsSection />, '/accounts')
+    await user.click(await screen.findByRole('radio', { name: 'Only people you list' }))
+    expect(await screen.findByRole('status')).toHaveTextContent(`${ADMIN_ADDRESS} was added under Exceptions`)
+    expect(option(ADMIN_ADDRESS, 'Sign in')).toHaveAttribute('aria-checked', 'true')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(putSetting).toHaveBeenCalled())
+    expect(sent().rules.map((rule) => rule.match).slice(-2)).toEqual([ADMIN_ADDRESS, '*'])
   })
 
   it('adds an address or domain before everything else, refuses it twice or as your domain, and removes it', async () => {
     const user = setup()
     renderPage(<AccountsSection />, '/accounts')
-    const field = await screen.findByRole('textbox', { name: 'Add an address or domain' })
+    await showExceptions()
+    const field = screen.getByRole('textbox', { name: 'Add an address or domain' })
     await user.type(field, 'Example.NET{Enter}')
-    expect(option('example.net', 'Sign in')).toHaveAttribute('aria-checked', 'true')
+    // An exception to Anyone keeps someone out.
+    expect(option('example.net', 'Off')).toHaveAttribute('aria-checked', 'true')
     await user.type(field, 'example.net{Enter}')
-    expect(screen.getByRole('alert')).toHaveTextContent('Already in the list')
+    expect(screen.getAllByRole('alert').at(-1)).toHaveTextContent('Already in the list')
     await user.clear(field)
     await user.type(field, 'example.org{Enter}')
-    expect(screen.getByRole('alert')).toHaveTextContent('Already one of your domains')
+    expect(screen.getAllByRole('alert').at(-1)).toHaveTextContent('Already one of your domains')
     await user.clear(field)
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
@@ -143,11 +155,11 @@ describe('Accounts: who may use this webmail', () => {
     expect(screen.queryByRole('radiogroup', { name: 'example.net' })).not.toBeInTheDocument()
   })
 
-  it('holds a change that would sign the administrator out, naming its row', async () => {
+  it('holds an exception that would sign the administrator out, naming its row', async () => {
     const user = setup()
     vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
     renderPage(<AccountsSection />, '/accounts')
-    await screen.findByRole('region', { name: 'Who may use this webmail' })
+    await showExceptions()
     await user.type(screen.getByRole('textbox', { name: 'Add an address or domain' }), `${ADMIN_ADDRESS}{Enter}`)
     await user.click(option(ADMIN_ADDRESS, 'Off'))
     await waitFor(() => expect(choiceOf(ADMIN_ADDRESS)).toHaveAccessibleDescription(`This would sign you out (${ADMIN_ADDRESS})`))

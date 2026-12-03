@@ -1,0 +1,55 @@
+/**
+ * The plain answers Accounts and a domain's Access page ask, read from and written to the rules. An answer is what
+ * the organization row (`own`) and Everything else (`*`) say; the services follow Everything else while they say the
+ * same, so an answer moves them with it, and a service set apart stays an exception, like an address or domain
+ * entry. When the two rows match no answer, there is none and the page says the exceptions set it.
+ */
+import type { AccessAddRule, AccessRule } from '@imapio/api/types'
+
+/** Who may sign in. */
+export type SignInAnswer = 'organization' | 'listed' | 'anyone'
+/** What accounts people may add. */
+export type AddAnswer = 'any' | 'organization' | 'nothing'
+
+export const isService = (match: string) => match.startsWith('service:')
+
+type Uses = Pick<AccessAddRule, 'match' | 'addAccount'> & { signIn?: boolean }
+
+/** A service follows Everything else while it says all the same; one set apart in anything is an exception. */
+function follows(rule: Uses, rest: Uses | undefined): boolean {
+  return isService(rule.match) && rest !== undefined && rule.addAccount === rest.addAccount && rule.signIn === rest.signIn
+}
+
+export function signInAnswer(rules: readonly AccessRule[]): SignInAnswer | null {
+  const own = rules.find((rule) => rule.match === 'own')
+  const rest = rules.find((rule) => rule.match === '*')
+  if (rest === undefined) return null
+  if (rest.signIn) return own === undefined || own.signIn ? 'anyone' : null
+  return own?.signIn === true ? 'organization' : 'listed'
+}
+
+export function applySignIn(rules: readonly AccessRule[], answer: SignInAnswer): AccessRule[] {
+  const rest = rules.find((rule) => rule.match === '*')
+  return rules.map((rule) => {
+    if (rule.match === 'own') return { ...rule, signIn: answer !== 'listed' }
+    if (rule.match === '*' || follows(rule, rest)) return { ...rule, signIn: answer === 'anyone' }
+    return rule
+  })
+}
+
+export function addAnswer(rules: ReadonlyArray<Pick<AccessAddRule, 'match' | 'addAccount'>>): AddAnswer | null {
+  const own = rules.find((rule) => rule.match === 'own')
+  const rest = rules.find((rule) => rule.match === '*')
+  if (rest === undefined) return null
+  if (rest.addAccount) return own === undefined || own.addAccount ? 'any' : null
+  return own?.addAccount === true ? 'organization' : 'nothing'
+}
+
+export function applyAdd<R extends Uses>(rules: readonly R[], answer: AddAnswer): R[] {
+  const rest: Uses | undefined = rules.find((rule) => rule.match === '*')
+  return rules.map((rule) => {
+    if (rule.match === 'own') return { ...rule, addAccount: answer !== 'nothing' }
+    if (rule.match === '*' || follows(rule, rest)) return { ...rule, addAccount: answer === 'any' }
+    return rule
+  })
+}

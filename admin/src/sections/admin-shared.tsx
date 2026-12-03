@@ -315,9 +315,22 @@ export function Segmented<T extends string | number>({
 }
 
 /** The one way something folds away on these pages: a quiet button with a turning chevron. */
-export function Disclosure({ label, defaultOpen = false, children }: { label: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
+export function Disclosure({
+  label,
+  defaultOpen = false,
+  open,
+  onOpenChange,
+  children,
+}: {
+  label: ReactNode
+  defaultOpen?: boolean
+  /** Given, the page holds whether it's open. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  children: ReactNode
+}) {
   return (
-    <Collapsible defaultOpen={defaultOpen}>
+    <Collapsible defaultOpen={defaultOpen} open={open} onOpenChange={onOpenChange === undefined ? undefined : (next) => onOpenChange(next)}>
       <CollapsibleTrigger
         render={
           <Button

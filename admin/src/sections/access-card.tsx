@@ -1,27 +1,27 @@
 /**
- * Who may use this webmail: one row per outside service, per address or domain added, and Everything else, each
- * choosing Sign in (and be added), Add (only) or Off. Your domains aren't shown: they are who this webmail is for,
- * and their rule stays as stored. The most specific row covering an address decides, so what a row says is what
- * happens. One Save stores every row, and the domains' own lists go back unchanged.
+ * Who may use this webmail, asked as two plain questions: who can sign in, and what accounts they can add. Each
+ * answer sets your organization's row and Everything else (and the services while they follow it); see
+ * access-answers. Everything finer, a service or an address or domain set apart, is an exception, folded under the
+ * answers and counted, since the most specific row covering an address decides.
  *
- * "Only your domains can sign in" moves every other row off Sign in and holds it there; it is read from the rows,
- * never stored. Domains with their own add list are named under it, since this page's Add doesn't reach their
- * people. A row whose service can't work without its sign-in page set up (Microsoft) is Off and disabled, saying
- * why, with Set up now; Google works with app passwords meanwhile, so its row only says so. The smaller services
- * fold away while they follow Everything else. A change that would refuse the signed-in administrator names the
- * row that would, and can't be saved.
+ * Answering so the signed-in administrator would be refused adds their address as an exception instead, and says
+ * so; an exception that would refuse them names itself and can't be saved. Domains with their own add list are
+ * named under the add question, since its answer doesn't reach their people. A service that can't work without its
+ * sign-in page set up (Microsoft) is Off and disabled, saying why, with Set up now. One Save stores the rules, and
+ * the domains' own lists go back unchanged.
  */
 import { Fragment, useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { listProviders } from '@imapio/api'
 import type { AccessRule, AccessSetting, AdminProvider, ExternalService, Setting } from '@imapio/api/types'
-import { Switch } from '@imapio/ui/components/switch'
+import { Notice } from '@imapio/ui/components/notice'
 import { AdminLoadError, Disclosure } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { ProviderCard, ProviderUnavailable } from '@/sections/outside-accounts'
-import { AccessGroup, ChoiceRow, EntryField, EntryName, LeaveGuard, ServiceDetail, type EntryProblem } from '@/sections/access-rows'
+import { AccessGroup, AnswerGroup, ChoiceRow, EntryField, EntryName, LeaveGuard, ServiceDetail, type EntryProblem } from '@/sections/access-rows'
 import { EXTERNAL_SERVICES, PLAIN_EXAMPLE, SERVICE_NAME, decide, isBuiltIn, isSignInProvider, serviceMatch } from '@/access-rules'
+import { addAnswer, applyAdd, applySignIn, signInAnswer, type AddAnswer, type SignInAnswer } from '@/access-answers'
 import { isPattern } from '@/patterns'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { useBundled } from '@/app-info-state'
@@ -29,7 +29,7 @@ import { domainPath, useDomains } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
 
-/** A row's one choice: Sign in (which also lets it be added), Add only, or Off. */
+/** An exception's one choice: Sign in (which also lets it be added), Add only, or Off. */
 type Choice = 'signIn' | 'add' | 'off'
 
 const USES: Record<Choice, Pick<AccessRule, 'signIn' | 'addAccount'>> = {
@@ -38,17 +38,10 @@ const USES: Record<Choice, Pick<AccessRule, 'signIn' | 'addAccount'>> = {
   off: { signIn: false, addAccount: false },
 }
 
-/** What a rule chooses; a stored sign-in without adding, which no choice gives, shows nothing chosen. */
-function choiceOf(rule: AccessRule): Choice | null {
-  if (rule.signIn) return rule.addAccount ? 'signIn' : null
+/** What a rule chooses; signing in without being added, which an answer can leave, reads as Sign in. */
+function choiceOf(rule: AccessRule): Choice {
+  if (rule.signIn) return 'signIn'
   return rule.addAccount ? 'add' : 'off'
-}
-
-const sameUses = (a: AccessRule, b: AccessRule) => a.signIn === b.signIn && a.addAccount === b.addAccount
-
-/** Every row but your domains refuses sign-in: what "Only your domains can sign in" reads from the rows. */
-function onlyOwnSignIn(rules: readonly AccessRule[]): boolean {
-  return rules.some((rule) => rule.match === 'own') && rules.every((rule) => rule.match === 'own' || !rule.signIn)
 }
 
 /** Whether a service's sign-in page is ready, as far as it matters to its row. */
@@ -60,7 +53,6 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   const title = t('admin.access.title')
   const stored = setting.value.rules
   const [rules, setRules] = useState<AccessRule[]>(stored)
-  const [onlyOwn, setOnlyOwn] = useState(() => onlyOwnSignIn(stored))
   const providers = useAdminLoad(listProviders)
   const { save, busy, error, field, code, clearError } = useSettingSave('access', title, (next) => {
     setRules(next.value.rules)
@@ -68,6 +60,8 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   })
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState<EntryProblem>(null)
+  // The address added so the administrator stays signed in, said once under the question.
+  const [kept, setKept] = useState<string | null>(null)
   const dirty = !same(rules, stored)
 
   const domains = useDomains().data
@@ -88,44 +82,56 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   if (draft.trim() !== '') reason = t('admin.access.entryPending')
   else if (lockedMatch !== null) reason = t('admin.settings.locksYouOut')
 
-  // These domains' people follow their own add list, not this page's Add.
+  const signIn = signInAnswer(rules)
+  const adds = addAnswer(rules)
+  // These domains' people follow their own add list, not this page's answer.
   const ownLists = (setting.value.domains ?? []).filter((entry) => entry.add !== null).map((entry) => entry.domain)
-  const own = rules.find((rule) => rule.match === 'own')
   const rest = rules.find((rule) => rule.match === '*')
   const patterns = rules.filter((rule) => !isBuiltIn(rule.match))
   const services = EXTERNAL_SERVICES.flatMap((service) => {
     const rule = rules.find((item) => item.match === serviceMatch(service))
     return rule === undefined ? [] : [{ service, rule }]
   })
-  const larger = services.filter(({ service }) => isSignInProvider(service))
-  const smaller = services.filter(({ service }) => !isSignInProvider(service))
-  // The smaller services follow Everything else while every one of them matches it.
-  const following = rest !== undefined && smaller.length > 0 && smaller.every(({ rule }) => sameUses(rule, rest))
+  // A service counts as an exception once it says something other than Everything else.
+  const apart = services.filter(({ rule }) => rest !== undefined && (rule.signIn !== rest.signIn || rule.addAccount !== rest.addAccount))
+  const count = patterns.length + apart.length
+  const [open, setOpen] = useState(() => signIn === null || adds === null || signIn === 'listed')
 
   function change(next: (previous: AccessRule[]) => AccessRule[]) {
     setRules(next)
     if (serverMatch !== null) clearError()
   }
 
+  function answerSignIn(answer: SignInAnswer) {
+    let next = applySignIn(rules, answer)
+    setKept(null)
+    // Rather than refuse the administrator, list them; the answer is still the answer.
+    if (canCheck) {
+      const after = decide(next, address, 'signIn', ownDomains)
+      if (after !== null && !after.allowed && isBuiltIn(next[after.index]?.match ?? '')) {
+        const at = next.findIndex((rule) => rule.match === '*')
+        const before = at === -1 ? next.length : at
+        const existing = next.findIndex((rule) => rule.match.toLowerCase() === address.toLowerCase())
+        next =
+          existing === -1
+            ? [...next.slice(0, before), { match: address.toLowerCase(), ...USES.signIn }, ...next.slice(before)]
+            : next.map((rule, index) => (index === existing ? { ...rule, ...USES.signIn } : rule))
+        setKept(address)
+      }
+    }
+    if (answer === 'listed') setOpen(true)
+    change(() => next)
+  }
+
+  function answerAdd(answer: AddAnswer) {
+    change((previous) => applyAdd(previous, answer))
+  }
+
   function choose(match: string, choice: Choice) {
-    change((previous) => {
-      const carried = match === '*' && following
-      return previous.map((rule) => {
-        if (rule.match === match) return { ...rule, ...USES[choice] }
-        // Folded under "Same as Everything else", the smaller services change with it.
-        if (carried && smaller.some(({ service }) => serviceMatch(service) === rule.match)) return { ...rule, ...USES[choice] }
-        return rule
-      })
-    })
+    change((previous) => previous.map((rule) => (rule.match === match ? { ...rule, ...USES[choice] } : rule)))
   }
 
-  function chooseOnlyOwn(on: boolean) {
-    setOnlyOwn(on)
-    // Whoever could sign in can still be added.
-    if (on) change((previous) => previous.map((rule) => (rule.match === 'own' || !rule.signIn ? rule : { ...rule, ...USES.add })))
-  }
-
-  /** Adds what's typed as a row before Everything else, signing in and adding; anything refused stays to be fixed. */
+  /** Adds what's typed as an exception before Everything else; anything refused stays to be fixed. */
   function add() {
     const entry = draft.trim().toLowerCase()
     if (entry === '') {
@@ -144,10 +150,12 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
       setProblem('own')
       return
     }
+    // An exception to "Anyone" is most often someone kept out; otherwise, someone let in.
+    const uses = signIn === 'anyone' ? USES.off : USES.signIn
     change((previous) => {
       const at = previous.findIndex((rule) => rule.match === '*')
       const before = at === -1 ? previous.length : at
-      return [...previous.slice(0, before), { match: entry, signIn: !onlyOwn, addAccount: true }, ...previous.slice(before)]
+      return [...previous.slice(0, before), { match: entry, ...uses }, ...previous.slice(before)]
     })
     setDraft('')
     setProblem(null)
@@ -162,11 +170,10 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   }
 
   const labels: Record<Choice, string> = { signIn: t('admin.access.signIn'), add: t('admin.access.addAccount'), off: t('admin.access.off') }
-  const onlyOwnId = `${id}-only-own`
+  const builtInLocked = locked !== null && isBuiltIn(locked) && !locked.startsWith('service:')
 
   const row = (rule: AccessRule, label: string, props: { name?: ReactNode; detail?: ReactNode; held?: string; remove?: { label: string; onRemove: () => void }; setUp?: ReactNode } = {}) => {
     const isLocked = locked === rule.match
-    const signInHeld = onlyOwn && rule.match !== 'own' ? onlyOwnId : undefined
     return (
       <ChoiceRow<Choice>
         key={rule.match}
@@ -174,10 +181,10 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         name={props.name}
         detail={props.detail}
         value={props.held === undefined ? choiceOf(rule) : 'off'}
-        options={(['signIn', 'add', 'off'] as const).map((value) => ({ value, label: labels[value], disabled: value === 'signIn' && signInHeld !== undefined }))}
+        options={(['signIn', 'add', 'off'] as const).map((value) => ({ value, label: labels[value] }))}
         disabled={busy || props.held !== undefined}
         invalid={isLocked}
-        describedBy={[props.held ?? signInHeld, isLocked ? lockedId : undefined].filter(Boolean).join(' ') || undefined}
+        describedBy={[props.held, isLocked ? lockedId : undefined].filter(Boolean).join(' ') || undefined}
         remove={props.remove}
         below={
           <>
@@ -206,7 +213,8 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   }
 
   const message = problem === null ? null : t(problem === 'invalid' ? 'admin.patterns.invalid' : problem === 'own' ? 'admin.access.ownAlready' : 'admin.access.duplicate')
-  const onlyOwnReason = bundled === false ? t('admin.access.noOwnDomains') : undefined
+  const noOrganization = bundled === false ? t('admin.access.noOwnDomains') : undefined
+  const setByExceptions = <p className="text-[0.8rem] text-muted-foreground">{t('admin.access.setByExceptions')}</p>
 
   return (
     <form
@@ -220,28 +228,45 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     >
       <LeaveGuard dirty={dirty && !busy} />
       <SettingCard id={id} anchor="access" title={title} error={serverMatch === null ? error : null} footer={<SaveButton busy={busy} dirty={dirty} reason={reason} />} bare>
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-              <span id={onlyOwnId} className="font-medium">
-                {t('admin.access.onlyOwn')}
-              </span>
-              {onlyOwnReason !== undefined && (
-                <span id={`${onlyOwnId}-why`} className="text-[0.8rem] text-muted-foreground">
-                  {onlyOwnReason}
-                </span>
-              )}
-            </div>
-            <Switch
-              checked={onlyOwn && own !== undefined}
-              disabled={busy || own === undefined}
-              aria-labelledby={onlyOwnId}
-              aria-describedby={onlyOwnReason === undefined ? undefined : `${onlyOwnId}-why`}
-              onCheckedChange={chooseOnlyOwn}
-            />
-          </div>
+        <AnswerGroup<SignInAnswer>
+          question={t('admin.access.signInQuestion')}
+          value={signIn}
+          disabled={busy}
+          options={[
+            { value: 'organization', label: t('admin.access.answer.organization'), detail: t('admin.access.answer.organizationDetail'), unavailable: noOrganization },
+            { value: 'listed', label: t('admin.access.answer.listed'), detail: t('admin.access.answer.listedDetail') },
+            { value: 'anyone', label: t('admin.access.answer.anyone'), detail: t('admin.access.answer.anyoneDetail') },
+          ]}
+          onChoose={answerSignIn}
+        >
+          {signIn === null && setByExceptions}
+          {signIn === 'anyone' && <Notice tone="warning">{t('admin.access.anyoneWarning')}</Notice>}
+          {kept !== null && (
+            <p role="status" className="text-[0.8rem] text-muted-foreground">
+              {t('admin.access.keptYou', { address: kept })}
+            </p>
+          )}
+          {builtInLocked && (
+            <p id={lockedId} className="text-sm text-destructive">
+              {t('admin.access.locksYouOut', { address: address ?? '' })}
+            </p>
+          )}
+        </AnswerGroup>
+
+        <AnswerGroup<AddAnswer>
+          question={t('admin.access.addQuestion')}
+          value={adds}
+          disabled={busy}
+          options={[
+            { value: 'any', label: t('admin.access.answer.any'), detail: t('admin.access.answer.anyDetail') },
+            { value: 'organization', label: t('admin.access.answer.ownOnly'), unavailable: noOrganization },
+            { value: 'nothing', label: t('admin.access.answer.nothing'), detail: t('admin.access.answer.nothingDetail') },
+          ]}
+          onChoose={answerAdd}
+        >
+          {adds === null && setByExceptions}
           {ownLists.length > 0 && (
-            <p className="text-sm">
+            <p className="text-[0.8rem]">
               <span className="text-muted-foreground">{t('admin.access.ownListsAt')}</span>{' '}
               {ownLists.map((domain, index) => (
                 <Fragment key={domain}>
@@ -253,51 +278,51 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
               ))}
             </p>
           )}
-        </div>
+        </AnswerGroup>
 
         {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
-        <AccessGroup title={t('admin.access.services')}>
-          {larger.map(serviceRow)}
-          {smaller.length > 0 && (
-            <li className="py-2 ps-2">
-              <Disclosure
-                defaultOpen={!following}
-                label={
-                  <>
-                    {smaller.map(({ service }) => SERVICE_NAME[service]).join(', ')}
-                    {following && <span className="font-normal"> · {t('admin.access.followsEverythingElse')}</span>}
-                  </>
-                }
-              >
-                <ul className="-ms-2 flex flex-col divide-y">{smaller.map(serviceRow)}</ul>
-              </Disclosure>
-            </li>
-          )}
-        </AccessGroup>
-
-        <AccessGroup title={t('admin.settings.access.entries')} hint={t('admin.access.patternsHint')}>
-          {patterns.map((rule) =>
-            row(rule, rule.match, {
-              name: <EntryName match={rule.match} />,
-              // Kept from before; adding it again is refused, and Remove clears it.
-              detail: ownDomains.includes(rule.match.toLowerCase()) ? t('admin.access.ownAlready') : undefined,
-              remove: { label: t('admin.patterns.remove', { value: rule.match }), onRemove: () => change((previous) => previous.filter((item) => item.match !== rule.match)) },
-            }),
-          )}
-          {rest !== undefined && row(rest, t('admin.access.everythingElse'))}
-        </AccessGroup>
-        <EntryField
-          label={t('admin.access.add')}
-          placeholder={PLAIN_EXAMPLE}
-          value={draft}
-          problem={message}
-          disabled={busy}
-          onChange={(value) => {
-            setDraft(value)
-            setProblem(null)
-          }}
-          onAdd={add}
-        />
+        <Disclosure
+          open={open}
+          onOpenChange={setOpen}
+          label={
+            <>
+              {t('admin.access.exceptions')}
+              {count > 0 && <span className="font-normal tabular-nums"> · {count}</span>}
+            </>
+          }
+        >
+          <div className="flex flex-col gap-6 pt-2">
+            <p className="text-[0.8rem] text-muted-foreground">{t('admin.access.exceptionsHint')}</p>
+            <div className="flex flex-col">
+            <AccessGroup level="h3" title={t('admin.settings.access.entries')}>
+              {patterns.map((rule) =>
+                row(rule, rule.match, {
+                  name: <EntryName match={rule.match} />,
+                  // Kept from before; adding it again is refused, and Remove clears it.
+                  detail: ownDomains.includes(rule.match.toLowerCase()) ? t('admin.access.ownAlready') : undefined,
+                  remove: { label: t('admin.patterns.remove', { value: rule.match }), onRemove: () => change((previous) => previous.filter((item) => item.match !== rule.match)) },
+                }),
+              )}
+              {patterns.length === 0 && <li className="py-3 text-sm text-muted-foreground">{t('admin.access.noEntries')}</li>}
+            </AccessGroup>
+            <EntryField
+              label={t('admin.access.add')}
+              placeholder={PLAIN_EXAMPLE}
+              value={draft}
+              problem={message}
+              disabled={busy}
+              onChange={(value) => {
+                setDraft(value)
+                setProblem(null)
+              }}
+              onAdd={add}
+            />
+            </div>
+            <AccessGroup level="h3" title={t('admin.access.services')}>
+              {services.map(serviceRow)}
+            </AccessGroup>
+          </div>
+        </Disclosure>
       </SettingCard>
     </form>
   )
