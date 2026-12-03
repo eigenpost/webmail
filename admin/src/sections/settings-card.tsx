@@ -79,7 +79,7 @@ export function SettingCard({
   )
   if (bare) {
     return (
-      <section id={anchor} aria-label={title} className="flex scroll-mt-6 flex-col gap-4">
+      <section id={anchor} aria-label={title} className="flex scroll-mt-6 flex-col gap-6">
         {children}
         {failure}
         {footer !== undefined && <div className="flex flex-wrap items-center gap-2">{footer}</div>}

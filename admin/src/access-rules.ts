@@ -101,3 +101,10 @@ export function decide(rules: readonly AccessRule[], address: string, use: 'sign
   }
   return best === null ? null : { index: best.index, allowed: best.allowed }
 }
+
+/** Whether a rule is one every value has (your domains, a service, Everything else) rather than an entry added. */
+export const isBuiltIn = (match: string) => match === 'own' || match === '*' || match.startsWith('service:')
+export const serviceMatch = (service: ExternalService) => `service:${service}`
+
+/** What an address or domain entry looks like. */
+export const PLAIN_EXAMPLE = 'example.com, *.example.org, alice@example.net'

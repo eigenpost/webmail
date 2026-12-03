@@ -158,7 +158,7 @@ function AdminNote({ text }: { text: string }) {
  * What going without a provider's sign-in page costs, and Set up now: Microsoft's accounts can't be used at all,
  * Google's only with app passwords. Without `onSetUp` the server doesn't offer the set-up, and Set up now says so.
  */
-function SetUpLine({ provider, id, onSetUp }: { provider: SignInProvider; id: string; onSetUp?: () => void }) {
+export function SetUpLine({ provider, id, onSetUp }: { provider: SignInProvider; id: string; onSetUp?: () => void }) {
   const t = useT()
   return (
     <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">

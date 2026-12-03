@@ -5,7 +5,7 @@
  * dark mode, icons, custom colours and the language folded until wanted; a live preview beside it. One
  * Save keeps all of it. Making a brand apply to something takes it from any other.
  */
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { PlusIcon } from 'lucide-react'
 import { ApiError, createBrand, deleteBrand, getSettings, listBrands, listUsers, setBrandAssignments, updateBrand } from '@imapio/api'
@@ -22,6 +22,7 @@ import { useNotify } from '@imapio/ui/lib/notify'
 import { cn } from '@imapio/ui/lib/utils'
 import { BrandCard, BrandFileField, ColourField, FoldCard, ModePreview, type PreviewPage } from '@/brand-fields'
 import { DEFAULT_RADIUS, DEFAULT_SURFACES, HEX, MIN_TEXT_CONTRAST, accentReads, contrast, paletteFor, textOn, type BrandMode, type SurfaceKey } from '@/brand-colors'
+import { useLeaveGuard } from '@/use-leave-guard'
 import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Page, PageHeader, Segmented } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, RowMenu } from '@/data-table'
 import { ChipPicker } from '@/chip-picker'
@@ -310,37 +311,6 @@ async function storedFile(url: string, name: string): Promise<File> {
   return new File([blob], name, { type: blob.type })
 }
 
-/** Leaving with unsaved changes asks first: closing the tab, and following a link inside the app. */
-function useLeaveGuard(dirty: boolean, onLink: (to: string) => void) {
-  const onLinkRef = useRef(onLink)
-  useEffect(() => {
-    onLinkRef.current = onLink
-  })
-  useEffect(() => {
-    if (!dirty) return
-    function beforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault()
-    }
-    function click(event: MouseEvent) {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-      const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null
-      if (!(anchor instanceof HTMLAnchorElement) || anchor.target === '_blank' || anchor.hasAttribute('download')) return
-      const url = new URL(anchor.href)
-      if (url.origin !== window.location.origin) return
-      if (url.pathname === window.location.pathname && url.search === window.location.search) return
-      // Caught before the router sees it; the dialog follows the link if asked to.
-      event.preventDefault()
-      event.stopPropagation()
-      onLinkRef.current(url.pathname + url.search + url.hash)
-    }
-    window.addEventListener('beforeunload', beforeUnload)
-    document.addEventListener('click', click, true)
-    return () => {
-      window.removeEventListener('beforeunload', beforeUnload)
-      document.removeEventListener('click', click, true)
-    }
-  }, [dirty])
-}
 
 type Fold = 'dark' | 'icons' | 'colours' | 'more'
 
