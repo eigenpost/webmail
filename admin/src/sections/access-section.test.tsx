@@ -79,13 +79,13 @@ describe('Accounts: who may use this webmail', () => {
     vi.mocked(putSetting).mockImplementation(async (_key, value) => ({ value, source: 'dashboard', fileSet: false }) as never)
   })
 
-  it('asks who signs in and what they add, warns about Anyone, and lists only what differs', async () => {
+  it('asks who signs in and what can be added, warns about Anyone, and lists only what differs', async () => {
     vi.mocked(getSettings).mockResolvedValue({ ...settings(), access: access([{ match: 'alice@example.net', signIn: false, addAccount: true }]) })
     renderPage(<AccessSection />, '/settings/access')
     expect(await screen.findByRole('radio', { name: 'Anyone' })).toBeChecked()
     expect(screen.getByRole('alert')).toHaveTextContent('private network')
     expect(screen.getByRole('radio', { name: 'Any mail account' })).toBeChecked()
-    expect(screen.queryByRole('checkbox', { name: /What accounts can they add\?/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /What accounts can be added\?/ })).not.toBeInTheDocument()
     expect(removeOf('Google')).not.toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'Set up now' })).toHaveAttribute('href', '/sign-in-providers#microsoft')
   })
