@@ -24,7 +24,7 @@ beforeEach(() => {
 })
 
 describe('Admin shell: the sidebar', () => {
-  it('groups the sections under Mail, People, Server, Appearance and Settings, Overview first', async () => {
+  it('groups the sections under Mail, Users, Server, Appearance and Settings, Overview first', async () => {
     renderApp('/')
     const nav = await screen.findByRole('navigation', { name: 'Administration' })
     const links = within(nav).getAllByRole('link').map((link) => link.textContent)
@@ -46,7 +46,9 @@ describe('Admin shell: the sidebar', () => {
       'Admin app',
       'Keys',
     ])
-    for (const group of ['People', 'Server', 'Appearance', 'Settings']) {
+    // Users is a group and the page under it.
+    expect(within(nav).getAllByText('Users')).toHaveLength(2)
+    for (const group of ['Server', 'Appearance', 'Settings']) {
       expect(within(nav).getByText(group)).toBeInTheDocument()
     }
   })
