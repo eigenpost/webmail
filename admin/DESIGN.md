@@ -29,6 +29,8 @@ boxed one by one. Cards are the shadcn `Card` (the same radius, a ring instead o
 
 - **Save bar.** A setting's Save sits in a sticky bar at its foot, with a `border-t` on the surface it is in:
   `bg-card` inside a card, `bg-background` on a bare page. It never takes a darker colour than its surface.
+  It is the last thing in its setting, and while stuck it sits on the window's bottom edge (past the page
+  padding), so nothing ever shows below it.
 - **Dialog and wizard footers** are shadcn's `bg-muted/50` band. That band is only for footers.
 - **Values to copy** (a redirect address, a scope, a DNS record) are `CopyList` rows: `bg-muted/60`,
   monospace, with a `CopyButton`. They are values to copy, not a list to edit.
