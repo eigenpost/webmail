@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"testing"
 
@@ -18,12 +19,12 @@ import (
 // A registration kept in Postgres with its secret sealed, read back by a new
 // store as after a restart.
 func TestPostgresSettings_Integration(t *testing.T) {
-	url := os.Getenv("IMAPIO_TEST_DATABASE_URL")
-	if url == "" {
+	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	if dbURL == "" {
 		t.Skip("IMAPIO_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
+	pool, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,10 @@ func TestPostgresSettings_Integration(t *testing.T) {
 	keys := secretstest.Keyring(t)
 	open := func() (*Store, *Set) {
 		set := NewSet(nil)
-		s := NewStore(file, keys, set, WithTestEndpoint(func(name, _ string) string { return srv.URL + "/" + name + "/token" }))
+		s := NewStore(file, keys, set, WithTestEndpoint(func(name, tenant string) string {
+			// The fake answers only in the directory the app lives in, as Microsoft does.
+			return srv.URL + "/" + name + "/token?tenant=" + url.QueryEscape(tenant)
+		}))
 		if err := s.Open(ctx, &PostgresSettings{Pool: pool}); err != nil {
 			t.Fatal(err)
 		}
