@@ -42,7 +42,7 @@ describe('Activity', () => {
     vi.mocked(listActivity).mockResolvedValue({ entries: [entry(1, 'domain.add', 'example.org')], next: null })
     renderPage(<ActivitySection />, '/activity')
     await screen.findByRole('table', { name: 'Activity' })
-    const person = screen.getByRole('combobox', { name: 'Person, Everyone' })
+    const person = screen.getByRole('combobox', { name: 'Who, Everyone' })
     await waitFor(() => expect(person).not.toBeDisabled())
     await user.click(person)
     await user.click(await screen.findByRole('option', { name: 'bob@example.org' }))

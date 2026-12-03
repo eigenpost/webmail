@@ -9,9 +9,9 @@
  * this server of the host itself.
  */
 import { useState } from 'react'
-import { PlusIcon } from 'lucide-react'
+import { GlobeIcon, PlusIcon } from 'lucide-react'
 import type { PublicAddresses } from '@imapio/api/types'
-import { PatternList } from '@/pattern-list'
+import { EntryField, EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
 import { RecordList } from '@/sections/domain-health'
 import { Button } from '@imapio/ui/components/button'
 import { ConfirmDialog, StatusBadge } from '@/sections/admin-shared'
@@ -24,7 +24,7 @@ export function AdminHostsField({
   hosts,
   rules,
   onChange,
-  disabled,
+  disabled = false,
 }: {
   hosts: string[]
   rules: HostRules
@@ -32,19 +32,33 @@ export function AdminHostsField({
   disabled?: boolean
 }) {
   const t = useT()
+  const [draft, setDraft] = useState('')
   const here = currentHost()
-  const offerHere = validFor(rules)(here) && !hosts.includes(here) && !rules.webmailHosts.includes(here)
+  const valid = validFor(rules)
+  const offerHere = valid(here) && !hosts.includes(here) && !rules.webmailHosts.includes(here)
+  const typed = draft.trim().toLowerCase()
+  const taken = hosts.includes(typed)
+  const entry = (host: string): ListEntry => ({ key: host, label: host, name: <EntryName match={host} />, icon: GlobeIcon, detail: host === here ? t('admin.hosts.thisPage') : undefined })
+  const title = t('admin.hosts.listName')
   return (
     <div className="flex flex-col gap-2">
-      <PatternList
-        label={t('admin.hosts.names')}
-        values={hosts}
-        onChange={onChange}
-        valid={validFor(rules)}
-        invalidText={rules.bundled ? t('admin.patterns.invalidHost') : t('admin.patterns.invalidAdminHost')}
-        marked={here}
-        markLabel={t('admin.hosts.thisPage')}
+      <EntryList
+        title={title}
+        entries={hosts.map(entry)}
         disabled={disabled}
+        onRemove={(host) => onChange(hosts.filter((item) => item !== host))}
+        field={
+          <EntryField
+            label={title}
+            placeholder={t('admin.hosts.placeholder')}
+            value={draft}
+            choices={typed === '' || taken || !valid(typed) ? [] : [entry(typed)]}
+            none={t(taken ? 'admin.access.duplicate' : rules.bundled ? 'admin.patterns.invalidHost' : 'admin.patterns.invalidAdminHost')}
+            disabled={disabled}
+            onChange={setDraft}
+            onPick={(host) => onChange([...hosts, host])}
+          />
+        }
       />
       {offerHere && (
         <Button

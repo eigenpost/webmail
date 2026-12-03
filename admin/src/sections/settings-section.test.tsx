@@ -99,7 +99,7 @@ describe('Settings: the cards', () => {
   it('puts the cards on the Access, Assistants, Mail and Admin app pages', async () => {
     for (const [page, title, cards] of [
       ['access', 'Access', ['Who may use this webmail']],
-      ['assistants', 'Assistants', ['Who may connect']],
+      ['assistants', 'Assistants', ['Assistants']],
       ['mail', 'Mail', ['Webmail address', 'Emails Imapio sends', 'Mail servers']],
       ['adminApp', 'Admin app', ['Addresses']],
     ] as const) {
@@ -123,12 +123,12 @@ describe('Settings: the cards', () => {
   it('enables Save only once the card changed, then saves its value', async () => {
     const user = setup()
     render({ page: 'assistants' })
-    const assistants = await card('Who may connect')
+    const assistants = await card('Assistants')
     const unchanged = within(assistants).getByRole('button', { name: 'Save' })
     expect(unchanged).toHaveAttribute('aria-disabled', 'true')
     expect(unchanged).toHaveAccessibleDescription('No changes')
-    await user.click(within(assistants).getByRole('button', { name: 'Add exceptions' }))
-    await user.type(within(assistants).getByRole('textbox', { name: 'Add to Except, Who may connect' }), 'example.net{Enter}')
+    await user.click(within(assistants).getByRole('checkbox', { name: 'Who can connect assistants? Blocklist' }))
+    await user.type(within(assistants).getByRole('combobox', { name: 'Blocklist: domain or address' }), 'example.net{Enter}')
     const save = within(assistants).getByRole('button', { name: 'Save' })
     expect(save).not.toHaveAttribute('aria-disabled')
     await user.click(save)
@@ -138,21 +138,22 @@ describe('Settings: the cards', () => {
   it('refuses an entry that is not a domain, a *.domain or an address', async () => {
     const user = setup()
     render({ page: 'assistants' })
-    const assistants = await card('Who may connect')
-    await user.click(within(assistants).getByRole('button', { name: 'Add exceptions' }))
-    await user.type(within(assistants).getByRole('textbox', { name: 'Add to Except, Who may connect' }), 'not_a_domain{Enter}')
-    expect(within(assistants).getByRole('alert')).toHaveTextContent('Use a domain, *.domain or an address.')
-    expect(within(assistants).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
+    const assistants = await card('Assistants')
+    await user.click(within(assistants).getByRole('checkbox', { name: 'Who can connect assistants? Blocklist' }))
+    await user.type(within(assistants).getByRole('combobox', { name: 'Blocklist: domain or address' }), 'not_a_domain')
+    expect(await screen.findByText('Use a domain, *.domain or an address.')).toBeInTheDocument()
+    // The open list hides the rest of the page from screen readers until it closes.
+    expect(within(assistants).getByRole('button', { name: 'Save', hidden: true })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('turns assistants off with No one', async () => {
     const user = setup()
     render()
-    const assistants = await card('Who may connect')
+    const assistants = await card('Assistants')
     await user.click(within(assistants).getByRole('radio', { name: 'No one' }))
-    expect(within(assistants).queryByRole('button', { name: 'Add exceptions' })).not.toBeInTheDocument()
-    await user.click(within(assistants).getByRole('radio', { name: 'Anyone who may sign in' }))
-    expect(within(assistants).getByRole('radio', { name: 'Anyone who may sign in' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(assistants).queryByRole('checkbox', { name: 'Who can connect assistants? Blocklist' })).not.toBeInTheDocument()
+    await user.click(within(assistants).getByRole('radio', { name: 'Anyone who can sign in' }))
+    expect(within(assistants).getByRole('radio', { name: 'Anyone who can sign in' })).toBeChecked()
     await user.click(within(assistants).getByRole('radio', { name: 'No one' }))
     expect(within(assistants).getByText('Connected assistants will be refused')).toBeInTheDocument()
     await user.click(within(assistants).getByRole('button', { name: 'Save' }))
@@ -264,8 +265,8 @@ describe('Settings: the admin app’s addresses', () => {
     const user = setup()
     render()
     const hosts = await card('Addresses')
-    expect(within(hosts).getByRole('list', { name: 'Addresses' })).toHaveTextContent('admin.example.orgThis page')
-    await user.type(within(hosts).getByRole('textbox', { name: 'Add to Addresses' }), 'panel.example.org{Enter}')
+    expect(within(hosts).getByRole('region', { name: 'Admin app addresses' })).toHaveTextContent('admin.example.orgThis page')
+    await user.type(within(hosts).getByRole('combobox', { name: 'Admin app addresses' }), 'panel.example.org{Enter}')
     await user.click(within(hosts).getByRole('button', { name: 'Remove admin.example.org' }))
     await user.click(within(hosts).getByRole('button', { name: 'Save' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Leave out admin.example.org?' })
@@ -289,7 +290,8 @@ describe('Settings: the admin app’s addresses', () => {
     const user = setup()
     render()
     const hosts = await card('Addresses')
-    await user.type(within(hosts).getByRole('textbox', { name: 'Add to Addresses' }), 'panel.example.org admin.localhost{Enter}')
+    await user.type(within(hosts).getByRole('combobox', { name: 'Admin app addresses' }), 'panel.example.org{Enter}')
+    await user.type(within(hosts).getByRole('combobox', { name: 'Admin app addresses' }), 'admin.localhost{Enter}')
     const records = within(hosts).getByRole('region', { name: 'DNS records' })
     expect(within(records).getAllByRole('listitem')).toHaveLength(1)
     expect(records).toHaveTextContent('panel.example.org')
