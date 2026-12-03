@@ -3,28 +3,7 @@
  * pages of one domain, under `/domains/:domain/`. The top bar's trail is worked out here too.
  */
 import type { ComponentType } from 'react'
-import {
-  ActivityIcon,
-  AtSignIcon,
-  BotIcon,
-  FingerprintIcon,
-  GlobeIcon,
-  ImportIcon,
-  InboxIcon,
-  KeyRoundIcon,
-  KeySquareIcon,
-  LayoutDashboardIcon,
-  LogInIcon,
-  MailCheckIcon,
-  MailIcon,
-  PaletteIcon,
-  SendHorizontalIcon,
-  ShieldCheckIcon,
-  ListChecksIcon,
-  UsersIcon,
-  type LucideIcon,
-  UserCheckIcon,
-} from 'lucide-react'
+import { ActivityIcon, AtSignIcon, BanIcon, BotIcon, FingerprintIcon, GlobeIcon, ImportIcon, InboxIcon, KeyRoundIcon, KeySquareIcon, LayoutDashboardIcon, ListChecksIcon, LogInIcon, MailCheckIcon, MailIcon, PaletteIcon, SendHorizontalIcon, ShieldCheckIcon, UserCheckIcon, UsersIcon, type LucideIcon } from 'lucide-react'
 import type { TranslationKey } from '@/i18n'
 import { DOMAIN_HOME } from '@/domains-state'
 import { ActivitySection } from '@/sections/activity-section'
@@ -40,6 +19,7 @@ import { OutgoingSection } from '@/sections/outgoing-section'
 import { OverviewSection } from '@/sections/overview-section'
 import { UsersSection } from '@/sections/users-section'
 import { AccessSection } from '@/sections/access-section'
+import { BlocklistSection } from '@/sections/blocklist-section'
 import { SignInsSection } from '@/sections/sign-ins-section'
 import { SignInProvidersSection } from '@/sections/sign-in-providers-section'
 import { AdminAppSettingsSection, AssistantsSettingsSection, MailSettingsSection } from '@/sections/settings-section'
@@ -95,6 +75,7 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
     label: 'admin.section.settings',
     sections: [
       { path: 'settings/access', label: 'admin.section.access', icon: KeyRoundIcon, Component: AccessSection },
+      { path: 'settings/blocklist', label: 'admin.section.blocklist', icon: BanIcon, Component: BlocklistSection },
       { path: 'settings/assistants', label: 'admin.settings.assistants.title', icon: BotIcon, Component: AssistantsSettingsSection },
       { path: 'settings/mail', label: 'admin.settings.group.mail', icon: MailIcon, Component: MailSettingsSection },
       { path: 'settings/admin-app', label: 'admin.settings.group.adminApp', icon: ShieldCheckIcon, Component: AdminAppSettingsSection },

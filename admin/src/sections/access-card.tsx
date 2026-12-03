@@ -2,8 +2,9 @@
  * Who may use this webmail, as two plain questions: who can sign in, and what accounts they can add. Each answer
  * sets your organization's row and Everything else (see access-answers); under each question one list names what
  * differs from its answer. Who signs in offers the organization with people listed beside it as an answer of its
- * own, and Only people you list; either shows the people listed. Anyone, and the add question, offer a list as an
- * option to tick. An address, a domain, or a service by name
+ * own, and Only people you list; either shows the people listed. The add question's narrower answers offer an
+ * allowlist to tick. Blocking is the Blocklist page's; what older rules refuse for one question still shows here
+ * while it holds something. An address, a domain, or a service by name
  * goes on a list; a service also covers the domains it hosts. These are the defaults: a domain's own page can change
  * what its people add and where they sign in, and the page says so.
  *
@@ -185,14 +186,18 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     />
   )
 
-  /** A question's allowlist or blocklist, whichever its answer leaves room for, as an option to tick. */
+  /**
+   * A question's allowlist, as an option to tick; or, under an answer letting everyone in, what an older rule refuses
+   * for this question alone, shown only while it holds something: new refusals go on the Blocklist.
+   */
   const option = (on: ListField, blocks: boolean) => {
-    const name = t(blocks ? 'admin.access.list.blocklist' : 'admin.access.list.allowlist')
+    if (blocks && entries(on).length === 0) return null
+    const name = t(blocks ? 'admin.access.list.refused' : 'admin.access.list.allowlist')
     return (
       <ListOption
         key={`${on}-${blocks}`}
         name={name}
-        detail={t(blocks ? 'admin.access.list.blocklistDetail' : 'admin.access.list.allowlistDetail')}
+        detail={t(blocks ? 'admin.access.list.refusedDetail' : 'admin.access.list.allowlistDetail')}
         count={entries(on).length}
         disabled={busy}
         onClear={() => {
@@ -232,7 +237,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         event.preventDefault()
         // An address or domain an answer has made say the same as Everything else changes nothing: it goes.
         const kept = rules.filter((rule) => isBuiltIn(rule.match) || rest === undefined || rule.signIn !== rest.signIn || rule.addAccount !== rest.addAccount)
-        if (dirty && reason === undefined) void save({ rules: kept, domains: setting.value.domains ?? [] })
+        if (dirty && reason === undefined) void save({ rules: kept, domains: setting.value.domains ?? [], blocklist: setting.value.blocklist ?? [] })
       }}
     >
       <LeaveGuard dirty={dirty && !busy} />

@@ -40,6 +40,7 @@ describe('Admin shell: the sidebar', () => {
       'Activity',
       'Brands',
       'Access',
+      'Blocklist',
       'Assistants',
       'Mail',
       'Admin app',

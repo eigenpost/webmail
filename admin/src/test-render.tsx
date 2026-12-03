@@ -51,7 +51,7 @@ export function externalAccounts(rest: Partial<ExternalAccountsSetting['services
 export function access(patterns: AccessRule[] = []): Setting<AccessSetting> {
   const both = (match: string): AccessRule => ({ match, signIn: true, addAccount: true })
   const services = ['google', 'microsoft', 'yahoo', 'icloud', 'fastmail', 'zoho', 'aol', 'gmx'].map((service) => both(`service:${service}`))
-  return { value: { rules: [both('own'), ...services, ...patterns, both('*')], domains: [] }, source: 'default', fileSet: false }
+  return { value: { rules: [both('own'), ...services, ...patterns, both('*')], domains: [], blocklist: [] }, source: 'default', fileSet: false }
 }
 
 /** The answers behind sign-in: setup done, an administrator signed in, the app's information, domains. */

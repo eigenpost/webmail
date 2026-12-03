@@ -108,7 +108,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
     const entry: AccessDomain = { domain: domain.domain, signInAt, add }
     // A domain with nothing of its own is left out, as if never set.
     const kept = signInAt.length === 0 && add === null ? [] : [entry]
-    void save({ rules: setting.value.rules, domains: [...others, ...kept] })
+    void save({ rules: setting.value.rules, domains: [...others, ...kept], blocklist: setting.value.blocklist ?? [] })
   }
 
   // Microsoft accounts can't connect at all until its sign-in is set up; until the providers are known, nothing is said.
@@ -294,7 +294,7 @@ function AddList({
   const [problem, setProblem] = useState<EntryProblem>(null)
   const rest = rules.find((rule) => rule.match === '*')
   const blocks = rest?.addAccount === true
-  const title = t(blocks ? 'admin.access.list.blocklist' : 'admin.access.list.allowlist')
+  const title = t(blocks ? 'admin.access.list.refused' : 'admin.access.list.allowlist')
 
   function add() {
     if (draft.trim() === '') {
@@ -329,7 +329,7 @@ function AddList({
     <ListOption
       key={String(blocks)}
       name={title}
-      detail={t(blocks ? 'admin.access.list.blocklistDetail' : 'admin.access.list.allowlistDetail')}
+      detail={t(blocks ? 'admin.access.list.refusedDetail' : 'admin.access.list.allowlistDetail')}
       count={entries.length}
       disabled={busy}
       onClear={() => {

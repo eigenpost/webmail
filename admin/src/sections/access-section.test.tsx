@@ -13,6 +13,7 @@ import { ApiError, deleteProvider, getSettings, listAccounts, listDomains, listP
 import type { AccessSetting, AdminProvider, OperatorSettings } from '@imapio/api/types'
 import { ADMIN_ADDRESS, access, domain, externalAccounts, renderPage } from '@/test-render'
 import { AccessSection } from '@/sections/access-section'
+import { BlocklistSection } from '@/sections/blocklist-section'
 import { SignInProvidersSection } from '@/sections/sign-in-providers-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
@@ -99,9 +100,9 @@ describe('Accounts: who may use this webmail', () => {
     expect(await screen.findByRole('radio', { name: 'Anyone' })).toBeChecked()
     expect(screen.getByRole('alert')).toHaveTextContent('private network')
     expect(screen.getByRole('radio', { name: 'Any mail account' })).toBeChecked()
-    expect(screen.getByRole('region', { name: 'Who can sign in? Blocklist' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Who can sign in? Refused' })).toBeInTheDocument()
     expect(removeOf('alice@example.net')).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: 'What accounts can they add? Blocklist' })).not.toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: /What accounts can they add\?/ })).not.toBeInTheDocument()
     expect(removeOf('Google')).not.toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'Set up now' })).toHaveAttribute('href', '/sign-in-providers#microsoft')
   })
@@ -144,25 +145,25 @@ describe('Accounts: who may use this webmail', () => {
     expect(sent().rules.map((rule) => rule.match).slice(-2)).toEqual([ADMIN_ADDRESS, '*'])
   })
 
-  it('keeps out an address or a service by name, refuses one twice or your own domain, and removes it', async () => {
+})
+
+describe('Blocklist', () => {
+  it('blocks an address or a service by name, refuses one twice, removes it, and saves the rules unchanged', async () => {
     const user = setup()
-    renderPage(<AccessSection />, '/settings/access')
-    const field = await fieldOf('Who can sign in? Blocklist')
+    renderPage(<BlocklistSection />, '/settings/blocklist')
+    await screen.findByRole('region', { name: 'Blocked' })
+    const field = await fieldOf('Blocked')
     await user.type(field, 'Example.NET{Enter}')
     expect(removeOf('example.net')).toBeInTheDocument()
     await user.type(field, 'example.net{Enter}')
     expect(screen.getAllByRole('alert').at(-1)).toHaveTextContent('Already in the list')
     await user.clear(field)
-    await user.type(field, 'example.org{Enter}')
-    expect(screen.getAllByRole('alert').at(-1)).toHaveTextContent('Already one of your domains')
-    await user.clear(field)
     await user.type(field, 'google{Enter}')
     expect(removeOf('Google')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
-    const rules = sent().rules
-    expect(rules.find((rule) => rule.match === 'example.net')).toEqual({ match: 'example.net', signIn: false, addAccount: true })
-    expect(rules.find((rule) => rule.match === 'service:google')?.signIn).toBe(false)
+    expect(sent().blocklist).toEqual(['example.net', 'service:google'])
+    expect(sent().rules).toEqual(access().value.rules)
     await user.click(removeOf('example.net') as HTMLElement)
     expect(removeOf('example.net')).not.toBeInTheDocument()
   })
@@ -170,8 +171,9 @@ describe('Accounts: who may use this webmail', () => {
   it('holds an entry that would sign the administrator out, saying so', async () => {
     const user = setup()
     vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
-    renderPage(<AccessSection />, '/settings/access')
-    await user.type(await fieldOf('Who can sign in? Blocklist'), `${ADMIN_ADDRESS}{Enter}`)
+    renderPage(<BlocklistSection />, '/settings/blocklist')
+    await screen.findByRole('region', { name: 'Blocked' })
+    await user.type(await fieldOf('Blocked'), `${ADMIN_ADDRESS}{Enter}`)
     expect(await screen.findByText(`This would sign you out (${ADMIN_ADDRESS})`)).toBeInTheDocument()
     const save = screen.getByRole('button', { name: 'Save' })
     expect(save).toHaveAttribute('aria-disabled', 'true')
