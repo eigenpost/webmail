@@ -1,7 +1,7 @@
 /**
- * The pieces Accounts and a domain's Access page share, so the two read as one tool: a group's heading, a row with
- * its one choice, what a service row covers (and its set-up line), the field adding an address or domain, and the
- * leave guard both pages ask before unsaved changes go.
+ * The pieces Accounts and a domain's Access page share, so the two read as one tool: a question and its answers,
+ * a row with its one choice, what a service row covers (and its set-up line), the field adding an address or
+ * domain, and the leave guard both pages ask before unsaved changes go.
  */
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
@@ -14,23 +14,6 @@ import { ConfirmDialog, Segmented } from '@/sections/admin-shared'
 import { SERVICE_ADDRESSES, SERVICE_NAME, isSignInProvider } from '@/access-rules'
 import { useLeaveGuard } from '@/use-leave-guard'
 import { useT } from '@/i18n'
-
-/** A group of rows: its heading (and a short line under it), then the rows. */
-export function AccessGroup({ level = 'h2', title, hint, children }: { level?: 'h2' | 'h3'; title: string; hint?: string; children: ReactNode }) {
-  const id = useId()
-  const Heading = level
-  return (
-    <section aria-labelledby={id} className="flex flex-col">
-      <div className="flex flex-col gap-0.5 pb-2">
-        <Heading id={id} className="text-sm font-semibold">
-          {title}
-        </Heading>
-        {hint !== undefined && <p className="text-[0.8rem] text-muted-foreground">{hint}</p>}
-      </div>
-      <ul className="flex flex-col divide-y border-y">{children}</ul>
-    </section>
-  )
-}
 
 /**
  * One plain question and its answers, one line each with what it means under it. An answer that can't be chosen

@@ -17,7 +17,7 @@ import { AdminLoadError, Disclosure, PageHeader } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { SetUpLine } from '@/sections/outside-accounts'
-import { AccessGroup, AnswerGroup, ChoiceRow, EntryField, EntryName, LeaveGuard, ServiceDetail, type EntryProblem } from '@/sections/access-rows'
+import { AnswerGroup, ChoiceRow, EntryField, EntryName, LeaveGuard, ServiceDetail, type EntryProblem } from '@/sections/access-rows'
 import { EXTERNAL_SERVICES, PLAIN_EXAMPLE, SERVICE_NAME, isBuiltIn, serviceMatch } from '@/access-rules'
 import { addAnswer, applyAdd, type AddAnswer } from '@/access-answers'
 import { useBundled } from '@/app-info-state'
@@ -372,18 +372,18 @@ function AddList({
         </>
       }
     >
-      <div className="flex flex-col gap-6 pt-2">
+      <div className="flex flex-col gap-3 pt-2">
         <p className="text-[0.8rem] text-muted-foreground">{t('admin.access.exceptionsHint')}</p>
         <div className="flex flex-col">
-          <AccessGroup level="h3" title={t('admin.settings.access.entries')}>
+          <ul aria-label={t('admin.access.exceptions')} className="flex flex-col divide-y border-y">
+            {services.map(serviceRow)}
             {patterns.map((rule) =>
               row(rule, rule.match, {
                 name: <EntryName match={rule.match} />,
                 remove: { label: t('admin.patterns.remove', { value: rule.match }), onRemove: () => onChange(rules.filter((item) => item.match !== rule.match)) },
               }),
             )}
-            {patterns.length === 0 && <li className="py-3 text-sm text-muted-foreground">{t('admin.access.noEntries')}</li>}
-          </AccessGroup>
+          </ul>
           <EntryField
             label={t('admin.access.add')}
             placeholder={PLAIN_EXAMPLE}
@@ -397,9 +397,6 @@ function AddList({
             onAdd={add}
           />
         </div>
-        <AccessGroup level="h3" title={t('admin.access.services')}>
-          {services.map(serviceRow)}
-        </AccessGroup>
       </div>
     </Disclosure>
   )
