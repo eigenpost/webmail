@@ -1,7 +1,7 @@
 /**
  * The pieces Accounts and a domain's Access page share, so the two read as one tool: a question and its answers,
- * a row with its one choice, what a service row covers (and its set-up line), the field adding an address or
- * domain, and the leave guard both pages ask before unsaved changes go.
+ * a question's list, what a service on it covers, the field adding to it, and the leave guard both pages ask
+ * before unsaved changes go.
  */
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
@@ -10,7 +10,7 @@ import type { ExternalService } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { ConfirmDialog, Segmented } from '@/sections/admin-shared'
+import { ConfirmDialog } from '@/sections/admin-shared'
 import { SERVICE_ADDRESSES, SERVICE_NAME, isSignInProvider } from '@/access-rules'
 import { useLeaveGuard } from '@/use-leave-guard'
 import { useT } from '@/i18n'
@@ -81,64 +81,56 @@ export function AnswerGroup<A extends string>({
   )
 }
 
-/** One row: its name and what it covers, its one choice beside it (under it when narrow), Remove when it has one. */
-export function ChoiceRow<C extends string>({
-  label,
-  name,
-  detail,
-  value,
-  options,
-  disabled,
-  describedBy,
-  invalid = false,
-  remove,
-  below,
-  onChoose,
-}: {
-  /** The row's name in words, naming its choice. */
+/** One entry on a list: its name, what it covers, and its Remove; under it, why it can't stay, if so. */
+export interface ListEntry {
+  key: string
+  name: ReactNode
+  /** The entry in words, for its Remove's label. */
   label: string
-  /** The row's name as shown, when not `label`. */
-  name?: ReactNode
-  /** Under the name: what the row covers. */
   detail?: ReactNode
-  value: C | null
-  options: ReadonlyArray<{ value: C; label: string; disabled?: boolean }>
-  disabled: boolean
-  describedBy?: string
-  invalid?: boolean
-  /** Removes an entry added here. */
-  remove?: { label: string; onRemove: () => void }
-  /** Under the row: a line saying it would lock someone out, or a set-up. */
-  below?: ReactNode
-  onChoose: (choice: C) => void
-}) {
+  problem?: string
+}
+
+/**
+ * A question's one list: the addresses, domains and services it names, then the field adding one. Its title says
+ * what being on it means under the answer chosen ("Keep out", "Also let in"); an empty list shows the field alone.
+ */
+export function EntryList({ title, entries, disabled, onRemove, field }: { title: string; entries: readonly ListEntry[]; disabled: boolean; onRemove: (key: string) => void; field: ReactNode }) {
+  const t = useT()
+  const id = useId()
   return (
-    <li className="flex flex-col gap-2 py-3">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-        <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5 text-sm">
-          <div className="flex min-w-0 items-center gap-1">
-            <span className="min-w-0 font-medium break-words">{name ?? label}</span>
-            {/* Beside the name, so every row's choice ends at the same edge. */}
-            {remove !== undefined && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11"
-                disabled={disabled}
-                aria-label={remove.label}
-                onClick={remove.onRemove}
-              >
-                <XIcon />
-              </Button>
-            )}
-          </div>
-          {detail !== undefined && <span className="text-[0.8rem] break-words text-muted-foreground">{detail}</span>}
-        </div>
-        <Segmented<C> label={label} value={value} disabled={disabled} invalid={invalid} describedBy={describedBy} options={options} onChange={onChoose} />
-      </div>
-      {below}
-    </li>
+    <section aria-labelledby={id} className="flex flex-col">
+      <h3 id={id} className="pb-2 text-sm font-medium">
+        {title}
+      </h3>
+      {entries.length > 0 && (
+        <ul className="flex flex-col divide-y border-y">
+          {entries.map((entry) => (
+            <li key={entry.key} className="flex flex-col gap-1 py-2.5">
+              <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
+                  <span className="min-w-0 font-medium break-words">{entry.name}</span>
+                  {entry.detail !== undefined && <span className="text-[0.8rem] break-words text-muted-foreground">{entry.detail}</span>}
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11"
+                  disabled={disabled}
+                  aria-label={t('admin.patterns.remove', { value: entry.label })}
+                  onClick={() => onRemove(entry.key)}
+                >
+                  <XIcon />
+                </Button>
+              </div>
+              {entry.problem !== undefined && <p className="text-sm text-destructive">{entry.problem}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {field}
+    </section>
   )
 }
 

@@ -158,11 +158,11 @@ function AdminNote({ text }: { text: string }) {
  * What going without a provider's sign-in page costs, and Set up now: Microsoft's accounts can't be used at all,
  * Google's only with app passwords. Without `onSetUp` the server doesn't offer the set-up, and Set up now says so.
  */
-export function SetUpLine({ provider, id, onSetUp }: { provider: SignInProvider; id: string; onSetUp?: () => void }) {
+export function SetUpLine({ provider, id, onSetUp, text }: { provider: SignInProvider; id: string; onSetUp?: () => void; text?: string }) {
   const t = useT()
   return (
     <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-      <span id={id}>{t(provider === 'microsoft' ? 'admin.access.needsMicrosoft' : 'admin.access.appPasswordsOnly')}</span>
+      <span id={id}>{text ?? t(provider === 'microsoft' ? 'admin.access.needsMicrosoft' : 'admin.access.appPasswordsOnly')}</span>
       <UnavailableIf reason={onSetUp === undefined ? t('admin.providers.unavailable') : undefined}>
         <Button type="button" variant="link" size="xs" className="h-auto p-0 text-xs underline" onClick={onSetUp}>
           {t('admin.access.setUpNow')}
@@ -901,7 +901,7 @@ export function ProviderCard({ settings, reloading, onChanged, reasonId }: { set
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <SetUpLine provider={settings.provider} id={reasonId} onSetUp={() => openWizard('start')} />
+          <SetUpLine provider={settings.provider} id={reasonId} text={t('admin.providers.notSetUp')} onSetUp={() => openWizard('start')} />
           {removable && <span className="ms-auto">{remove}</span>}
         </div>
       )}

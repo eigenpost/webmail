@@ -1,24 +1,23 @@
 /**
- * A domain's Access page, as two questions: where its people may sign in besides its own webmail address, and what
- * accounts they may add. The add answer is Same as Accounts (no list of its own) or one of Accounts' add answers,
- * which gives the domain its own list: that alone decides for its people, even where Accounts says Off. Finer
- * choices, a service or an address or domain, are exceptions folded under it. Both lists are part of the one
- * `access` setting, so a save sends the rules and every other domain back as they are.
+ * A domain's Access page. Its question: what accounts its people may add, Same as Accounts (no list of its own) or
+ * one of Accounts' add answers, which gives the domain its own list: that alone decides for its people, even where
+ * Accounts says otherwise. Under an own answer, one list names what differs from it. Folded below, the webmail
+ * addresses its people may sign in at besides its own, rarely needed. Both are part of the one `access` setting, so
+ * a save sends the rules and every other domain back as they are.
  */
 import { useId, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { XIcon } from 'lucide-react'
 import { getSettings, listProviders } from '@imapio/api'
-import type { AccessAddRule, AccessDomain, AccessSetting, AdminDomain, ExternalService, Setting, SignInProvider } from '@imapio/api/types'
+import type { AccessAddRule, AccessDomain, AccessSetting, AdminDomain, Setting } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { AdminLoadError, Disclosure, PageHeader } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
-import { SetUpLine } from '@/sections/outside-accounts'
-import { AnswerGroup, ChoiceRow, EntryField, EntryName, LeaveGuard, ServiceDetail, type EntryProblem } from '@/sections/access-rows'
-import { EXTERNAL_SERVICES, PLAIN_EXAMPLE, SERVICE_NAME, isBuiltIn, isSignInProvider, serviceMatch } from '@/access-rules'
-import { addAnswer, applyAdd, type AddAnswer } from '@/access-answers'
+import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
+import { LIST_EXAMPLE, SERVICE_NAME, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
+import { addAnswer, addToList, applyAdd, listOf, removeFromList, type AddAnswer } from '@/access-answers'
 import { useBundled } from '@/app-info-state'
 import { isPattern } from '@/patterns'
 import { useDomains, useRouteDomain } from '@/domains-state'
@@ -108,9 +107,9 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
     void save({ rules: setting.value.rules, domains: [...others, ...kept] })
   }
 
-  // Until the providers are known, nothing is held back.
-  const ready = (provider: SignInProvider) => providers.data === null || providers.data.some((item) => item.provider === provider && item.configured)
-  const signInReady = { google: ready('google'), microsoft: ready('microsoft') }
+  // Microsoft accounts can't connect at all until its sign-in is set up; until the providers are known, nothing is said.
+  const microsoftBlocked = providers.data !== null && providers.data.find((item) => item.provider === 'microsoft')?.configured !== true
+  const effective = add === null ? accounts : answer
 
   return (
     <form
@@ -129,30 +128,38 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
         footer={<SaveButton busy={busy} dirty={dirty} reason={pending ? t('admin.access.entryPending') : undefined} />}
         bare
       >
-        <div className="flex flex-col gap-8">
-          <SignInAt domain={domain.domain} own={domain.signInAt} addresses={signInAt} draft={addressDraft} onDraft={setAddressDraft} onChange={setSignInAt} busy={busy} />
+        <AnswerGroup<AddAnswer | 'same'>
+          question={t('admin.domainAccess.addQuestion', { domain: domain.domain })}
+          value={answer}
+          disabled={busy}
+          options={[
+            { value: 'same', label: t('admin.domainAccess.same'), detail: accounts === null ? t('admin.domainAccess.accountsMixed') : t('admin.domainAccess.accountsSays', { answer: answerLabel[accounts] }) },
+            { value: 'any', label: answerLabel.any, detail: t('admin.access.answer.anyDetail') },
+            { value: 'organization', label: answerLabel.organization, unavailable: bundled === false ? t('admin.access.noOwnDomains') : undefined },
+            { value: 'nothing', label: answerLabel.nothing, detail: t('admin.access.answer.nothingDetail') },
+          ]}
+          onChoose={answerAdd}
+        >
+          {microsoftBlocked && effective !== 'nothing' && (
+            <p className="text-[0.8rem] text-muted-foreground">
+              {t('admin.access.microsoftNotSetUp')}{' '}
+              <Link to="/sign-in-providers" className="text-foreground underline underline-offset-4">
+                {t('admin.access.setUpNow')}
+              </Link>
+            </p>
+          )}
+          {add !== null && (
+            <>
+              <p className="text-sm">{t('admin.domainAccess.instead', { domain: domain.domain })}</p>
+              <AddList rules={add} onChange={setAdd} busy={busy} draft={entryDraft} onDraft={setEntryDraft} />
+            </>
+          )}
+        </AnswerGroup>
 
-          <AnswerGroup<AddAnswer | 'same'>
-            question={t('admin.domainAccess.addQuestion', { domain: domain.domain })}
-            value={answer}
-            disabled={busy}
-            options={[
-              { value: 'same', label: t('admin.domainAccess.same'), detail: accounts === null ? t('admin.domainAccess.accountsMixed') : t('admin.domainAccess.accountsSays', { answer: answerLabel[accounts] }) },
-              { value: 'any', label: answerLabel.any, detail: t('admin.access.answer.anyDetail') },
-              { value: 'organization', label: answerLabel.organization, unavailable: bundled === false ? t('admin.access.noOwnDomains') : undefined },
-              { value: 'nothing', label: answerLabel.nothing, detail: t('admin.access.answer.nothingDetail') },
-            ]}
-            onChoose={answerAdd}
-          >
-            {add !== null && (
-              <>
-                {answer === null && <p className="text-[0.8rem] text-muted-foreground">{t('admin.access.setByExceptions')}</p>}
-                <p className="text-sm">{t('admin.domainAccess.instead', { domain: domain.domain })}</p>
-                <AddList rules={add} onChange={setAdd} busy={busy} signInReady={signInReady} draft={entryDraft} onDraft={setEntryDraft} />
-              </>
-            )}
-          </AnswerGroup>
-        </div>
+        {/* Rarely needed, so folded, and open while it holds more than the domain's own address. */}
+        <Disclosure defaultOpen={stored.signInAt.length > 0} label={t('admin.domainAccess.signInQuestion', { domain: domain.domain })}>
+          <SignInAt domain={domain.domain} own={domain.signInAt} addresses={signInAt} draft={addressDraft} onDraft={setAddressDraft} onChange={setSignInAt} busy={busy} />
+        </Disclosure>
       </SettingCard>
     </form>
   )
@@ -202,11 +209,8 @@ function SignInAt({
 
   const message = problem === null ? null : t(problem === 'invalid' ? 'admin.domainAccess.addressInvalid' : 'admin.access.duplicate')
   return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
+    <section aria-label={t('admin.domainAccess.signInQuestion', { domain })} className="flex flex-col gap-4">
       <div className="flex flex-col gap-0.5">
-        <h2 id={`${id}-title`} className="text-base font-semibold">
-          {t('admin.domainAccess.signInQuestion', { domain })}
-        </h2>
         {!anywhere && <p className="text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.signInAtDetail')}</p>}
         <Link to="/accounts" className="w-fit text-[0.8rem] underline underline-offset-4">
           {t('admin.domainAccess.whoOnAccounts')}
@@ -270,142 +274,75 @@ function Line({ action, children }: { action: ReactNode; children: ReactNode }) 
   )
 }
 
-type Choice = 'add' | 'off'
 
-/** The domain's own list's exceptions: services and addresses or domains, each Add or Off, folded and counted. */
+/** The domain's own answer's one list: what differs from it, an address, a domain or a service by name. */
 function AddList({
   rules,
   onChange,
   busy,
-  signInReady,
   draft,
   onDraft,
 }: {
   rules: AccessAddRule[]
   onChange: (next: AccessAddRule[]) => void
   busy: boolean
-  signInReady: Record<SignInProvider, boolean>
   draft: string
   onDraft: (value: string) => void
 }) {
   const t = useT()
-  const id = useId()
-  const navigate = useNavigate()
   const [problem, setProblem] = useState<EntryProblem>(null)
-
   const rest = rules.find((rule) => rule.match === '*')
-  const patterns = rules.filter((rule) => !isBuiltIn(rule.match))
-  const services = EXTERNAL_SERVICES.flatMap((service) => {
-    const rule = rules.find((item) => item.match === serviceMatch(service))
-    return rule === undefined ? [] : [{ service, rule }]
-  })
-  // A row is an exception only while it says something other than Everything else; one that agrees changes nothing.
-  const count = [...patterns, ...services.map(({ rule }) => rule)].filter((rule) => rest === undefined || rule.addAccount !== rest.addAccount).length
-  const [open, setOpen] = useState(() => count > 0 || addAnswer(rules) === null)
-
-  function choose(match: string, choice: Choice) {
-    onChange(rules.map((rule) => (rule.match === match ? { ...rule, addAccount: choice === 'add' } : rule)))
-  }
+  const title = rest?.addAccount === true ? t('admin.access.list.cantAdd') : t('admin.access.list.canAlsoAdd')
 
   function add() {
-    const entry = draft.trim().toLowerCase()
-    if (entry === '') {
+    if (draft.trim() === '') {
       setProblem(null)
       return
     }
-    if (!isPattern(entry)) {
+    const match = typedMatch(draft)
+    if (serviceOfMatch(match) === null && !isPattern(match)) {
       setProblem('invalid')
       return
     }
-    if (rules.some((rule) => rule.match.toLowerCase() === entry)) {
+    if (listOf(rules, 'addAccount').some((rule) => rule.match === match)) {
       setProblem('duplicate')
       return
     }
-    // An exception to "Any mail account" is most often one kept out; otherwise, one let in.
-    const at = rules.findIndex((rule) => rule.match === '*')
-    const before = at === -1 ? rules.length : at
-    onChange([...rules.slice(0, before), { match: entry, addAccount: rest?.addAccount !== true }, ...rules.slice(before)])
+    onChange(addToList(rules, 'addAccount', match))
     onDraft('')
     setProblem(null)
   }
 
-  const options = [
-    { value: 'add' as const, label: t('admin.access.addAccount') },
-    { value: 'off' as const, label: t('admin.access.off') },
-  ]
-  const row = (
-    rule: AccessAddRule,
-    label: string,
-    props: { name?: ReactNode; detail?: ReactNode; held?: string; remove?: { label: string; onRemove: () => void }; below?: ReactNode } = {},
-  ) => (
-    <ChoiceRow<Choice>
-      key={rule.match}
-      label={label}
-      name={props.name}
-      detail={props.detail}
-      value={props.held === undefined ? (rule.addAccount ? 'add' : 'off') : 'off'}
-      options={options}
-      disabled={busy || props.held !== undefined}
-      describedBy={props.held}
-      remove={props.remove}
-      below={props.below}
-      onChoose={(choice) => choose(rule.match, choice)}
-    />
-  )
-
-  const serviceRow = ({ service, rule }: { service: ExternalService; rule: AccessAddRule }) => {
-    const reasonId = `${id}-${service}-why`
-    const notReady = isSignInProvider(service) && !signInReady[service]
-    // Microsoft's accounts can't be used at all without its sign-in page; Google's still can, with app passwords.
-    const held = notReady && service === 'microsoft' ? reasonId : undefined
-    return row(rule, SERVICE_NAME[service], {
-      detail: <ServiceDetail service={service} />,
-      held,
-      // The sign-in page is set up on Accounts, for every domain at once.
-      below: notReady && isSignInProvider(service) ? <SetUpLine provider={service} id={reasonId} onSetUp={() => void navigate('/accounts')} /> : undefined,
-    })
-  }
-
-  const message = problem === null ? null : t(problem === 'invalid' ? 'admin.patterns.invalid' : 'admin.access.duplicate')
+  const entries: ListEntry[] = listOf(rules, 'addAccount').map((rule) => {
+    const service = serviceOfMatch(rule.match)
+    return {
+      key: rule.match,
+      label: service === null ? rule.match : SERVICE_NAME[service],
+      name: service === null ? <EntryName match={rule.match} /> : SERVICE_NAME[service],
+      detail: service === null ? undefined : <ServiceDetail service={service} />,
+    }
+  })
 
   return (
-    <Disclosure
-      open={open}
-      onOpenChange={setOpen}
-      label={
-        <>
-          {t('admin.access.exceptions')}
-          {count > 0 && <span className="font-normal tabular-nums"> · {count}</span>}
-        </>
+    <EntryList
+      title={title}
+      entries={entries}
+      disabled={busy}
+      onRemove={(match) => onChange(removeFromList(rules, 'addAccount', match))}
+      field={
+        <EntryField
+          label={t('admin.access.addTo', { list: title })}
+          placeholder={LIST_EXAMPLE}
+          value={draft}
+          problem={problem === null ? null : t(problem === 'invalid' ? 'admin.access.invalidEntry' : 'admin.access.duplicate')}
+          disabled={busy}
+          onChange={(value) => {
+            onDraft(value)
+            setProblem(null)
+          }}
+          onAdd={add}
+        />
       }
-    >
-      <div className="flex flex-col gap-3 pt-2">
-        <p className="text-[0.8rem] text-muted-foreground">{t('admin.access.exceptionsHint')}</p>
-        <div className="flex flex-col">
-          <ul aria-label={t('admin.access.exceptions')} className="flex flex-col divide-y border-y">
-            {services.map(serviceRow)}
-            {patterns.map((rule) =>
-              row(rule, rule.match, {
-                name: <EntryName match={rule.match} />,
-                detail: rest !== undefined && rule.addAccount === rest.addAccount ? t('admin.access.sameAsAnswers') : undefined,
-                remove: { label: t('admin.patterns.remove', { value: rule.match }), onRemove: () => onChange(rules.filter((item) => item.match !== rule.match)) },
-              }),
-            )}
-          </ul>
-          <EntryField
-            label={t('admin.access.add')}
-            placeholder={PLAIN_EXAMPLE}
-            value={draft}
-            problem={message}
-            disabled={busy}
-            onChange={(value) => {
-              onDraft(value)
-              setProblem(null)
-            }}
-            onAdd={add}
-          />
-        </div>
-      </div>
-    </Disclosure>
+    />
   )
 }

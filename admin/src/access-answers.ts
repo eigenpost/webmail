@@ -1,10 +1,9 @@
 /**
  * The plain answers Accounts and a domain's Access page ask, read from and written to the rules. An answer is what
- * the organization row (`own`) and Everything else (`*`) say; the services follow Everything else while they say the
- * same, so an answer moves them with it, and a service set apart stays an exception, like an address or domain
- * entry. When the two rows match no answer, there is none and the page says the exceptions set it.
- */
-import type { AccessAddRule, AccessRule } from '@imapio/api/types'
+ * the organization row (`own`) and Everything else (`*`) say. Every other row, a service or an address or domain, is
+ * on a question's list only while it says something other than Everything else for that question; a row that says
+ * the same follows Everything else when an answer changes it, so the lists keep only what differs.
+ */import type { AccessAddRule, AccessRule } from '@imapio/api/types'
 
 /** Who may sign in. */
 export type SignInAnswer = 'organization' | 'listed' | 'anyone'
@@ -14,11 +13,6 @@ export type AddAnswer = 'any' | 'organization' | 'nothing'
 export const isService = (match: string) => match.startsWith('service:')
 
 type Uses = Pick<AccessAddRule, 'match' | 'addAccount'> & { signIn?: boolean }
-
-/** A service follows Everything else while it says all the same; one set apart in anything is an exception. */
-function follows(rule: Uses, rest: Uses | undefined): boolean {
-  return isService(rule.match) && rest !== undefined && rule.addAccount === rest.addAccount && rule.signIn === rest.signIn
-}
 
 export function signInAnswer(rules: readonly AccessRule[]): SignInAnswer | null {
   const own = rules.find((rule) => rule.match === 'own')
@@ -32,7 +26,7 @@ export function applySignIn(rules: readonly AccessRule[], answer: SignInAnswer):
   const rest = rules.find((rule) => rule.match === '*')
   return rules.map((rule) => {
     if (rule.match === 'own') return { ...rule, signIn: answer !== 'listed' }
-    if (rule.match === '*' || follows(rule, rest)) return { ...rule, signIn: answer === 'anyone' }
+    if (rule.match === '*' || rule.signIn === rest?.signIn) return { ...rule, signIn: answer === 'anyone' }
     return rule
   })
 }
@@ -46,10 +40,42 @@ export function addAnswer(rules: ReadonlyArray<Pick<AccessAddRule, 'match' | 'ad
 }
 
 export function applyAdd<R extends Uses>(rules: readonly R[], answer: AddAnswer): R[] {
-  const rest: Uses | undefined = rules.find((rule) => rule.match === '*')
+  const rest = rules.find((rule) => rule.match === '*')
   return rules.map((rule) => {
     if (rule.match === 'own') return { ...rule, addAccount: answer !== 'nothing' }
-    if (rule.match === '*' || follows(rule, rest)) return { ...rule, addAccount: answer === 'any' }
+    if (rule.match === '*' || rule.addAccount === rest?.addAccount) return { ...rule, addAccount: answer === 'any' }
     return rule
   })
 }
+
+/** A question's field on a rule. */
+export type ListField = 'signIn' | 'addAccount'
+
+type Row = { match: string; addAccount: boolean; signIn?: boolean }
+
+/** The rows on a question's list: every one but the organization and Everything else that differs from Everything else. */
+export function listOf<R extends Row>(rules: readonly R[], field: ListField): R[] {
+  const rest = rules.find((rule) => rule.match === '*')
+  return rules.filter((rule) => rule.match !== 'own' && rule.match !== '*' && rest !== undefined && rule[field] !== rest[field])
+}
+
+/** Puts a match on a question's list: an existing row changes that question only; a new one says the same as Everything else otherwise. */
+export function addToList<R extends Row>(rules: readonly R[], field: ListField, match: string): R[] {
+  const rest = rules.find((rule) => rule.match === '*')
+  if (rest === undefined) return [...rules]
+  const differs = !rest[field]
+  if (rules.some((rule) => rule.match === match)) return rules.map((rule) => (rule.match === match ? { ...rule, [field]: differs } : rule))
+  const at = rules.indexOf(rest)
+  return [...rules.slice(0, at), { ...rest, match, [field]: differs }, ...rules.slice(at)]
+}
+
+/** Takes a match off a question's list; an address or domain that then says nothing of its own is dropped. */
+export function removeFromList<R extends Row>(rules: readonly R[], field: ListField, match: string): R[] {
+  const rest = rules.find((rule) => rule.match === '*')
+  if (rest === undefined) return [...rules]
+  return rules
+    .map((rule) => (rule.match === match ? { ...rule, [field]: rest[field] } : rule))
+    .filter((rule) => rule.match !== match || isBuiltInMatch(rule.match) || rule.addAccount !== rest.addAccount || rule.signIn !== rest.signIn)
+}
+
+const isBuiltInMatch = (match: string) => match === 'own' || match === '*' || isService(match)

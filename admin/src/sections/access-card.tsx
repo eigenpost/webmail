@@ -1,29 +1,25 @@
 /**
- * Who may use this webmail, asked as two plain questions: who can sign in, and what accounts they can add. Each
- * answer sets your organization's row and Everything else (and the services while they follow it); see
- * access-answers. Everything finer, a service or an address or domain set apart, is an exception, folded under the
- * answers, since the most specific row covering an address decides; only rows that say something other than
- * Everything else are counted, and an entry that agrees says so. With "Only people you list", the entries are the
- * answer, so they show under it.
+ * Who may use this webmail, as two plain questions: who can sign in, and what accounts they can add. Each answer
+ * sets your organization's row and Everything else (see access-answers); under each question one list names what
+ * differs from its answer, as "Keep out" or "Also let in" and the like. An address, a domain, or a service by name
+ * goes on a list; a service also covers the domains it hosts. These are the defaults: a domain's own page can change
+ * what its people add and where they sign in, and the page says so.
  *
- * Answering so the signed-in administrator would be refused adds their address as an exception instead, and says
- * so; an exception that would refuse them names itself and can't be saved. The page says these are the defaults,
- * since a domain's own page can change what its people add and where they sign in. A service that can't work without its
- * sign-in page set up (Microsoft) is Off and disabled, saying why, with Set up now. One Save stores the rules, and
- * the domains' own lists go back unchanged.
+ * Answering so the signed-in administrator would be refused adds their address to the sign-in list instead, and
+ * says so; a list entry that would refuse them says it and holds Save. Whether Microsoft accounts can connect at all
+ * is the sign-in providers' business: the add question says so while Microsoft sign-in isn't set up. One Save
+ * stores the rules, and the domains' own lists go back unchanged.
  */
-import { Fragment, useId, useState, type ReactNode } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { Link } from 'react-router'
 import { listProviders } from '@imapio/api'
-import type { AccessRule, AccessSetting, AdminProvider, ExternalService, Setting } from '@imapio/api/types'
+import type { AccessRule, AccessSetting, Setting } from '@imapio/api/types'
 import { Notice } from '@imapio/ui/components/notice'
-import { AdminLoadError, Disclosure } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
-import { ProviderCard, ProviderUnavailable } from '@/sections/outside-accounts'
-import { AnswerGroup, ChoiceRow, EntryField, EntryName, LeaveGuard, ServiceDetail, type EntryProblem } from '@/sections/access-rows'
-import { EXTERNAL_SERVICES, PLAIN_EXAMPLE, SERVICE_NAME, decide, isBuiltIn, isSignInProvider, serviceMatch } from '@/access-rules'
-import { addAnswer, applyAdd, applySignIn, signInAnswer, type AddAnswer, type SignInAnswer } from '@/access-answers'
+import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
+import { LIST_EXAMPLE, SERVICE_NAME, decide, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
+import { addAnswer, addToList, applyAdd, applySignIn, listOf, removeFromList, signInAnswer, type AddAnswer, type ListField, type SignInAnswer } from '@/access-answers'
 import { isPattern } from '@/patterns'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { useBundled } from '@/app-info-state'
@@ -31,26 +27,8 @@ import { useDomains } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
 
-/** An exception's one choice: Sign in (which also lets it be added), Add only, or Off. */
-type Choice = 'signIn' | 'add' | 'off'
-
-const USES: Record<Choice, Pick<AccessRule, 'signIn' | 'addAccount'>> = {
-  signIn: { signIn: true, addAccount: true },
-  add: { signIn: false, addAccount: true },
-  off: { signIn: false, addAccount: false },
-}
-
-/** What a rule chooses; signing in without being added, which an answer can leave, reads as Sign in. */
-function choiceOf(rule: AccessRule): Choice {
-  if (rule.signIn) return 'signIn'
-  return rule.addAccount ? 'add' : 'off'
-}
-
 /** Stands in the sentence for the Domains link, so it can be split where it goes. */
 const DOMAINS_MARK = '\u0000'
-
-/** Whether a service's sign-in page is ready, as far as it matters to its row. */
-type Readiness = 'ready' | 'notSetUp' | 'unavailable'
 
 export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSetting>; onSaved: (setting: Setting<AccessSetting>) => void }) {
   const t = useT()
@@ -63,8 +41,8 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     setRules(next.value.rules)
     onSaved(next)
   })
-  const [draft, setDraft] = useState('')
-  const [problem, setProblem] = useState<EntryProblem>(null)
+  const [drafts, setDrafts] = useState<Record<ListField, string>>({ signIn: '', addAccount: '' })
+  const [problems, setProblems] = useState<Record<ListField, EntryProblem>>({ signIn: null, addAccount: null })
   // The address added so the administrator stays signed in, said once under the question.
   const [kept, setKept] = useState<string | null>(null)
   const dirty = !same(rules, stored)
@@ -81,27 +59,14 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   const serverIndex = error !== null && code === 'signin_locks_you_out' ? /^rules\[(\d+)\]$/.exec(field ?? '')?.[1] : undefined
   const serverMatch = serverIndex === undefined ? null : (rules[Number(serverIndex)]?.match ?? null)
   const locked = lockedMatch ?? serverMatch
-  const lockedId = `${id}-locked`
 
   let reason: string | undefined
-  if (draft.trim() !== '') reason = t('admin.access.entryPending')
+  if (drafts.signIn.trim() !== '' || drafts.addAccount.trim() !== '') reason = t('admin.access.entryPending')
   else if (lockedMatch !== null) reason = t('admin.settings.locksYouOut')
 
   const signIn = signInAnswer(rules)
   const adds = addAnswer(rules)
-  // These domains' people follow their own add list, not this page's answer.
   const rest = rules.find((rule) => rule.match === '*')
-  const patterns = rules.filter((rule) => !isBuiltIn(rule.match))
-  const services = EXTERNAL_SERVICES.flatMap((service) => {
-    const rule = rules.find((item) => item.match === serviceMatch(service))
-    return rule === undefined ? [] : [{ service, rule }]
-  })
-  // A row is an exception only while it says something other than Everything else; one that agrees changes nothing.
-  const differs = (rule: AccessRule) => rest === undefined || rule.signIn !== rest.signIn || rule.addAccount !== rest.addAccount
-  // With "Only people you list", the entries are the answer: they show under it, and Exceptions holds the services.
-  const listed = signIn === 'listed'
-  const count = services.filter(({ rule }) => differs(rule)).length + (listed ? 0 : patterns.filter(differs).length)
-  const [open, setOpen] = useState(() => signIn === null || adds === null)
 
   function change(next: (previous: AccessRule[]) => AccessRule[]) {
     setRules(next)
@@ -115,145 +80,96 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     if (canCheck) {
       const after = decide(next, address, 'signIn', ownDomains)
       if (after !== null && !after.allowed && isBuiltIn(next[after.index]?.match ?? '')) {
-        const at = next.findIndex((rule) => rule.match === '*')
-        const before = at === -1 ? next.length : at
-        const existing = next.findIndex((rule) => rule.match.toLowerCase() === address.toLowerCase())
-        next =
-          existing === -1
-            ? [...next.slice(0, before), { match: address.toLowerCase(), ...USES.signIn }, ...next.slice(before)]
-            : next.map((rule, index) => (index === existing ? { ...rule, ...USES.signIn } : rule))
+        next = addToList(next, 'signIn', address.toLowerCase())
         setKept(address)
       }
     }
     change(() => next)
   }
 
-  function answerAdd(answer: AddAnswer) {
-    change((previous) => applyAdd(previous, answer))
-  }
-
-  function choose(match: string, choice: Choice) {
-    change((previous) => previous.map((rule) => (rule.match === match ? { ...rule, ...USES[choice] } : rule)))
-  }
-
-  /** Adds what's typed as an exception before Everything else; anything refused stays to be fixed. */
-  function add() {
-    const entry = draft.trim().toLowerCase()
-    if (entry === '') {
+  /** Puts what's typed on a question's list; anything refused stays to be fixed. */
+  function add(on: ListField) {
+    const typed = drafts[on].trim()
+    const setProblem = (problem: EntryProblem) => setProblems((previous) => ({ ...previous, [on]: problem }))
+    if (typed === '') {
       setProblem(null)
       return
     }
-    if (!isPattern(entry)) {
+    const match = typedMatch(typed)
+    if (serviceOfMatch(match) === null && !isPattern(match)) {
       setProblem('invalid')
       return
     }
-    if (rules.some((rule) => rule.match.toLowerCase() === entry)) {
+    if (listOf(rules, on).some((rule) => rule.match === match)) {
       setProblem('duplicate')
       return
     }
-    if (ownDomains.includes(entry)) {
+    if (ownDomains.includes(match)) {
       setProblem('own')
       return
     }
-    // An exception to "Anyone" is most often someone kept out; otherwise, someone let in.
-    const uses = signIn === 'anyone' ? USES.off : USES.signIn
-    change((previous) => {
-      const at = previous.findIndex((rule) => rule.match === '*')
-      const before = at === -1 ? previous.length : at
-      return [...previous.slice(0, before), { match: entry, ...uses }, ...previous.slice(before)]
-    })
-    setDraft('')
+    change((previous) => addToList(previous, on, match))
+    setDrafts((previous) => ({ ...previous, [on]: '' }))
     setProblem(null)
   }
 
-  function readiness(service: ExternalService): { state: Readiness; provider?: AdminProvider } {
-    // Until the providers are known, nothing is held back.
-    if (!isSignInProvider(service) || providers.data === null) return { state: 'ready' }
-    const provider = providers.data.find((item) => item.provider === service)
-    if (provider === undefined) return { state: 'unavailable' }
-    return { state: provider.configured ? 'ready' : 'notSetUp', provider }
+  const message = (on: ListField) => {
+    const problem = problems[on]
+    if (problem === null) return null
+    return t(problem === 'invalid' ? 'admin.access.invalidEntry' : problem === 'own' ? 'admin.access.ownAlready' : 'admin.access.duplicate')
   }
 
-  const labels: Record<Choice, string> = { signIn: t('admin.access.signIn'), add: t('admin.access.addAccount'), off: t('admin.access.off') }
-  const builtInLocked = locked !== null && isBuiltIn(locked) && !locked.startsWith('service:')
-
-  const row = (rule: AccessRule, label: string, props: { name?: ReactNode; detail?: ReactNode; held?: string; remove?: { label: string; onRemove: () => void }; setUp?: ReactNode } = {}) => {
-    const isLocked = locked === rule.match
-    return (
-      <ChoiceRow<Choice>
-        key={rule.match}
-        label={label}
-        name={props.name}
-        detail={props.detail}
-        value={props.held === undefined ? choiceOf(rule) : 'off'}
-        options={(['signIn', 'add', 'off'] as const).map((value) => ({ value, label: labels[value] }))}
-        disabled={busy || props.held !== undefined}
-        invalid={isLocked}
-        describedBy={[props.held, isLocked ? lockedId : undefined].filter(Boolean).join(' ') || undefined}
-        remove={props.remove}
-        below={
-          <>
-            {isLocked && (
-              <p id={lockedId} className="text-sm text-destructive">
-                {t('admin.access.locksYouOut', { address: address ?? '' })}
-              </p>
-            )}
-            {props.setUp}
-          </>
-        }
-        onChoose={(choice) => choose(rule.match, choice)}
-      />
-    )
-  }
-
-  const serviceRow = ({ service, rule }: { service: ExternalService; rule: AccessRule }) => {
-    const reasonId = `${id}-${service}-why`
-    const { state, provider } = readiness(service)
-    let setUp: ReactNode = null
-    if (provider !== undefined) setUp = <ProviderCard settings={provider} reloading={providers.loading} onChanged={providers.reload} reasonId={reasonId} />
-    else if (state === 'unavailable' && isSignInProvider(service)) setUp = <ProviderUnavailable provider={service} reasonId={reasonId} />
-    // Microsoft's accounts can't be used at all without its sign-in page; Google's still can, with app passwords.
-    const held = state !== 'ready' && service === 'microsoft' ? reasonId : undefined
-    return row(rule, SERVICE_NAME[service], { detail: <ServiceDetail service={service} />, held, setUp })
-  }
-
-  const message = problem === null ? null : t(problem === 'invalid' ? 'admin.patterns.invalid' : problem === 'own' ? 'admin.access.ownAlready' : 'admin.access.duplicate')
-  const noOrganization = bundled === false ? t('admin.access.noOwnDomains') : undefined
-  const entryRows = patterns.map((rule) => {
-    let detail: string | undefined
-    // Kept from before; adding it again is refused, and Remove clears it.
-    if (ownDomains.includes(rule.match.toLowerCase())) detail = t('admin.access.ownAlready')
-    else if (!listed && !differs(rule)) detail = t('admin.access.sameAsAnswers')
-    return row(rule, rule.match, {
-      name: <EntryName match={rule.match} />,
-      detail,
-      remove: { label: t('admin.patterns.remove', { value: rule.match }), onRemove: () => change((previous) => previous.filter((item) => item.match !== rule.match)) },
+  const entries = (on: ListField): ListEntry[] =>
+    listOf(rules, on).map((rule) => {
+      const service = serviceOfMatch(rule.match)
+      return {
+        key: rule.match,
+        label: service === null ? rule.match : SERVICE_NAME[service],
+        name: service === null ? <EntryName match={rule.match} /> : SERVICE_NAME[service],
+        detail: service !== null ? <ServiceDetail service={service} /> : ownDomains.includes(rule.match) ? t('admin.access.ownAlready') : undefined,
+        problem: on === 'signIn' && locked === rule.match ? t('admin.access.locksYouOut', { address: address ?? '' }) : undefined,
+      }
     })
-  })
-  const entryField = (
-    <EntryField
-      label={t('admin.access.add')}
-      placeholder={PLAIN_EXAMPLE}
-      value={draft}
-      problem={message}
+
+  const list = (on: ListField, listTitle: string) => (
+    <EntryList
+      title={listTitle}
+      entries={entries(on)}
       disabled={busy}
-      onChange={(value) => {
-        setDraft(value)
-        setProblem(null)
-      }}
-      onAdd={add}
+      onRemove={(match) => change((previous) => removeFromList(previous, on, match))}
+      field={
+        <EntryField
+          label={t('admin.access.addTo', { list: listTitle })}
+          placeholder={LIST_EXAMPLE}
+          value={drafts[on]}
+          problem={message(on)}
+          disabled={busy}
+          onChange={(value) => {
+            setDrafts((previous) => ({ ...previous, [on]: value }))
+            setProblems((previous) => ({ ...previous, [on]: null }))
+          }}
+          onAdd={() => add(on)}
+        />
+      }
     />
   )
-  const setByExceptions = <p className="text-[0.8rem] text-muted-foreground">{t('admin.access.setByExceptions')}</p>
+
+  const signInList = rest?.signIn === true ? t('admin.access.list.keepOut') : signIn === 'listed' ? t('admin.access.list.people') : t('admin.access.list.alsoLetIn')
+  const addList = rest?.addAccount === true ? t('admin.access.list.cantAdd') : t('admin.access.list.canAlsoAdd')
+  const noOrganization = bundled === false ? t('admin.access.noOwnDomains') : undefined
+  const builtInLocked = locked !== null && isBuiltIn(locked)
+  // Microsoft accounts can't connect at all until its sign-in is set up; until the providers are known, nothing is said.
+  const microsoft = providers.data?.find((item) => item.provider === 'microsoft')
+  const microsoftBlocked = providers.data !== null && microsoft?.configured !== true && adds !== 'nothing'
 
   return (
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        // The sign-in set-up's form, in its dialog, submits through here too; only this page's Save saves it.
-        if (event.target !== event.currentTarget) return
-        if (dirty && reason === undefined) void save({ rules, domains: setting.value.domains ?? [] })
+        // An address or domain an answer has made say the same as Everything else changes nothing: it goes.
+        const kept = rules.filter((rule) => isBuiltIn(rule.match) || rest === undefined || rule.signIn !== rest.signIn || rule.addAccount !== rest.addAccount)
+        if (dirty && reason === undefined) void save({ rules: kept, domains: setting.value.domains ?? [] })
       }}
     >
       <LeaveGuard dirty={dirty && !busy} />
@@ -285,26 +201,14 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
           ]}
           onChoose={answerSignIn}
         >
-          {signIn === null && setByExceptions}
           {signIn === 'anyone' && <Notice tone="warning">{t('admin.access.anyoneWarning')}</Notice>}
-          {listed && (
-            <div className="flex flex-col">
-              <ul aria-label={t('admin.access.answer.listed')} className="flex flex-col divide-y border-y">
-                {entryRows}
-              </ul>
-              {entryField}
-            </div>
-          )}
           {kept !== null && (
             <p role="status" className="text-[0.8rem] text-muted-foreground">
               {t('admin.access.keptYou', { address: kept })}
             </p>
           )}
-          {builtInLocked && (
-            <p id={lockedId} className="text-sm text-destructive">
-              {t('admin.access.locksYouOut', { address: address ?? '' })}
-            </p>
-          )}
+          {builtInLocked && <p className="text-sm text-destructive">{t('admin.access.locksYouOut', { address: address ?? '' })}</p>}
+          {list('signIn', signInList)}
         </AnswerGroup>
 
         <AnswerGroup<AddAnswer>
@@ -316,33 +220,18 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
             { value: 'organization', label: t('admin.access.answer.ownOnly'), unavailable: noOrganization },
             { value: 'nothing', label: t('admin.access.answer.nothing'), detail: t('admin.access.answer.nothingDetail') },
           ]}
-          onChoose={answerAdd}
+          onChoose={(answer) => change((previous) => applyAdd(previous, answer))}
         >
-          {adds === null && setByExceptions}
+          {microsoftBlocked && (
+            <p className="text-[0.8rem] text-muted-foreground">
+              {t('admin.access.microsoftNotSetUp')}{' '}
+              <Link to="/sign-in-providers" className="text-foreground underline underline-offset-4">
+                {t('admin.access.setUpNow')}
+              </Link>
+            </p>
+          )}
+          {list('addAccount', addList)}
         </AnswerGroup>
-
-        {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
-        <Disclosure
-          open={open}
-          onOpenChange={setOpen}
-          label={
-            <>
-              {t('admin.access.exceptions')}
-              {count > 0 && <span className="font-normal tabular-nums"> · {count}</span>}
-            </>
-          }
-        >
-          <div className="flex flex-col gap-3 pt-2">
-            <p className="text-[0.8rem] text-muted-foreground">{t('admin.access.exceptionsHint')}</p>
-            <div className="flex flex-col">
-              <ul aria-label={t('admin.access.exceptions')} className="flex flex-col divide-y border-y">
-                {services.map(serviceRow)}
-                {!listed && entryRows}
-              </ul>
-              {!listed && entryField}
-            </div>
-          </div>
-        </Disclosure>
       </SettingCard>
     </form>
   )

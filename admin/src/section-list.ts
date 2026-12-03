@@ -7,6 +7,7 @@ import {
   ActivityIcon,
   AtSignIcon,
   BotIcon,
+  FingerprintIcon,
   GlobeIcon,
   ImportIcon,
   InboxIcon,
@@ -40,6 +41,7 @@ import { OverviewSection } from '@/sections/overview-section'
 import { UsersSection } from '@/sections/users-section'
 import { AccountsSection } from '@/sections/accounts-section'
 import { SignInsSection } from '@/sections/sign-ins-section'
+import { SignInProvidersSection } from '@/sections/sign-in-providers-section'
 import { AdminAppSettingsSection, AssistantsSettingsSection, MailSettingsSection } from '@/sections/settings-section'
 
 export interface Section {
@@ -75,6 +77,7 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
     sections: [
       { path: 'users', label: 'admin.section.users', icon: UsersIcon, Component: UsersSection },
       { path: 'accounts', label: 'admin.section.accounts', icon: KeyRoundIcon, Component: AccountsSection },
+      { path: 'sign-in-providers', label: 'admin.section.signInProviders', icon: FingerprintIcon, Component: SignInProvidersSection },
     ],
   },
   {

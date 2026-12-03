@@ -1,10 +1,10 @@
 /**
- * Accounts: two questions, who can sign in and what they can add, with Anyone warned about; the exceptions folded
- * under them, each a Sign in, Add or Off row; Microsoft held off until set up; addresses and domains added and
- * removed; an answer that would refuse the administrator lists them instead; an exception that would is held.
- * Google's and Microsoft's rows hold their sign-in set-up, Set up now or Change opening the wizard in a dialog
- * (Change at the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at
- * Restart, then check; Remove.
+ * Accounts: two questions, who can sign in and what they can add, with Anyone warned about; under each one list of
+ * what differs, an address, a domain or a service by name, added, refused and removed; Microsoft's set-up named
+ * while it can't connect; an answer that would refuse the administrator lists them instead; an entry that would is
+ * held. Sign-in providers: each provider's set-up, Set up now or Change opening the wizard in a dialog (Change at
+ * the paste step); Test, then Save with the refusal on its field; Microsoft's one command ends at Restart, then
+ * check; Remove.
  */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -13,6 +13,7 @@ import { ApiError, deleteProvider, getSettings, listAccounts, listDomains, listP
 import type { AccessSetting, AdminProvider, OperatorSettings } from '@imapio/api/types'
 import { ADMIN_ADDRESS, access, domain, externalAccounts, renderPage } from '@/test-render'
 import { AccountsSection } from '@/sections/accounts-section'
+import { SignInProvidersSection } from '@/sections/sign-in-providers-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
@@ -57,25 +58,9 @@ function card(name: string) {
   return screen.getByRole('group', { name: `${name} sign-in page` })
 }
 
-/** Unfolds the exceptions, where the services and entries are. */
-async function showExceptions() {
-  const trigger = await screen.findByRole('button', { name: /^Exceptions/ })
-  if (trigger.getAttribute('aria-expanded') !== 'true') await setup().click(trigger)
-}
-
 /** Waits for a provider's set-up to show on its row. */
 async function open(name: string) {
-  await showExceptions()
   return screen.findByRole('group', { name: `${name} sign-in page` })
-}
-
-/** The row named `row`'s Sign in or Add switch. */
-function choiceOf(row: string) {
-  return screen.getByRole('radiogroup', { name: row })
-}
-
-function option(row: string, choice: 'Sign in' | 'Add' | 'Off') {
-  return within(choiceOf(row)).getByRole('radio', { name: choice })
 }
 
 function sent(): AccessSetting {
@@ -84,40 +69,39 @@ function sent(): AccessSetting {
   return vi.mocked(putSetting).mock.calls[0]?.[1] as AccessSetting
 }
 
+/** An entry on a list, by its Remove. */
+const removeOf = (name: string) => screen.queryByRole('button', { name: `Remove ${name}` })
+
 describe('Accounts: who may use this webmail', () => {
   beforeEach(() => {
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' }), provider({ provider: 'microsoft' })])
     vi.mocked(putSetting).mockImplementation(async (_key, value) => ({ value, source: 'dashboard', fileSet: false }) as never)
   })
 
-  it('asks who signs in and what they add, warns about Anyone, and folds the exceptions', async () => {
+  it('asks who signs in and what they add, warns about Anyone, and lists only what differs', async () => {
     vi.mocked(getSettings).mockResolvedValue({ ...settings(), access: access([{ match: 'alice@example.net', signIn: false, addAccount: true }]) })
     renderPage(<AccountsSection />, '/accounts')
     expect(await screen.findByRole('radio', { name: 'Anyone' })).toBeChecked()
     expect(screen.getByRole('alert')).toHaveTextContent('private network')
     expect(screen.getByRole('radio', { name: 'Any mail account' })).toBeChecked()
-    expect(screen.getByRole('button', { name: /^Exceptions/ })).toHaveTextContent('Exceptions · 1')
-    await open('Microsoft')
-    expect(option('alice@example.net', 'Add')).toHaveAttribute('aria-checked', 'true')
-    expect(option('Microsoft', 'Off')).toHaveAttribute('aria-checked', 'true')
-    expect(option('Microsoft', 'Add')).toBeDisabled()
-    expect(choiceOf('Microsoft')).toHaveAccessibleDescription('Needs Microsoft sign-in.')
-    expect(option('Google', 'Sign in')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('heading', { name: 'Keep out' })).toBeInTheDocument()
+    expect(removeOf('alice@example.net')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: "Can't be added" })).toBeInTheDocument()
+    expect(removeOf('Google')).not.toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Set up now' })).toHaveAttribute('href', '/sign-in-providers')
   })
 
-  it('lets only your organization sign in and add, the services following, a service set apart kept', async () => {
+  it('lets only your organization sign in and add, everything else following', async () => {
     const user = setup()
     renderPage(<AccountsSection />, '/accounts')
-    await open('Google')
-    await user.click(option('Google', 'Add'))
-    await user.click(screen.getByRole('radio', { name: 'Only mailboxes in your organization' }))
+    await user.click(await screen.findByRole('radio', { name: 'Only mailboxes in your organization' }))
     await user.click(screen.getByRole('radio', { name: 'People in your organization' }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
     for (const rule of sent().rules) {
-      const expected = rule.match === 'own' || rule.match === 'service:google' ? { signIn: rule.match === 'own', addAccount: true } : { signIn: false, addAccount: false }
-      expect({ signIn: rule.signIn, addAccount: rule.addAccount }).toEqual(expected)
+      const own = rule.match === 'own'
+      expect({ signIn: rule.signIn, addAccount: rule.addAccount }).toEqual({ signIn: own, addAccount: own })
     }
   })
 
@@ -127,42 +111,43 @@ describe('Accounts: who may use this webmail', () => {
     vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
     renderPage(<AccountsSection />, '/accounts')
     await user.click(await screen.findByRole('radio', { name: 'Only people you list' }))
-    expect(await screen.findByRole('status')).toHaveTextContent(`${ADMIN_ADDRESS} was added under Exceptions`)
-    expect(option(ADMIN_ADDRESS, 'Sign in')).toHaveAttribute('aria-checked', 'true')
+    expect(await screen.findByRole('status')).toHaveTextContent(`${ADMIN_ADDRESS} was added to the list`)
+    expect(screen.getByRole('heading', { name: 'People you list' })).toBeInTheDocument()
+    expect(removeOf(ADMIN_ADDRESS)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
     expect(sent().rules.map((rule) => rule.match).slice(-2)).toEqual([ADMIN_ADDRESS, '*'])
   })
 
-  it('adds an address or domain before everything else, refuses it twice or as your domain, and removes it', async () => {
+  it('keeps out an address or a service by name, refuses one twice or your own domain, and removes it', async () => {
     const user = setup()
     renderPage(<AccountsSection />, '/accounts')
-    await showExceptions()
-    const field = screen.getByRole('textbox', { name: 'Add an address or domain' })
+    const field = await screen.findByRole('textbox', { name: 'Add to Keep out' })
     await user.type(field, 'Example.NET{Enter}')
-    // An exception to Anyone keeps someone out.
-    expect(option('example.net', 'Off')).toHaveAttribute('aria-checked', 'true')
+    expect(removeOf('example.net')).toBeInTheDocument()
     await user.type(field, 'example.net{Enter}')
     expect(screen.getAllByRole('alert').at(-1)).toHaveTextContent('Already in the list')
     await user.clear(field)
     await user.type(field, 'example.org{Enter}')
     expect(screen.getAllByRole('alert').at(-1)).toHaveTextContent('Already one of your domains')
     await user.clear(field)
+    await user.type(field, 'google{Enter}')
+    expect(removeOf('Google')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
-    expect(sent().rules.map((rule) => rule.match).slice(-2)).toEqual(['example.net', '*'])
-    await user.click(screen.getByRole('button', { name: 'Remove example.net' }))
-    expect(screen.queryByRole('radiogroup', { name: 'example.net' })).not.toBeInTheDocument()
+    const rules = sent().rules
+    expect(rules.find((rule) => rule.match === 'example.net')).toEqual({ match: 'example.net', signIn: false, addAccount: true })
+    expect(rules.find((rule) => rule.match === 'service:google')?.signIn).toBe(false)
+    await user.click(removeOf('example.net') as HTMLElement)
+    expect(removeOf('example.net')).not.toBeInTheDocument()
   })
 
-  it('holds an exception that would sign the administrator out, naming its row', async () => {
+  it('holds an entry that would sign the administrator out, saying so', async () => {
     const user = setup()
     vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
     renderPage(<AccountsSection />, '/accounts')
-    await showExceptions()
-    await user.type(screen.getByRole('textbox', { name: 'Add an address or domain' }), `${ADMIN_ADDRESS}{Enter}`)
-    await user.click(option(ADMIN_ADDRESS, 'Off'))
-    await waitFor(() => expect(choiceOf(ADMIN_ADDRESS)).toHaveAccessibleDescription(`This would sign you out (${ADMIN_ADDRESS})`))
+    await user.type(await screen.findByRole('textbox', { name: 'Add to Keep out' }), `${ADMIN_ADDRESS}{Enter}`)
+    expect(await screen.findByText(`This would sign you out (${ADMIN_ADDRESS})`)).toBeInTheDocument()
     const save = screen.getByRole('button', { name: 'Save' })
     expect(save).toHaveAttribute('aria-disabled', 'true')
     expect(save).toHaveAccessibleDescription('This would sign you out')
@@ -173,7 +158,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
   it('offers Set up now for a provider not set up; one the server lacks shows it disabled, with why', async () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' })])
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<SignInProvidersSection />, '/sign-in-providers')
     await open('Microsoft')
     const microsoft = within(card('Microsoft')).getByRole('button', { name: 'Set up now' })
     expect(microsoft).toHaveAttribute('aria-disabled', 'true')
@@ -192,7 +177,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google', source: 'file', configured: true, clientId: 'abc' })])
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<SignInProvidersSection />, '/sign-in-providers')
     await open('Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
@@ -212,7 +197,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google', source: 'file', configured: true, clientId: 'abc' })])
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
     vi.mocked(putProvider).mockRejectedValue(new ApiError({ status: 422, code: 'provider_test_failed', message: 'refused', problem: 'secret' }))
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<SignInProvidersSection />, '/sign-in-providers')
     await open('Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
@@ -229,7 +214,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
     vi.mocked(listProviders)
       .mockResolvedValueOnce([provider({ provider: 'microsoft' })])
       .mockResolvedValue([provider({ provider: 'microsoft', source: 'file', configured: true, clientId: 'def', tenant: 'common' })])
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<SignInProvidersSection />, '/sign-in-providers')
     await open('Microsoft')
     await user.click(within(card('Microsoft')).getByRole('button', { name: 'Set up now' }))
     const dialog = await screen.findByRole('dialog', { name: 'Set up Microsoft' })
@@ -249,7 +234,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
     vi.mocked(listProviders).mockResolvedValue([
       provider({ provider: 'google', source: 'dashboard', configured: true, clientId: 'abc', secretSetAt: '2026-11-01T10:00:00Z' }),
     ])
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<SignInProvidersSection />, '/sign-in-providers')
     await open('Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Details' }))
     expect(await screen.findByText(/^Set on /)).toBeInTheDocument()
@@ -264,7 +249,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
       provider({ provider: 'microsoft', source: 'file', configured: true, clientId: 'def', tenant: 'common', secretSetAt: '2026-11-01T10:00:00Z' }),
     ])
     vi.mocked(deleteProvider).mockResolvedValue(undefined)
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<SignInProvidersSection />, '/sign-in-providers')
     await open('Microsoft')
     expect(within(card('Microsoft')).queryByRole('button', { name: 'Remove…' })).not.toBeInTheDocument()
 
