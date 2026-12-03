@@ -661,7 +661,7 @@ function useNextSteps({
       label: t('admin.overview.step.providers'),
       why: t('admin.overview.step.providersWhy'),
       action: t('admin.overview.step.providersAction'),
-      to: '/sign-in-providers',
+      to: '/settings/sign-in-providers',
     })
   }
   return steps

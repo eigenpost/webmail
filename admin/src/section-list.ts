@@ -35,7 +35,7 @@ export interface Section {
 }
 
 export interface SectionGroup {
-  /** `null` for the group that needs no heading (Overview alone). */
+  /** `null` for the group that needs no heading (Overview and Users). */
   label: TranslationKey | null
   sections: readonly Section[]
 }
@@ -43,20 +43,16 @@ export interface SectionGroup {
 export const SECTION_GROUPS: readonly SectionGroup[] = [
   {
     label: null,
-    sections: [{ path: '', label: 'admin.section.overview', icon: LayoutDashboardIcon, Component: OverviewSection }],
+    sections: [
+      { path: '', label: 'admin.section.overview', icon: LayoutDashboardIcon, Component: OverviewSection },
+      { path: 'users', label: 'admin.section.users', icon: UsersIcon, Component: UsersSection },
+    ],
   },
   {
     label: 'admin.group.mail',
     sections: [
       { path: 'domains', label: 'admin.section.domains', icon: GlobeIcon, Component: DomainsSection, bundledOnly: true },
       { path: 'outgoing', label: 'admin.section.outgoing', icon: SendHorizontalIcon, Component: OutgoingSection, bundledOnly: true },
-    ],
-  },
-  {
-    label: 'admin.group.people',
-    sections: [
-      { path: 'users', label: 'admin.section.users', icon: UsersIcon, Component: UsersSection },
-      { path: 'sign-in-providers', label: 'admin.section.signInProviders', icon: FingerprintIcon, Component: SignInProvidersSection },
     ],
   },
   {
@@ -76,6 +72,7 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
     sections: [
       { path: 'settings/access', label: 'admin.section.access', icon: KeyRoundIcon, Component: AccessSection },
       { path: 'settings/blocklist', label: 'admin.section.blocklist', icon: BanIcon, Component: BlocklistSection },
+      { path: 'settings/sign-in-providers', label: 'admin.section.signInProviders', icon: FingerprintIcon, Component: SignInProvidersSection },
       { path: 'settings/assistants', label: 'admin.settings.assistants.title', icon: BotIcon, Component: AssistantsSettingsSection },
       { path: 'settings/mail', label: 'admin.settings.group.mail', icon: MailIcon, Component: MailSettingsSection },
       { path: 'settings/admin-app', label: 'admin.settings.group.adminApp', icon: ShieldCheckIcon, Component: AdminAppSettingsSection },

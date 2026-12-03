@@ -166,7 +166,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
           {microsoftBlocked && effective !== 'nothing' && (
             <p className="max-w-prose text-[0.8rem] text-muted-foreground">
               {t('admin.access.microsoftNotSetUp')}{' '}
-              <Link to="/sign-in-providers#microsoft" className="text-foreground underline underline-offset-4">
+              <Link to="/settings/sign-in-providers#microsoft" className="text-foreground underline underline-offset-4">
                 {t('admin.access.setUpNow')}
               </Link>
             </p>

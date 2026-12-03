@@ -87,7 +87,7 @@ describe('Accounts: who may use this webmail', () => {
     expect(screen.getByRole('radio', { name: 'Any mail account' })).toBeChecked()
     expect(screen.queryByRole('checkbox', { name: /What accounts can be added\?/ })).not.toBeInTheDocument()
     expect(removeOf('Google')).not.toBeInTheDocument()
-    expect(await screen.findByRole('link', { name: 'Set up now' })).toHaveAttribute('href', '/sign-in-providers#microsoft')
+    expect(await screen.findByRole('link', { name: 'Set up now' })).toHaveAttribute('href', '/settings/sign-in-providers#microsoft')
   })
 
   it('keeps a list through an answer changed and changed back', async () => {
@@ -174,7 +174,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
   it('offers Set up now for a provider not set up; one the server lacks shows it disabled, with why', async () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google' })])
-    renderPage(<SignInProvidersSection />, '/sign-in-providers')
+    renderPage(<SignInProvidersSection />, '/settings/sign-in-providers')
     await open('Microsoft')
     const microsoft = within(card('Microsoft')).getByRole('button', { name: 'Set up now' })
     expect(microsoft).toHaveAttribute('aria-disabled', 'true')
@@ -193,7 +193,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
     const user = setup()
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google', source: 'file', configured: true, clientId: 'abc' })])
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
-    renderPage(<SignInProvidersSection />, '/sign-in-providers')
+    renderPage(<SignInProvidersSection />, '/settings/sign-in-providers')
     await open('Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
@@ -213,7 +213,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
     vi.mocked(listProviders).mockResolvedValue([provider({ provider: 'google', source: 'file', configured: true, clientId: 'abc' })])
     vi.mocked(testProvider).mockResolvedValue({ ok: true, problem: null })
     vi.mocked(putProvider).mockRejectedValue(new ApiError({ status: 422, code: 'provider_test_failed', message: 'refused', problem: 'secret' }))
-    renderPage(<SignInProvidersSection />, '/sign-in-providers')
+    renderPage(<SignInProvidersSection />, '/settings/sign-in-providers')
     await open('Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Change' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change Google' })
@@ -230,7 +230,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
     vi.mocked(listProviders)
       .mockResolvedValueOnce([provider({ provider: 'microsoft' })])
       .mockResolvedValue([provider({ provider: 'microsoft', source: 'file', configured: true, clientId: 'def', tenant: 'common' })])
-    renderPage(<SignInProvidersSection />, '/sign-in-providers')
+    renderPage(<SignInProvidersSection />, '/settings/sign-in-providers')
     await open('Microsoft')
     await user.click(within(card('Microsoft')).getByRole('button', { name: 'Set up now' }))
     const dialog = await screen.findByRole('dialog', { name: 'Set up Microsoft' })
@@ -250,7 +250,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
     vi.mocked(listProviders).mockResolvedValue([
       provider({ provider: 'google', source: 'dashboard', configured: true, clientId: 'abc', secretSetAt: '2026-11-01T10:00:00Z' }),
     ])
-    renderPage(<SignInProvidersSection />, '/sign-in-providers')
+    renderPage(<SignInProvidersSection />, '/settings/sign-in-providers')
     await open('Google')
     await user.click(within(card('Google')).getByRole('button', { name: 'Details' }))
     expect(await screen.findByText(/^Set on /)).toBeInTheDocument()
@@ -265,7 +265,7 @@ describe('Accounts: Google and Microsoft sign-in', () => {
       provider({ provider: 'microsoft', source: 'file', configured: true, clientId: 'def', tenant: 'common', secretSetAt: '2026-11-01T10:00:00Z' }),
     ])
     vi.mocked(deleteProvider).mockResolvedValue(undefined)
-    renderPage(<SignInProvidersSection />, '/sign-in-providers')
+    renderPage(<SignInProvidersSection />, '/settings/sign-in-providers')
     await open('Microsoft')
     expect(within(card('Microsoft')).queryByRole('button', { name: 'Remove…' })).not.toBeInTheDocument()
 
