@@ -135,7 +135,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
       }
     })
 
-  const list = (on: ListField, listTitle: string) => (
+  const list = (on: ListField, listTitle: string, addLabel: string) => (
     <EntryList
       title={listTitle}
       entries={entries(on)}
@@ -145,6 +145,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         <EntryField
           label={t('admin.access.addTo', { list: listTitle })}
           placeholder={t('admin.access.entryPlaceholder')}
+          addLabel={entries(on).length === 0 ? addLabel : undefined}
           value={drafts[on]}
           problem={message(on)}
           disabled={busy}
@@ -159,7 +160,9 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   )
 
   const signInList = rest?.signIn === true ? t('admin.access.list.blocked') : signIn === 'listed' ? t('admin.access.list.people') : t('admin.access.list.allowed')
+  const signInAdd = rest?.signIn === true ? t('admin.access.list.blockOne') : signIn === 'listed' ? t('admin.access.list.addOne') : t('admin.access.list.allowOne')
   const addList = rest?.addAccount === true ? t('admin.access.list.blocked') : t('admin.access.list.allowed')
+  const addAdd = rest?.addAccount === true ? t('admin.access.list.blockOne') : t('admin.access.list.allowOne')
   const noOrganization = bundled === false ? t('admin.access.noOwnDomains') : undefined
   const builtInLocked = locked !== null && isBuiltIn(locked)
   // Microsoft accounts can't connect at all until its sign-in is set up; until the providers are known, nothing is said.
@@ -212,7 +215,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
             </p>
           )}
           {builtInLocked && <p className="text-sm text-destructive">{t('admin.access.locksYouOut', { address: address ?? '' })}</p>}
-          {list('signIn', signInList)}
+          {list('signIn', signInList, signInAdd)}
         </AnswerGroup>
 
         <AnswerGroup<AddAnswer>
@@ -238,7 +241,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
               </Link>
             </p>
           )}
-          {list('addAccount', addList)}
+          {list('addAccount', addList, addAdd)}
         </AnswerGroup>
       </SettingCard>
     </form>

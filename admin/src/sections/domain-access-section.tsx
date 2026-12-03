@@ -333,6 +333,7 @@ function AddList({
         <EntryField
           label={t('admin.access.addTo', { list: title })}
           placeholder={t('admin.access.entryPlaceholder')}
+          addLabel={entries.length === 0 ? t(rest?.addAccount === true ? 'admin.access.list.blockOne' : 'admin.access.list.allowOne') : undefined}
           value={draft}
           problem={problem === null ? null : t(problem === 'invalid' ? 'admin.access.invalidEntry' : 'admin.access.duplicate')}
           disabled={busy}

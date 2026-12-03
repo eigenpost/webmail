@@ -1052,6 +1052,9 @@
   "admin.access.list.blocked": "Blocked",
   "admin.access.list.people": "People you list",
   "admin.access.list.allowed": "Also allowed",
+  "admin.access.list.blockOne": "Block a domain, address or service",
+  "admin.access.list.allowOne": "Allow a domain, address or service",
+  "admin.access.list.addOne": "Add a domain, address or service",
   "admin.access.microsoftNotSetUp": "Outlook and Microsoft 365 need Microsoft sign-in.",
   "admin.access.entryPlaceholder": "Domain, address or service",
   "admin.domainAccess.addressPlaceholder": "Webmail address"

@@ -72,7 +72,7 @@ function sent(): AccessSetting {
 /** Opens a list's "+ Add" row and gives its field. */
 async function fieldOf(list: string) {
   const section = await screen.findByRole('region', { name: list })
-  await setup().click(within(section).getByRole('button', { name: 'Add' }))
+  await setup().click(within(section).getByRole('button', { name: /^(Add|Block|Allow)\b/ }))
   return within(section).getByRole('textbox', { name: /: domain, address or service$/ })
 }
 

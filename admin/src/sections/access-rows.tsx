@@ -98,7 +98,8 @@ export interface ListEntry {
 
 /**
  * A question's one list: the addresses, domains and services it names, then the field adding one. Its title says
- * what being on it means under the answer chosen ("Blocked", "Also allowed"); an empty list shows the field alone.
+ * what being on it means under the answer chosen ("Blocked", "Also allowed"). An empty list shows only its field,
+ * whose button then says what adding does; the title stays for screen readers.
  */
 export function EntryList({ title, entries, disabled, onRemove, field }: { title: string; entries: readonly ListEntry[]; disabled: boolean; onRemove: (key: string) => void; field: ReactNode }) {
   const t = useT()
@@ -107,10 +108,10 @@ export function EntryList({ title, entries, disabled, onRemove, field }: { title
   const question = useContext(QuestionHeading)
   return (
     <section aria-labelledby={question === undefined ? id : `${question} ${id}`} className="flex flex-col">
-      <h3 id={id} className="pb-2 text-sm font-medium">
+      <h3 id={id} className={entries.length === 0 ? 'sr-only' : 'pb-2 text-sm font-medium'}>
         {title}
       </h3>
-      <ul className="flex flex-col divide-y border-y">
+      <ul className={entries.length === 0 ? 'flex flex-col' : 'flex flex-col divide-y border-y'}>
         {entries.map((entry) => (
           <li key={entry.key} className="flex flex-col gap-1 py-2.5">
             <div className="flex items-center gap-2">
@@ -133,7 +134,7 @@ export function EntryList({ title, entries, disabled, onRemove, field }: { title
             {entry.problem !== undefined && <p className="text-sm text-destructive">{entry.problem}</p>}
           </li>
         ))}
-        <li className="py-1.5">{field}</li>
+        <li className={entries.length === 0 ? undefined : 'py-1.5'}>{field}</li>
       </ul>
     </section>
   )
@@ -170,6 +171,7 @@ export type EntryProblem = 'invalid' | 'duplicate' | 'own' | null
 export function EntryField({
   label,
   placeholder,
+  addLabel,
   value,
   problem,
   disabled,
@@ -182,6 +184,8 @@ export function EntryField({
   label: string
   /** What may be typed, in plain words. */
   placeholder: string
+  /** The closed button's words when the list is empty, saying what adding does; "Add" otherwise. */
+  addLabel?: string
   value: string
   problem: string | null
   disabled: boolean
@@ -230,7 +234,7 @@ export function EntryField({
           onClick={() => setOpened(true)}
         >
           <PlusIcon />
-          {t('admin.patterns.add')}
+          {addLabel ?? t('admin.patterns.add')}
         </Button>
       </UnavailableIf>
     )
