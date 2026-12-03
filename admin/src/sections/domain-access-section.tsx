@@ -115,6 +115,9 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
   const microsoftBlocked = providers.data !== null && providers.data.find((item) => item.provider === 'microsoft')?.configured !== true
   const effective = add === null ? byDefault : answer
 
+  // The domain's own list, under its own answer.
+  const ownList = add === null ? undefined : <AddList rules={add} onChange={setAdd} busy={busy} draft={entryDraft} onDraft={setEntryDraft} />
+
   return (
     <form
       noValidate
@@ -138,9 +141,9 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
           disabled={busy}
           options={[
             { value: 'same', label: t('admin.domainAccess.same'), detail: byDefault === null ? t('admin.domainAccess.defaultMixed') : answerLabel[byDefault] },
-            { value: 'any', label: answerLabel.any, detail: t('admin.access.answer.anyDetail') },
-            { value: 'organization', label: answerLabel.organization, unavailable: bundled === false ? t('admin.access.noOwnDomains') : undefined },
-            { value: 'nothing', label: answerLabel.nothing, detail: t('admin.access.answer.nothingDetail') },
+            { value: 'any', label: answerLabel.any, detail: t('admin.access.answer.anyDetail'), content: ownList },
+            { value: 'organization', label: answerLabel.organization, unavailable: bundled === false ? t('admin.access.noOwnDomains') : undefined, content: ownList },
+            { value: 'nothing', label: answerLabel.nothing, detail: t('admin.access.answer.nothingDetail'), content: ownList },
           ]}
           onChoose={answerAdd}
         >
@@ -152,7 +155,6 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
               </Link>
             </p>
           )}
-          {add !== null && <AddList rules={add} onChange={setAdd} busy={busy} draft={entryDraft} onDraft={setEntryDraft} />}
         </AnswerGroup>
 
         {/* Rarely needed, so folded, and open while it holds more than the domain's own address. */}

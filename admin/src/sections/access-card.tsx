@@ -208,6 +208,17 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
       </ListOption>
     )
   }
+  // The people listed, under whichever answer lists them; with the administrator's own address said once if it was added.
+  const peopleListed = (
+    <>
+      {kept !== null && (
+        <p role="status" className="text-[0.8rem] text-muted-foreground">
+          {t('admin.access.keptYou', { address: kept })}
+        </p>
+      )}
+      {list('signIn', t('admin.access.list.people'), t('admin.access.list.addOne'))}
+    </>
+  )
   const noOrganization = bundled === false ? t('admin.access.noOwnDomains') : undefined
   const builtInLocked = locked !== null && isBuiltIn(locked)
   // Microsoft accounts can't connect at all until its sign-in is set up; until the providers are known, nothing is said.
@@ -248,22 +259,31 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
           disabled={busy}
           options={[
             { value: 'organization', label: t('admin.access.answer.organization'), detail: t('admin.access.answer.organizationDetail'), unavailable: noOrganization },
-            { value: 'organizationListed', label: t('admin.access.answer.organizationListed'), detail: t('admin.access.answer.organizationListedDetail'), unavailable: noOrganization },
-            { value: 'listed', label: t('admin.access.answer.listed'), detail: t('admin.access.answer.listedDetail') },
-            { value: 'anyone', label: t('admin.access.answer.anyone'), detail: t('admin.access.answer.anyoneDetail') },
+            {
+              value: 'anyone',
+              label: t('admin.access.answer.anyone'),
+              detail: t('admin.access.answer.anyoneDetail'),
+              content: (
+                <>
+                  <Notice tone="warning">{t('admin.access.anyoneWarning')}</Notice>
+                  {option('signIn', true)}
+                </>
+              ),
+            },
+            { value: 'listed', label: t('admin.access.answer.listed'), detail: t('admin.access.answer.listedDetail'), content: peopleListed },
+            {
+              value: 'organizationListed',
+              label: t('admin.access.answer.organizationListed'),
+              detail: t('admin.access.answer.organizationListedDetail'),
+              unavailable: noOrganization,
+              content: peopleListed,
+            },
           ]}
           onChoose={answerSignIn}
         >
-          {signIn === 'anyone' && <Notice tone="warning">{t('admin.access.anyoneWarning')}</Notice>}
-          {kept !== null && (
-            <p role="status" className="text-[0.8rem] text-muted-foreground">
-              {t('admin.access.keptYou', { address: kept })}
-            </p>
-          )}
           {builtInLocked && <p className="text-sm text-destructive">{t('admin.access.locksYouOut', { address: address ?? '' })}</p>}
-          {shown === 'listed' || shown === 'organizationListed'
-            ? list('signIn', t('admin.access.list.people'), t('admin.access.list.addOne'))
-            : shown !== 'organization' && option('signIn', rest?.signIn === true)}
+          {/* Rules no answer describes: their list, under the answers. */}
+          {shown === null && option('signIn', rest?.signIn === true)}
         </AnswerGroup>
 
         <AnswerGroup<AddAnswer>
@@ -271,9 +291,9 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
           value={adds}
           disabled={busy}
           options={[
-            { value: 'any', label: t('admin.access.answer.any'), detail: t('admin.access.answer.anyDetail') },
-            { value: 'organization', label: t('admin.access.answer.ownOnly'), unavailable: noOrganization },
-            { value: 'nothing', label: t('admin.access.answer.nothing'), detail: t('admin.access.answer.nothingDetail') },
+            { value: 'any', label: t('admin.access.answer.any'), detail: t('admin.access.answer.anyDetail'), content: option('addAccount', true) },
+            { value: 'organization', label: t('admin.access.answer.ownOnly'), unavailable: noOrganization, content: option('addAccount', false) },
+            { value: 'nothing', label: t('admin.access.answer.nothing'), detail: t('admin.access.answer.nothingDetail'), content: option('addAccount', false) },
           ]}
           onChoose={(answer) => {
             const answered = reanswer(rules, applyAdd(rules, answer), 'addAccount', memory)
@@ -289,7 +309,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
               </Link>
             </p>
           )}
-          {option('addAccount', rest?.addAccount === true)}
+          {adds === null && option('addAccount', rest?.addAccount === true)}
         </AnswerGroup>
       </SettingCard>
     </form>

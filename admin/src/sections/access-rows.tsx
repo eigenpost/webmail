@@ -3,7 +3,7 @@
  * a question's list, what a service on it covers, the field adding to it, and the leave guard both pages ask
  * before unsaved changes go.
  */
-import { createContext, useContext, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, createContext, useContext, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { CheckIcon, PlusIcon, XIcon } from 'lucide-react'
 import type { ExternalService } from '@imapio/api/types'
@@ -21,7 +21,7 @@ const QuestionHeading = createContext<string | undefined>(undefined)
 /**
  * One plain question and its answers, one line each with what it means under it. An answer that can't be chosen
  * says why in its place. Nothing chosen (`null`) leaves every answer unchecked; the page says what decides instead.
- * Anything the chosen answer needs said, a warning or a list, comes after the answers.
+ * What an answer needs, its list or a warning, shows under it while it's chosen; anything else comes after the answers.
  */
 export function AnswerGroup<A extends string>({
   question,
@@ -35,7 +35,8 @@ export function AnswerGroup<A extends string>({
   question: string
   hint?: ReactNode
   value: A | null
-  options: ReadonlyArray<{ value: A; label: string; detail?: string; unavailable?: string }>
+  /** `content` shows under its answer while that answer is chosen: its list, or a warning it needs. */
+  options: ReadonlyArray<{ value: A; label: string; detail?: string; unavailable?: string; content?: ReactNode }>
   disabled: boolean
   onChoose: (answer: A) => void
   children?: ReactNode
@@ -55,7 +56,8 @@ export function AnswerGroup<A extends string>({
           const detail = option.unavailable ?? option.detail
           const off = disabled || option.unavailable !== undefined
           return (
-            <label key={option.value} className={`flex items-start gap-3 py-2 ${off ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+            <Fragment key={option.value}>
+            <label className={`flex items-start gap-3 py-2 ${off ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
               <input
                 type="radio"
                 name={id}
@@ -78,6 +80,12 @@ export function AnswerGroup<A extends string>({
                 )}
               </span>
             </label>
+            {value === option.value && option.content !== undefined && (
+              <div className="flex flex-col gap-3 pb-2 ps-7">
+                <QuestionHeading value={`${id}-question`}>{option.content}</QuestionHeading>
+              </div>
+            )}
+            </Fragment>
           )
         })}
       </div>
