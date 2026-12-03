@@ -124,7 +124,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
               <Switch checked={add !== null} disabled={busy} aria-labelledby={`${id}-add`} aria-describedby={`${id}-add-state`} onCheckedChange={turnList} />
             </SectionHeading>
             <p id={`${id}-add-state`} className="text-sm text-muted-foreground">
-              {t(add === null ? 'admin.domainAccess.follows' : 'admin.domainAccess.instead')}
+              {add === null ? t('admin.domainAccess.follows') : t('admin.domainAccess.instead', { domain: domain.domain })}
             </p>
             {add !== null && <AddList rules={add} onChange={setAdd} busy={busy} microsoftReady={microsoftReady} draft={entryDraft} onDraft={setEntryDraft} domain={domain.domain} />}
           </section>
