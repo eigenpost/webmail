@@ -86,6 +86,59 @@ answers `422 signin_locks_you_out` with `field: "rules[i]"`, the rule that decid
 **Brands:** a pattern rule naming a plain domain with `signIn` true can be branded, as a plain domain in
 `signIn.allow` could.
 
+## Each domain's own lists
+
+The value may also carry `domains`: a domain's own sign-in addresses and add list, for its people. A person's
+domain is the domain of the address they signed in with.
+
+```json
+{"rules": [ … ],
+ "domains": [
+   {"domain": "example.org", "signInAt": ["https://mail.example.com"], "add": null},
+   {"domain": "example.net", "signInAt": [], "add": [
+     {"match": "service:yahoo", "addAccount": true},
+     {"match": "*", "addAccount": false}
+   ]}
+ ]}
+```
+
+- **`domain`:** a plain domain (no `*`, not an address), given once (compared lower-cased).
+- **`signInAt`:** webmail addresses (`https://` and a host, no path) where the domain's people may sign in, besides
+  its own ([server-config.md](server-config.md#system-mail-and-the-mail-server-adapter)). Only a domain with an own
+  address is limited, so for one without, the list changes nothing. Refused elsewhere: `403 wrong_address` as now,
+  `signInAt` still the own address. Administrators sign in anywhere, as before.
+- **`add`:** `null` means the rules decide what the domain's people may add. A list means it alone decides, even
+  where the rules refuse. Entries are `{match, addAccount}`, `match` as in the rules (`own` only with a bundled
+  server); the most specific decides, as in [Which rule decides](#which-rule-decides). `GET` answers every built-in
+  (`own` with a bundled server, every service, `*`) in the rules' order, with the patterns in stored order before `*`.
+  A built-in left out takes the rules' `addAccount` for it, so turning a list on starts from the rules.
+- **Where:** adding an account (`403 account_not_allowed`, or `external_account_off` with `service` when a service
+  entry decided), and `addAccount` in `GET /api/v1/auth/options` when signed in, which then follows the person's list.
+  Sign-in, signing out refused people, and the lock-out check read the rules alone.
+- **`400 invalid_request`**, `field` a path: `domains[i].domain` (not a plain domain, or given twice),
+  `domains[i].signInAt[j]` (not an `https://` address with a host alone), `domains[i].add[j]` (as for `rules[i]`).
+  `domains` left out, or `[]`: no domain has lists of its own.
+
+### Test vectors: a domain's lists
+
+Rules: `own` (serves `example.org`, `example.net`) both; `service:google` off; `service:yahoo` off; `*` off.
+`example.org`'s own address is `https://mail.example.org`; `example.net` has none.
+Domains: `example.org` with `signInAt` `["https://mail.example.com"]`; `example.net` with `add`
+`service:yahoo` add, `*` off.
+
+| Who | Does | At / adds | Result |
+|---|---|---|---|
+| alice@example.org | signs in | mail.example.org | yes (own address) |
+| alice@example.org | signs in | mail.example.com | yes (`signInAt`) |
+| alice@example.org | signs in | mail.example.edu | `403 wrong_address`, `signInAt` `https://mail.example.org` |
+| bob@example.net | signs in | anywhere | yes (no own address) |
+| bob@example.net | adds | alice@yahoo.com | yes (its list, though the rules say off) |
+| bob@example.net | adds | alice@gmail.com | `403 external_account_off`, `service` `google` (its list, Google taken from the rules) |
+| bob@example.net | adds | carol@example.edu | `403 account_not_allowed` (its `*`) |
+| bob@example.net | adds | alice@example.org | yes (its list, `own` taken from the rules) |
+| alice@example.org | adds | alice@yahoo.com | `403 external_account_off`, `service` `yahoo` (the rules) |
+| alice@example.org | adds | carol@example.net | yes (the rules: `own`) |
+
 ## Older values
 
 Without a stored `access`, the rules in force are read from the stored or file `signIn`, `addAccount` and

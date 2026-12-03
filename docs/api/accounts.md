@@ -170,7 +170,8 @@ session.
 | Mailbox's domain | Host | Mailbox is an administrator | Answer |
 |---|---|---|---|
 | has own address A | A | either | proceeds to the password |
-| has own address A | B | no | `403 wrong_address`, `signInAt: A`, before the password |
+| has own address A | B, in its `signInAt` ([access.md](access.md#each-domains-own-lists)) | either | proceeds to the password |
+| has own address A | B, not in its `signInAt` | no | `403 wrong_address`, `signInAt: A`, before the password |
 | has own address A | B | yes | proceeds to the password |
 | no own address | any | either | proceeds to the password |
 | no own address | any, request without `Host` | either | proceeds (not a browser) |
