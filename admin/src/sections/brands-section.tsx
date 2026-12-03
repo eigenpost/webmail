@@ -49,7 +49,7 @@ export function BrandsSection() {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.brands')} count={data?.length}>
+      <PageHeader title={t('admin.section.brands')} lead={t('admin.brands.lead')} count={data?.length}>
         <UnavailableIf reason={offlineReason}>
           <Button render={<Link to="/brands/new" />} nativeButton={false}>
             <PlusIcon data-icon="inline-start" />
@@ -592,7 +592,7 @@ function BrandForm({
               </FoldCard>
             </div>
 
-            <form id={formId} noValidate className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
+            <form id={formId} noValidate className="flex flex-col gap-10" onSubmit={(event) => void handleSubmit(event)}>
               {error?.field === 'form' && <Notice tone="danger">{error.text}</Notice>}
 
               <BrandCard id={`${id}-identity`} title={t('admin.brands.identity')}>

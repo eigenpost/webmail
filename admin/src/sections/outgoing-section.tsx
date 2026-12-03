@@ -76,7 +76,7 @@ export function OutgoingSection() {
   const t = useT()
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.outgoing')} />
+      <PageHeader title={t('admin.section.outgoing')} lead={t('admin.outgoing.lead')} />
       <Queue />
       <History />
     </Page>

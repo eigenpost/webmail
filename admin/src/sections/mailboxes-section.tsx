@@ -162,7 +162,7 @@ export function MailboxesSection() {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.mailboxes')} count={mailboxes.data?.length}>
+      <PageHeader title={t('admin.section.mailboxes')} lead={t('admin.mailboxes.lead')} count={mailboxes.data?.length}>
         {domain !== null && !noServer && (
           <UnavailableIf reason={offlineReason}>
             <Button type="button" onClick={() => setAdding(true)}>

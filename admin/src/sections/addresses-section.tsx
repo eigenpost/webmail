@@ -56,7 +56,7 @@ export function AddressesSection() {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.addresses')}>
+      <PageHeader title={t('admin.section.addresses')} lead={t('admin.addresses.lead')}>
         {domain !== null && !noServer && (
           <>
             <UnavailableIf reason={offlineReason ?? (mailboxes.data?.length === 0 ? t('admin.mailboxes.none') : undefined)}>

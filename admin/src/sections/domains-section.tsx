@@ -107,7 +107,7 @@ function DomainList({ onAct }: { onAct: (pending: Pending) => void }) {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.domains')} count={data?.length}>
+      <PageHeader title={t('admin.section.domains')} lead={t('admin.domains.lead')} count={data?.length}>
         {!noServer && (
           <UnavailableIf reason={offlineReason}>
             <Button type="button" onClick={() => setAdding(true)}>
@@ -426,7 +426,7 @@ export function DomainChecksSection() {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.checks')}>
+      <PageHeader title={t('admin.section.checks')} lead={t('admin.checks.lead')}>
         {status !== null && <StatusBadge tone={status.tone}>{status.text}</StatusBadge>}
         {checkedAt !== null && (
           <span className="text-xs text-muted-foreground">

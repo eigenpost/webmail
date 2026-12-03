@@ -95,7 +95,7 @@ export function ActivitySection() {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.activity')} />
+      <PageHeader title={t('admin.section.activity')} lead={t('admin.activity.lead')} />
 
       <div className="flex flex-wrap items-center gap-2">
         <SearchField label={t('admin.activity.search')} value={search} onChange={setSearch} />

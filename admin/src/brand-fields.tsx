@@ -6,7 +6,6 @@
 import { useRef, type CSSProperties, type ReactNode } from 'react'
 import { ChevronRightIcon, UploadIcon, XIcon } from 'lucide-react'
 import { Button } from '@imapio/ui/components/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@imapio/ui/components/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
@@ -320,15 +319,11 @@ export function ColourField({
 /** A card of the page: its title, and its fields under it. */
 export function BrandCard({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={`${id}-title`}>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg font-semibold tracking-tight">
-            <h2 id={`${id}-title`}>{title}</h2>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-5">{children}</CardContent>
-      </Card>
+    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
+      <h2 id={`${id}-title`} className="text-base font-semibold">
+        {title}
+      </h2>
+      <div className="flex flex-col gap-5">{children}</div>
     </section>
   )
 }
@@ -349,19 +344,17 @@ export function FoldCard({
 }) {
   return (
     <section aria-labelledby={`${id}-title`}>
-      <Card className="gap-0 py-0">
-        <Collapsible open={open} onOpenChange={onOpenChange}>
-          <h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight">
-            <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-xl px-4 py-3.5 text-start outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90">
-              <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
-              {title}
-            </CollapsibleTrigger>
-          </h2>
-          <CollapsibleContent>
-            <div className="flex flex-col gap-5 px-4 pt-1 pb-4">{children}</div>
-          </CollapsibleContent>
-        </Collapsible>
-      </Card>
+      <Collapsible open={open} onOpenChange={onOpenChange}>
+        <h2 id={`${id}-title`} className="text-base font-semibold">
+          <CollapsibleTrigger className="-ms-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90">
+            <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+            {title}
+          </CollapsibleTrigger>
+        </h2>
+        <CollapsibleContent>
+          <div className="flex flex-col gap-5 pt-4">{children}</div>
+        </CollapsibleContent>
+      </Collapsible>
     </section>
   )
 }

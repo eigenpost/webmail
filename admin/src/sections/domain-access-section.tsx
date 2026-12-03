@@ -48,7 +48,7 @@ export function DomainAccessSection() {
 
   return (
     <div className="flex w-full max-w-3xl flex-col gap-8">
-      <PageHeader title={t('admin.section.domainAccess')} />
+      <PageHeader title={t('admin.section.domainAccess')} lead={t('admin.domainAccess.lead')} />
       {error !== null && <AdminLoadError error={error} fallback="admin.settings.loadFailed" onRetry={reload} />}
       {error === null && (access === null || domain === null) && (
         <div role="status">

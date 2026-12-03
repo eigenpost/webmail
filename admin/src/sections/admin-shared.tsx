@@ -52,14 +52,17 @@ export function Page({ width, children }: { width: 'wide' | 'form'; children: Re
  * label and value rows (`Facts`), never dressed as a field's label.
  */
 
-/** The page's heading, with a count beside it and the page's own controls at the end. */
-export function PageHeader({ title, count, children }: { title: string; count?: number; children?: ReactNode }) {
+/** The page's heading, with a count beside it, what the page is for under it, and the page's own controls at the end. */
+export function PageHeader({ title, count, lead, children }: { title: string; count?: number; lead?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-      <h1 className="flex min-w-0 items-baseline gap-2 text-2xl font-semibold tracking-tight text-balance break-words">
-        <span className="min-w-0 break-words">{title}</span>
-        {count !== undefined && <span className="text-base font-normal text-muted-foreground tabular-nums">{formatCount(count)}</span>}
-      </h1>
+    <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <h1 className="flex min-w-0 items-baseline gap-2 text-2xl font-semibold tracking-tight text-balance break-words">
+          <span className="min-w-0 break-words">{title}</span>
+          {count !== undefined && <span className="text-base font-normal text-muted-foreground tabular-nums">{formatCount(count)}</span>}
+        </h1>
+        {lead !== undefined && <p className="max-w-prose text-sm text-pretty text-muted-foreground">{lead}</p>}
+      </div>
       {/* On a phone the page's own buttons get the full tap height, whatever pointer is reported. */}
       {children !== undefined && (
         <div className="flex flex-wrap items-center gap-2 max-sm:[&_[data-slot=button]]:min-h-11 max-sm:[&_[data-slot=button]]:min-w-11">
@@ -70,7 +73,7 @@ export function PageHeader({ title, count, children }: { title: string; count?: 
   )
 }
 
-/** A part of a page: its heading, set apart by a rule, a count, and its own controls. */
+/** A part of a page: its heading as a question's heading reads, a count, and its own controls. */
 export function SectionHeading({
   id,
   title,
@@ -86,8 +89,8 @@ export function SectionHeading({
 }) {
   const Heading = level
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b pb-2">
-      <Heading id={id} className="flex items-baseline gap-2 text-lg font-semibold tracking-tight">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <Heading id={id} className="flex items-baseline gap-2 text-base font-semibold">
         {title}
         {count !== undefined && <span className="text-sm font-normal text-muted-foreground tabular-nums">{count}</span>}
       </Heading>
@@ -144,11 +147,6 @@ export function AdminLoadError({ error, fallback, onRetry }: { error: unknown; f
   )
 }
 
-/** What a page is for, in a line or two under its title. */
-export function PageLead({ children }: { children: ReactNode }) {
-  return <p className="max-w-prose text-sm text-pretty text-muted-foreground">{children}</p>
-}
-
 /** Loading rows in the shape of a list. */
 export function AdminListSkeleton({ rows = 3 }: { rows?: number }) {
   const t = useT()
@@ -164,9 +162,14 @@ export function AdminListSkeleton({ rows = 3 }: { rows?: number }) {
   )
 }
 
-/** A short line where a list would be, when there is nothing in it. */
-export function EmptyLine({ children }: { children: ReactNode }) {
-  return <p className="rounded-xl border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">{children}</p>
+/** Where a list would be, when there is nothing in it: the list's frame with one quiet line, as an empty panel reads. */
+export function EmptyLine({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className={`${FRAME} flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 text-sm text-muted-foreground`}>
+      <p className="min-w-0 flex-1">{children}</p>
+      {action}
+    </div>
+  )
 }
 
 export type StatusTone = 'good' | 'warning' | 'bad' | 'neutral'

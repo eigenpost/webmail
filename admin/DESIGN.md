@@ -15,16 +15,18 @@ and to the shared code first.
 ## Pages
 
 - `Page` sets the width: `wide` for pages of tables, `form` for a setting or a question.
-- `PageHeader` holds the title, an optional count, and the page's actions on the right. Creating is
+- `PageHeader` holds the title, an optional count, the page's `lead` right under the title (one line on what the
+  page is for; every page has one, an editor like a brand's excepted), and the page's actions on the right. Creating is
   "New …" (New alias, New brand); adding to something that already exists is "Add …" (Add address,
   Add domain).
 - Under the header, sections are one `gap-8` apart. A section in a wide page starts with `SectionHeading`
-  (the title and its count).
+  (the title and its count), which reads exactly as a question's heading: `text-base font-semibold`, no rule
+  under it.
 - A setting is a `SettingCard`, laid out as Access lays out a question: a plain heading (`text-base
   font-semibold`), what it holds, then its Save. No box and no card title. A page that is one setting
   (`bare`) takes its heading from the page; a page of several (Mail) puts them `gap-10` apart.
-- Every page says what it is for in one line under its title (`PageLead`), and every setting in one line
-  under its heading (`description`). A tool's page with its own list (Keys) has one too.
+- Every setting says what it is for in one line under its heading (`description`). A brand's sections
+  (Identity, Applies to, Dark mode…) are laid out the same way: plain headings, folds with a chevron, no cards.
 
 ## Surfaces
 
@@ -55,8 +57,12 @@ Every list someone edits is `EntryList` with `EntryField` on top:
 - A list picked from what the install knows (domains, users, web addresses) is `PickList`.
 - No chips, no textareas of comma-separated values, and no list with its own Add button and footer.
 
-Tables are `DataTable` with `SearchField` above and `Pager` below; row actions go in `RowMenu` (⋯). When a whole
-section is empty, it shows `EmptyLine` in place of the table.
+Tables are `DataTable` with `SearchField` above and `Pager` below; row actions go in `RowMenu` (⋯). A list of
+things to set up (Sign-in providers) is rows in a `FRAME`, each with its mark, as a list panel's rows are.
+
+Empty has one look everywhere: `EmptyLine`, the frame with one quiet line, left-aligned, as an empty panel
+reads ("Nothing listed", "No reports", "Nothing waiting"), with an optional action at its end. Never a dashed
+box, never centred text.
 
 ## Questions
 

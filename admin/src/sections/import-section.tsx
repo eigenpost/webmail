@@ -25,19 +25,7 @@ import { Textarea } from '@imapio/ui/components/textarea'
 import { Unavailable, UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { cn } from '@imapio/ui/lib/utils'
-import {
-  AdminListSkeleton,
-  AdminLoadError,
-  ConfirmDialog,
-  Facts,
-  Page,
-  PageHeader,
-  SectionHeading,
-  Segmented,
-  StatusBadge,
-  Time,
-  type StatusTone,
-} from '@/sections/admin-shared'
+import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Facts, Page, PageHeader, SectionHeading, Segmented, StatusBadge, Time, type StatusTone } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, RefreshButton } from '@/data-table'
 import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import { EndpointFields } from '@/server-fields'
@@ -193,16 +181,13 @@ export function ImportSection() {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.import')}>{job !== null && opener(t('admin.import.new'))}</PageHeader>
+      <PageHeader title={t('admin.section.import')} lead={t('admin.import.lead')}>{job !== null && opener(t('admin.import.new'))}</PageHeader>
 
       {error !== null && <AdminLoadError error={error} fallback="admin.import.loadFailed" onRetry={reload} />}
       {jobs.data === null && jobs.error === null && <AdminListSkeleton rows={3} />}
 
       {jobs.data !== null && job === null && domain !== null && (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-3 py-8 text-center">
-          <p className="text-sm text-muted-foreground">{t('admin.import.noneYet')}</p>
-          {opener(t('admin.section.import'))}
-        </div>
+        <EmptyLine action={opener(t('admin.section.import'))}>{t('admin.import.noneYet')}</EmptyLine>
       )}
 
       {job !== null && (

@@ -22,7 +22,7 @@ import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { AdminLoadError, Page, PageHeader, PageLead } from '@/sections/admin-shared'
+import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
@@ -48,6 +48,12 @@ const TITLES: Record<SettingsGroup, TranslationKey> = {
   mail: 'admin.settings.group.mail',
   adminApp: 'admin.settings.group.adminApp',
 }
+
+const LEADS = {
+  assistants: 'admin.settings.assistants.lead',
+  mail: 'admin.settings.mail.lead',
+  adminApp: 'admin.settings.adminHosts.description',
+} as const satisfies Record<SettingsGroup, TranslationKey>
 
 export function AssistantsSettingsSection() {
   return <SettingsPage group="assistants" />
@@ -118,7 +124,7 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
 
   return (
     <Page width="form">
-      <PageHeader title={t(TITLES[group])} />
+      <PageHeader title={t(TITLES[group])} lead={t(LEADS[group])} />
 
       {error !== null && <AdminLoadError error={error} fallback="admin.settings.loadFailed" onRetry={reload} />}
 
@@ -131,17 +137,10 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
         </div>
       )}
 
-      {group === 'assistants' && <AssistantsIntro />}
 
       {cards !== null && <div className="flex flex-col gap-10">{cards}</div>}
     </Page>
   )
-}
-
-/** What assistants are and may do, said once above the question, as the Access page says what it decides. */
-function AssistantsIntro() {
-  const t = useT()
-  return <PageLead>{t('admin.settings.assistants.lead')}</PageLead>
 }
 
 type AssistantsAnswer = 'anyone' | 'listed' | 'off'
@@ -667,7 +666,6 @@ function AdminHostsCard({
       <SettingCard
         id={id}
         title={title}
-        description={t('admin.settings.adminHosts.description')}
         unset={(setting.value.hosts ?? []).length === 0}
         bare
         error={error}

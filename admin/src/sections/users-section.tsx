@@ -121,7 +121,7 @@ export function UsersSection() {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.users')} count={data !== null ? inDomain.length : undefined} />
+      <PageHeader title={t('admin.section.users')} lead={t('admin.users.lead')} count={data !== null ? inDomain.length : undefined} />
 
       {error !== null && <AdminLoadError error={error} fallback="admin.users.loadFailed" onRetry={reload} />}
       {data === null && error === null && <AdminListSkeleton rows={3} />}

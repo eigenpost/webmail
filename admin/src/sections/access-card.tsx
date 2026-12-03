@@ -214,21 +214,6 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     >
       <LeaveGuard dirty={dirty && !busy} />
       <SettingCard id={id} anchor="access" title={title} error={serverMatch === null ? error : null} footer={<SaveButton busy={busy} dirty={dirty} reason={reason} />} bare>
-        <p className="max-w-prose text-sm text-muted-foreground">
-          {/* The sentence in its language, Domains linked where it puts it. */}
-          {t('admin.access.defaults', { domains: DOMAINS_MARK })
-            .split(DOMAINS_MARK)
-            .map((part, at) => (
-              <Fragment key={at}>
-                {at > 0 && (
-                  <Link to="/domains" className="text-foreground underline underline-offset-4">
-                    {t('admin.section.domains')}
-                  </Link>
-                )}
-                {part}
-              </Fragment>
-            ))}
-        </p>
 
         <AnswerGroup<SignInChoice>
           question={t('admin.access.signInQuestion')}
@@ -278,5 +263,27 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         </AnswerGroup>
       </SettingCard>
     </form>
+  )
+}
+
+/** What the Access page decides, Domains linked where the sentence puts it. */
+export function AccessLead() {
+  const t = useT()
+  return (
+    <>
+      {/* The sentence in its language, Domains linked where it puts it. */}
+      {t('admin.access.defaults', { domains: DOMAINS_MARK })
+        .split(DOMAINS_MARK)
+        .map((part, at) => (
+          <Fragment key={at}>
+            {at > 0 && (
+              <Link to="/domains" className="text-foreground underline underline-offset-4">
+                {t('admin.section.domains')}
+              </Link>
+            )}
+            {part}
+          </Fragment>
+        ))}
+    </>
   )
 }

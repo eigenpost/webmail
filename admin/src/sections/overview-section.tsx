@@ -223,7 +223,7 @@ export function OverviewSection() {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.overview')}>
+      <PageHeader title={t('admin.section.overview')} lead={t('admin.overview.lead')}>
         <RefreshButton loadedAt={loadedAt} loading={refreshing} onRefresh={refresh} />
       </PageHeader>
 
@@ -325,7 +325,7 @@ export function OverviewSection() {
 /** The one quiet line every part of the page uses for "nothing here" and "all clear". */
 function QuietLine({ icon, action, children }: { icon?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className={`${FRAME} flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-3 text-sm text-muted-foreground`}>
+    <div className={`${FRAME} flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2.5 text-sm text-muted-foreground`}>
       {icon}
       <span className="min-w-0 flex-1">{children}</span>
       {action}

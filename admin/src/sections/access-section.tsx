@@ -4,7 +4,7 @@ import { getSettings } from '@imapio/api'
 import type { AccessSetting, Setting } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
-import { AccessCard } from '@/sections/access-card'
+import { AccessLead, AccessCard } from '@/sections/access-card'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
 
@@ -17,7 +17,7 @@ export function AccessSection() {
 
   return (
     <Page width="form">
-      <PageHeader title={t('admin.section.access')} />
+      <PageHeader title={t('admin.section.access')} lead={<AccessLead />} />
 
       {error !== null && <AdminLoadError error={error} fallback="admin.settings.loadFailed" onRetry={reload} />}
 

@@ -42,7 +42,7 @@ export function DeliverabilitySection() {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.deliverability')} />
+      <PageHeader title={t('admin.section.deliverability')} lead={t('admin.deliverability.lead')} />
 
       <section className="flex flex-col gap-3" aria-labelledby="deliverability-blocklists">
         <SectionHeading id="deliverability-blocklists" title={t('admin.deliverability.blocklists')} />
@@ -52,11 +52,7 @@ export function DeliverabilitySection() {
         {blocklists.data === null && blocklists.error === null && <AdminListSkeleton rows={2} />}
         {blocklists.data !== null && blocklists.data.length === 0 && (
           // The check exists but has nothing to look at: said as unavailable, with why.
-          <p className="flex items-center gap-2 rounded-xl border border-dashed px-3 py-3 text-sm text-muted-foreground">
-            <span className="opacity-60">{t('admin.deliverability.blocklistCheck')}</span>
-            <span aria-hidden="true">·</span>
-            <span>{t('admin.deliverability.noBlocklists')}</span>
-          </p>
+          <EmptyLine>{t('admin.deliverability.noBlocklists')}</EmptyLine>
         )}
         {blocklists.data !== null && blocklists.data.length > 0 && (
           <DataTable

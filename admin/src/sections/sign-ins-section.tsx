@@ -113,7 +113,7 @@ export function SignInsSection() {
 
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.signIns')} count={data?.length}>
+      <PageHeader title={t('admin.section.signIns')} lead={t('admin.signIns.lead')} count={data?.length}>
         <RefreshButton loadedAt={signIns.loadedAt} loading={signIns.loading} onRefresh={reload} />
       </PageHeader>
 

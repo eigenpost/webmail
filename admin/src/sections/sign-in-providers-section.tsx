@@ -9,7 +9,9 @@ import { useLocation } from 'react-router'
 import { listProviders } from '@imapio/api'
 import type { AdminProvider, SignInProvider } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
-import { AdminLoadError, Page, PageHeader, PageLead } from '@/sections/admin-shared'
+import { Building2Icon } from 'lucide-react'
+import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
+import { FRAME } from '@/frame'
 import { ProviderCard, ProviderUnavailable } from '@/sections/outside-accounts'
 import { SIGN_IN_PROVIDERS } from '@imapio/session/provider-sign-in'
 import { SERVICE_NAME } from '@/access-rules'
@@ -24,8 +26,7 @@ export function SignInProvidersSection() {
 
   return (
     <Page width="form">
-      <PageHeader title={t('admin.section.signInProviders')} />
-      <PageLead>{t('admin.providers.lead')}</PageLead>
+      <PageHeader title={t('admin.section.signInProviders')} lead={t('admin.providers.lead')} />
       {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
       {providers.data === null && providers.error === null && (
         <div role="status">
@@ -34,7 +35,7 @@ export function SignInProvidersSection() {
         </div>
       )}
       {providers.data !== null && (
-        <ul className="flex flex-col divide-y border-y">
+        <ul className={`${FRAME} flex flex-col divide-y`}>
           {SIGN_IN_PROVIDERS.map((provider) => (
             <ProviderRow key={provider} provider={provider} settings={providers.data?.find((item) => item.provider === provider)} reloading={providers.loading} onChanged={providers.reload} openOnArrival={arrivedFor === provider} />
           ))}
@@ -61,8 +62,12 @@ function ProviderRow({
   const t = useT()
   const id = useId()
   return (
-    <li id={provider} className="flex scroll-mt-6 flex-col gap-2 py-4">
-      <div className="flex flex-col gap-0.5 text-sm">
+    <li id={provider} className="flex scroll-mt-6 items-start gap-3 px-3 py-2.5">
+      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+        <Building2Icon className="size-4" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+      <div className="flex flex-col text-sm">
         <span className="font-medium">{SERVICE_NAME[provider]}</span>
         <span className="text-[0.8rem] text-muted-foreground">{t(provider === 'google' ? 'admin.signInProviders.google' : 'admin.signInProviders.microsoft')}</span>
       </div>
@@ -71,6 +76,7 @@ function ProviderRow({
       ) : (
         <ProviderCard settings={settings} reloading={reloading} onChanged={onChanged} reasonId={`${id}-why`} openOnArrival={openOnArrival} />
       )}
+      </div>
     </li>
   )
 }
