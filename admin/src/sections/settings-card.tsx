@@ -155,7 +155,7 @@ export function SaveBar({ in: where = 'page', children }: { in?: 'page' | 'drawe
 }
 
 /** Save, unavailable while offline, until something changed, or for `reason`, each said. */
-export function SaveButton({ busy, dirty, reason }: { busy: boolean; dirty: boolean; reason?: string }) {
+export function SaveButton({ busy, dirty, reason, onSave }: { busy: boolean; dirty: boolean; reason?: string; onSave?: () => void }) {
   const t = useT()
   const offlineReason = useOfflineReason()
   // With changes made, why they can't be saved yet is said beside Save, not only on hover.
@@ -163,7 +163,8 @@ export function SaveButton({ busy, dirty, reason }: { busy: boolean; dirty: bool
   return (
     <>
       <UnavailableIf reason={held ?? (dirty ? undefined : t('admin.settings.noChanges'))}>
-        <Button type="submit" disabled={busy}>
+        {/* With onSave it saves a page of several forms; otherwise it submits its own. */}
+        <Button type={onSave === undefined ? 'submit' : 'button'} disabled={busy} onClick={onSave}>
           {busy ? t('admin.saving') : t('admin.save')}
         </Button>
       </UnavailableIf>

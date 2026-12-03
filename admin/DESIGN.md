@@ -24,7 +24,9 @@ and to the shared code first.
   under it.
 - A setting is a `SettingCard`, laid out as Access lays out a question: a plain heading (`text-base
   font-semibold`), what it holds, then its Save. No box and no card title. A page that is one setting
-  (`bare`) takes its heading from the page; a page of several (Mail) puts them `gap-10` apart.
+  (`bare`) takes its heading from the page; a page of several (Mail) puts them `gap-10` apart and still has
+  one Save, at the page's foot, which saves every section with changes. Lists saved from their own dialogs
+  (Mail servers) are not part of it.
 - Every setting says what it is for in one line under its heading (`description`). A brand's sections
   (Identity, Applies to, Dark mode…) are laid out the same way: plain headings, folds with a chevron, no cards.
 

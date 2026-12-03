@@ -230,12 +230,13 @@ describe('Settings: mail servers', () => {
 describe('Settings: the sender and the webmail address', () => {
   it('sends without signing in when the server needs none', async () => {
     const user = setup()
-    render()
+    render({ page: 'mail' })
     const sender = await card('Emails Imapio sends')
     expect(within(sender).getByText('Password saved')).toBeInTheDocument()
     await user.click(within(sender).getByRole('radio', { name: 'No sign-in' }))
     expect(within(sender).queryByLabelText('Username')).not.toBeInTheDocument()
-    await user.click(within(sender).getByRole('button', { name: 'Save' }))
+    // The Mail page saves its sections together, from one Save.
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(putSetting).toHaveBeenCalledWith('systemMail', {
         address: 'imapio@example.org',
@@ -248,12 +249,13 @@ describe('Settings: the sender and the webmail address', () => {
 
   it('refuses a webmail address that is not https, focusing the field', async () => {
     const user = setup()
-    render()
+    render({ page: 'mail' })
     const webmail = await card('Webmail address')
     const field = within(webmail).getByLabelText('Address')
     await user.clear(field)
     await user.type(field, 'http://mail.example.org')
-    await user.click(within(webmail).getByRole('button', { name: 'Save' }))
+    // The Mail page saves its sections together, from one Save.
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(within(webmail).getByRole('alert')).toHaveTextContent('Use an https:// address.')
     expect(field).toHaveFocus()
     expect(putSetting).not.toHaveBeenCalled()

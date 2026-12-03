@@ -4,7 +4,7 @@
  * replaced, never shown. Keys has a page of its own (`keys-section.tsx`), and the sign-in and add-account
  * lists are on Access. Enter saves a card only once something changed.
  */
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { ApiError, getSettings, testSystemMail } from '@imapio/api'
 import type {
@@ -24,7 +24,7 @@ import { Skeleton } from '@imapio/ui/components/skeleton'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
-import { SaveButton, SettingCard } from '@/sections/settings-card'
+import { SaveBar, SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { EndpointFields } from '@/server-fields'
 import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
@@ -48,6 +48,9 @@ const TITLES: Record<SettingsGroup, TranslationKey> = {
   mail: 'admin.settings.group.mail',
   adminApp: 'admin.settings.group.adminApp',
 }
+
+/** The Mail page's forms, which its one Save sends. */
+const MAIL_FORMS = { webmail: 'mail-webmail', systemMail: 'mail-system' } as const
 
 const LEADS = {
   assistants: 'admin.settings.assistants.lead',
@@ -82,6 +85,22 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
     document.getElementById(hash.slice(1))?.querySelector<HTMLElement>('input')?.focus()
   }, [loaded, hash])
 
+  // Mail's sections save together: one Save sends each form with changes, and each checks and answers for itself.
+  const [mailStates, setMailStates] = useState<Record<keyof typeof MAIL_FORMS, SectionState>>({
+    webmail: { dirty: false, busy: false },
+    systemMail: { dirty: false, busy: false },
+  })
+  const reportWebmail = useCallback((state: SectionState) => setMailStates((previous) => ({ ...previous, webmail: state })), [])
+  const reportSystemMail = useCallback((state: SectionState) => setMailStates((previous) => ({ ...previous, systemMail: state })), [])
+  const mailDirty = Object.values(mailStates).some((state) => state.dirty)
+  const mailBusy = Object.values(mailStates).some((state) => state.busy)
+  const mailReason = Object.values(mailStates).find((state) => state.dirty && state.reason !== undefined)?.reason
+  function saveMail() {
+    for (const [key, state] of Object.entries(mailStates) as Array<[keyof typeof MAIL_FORMS, SectionState]>) {
+      if (state.dirty) document.querySelector<HTMLFormElement>(`#${MAIL_FORMS[key]}`)?.requestSubmit()
+    }
+  }
+
   function update<K extends OperatorSettingKey>(key: K, setting: OperatorSettings[K]) {
     setSaved((previous) => ({ ...previous, [key]: setting }))
   }
@@ -102,11 +121,13 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
           key={`webmail-${JSON.stringify(settings.webmail)}`}
           setting={settings.webmail}
           onSaved={(next) => update('webmail', next)}
+          onState={reportWebmail}
         />
         <SystemMailCard
           key={`systemMail-${JSON.stringify(settings.systemMail)}`}
           setting={settings.systemMail}
           onSaved={(next) => update('systemMail', next)}
+          onState={reportSystemMail}
         />
         <MailServersCard setting={settings.mailServers} onSaved={(next) => update('mailServers', next)} />
       </>
@@ -139,6 +160,14 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
 
 
       {cards !== null && <div className="flex flex-col gap-10">{cards}</div>}
+      {group === 'mail' && settings !== null && (
+        <>
+          <LeaveGuard dirty={mailDirty && !mailBusy} />
+          <SaveBar>
+            <SaveButton busy={mailBusy} dirty={mailDirty} reason={mailReason} onSave={saveMail} />
+          </SaveBar>
+        </>
+      )}
     </Page>
   )
 }
@@ -290,12 +319,21 @@ function webmailUrlProblem(url: string): boolean {
   }
 }
 
+/** What a Mail section tells the page's one Save: whether it has changes, is saving, or why it can't yet. */
+interface SectionState {
+  dirty: boolean
+  busy: boolean
+  reason?: string
+}
+
 function WebmailCard({
   setting,
   onSaved,
+  onState,
 }: {
   setting: Setting<{ url: string }>
   onSaved: (setting: Setting<{ url: string }>) => void
+  onState: (state: SectionState) => void
 }) {
   const t = useT()
   const id = useId()
@@ -305,6 +343,7 @@ function WebmailCard({
   const title = t('admin.settings.webmail.title')
   const { save, busy, error, field } = useSettingSave('webmail', title, onSaved)
   const dirty = url.trim() !== stored
+  useEffect(() => onState({ dirty, busy }), [dirty, busy, onState])
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -319,7 +358,7 @@ function WebmailCard({
   }
 
   return (
-    <form noValidate onSubmit={handleSubmit}>
+    <form id={MAIL_FORMS.webmail} noValidate onSubmit={handleSubmit}>
       <SettingCard
         id={id}
         anchor="webmail"
@@ -331,7 +370,6 @@ function WebmailCard({
         error={error}
         errorField={field}
         fieldId={() => `${id}-url`}
-        footer={<SaveButton busy={busy} dirty={dirty} />}
       >
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-url`}>{t('admin.settings.webmail.url')}</Label>
@@ -377,9 +415,11 @@ const STAGE_TEXT = {
 function SystemMailCard({
   setting,
   onSaved,
+  onState,
 }: {
   setting: Setting<SystemMailSetting>
   onSaved: (setting: Setting<SystemMailSetting>) => void
+  onState: (state: SectionState) => void
 }) {
   const t = useT()
   const id = useId()
@@ -419,6 +459,8 @@ function SystemMailCard({
             ? 'admin.settings.systemMail.needPort'
             : null
   const complete = incomplete === null && endpointComplete(smtp)
+  const heldBy = incomplete === null ? undefined : t(incomplete)
+  useEffect(() => onState({ dirty, busy, reason: heldBy }), [dirty, busy, heldBy, onState])
   const portMissing = !missingHost && !endpointPortValid(smtp)
   const fromMarked = showMissing && missingFrom
   const smtpMarked: 'host' | 'port' | undefined = !showMissing ? undefined : missingHost ? 'host' : portMissing ? 'port' : undefined
@@ -480,7 +522,7 @@ function SystemMailCard({
   }
 
   return (
-    <form noValidate onSubmit={handleSubmit}>
+    <form id={MAIL_FORMS.systemMail} noValidate onSubmit={handleSubmit}>
       <SettingCard
         id={id}
         title={title}
@@ -491,28 +533,6 @@ function SystemMailCard({
         error={error}
         errorField={field}
         fieldId={(name) => fields[name]}
-        footer={
-          <>
-            <SaveButton busy={busy} dirty={dirty} reason={incomplete === null ? undefined : t(incomplete)} />
-            <UnavailableIf reason={offlineReason ?? (incomplete === null ? undefined : t(incomplete))}>
-              <Button type="button" variant="outline" disabled={testing} onClick={() => void runTest()}>
-                {testing ? t('admin.settings.systemMail.sending') : t('admin.settings.systemMail.sendTest')}
-              </Button>
-            </UnavailableIf>
-            {shownTest?.ok === true && (
-              <p role="status" className="basis-full text-sm break-words text-success">
-                {administrator
-                  ? t('admin.settings.systemMail.testSent', { address: administrator })
-                  : t('admin.settings.systemMail.testSentAnywhere')}
-              </p>
-            )}
-            {shownTest?.ok === false && (
-              <Notice tone="danger" className="basis-full">
-                {shownTest.text}
-              </Notice>
-            )}
-          </>
-        }
       >
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-from`}>{t('admin.settings.systemMail.from')}</Label>
@@ -622,6 +642,26 @@ function SystemMailCard({
             {t('admin.settings.systemMail.plainPassword')}
           </Notice>
         )}
+        {/* Send test tries the sender as typed, before or after saving. */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <UnavailableIf reason={offlineReason ?? (incomplete === null ? undefined : t(incomplete))}>
+                <Button type="button" variant="outline" disabled={testing} onClick={() => void runTest()}>
+                  {testing ? t('admin.settings.systemMail.sending') : t('admin.settings.systemMail.sendTest')}
+                </Button>
+              </UnavailableIf>
+              {shownTest?.ok === true && (
+                <p role="status" className="basis-full text-sm break-words text-success">
+                  {administrator
+                    ? t('admin.settings.systemMail.testSent', { address: administrator })
+                    : t('admin.settings.systemMail.testSentAnywhere')}
+                </p>
+              )}
+              {shownTest?.ok === false && (
+                <Notice tone="danger" className="basis-full">
+                  {shownTest.text}
+                </Notice>
+              )}
+        </div>
       </SettingCard>
     </form>
   )
