@@ -86,7 +86,7 @@ export function SettingCard({
         {children}
         {failure}
         {/* The page is the setting, often longer than the screen: Save stays in reach at its foot, pinned past the page padding so nothing shows under it. */}
-        {footer !== undefined && <div className="sticky -bottom-4 z-10 flex flex-wrap items-center gap-2 border-t sm:-bottom-6 bg-background py-3">{footer}</div>}
+        {footer !== undefined && <SaveBar>{footer}</SaveBar>}
       </section>
     )
   }
@@ -130,9 +130,27 @@ export function SettingCard({
         {children}
         {failure}
         {/* Save stays in reach at the setting's foot, pinned past the page padding as on every settings page. */}
-        {footer !== undefined && <div className="sticky -bottom-4 z-10 flex flex-wrap items-center gap-2 border-t bg-background py-3 sm:-bottom-6">{footer}</div>}
+        {footer !== undefined && <SaveBar>{footer}</SaveBar>}
       </div>
     </section>
+  )
+}
+
+/**
+ * A form's Save and its own actions, last in the form and stuck to the bottom edge while the form runs past the
+ * screen. On a page it sits past the page padding so nothing shows under it; in a drawer, on the drawer's edge.
+ */
+export function SaveBar({ in: where = 'page', children }: { in?: 'page' | 'drawer'; children: ReactNode }) {
+  return (
+    <div
+      className={
+        where === 'page'
+          ? 'sticky -bottom-4 z-10 flex flex-wrap items-center gap-2 border-t bg-background py-3 sm:-bottom-6'
+          : 'sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t bg-popover py-3'
+      }
+    >
+      {children}
+    </div>
   )
 }
 

@@ -32,7 +32,8 @@ There is one frame for anything that holds rows: `FRAME` (`rounded-xl border bg-
 the overview's lists, record lists and skeletons all use it. Inside a frame, rows are split by `divide-y`, never
 boxed one by one. Cards are the shadcn `Card` (the same radius, a ring instead of a border).
 
-- **Save bar.** A setting's Save sits in a sticky bar at its foot, with a `border-t` on the surface it is in:
+- **Save bar.** Every form on a page or in a drawer saves from `SaveBar`, never from the page header or a loose
+  button: the brand editor, a mailbox's limits and every setting alike. A setting's Save sits in a sticky bar at its foot, with a `border-t` on the surface it is in:
   `bg-background`, the surface every setting sits on. It never takes a darker colour than its surface.
   It is the last thing in its setting, and while stuck it sits on the window's bottom edge (past the page
   padding), so nothing ever shows below it.

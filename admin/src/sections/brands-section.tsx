@@ -26,6 +26,7 @@ import { useLeaveGuard } from '@/use-leave-guard'
 import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Page, PageHeader, Segmented } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, RowMenu } from '@/data-table'
 import { PickList } from '@/sections/access-rows'
+import { SaveBar } from '@/sections/settings-card'
 import { isHostName } from '@/patterns'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
 import { useDomains } from '@/domains-state'
@@ -570,11 +571,6 @@ function BrandForm({
   return (
     <div className="flex w-full max-w-6xl flex-col gap-6">
       <PageHeader title={title}>
-        <UnavailableIf reason={offlineReason}>
-          <Button type="submit" form={formId} disabled={busy || (brand !== null && !dirty)}>
-            {busy ? t('admin.saving') : brand === null ? t('admin.brands.create') : t('admin.save')}
-          </Button>
-        </UnavailableIf>
         {brand !== null && (
           <RowMenu label={t('admin.actionsFor', { name: brand.name })}>
             <DropdownMenuItem onClick={() => void navigate('/brands/new', { state: { copyOf: brand.id } })}>{t('admin.brands.duplicate')}</DropdownMenuItem>
@@ -819,6 +815,13 @@ function BrandForm({
                   )}
                 </div>
               </FoldCard>
+              <SaveBar>
+                <UnavailableIf reason={offlineReason}>
+                  <Button type="submit" disabled={busy || (brand !== null && !dirty)}>
+                    {busy ? t('admin.saving') : brand === null ? t('admin.brands.create') : t('admin.save')}
+                  </Button>
+                </UnavailableIf>
+              </SaveBar>
             </form>
           </div>
 

@@ -22,6 +22,7 @@ import type { MailboxAction } from '@/sections/mailboxes-section'
 import { SignInList } from '@/sections/sign-ins-section'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
 import { useOfflineReason } from '@/offline'
+import { SaveBar } from '@/sections/settings-card'
 import { EntryField, EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
 import { isPattern } from '@/patterns'
 import { formatSize } from '@/format'
@@ -403,11 +404,13 @@ function LimitsForm({ mailbox, onSaved }: { mailbox: AdminMailboxDetail; onSaved
           {error}
         </p>
       )}
-      <UnavailableIf reason={offlineReason}>
-        <Button type="submit" variant="outline" disabled={busy} className="self-start">
-          {busy ? t('admin.saving') : t('admin.mailboxes.saveLimits')}
-        </Button>
-      </UnavailableIf>
+      <SaveBar in="drawer">
+        <UnavailableIf reason={offlineReason}>
+          <Button type="submit" disabled={busy}>
+            {busy ? t('admin.saving') : t('admin.mailboxes.saveLimits')}
+          </Button>
+        </UnavailableIf>
+      </SaveBar>
     </form>
   )
 }
