@@ -41,7 +41,7 @@ function fill(label: string, value: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(listDomains).mockResolvedValue([{ domain: 'example.org', ready: true, checkedAt: null, mailboxes: 0, disabled: false, catchAll: null, checking: false }])
+  vi.mocked(listDomains).mockResolvedValue([{ domain: 'example.org', ready: true, checkedAt: null, mailboxes: 0, disabled: false, catchAll: null, checking: false, signInAt: '' }])
   vi.mocked(listMailboxes).mockResolvedValue([])
   vi.mocked(listInvitations).mockResolvedValue({ invitations: [], domains: ['example.org'] })
 })

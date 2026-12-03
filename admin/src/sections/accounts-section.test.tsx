@@ -105,7 +105,7 @@ describe('Accounts: who may use this webmail', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
     const expected = access().value.rules.map((rule) => (rule.match === 'service:google' ? { ...rule, signIn: false } : rule))
-    expect(sent()).toEqual({ rules: expected })
+    expect(sent()).toEqual({ rules: expected, domains: [] })
   })
 
   it('lets only your domains sign in, and the smaller services follow Everything else', async () => {

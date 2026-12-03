@@ -934,6 +934,8 @@ export interface AdminDomain {
   catchAll: string | null
   /** A check for it is running now. */
   checking: boolean
+  /** Its own webmail address in force, where its people sign in; "" when they sign in anywhere. */
+  signInAt: string
 }
 
 /** `POST /api/v1/admin/domains`: the new domain, and whether a `servers` entry still sends it elsewhere. */
@@ -1401,9 +1403,26 @@ export interface AccessRule {
   addAccount: boolean
 }
 
+/** One entry of a domain's own add list. */
+export interface AccessAddRule {
+  match: string
+  addAccount: boolean
+}
+
+/**
+ * A domain's own lists, for the people who signed in with one of its addresses: more webmail addresses they may sign
+ * in at, and what they may add (`null`: the rules decide; a list: it alone decides).
+ */
+export interface AccessDomain {
+  domain: string
+  signInAt: string[]
+  add: AccessAddRule[] | null
+}
+
 /** `access`: `GET` answers `own` (with a bundled server), every service, the patterns in order, then `*`. */
 export interface AccessSetting {
   rules: AccessRule[]
+  domains: AccessDomain[]
 }
 
 /** `GET /api/v1/admin/settings`. */

@@ -9,7 +9,7 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 
 | Method and path | Body / answer |
 |---|---|
-| `GET domains` | `[{domain, ready, checkedAt, mailboxes, disabled, catchAll}]`; never checks DNS |
+| `GET domains` | `[{domain, ready, checkedAt, mailboxes, disabled, catchAll, signInAt}]`; never checks DNS; `signInAt` is the domain's own webmail address in force, `""` when its people sign in anywhere ([access.md](access.md#each-domains-own-lists)) |
 | `POST domains` | `{domain}` → 201 with the domain object and `routedElsewhere`; creates `postmaster@` |
 | `DELETE domains/{domain}` | 409 `domain_not_empty` while it has mailboxes |
 | `GET domains/{domain}/records` | `{records: [string]}`; no check |

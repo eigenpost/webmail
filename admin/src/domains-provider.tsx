@@ -24,7 +24,7 @@ async function signInDomains(): Promise<AdminDomain[]> {
   return settings.access.value.rules
     .filter((rule) => rule.signIn && isHostName(rule.match))
     .map((rule) => rule.match)
-    .map((domain) => ({ domain, ready: null, checkedAt: null, mailboxes: 0, disabled: false, catchAll: null, checking: false }))
+    .map((domain) => ({ domain, ready: null, checkedAt: null, mailboxes: 0, disabled: false, catchAll: null, checking: false, signInAt: '' }))
 }
 
 export function DomainsProvider({ children }: { children: ReactNode }) {

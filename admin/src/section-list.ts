@@ -22,6 +22,7 @@ import {
   ListChecksIcon,
   UsersIcon,
   type LucideIcon,
+  UserCheckIcon,
 } from 'lucide-react'
 import type { TranslationKey } from '@/i18n'
 import { DOMAIN_HOME } from '@/domains-state'
@@ -30,6 +31,7 @@ import { AddressesSection } from '@/sections/addresses-section'
 import { BrandsSection } from '@/sections/brands-section'
 import { DeliverabilitySection } from '@/sections/deliverability-section'
 import { DomainChecksSection, DomainsSection } from '@/sections/domains-section'
+import { DomainAccessSection } from '@/sections/domain-access-section'
 import { ImportSection } from '@/sections/import-section'
 import { KeysSection } from '@/sections/keys-section'
 import { MailboxesSection } from '@/sections/mailboxes-section'
@@ -105,6 +107,7 @@ export const DOMAIN_PAGES: readonly Section[] = [
   { path: 'mailboxes', label: 'admin.section.mailboxes', icon: InboxIcon, Component: MailboxesSection, bundledOnly: true },
   { path: 'addresses', label: 'admin.section.addresses', icon: AtSignIcon, Component: AddressesSection, bundledOnly: true },
   { path: 'import', label: 'admin.section.import', icon: ImportIcon, Component: ImportSection, bundledOnly: true },
+  { path: 'access', label: 'admin.section.domainAccess', icon: UserCheckIcon, Component: DomainAccessSection, bundledOnly: true },
   { path: 'checks', label: 'admin.section.checks', icon: ListChecksIcon, Component: DomainChecksSection, bundledOnly: true },
 ]
 

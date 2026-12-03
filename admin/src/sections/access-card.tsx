@@ -11,6 +11,7 @@
  * names the row that would, and can't be saved.
  */
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { XIcon } from 'lucide-react'
 import { listProviders } from '@imapio/api'
 import type { AccessRule, AccessSetting, AdminProvider, ExternalService, Setting } from '@imapio/api/types'
@@ -26,7 +27,7 @@ import { EXTERNAL_SERVICES, SERVICE_ADDRESSES, SERVICE_NAME, decide, isSignInPro
 import { isPattern } from '@/patterns'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { useBundled } from '@/app-info-state'
-import { useDomains } from '@/domains-state'
+import { domainPath, useDomains } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
 
@@ -94,6 +95,8 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   if (problem === 'invalid') reason = t('admin.patterns.fixEntry')
   else if (lockedMatch !== null) reason = t('admin.settings.locksYouOut')
 
+  // These domains' people follow their own add list, not this card's Add.
+  const ownLists = (setting.value.domains ?? []).filter((entry) => entry.add !== null).map((entry) => entry.domain)
   const own = rules.find((rule) => rule.match === 'own')
   const rest = rules.find((rule) => rule.match === '*')
   const patterns = rules.filter((rule) => !isBuiltIn(rule.match))
@@ -219,7 +222,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         event.preventDefault()
         // The sign-in set-up's form, in its dialog, submits through here too; only this card's Save saves it.
         if (event.target !== event.currentTarget) return
-        if (dirty && reason === undefined) void save({ rules })
+        if (dirty && reason === undefined) void save({ rules, domains: setting.value.domains ?? [] })
       }}
     >
       <SettingCard
@@ -349,6 +352,19 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
               <Heading>{t('admin.access.everythingElse')}</Heading>
               <ul className="flex flex-col divide-y border-y">{row(rest, t('admin.access.everythingElse'), { name: t('admin.access.anyOther') })}</ul>
             </>
+          )}
+          {ownLists.length > 0 && (
+            <p className="px-4 pt-3 text-sm text-muted-foreground">
+              {t('admin.access.ownListsAt')}{' '}
+              {ownLists.map((domain, index) => (
+                <span key={domain}>
+                  {index > 0 && ', '}
+                  <Link to={domainPath(domain, 'access')} dir="ltr" className="text-foreground underline underline-offset-4">
+                    {domain}
+                  </Link>
+                </span>
+              ))}
+            </p>
           )}
         </div>
       </SettingCard>

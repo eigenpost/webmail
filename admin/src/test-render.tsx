@@ -19,7 +19,7 @@ import { DomainsProvider } from '@/domains-provider'
 export const ADMIN_ADDRESS = 'alice@example.org'
 
 export function domain(name: string, rest: Partial<AdminDomain> = {}): AdminDomain {
-  return { domain: name, ready: true, checkedAt: '2026-11-30T10:00:00Z', mailboxes: 0, disabled: false, catchAll: null, checking: false, ...rest }
+  return { domain: name, ready: true, checkedAt: '2026-11-30T10:00:00Z', mailboxes: 0, disabled: false, catchAll: null, checking: false, signInAt: '', ...rest }
 }
 
 /** The `externalAccounts` setting as a fresh install answers it: every service may sign in and be added. */
@@ -51,7 +51,7 @@ export function externalAccounts(rest: Partial<ExternalAccountsSetting['services
 export function access(patterns: AccessRule[] = []): Setting<AccessSetting> {
   const both = (match: string): AccessRule => ({ match, signIn: true, addAccount: true })
   const services = ['google', 'microsoft', 'yahoo', 'icloud', 'fastmail', 'zoho', 'aol', 'gmx'].map((service) => both(`service:${service}`))
-  return { value: { rules: [both('own'), ...services, ...patterns, both('*')] }, source: 'default', fileSet: false }
+  return { value: { rules: [both('own'), ...services, ...patterns, both('*')], domains: [] }, source: 'default', fileSet: false }
 }
 
 /** The answers behind sign-in: setup done, an administrator signed in, the app's information, domains. */
