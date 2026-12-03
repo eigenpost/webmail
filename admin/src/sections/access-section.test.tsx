@@ -69,11 +69,19 @@ function sent(): AccessSetting {
   return vi.mocked(putSetting).mock.calls[0]?.[1] as AccessSetting
 }
 
-/** Opens a list's "+ Add" row and gives its field. */
+/** Opens a list, ticking it on if it's an allowlist or blocklist not shown yet, and gives its field. */
 async function fieldOf(list: string) {
-  const section = await screen.findByRole('region', { name: list })
-  await setup().click(within(section).getByRole('button', { name: /^(Add|Block|Allow)\b/ }))
-  return within(section).getByRole('textbox', { name: /: domain, address or service$/ })
+  const user = setup()
+  let section = screen.queryByRole('region', { name: list })
+  if (section === null) {
+    await user.click(await screen.findByRole('checkbox', { name: list }))
+    section = await screen.findByRole('region', { name: list })
+  }
+  const name = /: domain, address or service$/
+  const open = within(section).queryByRole('textbox', { name })
+  if (open !== null) return open
+  await user.click(within(section).getByRole('button', { name: /^Add\b/ }))
+  return within(section).getByRole('textbox', { name })
 }
 
 /** An entry on a list, by its Remove. */
@@ -91,9 +99,9 @@ describe('Accounts: who may use this webmail', () => {
     expect(await screen.findByRole('radio', { name: 'Anyone' })).toBeChecked()
     expect(screen.getByRole('alert')).toHaveTextContent('private network')
     expect(screen.getByRole('radio', { name: 'Any mail account' })).toBeChecked()
-    expect(screen.getByRole('region', { name: 'Who can sign in? Blocked' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Who can sign in? Blocklist' })).toBeInTheDocument()
     expect(removeOf('alice@example.net')).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'What accounts can they add? Blocked' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'What accounts can they add? Blocklist' })).not.toBeChecked()
     expect(removeOf('Google')).not.toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'Set up now' })).toHaveAttribute('href', '/sign-in-providers#microsoft')
   })
@@ -139,7 +147,7 @@ describe('Accounts: who may use this webmail', () => {
   it('keeps out an address or a service by name, refuses one twice or your own domain, and removes it', async () => {
     const user = setup()
     renderPage(<AccessSection />, '/settings/access')
-    const field = await fieldOf('Who can sign in? Blocked')
+    const field = await fieldOf('Who can sign in? Blocklist')
     await user.type(field, 'Example.NET{Enter}')
     expect(removeOf('example.net')).toBeInTheDocument()
     await user.type(field, 'example.net{Enter}')
@@ -163,7 +171,7 @@ describe('Accounts: who may use this webmail', () => {
     const user = setup()
     vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
     renderPage(<AccessSection />, '/settings/access')
-    await user.type(await fieldOf('Who can sign in? Blocked'), `${ADMIN_ADDRESS}{Enter}`)
+    await user.type(await fieldOf('Who can sign in? Blocklist'), `${ADMIN_ADDRESS}{Enter}`)
     expect(await screen.findByText(`This would sign you out (${ADMIN_ADDRESS})`)).toBeInTheDocument()
     const save = screen.getByRole('button', { name: 'Save' })
     expect(save).toHaveAttribute('aria-disabled', 'true')

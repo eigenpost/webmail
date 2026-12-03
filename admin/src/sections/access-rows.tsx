@@ -98,17 +98,32 @@ export interface ListEntry {
 
 /**
  * A question's one list: the addresses, domains and services it names, then the field adding one. Its title says
- * what being on it means under the answer chosen ("Blocked", "Also allowed"). An empty list shows only its field,
+ * what being on it means ("Allowlist", "Blocklist", "People you list"). An empty list shows only its field,
  * whose button then says what adding does; the title stays for screen readers.
  */
-export function EntryList({ title, entries, disabled, onRemove, field }: { title: string; entries: readonly ListEntry[]; disabled: boolean; onRemove: (key: string) => void; field: ReactNode }) {
+export function EntryList({
+  title,
+  titleHidden = false,
+  entries,
+  disabled,
+  onRemove,
+  field,
+}: {
+  title: string
+  /** When the option opening the list already shows its name; screen readers still hear it. */
+  titleHidden?: boolean
+  entries: readonly ListEntry[]
+  disabled: boolean
+  onRemove: (key: string) => void
+  field: ReactNode
+}) {
   const t = useT()
   const id = useId()
   // Named with its question too: both questions can have a list called "Blocked".
   const question = useContext(QuestionHeading)
   return (
     <section aria-labelledby={question === undefined ? id : `${question} ${id}`} className="flex flex-col">
-      <h3 id={id} className={entries.length === 0 ? 'sr-only' : 'pb-2 text-sm font-medium'}>
+      <h3 id={id} className={titleHidden || entries.length === 0 ? 'sr-only' : 'pb-2 text-sm font-medium'}>
         {title}
       </h3>
       <ul className={entries.length === 0 ? 'flex flex-col' : 'flex flex-col divide-y border-y'}>
@@ -172,6 +187,7 @@ export function EntryField({
   label,
   placeholder,
   addLabel,
+  startOpen = false,
   value,
   problem,
   disabled,
@@ -186,6 +202,8 @@ export function EntryField({
   placeholder: string
   /** The closed button's words when the list is empty, saying what adding does; "Add" otherwise. */
   addLabel?: string
+  /** Opens at once, for a list just ticked on with nothing on it yet. */
+  startOpen?: boolean
   value: string
   problem: string | null
   disabled: boolean
@@ -197,7 +215,7 @@ export function EntryField({
 }) {
   const t = useT()
   const id = useId()
-  const [opened, setOpened] = useState(false)
+  const [opened, setOpened] = useState(startOpen)
   const open = opened || value !== '' || problem !== null
   const addRef = useRef<HTMLButtonElement>(null)
 
@@ -278,6 +296,69 @@ export function EntryField({
           {problem}
         </p>
       )}
+    </div>
+  )
+}
+
+/**
+ * An allowlist or blocklist under a question's answers, as an option to tick: its name and what it does, and the list
+ * once ticked. A list with entries shows ticked. Unticking takes the entries off; ticking again in this visit brings
+ * them back. The caller keys it by which list it is, so a list that flips with the answer starts afresh.
+ */
+export function ListOption({
+  name,
+  detail,
+  count,
+  disabled,
+  onClear,
+  onRestore,
+  children,
+}: {
+  name: string
+  detail: string
+  /** How many entries the list has now. */
+  count: number
+  disabled: boolean
+  /** Takes every entry off and gives back what was taken. */
+  onClear: () => string[]
+  onRestore: (entries: readonly string[]) => void
+  children: ReactNode
+}) {
+  const id = useId()
+  const question = useContext(QuestionHeading)
+  const [ticked, setTicked] = useState(false)
+  const [stash, setStash] = useState<string[]>([])
+  const checked = ticked || count > 0
+  return (
+    <div className="flex flex-col gap-2">
+      <label className={`flex items-start gap-3 py-2 ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          aria-labelledby={question === undefined ? `${id}-name` : `${question} ${id}-name`}
+          aria-describedby={`${id}-detail`}
+          className="mt-0.5 size-4 shrink-0 accent-primary pointer-coarse:size-5"
+          onChange={(event) => {
+            if (event.target.checked) {
+              setTicked(true)
+              if (stash.length > 0) onRestore(stash)
+              return
+            }
+            setStash(onClear())
+            setTicked(false)
+          }}
+        />
+        <span className="flex min-w-0 flex-col gap-0.5 text-sm">
+          <span id={`${id}-name`} className="font-medium">
+            {name}
+          </span>
+          <span id={`${id}-detail`} className="text-[0.8rem] text-muted-foreground">
+            {detail}
+          </span>
+        </span>
+      </label>
+      {checked && <div className="ps-7">{children}</div>}
     </div>
   )
 }

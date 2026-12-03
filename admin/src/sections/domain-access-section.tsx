@@ -15,7 +15,7 @@ import { Skeleton } from '@imapio/ui/components/skeleton'
 import { AdminLoadError, Disclosure, PageHeader } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
-import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
+import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ListOption, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
 import { SERVICE_NAME, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
 import { addAnswer, addToList, applyAdd, listOf, reanswer, removeFromList, type AddAnswer, type ListMemory } from '@/access-answers'
 import { useBundled } from '@/app-info-state'
@@ -274,7 +274,6 @@ function Line({ action, children }: { action: ReactNode; children: ReactNode }) 
   )
 }
 
-
 /** The domain's own answer's one list: what differs from it, an address, a domain or a service by name. */
 function AddList({
   rules,
@@ -292,7 +291,8 @@ function AddList({
   const t = useT()
   const [problem, setProblem] = useState<EntryProblem>(null)
   const rest = rules.find((rule) => rule.match === '*')
-  const title = rest?.addAccount === true ? t('admin.access.list.blocked') : t('admin.access.list.allowed')
+  const blocks = rest?.addAccount === true
+  const title = t(blocks ? 'admin.access.list.blocklist' : 'admin.access.list.allowlist')
 
   function add() {
     if (draft.trim() === '') {
@@ -324,26 +324,43 @@ function AddList({
   })
 
   return (
-    <EntryList
-      title={title}
-      entries={entries}
+    <ListOption
+      key={String(blocks)}
+      name={title}
+      detail={t(blocks ? 'admin.access.list.blocklistDetail' : 'admin.access.list.allowlistDetail')}
+      count={entries.length}
       disabled={busy}
-      onRemove={(match) => onChange(removeFromList(rules, 'addAccount', match))}
-      field={
-        <EntryField
-          label={t('admin.access.addTo', { list: title })}
-          placeholder={t('admin.access.entryPlaceholder')}
-          addLabel={entries.length === 0 ? t(rest?.addAccount === true ? 'admin.access.list.blockOne' : 'admin.access.list.allowOne') : undefined}
-          value={draft}
-          problem={problem === null ? null : t(problem === 'invalid' ? 'admin.access.invalidEntry' : 'admin.access.duplicate')}
-          disabled={busy}
-          onChange={(value) => {
-            onDraft(value)
-            setProblem(null)
-          }}
-          onAdd={add}
-        />
-      }
-    />
+      onClear={() => {
+        const taken = listOf(rules, 'addAccount').map((rule) => rule.match)
+        onChange(taken.reduce((next, match) => removeFromList(next, 'addAccount', match), rules))
+        onDraft('')
+        setProblem(null)
+        return taken
+      }}
+      onRestore={(taken) => onChange(taken.reduce((next, match) => addToList(next, 'addAccount', match), rules))}
+    >
+      <EntryList
+        title={title}
+        titleHidden
+        entries={entries}
+        disabled={busy}
+        onRemove={(match) => onChange(removeFromList(rules, 'addAccount', match))}
+        field={
+          <EntryField
+            label={t('admin.access.addTo', { list: title })}
+            placeholder={t('admin.access.entryPlaceholder')}
+            startOpen={entries.length === 0}
+            value={draft}
+            problem={problem === null ? null : t(problem === 'invalid' ? 'admin.access.invalidEntry' : 'admin.access.duplicate')}
+            disabled={busy}
+            onChange={(value) => {
+              onDraft(value)
+              setProblem(null)
+            }}
+            onAdd={add}
+          />
+        }
+      />
+    </ListOption>
   )
 }

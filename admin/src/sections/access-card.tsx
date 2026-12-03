@@ -1,7 +1,8 @@
 /**
  * Who may use this webmail, as two plain questions: who can sign in, and what accounts they can add. Each answer
  * sets your organization's row and Everything else (see access-answers); under each question one list names what
- * differs from its answer, as "Blocked" or "Also allowed". An address, a domain, or a service by name
+ * differs from its answer: an allowlist or a blocklist, ticked on when needed, or under "Only people you list" the
+ * list that is the answer. An address, a domain, or a service by name
  * goes on a list; a service also covers the domains it hosts. These are the defaults: a domain's own page can change
  * what its people add and where they sign in, and the page says so.
  *
@@ -17,7 +18,7 @@ import type { AccessRule, AccessSetting, Setting } from '@imapio/api/types'
 import { Notice } from '@imapio/ui/components/notice'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
-import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
+import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ListOption, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
 import { SERVICE_NAME, decide, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
 import { addAnswer, addToList, applyAdd, applySignIn, listOf, reanswer, removeFromList, signInAnswer, type AddAnswer, type ListField, type ListMemory, type SignInAnswer } from '@/access-answers'
 import { isPattern } from '@/patterns'
@@ -135,9 +136,11 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
       }
     })
 
-  const list = (on: ListField, listTitle: string, addLabel: string) => (
+  /** A list as it shows: under its own option (no add label), or as the answer itself (with one). */
+  const list = (on: ListField, listTitle: string, addLabel?: string) => (
     <EntryList
       title={listTitle}
+      titleHidden={addLabel === undefined}
       entries={entries(on)}
       disabled={busy}
       onRemove={(match) => change((previous) => removeFromList(previous, on, match))}
@@ -146,6 +149,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
           label={t('admin.access.addTo', { list: listTitle })}
           placeholder={t('admin.access.entryPlaceholder')}
           addLabel={entries(on).length === 0 ? addLabel : undefined}
+          startOpen={addLabel === undefined && entries(on).length === 0}
           value={drafts[on]}
           problem={message(on)}
           disabled={busy}
@@ -159,10 +163,29 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     />
   )
 
-  const signInList = rest?.signIn === true ? t('admin.access.list.blocked') : signIn === 'listed' ? t('admin.access.list.people') : t('admin.access.list.allowed')
-  const signInAdd = rest?.signIn === true ? t('admin.access.list.blockOne') : signIn === 'listed' ? t('admin.access.list.addOne') : t('admin.access.list.allowOne')
-  const addList = rest?.addAccount === true ? t('admin.access.list.blocked') : t('admin.access.list.allowed')
-  const addAdd = rest?.addAccount === true ? t('admin.access.list.blockOne') : t('admin.access.list.allowOne')
+  /** A question's allowlist or blocklist, whichever its answer leaves room for, as an option to tick. */
+  const option = (on: ListField, blocks: boolean) => {
+    const name = t(blocks ? 'admin.access.list.blocklist' : 'admin.access.list.allowlist')
+    return (
+      <ListOption
+        key={`${on}-${blocks}`}
+        name={name}
+        detail={t(blocks ? 'admin.access.list.blocklistDetail' : 'admin.access.list.allowlistDetail')}
+        count={entries(on).length}
+        disabled={busy}
+        onClear={() => {
+          const taken = listOf(rules, on).map((rule) => rule.match)
+          change((previous) => taken.reduce((next, match) => removeFromList(next, on, match), previous))
+          setDrafts((previous) => ({ ...previous, [on]: '' }))
+          setProblems((previous) => ({ ...previous, [on]: null }))
+          return taken
+        }}
+        onRestore={(taken) => change((previous) => taken.reduce((next, match) => addToList(next, on, match), previous))}
+      >
+        {list(on, name)}
+      </ListOption>
+    )
+  }
   const noOrganization = bundled === false ? t('admin.access.noOwnDomains') : undefined
   const builtInLocked = locked !== null && isBuiltIn(locked)
   // Microsoft accounts can't connect at all until its sign-in is set up; until the providers are known, nothing is said.
@@ -215,7 +238,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
             </p>
           )}
           {builtInLocked && <p className="text-sm text-destructive">{t('admin.access.locksYouOut', { address: address ?? '' })}</p>}
-          {list('signIn', signInList, signInAdd)}
+          {signIn === 'listed' ? list('signIn', t('admin.access.list.people'), t('admin.access.list.addOne')) : option('signIn', rest?.signIn === true)}
         </AnswerGroup>
 
         <AnswerGroup<AddAnswer>
@@ -241,7 +264,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
               </Link>
             </p>
           )}
-          {list('addAccount', addList, addAdd)}
+          {option('addAccount', rest?.addAccount === true)}
         </AnswerGroup>
       </SettingCard>
     </form>
