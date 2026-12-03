@@ -13,11 +13,9 @@ import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { AtSignIcon, BanIcon, Building2Icon, GlobeIcon, NetworkIcon, XIcon } from 'lucide-react'
 import { Button } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { EntryName, LeaveGuard, ServiceDetail, type EntryProblem } from '@/sections/access-rows'
-import { SERVICE_NAME, blockingEntry, serviceOfMatch, typedMatch } from '@/access-rules'
-import { isPattern } from '@/patterns'
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@imapio/ui/components/combobox'
+import { EntryName, LeaveGuard, ServiceDetail } from '@/sections/access-rows'
+import { SERVICE_NAME, blockChoices, blockingEntry, serviceOfMatch, typedMatch } from '@/access-rules'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
@@ -97,7 +95,8 @@ function Blocklist({ setting, onSaved }: { setting: Setting<AccessSetting>; onSa
 
 /**
  * A blocklist as one framed panel: the field adding an entry, always open on top, then what's on it, each with what
- * kind of entry it is. The Blocklist page and a domain's Access tab show the same panel. The entry that would sign the
+ * kind of entry it is. Typing offers what it could block (the domain or every subdomain of it, an address or everyone
+ * at its domain, a service) and picking one adds it. The Blocklist page and a domain's Access tab show the same panel. The entry that would sign the
  * administrator out (`locked`) says so.
  */
 export function BlockEntries({
@@ -122,70 +121,55 @@ export function BlockEntries({
 }) {
   const t = useT()
   const id = useId()
-  const [problem, setProblem] = useState<EntryProblem>(null)
   const name = t('admin.blocklist.entries')
   const Heading = level
-
-  function add() {
-    if (draft.trim() === '') {
-      setProblem(null)
-      return
-    }
-    const match = typedMatch(draft)
-    if (serviceOfMatch(match) === null && !isPattern(match)) {
-      setProblem('invalid')
-      return
-    }
-    if (list.includes(match)) {
-      setProblem('duplicate')
-      return
-    }
-    onChange([...list, match])
-    onDraft('')
-    setProblem(null)
-  }
+  const choices = blockChoices(draft, list)
+  // Nothing to offer: already listed, or not an address, a domain or a service.
+  const none = list.includes(typedMatch(draft)) ? t('admin.access.duplicate') : t('admin.access.invalidEntry')
 
   return (
     <section aria-labelledby={id} className="overflow-hidden rounded-xl border bg-card text-card-foreground">
       <Heading id={id} className="sr-only">
         {name}
       </Heading>
-      <div className="flex flex-col gap-1.5 border-b p-3">
-        <div className="flex items-center gap-2">
-          <Input
+      <div className="border-b p-3">
+        <Combobox
+          items={choices}
+          filter={null}
+          autoHighlight
+          value={null}
+          disabled={busy}
+          inputValue={draft}
+          onInputValueChange={(value: string, details: { reason: string }) => {
+            // Picking an entry adds it and empties the field; the entry's own text never fills it.
+            if (details.reason !== 'item-press') onDraft(value)
+          }}
+          onValueChange={(match: string | null) => {
+            if (match === null) return
+            onChange([...list, match])
+            onDraft('')
+          }}
+        >
+          <ComboboxInput
+            showTrigger={false}
+            className="w-full"
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            disabled={busy}
             placeholder={t('admin.access.entryPlaceholder')}
-            className="min-w-0 flex-1"
-            value={draft}
             aria-label={t('admin.access.addTo', { list: name })}
-            aria-invalid={problem !== null}
-            aria-describedby={problem === null ? undefined : `${id}-problem`}
-            onChange={(event) => {
-              onDraft(event.target.value)
-              setProblem(null)
-            }}
-            onKeyDown={(event) => {
-              // Enter adds what's typed and never saves the page.
-              if (event.key !== 'Enter') return
-              event.preventDefault()
-              add()
-            }}
           />
-          <UnavailableIf reason={draft.trim() === '' ? t('admin.patterns.typeFirst') : undefined}>
-            <Button type="button" variant="secondary" className="shrink-0 pointer-coarse:min-h-11" disabled={busy} onClick={add}>
-              <BanIcon />
-              {t('admin.blocklist.add')}
-            </Button>
-          </UnavailableIf>
-        </div>
-        {problem !== null && (
-          <p id={`${id}-problem`} role="alert" className="text-sm text-destructive">
-            {t(problem === 'invalid' ? 'admin.access.invalidEntry' : 'admin.access.duplicate')}
-          </p>
-        )}
+          <ComboboxContent>
+            <ComboboxEmpty>{none}</ComboboxEmpty>
+            <ComboboxList>
+              {(match: string) => (
+                <ComboboxItem key={match} value={match} className="gap-3 py-1.5">
+                  <EntryLook match={match} />
+                </ComboboxItem>
+              )}
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
       </div>
       {list.length === 0 ? (
         <p className="flex flex-col items-center gap-2 px-4 py-10 text-sm text-muted-foreground">
@@ -209,24 +193,35 @@ export function BlockEntries({
   )
 }
 
-/** One blocked entry: a mark for its kind, its name, what it covers, and its Remove. */
-function BlockRow({ match, busy, problem, onRemove }: { match: string; busy: boolean; problem: string | undefined; onRemove: () => void }) {
+/** An entry as it shows on the list and in the field's choices: a mark for its kind, its name, and what it covers. */
+function EntryLook({ match }: { match: string }) {
   const t = useT()
   const service = serviceOfMatch(match)
   const kind = match.includes('@') ? 'address' : match.startsWith('*.') ? 'subdomains' : 'domain'
   const Icon = service !== null ? Building2Icon : { address: AtSignIcon, subdomains: NetworkIcon, domain: GlobeIcon }[kind]
   const kindName = { address: t('admin.blocklist.kind.address'), subdomains: t('admin.blocklist.kind.subdomains'), domain: t('admin.blocklist.kind.domain') }[kind]
+  return (
+    <>
+      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+        <Icon className="size-4" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col text-sm">
+        <span className="min-w-0 font-medium break-words">{service === null ? <EntryName match={match} /> : SERVICE_NAME[service]}</span>
+        <span className="text-[0.8rem] break-words text-muted-foreground">{service === null ? kindName : <ServiceDetail service={service} />}</span>
+      </span>
+    </>
+  )
+}
+
+/** One blocked entry, with its Remove. */
+function BlockRow({ match, busy, problem, onRemove }: { match: string; busy: boolean; problem: string | undefined; onRemove: () => void }) {
+  const t = useT()
+  const service = serviceOfMatch(match)
   const label = service === null ? match : SERVICE_NAME[service]
   return (
     <li className="flex flex-col gap-1 px-3 py-2.5">
       <div className="flex items-center gap-3">
-        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
-          <Icon className="size-4" />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col text-sm">
-          <span className="min-w-0 font-medium break-words">{service === null ? <EntryName match={match} /> : label}</span>
-          <span className="text-[0.8rem] break-words text-muted-foreground">{service === null ? kindName : <ServiceDetail service={service} />}</span>
-        </div>
+        <EntryLook match={match} />
         <Button
           type="button"
           variant="ghost"

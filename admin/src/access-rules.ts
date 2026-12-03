@@ -6,7 +6,7 @@
  */
 import type { AccessRule, ExternalService, SignInProvider } from '@imapio/api/types'
 import { SIGN_IN_PROVIDERS } from '@imapio/session/provider-sign-in'
-import { patternMatches } from '@/patterns'
+import { domainOf, isPattern, patternMatches } from '@/patterns'
 
 /** The order the settings answer them in. */
 export const EXTERNAL_SERVICES: readonly ExternalService[] = ['google', 'microsoft', 'yahoo', 'icloud', 'fastmail', 'zoho', 'aol', 'gmx']
@@ -127,4 +127,23 @@ export function blockingEntry(list: readonly string[], address: string | null): 
   const asRules: AccessRule[] = [...list.map((match) => ({ match, signIn: false, addAccount: false })), { match: '*', signIn: true, addAccount: true }]
   const decided = decide(asRules, address, 'signIn', [])
   return decided !== null && !decided.allowed ? (list[decided.index] ?? null) : null
+}
+
+/**
+ * What a blocklist's field offers for what's typed, as entries, each once and none already listed: the services whose
+ * name starts with it or that own its domain, then the address and everyone at its domain, or the domain and every
+ * subdomain of it. Empty when it can be none of these.
+ */
+export function blockChoices(typed: string, list: readonly string[]): string[] {
+  const text = typed.trim().toLowerCase()
+  if (text === '') return []
+  const domain = text.includes('@') ? domainOf(text) : text.replace(/^\*\./, '')
+  const owner = serviceOf(domain, [])
+  const services = EXTERNAL_SERVICES.filter((service) => service === owner || SERVICE_NAME[service].toLowerCase().startsWith(text)).map(serviceMatch)
+  let plain: string[] = []
+  if (text.includes('@')) plain = [text, domain]
+  else if (text.startsWith('*.')) plain = [text]
+  else plain = [text, `*.${text}`]
+  const choices = [...services, ...plain.filter(isPattern)]
+  return choices.filter((match, index) => choices.indexOf(match) === index && !list.includes(match))
 }

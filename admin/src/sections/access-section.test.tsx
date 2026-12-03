@@ -70,21 +70,6 @@ function sent(): AccessSetting {
   return vi.mocked(putSetting).mock.calls[0]?.[1] as AccessSetting
 }
 
-/** Opens a list, ticking it on if it's an allowlist or blocklist not shown yet, and gives its field. */
-async function fieldOf(list: string) {
-  const user = setup()
-  let section = screen.queryByRole('region', { name: list })
-  if (section === null) {
-    await user.click(await screen.findByRole('checkbox', { name: list }))
-    section = await screen.findByRole('region', { name: list })
-  }
-  const name = /: domain, address or service$/
-  const open = within(section).queryByRole('textbox', { name })
-  if (open !== null) return open
-  await user.click(within(section).getByRole('button', { name: /^Add\b/ }))
-  return within(section).getByRole('textbox', { name })
-}
-
 /** An entry on a list, by its Remove. */
 const removeOf = (name: string) => screen.queryByRole('button', { name: `Remove ${name}` })
 
@@ -150,15 +135,17 @@ describe('Accounts: who may use this webmail', () => {
 })
 
 describe('Blocklist', () => {
-  it('blocks an address or a service by name, refuses one twice, removes it, and saves the rules unchanged', async () => {
+  it('offers what typing could block, adds the one picked, removes it, and saves the rules unchanged', async () => {
     const user = setup()
     renderPage(<BlocklistSection />, '/settings/blocklist')
-    await screen.findByRole('region', { name: 'Blocked' })
-    const field = await fieldOf('Blocked')
-    await user.type(field, 'Example.NET{Enter}')
+    const field = await screen.findByRole('combobox', { name: 'Blocked: domain, address or service' })
+    await user.type(field, 'Example.NET')
+    expect(await screen.findByRole('option', { name: /^\*\.example\.net/ })).toBeInTheDocument()
+    await user.keyboard('{Enter}')
     expect(removeOf('example.net')).toBeInTheDocument()
-    await user.type(field, 'example.net{Enter}')
-    expect(screen.getAllByRole('alert').at(-1)).toHaveTextContent('Already in the list')
+    expect(field).toHaveValue('')
+    await user.type(field, 'gmail.com')
+    expect(await screen.findByRole('option', { name: /^Google/ })).toBeInTheDocument()
     await user.clear(field)
     await user.type(field, 'google{Enter}')
     expect(removeOf('Google')).toBeInTheDocument()
@@ -174,8 +161,7 @@ describe('Blocklist', () => {
     const user = setup()
     vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
     renderPage(<BlocklistSection />, '/settings/blocklist')
-    await screen.findByRole('region', { name: 'Blocked' })
-    await user.type(await fieldOf('Blocked'), `${ADMIN_ADDRESS}{Enter}`)
+    await user.type(await screen.findByRole('combobox', { name: 'Blocked: domain, address or service' }), `${ADMIN_ADDRESS}{Enter}`)
     expect(await screen.findByText(`This would sign you out (${ADMIN_ADDRESS})`)).toBeInTheDocument()
     const save = screen.getByRole('button', { name: 'Save' })
     expect(save).toHaveAttribute('aria-disabled', 'true')
