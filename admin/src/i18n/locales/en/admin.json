@@ -1025,6 +1025,8 @@
   "admin.access.signInQuestion": "Who can sign in?",
   "admin.access.answer.organization": "People in your organization",
   "admin.access.answer.organizationDetail": "Mailboxes on your domains, created here or invited.",
+  "admin.access.answer.organizationListed": "Your organization and people you list",
+  "admin.access.answer.organizationListedDetail": "Mailboxes on your domains, and the addresses and domains you add below.",
   "admin.access.answer.listed": "Only people you list",
   "admin.access.answer.listedDetail": "The addresses and domains you add below.",
   "admin.access.answer.anyone": "Anyone",

@@ -1,8 +1,9 @@
 /**
  * Who may use this webmail, as two plain questions: who can sign in, and what accounts they can add. Each answer
  * sets your organization's row and Everything else (see access-answers); under each question one list names what
- * differs from its answer: an allowlist or a blocklist, ticked on when needed, or under "Only people you list" the
- * list that is the answer. An address, a domain, or a service by name
+ * differs from its answer. Who signs in offers the organization with people listed beside it as an answer of its
+ * own, and Only people you list; either shows the people listed. Anyone, and the add question, offer a list as an
+ * option to tick. An address, a domain, or a service by name
  * goes on a list; a service also covers the domains it hosts. These are the defaults: a domain's own page can change
  * what its people add and where they sign in, and the page says so.
  *
@@ -28,6 +29,9 @@ import { useDomains } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
 
+/** Who can sign in, as the page offers it: the stored answers, and the organization with people listed beside it. */
+type SignInChoice = SignInAnswer | 'organizationListed'
+
 /** Stands in the sentence for the Domains link, so it can be split where it goes. */
 const DOMAINS_MARK = '\u0000'
 
@@ -48,6 +52,10 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   const [kept, setKept] = useState<string | null>(null)
   // What each list held before an answer flipped it, so flipping back brings it back.
   const [memory, setMemory] = useState<ListMemory>({})
+  // "Your organization and people you list" chosen, even before anyone is on the list.
+  const [withListed, setWithListed] = useState(false)
+  // The people listed beside the organization, kept when the answer goes back to the organization alone.
+  const [listedAside, setListedAside] = useState<string[]>([])
   const dirty = !same(rules, stored)
 
   const domains = useDomains().data
@@ -68,6 +76,8 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   else if (lockedMatch !== null) reason = t('admin.settings.locksYouOut')
 
   const signIn = signInAnswer(rules)
+  // The organization with people listed beside it is its own answer, though stored the same way.
+  const shown: SignInChoice | null = signIn === 'organization' && (withListed || listOf(rules, 'signIn').length > 0) ? 'organizationListed' : signIn
   const adds = addAnswer(rules)
   const rest = rules.find((rule) => rule.match === '*')
 
@@ -76,9 +86,21 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     if (serverMatch !== null) clearError()
   }
 
-  function answerSignIn(answer: SignInAnswer) {
-    const answered = reanswer(rules, applySignIn(rules, answer), 'signIn', memory)
+  function answerSignIn(choice: SignInChoice) {
+    const answer: SignInAnswer = choice === 'organizationListed' ? 'organization' : choice
+    let base = rules
+    // The organization alone takes the people listed beside it off, kept to bring back.
+    if (choice === 'organization' && shown === 'organizationListed') {
+      const taken = listOf(rules, 'signIn').map((rule) => rule.match)
+      setListedAside(taken)
+      base = taken.reduce((next, match) => removeFromList(next, 'signIn', match), rules)
+    }
+    const answered = reanswer(base, applySignIn(base, answer), 'signIn', memory)
     let next = answered.rules
+    if (choice === 'organizationListed' && listOf(next, 'signIn').length === 0) {
+      for (const match of listedAside) next = addToList(next, 'signIn', match)
+    }
+    setWithListed(choice === 'organizationListed')
     setMemory(answered.memory)
     setKept(null)
     // Rather than refuse the administrator, list them; the answer is still the answer.
@@ -220,12 +242,13 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
             ))}
         </p>
 
-        <AnswerGroup<SignInAnswer>
+        <AnswerGroup<SignInChoice>
           question={t('admin.access.signInQuestion')}
-          value={signIn}
+          value={shown}
           disabled={busy}
           options={[
             { value: 'organization', label: t('admin.access.answer.organization'), detail: t('admin.access.answer.organizationDetail'), unavailable: noOrganization },
+            { value: 'organizationListed', label: t('admin.access.answer.organizationListed'), detail: t('admin.access.answer.organizationListedDetail'), unavailable: noOrganization },
             { value: 'listed', label: t('admin.access.answer.listed'), detail: t('admin.access.answer.listedDetail') },
             { value: 'anyone', label: t('admin.access.answer.anyone'), detail: t('admin.access.answer.anyoneDetail') },
           ]}
@@ -238,7 +261,9 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
             </p>
           )}
           {builtInLocked && <p className="text-sm text-destructive">{t('admin.access.locksYouOut', { address: address ?? '' })}</p>}
-          {signIn === 'listed' ? list('signIn', t('admin.access.list.people'), t('admin.access.list.addOne')) : option('signIn', rest?.signIn === true)}
+          {shown === 'listed' || shown === 'organizationListed'
+            ? list('signIn', t('admin.access.list.people'), t('admin.access.list.addOne'))
+            : shown !== 'organization' && option('signIn', rest?.signIn === true)}
         </AnswerGroup>
 
         <AnswerGroup<AddAnswer>
