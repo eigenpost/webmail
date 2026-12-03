@@ -5,21 +5,20 @@
  * addresses its people may sign in at besides its own, rarely needed. Both are part of the one `access` setting, so
  * a save sends the rules and every other domain back as they are.
  */
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState } from 'react'
 import { Link } from 'react-router'
-import { XIcon } from 'lucide-react'
+import { LinkIcon } from 'lucide-react'
 import { getSettings, listProviders } from '@imapio/api'
 import type { AccessAddRule, AccessDomain, AccessSetting, AdminDomain, Setting } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { AdminLoadError, PageHeader } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
-import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ListOption, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
-import { SERVICE_NAME, blockingEntry, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
+import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ListOption, type ListEntry } from '@/sections/access-rows'
+import { matchEntry, noneFor } from '@/access-entries'
+import { blockingEntry, entryChoices, isBuiltIn } from '@/access-rules'
 import { addAnswer, addToList, applyAdd, listOf, reanswer, removeFromList, type AddAnswer, type ListMemory } from '@/access-answers'
 import { useBundled } from '@/app-info-state'
-import { isPattern } from '@/patterns'
 import { useDomains, useRouteDomain } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
 import { BlockEntries } from '@/sections/blocklist-section'
@@ -187,7 +186,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
   )
 }
 
-/** The domain's own address, and the others its people may sign in at. */
+/** The domain's own webmail address, and the others it may sign in at, as a list like the rest. */
 function SignInAt({
   own,
   addresses,
@@ -205,93 +204,38 @@ function SignInAt({
 }) {
   const t = useT()
   const id = useId()
-  const [problem, setProblem] = useState<'invalid' | 'duplicate' | null>(null)
   const anywhere = own === ''
-
-  function add() {
-    if (draft.trim() === '') {
-      setProblem(null)
-      return
-    }
-    const address = webmailAddress(draft)
-    if (address === null) {
-      setProblem('invalid')
-      return
-    }
-    if (address === webmailAddress(own) || addresses.includes(address)) {
-      setProblem('duplicate')
-      return
-    }
-    onChange([...addresses, address])
-    onDraft('')
-    setProblem(null)
-  }
-
-  const message = problem === null ? null : t(problem === 'invalid' ? 'admin.domainAccess.addressInvalid' : 'admin.access.duplicate')
-  const field = (
-    <EntryField
-      label={t('admin.domainAccess.addAddress')}
-      placeholder={t('admin.domainAccess.addressPlaceholder')}
-      value={draft}
-      problem={message}
-      disabled={busy}
-      unavailable={anywhere ? t('admin.domainAccess.anywhere') : undefined}
-      describedBy={anywhere ? `${id}-anywhere` : undefined}
-      onChange={(value) => {
-        onDraft(value)
-        setProblem(null)
-      }}
-      onAdd={add}
-    />
-  )
+  const typed = webmailAddress(draft)
+  const taken = typed !== null && (typed === webmailAddress(own) || addresses.includes(typed))
+  const entry = (address: string): ListEntry => ({ key: address, label: address, name: <EntryName match={address} />, icon: LinkIcon })
+  const entries: ListEntry[] = anywhere
+    ? addresses.map(entry)
+    : [{ ...entry(own), fixed: <span className="shrink-0 text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.own')}</span> }, ...addresses.map(entry)]
   return (
-    <div className="flex flex-col gap-4">
-      {!anywhere && <p className="-mt-2 text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.signInAtDetail')}</p>}
-      {anywhere ? (
-        <p id={`${id}-anywhere`} className="text-sm text-muted-foreground">
-          {t('admin.domainAccess.anywhere')}
-        </p>
-      ) : null}
-      {anywhere ? (
-        field
-      ) : (
-        <ul className="flex flex-col divide-y border-y">
-          <Line action={<span className="text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.own')}</span>}>{own}</Line>
-          {addresses.map((address) => (
-            <Line
-              key={address}
-              action={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="text-muted-foreground hover:text-foreground pointer-coarse:size-11"
-                  disabled={busy}
-                  aria-label={t('admin.patterns.remove', { value: address })}
-                  onClick={() => onChange(addresses.filter((item) => item !== address))}
-                >
-                  <XIcon />
-                </Button>
-              }
-            >
-              {address}
-            </Line>
-          ))}
-          <li className="py-1.5">{field}</li>
-        </ul>
-      )}
+    <div className="flex flex-col gap-3">
+      <p id={`${id}-detail`} className="-mt-2 text-[0.8rem] text-muted-foreground">
+        {t(anywhere ? 'admin.domainAccess.anywhere' : 'admin.domainAccess.signInAtDetail')}
+      </p>
+      <EntryList
+        title={t('admin.domainAccess.addresses')}
+        entries={entries}
+        disabled={busy}
+        onRemove={(address) => onChange(addresses.filter((item) => item !== address))}
+        field={
+          <EntryField
+            label={t('admin.domainAccess.addAddress')}
+            placeholder={t('admin.domainAccess.addressPlaceholder')}
+            value={draft}
+            choices={typed === null || taken ? [] : [entry(typed)]}
+            none={t(taken ? 'admin.access.duplicate' : 'admin.domainAccess.addressInvalid')}
+            disabled={busy || anywhere}
+            describedBy={anywhere ? `${id}-detail` : undefined}
+            onChange={onDraft}
+            onPick={(address) => onChange([...addresses, address])}
+          />
+        }
+      />
     </div>
-  )
-}
-
-function Line({ action, children }: { action: ReactNode; children: ReactNode }) {
-  return (
-    <li className="flex min-h-12 items-center gap-2 py-2">
-      <span dir="ltr" className="min-w-0 flex-1 text-sm font-medium break-all">
-        {children}
-      </span>
-      {action}
-    </li>
   )
 }
 
@@ -310,72 +254,38 @@ function AddList({
   onDraft: (value: string) => void
 }) {
   const t = useT()
-  const [problem, setProblem] = useState<EntryProblem>(null)
   const title = t('admin.access.list.allowlist')
-
-  function add() {
-    if (draft.trim() === '') {
-      setProblem(null)
-      return
-    }
-    const match = typedMatch(draft)
-    if (serviceOfMatch(match) === null && !isPattern(match)) {
-      setProblem('invalid')
-      return
-    }
-    if (listOf(rules, 'addAccount').some((rule) => rule.match === match)) {
-      setProblem('duplicate')
-      return
-    }
-    onChange(addToList(rules, 'addAccount', match))
-    onDraft('')
-    setProblem(null)
-  }
-
-  const entries: ListEntry[] = listOf(rules, 'addAccount').map((rule) => {
-    const service = serviceOfMatch(rule.match)
-    return {
-      key: rule.match,
-      label: service === null ? rule.match : SERVICE_NAME[service],
-      name: service === null ? <EntryName match={rule.match} /> : SERVICE_NAME[service],
-      detail: service === null ? undefined : <ServiceDetail service={service} />,
-    }
-  })
-
+  const listed = listOf(rules, 'addAccount').map((rule) => rule.match)
   return (
     <ListOption
       name={title}
       detail={t('admin.access.list.allowlistDetail')}
-      count={entries.length}
+      count={listed.length}
       disabled={busy}
       onClear={() => {
-        const taken = listOf(rules, 'addAccount').map((rule) => rule.match)
-        onChange(taken.reduce((next, match) => removeFromList(next, 'addAccount', match), rules))
+        onChange(listed.reduce((next, match) => removeFromList(next, 'addAccount', match), rules))
         onDraft('')
-        setProblem(null)
-        return taken
+        return listed
       }}
       onRestore={(taken) => onChange(taken.reduce((next, match) => addToList(next, 'addAccount', match), rules))}
     >
       <EntryList
         title={title}
-        titleHidden
-        entries={entries}
+        level="h4"
+        entries={listed.map((match) => matchEntry(match, t))}
+        empty={t('admin.access.list.empty')}
         disabled={busy}
         onRemove={(match) => onChange(removeFromList(rules, 'addAccount', match))}
         field={
           <EntryField
             label={t('admin.access.addTo', { list: title })}
             placeholder={t('admin.access.entryPlaceholder')}
-            startOpen={entries.length === 0}
             value={draft}
-            problem={problem === null ? null : t(problem === 'invalid' ? 'admin.access.invalidEntry' : 'admin.access.duplicate')}
+            choices={entryChoices(draft, listed).map((match) => matchEntry(match, t))}
+            none={noneFor(draft, listed, [], t)}
             disabled={busy}
-            onChange={(value) => {
-              onDraft(value)
-              setProblem(null)
-            }}
-            onAdd={add}
+            onChange={onDraft}
+            onPick={(match) => onChange(addToList(rules, 'addAccount', match))}
           />
         }
       />

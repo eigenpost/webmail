@@ -130,11 +130,11 @@ export function blockingEntry(list: readonly string[], address: string | null): 
 }
 
 /**
- * What a blocklist's field offers for what's typed, as entries, each once and none already listed: the services whose
+ * What a list's field offers for what's typed, as entries, each once and none already listed: the services whose
  * name starts with it or that own its domain, then the address and everyone at its domain, or the domain and every
  * subdomain of it. Empty when it can be none of these.
  */
-export function blockChoices(typed: string, list: readonly string[]): string[] {
+export function entryChoices(typed: string, list: readonly string[]): string[] {
   const text = typed.trim().toLowerCase()
   if (text === '') return []
   const domain = text.includes('@') ? domainOf(text) : text.replace(/^\*\./, '')

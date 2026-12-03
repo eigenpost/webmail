@@ -3,13 +3,12 @@
  * a question's list, what a service on it covers, the field adding to it, and the leave guard both pages ask
  * before unsaved changes go.
  */
-import { Fragment, createContext, useContext, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, createContext, useContext, useId, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { CheckIcon, PlusIcon, XIcon } from 'lucide-react'
+import { XIcon, type LucideIcon } from 'lucide-react'
 import type { ExternalService } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@imapio/ui/components/combobox'
 import { ConfirmDialog } from '@/sections/admin-shared'
 import { SERVICE_ADDRESSES, SERVICE_NAME, isSignInProvider } from '@/access-rules'
 import { useLeaveGuard } from '@/use-leave-guard'
@@ -94,7 +93,7 @@ export function AnswerGroup<A extends string>({
   )
 }
 
-/** One entry on a list: its name, what it covers, and its Remove; under it, why it can't stay, if so. */
+/** One entry on a list: a mark for its kind, its name, what it covers, and its Remove (or what stands in for it); under it, why it can't stay, if so. */
 export interface ListEntry {
   key: string
   name: ReactNode
@@ -102,63 +101,89 @@ export interface ListEntry {
   label: string
   detail?: ReactNode
   problem?: string
+  icon?: LucideIcon
+  /** In place of Remove, for an entry that always stays. */
+  fixed?: ReactNode
+}
+
+/** An entry's mark, name and detail, on the list and among the field's choices alike. */
+function EntryLook({ entry }: { entry: ListEntry }) {
+  const Icon = entry.icon
+  return (
+    <>
+      {Icon !== undefined && (
+        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+          <Icon className="size-4" />
+        </span>
+      )}
+      <span className="flex min-w-0 flex-1 flex-col text-sm">
+        <span className="min-w-0 font-medium break-words">{entry.name}</span>
+        {entry.detail !== undefined && <span className="text-[0.8rem] break-words text-muted-foreground">{entry.detail}</span>}
+      </span>
+    </>
+  )
 }
 
 /**
- * A question's one list: the addresses, domains and services it names, then the field adding one. Its title says
- * what being on it means ("Allowlist", "Blocklist", "People you list"). An empty list shows only its field,
- * whose button then says what adding does; the title stays for screen readers.
+ * A list as one framed panel: the field adding to it on top, always open, then what's on it, or one quiet line when
+ * nothing is. Every list on the access pages is one of these. Its title is for screen readers; the answer, option or
+ * heading above it already names it, and it is named with its question too, as both questions can have an Allowlist.
  */
 export function EntryList({
   title,
-  titleHidden = false,
+  level = 'h3',
   entries,
+  empty,
   disabled,
   onRemove,
   field,
 }: {
   title: string
-  /** When the option opening the list already shows its name; screen readers still hear it. */
-  titleHidden?: boolean
+  level?: 'h2' | 'h3' | 'h4'
   entries: readonly ListEntry[]
+  /** What an empty list says. */
+  empty?: string
   disabled: boolean
   onRemove: (key: string) => void
   field: ReactNode
 }) {
   const t = useT()
   const id = useId()
-  // Named with its question too: both questions can have a list called "Blocked".
   const question = useContext(QuestionHeading)
+  const Heading = level
   return (
-    <section aria-labelledby={question === undefined ? id : `${question} ${id}`} className="flex flex-col">
-      <h3 id={id} className={titleHidden || entries.length === 0 ? 'sr-only' : 'pb-2 text-sm font-medium'}>
+    <section aria-labelledby={question === undefined ? id : `${question} ${id}`} className="overflow-hidden rounded-xl border bg-card text-card-foreground">
+      <Heading id={id} className="sr-only">
         {title}
-      </h3>
-      <ul className={entries.length === 0 ? 'flex flex-col' : 'flex flex-col divide-y border-y'}>
-        {entries.map((entry) => (
-          <li key={entry.key} className="flex flex-col gap-1 py-2.5">
-            <div className="flex items-center gap-2">
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-                <span className="min-w-0 font-medium break-words">{entry.name}</span>
-                {entry.detail !== undefined && <span className="text-[0.8rem] break-words text-muted-foreground">{entry.detail}</span>}
+      </Heading>
+      <div className="p-3">{field}</div>
+      {entries.length === 0 ? (
+        empty !== undefined && <p className="border-t px-3 py-2.5 text-sm text-muted-foreground">{empty}</p>
+      ) : (
+        <ul className="flex flex-col divide-y border-t">
+          {entries.map((entry) => (
+            <li key={entry.key} className="flex flex-col gap-1 px-3 py-2.5">
+              <div className="flex items-center gap-3">
+                <EntryLook entry={entry} />
+                {entry.fixed ?? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11"
+                    disabled={disabled}
+                    aria-label={t('admin.patterns.remove', { value: entry.label })}
+                    onClick={() => onRemove(entry.key)}
+                  >
+                    <XIcon />
+                  </Button>
+                )}
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11"
-                disabled={disabled}
-                aria-label={t('admin.patterns.remove', { value: entry.label })}
-                onClick={() => onRemove(entry.key)}
-              >
-                <XIcon />
-              </Button>
-            </div>
-            {entry.problem !== undefined && <p className="text-sm text-destructive">{entry.problem}</p>}
-          </li>
-        ))}
-        <li className={entries.length === 0 ? undefined : 'py-1.5'}>{field}</li>
-      </ul>
+              {entry.problem !== undefined && <p className={`text-sm text-destructive ${entry.icon === undefined ? '' : 'ps-11'}`}>{entry.problem}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   )
 }
@@ -184,129 +209,82 @@ export function ServiceDetail({ service, children }: { service: ExternalService;
   )
 }
 
-export type EntryProblem = 'invalid' | 'duplicate' | 'own' | null
-
 /**
- * Adding an entry, as a list's last row: a quiet "+ Add" that opens a small field. Enter or ✓ adds and leaves the
- * field open for the next; Esc or × clears it and closes. Leaving keeps what's typed, and the page holds Save until
- * it's added or cleared, so nothing typed is lost or added unseen.
+ * Adding to a list: typing offers what it could add, each as the list would show it, and picking one (Enter takes the
+ * first) adds it and empties the field. With nothing to offer, the open list says why (`none`). A page holds Save
+ * while anything typed is neither added nor cleared, so nothing typed is lost or added unseen.
  */
 export function EntryField({
   label,
   placeholder,
-  addLabel,
-  startOpen = false,
   value,
-  problem,
+  choices,
+  none,
   disabled,
-  unavailable,
   describedBy,
   onChange,
-  onAdd,
+  onPick,
 }: {
   /** The field's name in words, saying which list it adds to. */
   label: string
   /** What may be typed, in plain words. */
   placeholder: string
-  /** The closed button's words when the list is empty, saying what adding does; "Add" otherwise. */
-  addLabel?: string
-  /** Opens at once, for a list just ticked on with nothing on it yet. */
-  startOpen?: boolean
   value: string
-  problem: string | null
+  /** What's typed could be added as these. */
+  choices: readonly ListEntry[]
+  /** Why nothing is offered for what's typed. */
+  none: string
   disabled: boolean
-  /** Why nothing can be added here, if so. */
-  unavailable?: string
   describedBy?: string
   onChange: (value: string) => void
-  onAdd: () => void
+  onPick: (key: string) => void
 }) {
-  const t = useT()
-  const id = useId()
-  const [opened, setOpened] = useState(startOpen)
-  const open = opened || value !== '' || problem !== null
-  const addRef = useRef<HTMLButtonElement>(null)
-
-  function close() {
-    onChange('')
-    setOpened(false)
-    // Back to the row that opened it, so the keyboard doesn't lose its place.
-    requestAnimationFrame(() => addRef.current?.focus())
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      close()
-      return
-    }
-    if (event.key !== 'Enter') return
-    // Enter adds what's typed and never saves the page.
-    event.preventDefault()
-    onAdd()
-  }
-
-  if (!open) {
-    return (
-      <UnavailableIf reason={unavailable}>
-        <Button
-          ref={addRef}
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="-ms-2 w-fit text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
-          disabled={disabled}
-          aria-describedby={describedBy}
-          onClick={() => setOpened(true)}
-        >
-          <PlusIcon />
-          {addLabel ?? t('admin.patterns.add')}
-        </Button>
-      </UnavailableIf>
-    )
-  }
-
+  const byKey = new Map(choices.map((choice) => [choice.key, choice]))
   return (
-    <div
-      className="flex flex-col gap-1.5"
-      onBlur={(event) => {
-        // Leaving an empty field folds it back to "+ Add"; anything typed stays open until added or cleared.
-        if (!event.currentTarget.contains(event.relatedTarget) && value.trim() === '') setOpened(false)
+    <Combobox
+      items={choices.map((choice) => choice.key)}
+      filter={null}
+      autoHighlight
+      value={null}
+      disabled={disabled}
+      inputValue={value}
+      onInputValueChange={(next: string, details: { reason: string }) => {
+        // Picking an entry adds it and empties the field; the entry's own text never fills it.
+        if (details.reason !== 'item-press') onChange(next)
+      }}
+      onValueChange={(key: string | null) => {
+        if (key === null) return
+        onPick(key)
+        onChange('')
       }}
     >
-      <div className="flex items-center gap-1">
-        <Input
-          autoFocus
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          disabled={disabled}
-          placeholder={placeholder}
-          className="h-8 min-w-0 flex-1"
-          value={value}
-          aria-label={label}
-          aria-invalid={problem !== null}
-          aria-describedby={[describedBy, problem === null ? undefined : `${id}-problem`].filter(Boolean).join(' ') || undefined}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={onKeyDown}
-        />
-        <UnavailableIf reason={value.trim() === '' ? t('admin.patterns.typeFirst') : undefined}>
-          <Button type="button" variant="ghost" size="icon-sm" className="pointer-coarse:size-11" disabled={disabled} aria-label={t('admin.patterns.add')} onClick={onAdd}>
-            <CheckIcon />
-          </Button>
-        </UnavailableIf>
-        <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground pointer-coarse:size-11" disabled={disabled} aria-label={t('common.cancel')} onClick={close}>
-          <XIcon />
-        </Button>
-      </div>
-      {problem !== null && (
-        <p id={`${id}-problem`} role="alert" className="text-sm text-destructive">
-          {problem}
-        </p>
-      )}
-    </div>
+      <ComboboxInput
+        showTrigger={false}
+        className="w-full"
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        placeholder={placeholder}
+        aria-label={label}
+        aria-describedby={describedBy}
+      />
+      <ComboboxContent>
+        <ComboboxEmpty>{none}</ComboboxEmpty>
+        <ComboboxList>
+          {(key: string) => {
+            const choice = byKey.get(key)
+            return (
+              <ComboboxItem key={key} value={key} className="gap-3 py-1.5">
+                {choice !== undefined && <EntryLook entry={choice} />}
+              </ComboboxItem>
+            )
+          }}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   )
 }
+
 
 /**
  * An allowlist or blocklist under a question's answers, as an option to tick: its name and what it does, and the list

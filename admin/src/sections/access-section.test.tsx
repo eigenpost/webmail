@@ -96,11 +96,12 @@ describe('Accounts: who may use this webmail', () => {
     organization.value.rules = organization.value.rules.map((rule) => (rule.match === 'own' || rule.match === 'alice@example.net' ? rule : { ...rule, signIn: false }))
     vi.mocked(getSettings).mockResolvedValue({ ...settings(), access: organization })
     renderPage(<AccessSection />, '/settings/access')
-    expect(await screen.findByRole('radio', { name: 'Your organization and people you list' })).toBeChecked()
+    expect(await screen.findByRole('radio', { name: 'Allowlist' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Your organization too' })).toBeChecked()
     expect(removeOf('alice@example.net')).toBeInTheDocument()
     await user.click(screen.getByRole('radio', { name: 'Anyone' }))
     expect(removeOf('alice@example.net')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('radio', { name: 'Your organization and people you list' }))
+    await user.click(screen.getByRole('radio', { name: 'Allowlist' }))
     expect(removeOf('alice@example.net')).toBeInTheDocument()
   })
 
@@ -108,7 +109,7 @@ describe('Accounts: who may use this webmail', () => {
     const user = setup()
     renderPage(<AccessSection />, '/settings/access')
     await user.click(await screen.findByRole('radio', { name: 'Only mailboxes in your organization' }))
-    await user.click(screen.getByRole('radio', { name: 'People in your organization' }))
+    await user.click(screen.getByRole('radio', { name: 'Your organization' }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
@@ -118,14 +119,14 @@ describe('Accounts: who may use this webmail', () => {
     }
   })
 
-  it('lists the administrator when only listed people may sign in, saying so', async () => {
+  it('lists the administrator when only the allowlist may sign in, saying so', async () => {
     const user = setup()
     vi.mocked(listDomains).mockResolvedValue([domain('example.com')])
     vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
     renderPage(<AccessSection />, '/settings/access')
-    await user.click(await screen.findByRole('radio', { name: 'Only people you list' }))
+    await user.click(await screen.findByRole('radio', { name: 'Allowlist' }))
     expect(await screen.findByRole('status')).toHaveTextContent(`${ADMIN_ADDRESS} was added to the list`)
-    expect(screen.getByRole('region', { name: 'Who can sign in? People you list' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Who can sign in? Allowlist' })).toBeInTheDocument()
     expect(removeOf(ADMIN_ADDRESS)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
