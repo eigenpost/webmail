@@ -152,12 +152,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
               </Link>
             </p>
           )}
-          {add !== null && (
-            <>
-              <p className="text-sm">{t('admin.domainAccess.instead', { domain: domain.domain })}</p>
-              <AddList rules={add} onChange={setAdd} busy={busy} draft={entryDraft} onDraft={setEntryDraft} />
-            </>
-          )}
+          {add !== null && <AddList rules={add} onChange={setAdd} busy={busy} draft={entryDraft} onDraft={setEntryDraft} />}
         </AnswerGroup>
 
         {/* Rarely needed, so folded, and open while it holds more than the domain's own address. */}

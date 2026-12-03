@@ -1017,7 +1017,6 @@
   "admin.domainAccess.anywhere": "Signs in at any address",
   "admin.domainAccess.addAddress": "Add a webmail address",
   "admin.domainAccess.addressInvalid": "Enter an https address, such as https://mail.example.com",
-  "admin.domainAccess.instead": "Accounts no longer decides this for people at {{domain}}.",
   "admin.access.locksYouOut": "This would sign you out ({{address}})",
   "admin.access.ownAlready": "Already one of your domains",
   "admin.access.needsMicrosoft": "Needs Microsoft sign-in.",
