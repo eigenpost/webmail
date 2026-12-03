@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { listKeys, rotateKeys } from '@imapio/api'
 import { Button } from '@imapio/ui/components/button'
 import { Unavailable, UnavailableIf } from '@imapio/ui/components/unavailable'
-import { AdminListSkeleton, AdminLoadError, ConfirmDialog, Page, PageHeader, StatusBadge, Time } from '@/sections/admin-shared'
+import { AdminListSkeleton, AdminLoadError, ConfirmDialog, Page, PageHeader, PageLead, StatusBadge, Time } from '@/sections/admin-shared'
 import { RefreshButton } from '@/data-table'
 import { useOfflineReason } from '@/offline'
 import { useAdminLoad } from '@/use-admin'
@@ -50,6 +50,7 @@ export function KeysSection() {
           </Button>
         </UnavailableIf>
       </PageHeader>
+      <PageLead>{t('admin.keys.lead')}</PageLead>
       {keys.error !== null && <AdminLoadError error={keys.error} fallback="admin.keys.loadFailed" onRetry={keys.reload} />}
       {keys.data === null && keys.error === null && <AdminListSkeleton rows={2} />}
       {keys.data !== null && (

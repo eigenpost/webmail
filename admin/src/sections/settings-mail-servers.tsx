@@ -92,6 +92,7 @@ export function MailServersCard({
     <SettingCard
       id={id}
       title={title}
+      description={t(bundled === true ? 'admin.settings.mailServers.otherDescription' : 'admin.settings.mailServers.description')}
       unset={!anySet}
       error={null}
       fold={

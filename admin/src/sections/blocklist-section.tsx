@@ -8,7 +8,7 @@ import { useId, useState } from 'react'
 import { getSettings } from '@imapio/api'
 import type { AccessSetting, Setting } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
-import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
+import { AdminLoadError, Page, PageHeader, PageLead } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { EntryField, EntryList, LeaveGuard } from '@/sections/access-rows'
@@ -73,7 +73,7 @@ function Blocklist({ setting, onSaved }: { setting: Setting<AccessSetting>; onSa
     >
       <LeaveGuard dirty={dirty && !busy} />
       <SettingCard id={id} anchor="blocklist" title={title} error={serverMatch === null ? error : null} footer={<SaveButton busy={busy} dirty={dirty} reason={reason} />} bare>
-        <p className="max-w-prose text-sm text-muted-foreground">{t('admin.blocklist.lead')}</p>
+        <PageLead>{t('admin.blocklist.lead')}</PageLead>
         <BlockEntries
           list={list}
           onChange={(next) => {

@@ -22,7 +22,7 @@ import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
+import { AdminLoadError, Page, PageHeader, PageLead } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
@@ -133,7 +133,7 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
 
       {group === 'assistants' && <AssistantsIntro />}
 
-      {cards !== null && <div className="flex flex-col gap-6">{cards}</div>}
+      {cards !== null && <div className="flex flex-col gap-10">{cards}</div>}
     </Page>
   )
 }
@@ -141,7 +141,7 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
 /** What assistants are and may do, said once above the question, as the Access page says what it decides. */
 function AssistantsIntro() {
   const t = useT()
-  return <p className="max-w-prose text-sm text-pretty text-muted-foreground">{t('admin.settings.assistants.lead')}</p>
+  return <PageLead>{t('admin.settings.assistants.lead')}</PageLead>
 }
 
 type AssistantsAnswer = 'anyone' | 'listed' | 'off'
@@ -325,6 +325,7 @@ function WebmailCard({
         id={id}
         anchor="webmail"
         title={title}
+        description={t('admin.settings.webmail.description')}
         unset={stored === ''}
         effect={t('admin.settings.webmail.effect')}
         warnUnset
@@ -484,6 +485,7 @@ function SystemMailCard({
       <SettingCard
         id={id}
         title={title}
+        description={t('admin.settings.systemMail.description')}
         unset={(stored.address ?? '') === ''}
         effect={t('admin.settings.systemMail.effect')}
         warnUnset
@@ -665,6 +667,7 @@ function AdminHostsCard({
       <SettingCard
         id={id}
         title={title}
+        description={t('admin.settings.adminHosts.description')}
         unset={(setting.value.hosts ?? []).length === 0}
         bare
         error={error}

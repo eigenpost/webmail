@@ -1,8 +1,7 @@
-/** One setting's card, and its Save. */
+/** One setting, and its Save: a heading and what it holds, or a whole page's question with no heading of its own. */
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
 import { Button } from '@imapio/ui/components/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@imapio/ui/components/card'
 import { Notice } from '@imapio/ui/components/notice'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { StatusBadge } from '@/sections/admin-shared'
@@ -19,6 +18,7 @@ export function SettingCard({
   id,
   anchor,
   title,
+  description,
   unset = false,
   effect,
   warnUnset = false,
@@ -34,6 +34,8 @@ export function SettingCard({
   /** The card's address on the page (`#webmail`). */
   anchor?: string
   title: string
+  /** What the setting is for, in one line under its heading. */
+  description?: string
   /** Nothing is set at all: a badge says so. */
   unset?: boolean
   /** What going without the setting costs, shown only while it is unset. */
@@ -80,6 +82,7 @@ export function SettingCard({
   if (bare) {
     return (
       <section id={anchor} aria-label={title} className="flex scroll-mt-6 flex-col gap-6">
+        {description !== undefined && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
         {children}
         {failure}
         {/* The page is the setting, often longer than the screen: Save stays in reach at its foot, pinned past the page padding so nothing shows under it. */}
@@ -88,51 +91,47 @@ export function SettingCard({
     )
   }
 
+  // Laid out as the Access page lays out a question: a plain heading, what it holds, then its Save. No box.
   return (
-    <section id={anchor} aria-labelledby={`${id}-title`} className="scroll-mt-6">
-      <Card>
-        <CardHeader className="flex flex-row items-start gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <CardTitle className="min-w-0 text-lg font-semibold tracking-tight">
-                <h2 id={`${id}-title`} aria-describedby={describedBy === '' ? undefined : describedBy} className="break-words">
-                  {fold === undefined ? (
-                    title
-                  ) : (
-                    <button
-                      type="button"
-                      aria-expanded={open}
-                      aria-controls={`${id}-content`}
-                      className="-ms-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&[aria-expanded=true]>svg]:rotate-90 rtl:[&[aria-expanded=true]>svg]:-rotate-90"
-                      onClick={() => setOpen((value) => !value)}
-                    >
-                      <ChevronRightIcon aria-hidden className="size-4 shrink-0 transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
-                      {title}
-                    </button>
-                  )}
-                </h2>
-              </CardTitle>
-              {unset && (
-                <StatusBadge id={`${id}-unset`} tone={warnUnset ? 'warning' : 'neutral'}>
-                  {t('admin.source.none')}
-                </StatusBadge>
-              )}
-              {fold !== undefined && <span className="text-sm text-muted-foreground tabular-nums">{fold.summary}</span>}
-            </div>
-            {showEffect && (
-              <p id={`${id}-effect`} className="text-sm text-muted-foreground">
-                {effect}
-              </p>
+    <section id={anchor} aria-labelledby={`${id}-title`} className="flex scroll-mt-6 flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 id={`${id}-title`} aria-describedby={describedBy === '' ? undefined : describedBy} className="min-w-0 text-base font-semibold break-words">
+            {fold === undefined ? (
+              title
+            ) : (
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls={`${id}-content`}
+                className="-ms-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&[aria-expanded=true]>svg]:rotate-90 rtl:[&[aria-expanded=true]>svg]:-rotate-90"
+                onClick={() => setOpen((value) => !value)}
+              >
+                <ChevronRightIcon aria-hidden className="size-4 shrink-0 transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+                {title}
+              </button>
             )}
-          </div>
-        </CardHeader>
-        <CardContent id={`${id}-content`} hidden={!shown} className="flex flex-col gap-4">
-          {children}
-          {failure}
-          {/* The page is the setting, often longer than the screen: Save stays in reach at its foot, on the card's colour. */}
-          {footer !== undefined && <div className="sticky -bottom-4 z-10 flex flex-wrap items-center gap-2 border-t sm:-bottom-6 bg-card py-3">{footer}</div>}
-        </CardContent>
-      </Card>
+          </h2>
+          {unset && (
+            <StatusBadge id={`${id}-unset`} tone={warnUnset ? 'warning' : 'neutral'}>
+              {t('admin.source.none')}
+            </StatusBadge>
+          )}
+          {fold !== undefined && <span className="text-sm text-muted-foreground tabular-nums">{fold.summary}</span>}
+        </div>
+        {description !== undefined && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
+        {showEffect && (
+          <p id={`${id}-effect`} className="max-w-prose text-sm text-muted-foreground">
+            {effect}
+          </p>
+        )}
+      </div>
+      <div id={`${id}-content`} hidden={!shown} className="flex flex-col gap-4">
+        {children}
+        {failure}
+        {/* Save stays in reach at the setting's foot, pinned past the page padding as on every settings page. */}
+        {footer !== undefined && <div className="sticky -bottom-4 z-10 flex flex-wrap items-center gap-2 border-t bg-background py-3 sm:-bottom-6">{footer}</div>}
+      </div>
     </section>
   )
 }

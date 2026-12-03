@@ -19,7 +19,12 @@ and to the shared code first.
   "New …" (New alias, New brand); adding to something that already exists is "Add …" (Add address,
   Add domain).
 - Under the header, sections are one `gap-8` apart. A section in a wide page starts with `SectionHeading`
-  (the title and its count). A setting is a `SettingCard`.
+  (the title and its count).
+- A setting is a `SettingCard`, laid out as Access lays out a question: a plain heading (`text-base
+  font-semibold`), what it holds, then its Save. No box and no card title. A page that is one setting
+  (`bare`) takes its heading from the page; a page of several (Mail) puts them `gap-10` apart.
+- Every page says what it is for in one line under its title (`PageLead`), and every setting in one line
+  under its heading (`description`). A tool's page with its own list (Keys) has one too.
 
 ## Surfaces
 
@@ -28,7 +33,7 @@ the overview's lists, record lists and skeletons all use it. Inside a frame, row
 boxed one by one. Cards are the shadcn `Card` (the same radius, a ring instead of a border).
 
 - **Save bar.** A setting's Save sits in a sticky bar at its foot, with a `border-t` on the surface it is in:
-  `bg-card` inside a card, `bg-background` on a bare page. It never takes a darker colour than its surface.
+  `bg-background`, the surface every setting sits on. It never takes a darker colour than its surface.
   It is the last thing in its setting, and while stuck it sits on the window's bottom edge (past the page
   padding), so nothing ever shows below it.
 - **Dialog and wizard footers** are shadcn's `bg-muted/50` band. That band is only for footers.

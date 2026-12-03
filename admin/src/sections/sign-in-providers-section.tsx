@@ -9,7 +9,7 @@ import { useLocation } from 'react-router'
 import { listProviders } from '@imapio/api'
 import type { AdminProvider, SignInProvider } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
-import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
+import { AdminLoadError, Page, PageHeader, PageLead } from '@/sections/admin-shared'
 import { ProviderCard, ProviderUnavailable } from '@/sections/outside-accounts'
 import { SIGN_IN_PROVIDERS } from '@imapio/session/provider-sign-in'
 import { SERVICE_NAME } from '@/access-rules'
@@ -25,6 +25,7 @@ export function SignInProvidersSection() {
   return (
     <Page width="form">
       <PageHeader title={t('admin.section.signInProviders')} />
+      <PageLead>{t('admin.providers.lead')}</PageLead>
       {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
       {providers.data === null && providers.error === null && (
         <div role="status">

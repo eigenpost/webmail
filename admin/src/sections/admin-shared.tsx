@@ -144,6 +144,11 @@ export function AdminLoadError({ error, fallback, onRetry }: { error: unknown; f
   )
 }
 
+/** What a page is for, in a line or two under its title. */
+export function PageLead({ children }: { children: ReactNode }) {
+  return <p className="max-w-prose text-sm text-pretty text-muted-foreground">{children}</p>
+}
+
 /** Loading rows in the shape of a list. */
 export function AdminListSkeleton({ rows = 3 }: { rows?: number }) {
   const t = useT()
