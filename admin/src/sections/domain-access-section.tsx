@@ -12,7 +12,7 @@ import { getSettings, listProviders } from '@imapio/api'
 import type { AccessAddRule, AccessDomain, AccessSetting, AdminDomain, Setting } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Skeleton } from '@imapio/ui/components/skeleton'
-import { AdminLoadError, Disclosure, PageHeader } from '@/sections/admin-shared'
+import { AdminLoadError, PageHeader } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ListOption, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
@@ -144,6 +144,14 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
         footer={<SaveButton busy={busy} dirty={dirty} reason={pending ? t('admin.access.entryPending') : locked !== null ? t('admin.settings.locksYouOut') : undefined} />}
         bare
       >
+        {/* Signing in comes before adding, so where they sign in is asked first. */}
+        <section aria-labelledby={`${id}-sign-in`} className="flex flex-col gap-3">
+          <h2 id={`${id}-sign-in`} className="text-base font-semibold">
+            {t('admin.domainAccess.signInQuestion', { domain: domain.domain })}
+          </h2>
+          <SignInAt own={domain.signInAt} addresses={signInAt} draft={addressDraft} onDraft={setAddressDraft} onChange={setSignInAt} busy={busy} />
+        </section>
+
         <AnswerGroup<AddAnswer | 'same'>
           question={t('admin.domainAccess.addQuestion', { domain: domain.domain })}
           value={answer}
@@ -174,10 +182,6 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
           <BlockEntries list={block} onChange={setBlock} draft={blockDraft} onDraft={setBlockDraft} busy={busy} locked={locked} address={address} level="h3" />
         </section>
 
-        {/* Rarely needed, so folded, and open while it holds more than the domain's own address. */}
-        <Disclosure heading defaultOpen={stored.signInAt.length > 0} label={t('admin.domainAccess.signInQuestion', { domain: domain.domain })}>
-          <SignInAt domain={domain.domain} own={domain.signInAt} addresses={signInAt} draft={addressDraft} onDraft={setAddressDraft} onChange={setSignInAt} busy={busy} />
-        </Disclosure>
       </SettingCard>
     </form>
   )
@@ -185,7 +189,6 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
 
 /** The domain's own address, and the others its people may sign in at. */
 function SignInAt({
-  domain,
   own,
   addresses,
   draft,
@@ -193,7 +196,6 @@ function SignInAt({
   onChange,
   busy,
 }: {
-  domain: string
   own: string
   addresses: string[]
   draft: string
@@ -243,8 +245,8 @@ function SignInAt({
     />
   )
   return (
-    <section aria-label={t('admin.domainAccess.signInQuestion', { domain })} className="flex flex-col gap-4">
-      {!anywhere && <p className="text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.signInAtDetail')}</p>}
+    <div className="flex flex-col gap-4">
+      {!anywhere && <p className="-mt-2 text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.signInAtDetail')}</p>}
       {anywhere ? (
         <p id={`${id}-anywhere`} className="text-sm text-muted-foreground">
           {t('admin.domainAccess.anywhere')}
@@ -278,7 +280,7 @@ function SignInAt({
           <li className="py-1.5">{field}</li>
         </ul>
       )}
-    </section>
+    </div>
   )
 }
 
