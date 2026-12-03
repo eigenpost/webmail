@@ -1049,5 +1049,5 @@
   "admin.domainAccess.whoOnAccounts": "Who can sign in is set on Accounts",
   "admin.domainAccess.accountsSays": "Accounts: {{answer}}",
   "admin.domainAccess.accountsMixed": "Accounts: set by its exceptions",
-  "admin.access.ownLists": "People at {{domains}} follow their domain's own answer instead."
+  "admin.access.defaults": "These are the defaults for every domain. Under {{domains}}, a domain can change what its people can add and where they sign in."
 }

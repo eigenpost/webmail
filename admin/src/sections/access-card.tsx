@@ -7,8 +7,8 @@
  * answer, so they show under it.
  *
  * Answering so the signed-in administrator would be refused adds their address as an exception instead, and says
- * so; an exception that would refuse them names itself and can't be saved. Domains with their own add list are
- * named under the add question, since its answer doesn't reach their people. A service that can't work without its
+ * so; an exception that would refuse them names itself and can't be saved. The page says these are the defaults,
+ * since a domain's own page can change what its people add and where they sign in. A service that can't work without its
  * sign-in page set up (Microsoft) is Off and disabled, saying why, with Set up now. One Save stores the rules, and
  * the domains' own lists go back unchanged.
  */
@@ -27,7 +27,7 @@ import { addAnswer, applyAdd, applySignIn, signInAnswer, type AddAnswer, type Si
 import { isPattern } from '@/patterns'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { useBundled } from '@/app-info-state'
-import { domainPath, useDomains } from '@/domains-state'
+import { useDomains } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
 
@@ -46,7 +46,7 @@ function choiceOf(rule: AccessRule): Choice {
   return rule.addAccount ? 'add' : 'off'
 }
 
-/** Stands in the sentence for the linked domains, so it can be split where they go. */
+/** Stands in the sentence for the Domains link, so it can be split where it goes. */
 const DOMAINS_MARK = '\u0000'
 
 /** Whether a service's sign-in page is ready, as far as it matters to its row. */
@@ -90,7 +90,6 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   const signIn = signInAnswer(rules)
   const adds = addAnswer(rules)
   // These domains' people follow their own add list, not this page's answer.
-  const ownLists = (setting.value.domains ?? []).filter((entry) => entry.add !== null).map((entry) => entry.domain)
   const rest = rules.find((rule) => rule.match === '*')
   const patterns = rules.filter((rule) => !isBuiltIn(rule.match))
   const services = EXTERNAL_SERVICES.flatMap((service) => {
@@ -259,6 +258,22 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     >
       <LeaveGuard dirty={dirty && !busy} />
       <SettingCard id={id} anchor="access" title={title} error={serverMatch === null ? error : null} footer={<SaveButton busy={busy} dirty={dirty} reason={reason} />} bare>
+        <p className="text-sm text-muted-foreground">
+          {/* The sentence in its language, Domains linked where it puts it. */}
+          {t('admin.access.defaults', { domains: DOMAINS_MARK })
+            .split(DOMAINS_MARK)
+            .map((part, at) => (
+              <Fragment key={at}>
+                {at > 0 && (
+                  <Link to="/domains" className="text-foreground underline underline-offset-4">
+                    {t('admin.section.domains')}
+                  </Link>
+                )}
+                {part}
+              </Fragment>
+            ))}
+        </p>
+
         <AnswerGroup<SignInAnswer>
           question={t('admin.access.signInQuestion')}
           value={signIn}
@@ -304,27 +319,6 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
           onChoose={answerAdd}
         >
           {adds === null && setByExceptions}
-          {ownLists.length > 0 && (
-            <p className="text-[0.8rem] text-muted-foreground">
-              {/* The sentence in its language, the domains linked where it puts them. */}
-              {t('admin.access.ownLists', { domains: DOMAINS_MARK })
-                .split(DOMAINS_MARK)
-                .map((part, at) => (
-                  <Fragment key={at}>
-                    {at > 0 &&
-                      ownLists.map((domain, index) => (
-                        <Fragment key={domain}>
-                          {index > 0 && ', '}
-                          <Link to={domainPath(domain, 'access')} dir="ltr" className="text-foreground underline underline-offset-4">
-                            {domain}
-                          </Link>
-                        </Fragment>
-                      ))}
-                    {part}
-                  </Fragment>
-                ))}
-            </p>
-          )}
         </AnswerGroup>
 
         {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
