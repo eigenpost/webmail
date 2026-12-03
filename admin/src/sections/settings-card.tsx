@@ -27,6 +27,7 @@ export function SettingCard({
   fieldId,
   footer,
   fold,
+  bare = false,
   children,
 }: {
   id: string
@@ -48,6 +49,8 @@ export function SettingCard({
   footer?: ReactNode
   /** Folded until opened: what the card holds, said beside the title, and whether it starts open. */
   fold?: { summary: string; defaultOpen: boolean }
+  /** The page's only content: no frame and no title of its own, the page's heading naming it. */
+  bare?: boolean
   children: ReactNode
 }) {
   const t = useT()
@@ -68,6 +71,21 @@ export function SettingCard({
   useEffect(() => {
     if (error !== null) focusFailure(errorField)
   }, [error, errorField])
+
+  const failure = error !== null && (
+    <Notice ref={errorRef} tabIndex={-1} tone="danger" className="outline-none">
+      {error}
+    </Notice>
+  )
+  if (bare) {
+    return (
+      <section id={anchor} aria-label={title} className="flex scroll-mt-6 flex-col gap-4">
+        {children}
+        {failure}
+        {footer !== undefined && <div className="flex flex-wrap items-center gap-2">{footer}</div>}
+      </section>
+    )
+  }
 
   return (
     <section id={anchor} aria-labelledby={`${id}-title`} className="scroll-mt-6">
@@ -109,11 +127,7 @@ export function SettingCard({
         </CardHeader>
         <CardContent id={`${id}-content`} hidden={!shown} className="flex flex-col gap-4">
           {children}
-          {error !== null && (
-            <Notice ref={errorRef} tabIndex={-1} tone="danger" className="outline-none">
-              {error}
-            </Notice>
-          )}
+          {failure}
           {footer !== undefined && <div className="flex flex-wrap items-center gap-2">{footer}</div>}
         </CardContent>
       </Card>

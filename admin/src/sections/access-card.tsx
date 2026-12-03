@@ -1,8 +1,8 @@
 /**
  * Who may use this webmail: one row for this install's own domains, one per outside service, one per address or
- * domain added, then everything else, each choosing Sign in (and be added), Add (only) or Off. Your domains have
- * no choice: they are who this webmail is for. The most specific row covering an address decides, so what a row
- * says is what happens. One Save stores every row.
+ * domain added, then everything else, each choosing Sign in (and be added), Add (only) or Off. Your domains aren't
+ * shown: they are who this webmail is for, and their rule stays as stored. The most specific row covering an address
+ * decides, so what a row says is what happens. One Save stores every row.
  *
  * "Only your domains can sign in" moves every other row off Sign in and holds it there; it is read from the rows,
  * never stored. A row whose service can't work without its sign-in page set up (Microsoft) is Off and disabled,
@@ -231,6 +231,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         title={title}
         error={serverMatch === null ? error : null}
         footer={<SaveButton busy={busy} dirty={dirty} reason={reason} />}
+        bare
       >
         <div className="flex items-center gap-3 rounded-lg bg-muted/50 px-4 py-3">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
@@ -253,21 +254,12 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         </div>
 
         <div className="flex flex-col">
-          {own !== undefined && (
-            <ul className="flex flex-col divide-y border-y">
-              {row(own, t('admin.access.own'), {
-                detail: domains !== null && domains.length > 0 ? <span dir="ltr">{domains.map((entry) => entry.domain).join(', ')}</span> : undefined,
-                fixed: true,
-              })}
-            </ul>
-          )}
-
           <Heading id={`${id}-services`}>{t('admin.access.services')}</Heading>
           {providers.error !== null && <AdminLoadError error={providers.error} fallback="admin.providers.loadFailed" onRetry={providers.reload} />}
           <ul aria-labelledby={`${id}-services`} className="flex flex-col divide-y border-t">
             {larger.map(serviceRow)}
             {smaller.length > 0 && (
-              <li className="px-4 py-2">
+              <li className="py-2">
                 <Disclosure
                   defaultOpen={!following}
                   label={
@@ -277,7 +269,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
                     </>
                   }
                 >
-                  <ul className="-mx-4 flex flex-col divide-y">{smaller.map(serviceRow)}</ul>
+                  <ul className="flex flex-col divide-y">{smaller.map(serviceRow)}</ul>
                 </Disclosure>
               </li>
             )}
@@ -309,7 +301,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
                 ),
               }),
             )}
-            <li className="flex flex-col gap-1.5 px-4 py-3">
+            <li className="flex flex-col gap-1.5 py-3">
               <div className="flex gap-2">
                 <Input
                   dir="ltr"
@@ -354,7 +346,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
             </>
           )}
           {ownLists.length > 0 && (
-            <p className="px-4 pt-3 text-sm text-muted-foreground">
+            <p className="pt-3 text-sm text-muted-foreground">
               {t('admin.access.ownListsAt')}{' '}
               {ownLists.map((domain, index) => (
                 <span key={domain}>
@@ -376,7 +368,7 @@ const ACTION = 'flex w-8 shrink-0 justify-center'
 
 function Heading({ id, hint, children }: { id?: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-0.5 px-4 pt-5 pb-2">
+    <div className="flex flex-col gap-0.5 pt-5 pb-2">
       <h3 id={id} className="text-sm font-semibold">
         {children}
       </h3>
@@ -401,8 +393,6 @@ interface RowProps {
   held?: string
   /** Sign in held back, by the element that says why ("Only your domains can sign in"). */
   signInHeld?: string
-  /** Shown, not chosen: your domains. */
-  fixed?: boolean
   /** After the choice: Remove. */
   action?: ReactNode
   /** Under the row: a provider's sign-in set-up. */
@@ -410,7 +400,7 @@ interface RowProps {
 }
 
 /** One row: its name and what it covers, its choice beside it (under it when narrow), and anything it holds. */
-function AccessRow({ label, name, detail, rule, onChoose, locked, disabled, held, signInHeld, fixed = false, action, children }: RowProps) {
+function AccessRow({ label, name, detail, rule, onChoose, locked, disabled, held, signInHeld, action, children }: RowProps) {
   const t = useT()
   const id = useId()
   const lockedId = `${id}-locked`
@@ -421,30 +411,26 @@ function AccessRow({ label, name, detail, rule, onChoose, locked, disabled, held
   }
   const choice = held === undefined ? choiceOf(rule) : 'off'
   return (
-    <li className="flex flex-col gap-2 px-4 py-3">
+    <li className="flex flex-col gap-2 py-3">
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5 pe-2 text-sm">
           <span className="font-medium break-words">{name}</span>
           {detail !== undefined && <span className="text-xs break-words text-muted-foreground">{detail}</span>}
         </div>
         <div className="flex items-center gap-1">
-          {fixed ? (
-            <span className="px-3 text-sm text-muted-foreground">{choice === null ? null : labels[choice]}</span>
-          ) : (
-            <Segmented<Choice>
-              label={label}
-              value={choice}
-              disabled={disabled || held !== undefined}
-              invalid={locked !== null}
-              describedBy={[held ?? signInHeld, locked !== null ? lockedId : undefined].filter(Boolean).join(' ') || undefined}
-              options={(['signIn', 'add', 'off'] as const).map((value) => ({
-                value,
-                label: labels[value],
-                disabled: value === 'signIn' && signInHeld !== undefined,
-              }))}
-              onChange={onChoose}
-            />
-          )}
+          <Segmented<Choice>
+            label={label}
+            value={choice}
+            disabled={disabled || held !== undefined}
+            invalid={locked !== null}
+            describedBy={[held ?? signInHeld, locked !== null ? lockedId : undefined].filter(Boolean).join(' ') || undefined}
+            options={(['signIn', 'add', 'off'] as const).map((value) => ({
+              value,
+              label: labels[value],
+              disabled: value === 'signIn' && signInHeld !== undefined,
+            }))}
+            onChange={onChoose}
+          />
           <span className={ACTION}>{action}</span>
         </div>
       </div>

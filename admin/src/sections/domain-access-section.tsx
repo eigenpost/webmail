@@ -14,10 +14,10 @@ import { Input } from '@imapio/ui/components/input'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { Switch } from '@imapio/ui/components/switch'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { AdminLoadError, Segmented } from '@/sections/admin-shared'
+import { AdminLoadError, Disclosure, Segmented } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
-import { EXTERNAL_SERVICES, SERVICE_ADDRESSES, SERVICE_NAME } from '@/access-rules'
+import { EXTERNAL_SERVICES, SERVICE_ADDRESSES, SERVICE_NAME, isSignInProvider } from '@/access-rules'
 import { isPattern } from '@/patterns'
 import { useDomains, useRouteDomain } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
@@ -59,7 +59,8 @@ export function DomainAccessSection() {
     )
   }
   // Keyed by what was saved, so a save starts the card afresh from the answer.
-  return <DomainAccessCard key={`${name}-${JSON.stringify(access.value.domains)}`} domain={domain} setting={access} onSaved={setSaved} />
+  // As wide as Accounts: a choice stays near its name.
+  return <div className="w-full max-w-3xl"><DomainAccessCard key={`${name}-${JSON.stringify(access.value.domains)}`} domain={domain} setting={access} onSaved={setSaved} /></div>
 }
 
 function DomainAccessCard({ domain, setting, onSaved }: { domain: AdminDomain; setting: Setting<AccessSetting>; onSaved: (setting: Setting<AccessSetting>) => void }) {
@@ -96,11 +97,11 @@ function DomainAccessCard({ domain, setting, onSaved }: { domain: AdminDomain; s
         if (dirty) submit()
       }}
     >
-      <SettingCard id={id} anchor="access" title={title} error={error} footer={<SaveButton busy={busy} dirty={dirty} />}>
+      <SettingCard id={id} anchor="access" title={title} error={error} footer={<SaveButton busy={busy} dirty={dirty} />} bare>
         <SignInAt own={domain.signInAt} addresses={signInAt} onChange={setSignInAt} busy={busy} />
 
         <div className="flex flex-col">
-          <div className="flex items-center gap-3 px-4 pt-5 pb-2">
+          <div className="flex items-center gap-3 pt-5 pb-2">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <h3 id={`${id}-add`} className="text-sm font-semibold">
                 {t('admin.domainAccess.addList')}
@@ -160,12 +161,12 @@ function SignInAt({ own, addresses, onChange, busy }: { own: string; addresses: 
   const message = problem === null ? null : t(problem === 'invalid' ? 'admin.domainAccess.addressInvalid' : 'admin.access.duplicate')
   return (
     <div className="flex flex-col">
-      <h3 id={`${id}-title`} className="px-4 pb-2 text-sm font-semibold">
+      <h3 id={`${id}-title`} className="pb-2 text-sm font-semibold">
         {t('admin.domainAccess.signInAt')}
       </h3>
       <ul aria-labelledby={`${id}-title`} className="flex flex-col divide-y border-y">
         {anywhere ? (
-          <li id={`${id}-anywhere`} className="px-4 py-3 text-sm text-muted-foreground">
+          <li id={`${id}-anywhere`} className="py-3 text-sm text-muted-foreground">
             {t('admin.domainAccess.anywhere')}
           </li>
         ) : (
@@ -191,7 +192,7 @@ function SignInAt({ own, addresses, onChange, busy }: { own: string; addresses: 
             {address}
           </Line>
         ))}
-        <li className="flex flex-col gap-1.5 px-4 py-3">
+        <li className="flex flex-col gap-1.5 py-3">
           <div className="flex gap-2">
             <Input
               dir="ltr"
@@ -234,7 +235,7 @@ function SignInAt({ own, addresses, onChange, busy }: { own: string; addresses: 
 
 function Line({ action, children }: { action: ReactNode; children: ReactNode }) {
   return (
-    <li className="flex items-center gap-2 px-4 py-2.5">
+    <li className="flex items-center gap-2 py-2.5">
       <span dir="ltr" className="min-w-0 flex-1 font-mono text-xs break-all">
         {children}
       </span>
@@ -260,8 +261,18 @@ function AddList({ rules, onChange, busy, microsoftReady }: { rules: AccessAddRu
     return rule === undefined ? [] : [{ service, rule }]
   })
 
+  const larger = services.filter(({ service }) => isSignInProvider(service))
+  const smaller = services.filter(({ service }) => !isSignInProvider(service))
+  // The smaller services fold away while every one of them says what Everything else says, and change with it.
+  const following = rest !== undefined && smaller.length > 0 && smaller.every(({ rule }) => rule.addAccount === rest.addAccount)
+
   function choose(match: string, choice: Choice) {
-    onChange(rules.map((rule) => (rule.match === match ? { ...rule, addAccount: choice === 'add' } : rule)))
+    const carried = match === '*' && following
+    onChange(
+      rules.map((rule) =>
+        rule.match === match || (carried && smaller.some(({ service }) => `service:${service}` === rule.match)) ? { ...rule, addAccount: choice === 'add' } : rule,
+      ),
+    )
   }
 
   function add() {
@@ -317,7 +328,22 @@ function AddList({ rules, onChange, busy, microsoftReady }: { rules: AccessAddRu
   return (
     <ul aria-label={t('admin.domainAccess.addList')} className="flex flex-col divide-y border-y">
       {own !== undefined && row(own, t('admin.access.own'))}
-      {services.map(serviceRow)}
+      {larger.map(serviceRow)}
+      {smaller.length > 0 && (
+        <li className="py-2">
+          <Disclosure
+            defaultOpen={!following}
+            label={
+              <>
+                {smaller.map(({ service }) => SERVICE_NAME[service]).join(', ')}
+                {following && <span className="font-normal"> · {t('admin.access.followsEverythingElse')}</span>}
+              </>
+            }
+          >
+            <ul className="flex flex-col divide-y">{smaller.map(serviceRow)}</ul>
+          </Disclosure>
+        </li>
+      )}
       {patterns.map((rule) =>
         row(rule, rule.match, {
           name: (
@@ -340,7 +366,7 @@ function AddList({ rules, onChange, busy, microsoftReady }: { rules: AccessAddRu
           ),
         }),
       )}
-      <li className="flex flex-col gap-1.5 px-4 py-3">
+      <li className="flex flex-col gap-1.5 py-3">
         <div className="flex gap-2">
           <Input
             dir="ltr"
@@ -402,7 +428,7 @@ function AddRow({
 }) {
   const t = useT()
   return (
-    <li className="flex flex-wrap items-center gap-x-1 gap-y-2 px-4 py-3">
+    <li className="flex flex-wrap items-center gap-x-1 gap-y-2 py-3">
       <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5 pe-2 text-sm">
         <span className="font-medium break-words">{name ?? label}</span>
         {detail !== undefined && <span className="text-xs break-words text-muted-foreground">{detail}</span>}
