@@ -50,9 +50,9 @@ func TestSettingsAccessDomains(t *testing.T) {
 			{"match":"service:aol","addAccount":true},
 			{"match":"service:gmx","addAccount":true},
 			{"match":"alice@example.edu","addAccount":false},
-			{"match":"*","addAccount":true}]},
-		{"domain":"example.org","signInAt":[],"add":null},
-		{"domain":"example.edu","signInAt":[],"add":null}]`)
+			{"match":"*","addAccount":true}],"blocklist":[]},
+		{"domain":"example.org","signInAt":[],"add":null,"blocklist":[]},
+		{"domain":"example.edu","signInAt":[],"add":null,"blocklist":[]}]`)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("domains = %v\nwant %v", got, want)
 	}

@@ -52,6 +52,9 @@ type Decision struct {
 	// Blocked is the blocklist entry that refused the address, -1 when
 	// none did.
 	Blocked int
+	// BlockedAt is the domain whose own blocklist refused the address, ""
+	// for the access blocklist.
+	BlockedAt string
 }
 
 // Evaluator applies the rules in force.
@@ -102,7 +105,32 @@ func (e Evaluator) currentBlocklist() config.AccessRules {
 // Microsoft entries and only when no pattern entry covers the address; a
 // failed lookup counts as no service.
 func (e Evaluator) block(ctx context.Context, address, service string) (index int, by string, failed bool) {
-	list := e.currentBlocklist()
+	return e.blockBy(ctx, e.currentBlocklist(), address, service)
+}
+
+// domainBlocklist is the own blocklist of person's domain, with the domain;
+// none when it has none.
+func (e Evaluator) domainBlocklist(person string) (config.AccessRules, string) {
+	addr, err := config.NormalizeAddress(person)
+	if err != nil {
+		return nil, ""
+	}
+	_, domain, _ := strings.Cut(addr, "@")
+	domain = strings.TrimSuffix(domain, ".")
+	if !e.triedDomains {
+		d, _ := e.Config.AccessDomain(domain)
+		return d.Blocklist, domain
+	}
+	for _, d := range e.domains {
+		if d.Domain == domain {
+			return d.Blocklist, domain
+		}
+	}
+	return nil, domain
+}
+
+// blockBy is the say of list, a blocklist, on address, as block.
+func (e Evaluator) blockBy(ctx context.Context, list config.AccessRules, address, service string) (index int, by string, failed bool) {
 	if len(list) == 0 {
 		return -1, "", false
 	}
@@ -195,7 +223,25 @@ func (e Evaluator) Decide(ctx context.Context, address string, use Use, service 
 	if d, blocked := e.blocked(ctx, address, service); blocked {
 		return d
 	}
+	// Signing in, the address is the person: their domain's own blocklist
+	// comes next.
+	if use == SignIn {
+		if d, blocked := e.blockedAt(ctx, address, address, service); blocked {
+			return d
+		}
+	}
 	return e.decideBy(ctx, e.current(), address, use, service)
+}
+
+// blockedAt is the refusal when the own blocklist of person's domain covers
+// address.
+func (e Evaluator) blockedAt(ctx context.Context, person, address, service string) (Decision, bool) {
+	list, domain := e.domainBlocklist(person)
+	i, by, _ := e.blockBy(ctx, list, address, service)
+	if i < 0 {
+		return Decision{}, false
+	}
+	return Decision{Allowed: false, Index: -1, Rule: list[i], Service: by, Blocked: i, BlockedAt: domain}, true
 }
 
 // blocked is the refusal when the blocklist covers address; a failed lookup
@@ -280,11 +326,14 @@ func (e Evaluator) SignIn(ctx context.Context, address, service string) bool {
 // StillSignedIn reports whether someone already signed in with address may
 // stay: as SignIn, but a failed lookup never signs anyone out.
 func (e Evaluator) StillSignedIn(ctx context.Context, address string) bool {
-	if i, _, failed := e.block(ctx, address, ""); i >= 0 {
-		return false
-	} else if failed {
-		// The lookup that could have blocked them failed: they stay.
-		return true
+	own, _ := e.domainBlocklist(address)
+	for _, list := range []config.AccessRules{e.currentBlocklist(), own} {
+		if i, _, failed := e.blockBy(ctx, list, address, ""); i >= 0 {
+			return false
+		} else if failed {
+			// The lookup that could have blocked them failed: they stay.
+			return true
+		}
 	}
 	d := e.Decide(ctx, address, SignIn, "")
 	return d.Allowed || d.LookupFailed
@@ -297,6 +346,9 @@ func (e Evaluator) StillSignedIn(ctx context.Context, address string) bool {
 func (e Evaluator) MayAdd(ctx context.Context, adder, mailbox, service string) (ok bool, refusedBy string) {
 	// The blocklist comes before a domain's own list too.
 	if d, blocked := e.blocked(ctx, mailbox, service); blocked {
+		return false, d.Service
+	}
+	if d, blocked := e.blockedAt(ctx, adder, mailbox, service); blocked {
 		return false, d.Service
 	}
 	d := e.decideBy(ctx, e.addRules(adder), mailbox, Add, service)
@@ -327,6 +379,9 @@ func (e Evaluator) ProviderUses(ctx context.Context, person, service string) (si
 	signIn, add = e.providerUses(ctx, e.current(), service)
 	if list, ok := e.domainAdd(person); person != "" && ok {
 		_, add = e.providerUses(ctx, list, service)
+	}
+	if own, _ := e.domainBlocklist(person); person != "" && own.ServiceRule(service) >= 0 {
+		add = false
 	}
 	return signIn, add
 }

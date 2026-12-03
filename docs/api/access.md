@@ -129,7 +129,7 @@ domain is the domain of the address they signed in with.
 ```json
 {"rules": [ … ],
  "domains": [
-   {"domain": "example.org", "signInAt": ["https://mail.example.com"], "add": null},
+   {"domain": "example.org", "signInAt": ["https://mail.example.com"], "add": null, "blocklist": ["bob@example.org"]},
    {"domain": "example.net", "signInAt": [], "add": [
      {"match": "service:yahoo", "addAccount": true},
      {"match": "*", "addAccount": false}
@@ -147,12 +147,19 @@ domain is the domain of the address they signed in with.
   server); the most specific decides, as in [Which rule decides](#which-rule-decides). `GET` answers every built-in
   (`own` with a bundled server, every service, `*`) in the rules' order, with the patterns in stored order before `*`.
   A built-in left out takes the rules' `addAccount` for it as the value is saved, and keeps it after (a later change to the rules doesn't change a stored list). `add: []` is a list too: built-ins from the rules, no patterns.
+- **`blocklist`:** what the domain's people may not add, and which of its own addresses may not sign in: entries
+  as in [The blocklist](#the-blocklist), read the same way, after the access blocklist and before `add` and the
+  rules. A person signing in is checked against their own domain's list; someone adding, against the adder's.
+  Refused: `401 invalid_credentials` signing in, and signed out on their next request; adding, `403
+  external_account_off` with `service` for a service entry, else `403 account_not_allowed`. The lock-out check
+  reads it too (`field: "domains[i].blocklist[j]"`). Left out, or `[]`: nothing; `GET` answers `[]`.
 - **Where:** adding an account (`403 account_not_allowed`, or `external_account_off` with `service` when a service
   entry decided), and `addAccount` in `GET /api/v1/auth/options` from a request with a session cookie, which then follows that person's list (the cookie only chooses whose list; without a valid one, the rules).
   Sign-in, signing out refused people, and the lock-out check read the rules alone (and the blocklist, which
   also comes before a domain's list).
 - **`400 invalid_request`**, `field` a path: `domains[i].domain` (not a plain domain, or given twice),
-  `domains[i].signInAt[j]` (not an `https://` address with a host alone), `domains[i].add[j]` (as for `rules[i]`).
+  `domains[i].signInAt[j]` (not an `https://` address with a host alone), `domains[i].add[j]` (as for `rules[i]`),
+  `domains[i].blocklist[j]` (as for `blocklist[i]`).
   `domains` left out, or `[]`: no domain has lists of its own.
 
 ### Test vectors: a domain's lists
@@ -174,6 +181,14 @@ Domains: `example.org` with `signInAt` `["https://mail.example.com"]`; `example.
 | bob@example.net | adds | alice@example.org | yes (its list, `own` taken from the rules) |
 | alice@example.org | adds | alice@yahoo.com | `403 external_account_off`, `service` `yahoo` (the rules) |
 | alice@example.org | adds | carol@example.net | yes (the rules: `own`) |
+
+Add to the above: `example.org` with `blocklist` `["bob@example.org", "example.edu"]`.
+
+| Who | Does | At / adds | Result |
+|---|---|---|---|
+| bob@example.org | signs in | mail.example.org | `401 invalid_credentials` (its blocklist) |
+| alice@example.org | adds | carol@example.edu | `403 account_not_allowed` (its blocklist, before the rules) |
+| bob@example.net | adds | carol@example.edu | `403 account_not_allowed` (its own `*`; example.org's blocklist isn't its) |
 
 ## Older values
 

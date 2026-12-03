@@ -250,11 +250,17 @@ func newAccessRules(rules []AccessRuleInput, bundled bool, fieldOf func(i int) s
 // are refused. Every entry refuses both uses. The error is a *SettingError
 // naming "blocklist[i]".
 func NewAccessBlocklist(entries []string) (AccessRules, error) {
+	return newAccessBlocklist(entries, func(i int) string { return fmt.Sprintf("blocklist[%d]", i) })
+}
+
+// newAccessBlocklist is NewAccessBlocklist naming the i-th entry by fieldOf,
+// for a domain's own blocklist too.
+func newAccessBlocklist(entries []string, fieldOf func(i int) string) (AccessRules, error) {
 	out := make(AccessRules, 0, len(entries))
 	seen := map[string]bool{}
 	for i, entry := range entries {
 		fail := func(reason string) error {
-			return &SettingError{Key: KeyAccess, Field: fmt.Sprintf("blocklist[%d]", i), Reason: reason}
+			return &SettingError{Key: KeyAccess, Field: fieldOf(i), Reason: reason}
 		}
 		match := strings.ToLower(strings.TrimSpace(entry))
 		var r AccessRule
@@ -395,6 +401,9 @@ type AccessDomain struct {
 	// the order the API shows, every built-in rule filled in. Only
 	// AddAccount is read from its rules. Nil leaves adding to the rules.
 	Add AccessRules
+	// Blocklist is what the domain's people may not add, and which of its
+	// addresses may not sign in, before Add and the rules.
+	Blocklist AccessRules
 }
 
 // AccessDomainInput is a domain's lists as sent, before they are checked.
@@ -403,6 +412,8 @@ type AccessDomainInput struct {
 	SignInAt []string
 	// Add is nil for "the rules decide"; SignIn is not read from its rules.
 	Add *[]AccessRuleInput
+	// Blocklist entries as sent, as for NewAccessBlocklist.
+	Blocklist []string
 }
 
 // NewAccessDomains checks the domains' lists as sent, beside the rules they
@@ -427,6 +438,10 @@ func NewAccessDomains(domains []AccessDomainInput, rules AccessRules, bundled bo
 		}
 		seen[domain] = true
 		d := AccessDomain{Domain: domain, SignInAt: []string{}}
+		d.Blocklist, err = newAccessBlocklist(in.Blocklist, func(j int) string { return fmt.Sprintf("%s.blocklist[%d]", field, j) })
+		if err != nil {
+			return nil, err
+		}
 		for j, a := range in.SignInAt {
 			at, err := NewWebmailAddress(a)
 			if err != nil || !strings.HasPrefix(at, "https://") {

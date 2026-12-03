@@ -153,6 +153,7 @@ func (o Overrides) clone() Overrides {
 		domains := make([]AccessDomain, len(o.AccessDomains))
 		for i, d := range o.AccessDomains {
 			d.SignInAt = slices.Clone(d.SignInAt)
+			d.Blocklist = slices.Clone(d.Blocklist)
 			if d.Add != nil {
 				d.Add = slices.Clone(d.Add)
 			}

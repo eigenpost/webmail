@@ -510,9 +510,10 @@ type AccessRule struct {
 // AccessDomain is one domain's own lists as the API shows them. Add is null
 // when the rules decide what its people may add.
 type AccessDomain struct {
-	Domain   string          `json:"domain"`
-	SignInAt []string        `json:"signInAt"`
-	Add      []AccessAddRule `json:"add"`
+	Domain    string          `json:"domain"`
+	SignInAt  []string        `json:"signInAt"`
+	Add       []AccessAddRule `json:"add"`
+	Blocklist []string        `json:"blocklist"`
 }
 
 // AccessAddRule is one entry of a domain's add list.
@@ -530,7 +531,10 @@ func accessOf(rules config.AccessRules, domains []config.AccessDomain, blocklist
 		out.Rules = append(out.Rules, AccessRule{Match: r.Match, SignIn: r.SignIn, AddAccount: r.AddAccount})
 	}
 	for _, d := range domains {
-		v := AccessDomain{Domain: d.Domain, SignInAt: orEmpty(d.SignInAt)}
+		v := AccessDomain{Domain: d.Domain, SignInAt: orEmpty(d.SignInAt), Blocklist: make([]string, 0, len(d.Blocklist))}
+		for _, r := range d.Blocklist {
+			v.Blocklist = append(v.Blocklist, r.Match)
+		}
 		if d.Add != nil {
 			v.Add = make([]AccessAddRule, 0, len(d.Add))
 			for _, r := range d.Add {
@@ -580,9 +584,10 @@ func parseAccess(file *config.Config, body []byte, stored bool) (accessValue, er
 	for i, raw := range v.Domains {
 		field := fmt.Sprintf("domains[%d]", i)
 		var d struct {
-			Domain   *string           `json:"domain"`
-			SignInAt []string          `json:"signInAt"`
-			Add      []json.RawMessage `json:"add"`
+			Domain    *string           `json:"domain"`
+			SignInAt  []string          `json:"signInAt"`
+			Add       []json.RawMessage `json:"add"`
+			Blocklist []string          `json:"blocklist"`
 		}
 		if err := decodeStrict(key, raw, &d); err != nil {
 			return accessValue{}, fieldError(field, err)
@@ -590,7 +595,7 @@ func parseAccess(file *config.Config, body []byte, stored bool) (accessValue, er
 		if d.Domain == nil {
 			return accessValue{}, &config.SettingError{Key: key, Field: field + ".domain", Reason: "required"}
 		}
-		one := config.AccessDomainInput{Domain: *d.Domain, SignInAt: d.SignInAt}
+		one := config.AccessDomainInput{Domain: *d.Domain, SignInAt: d.SignInAt, Blocklist: d.Blocklist}
 		// A null or missing add leaves d.Add nil: the rules decide.
 		if d.Add != nil {
 			add, err := accessRuleInputs(d.Add, field+".add", stored && !bundled, false)

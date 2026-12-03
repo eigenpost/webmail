@@ -271,11 +271,12 @@ func (s *Store) accessFileSet() bool {
 }
 
 // ParseAccess reads body as PUT access takes it, without keeping it: the
-// rules in the order the API shows them, and the blocklist. A value that
-// doesn't fit is a *config.SettingError naming the rule or entry.
-func (s *Store) ParseAccess(body []byte) (rules, blocklist config.AccessRules, err error) {
+// rules in the order the API shows them, the blocklist and the domains'
+// lists. A value that doesn't fit is a *config.SettingError naming the rule
+// or entry.
+func (s *Store) ParseAccess(body []byte) (rules, blocklist config.AccessRules, domains []config.AccessDomain, err error) {
 	v, err := parseAccess(s.file, body, false)
-	return v.rules, v.blocklist, err
+	return v.rules, v.blocklist, v.domains, err
 }
 
 // Put checks body as key's new value and, when it fits, keeps it and puts it

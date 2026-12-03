@@ -1417,6 +1417,8 @@ export interface AccessDomain {
   domain: string
   signInAt: string[]
   add: AccessAddRule[] | null
+  /** What the domain's people may not add, and which of its addresses may not sign in, before `add` and the rules. */
+  blocklist: string[]
 }
 
 /** `access`: `GET` answers `own` (with a bundled server), every service, the patterns in order, then `*`. */

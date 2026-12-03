@@ -483,3 +483,34 @@ func TestBlocklistRefuses(t *testing.T) {
 		}
 	}
 }
+
+// The contract's vectors for a domain's own blocklist: its people's own
+// addresses can't sign in, and they can't add what it covers, before the
+// rules; another domain's people are not touched.
+func TestDomainBlocklistVectors(t *testing.T) {
+	ctx := context.Background()
+	in := []config.AccessDomainInput{{Domain: "example.org", Blocklist: []string{"bob@example.org", "example.edu"}}}
+	domains, err := config.NewAccessDomains(in, rules(t, true, rule("*", true, true)), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := Evaluator{Bundled: servesExampleOrg}.WithRules(rules(t, true, rule("own", true, true), rule("*", true, true))).WithDomains(domains)
+	if d := e.Decide(ctx, "bob@example.org", SignIn, ""); d.Allowed || d.BlockedAt != "example.org" || d.Blocked != 0 {
+		t.Errorf("bob@example.org signs in: %+v", d)
+	}
+	if e.StillSignedIn(ctx, "bob@example.org") {
+		t.Error("bob@example.org stays signed in")
+	}
+	if !e.SignIn(ctx, "alice@example.org", "") {
+		t.Error("alice@example.org can't sign in")
+	}
+	if ok, _ := e.MayAdd(ctx, "alice@example.org", "carol@example.edu", ""); ok {
+		t.Error("example.org's people add carol@example.edu")
+	}
+	if ok, _ := e.MayAdd(ctx, "bob@example.net", "carol@example.edu", ""); !ok {
+		t.Error("example.org's blocklist refused example.net's people")
+	}
+	if _, err := config.NewAccessDomains([]config.AccessDomainInput{{Domain: "example.org", Blocklist: []string{"*"}}}, nil, true); err == nil {
+		t.Error("a domain's blocklist took *")
+	}
+}
