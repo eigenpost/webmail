@@ -196,16 +196,20 @@ func (d SettingsAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 	if key == config.KeyAccess && d.Users != nil && d.Access != nil {
 		// Rules that don't pass are refused by the store below, with the
 		// rule at fault.
-		if rules, err := d.Settings.ParseAccess(body); err == nil {
+		if rules, blocklist, err := d.Settings.ParseAccess(body); err == nil {
 			admin, err := d.Users.GetUser(r.Context(), adminID)
 			if err != nil {
 				writeInternalError(w, r, err)
 				return
 			}
-			decision := d.Access.WithRules(rules).Decide(r.Context(), admin.SignInSubject(), access.SignIn, "")
+			decision := d.Access.WithRules(rules).WithBlocklist(blocklist).Decide(r.Context(), admin.SignInSubject(), access.SignIn, "")
 			if !decision.Allowed {
 				field := "rules"
-				if i, ok := decision.Rule.Sent(); ok {
+				i, sent := decision.Rule.Sent()
+				switch {
+				case decision.Blocked >= 0:
+					field = fmt.Sprintf("blocklist[%d]", i)
+				case sent:
 					field = fmt.Sprintf("rules[%d]", i)
 				}
 				writeJSON(w, http.StatusUnprocessableEntity, map[string]any{

@@ -432,3 +432,54 @@ func TestProviderUses(t *testing.T) {
 		t.Errorf("asked DNS though Google's rule allows both: %v", q)
 	}
 }
+
+// The contract's blocklist vectors: the blocklist refuses both uses before
+// the rules, even where a rule names the address, and a domain's own add
+// list doesn't let a blocked address back in.
+func TestBlocklistVectors(t *testing.T) {
+	ctx := context.Background()
+	block, err := config.NewAccessBlocklist([]string{"example.net", "Bob@Example.org", "service:yahoo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := Evaluator{Resolver: googleMX("example.com"), Bundled: servesExampleOrg}.
+		WithRules(rules(t, true, rule("own", true, true), rule("alice@example.net", true, true), rule("*", true, true))).
+		WithBlocklist(block)
+	for _, tc := range []struct {
+		address   string
+		allowed   bool
+		blocked   int
+		refusedBy string
+	}{
+		{"alice@example.net", false, 0, ""},
+		{"bob@example.org", false, 1, ""},
+		{"alice@example.org", true, -1, ""},
+		{"alice@yahoo.com", false, 2, "yahoo"},
+		{"alice@example.com", true, -1, ""},
+	} {
+		for _, use := range []Use{SignIn, Add} {
+			if d := e.Decide(ctx, tc.address, use, ""); d.Allowed != tc.allowed || d.Blocked != tc.blocked {
+				t.Errorf("%s, %s: allowed %v by blocklist[%d]; want %v by [%d]", tc.address, use, d.Allowed, d.Blocked, tc.allowed, tc.blocked)
+			}
+		}
+		ok, by := e.WithDomains([]config.AccessDomain{{Domain: "example.org", Add: rules(t, true, rule("*", false, true))}}).MayAdd(ctx, "carol@example.org", tc.address, "")
+		if ok != tc.allowed || by != tc.refusedBy {
+			t.Errorf("%s added by a domain with its own list: %v by %q; want %v by %q", tc.address, ok, by, tc.allowed, tc.refusedBy)
+		}
+		if still := e.StillSignedIn(ctx, tc.address); still != tc.allowed {
+			t.Errorf("%s still signed in: %v", tc.address, still)
+		}
+	}
+	if signIn, add := e.ProviderUses(ctx, "", "yahoo"); signIn || add {
+		t.Error("a blocked service's sign-in page is still offered")
+	}
+}
+
+// What the blocklist refuses to hold.
+func TestBlocklistRefuses(t *testing.T) {
+	for _, entries := range [][]string{{"own"}, {"*"}, {"*@*"}, {"service:nowhere"}, {"example.net", "EXAMPLE.net"}, {"not a pattern"}} {
+		if _, err := config.NewAccessBlocklist(entries); err == nil {
+			t.Errorf("%q: taken", entries)
+		}
+	}
+}

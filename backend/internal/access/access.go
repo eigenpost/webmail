@@ -3,7 +3,8 @@
 // rules: the access setting, or the sign-in and add-account lists and the
 // outside services' rules read into it. The most specific rule covering an
 // address decides each use; between rules equally specific, the one refusing
-// it does.
+// it does. The blocklist comes before all of it: what it covers may do
+// neither.
 package access
 
 import (
@@ -48,6 +49,9 @@ type Decision struct {
 	// LookupFailed says an MX lookup that could have decided failed: the
 	// address then counted as no service's.
 	LookupFailed bool
+	// Blocked is the blocklist entry that refused the address, -1 when
+	// none did.
+	Blocked int
 }
 
 // Evaluator applies the rules in force.
@@ -68,12 +72,71 @@ type Evaluator struct {
 	tried        bool
 	domains      []config.AccessDomain
 	triedDomains bool
+	blocklist    config.AccessRules
+	triedBlock   bool
 }
 
 // WithRules is e deciding by rules instead of the rules in force.
 func (e Evaluator) WithRules(rules config.AccessRules) Evaluator {
 	e.rules, e.tried = rules, true
 	return e
+}
+
+// WithBlocklist is e refusing by blocklist instead of the blocklist in
+// force.
+func (e Evaluator) WithBlocklist(blocklist config.AccessRules) Evaluator {
+	e.blocklist, e.triedBlock = blocklist, true
+	return e
+}
+
+func (e Evaluator) currentBlocklist() config.AccessRules {
+	if e.triedBlock {
+		return e.blocklist
+	}
+	return e.Config.AccessBlocklist()
+}
+
+// block is the blocklist's say on address: the entry covering it (-1 for
+// none) and, for a service entry, the service. service is as for Decide. A
+// service is recognised as the rules recognise it, by MX only for Google and
+// Microsoft entries and only when no pattern entry covers the address; a
+// failed lookup counts as no service.
+func (e Evaluator) block(ctx context.Context, address, service string) (index int, by string, failed bool) {
+	list := e.currentBlocklist()
+	if len(list) == 0 {
+		return -1, "", false
+	}
+	addr, err := config.NormalizeAddress(address)
+	if err != nil {
+		// Not an address: only "*" covers it, and "*" is never blocked.
+		return -1, "", false
+	}
+	for i, r := range list {
+		if r.MatchesAddress(addr) {
+			return i, "", false
+		}
+	}
+	byMX, named := false, false
+	for _, r := range list {
+		switch r.Service() {
+		case "":
+		case external.Google, external.Microsoft:
+			byMX, named = true, true
+		default:
+			named = true
+		}
+	}
+	if !named {
+		return -1, "", false
+	}
+	if service == "" {
+		_, domain, _ := strings.Cut(addr, "@")
+		service, failed = e.policy().Recognise(ctx, strings.TrimSuffix(domain, "."), byMX)
+	}
+	if i := list.ServiceRule(service); service != "" && i >= 0 {
+		return i, service, false
+	}
+	return -1, "", failed
 }
 
 // WithDomains is e reading the domains' own lists from domains instead of
@@ -129,7 +192,20 @@ func (e Evaluator) policy() external.Policy {
 // MX, looked up only when no rule more specific covers the address and their
 // rule for use differs from "*"'s. A failed lookup counts as no service.
 func (e Evaluator) Decide(ctx context.Context, address string, use Use, service string) Decision {
+	if d, blocked := e.blocked(ctx, address, service); blocked {
+		return d
+	}
 	return e.decideBy(ctx, e.current(), address, use, service)
+}
+
+// blocked is the refusal when the blocklist covers address; a failed lookup
+// is said in the decision the rules then make.
+func (e Evaluator) blocked(ctx context.Context, address, service string) (Decision, bool) {
+	i, by, _ := e.block(ctx, address, service)
+	if i < 0 {
+		return Decision{}, false
+	}
+	return Decision{Allowed: false, Index: -1, Rule: e.currentBlocklist()[i], Service: by, Blocked: i}, true
 }
 
 // decideBy is Decide by rules: the rules in force, or a domain's add list.
@@ -137,10 +213,10 @@ func (e Evaluator) decideBy(ctx context.Context, rules config.AccessRules, addre
 	all := rules.All()
 	if all < 0 {
 		// No rules at all: nothing refuses.
-		return Decision{Allowed: true, Index: -1}
+		return Decision{Allowed: true, Index: -1, Blocked: -1}
 	}
 	decided := func(i int) Decision {
-		return Decision{Allowed: rules[i].Allows(use == SignIn), Index: i, Rule: rules[i]}
+		return Decision{Allowed: rules[i].Allows(use == SignIn), Index: i, Rule: rules[i], Blocked: -1}
 	}
 	addr, err := config.NormalizeAddress(address)
 	if err != nil {
@@ -204,6 +280,12 @@ func (e Evaluator) SignIn(ctx context.Context, address, service string) bool {
 // StillSignedIn reports whether someone already signed in with address may
 // stay: as SignIn, but a failed lookup never signs anyone out.
 func (e Evaluator) StillSignedIn(ctx context.Context, address string) bool {
+	if i, _, failed := e.block(ctx, address, ""); i >= 0 {
+		return false
+	} else if failed {
+		// The lookup that could have blocked them failed: they stay.
+		return true
+	}
 	d := e.Decide(ctx, address, SignIn, "")
 	return d.Allowed || d.LookupFailed
 }
@@ -213,6 +295,10 @@ func (e Evaluator) StillSignedIn(ctx context.Context, address string) bool {
 // one, else the rules. When it may not and an outside service's entry
 // decided, refusedBy names it. service is as for SignIn.
 func (e Evaluator) MayAdd(ctx context.Context, adder, mailbox, service string) (ok bool, refusedBy string) {
+	// The blocklist comes before a domain's own list too.
+	if d, blocked := e.blocked(ctx, mailbox, service); blocked {
+		return false, d.Service
+	}
 	d := e.decideBy(ctx, e.addRules(adder), mailbox, Add, service)
 	if d.Allowed {
 		return true, ""
@@ -235,6 +321,9 @@ var sampleDomains = map[string][]string{
 // is signed in, "" for nobody: their domain's add list, when it has one,
 // decides adding; the rules decide the rest.
 func (e Evaluator) ProviderUses(ctx context.Context, person, service string) (signIn, add bool) {
+	if e.currentBlocklist().ServiceRule(service) >= 0 {
+		return false, false
+	}
 	signIn, add = e.providerUses(ctx, e.current(), service)
 	if list, ok := e.domainAdd(person); person != "" && ok {
 		_, add = e.providerUses(ctx, list, service)

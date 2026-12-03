@@ -190,8 +190,8 @@ func (s *Store) parse(key string, body []byte, stored bool) (parsed, error) {
 		if err != nil {
 			return parsed{}, err
 		}
-		return parsed{value: accessOf(v.rules, v.domains), apply: func(o *config.Overrides) {
-			o.Access, o.AccessDomains = &v.rules, v.domains
+		return parsed{value: accessOf(v.rules, v.domains, v.blocklist), apply: func(o *config.Overrides) {
+			o.Access, o.AccessDomains, o.AccessBlocklist = &v.rules, v.domains, v.blocklist
 		}}, nil
 	case config.KeySignIn, config.KeyAddAccount:
 		var v Lists
@@ -496,6 +496,8 @@ func isJSONNull(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(r
 type Access struct {
 	Rules   []AccessRule   `json:"rules"`
 	Domains []AccessDomain `json:"domains"`
+	// Blocklist is what may neither sign in nor be added, over the rules.
+	Blocklist []string `json:"blocklist"`
 }
 
 // AccessRule is one rule as the API shows it.
@@ -519,8 +521,11 @@ type AccessAddRule struct {
 	AddAccount bool   `json:"addAccount"`
 }
 
-func accessOf(rules config.AccessRules, domains []config.AccessDomain) Access {
-	out := Access{Rules: make([]AccessRule, 0, len(rules)), Domains: make([]AccessDomain, 0, len(domains))}
+func accessOf(rules config.AccessRules, domains []config.AccessDomain, blocklist config.AccessRules) Access {
+	out := Access{Rules: make([]AccessRule, 0, len(rules)), Domains: make([]AccessDomain, 0, len(domains)), Blocklist: make([]string, 0, len(blocklist))}
+	for _, r := range blocklist {
+		out.Blocklist = append(out.Blocklist, r.Match)
+	}
 	for _, r := range rules {
 		out.Rules = append(out.Rules, AccessRule{Match: r.Match, SignIn: r.SignIn, AddAccount: r.AddAccount})
 	}
@@ -540,19 +545,21 @@ func accessOf(rules config.AccessRules, domains []config.AccessDomain) Access {
 // accessValue is the access setting as read: the rules and the domains'
 // lists.
 type accessValue struct {
-	rules   config.AccessRules
-	domains []config.AccessDomain
+	rules     config.AccessRules
+	domains   []config.AccessDomain
+	blocklist config.AccessRules
 }
 
 // parseAccess reads {rules: [{match, signIn, addAccount}], domains?: [{domain,
-// signInAt?, add?}]}, every field of a rule required. Stored rules keep
+// signInAt?, add?}], blocklist?: [match]}, every field of a rule required. Stored rules keep
 // working when the bundled server has gone: their own rules are left out, as
 // they cover nothing.
 func parseAccess(file *config.Config, body []byte, stored bool) (accessValue, error) {
 	key := config.KeyAccess
 	var v struct {
-		Rules   []json.RawMessage `json:"rules"`
-		Domains []json.RawMessage `json:"domains"`
+		Rules     []json.RawMessage `json:"rules"`
+		Domains   []json.RawMessage `json:"domains"`
+		Blocklist []string          `json:"blocklist"`
 	}
 	if err := decodeStrict(key, body, &v); err != nil {
 		return accessValue{}, err
@@ -598,7 +605,11 @@ func parseAccess(file *config.Config, body []byte, stored bool) (accessValue, er
 	if err != nil {
 		return accessValue{}, err
 	}
-	return accessValue{rules: rules, domains: checked}, nil
+	blocklist, err := config.NewAccessBlocklist(v.Blocklist)
+	if err != nil {
+		return accessValue{}, err
+	}
+	return accessValue{rules: rules, domains: checked, blocklist: blocklist}, nil
 }
 
 // accessRuleInputs reads rules as sent under field ("rules", or a domain's

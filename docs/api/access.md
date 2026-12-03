@@ -16,7 +16,8 @@ A settings key ([setup-and-settings.md](setup-and-settings.md#settings-administr
   {"match": "service:google", "signIn": false, "addAccount": true},
   {"match": "alice@example.net", "signIn": true, "addAccount": true},
   {"match": "*", "signIn": false, "addAccount": false}
-]}
+],
+ "blocklist": ["example.com", "service:yahoo"]}
 ```
 
 | `match` | Covers |
@@ -33,6 +34,40 @@ built-in rule not stored has both true. **`PUT`** takes any rules; a built-in ru
 a bundled server, a pattern covering everyone other than `*` itself (`*@*`), or a `match` given twice (patterns
 compared lower-cased). `DELETE` drops the stored rules, back to [Older values](#older-values). Activity:
 `settings.access`.
+
+## The blocklist
+
+`blocklist` lists what may neither sign in nor be added, whatever the rules or a domain's own add list say. It
+is read before them: an address it covers is refused both uses, and nothing more specific lets it back in.
+
+- **Entries:** a pattern (`example.com`, `*.example.org`, `alice@example.net`, as in the rules) or a service
+  (`service:google`), compared lower-cased and kept in the order sent. `own` and `*` are not entries, nor is a
+  pattern covering everyone.
+- **A service** is recognised as in the rules: by its domains, and Google and Microsoft also by MX, looked up
+  only when the blocklist names one of them and no pattern entry covers the address. A failed lookup counts as
+  not the service; on a request from someone already signed in it never signs them out. An address proven at a
+  service (its sign-in page) is that service's.
+- **`GET`** answers `blocklist`, `[]` when none. **`PUT`** without it, or with `[]`, blocks nothing.
+- **`400 invalid_request`** with `field: "blocklist[i]"`: a pattern that doesn't parse, an unknown service,
+  `own`, `*` or a pattern covering everyone, or an entry given twice.
+- **Where:** everywhere the rules apply ([Where it applies](#where-it-applies)), and over a domain's own add list.
+  Refused adding answers `403 external_account_off` with `service` when a service entry covered the address,
+  else `403 account_not_allowed`. `GET /api/v1/auth/options` leaves out a provider whose service is on it.
+- **Not locking oneself out:** a `PUT access` whose blocklist covers the administrator saving it answers `422
+  signin_locks_you_out` with `field: "blocklist[i]"`, and saves nothing.
+
+### Test vectors: the blocklist
+
+Rules: `own` (serves `example.org`) both; `alice@example.net` both; `*` both. Blocklist: `example.net`,
+`bob@example.org`, `service:yahoo`. `example.com`'s MX is Google's.
+
+| Address | Sign in | Add | Decided by |
+|---|---|---|---|
+| alice@example.net | no | no | `blocklist[0]` (the rule naming her doesn't let her back in) |
+| bob@example.org | no | no | `blocklist[1]` |
+| alice@example.org | yes | yes | `own` |
+| alice@yahoo.com | no | no (`external_account_off`, `yahoo`) | `blocklist[2]` |
+| alice@example.com | yes | yes | `*` (no Google or Microsoft entry, so no lookup) |
 
 ## Which rule decides
 
@@ -114,7 +149,8 @@ domain is the domain of the address they signed in with.
   A built-in left out takes the rules' `addAccount` for it as the value is saved, and keeps it after (a later change to the rules doesn't change a stored list). `add: []` is a list too: built-ins from the rules, no patterns.
 - **Where:** adding an account (`403 account_not_allowed`, or `external_account_off` with `service` when a service
   entry decided), and `addAccount` in `GET /api/v1/auth/options` from a request with a session cookie, which then follows that person's list (the cookie only chooses whose list; without a valid one, the rules).
-  Sign-in, signing out refused people, and the lock-out check read the rules alone.
+  Sign-in, signing out refused people, and the lock-out check read the rules alone (and the blocklist, which
+  also comes before a domain's list).
 - **`400 invalid_request`**, `field` a path: `domains[i].domain` (not a plain domain, or given twice),
   `domains[i].signInAt[j]` (not an `https://` address with a host alone), `domains[i].add[j]` (as for `rules[i]`).
   `domains` left out, or `[]`: no domain has lists of its own.
@@ -152,7 +188,7 @@ Without a stored `access`, the rules in force are read from the stored or file `
   list's `allow` (or the `allow` is empty), not in its `block`, and no `block` entry of that list covers everyone;
 - each service: its rule, a use on only where `*`'s is (the lists had to allow a service's address too).
 
-A stored `access` alone decides; `signIn`, `addAccount` and `externalAccounts` are still accepted (setup writes
+Read this way, `blocklist` is `[]`. A stored `access` alone decides; `signIn`, `addAccount` and `externalAccounts` are still accepted (setup writes
 `signIn`) and apply again after `DELETE access`. Read this way, the rules decide as the lists did except where the
 older reading was "a block entry always wins" or "the lists and the service must both allow": now the more
 specific rule decides (an allowed `alice@example.org` beside a blocked `example.org`, or an allowed `example.com`

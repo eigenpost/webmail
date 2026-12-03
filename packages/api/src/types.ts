@@ -1423,6 +1423,8 @@ export interface AccessDomain {
 export interface AccessSetting {
   rules: AccessRule[]
   domains: AccessDomain[]
+  /** What may neither sign in nor be added, over the rules and the domains' lists: patterns and `service:<name>`. */
+  blocklist: string[]
 }
 
 /** `GET /api/v1/admin/settings`. */

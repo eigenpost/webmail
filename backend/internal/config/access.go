@@ -245,6 +245,60 @@ func newAccessRules(rules []AccessRuleInput, bundled bool, fieldOf func(i int) s
 	return append(out, all), nil
 }
 
+// NewAccessBlocklist checks the blocklist as sent: patterns and services,
+// each once, in the order sent; "own", "*" and a pattern covering everyone
+// are refused. Every entry refuses both uses. The error is a *SettingError
+// naming "blocklist[i]".
+func NewAccessBlocklist(entries []string) (AccessRules, error) {
+	out := make(AccessRules, 0, len(entries))
+	seen := map[string]bool{}
+	for i, entry := range entries {
+		fail := func(reason string) error {
+			return &SettingError{Key: KeyAccess, Field: fmt.Sprintf("blocklist[%d]", i), Reason: reason}
+		}
+		match := strings.ToLower(strings.TrimSpace(entry))
+		var r AccessRule
+		switch {
+		case match == AccessOwn || match == AccessAll:
+			return nil, fail(fmt.Sprintf("%q can't be blocked", entry))
+		case strings.HasPrefix(match, accessServicePrefix):
+			name := strings.TrimPrefix(match, accessServicePrefix)
+			if !IsExternalService(name) {
+				return nil, fail(fmt.Sprintf("%q is not a known service", name))
+			}
+			r = builtIn(accessService, name)
+		default:
+			p, err := ParsePattern(match)
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			if p.matchesAll() {
+				return nil, fail(fmt.Sprintf("%q covers every address", entry))
+			}
+			r = AccessRule{Match: p.text, kind: accessPattern, pattern: p}
+		}
+		if seen[r.Match] {
+			return nil, fail(fmt.Sprintf("%q is given twice", r.Match))
+		}
+		seen[r.Match] = true
+		r.SignIn, r.AddAccount, r.sent = false, false, i
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// AccessBlocklist is what may neither sign in nor be added, over the rules
+// and the domains' lists; none without stored access rules.
+func (c *Config) AccessBlocklist() AccessRules {
+	if c == nil {
+		return AccessRules{}
+	}
+	if o := c.overrides(); o.Access != nil && o.AccessBlocklist != nil {
+		return o.AccessBlocklist
+	}
+	return AccessRules{}
+}
+
 // AccessStored reports whether the admin app stored the access rules, which
 // then alone decide.
 func (c *Config) AccessStored() bool {

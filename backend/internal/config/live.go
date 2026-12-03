@@ -34,6 +34,9 @@ type Overrides struct {
 	// AccessDomains are the domains' own lists, stored with Access; read
 	// only while Access is set.
 	AccessDomains []AccessDomain
+	// AccessBlocklist is what may neither sign in nor be added, stored with
+	// Access; read only while Access is set.
+	AccessBlocklist AccessRules
 }
 
 // AssistantAccess is who may use assistants: the switch and the lists.
@@ -142,6 +145,9 @@ func (o Overrides) clone() Overrides {
 	if o.Access != nil {
 		rules := slices.Clone(*o.Access)
 		o.Access = &rules
+	}
+	if o.AccessBlocklist != nil {
+		o.AccessBlocklist = slices.Clone(o.AccessBlocklist)
 	}
 	if o.AccessDomains != nil {
 		domains := make([]AccessDomain, len(o.AccessDomains))
