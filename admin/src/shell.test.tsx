@@ -35,6 +35,7 @@ describe('Admin shell: the sidebar', () => {
       'Outgoing mail',
       'Users',
       'Accounts',
+      'Sign-in providers',
       'Deliverability',
       'Sign-ins',
       'Activity',

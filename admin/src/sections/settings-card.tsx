@@ -141,11 +141,20 @@ export function SettingCard({
 export function SaveButton({ busy, dirty, reason }: { busy: boolean; dirty: boolean; reason?: string }) {
   const t = useT()
   const offlineReason = useOfflineReason()
+  // With changes made, why they can't be saved yet is said beside Save, not only on hover.
+  const held = offlineReason ?? (dirty ? reason : undefined)
   return (
-    <UnavailableIf reason={offlineReason ?? (dirty ? reason : t('admin.settings.noChanges'))}>
-      <Button type="submit" disabled={busy}>
-        {busy ? t('admin.saving') : t('admin.save')}
-      </Button>
-    </UnavailableIf>
+    <>
+      <UnavailableIf reason={held ?? (dirty ? undefined : t('admin.settings.noChanges'))}>
+        <Button type="submit" disabled={busy}>
+          {busy ? t('admin.saving') : t('admin.save')}
+        </Button>
+      </UnavailableIf>
+      {held !== undefined && (
+        <span aria-hidden className="text-sm text-muted-foreground">
+          {held}
+        </span>
+      )}
+    </>
   )
 }

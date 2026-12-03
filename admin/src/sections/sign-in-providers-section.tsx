@@ -5,6 +5,7 @@
  * Who may sign in or be added is Accounts' question, not this page's.
  */
 import { useId } from 'react'
+import { useLocation } from 'react-router'
 import { listProviders } from '@imapio/api'
 import type { AdminProvider, SignInProvider } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
@@ -18,6 +19,8 @@ import { useT } from '@/i18n'
 export function SignInProvidersSection() {
   const t = useT()
   const providers = useAdminLoad(listProviders)
+  // "Set up now" on Accounts or a domain's page links here with the provider named.
+  const arrivedFor = useLocation().hash.slice(1)
 
   return (
     <Page width="form">
@@ -32,7 +35,7 @@ export function SignInProvidersSection() {
       {providers.data !== null && (
         <ul className="flex flex-col divide-y border-y">
           {SIGN_IN_PROVIDERS.map((provider) => (
-            <ProviderRow key={provider} provider={provider} settings={providers.data?.find((item) => item.provider === provider)} reloading={providers.loading} onChanged={providers.reload} />
+            <ProviderRow key={provider} provider={provider} settings={providers.data?.find((item) => item.provider === provider)} reloading={providers.loading} onChanged={providers.reload} openOnArrival={arrivedFor === provider} />
           ))}
         </ul>
       )}
@@ -41,11 +44,23 @@ export function SignInProvidersSection() {
 }
 
 /** One provider: its name, the mail it covers, and its set-up (or why this server doesn't offer it). */
-function ProviderRow({ provider, settings, reloading, onChanged }: { provider: SignInProvider; settings: AdminProvider | undefined; reloading: boolean; onChanged: () => void }) {
+function ProviderRow({
+  provider,
+  settings,
+  reloading,
+  onChanged,
+  openOnArrival,
+}: {
+  provider: SignInProvider
+  settings: AdminProvider | undefined
+  reloading: boolean
+  onChanged: () => void
+  openOnArrival: boolean
+}) {
   const t = useT()
   const id = useId()
   return (
-    <li className="flex flex-col gap-2 py-4">
+    <li id={provider} className="flex scroll-mt-6 flex-col gap-2 py-4">
       <div className="flex flex-col gap-0.5 text-sm">
         <span className="font-medium">{SERVICE_NAME[provider]}</span>
         <span className="text-[0.8rem] text-muted-foreground">{t(provider === 'google' ? 'admin.signInProviders.google' : 'admin.signInProviders.microsoft')}</span>
@@ -53,7 +68,7 @@ function ProviderRow({ provider, settings, reloading, onChanged }: { provider: S
       {settings === undefined ? (
         <ProviderUnavailable provider={provider} reasonId={`${id}-why`} />
       ) : (
-        <ProviderCard settings={settings} reloading={reloading} onChanged={onChanged} reasonId={`${id}-why`} />
+        <ProviderCard settings={settings} reloading={reloading} onChanged={onChanged} reasonId={`${id}-why`} openOnArrival={openOnArrival} />
       )}
     </li>
   )

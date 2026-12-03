@@ -79,3 +79,22 @@ export function removeFromList<R extends Row>(rules: readonly R[], field: ListFi
 }
 
 const isBuiltInMatch = (match: string) => match === 'own' || match === '*' || isService(match)
+
+/** Each question's list as it stood on each side of Everything else, kept while an answer changes back and forth. */
+export type ListMemory = Partial<Record<ListField, Partial<Record<'on' | 'off', string[]>>>>
+
+/**
+ * Applies an answer without losing a list. A list means the opposite once Everything else flips ("Also let in"
+ * becomes "Keep out"), so its entries can't carry over; they're kept for that side instead, and the side being
+ * returned to gets back what it held.
+ */
+export function reanswer<R extends Row>(rules: readonly R[], next: readonly R[], field: ListField, memory: ListMemory): { rules: R[]; memory: ListMemory } {
+  const before = rules.find((rule) => rule.match === '*')?.[field]
+  const after = next.find((rule) => rule.match === '*')?.[field]
+  if (before === undefined || after === undefined || before === after) return { rules: [...next], memory }
+  const side = (value: boolean) => (value ? 'on' : 'off')
+  const kept = { ...memory, [field]: { ...memory[field], [side(before)]: listOf(rules, field).map((rule) => rule.match) } }
+  let restored = [...next]
+  for (const match of memory[field]?.[side(after)] ?? []) restored = addToList(restored, field, match)
+  return { rules: restored, memory: kept }
+}

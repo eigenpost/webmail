@@ -18,8 +18,8 @@ import { Notice } from '@imapio/ui/components/notice'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
-import { LIST_EXAMPLE, SERVICE_NAME, decide, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
-import { addAnswer, addToList, applyAdd, applySignIn, listOf, removeFromList, signInAnswer, type AddAnswer, type ListField, type SignInAnswer } from '@/access-answers'
+import { SERVICE_NAME, decide, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
+import { addAnswer, addToList, applyAdd, applySignIn, listOf, reanswer, removeFromList, signInAnswer, type AddAnswer, type ListField, type ListMemory, type SignInAnswer } from '@/access-answers'
 import { isPattern } from '@/patterns'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { useBundled } from '@/app-info-state'
@@ -45,6 +45,8 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   const [problems, setProblems] = useState<Record<ListField, EntryProblem>>({ signIn: null, addAccount: null })
   // The address added so the administrator stays signed in, said once under the question.
   const [kept, setKept] = useState<string | null>(null)
+  // What each list held before an answer flipped it, so flipping back brings it back.
+  const [memory, setMemory] = useState<ListMemory>({})
   const dirty = !same(rules, stored)
 
   const domains = useDomains().data
@@ -74,7 +76,9 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   }
 
   function answerSignIn(answer: SignInAnswer) {
-    let next = applySignIn(rules, answer)
+    const answered = reanswer(rules, applySignIn(rules, answer), 'signIn', memory)
+    let next = answered.rules
+    setMemory(answered.memory)
     setKept(null)
     // Rather than refuse the administrator, list them; the answer is still the answer.
     if (canCheck) {
@@ -140,7 +144,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
       field={
         <EntryField
           label={t('admin.access.addTo', { list: listTitle })}
-          placeholder={LIST_EXAMPLE}
+          placeholder={t('admin.access.entryPlaceholder')}
           value={drafts[on]}
           problem={message(on)}
           disabled={busy}
@@ -174,7 +178,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     >
       <LeaveGuard dirty={dirty && !busy} />
       <SettingCard id={id} anchor="access" title={title} error={serverMatch === null ? error : null} footer={<SaveButton busy={busy} dirty={dirty} reason={reason} />} bare>
-        <p className="text-sm text-muted-foreground">
+        <p className="max-w-prose text-sm text-muted-foreground">
           {/* The sentence in its language, Domains linked where it puts it. */}
           {t('admin.access.defaults', { domains: DOMAINS_MARK })
             .split(DOMAINS_MARK)
@@ -220,12 +224,16 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
             { value: 'organization', label: t('admin.access.answer.ownOnly'), unavailable: noOrganization },
             { value: 'nothing', label: t('admin.access.answer.nothing'), detail: t('admin.access.answer.nothingDetail') },
           ]}
-          onChoose={(answer) => change((previous) => applyAdd(previous, answer))}
+          onChoose={(answer) => {
+            const answered = reanswer(rules, applyAdd(rules, answer), 'addAccount', memory)
+            setMemory(answered.memory)
+            change(() => answered.rules)
+          }}
         >
           {microsoftBlocked && (
-            <p className="text-[0.8rem] text-muted-foreground">
+            <p className="max-w-prose text-[0.8rem] text-muted-foreground">
               {t('admin.access.microsoftNotSetUp')}{' '}
-              <Link to="/sign-in-providers" className="text-foreground underline underline-offset-4">
+              <Link to="/sign-in-providers#microsoft" className="text-foreground underline underline-offset-4">
                 {t('admin.access.setUpNow')}
               </Link>
             </p>

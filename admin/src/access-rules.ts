@@ -109,9 +109,6 @@ export const serviceMatch = (service: ExternalService) => `service:${service}`
 /** What an address or domain entry looks like. */
 export const PLAIN_EXAMPLE = 'example.com, *.example.org, alice@example.net'
 
-/** The add field's example: an address or domain, or a service by name. */
-export const LIST_EXAMPLE = 'example.com, alice@example.net, Google'
-
 /** The service a row stands for, when it stands for one. */
 export function serviceOfMatch(match: string): ExternalService | null {
   return EXTERNAL_SERVICES.find((service) => serviceMatch(service) === match) ?? null

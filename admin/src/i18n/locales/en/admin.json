@@ -1051,11 +1051,13 @@
   "admin.signInProviders.microsoft": "Outlook.com and Microsoft 365. Their accounts can't connect without it.",
   "admin.providers.notSetUp": "Not set up",
   "admin.access.invalidEntry": "Use an address, a domain, *.domain, or a service such as Google.",
-  "admin.access.addTo": "Add to {{list}}",
+  "admin.access.addTo": "{{list}}: domain, address or service",
   "admin.access.list.keepOut": "Keep out",
   "admin.access.list.people": "People you list",
   "admin.access.list.alsoLetIn": "Also let in",
   "admin.access.list.cantAdd": "Can't be added",
   "admin.access.list.canAlsoAdd": "Can also be added",
-  "admin.access.microsoftNotSetUp": "Outlook and Microsoft 365 accounts can't connect until Microsoft sign-in is set up."
+  "admin.access.microsoftNotSetUp": "Outlook and Microsoft 365 accounts can't connect until Microsoft sign-in is set up.",
+  "admin.access.entryPlaceholder": "Domain, address or service",
+  "admin.domainAccess.addressPlaceholder": "Webmail address"
 }

@@ -215,7 +215,20 @@ interface GuideStep {
  * dialog. Set up: Change, Remove for a set-up made here, and its details. `reasonId` names the why line, which the
  * row's switches point at.
  */
-export function ProviderCard({ settings, reloading, onChanged, reasonId }: { settings: AdminProvider; reloading: boolean; onChanged: () => void; reasonId: string }) {
+export function ProviderCard({
+  settings,
+  reloading,
+  onChanged,
+  reasonId,
+  openOnArrival = false,
+}: {
+  settings: AdminProvider
+  reloading: boolean
+  onChanged: () => void
+  reasonId: string
+  /** Reached through a "Set up now" elsewhere: a provider not set up opens its set-up at once. */
+  openOnArrival?: boolean
+}) {
   const t = useT()
   const id = useId()
   const notify = useNotify()
@@ -247,7 +260,7 @@ export function ProviderCard({ settings, reloading, onChanged, reasonId }: { set
   const [marks, setMarks] = useState<WizardMarks>({})
   // The wizard's step; it stays while the dialog closes, so the dialog doesn't empty as it goes.
   const [stepId, setStepId] = useState<string>('start')
-  const [dialogOpen, setDialogOpen] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(openOnArrival && !settings.configured)
   // A step was moved to by the person, not by opening: closing then asks first.
   const [moved, setMoved] = useState(false)
   // Whether it was opened to set up or to change; kept while it is open, though saving sets it up.

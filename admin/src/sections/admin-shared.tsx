@@ -320,10 +320,13 @@ export function Disclosure({
   defaultOpen = false,
   open,
   onOpenChange,
+  heading = false,
   children,
 }: {
   label: ReactNode
   defaultOpen?: boolean
+  /** Opens a section of the page, so it reads as the page's other questions do: a heading with a chevron. */
+  heading?: boolean
   /** Given, the page holds whether it's open. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -337,7 +340,12 @@ export function Disclosure({
             type="button"
             variant="ghost"
             size="xs"
-            className="-ms-2 text-muted-foreground hover:text-foreground [&[data-panel-open]>svg:first-child]:rotate-90 rtl:[&[data-panel-open]>svg:first-child]:-rotate-90"
+            className={cn(
+              '-ms-2 [&[data-panel-open]>svg:first-child]:rotate-90 rtl:[&[data-panel-open]>svg:first-child]:-rotate-90',
+              heading
+                ? 'h-auto gap-1.5 px-2 py-1 text-base font-semibold hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
           />
         }
       >

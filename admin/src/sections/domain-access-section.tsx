@@ -16,8 +16,8 @@ import { AdminLoadError, Disclosure, PageHeader } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
-import { LIST_EXAMPLE, SERVICE_NAME, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
-import { addAnswer, addToList, applyAdd, listOf, removeFromList, type AddAnswer } from '@/access-answers'
+import { SERVICE_NAME, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
+import { addAnswer, addToList, applyAdd, listOf, reanswer, removeFromList, type AddAnswer, type ListMemory } from '@/access-answers'
 import { useBundled } from '@/app-info-state'
 import { isPattern } from '@/patterns'
 import { useDomains, useRouteDomain } from '@/domains-state'
@@ -73,6 +73,8 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
   const [add, setAdd] = useState<AccessAddRule[] | null>(stored.add)
   // Turning the list off and on again within a visit brings its rows back.
   const [lastAdd, setLastAdd] = useState<AccessAddRule[] | null>(stored.add)
+  // What the list held before an answer flipped it, so flipping back brings it back.
+  const [memory, setMemory] = useState<ListMemory>({})
   const [addressDraft, setAddressDraft] = useState('')
   const [entryDraft, setEntryDraft] = useState('')
   const providers = useAdminLoad(listProviders)
@@ -97,7 +99,9 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
     }
     // A first list starts from what Accounts says now, and keeps any exceptions given it earlier in this visit.
     const base = add ?? lastAdd ?? setting.value.rules.filter((rule) => isBuiltIn(rule.match)).map((rule) => ({ match: rule.match, addAccount: rule.addAccount }))
-    setAdd(applyAdd(base, next))
+    const answered = reanswer(base, applyAdd(base, next), 'addAccount', memory)
+    setMemory(answered.memory)
+    setAdd(answered.rules)
   }
 
   function submit() {
@@ -141,9 +145,9 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
           onChoose={answerAdd}
         >
           {microsoftBlocked && effective !== 'nothing' && (
-            <p className="text-[0.8rem] text-muted-foreground">
+            <p className="max-w-prose text-[0.8rem] text-muted-foreground">
               {t('admin.access.microsoftNotSetUp')}{' '}
-              <Link to="/sign-in-providers" className="text-foreground underline underline-offset-4">
+              <Link to="/sign-in-providers#microsoft" className="text-foreground underline underline-offset-4">
                 {t('admin.access.setUpNow')}
               </Link>
             </p>
@@ -157,7 +161,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
         </AnswerGroup>
 
         {/* Rarely needed, so folded, and open while it holds more than the domain's own address. */}
-        <Disclosure defaultOpen={stored.signInAt.length > 0} label={t('admin.domainAccess.signInQuestion', { domain: domain.domain })}>
+        <Disclosure heading defaultOpen={stored.signInAt.length > 0} label={t('admin.domainAccess.signInQuestion', { domain: domain.domain })}>
           <SignInAt domain={domain.domain} own={domain.signInAt} addresses={signInAt} draft={addressDraft} onDraft={setAddressDraft} onChange={setSignInAt} busy={busy} />
         </Disclosure>
       </SettingCard>
@@ -208,6 +212,22 @@ function SignInAt({
   }
 
   const message = problem === null ? null : t(problem === 'invalid' ? 'admin.domainAccess.addressInvalid' : 'admin.access.duplicate')
+  const field = (
+    <EntryField
+      label={t('admin.domainAccess.addAddress')}
+      placeholder={t('admin.domainAccess.addressPlaceholder')}
+      value={draft}
+      problem={message}
+      disabled={busy}
+      unavailable={anywhere ? t('admin.domainAccess.anywhere') : undefined}
+      describedBy={anywhere ? `${id}-anywhere` : undefined}
+      onChange={(value) => {
+        onDraft(value)
+        setProblem(null)
+      }}
+      onAdd={add}
+    />
+  )
   return (
     <section aria-label={t('admin.domainAccess.signInQuestion', { domain })} className="flex flex-col gap-4">
       <div className="flex flex-col gap-0.5">
@@ -220,6 +240,9 @@ function SignInAt({
         <p id={`${id}-anywhere`} className="text-sm text-muted-foreground">
           {t('admin.domainAccess.anywhere')}
         </p>
+      ) : null}
+      {anywhere ? (
+        field
       ) : (
         <ul className="flex flex-col divide-y border-y">
           <Line action={<span className="text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.own')}</span>}>{own}</Line>
@@ -243,22 +266,9 @@ function SignInAt({
               {address}
             </Line>
           ))}
+          <li className="py-1.5">{field}</li>
         </ul>
       )}
-      <EntryField
-        label={t('admin.domainAccess.addAddress')}
-        placeholder="https://mail.example.com"
-        value={draft}
-        problem={message}
-        disabled={busy}
-        unavailable={anywhere ? t('admin.domainAccess.anywhere') : undefined}
-        describedBy={anywhere ? `${id}-anywhere` : undefined}
-        onChange={(value) => {
-          onDraft(value)
-          setProblem(null)
-        }}
-        onAdd={add}
-      />
     </section>
   )
 }
@@ -332,7 +342,7 @@ function AddList({
       field={
         <EntryField
           label={t('admin.access.addTo', { list: title })}
-          placeholder={LIST_EXAMPLE}
+          placeholder={t('admin.access.entryPlaceholder')}
           value={draft}
           problem={problem === null ? null : t(problem === 'invalid' ? 'admin.access.invalidEntry' : 'admin.access.duplicate')}
           disabled={busy}

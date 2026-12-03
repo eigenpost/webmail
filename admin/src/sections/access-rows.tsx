@@ -3,9 +3,9 @@
  * a question's list, what a service on it covers, the field adding to it, and the leave guard both pages ask
  * before unsaved changes go.
  */
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { XIcon } from 'lucide-react'
+import { CheckIcon, PlusIcon, XIcon } from 'lucide-react'
 import type { ExternalService } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
@@ -103,33 +103,31 @@ export function EntryList({ title, entries, disabled, onRemove, field }: { title
       <h3 id={id} className="pb-2 text-sm font-medium">
         {title}
       </h3>
-      {entries.length > 0 && (
-        <ul className="flex flex-col divide-y border-y">
-          {entries.map((entry) => (
-            <li key={entry.key} className="flex flex-col gap-1 py-2.5">
-              <div className="flex items-center gap-2">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-                  <span className="min-w-0 font-medium break-words">{entry.name}</span>
-                  {entry.detail !== undefined && <span className="text-[0.8rem] break-words text-muted-foreground">{entry.detail}</span>}
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11"
-                  disabled={disabled}
-                  aria-label={t('admin.patterns.remove', { value: entry.label })}
-                  onClick={() => onRemove(entry.key)}
-                >
-                  <XIcon />
-                </Button>
+      <ul className="flex flex-col divide-y border-y">
+        {entries.map((entry) => (
+          <li key={entry.key} className="flex flex-col gap-1 py-2.5">
+            <div className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
+                <span className="min-w-0 font-medium break-words">{entry.name}</span>
+                {entry.detail !== undefined && <span className="text-[0.8rem] break-words text-muted-foreground">{entry.detail}</span>}
               </div>
-              {entry.problem !== undefined && <p className="text-sm text-destructive">{entry.problem}</p>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {field}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-11"
+                disabled={disabled}
+                aria-label={t('admin.patterns.remove', { value: entry.label })}
+                onClick={() => onRemove(entry.key)}
+              >
+                <XIcon />
+              </Button>
+            </div>
+            {entry.problem !== undefined && <p className="text-sm text-destructive">{entry.problem}</p>}
+          </li>
+        ))}
+        <li className="py-1.5">{field}</li>
+      </ul>
     </section>
   )
 }
@@ -158,8 +156,9 @@ export function ServiceDetail({ service, children }: { service: ExternalService;
 export type EntryProblem = 'invalid' | 'duplicate' | 'own' | null
 
 /**
- * The field adding an entry. Enter or Add adds it; leaving the field keeps what's typed, and the page holds Save
- * until it's added or cleared, so nothing typed is lost or added unseen.
+ * Adding an entry, as a list's last row: a quiet "+ Add" that opens a small field. Enter or ✓ adds and leaves the
+ * field open for the next; Esc or × clears it and closes. Leaving keeps what's typed, and the page holds Save until
+ * it's added or cleared, so nothing typed is lost or added unseen.
  */
 export function EntryField({
   label,
@@ -172,7 +171,9 @@ export function EntryField({
   onChange,
   onAdd,
 }: {
+  /** The field's name in words, saying which list it adds to. */
   label: string
+  /** What may be typed, in plain words. */
   placeholder: string
   value: string
   problem: string | null
@@ -185,23 +186,66 @@ export function EntryField({
 }) {
   const t = useT()
   const id = useId()
+  const [opened, setOpened] = useState(false)
+  const open = opened || value !== '' || problem !== null
+  const addRef = useRef<HTMLButtonElement>(null)
+
+  function close() {
+    onChange('')
+    setOpened(false)
+    // Back to the row that opened it, so the keyboard doesn't lose its place.
+    requestAnimationFrame(() => addRef.current?.focus())
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      close()
+      return
+    }
     if (event.key !== 'Enter') return
     // Enter adds what's typed and never saves the page.
     event.preventDefault()
     onAdd()
   }
+
+  if (!open) {
+    return (
+      <UnavailableIf reason={unavailable}>
+        <Button
+          ref={addRef}
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-ms-2 w-fit text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
+          disabled={disabled}
+          aria-describedby={describedBy}
+          onClick={() => setOpened(true)}
+        >
+          <PlusIcon />
+          {t('admin.patterns.add')}
+        </Button>
+      </UnavailableIf>
+    )
+  }
+
   return (
-    <div className="flex flex-col gap-1.5 pt-3">
-      <div className="flex gap-2">
+    <div
+      className="flex flex-col gap-1.5"
+      onBlur={(event) => {
+        // Leaving an empty field folds it back to "+ Add"; anything typed stays open until added or cleared.
+        if (!event.currentTarget.contains(event.relatedTarget) && value.trim() === '') setOpened(false)
+      }}
+    >
+      <div className="flex items-center gap-1">
         <Input
-          dir="ltr"
+          autoFocus
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          disabled={disabled || unavailable !== undefined}
+          disabled={disabled}
           placeholder={placeholder}
-          className="min-w-0 flex-1 font-mono"
+          className="h-8 min-w-0 flex-1"
           value={value}
           aria-label={label}
           aria-invalid={problem !== null}
@@ -209,11 +253,14 @@ export function EntryField({
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
         />
-        <UnavailableIf reason={unavailable ?? (value.trim() === '' ? t('admin.patterns.typeFirst') : undefined)}>
-          <Button type="button" variant="outline" disabled={disabled} onClick={onAdd}>
-            {t('admin.patterns.add')}
+        <UnavailableIf reason={value.trim() === '' ? t('admin.patterns.typeFirst') : undefined}>
+          <Button type="button" variant="ghost" size="icon-sm" className="pointer-coarse:size-11" disabled={disabled} aria-label={t('admin.patterns.add')} onClick={onAdd}>
+            <CheckIcon />
           </Button>
         </UnavailableIf>
+        <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground pointer-coarse:size-11" disabled={disabled} aria-label={t('common.cancel')} onClick={close}>
+          <XIcon />
+        </Button>
       </div>
       {problem !== null && (
         <p id={`${id}-problem`} role="alert" className="text-sm text-destructive">
