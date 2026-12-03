@@ -1,5 +1,5 @@
 /**
- * The pieces Accounts and a domain's Access page share, so the two read as one tool: a question and its answers,
+ * The pieces the Access page and a domain's Access page share, so the two read as one tool: a question and its answers,
  * a question's list, what a service on it covers, the field adding to it, and the leave guard both pages ask
  * before unsaved changes go.
  */

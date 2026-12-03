@@ -1,4 +1,4 @@
-/** The admin app's Accounts page: who may sign in to this webmail and who may be added to it, in one card. */
+/** The admin app's Access page: the defaults for who may sign in to this webmail and what accounts they may add, in one card. */
 import { useState } from 'react'
 import { getSettings } from '@imapio/api'
 import type { AccessSetting, Setting } from '@imapio/api/types'
@@ -8,7 +8,7 @@ import { AccessCard } from '@/sections/access-card'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
 
-export function AccountsSection() {
+export function AccessSection() {
   const t = useT()
   const { data, error, reload } = useAdminLoad(getSettings)
   // A save answers the setting as it now stands.
@@ -17,7 +17,7 @@ export function AccountsSection() {
 
   return (
     <Page width="form">
-      <PageHeader title={t('admin.section.accounts')} />
+      <PageHeader title={t('admin.section.access')} />
 
       {error !== null && <AdminLoadError error={error} fallback="admin.settings.loadFailed" onRetry={reload} />}
 

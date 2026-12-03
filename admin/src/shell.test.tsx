@@ -34,12 +34,12 @@ describe('Admin shell: the sidebar', () => {
       'Domains',
       'Outgoing mail',
       'Users',
-      'Accounts',
       'Sign-in providers',
       'Deliverability',
       'Sign-ins',
       'Activity',
       'Brands',
+      'Access',
       'Assistants',
       'Mail',
       'Admin app',
@@ -162,7 +162,7 @@ describe('Admin shell: a server Imapio did not install', () => {
       expect(item).toHaveAttribute('aria-disabled', 'true')
       expect(item).toHaveAccessibleDescription('Not available on this server')
     }
-    for (const name of ['Users', 'Accounts', 'Activity', 'Brands', 'Assistants', 'Keys']) {
+    for (const name of ['Users', 'Access', 'Activity', 'Brands', 'Assistants', 'Keys']) {
       expect(within(nav).getByRole('link', { name })).toBeInTheDocument()
     }
   })

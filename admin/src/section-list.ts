@@ -39,7 +39,7 @@ import { MailboxesSection } from '@/sections/mailboxes-section'
 import { OutgoingSection } from '@/sections/outgoing-section'
 import { OverviewSection } from '@/sections/overview-section'
 import { UsersSection } from '@/sections/users-section'
-import { AccountsSection } from '@/sections/accounts-section'
+import { AccessSection } from '@/sections/access-section'
 import { SignInsSection } from '@/sections/sign-ins-section'
 import { SignInProvidersSection } from '@/sections/sign-in-providers-section'
 import { AdminAppSettingsSection, AssistantsSettingsSection, MailSettingsSection } from '@/sections/settings-section'
@@ -76,7 +76,6 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
     label: 'admin.group.people',
     sections: [
       { path: 'users', label: 'admin.section.users', icon: UsersIcon, Component: UsersSection },
-      { path: 'accounts', label: 'admin.section.accounts', icon: KeyRoundIcon, Component: AccountsSection },
       { path: 'sign-in-providers', label: 'admin.section.signInProviders', icon: FingerprintIcon, Component: SignInProvidersSection },
     ],
   },
@@ -95,6 +94,7 @@ export const SECTION_GROUPS: readonly SectionGroup[] = [
   {
     label: 'admin.section.settings',
     sections: [
+      { path: 'settings/access', label: 'admin.section.access', icon: KeyRoundIcon, Component: AccessSection },
       { path: 'settings/assistants', label: 'admin.settings.assistants.title', icon: BotIcon, Component: AssistantsSettingsSection },
       { path: 'settings/mail', label: 'admin.settings.group.mail', icon: MailIcon, Component: MailSettingsSection },
       { path: 'settings/admin-app', label: 'admin.settings.group.adminApp', icon: ShieldCheckIcon, Component: AdminAppSettingsSection },

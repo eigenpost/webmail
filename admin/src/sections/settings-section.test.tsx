@@ -20,7 +20,7 @@ import {
 import type { MailServer, OperatorSettingKey, OperatorSettings } from '@imapio/api/types'
 import { access, domain, externalAccounts, openOn, renderPage } from '@/test-render'
 import { AdminAppSettingsSection, AssistantsSettingsSection, MailSettingsSection } from '@/sections/settings-section'
-import { AccountsSection } from '@/sections/accounts-section'
+import { AccessSection } from '@/sections/access-section'
 import { KeysSection } from '@/sections/keys-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
@@ -75,7 +75,7 @@ afterEach(() => {
   openOn('http://localhost:3000/')
 })
 
-const PAGES = { accounts: AccountsSection, assistants: AssistantsSettingsSection, mail: MailSettingsSection, adminApp: AdminAppSettingsSection, keys: KeysSection }
+const PAGES = { access: AccessSection, assistants: AssistantsSettingsSection, mail: MailSettingsSection, adminApp: AdminAppSettingsSection, keys: KeysSection }
 
 /** One Settings page, or all of them one after another. */
 function render({ bundled = false, page }: { bundled?: boolean; page?: keyof typeof PAGES } = {}) {
@@ -96,9 +96,9 @@ function card(name: string) {
 }
 
 describe('Settings: the cards', () => {
-  it('puts the cards on the Accounts, Assistants, Mail and Admin app pages', async () => {
+  it('puts the cards on the Access, Assistants, Mail and Admin app pages', async () => {
     for (const [page, title, cards] of [
-      ['accounts', 'Accounts', ['Who may use this webmail']],
+      ['access', 'Access', ['Who may use this webmail']],
       ['assistants', 'Assistants', ['Who may connect']],
       ['mail', 'Mail', ['Webmail address', 'Emails Imapio sends', 'Mail servers']],
       ['adminApp', 'Admin app', ['Addresses']],
@@ -113,7 +113,9 @@ describe('Settings: the cards', () => {
   it('says nothing of where a value comes from, and has nothing to reset it with', async () => {
     render()
     const access = await card('Who may use this webmail')
-    expect(within(access).queryByText(/server file|dashboard|Default/)).not.toBeInTheDocument()
+    expect(within(access).queryByText(/server file|dashboard/)).not.toBeInTheDocument()
+    // No "Default" badge for a value; the page's own line saying it holds the defaults is fine.
+    expect(within(access).queryByText('Default')).not.toBeInTheDocument()
     expect(within(access).queryByRole('button', { name: 'Actions for Who may use this webmail' })).not.toBeInTheDocument()
     expect(within(await card('Emails Imapio sends')).queryByRole('button', { name: 'Actions for Emails Imapio sends' })).not.toBeInTheDocument()
   })

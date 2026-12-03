@@ -1,7 +1,7 @@
 /**
- * A domain's Access page. Its question: what accounts its people may add, Same as Accounts (no list of its own) or
- * one of Accounts' add answers, which gives the domain its own list: that alone decides for its people, even where
- * Accounts says otherwise. Under an own answer, one list names what differs from it. Folded below, the webmail
+ * A domain's Access page. Its question: what accounts its people may add, Default (the Access page's answer, no list
+ * of its own) or one of the same add answers, which gives the domain its own list: that alone decides for its people,
+ * even where the default says otherwise. Under an own answer, one list names what differs from it. Folded below, the webmail
  * addresses its people may sign in at besides its own, rarely needed. Both are part of the one `access` setting, so
  * a save sends the rules and every other domain back as they are.
  */
@@ -83,7 +83,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
   const pending = addressDraft.trim() !== '' || (add !== null && entryDraft.trim() !== '')
 
   const bundled = useBundled()
-  const accounts = addAnswer(setting.value.rules)
+  const byDefault = addAnswer(setting.value.rules)
   const answer: AddAnswer | 'same' | null = add === null ? 'same' : addAnswer(add)
   const answerLabel: Record<AddAnswer, string> = {
     any: t('admin.access.answer.any'),
@@ -97,7 +97,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
       setAdd(null)
       return
     }
-    // A first list starts from what Accounts says now, and keeps any exceptions given it earlier in this visit.
+    // A first list starts from what the default says now, and keeps any exceptions given it earlier in this visit.
     const base = add ?? lastAdd ?? setting.value.rules.filter((rule) => isBuiltIn(rule.match)).map((rule) => ({ match: rule.match, addAccount: rule.addAccount }))
     const answered = reanswer(base, applyAdd(base, next), 'addAccount', memory)
     setMemory(answered.memory)
@@ -113,7 +113,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
 
   // Microsoft accounts can't connect at all until its sign-in is set up; until the providers are known, nothing is said.
   const microsoftBlocked = providers.data !== null && providers.data.find((item) => item.provider === 'microsoft')?.configured !== true
-  const effective = add === null ? accounts : answer
+  const effective = add === null ? byDefault : answer
 
   return (
     <form
@@ -137,7 +137,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
           value={answer}
           disabled={busy}
           options={[
-            { value: 'same', label: t('admin.domainAccess.same'), detail: accounts === null ? t('admin.domainAccess.accountsMixed') : t('admin.domainAccess.accountsSays', { answer: answerLabel[accounts] }) },
+            { value: 'same', label: t('admin.domainAccess.same'), detail: byDefault === null ? t('admin.domainAccess.defaultMixed') : answerLabel[byDefault] },
             { value: 'any', label: answerLabel.any, detail: t('admin.access.answer.anyDetail') },
             { value: 'organization', label: answerLabel.organization, unavailable: bundled === false ? t('admin.access.noOwnDomains') : undefined },
             { value: 'nothing', label: answerLabel.nothing, detail: t('admin.access.answer.nothingDetail') },

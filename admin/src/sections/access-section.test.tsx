@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, deleteProvider, getSettings, listAccounts, listDomains, listProviders, putProvider, putSetting, testProvider } from '@imapio/api'
 import type { AccessSetting, AdminProvider, OperatorSettings } from '@imapio/api/types'
 import { ADMIN_ADDRESS, access, domain, externalAccounts, renderPage } from '@/test-render'
-import { AccountsSection } from '@/sections/accounts-section'
+import { AccessSection } from '@/sections/access-section'
 import { SignInProvidersSection } from '@/sections/sign-in-providers-section'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
@@ -87,7 +87,7 @@ describe('Accounts: who may use this webmail', () => {
 
   it('asks who signs in and what they add, warns about Anyone, and lists only what differs', async () => {
     vi.mocked(getSettings).mockResolvedValue({ ...settings(), access: access([{ match: 'alice@example.net', signIn: false, addAccount: true }]) })
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<AccessSection />, '/settings/access')
     expect(await screen.findByRole('radio', { name: 'Anyone' })).toBeChecked()
     expect(screen.getByRole('alert')).toHaveTextContent('private network')
     expect(screen.getByRole('radio', { name: 'Any mail account' })).toBeChecked()
@@ -101,7 +101,7 @@ describe('Accounts: who may use this webmail', () => {
   it('keeps a list through an answer changed and changed back', async () => {
     const user = setup()
     vi.mocked(getSettings).mockResolvedValue({ ...settings(), access: access([{ match: 'alice@example.net', signIn: false, addAccount: true }]) })
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<AccessSection />, '/settings/access')
     await user.click(await screen.findByRole('radio', { name: 'People in your organization' }))
     expect(removeOf('alice@example.net')).not.toBeInTheDocument()
     await user.click(screen.getByRole('radio', { name: 'Anyone' }))
@@ -110,7 +110,7 @@ describe('Accounts: who may use this webmail', () => {
 
   it('lets only your organization sign in and add, everything else following', async () => {
     const user = setup()
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<AccessSection />, '/settings/access')
     await user.click(await screen.findByRole('radio', { name: 'Only mailboxes in your organization' }))
     await user.click(screen.getByRole('radio', { name: 'People in your organization' }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -126,7 +126,7 @@ describe('Accounts: who may use this webmail', () => {
     const user = setup()
     vi.mocked(listDomains).mockResolvedValue([domain('example.com')])
     vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<AccessSection />, '/settings/access')
     await user.click(await screen.findByRole('radio', { name: 'Only people you list' }))
     expect(await screen.findByRole('status')).toHaveTextContent(`${ADMIN_ADDRESS} was added to the list`)
     expect(screen.getByRole('region', { name: 'Who can sign in? People you list' })).toBeInTheDocument()
@@ -138,7 +138,7 @@ describe('Accounts: who may use this webmail', () => {
 
   it('keeps out an address or a service by name, refuses one twice or your own domain, and removes it', async () => {
     const user = setup()
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<AccessSection />, '/settings/access')
     const field = await fieldOf('Who can sign in? Blocked')
     await user.type(field, 'Example.NET{Enter}')
     expect(removeOf('example.net')).toBeInTheDocument()
@@ -162,7 +162,7 @@ describe('Accounts: who may use this webmail', () => {
   it('holds an entry that would sign the administrator out, saying so', async () => {
     const user = setup()
     vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
-    renderPage(<AccountsSection />, '/accounts')
+    renderPage(<AccessSection />, '/settings/access')
     await user.type(await fieldOf('Who can sign in? Blocked'), `${ADMIN_ADDRESS}{Enter}`)
     expect(await screen.findByText(`This would sign you out (${ADMIN_ADDRESS})`)).toBeInTheDocument()
     const save = screen.getByRole('button', { name: 'Save' })

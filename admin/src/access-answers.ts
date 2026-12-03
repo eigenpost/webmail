@@ -1,5 +1,5 @@
 /**
- * The plain answers Accounts and a domain's Access page ask, read from and written to the rules. An answer is what
+ * The plain answers the Access page and a domain's Access page ask, read from and written to the rules. An answer is what
  * the organization row (`own`) and Everything else (`*`) say. Every other row, a service or an address or domain, is
  * on a question's list only while it says something other than Everything else for that question; a row that says
  * the same follows Everything else when an answer changes it, so the lists keep only what differs.
