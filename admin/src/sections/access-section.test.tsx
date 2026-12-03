@@ -100,8 +100,6 @@ describe('Accounts: who may use this webmail', () => {
     expect(await screen.findByRole('radio', { name: 'Anyone' })).toBeChecked()
     expect(screen.getByRole('alert')).toHaveTextContent('private network')
     expect(screen.getByRole('radio', { name: 'Any mail account' })).toBeChecked()
-    expect(screen.getByRole('region', { name: 'Who can sign in? Refused' })).toBeInTheDocument()
-    expect(removeOf('alice@example.net')).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /What accounts can they add\?/ })).not.toBeInTheDocument()
     expect(removeOf('Google')).not.toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'Set up now' })).toHaveAttribute('href', '/sign-in-providers#microsoft')
@@ -109,11 +107,15 @@ describe('Accounts: who may use this webmail', () => {
 
   it('keeps a list through an answer changed and changed back', async () => {
     const user = setup()
-    vi.mocked(getSettings).mockResolvedValue({ ...settings(), access: access([{ match: 'alice@example.net', signIn: false, addAccount: true }]) })
+    const organization = access([{ match: 'alice@example.net', signIn: true, addAccount: true }])
+    organization.value.rules = organization.value.rules.map((rule) => (rule.match === 'own' || rule.match === 'alice@example.net' ? rule : { ...rule, signIn: false }))
+    vi.mocked(getSettings).mockResolvedValue({ ...settings(), access: organization })
     renderPage(<AccessSection />, '/settings/access')
-    await user.click(await screen.findByRole('radio', { name: 'People in your organization' }))
-    expect(removeOf('alice@example.net')).not.toBeInTheDocument()
+    expect(await screen.findByRole('radio', { name: 'Your organization and people you list' })).toBeChecked()
+    expect(removeOf('alice@example.net')).toBeInTheDocument()
     await user.click(screen.getByRole('radio', { name: 'Anyone' }))
+    expect(removeOf('alice@example.net')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'Your organization and people you list' }))
     expect(removeOf('alice@example.net')).toBeInTheDocument()
   })
 

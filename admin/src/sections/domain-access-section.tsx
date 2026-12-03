@@ -16,12 +16,14 @@ import { AdminLoadError, Disclosure, PageHeader } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { AnswerGroup, EntryField, EntryList, EntryName, LeaveGuard, ListOption, ServiceDetail, type EntryProblem, type ListEntry } from '@/sections/access-rows'
-import { SERVICE_NAME, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
+import { SERVICE_NAME, blockingEntry, isBuiltIn, serviceOfMatch, typedMatch } from '@/access-rules'
 import { addAnswer, addToList, applyAdd, listOf, reanswer, removeFromList, type AddAnswer, type ListMemory } from '@/access-answers'
 import { useBundled } from '@/app-info-state'
 import { isPattern } from '@/patterns'
 import { useDomains, useRouteDomain } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
+import { BlockEntries } from '@/sections/blocklist-section'
+import { useAdministratorAddress } from '@/setup/setup-address'
 import { useT } from '@/i18n'
 
 /** A webmail address as stored: `https://` and a host alone; null when what's typed isn't one. */
@@ -68,7 +70,8 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
   const id = useId()
   const title = t('admin.domainAccess.title')
   const others = (setting.value.domains ?? []).filter((entry) => entry.domain !== domain.domain)
-  const stored: AccessDomain = (setting.value.domains ?? []).find((entry) => entry.domain === domain.domain) ?? { domain: domain.domain, signInAt: [], add: null }
+  const stored: AccessDomain = (setting.value.domains ?? []).find((entry) => entry.domain === domain.domain) ?? { domain: domain.domain, signInAt: [], add: null, blocklist: [] }
+  const storedBlock = stored.blocklist ?? []
   const [signInAt, setSignInAt] = useState<string[]>(stored.signInAt)
   const [add, setAdd] = useState<AccessAddRule[] | null>(stored.add)
   // Turning the list off and on again within a visit brings its rows back.
@@ -77,10 +80,16 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
   const [memory, setMemory] = useState<ListMemory>({})
   const [addressDraft, setAddressDraft] = useState('')
   const [entryDraft, setEntryDraft] = useState('')
+  const [block, setBlock] = useState<string[]>(storedBlock)
+  const [blockDraft, setBlockDraft] = useState('')
   const providers = useAdminLoad(listProviders)
   const { save, busy, error } = useSettingSave('access', title, onSaved)
-  const dirty = !same(signInAt, stored.signInAt) || !same(add, stored.add)
-  const pending = addressDraft.trim() !== '' || (add !== null && entryDraft.trim() !== '')
+  const dirty = !same(signInAt, stored.signInAt) || !same(add, stored.add) || !same(block, storedBlock)
+  const pending = addressDraft.trim() !== '' || (add !== null && entryDraft.trim() !== '') || blockDraft.trim() !== ''
+  // The domain's blocklist reaches its own people only, so it can sign out an administrator at this domain.
+  const address = useAdministratorAddress(null)
+  const atThisDomain = address !== null && address.toLowerCase().endsWith(`@${domain.domain}`)
+  const locked = atThisDomain ? blockingEntry(block, address) : null
 
   const bundled = useBundled()
   const byDefault = addAnswer(setting.value.rules)
@@ -105,9 +114,9 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
   }
 
   function submit() {
-    const entry: AccessDomain = { domain: domain.domain, signInAt, add }
+    const entry: AccessDomain = { domain: domain.domain, signInAt, add, blocklist: block }
     // A domain with nothing of its own is left out, as if never set.
-    const kept = signInAt.length === 0 && add === null ? [] : [entry]
+    const kept = signInAt.length === 0 && add === null && block.length === 0 ? [] : [entry]
     void save({ rules: setting.value.rules, domains: [...others, ...kept], blocklist: setting.value.blocklist ?? [] })
   }
 
@@ -132,7 +141,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
         anchor="access"
         title={title}
         error={error}
-        footer={<SaveButton busy={busy} dirty={dirty} reason={pending ? t('admin.access.entryPending') : undefined} />}
+        footer={<SaveButton busy={busy} dirty={dirty} reason={pending ? t('admin.access.entryPending') : locked !== null ? t('admin.settings.locksYouOut') : undefined} />}
         bare
       >
         <AnswerGroup<AddAnswer | 'same'>
@@ -141,7 +150,7 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
           disabled={busy}
           options={[
             { value: 'same', label: t('admin.domainAccess.same'), detail: byDefault === null ? t('admin.domainAccess.defaultMixed') : answerLabel[byDefault] },
-            { value: 'any', label: answerLabel.any, detail: t('admin.access.answer.anyDetail'), content: ownList },
+            { value: 'any', label: answerLabel.any, detail: t('admin.access.answer.anyDetail') },
             { value: 'organization', label: answerLabel.organization, unavailable: bundled === false ? t('admin.access.noOwnDomains') : undefined, content: ownList },
             { value: 'nothing', label: answerLabel.nothing, detail: t('admin.access.answer.nothingDetail'), content: ownList },
           ]}
@@ -156,6 +165,14 @@ function DomainAccess({ domain, setting, onSaved }: { domain: AdminDomain; setti
             </p>
           )}
         </AnswerGroup>
+
+        <section aria-labelledby={`${id}-block`} className="flex flex-col gap-3">
+          <h2 id={`${id}-block`} className="text-base font-semibold">
+            {t('admin.section.blocklist')}
+          </h2>
+          <p className="-mt-2 max-w-prose text-[0.8rem] text-muted-foreground">{t('admin.domainAccess.blocklistLead', { domain: domain.domain })}</p>
+          <BlockEntries list={block} onChange={setBlock} draft={blockDraft} onDraft={setBlockDraft} busy={busy} locked={locked} address={address} level="h3" />
+        </section>
 
         {/* Rarely needed, so folded, and open while it holds more than the domain's own address. */}
         <Disclosure heading defaultOpen={stored.signInAt.length > 0} label={t('admin.domainAccess.signInQuestion', { domain: domain.domain })}>
@@ -292,9 +309,7 @@ function AddList({
 }) {
   const t = useT()
   const [problem, setProblem] = useState<EntryProblem>(null)
-  const rest = rules.find((rule) => rule.match === '*')
-  const blocks = rest?.addAccount === true
-  const title = t(blocks ? 'admin.access.list.refused' : 'admin.access.list.allowlist')
+  const title = t('admin.access.list.allowlist')
 
   function add() {
     if (draft.trim() === '') {
@@ -327,9 +342,8 @@ function AddList({
 
   return (
     <ListOption
-      key={String(blocks)}
       name={title}
-      detail={t(blocks ? 'admin.access.list.refusedDetail' : 'admin.access.list.allowlistDetail')}
+      detail={t('admin.access.list.allowlistDetail')}
       count={entries.length}
       disabled={busy}
       onClear={() => {

@@ -120,3 +120,11 @@ export function typedMatch(typed: string): string {
   const service = EXTERNAL_SERVICES.find((item) => SERVICE_NAME[item].toLowerCase() === text)
   return service === undefined ? text : serviceMatch(service)
 }
+
+/** The entry of list covering address, by the same reading as the rules: the list as rules refusing both. */
+export function blockingEntry(list: readonly string[], address: string | null): string | null {
+  if (address === null || address === '') return null
+  const asRules: AccessRule[] = [...list.map((match) => ({ match, signIn: false, addAccount: false })), { match: '*', signIn: true, addAccount: true }]
+  const decided = decide(asRules, address, 'signIn', [])
+  return decided !== null && !decided.allowed ? (list[decided.index] ?? null) : null
+}

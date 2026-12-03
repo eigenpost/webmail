@@ -3,8 +3,7 @@
  * sets your organization's row and Everything else (see access-answers); under each question one list names what
  * differs from its answer. Who signs in offers the organization with people listed beside it as an answer of its
  * own, and Only people you list; either shows the people listed. The add question's narrower answers offer an
- * allowlist to tick. Blocking is the Blocklist page's; what older rules refuse for one question still shows here
- * while it holds something. An address, a domain, or a service by name
+ * allowlist to tick. Blocking is the Blocklist page's. An address, a domain, or a service by name
  * goes on a list; a service also covers the domains it hosts. These are the defaults: a domain's own page can change
  * what its people add and where they sign in, and the page says so.
  *
@@ -186,18 +185,14 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     />
   )
 
-  /**
-   * A question's allowlist, as an option to tick; or, under an answer letting everyone in, what an older rule refuses
-   * for this question alone, shown only while it holds something: new refusals go on the Blocklist.
-   */
-  const option = (on: ListField, blocks: boolean) => {
-    if (blocks && entries(on).length === 0) return null
-    const name = t(blocks ? 'admin.access.list.refused' : 'admin.access.list.allowlist')
+  /** A question's allowlist, under an answer that lets only some in, as an option to tick. Blocking is the Blocklist's. */
+  const option = (on: ListField) => {
+    const name = t('admin.access.list.allowlist')
     return (
       <ListOption
-        key={`${on}-${blocks}`}
+        key={on}
         name={name}
-        detail={t(blocks ? 'admin.access.list.refusedDetail' : 'admin.access.list.allowlistDetail')}
+        detail={t('admin.access.list.allowlistDetail')}
         count={entries(on).length}
         disabled={busy}
         onClear={() => {
@@ -268,12 +263,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
               value: 'anyone',
               label: t('admin.access.answer.anyone'),
               detail: t('admin.access.answer.anyoneDetail'),
-              content: (
-                <>
-                  <Notice tone="warning">{t('admin.access.anyoneWarning')}</Notice>
-                  {option('signIn', true)}
-                </>
-              ),
+              content: <Notice tone="warning">{t('admin.access.anyoneWarning')}</Notice>,
             },
             { value: 'listed', label: t('admin.access.answer.listed'), detail: t('admin.access.answer.listedDetail'), content: peopleListed },
             {
@@ -288,7 +278,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         >
           {builtInLocked && <p className="text-sm text-destructive">{t('admin.access.locksYouOut', { address: address ?? '' })}</p>}
           {/* Rules no answer describes: their list, under the answers. */}
-          {shown === null && option('signIn', rest?.signIn === true)}
+          {shown === null && rest?.signIn !== true && option('signIn')}
         </AnswerGroup>
 
         <AnswerGroup<AddAnswer>
@@ -296,9 +286,9 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
           value={adds}
           disabled={busy}
           options={[
-            { value: 'any', label: t('admin.access.answer.any'), detail: t('admin.access.answer.anyDetail'), content: option('addAccount', true) },
-            { value: 'organization', label: t('admin.access.answer.ownOnly'), unavailable: noOrganization, content: option('addAccount', false) },
-            { value: 'nothing', label: t('admin.access.answer.nothing'), detail: t('admin.access.answer.nothingDetail'), content: option('addAccount', false) },
+            { value: 'any', label: t('admin.access.answer.any'), detail: t('admin.access.answer.anyDetail') },
+            { value: 'organization', label: t('admin.access.answer.ownOnly'), unavailable: noOrganization, content: option('addAccount') },
+            { value: 'nothing', label: t('admin.access.answer.nothing'), detail: t('admin.access.answer.nothingDetail'), content: option('addAccount') },
           ]}
           onChoose={(answer) => {
             const answered = reanswer(rules, applyAdd(rules, answer), 'addAccount', memory)
@@ -314,7 +304,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
               </Link>
             </p>
           )}
-          {adds === null && option('addAccount', rest?.addAccount === true)}
+          {adds === null && rest?.addAccount !== true && option('addAccount')}
         </AnswerGroup>
       </SettingCard>
     </form>
