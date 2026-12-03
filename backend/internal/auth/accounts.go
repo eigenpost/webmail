@@ -156,7 +156,7 @@ func (s *service) AddAccount(ctx context.Context, userID string, cfg AccountConf
 	if addr, err := config.NormalizeAddress(mailbox); err == nil {
 		mailbox = addr
 	}
-	if err := s.addRefused(ctx, mailbox, ""); err != nil {
+	if err := s.addRefused(ctx, userID, mailbox, ""); err != nil {
 		return AccountSummary{}, err
 	}
 	return s.addAccount(ctx, userID, cfg, true, mailbox)
@@ -174,7 +174,7 @@ func (s *service) AddAccountByAddress(ctx context.Context, userID string, email,
 		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
 	}
 	// The rules come before any resolve or connection.
-	if err := s.addRefused(ctx, addr, ""); err != nil {
+	if err := s.addRefused(ctx, userID, addr, ""); err != nil {
 		return AccountSummary{}, err
 	}
 

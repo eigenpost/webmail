@@ -111,9 +111,9 @@ domain is the domain of the address they signed in with.
   where the rules refuse. Entries are `{match, addAccount}`, `match` as in the rules (`own` only with a bundled
   server); the most specific decides, as in [Which rule decides](#which-rule-decides). `GET` answers every built-in
   (`own` with a bundled server, every service, `*`) in the rules' order, with the patterns in stored order before `*`.
-  A built-in left out takes the rules' `addAccount` for it, so turning a list on starts from the rules.
+  A built-in left out takes the rules' `addAccount` for it as the value is saved, and keeps it after (a later change to the rules doesn't change a stored list). `add: []` is a list too: built-ins from the rules, no patterns.
 - **Where:** adding an account (`403 account_not_allowed`, or `external_account_off` with `service` when a service
-  entry decided), and `addAccount` in `GET /api/v1/auth/options` when signed in, which then follows the person's list.
+  entry decided), and `addAccount` in `GET /api/v1/auth/options` from a request with a session cookie, which then follows that person's list (the cookie only chooses whose list; without a valid one, the rules).
   Sign-in, signing out refused people, and the lock-out check read the rules alone.
 - **`400 invalid_request`**, `field` a path: `domains[i].domain` (not a plain domain, or given twice),
   `domains[i].signInAt[j]` (not an `https://` address with a host alone), `domains[i].add[j]` (as for `rules[i]`).

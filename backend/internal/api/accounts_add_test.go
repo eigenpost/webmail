@@ -39,6 +39,13 @@ type memAccountStore struct {
 	accounts []auth.MailAccount
 }
 
+// GetUserByID answers the one person adding: who adds decides which add
+// list applies.
+func (m *memAccountStore) GetUserByID(_ context.Context, userID string) (auth.User, error) {
+	address := "alice@example.org"
+	return auth.User{ID: userID, SignInAddress: &address}, nil
+}
+
 func (m *memAccountStore) InsertMailAccount(ctx context.Context, a auth.MailAccount) (auth.MailAccount, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -146,8 +153,8 @@ func (l *switchLists) StillSignedIn(ctx context.Context, address string) bool {
 	return l.current().StillSignedIn(ctx, address)
 }
 
-func (l *switchLists) MayAdd(ctx context.Context, address, service string) (bool, string) {
-	return l.current().MayAdd(ctx, address, service)
+func (l *switchLists) MayAdd(ctx context.Context, adder, address, service string) (bool, string) {
+	return l.current().MayAdd(ctx, adder, address, service)
 }
 
 // countingPolicy counts how often a dialer is asked for and used. Hosts in

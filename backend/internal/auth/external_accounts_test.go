@@ -14,6 +14,7 @@ type fakeAccess struct {
 	noAdd    map[string]string // address -> service refusing the add ("" for another rule)
 	signedIn []string
 	services []string
+	adders   []string
 }
 
 func (f *fakeAccess) SignIn(_ context.Context, address, service string) bool {
@@ -30,9 +31,10 @@ func (f *fakeAccess) StillSignedIn(_ context.Context, address string) bool {
 	return !f.noSignIn[address]
 }
 
-func (f *fakeAccess) MayAdd(_ context.Context, address, service string) (bool, string) {
+func (f *fakeAccess) MayAdd(_ context.Context, adder, address, service string) (bool, string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.adders = append(f.adders, adder)
 	f.services = append(f.services, service)
 	by, refused := f.noAdd[address]
 	return !refused, by
@@ -86,7 +88,8 @@ func TestAddAccount_AccessRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	userID := login.Session.UserID
-	svc.access = &fakeAccess{noAdd: map[string]string{"alice@example.org": "yahoo"}}
+	rules := &fakeAccess{noAdd: map[string]string{"alice@example.org": "yahoo"}}
+	svc.access = rules
 	resolvedBefore, connectedBefore := res.calls(), conn.count()
 
 	_, err = svc.AddAccountByAddress(context.Background(), userID, "Alice@example.org", "hunter3")
@@ -97,6 +100,11 @@ func TestAddAccount_AccessRules(t *testing.T) {
 	_, err = svc.AddAccount(context.Background(), userID, sampleAccountConfig())
 	if !errors.As(err, &off) || off.Service != "yahoo" {
 		t.Fatalf("AddAccount error = %v, want yahoo turned off", err)
+	}
+	// Who adds is asked about by the address they signed in with: their
+	// domain may have an add list of its own.
+	if len(rules.adders) != 2 || rules.adders[0] != "alice@example.com" || rules.adders[1] != "alice@example.com" {
+		t.Errorf("adders = %v, want the person's sign-in address", rules.adders)
 	}
 	if res.calls() != resolvedBefore || conn.count() != connectedBefore {
 		t.Errorf("resolved %d, connected %d after the refusals", res.calls()-resolvedBefore, conn.count()-connectedBefore)

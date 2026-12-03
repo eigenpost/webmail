@@ -163,7 +163,7 @@ func TestSettingsFromFileAndDefault(t *testing.T) {
 			`{"match":"service:aol","signIn":false,"addAccount":true},` +
 			`{"match":"service:gmx","signIn":false,"addAccount":true},` +
 			`{"match":"example.com","signIn":true,"addAccount":true},` +
-			`{"match":"*","signIn":false,"addAccount":true}]},"source":"file","fileSet":true}`,
+			`{"match":"*","signIn":false,"addAccount":true}],"domains":[]},"source":"file","fileSet":true}`,
 	}
 	all := f.store.All()
 	if len(all) != len(want) {

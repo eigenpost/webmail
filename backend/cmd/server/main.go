@@ -379,7 +379,7 @@ func main() {
 		// last of each domain is kept, so a restart shows it at once.
 		mailAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewMailAdminHandlers(api.MailAdmin{
 			Auth: authService, Server: bundled.server(), Refresh: resolver.Refresh, Activity: activity, Background: jobs,
-			RoutedElsewhere: routedElsewhere(operatorConfig), Checks: &mailadmin.PostgresChecks{Pool: dbPool},
+			RoutedElsewhere: routedElsewhere(operatorConfig), Checks: &mailadmin.PostgresChecks{Pool: dbPool}, SignInAt: operatorConfig.SignInAt,
 		}))
 		for _, pattern := range api.MailAdminRoutes() {
 			mux.Handle(pattern, mailAdminHandler)

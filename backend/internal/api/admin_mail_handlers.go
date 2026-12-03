@@ -44,6 +44,9 @@ type MailAdmin struct {
 	// Checks keeps each domain's last DNS check past a restart; nil keeps
 	// them in memory only.
 	Checks DomainCheckStore
+	// SignInAt is a domain's own webmail address in force, "" when its
+	// people sign in anywhere. Nil answers "" for every domain.
+	SignInAt func(domain string) string
 }
 
 // DomainCheckStore keeps each domain's last DNS check past a restart;
@@ -313,7 +316,10 @@ func failingAreas(checks []mailadmin.MoxCheck) int {
 func (h *mailAdminHandlers) domainJSON(name string, mailboxes int, disabled bool, catchAll string) map[string]any {
 	out := map[string]any{
 		"domain": name, "ready": nil, "checkedAt": nil, "checking": h.checks.checking(name),
-		"mailboxes": mailboxes, "disabled": disabled, "catchAll": nil,
+		"mailboxes": mailboxes, "disabled": disabled, "catchAll": nil, "signInAt": "",
+	}
+	if h.SignInAt != nil {
+		out["signInAt"] = h.SignInAt(name)
 	}
 	if last, ok := h.checks.last(name); ok {
 		out["ready"], out["checkedAt"] = ready(last.value), last.at.UTC().Format(time.RFC3339)

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"sync"
@@ -485,6 +486,7 @@ type service struct {
 	// bundledSieve is whether the bundled server offers ManageSieve.
 	bundledSieve bool
 	signInAt     SignInAtFinder
+	signInAlso   SignInAlsoFinder
 	// mailer sends Imapio's own mail; webmailFor gives its links' address.
 	mailer     SystemMailer
 	webmailFor WebmailFinder
@@ -561,9 +563,10 @@ type Access interface {
 	// StillSignedIn reports whether someone already signed in with address
 	// may stay: a failed lookup never signs anyone out.
 	StillSignedIn(ctx context.Context, address string) bool
-	// MayAdd reports whether mailbox may be added as another account; when
-	// it may not and an outside service's rule decided, refusedBy names it.
-	MayAdd(ctx context.Context, mailbox, service string) (ok bool, refusedBy string)
+	// MayAdd reports whether mailbox may be added as another account by
+	// someone signed in with adder; when it may not and an outside
+	// service's rule decided, refusedBy names it.
+	MayAdd(ctx context.Context, adder, mailbox, service string) (ok bool, refusedBy string)
 }
 
 // WithAccess sets the rules Login, CompleteTwoFactorLogin, CurrentUser,
@@ -585,14 +588,20 @@ func (s *service) stillSignedIn(ctx context.Context, subject string) bool {
 	return s.access == nil || s.access.StillSignedIn(ctx, subject)
 }
 
-// addRefused is the error for adding mailbox when the rules refuse it, nil
-// when they don't: *ErrExternalAccountOff when an outside service's rule
-// decided, else ErrAccountNotAllowed. service is as for Access.SignIn.
-func (s *service) addRefused(ctx context.Context, mailbox, service string) error {
+// addRefused is the error for userID adding mailbox when the rules, or
+// their domain's own add list, refuse it, nil when they don't:
+// *ErrExternalAccountOff when an outside service's rule decided, else
+// ErrAccountNotAllowed. service is as for Access.SignIn.
+func (s *service) addRefused(ctx context.Context, userID, mailbox, service string) error {
 	if s.access == nil {
 		return nil
 	}
-	ok, by := s.access.MayAdd(ctx, mailbox, service)
+	// Who adds matters: their domain may have a list of its own.
+	user, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("auth: add account: %w", err)
+	}
+	ok, by := s.access.MayAdd(ctx, user.SignInSubject(), mailbox, service)
 	switch {
 	case ok:
 		return nil

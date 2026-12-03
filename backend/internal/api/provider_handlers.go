@@ -78,8 +78,9 @@ type ProviderHandlers struct {
 // here through its sign-in page. *access.Evaluator implements it.
 type ProviderRules interface {
 	// ProviderUses reports whether some address at service may sign in,
-	// and whether some may be added.
-	ProviderUses(ctx context.Context, service string) (signIn, add bool)
+	// and whether some may be added by person, the address of who is signed
+	// in ("" for nobody), whose domain may have an add list of its own.
+	ProviderUses(ctx context.Context, person, service string) (signIn, add bool)
 }
 
 // providerFlow is what the flow cookie carries, sealed: the state, PKCE
@@ -94,7 +95,10 @@ type providerFlow struct {
 	Account  string `json:"a,omitempty"`
 	// User is who started an add, reauth or switch. The session cookie is
 	// SameSite=Strict, so it doesn't come back from the provider.
-	User     string    `json:"u,omitempty"`
+	User string `json:"u,omitempty"`
+	// Person is the address User signed in with: their domain's own add
+	// list, when it has one, decides what they may add.
+	Person   string    `json:"w,omitempty"`
 	Email    string    `json:"e,omitempty"`
 	Host     string    `json:"h"`
 	Redirect string    `json:"r"`
@@ -189,7 +193,7 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/login?error=expired", http.StatusFound)
 			return
 		}
-		flow.User = user.ID
+		flow.User, flow.Person = user.ID, user.SignInSubject()
 		if flow.Intent != intentAdd {
 			account, ok, err := h.ownAccount(r.Context(), user.ID, flow.Account)
 			if err != nil {
@@ -235,7 +239,7 @@ func (h *ProviderHandlers) externalRefusal(ctx context.Context, flow providerFlo
 	if h.External == nil || flow.Intent != intentSignIn && flow.Intent != intentAdd && flow.Intent != intentSwitch {
 		return ""
 	}
-	signIn, add := h.External.ProviderUses(ctx, flow.Provider)
+	signIn, add := h.External.ProviderUses(ctx, flow.Person, flow.Provider)
 	switch flow.Intent {
 	case intentSignIn:
 		if !signIn {

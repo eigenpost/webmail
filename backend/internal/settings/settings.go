@@ -240,7 +240,7 @@ func (s *Store) entry(key string) Entry {
 		// Every rule in force, built-in ones filled in; without stored rules,
 		// those read from the lists and the services' rules, whose newest
 		// source they share.
-		value = accessOf(s.file.AccessRules())
+		value = accessOf(s.file.AccessRules(), s.file.AccessDomains())
 		if !dashboard {
 			older := []string{config.KeySignIn, config.KeyAddAccount, config.KeyExternalAccounts}
 			source = SourceDefault
@@ -274,7 +274,8 @@ func (s *Store) accessFileSet() bool {
 // rules in the order the API shows them. A value that doesn't fit is a
 // *config.SettingError naming the rule.
 func (s *Store) ParseAccess(body []byte) (config.AccessRules, error) {
-	return parseAccess(s.file, body, false)
+	v, err := parseAccess(s.file, body, false)
+	return v.rules, err
 }
 
 // Put checks body as key's new value and, when it fits, keeps it and puts it

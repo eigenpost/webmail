@@ -47,6 +47,7 @@ func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *s
 	all := &adapters{byAddr: map[string]auth.MailAdmin{}}
 	opts := []auth.ServiceOption{
 		auth.WithSignInAddresses(cfg.SignInAt),
+		auth.WithSignInAlsoAt(cfg.SignInAlsoAt),
 		auth.WithMailAdmin(func(domain string) auth.MailAdmin {
 			server, ok := cfg.ServerFor(domain)
 			if !ok || server.Manage == nil {

@@ -31,6 +31,9 @@ type Overrides struct {
 	// decide who may sign in and be added, over the lists and the services'
 	// rules. Nil reads those into rules.
 	Access *AccessRules
+	// AccessDomains are the domains' own lists, stored with Access; read
+	// only while Access is set.
+	AccessDomains []AccessDomain
 }
 
 // AssistantAccess is who may use assistants: the switch and the lists.
@@ -139,6 +142,17 @@ func (o Overrides) clone() Overrides {
 	if o.Access != nil {
 		rules := slices.Clone(*o.Access)
 		o.Access = &rules
+	}
+	if o.AccessDomains != nil {
+		domains := make([]AccessDomain, len(o.AccessDomains))
+		for i, d := range o.AccessDomains {
+			d.SignInAt = slices.Clone(d.SignInAt)
+			if d.Add != nil {
+				d.Add = slices.Clone(d.Add)
+			}
+			domains[i] = d
+		}
+		o.AccessDomains = domains
 	}
 	return o
 }

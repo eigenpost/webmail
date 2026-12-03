@@ -186,11 +186,13 @@ type parsed struct {
 func (s *Store) parse(key string, body []byte, stored bool) (parsed, error) {
 	switch key {
 	case config.KeyAccess:
-		rules, err := parseAccess(s.file, body, stored)
+		v, err := parseAccess(s.file, body, stored)
 		if err != nil {
 			return parsed{}, err
 		}
-		return parsed{value: accessOf(rules), apply: func(o *config.Overrides) { o.Access = &rules }}, nil
+		return parsed{value: accessOf(v.rules, v.domains), apply: func(o *config.Overrides) {
+			o.Access, o.AccessDomains = &v.rules, v.domains
+		}}, nil
 	case config.KeySignIn, config.KeyAddAccount:
 		var v Lists
 		if err := decodeStrict(key, body, &v); err != nil {
@@ -489,9 +491,11 @@ func jsonBool(raw json.RawMessage, field string) (*bool, error) {
 
 func isJSONNull(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("null")) }
 
-// Access is the access rules as the API shows them.
+// Access is the access rules as the API shows them, with the domains' own
+// lists ([] for none).
 type Access struct {
-	Rules []AccessRule `json:"rules"`
+	Rules   []AccessRule   `json:"rules"`
+	Domains []AccessDomain `json:"domains"`
 }
 
 // AccessRule is one rule as the API shows it.
@@ -501,52 +505,145 @@ type AccessRule struct {
 	AddAccount bool   `json:"addAccount"`
 }
 
-func accessOf(rules config.AccessRules) Access {
-	out := Access{Rules: make([]AccessRule, 0, len(rules))}
+// AccessDomain is one domain's own lists as the API shows them. Add is null
+// when the rules decide what its people may add.
+type AccessDomain struct {
+	Domain   string          `json:"domain"`
+	SignInAt []string        `json:"signInAt"`
+	Add      []AccessAddRule `json:"add"`
+}
+
+// AccessAddRule is one entry of a domain's add list.
+type AccessAddRule struct {
+	Match      string `json:"match"`
+	AddAccount bool   `json:"addAccount"`
+}
+
+func accessOf(rules config.AccessRules, domains []config.AccessDomain) Access {
+	out := Access{Rules: make([]AccessRule, 0, len(rules)), Domains: make([]AccessDomain, 0, len(domains))}
 	for _, r := range rules {
 		out.Rules = append(out.Rules, AccessRule{Match: r.Match, SignIn: r.SignIn, AddAccount: r.AddAccount})
+	}
+	for _, d := range domains {
+		v := AccessDomain{Domain: d.Domain, SignInAt: orEmpty(d.SignInAt)}
+		if d.Add != nil {
+			v.Add = make([]AccessAddRule, 0, len(d.Add))
+			for _, r := range d.Add {
+				v.Add = append(v.Add, AccessAddRule{Match: r.Match, AddAccount: r.AddAccount})
+			}
+		}
+		out.Domains = append(out.Domains, v)
 	}
 	return out
 }
 
-// parseAccess reads {rules: [{match, signIn, addAccount}]}, every field
-// required. Stored rules keep working when the bundled server has gone: their
-// own rule is left out, as it covers nothing.
-func parseAccess(file *config.Config, body []byte, stored bool) (config.AccessRules, error) {
+// accessValue is the access setting as read: the rules and the domains'
+// lists.
+type accessValue struct {
+	rules   config.AccessRules
+	domains []config.AccessDomain
+}
+
+// parseAccess reads {rules: [{match, signIn, addAccount}], domains?: [{domain,
+// signInAt?, add?}]}, every field of a rule required. Stored rules keep
+// working when the bundled server has gone: their own rules are left out, as
+// they cover nothing.
+func parseAccess(file *config.Config, body []byte, stored bool) (accessValue, error) {
 	key := config.KeyAccess
 	var v struct {
-		Rules []json.RawMessage `json:"rules"`
+		Rules   []json.RawMessage `json:"rules"`
+		Domains []json.RawMessage `json:"domains"`
 	}
 	if err := decodeStrict(key, body, &v); err != nil {
-		return nil, err
+		return accessValue{}, err
 	}
 	if v.Rules == nil {
-		return nil, &config.SettingError{Key: key, Field: "rules", Reason: "required"}
+		return accessValue{}, &config.SettingError{Key: key, Field: "rules", Reason: "required"}
 	}
 	_, bundled := file.Bundled()
-	in := make([]config.AccessRuleInput, 0, len(v.Rules))
-	for i, raw := range v.Rules {
-		field := fmt.Sprintf("rules[%d]", i)
+	in, err := accessRuleInputs(v.Rules, "rules", stored && !bundled, true)
+	if err != nil {
+		return accessValue{}, err
+	}
+	rules, err := config.NewAccessRules(in, bundled)
+	if err != nil {
+		return accessValue{}, err
+	}
+	domains := make([]config.AccessDomainInput, 0, len(v.Domains))
+	for i, raw := range v.Domains {
+		field := fmt.Sprintf("domains[%d]", i)
+		var d struct {
+			Domain   *string           `json:"domain"`
+			SignInAt []string          `json:"signInAt"`
+			Add      []json.RawMessage `json:"add"`
+		}
+		if err := decodeStrict(key, raw, &d); err != nil {
+			return accessValue{}, fieldError(field, err)
+		}
+		if d.Domain == nil {
+			return accessValue{}, &config.SettingError{Key: key, Field: field + ".domain", Reason: "required"}
+		}
+		one := config.AccessDomainInput{Domain: *d.Domain, SignInAt: d.SignInAt}
+		// A null or missing add leaves d.Add nil: the rules decide.
+		if d.Add != nil {
+			add, err := accessRuleInputs(d.Add, field+".add", stored && !bundled, false)
+			if err != nil {
+				return accessValue{}, err
+			}
+			one.Add = &add
+		}
+		domains = append(domains, one)
+	}
+	checked, err := config.NewAccessDomains(domains, rules, bundled)
+	if err != nil {
+		return accessValue{}, err
+	}
+	return accessValue{rules: rules, domains: checked}, nil
+}
+
+// accessRuleInputs reads rules as sent under field ("rules", or a domain's
+// "domains[i].add"): {match, signIn, addAccount} with signIn true, else
+// {match, addAccount}, every field required. dropOwn leaves out "own", for
+// stored rules whose bundled server has gone.
+func accessRuleInputs(raws []json.RawMessage, field string, dropOwn, signIn bool) ([]config.AccessRuleInput, error) {
+	in := make([]config.AccessRuleInput, 0, len(raws))
+	for i, raw := range raws {
+		f := fmt.Sprintf("%s[%d]", field, i)
 		var r struct {
 			Match      *string `json:"match"`
 			SignIn     *bool   `json:"signIn"`
 			AddAccount *bool   `json:"addAccount"`
 		}
-		if err := decodeStrict(key, raw, &r); err != nil {
-			reason := err.Error()
-			var se *config.SettingError
-			if errors.As(err, &se) {
-				reason = se.Reason
-			}
-			return nil, &config.SettingError{Key: key, Field: field, Reason: reason}
+		if err := decodeStrict(config.KeyAccess, raw, &r); err != nil {
+			return nil, fieldError(f, err)
 		}
-		if r.Match == nil || r.SignIn == nil || r.AddAccount == nil {
-			return nil, &config.SettingError{Key: key, Field: field, Reason: "match, signIn and addAccount are required"}
+		switch {
+		case signIn && (r.Match == nil || r.SignIn == nil || r.AddAccount == nil):
+			return nil, &config.SettingError{Key: config.KeyAccess, Field: f, Reason: "match, signIn and addAccount are required"}
+		case !signIn && r.SignIn != nil:
+			return nil, &config.SettingError{Key: config.KeyAccess, Field: f, Reason: "takes only match and addAccount"}
+		case !signIn && (r.Match == nil || r.AddAccount == nil):
+			return nil, &config.SettingError{Key: config.KeyAccess, Field: f, Reason: "match and addAccount are required"}
 		}
-		if stored && !bundled && *r.Match == config.AccessOwn {
+		if dropOwn && *r.Match == config.AccessOwn {
 			continue
 		}
-		in = append(in, config.AccessRuleInput{Match: *r.Match, SignIn: *r.SignIn, AddAccount: *r.AddAccount})
+		rule := config.AccessRuleInput{Match: *r.Match, AddAccount: *r.AddAccount}
+		if r.SignIn != nil {
+			rule.SignIn = *r.SignIn
+		}
+		in = append(in, rule)
 	}
-	return config.NewAccessRules(in, bundled)
+	return in, nil
+}
+
+// fieldError is err from decoding one part of the access value, naming
+// field.
+func fieldError(field string, err error) error {
+	reason := err.Error()
+	var se *config.SettingError
+	if errors.As(err, &se) {
+		reason = se.Reason
+	}
+	return &config.SettingError{Key: config.KeyAccess, Field: field, Reason: reason}
 }

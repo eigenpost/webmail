@@ -183,7 +183,7 @@ func TestMailAdminDomains(t *testing.T) {
 	}
 
 	// Not checked yet but being checked; its postmaster isn't a mailbox.
-	unchecked := map[string]any{"domain": "example.org", "ready": nil, "checkedAt": nil, "checking": true, "mailboxes": float64(0), "disabled": false, "catchAll": nil}
+	unchecked := map[string]any{"domain": "example.org", "ready": nil, "checkedAt": nil, "checking": true, "mailboxes": float64(0), "disabled": false, "catchAll": nil, "signInAt": ""}
 	waiting := f.expect("GET", "/api/v1/admin/domains/example.org/checks", nil, 200, "")
 	if want := map[string]any{"ready": nil, "checkedAt": nil, "checking": true, "checks": []any{}}; !reflect.DeepEqual(waiting, want) {
 		t.Errorf("checks before the first result = %v", waiting)
@@ -453,5 +453,32 @@ func TestMailAdminDomainRoutedElsewhere(t *testing.T) {
 	}
 	if got := f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, ""); got["routedElsewhere"] != false {
 		t.Errorf("added = %v", got)
+	}
+}
+
+// Each domain names its own webmail address in force, "" when its people
+// sign in anywhere.
+func TestMailAdminDomainsSignInAt(t *testing.T) {
+	f := newMailAdminFixture(t)
+	f.h, f.handler = newMailAdminHandlers(MailAdmin{
+		Auth: f.auth, Server: f.h.Server, Background: t.Context(),
+		SignInAt: func(domain string) string {
+			if domain == "example.org" {
+				return "https://mail.example.org"
+			}
+			return ""
+		},
+	}, time.Now)
+	if added := f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, ""); added["signInAt"] != "https://mail.example.org" {
+		t.Errorf("added = %v", added)
+	}
+	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.net"}, 201, "")
+	got := map[string]any{}
+	for _, d := range f.list("/api/v1/admin/domains") {
+		d := d.(map[string]any)
+		got[d["domain"].(string)] = d["signInAt"]
+	}
+	if got["example.org"] != "https://mail.example.org" || got["example.net"] != "" {
+		t.Errorf("signInAt = %v", got)
 	}
 }

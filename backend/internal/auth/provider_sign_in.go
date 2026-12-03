@@ -224,7 +224,7 @@ func (s *service) AddProviderAccount(ctx context.Context, userID string, p Provi
 	if err != nil {
 		return AccountSummary{}, ErrInvalidCredentials
 	}
-	if err := s.addRefused(ctx, addr, p.Kind); err != nil {
+	if err := s.addRefused(ctx, userID, addr, p.Kind); err != nil {
 		return AccountSummary{}, err
 	}
 	user, err := s.store.GetUserByID(ctx, userID)

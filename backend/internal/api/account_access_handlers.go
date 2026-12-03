@@ -41,10 +41,14 @@ func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, provid
 		}
 		signIn, addAccount := []string{}, []string{}
 		onAdminHost := isAdminHost != nil && isAdminHost(r.Host)
+		person := ""
+		if rules != nil && len(listed) > 0 {
+			person = signedInPerson(r, service)
+		}
 		for _, name := range listed {
 			maySignIn, mayAdd := true, true
 			if rules != nil {
-				maySignIn, mayAdd = rules.ProviderUses(r.Context(), name)
+				maySignIn, mayAdd = rules.ProviderUses(r.Context(), person, name)
 			}
 			if maySignIn && !onAdminHost {
 				signIn = append(signIn, name)
@@ -62,6 +66,23 @@ func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, provid
 	mux.HandleFunc("POST /api/v1/auth/recovery-address/confirm", handleConfirmRecoveryAddress(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/invitations/accept", handleAcceptInvitation(service, secureCookies, trustProxy))
 	return mux
+}
+
+// signedInPerson is the address the session's person signed in with, "" when
+// the request carries no session that is still good. It only chooses whose
+// add list the options follow; nothing is allowed by it.
+func signedInPerson(r *http.Request, service auth.Service) string {
+	c, err := r.Cookie(auth.SessionCookieName)
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	user, err := service.CurrentUser(r.Context(), c.Value)
+	if err != nil {
+		// Answered as to someone signed out, which is what they are to
+		// every other route.
+		return ""
+	}
+	return user.SignInSubject()
 }
 
 func handleGetRecoveryAddress(service auth.Service) http.HandlerFunc {

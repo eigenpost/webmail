@@ -167,13 +167,20 @@ func builtIn(kind accessKind, service string) AccessRule {
 // bundled server, without which "own" is refused. The error is a
 // *SettingError naming "rules[i]".
 func NewAccessRules(rules []AccessRuleInput, bundled bool) (AccessRules, error) {
+	return newAccessRules(rules, bundled, func(i int) string { return fmt.Sprintf("rules[%d]", i) }, builtIn)
+}
+
+// newAccessRules checks rules as sent and puts them in the order the API
+// shows. field names the i-th rule in an error; leftOut is the built-in rule
+// that stands for one not sent.
+func newAccessRules(rules []AccessRuleInput, bundled bool, fieldOf func(i int) string, leftOut func(kind accessKind, service string) AccessRule) (AccessRules, error) {
 	var own *AccessRule
 	var patterns AccessRules
 	services := map[string]AccessRule{}
-	all := builtIn(accessAll, "")
+	all := leftOut(accessAll, "")
 	seen := map[string]bool{}
 	for i, in := range rules {
-		field := fmt.Sprintf("rules[%d]", i)
+		field := fieldOf(i)
 		fail := func(reason string) error {
 			return &SettingError{Key: KeyAccess, Field: field, Reason: reason}
 		}
@@ -222,7 +229,7 @@ func NewAccessRules(rules []AccessRuleInput, bundled bool) (AccessRules, error) 
 	var out AccessRules
 	if bundled {
 		if own == nil {
-			o := builtIn(accessOwn, "")
+			o := leftOut(accessOwn, "")
 			own = &o
 		}
 		out = append(out, *own)
@@ -230,7 +237,7 @@ func NewAccessRules(rules []AccessRuleInput, bundled bool) (AccessRules, error) 
 	for _, name := range ExternalServices {
 		s, ok := services[name]
 		if !ok {
-			s = builtIn(accessService, name)
+			s = leftOut(accessService, name)
 		}
 		out = append(out, s)
 	}
@@ -320,4 +327,156 @@ func (l AccessList) blocksAll() bool { return slices.ContainsFunc(l.block, Patte
 func (l AccessList) listsOn(p Pattern) bool {
 	named := func(q Pattern) bool { return q.text == p.text }
 	return (l.admitsAll() || slices.ContainsFunc(l.allow, named)) && !slices.ContainsFunc(l.block, named) && !l.blocksAll()
+}
+
+// AccessDomain is one domain's own lists, for the people who sign in with
+// an address at it.
+type AccessDomain struct {
+	// Domain is a plain domain, lower-cased.
+	Domain string
+	// SignInAt are webmail addresses where the domain's people may sign in
+	// besides the domain's own, as https://host.
+	SignInAt []string
+	// Add, when not nil, alone decides what the domain's people may add, in
+	// the order the API shows, every built-in rule filled in. Only
+	// AddAccount is read from its rules. Nil leaves adding to the rules.
+	Add AccessRules
+}
+
+// AccessDomainInput is a domain's lists as sent, before they are checked.
+type AccessDomainInput struct {
+	Domain   string
+	SignInAt []string
+	// Add is nil for "the rules decide"; SignIn is not read from its rules.
+	Add *[]AccessRuleInput
+}
+
+// NewAccessDomains checks the domains' lists as sent, beside the rules they
+// are sent with: a built-in entry left out of a domain's add list takes the
+// rules' addAccount for it, so turning a list on starts from the rules.
+// bundled is as for NewAccessRules. The error is a *SettingError naming
+// "domains[i].domain", "domains[i].signInAt[j]" or "domains[i].add[j]".
+func NewAccessDomains(domains []AccessDomainInput, rules AccessRules, bundled bool) ([]AccessDomain, error) {
+	out := make([]AccessDomain, 0, len(domains))
+	seen := map[string]bool{}
+	for i, in := range domains {
+		field := fmt.Sprintf("domains[%d]", i)
+		fail := func(sub, reason string) error {
+			return &SettingError{Key: KeyAccess, Field: field + "." + sub, Reason: reason}
+		}
+		domain, err := plainDomain(in.Domain)
+		if err != nil {
+			return nil, fail("domain", err.Error())
+		}
+		if seen[domain] {
+			return nil, fail("domain", fmt.Sprintf("%q is given twice", domain))
+		}
+		seen[domain] = true
+		d := AccessDomain{Domain: domain, SignInAt: []string{}}
+		for j, a := range in.SignInAt {
+			at, err := NewWebmailAddress(a)
+			if err != nil || !strings.HasPrefix(at, "https://") {
+				return nil, fail(fmt.Sprintf("signInAt[%d]", j), "must be an address like https://mail.example.com")
+			}
+			if !slices.Contains(d.SignInAt, at) {
+				d.SignInAt = append(d.SignInAt, at)
+			}
+		}
+		if in.Add != nil {
+			fromRules := func(kind accessKind, service string) AccessRule {
+				r := builtIn(kind, service)
+				if i := rules.builtInRule(kind, service); i >= 0 {
+					r.AddAccount = rules[i].AddAccount
+				}
+				r.SignIn = false
+				return r
+			}
+			add, err := newAccessRules(*in.Add, bundled, func(j int) string { return fmt.Sprintf("%s.add[%d]", field, j) }, fromRules)
+			if err != nil {
+				return nil, err
+			}
+			for k := range add {
+				add[k].SignIn = false
+			}
+			d.Add = add
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// plainDomain checks a domain named on its own: no "*", not an address.
+func plainDomain(domain string) (string, error) {
+	p, err := ParsePattern(domain)
+	if err != nil {
+		return "", err
+	}
+	if strings.ContainsAny(p.text, "@*") {
+		return "", fmt.Errorf("%q is not a plain domain such as example.com", domain)
+	}
+	return strings.TrimSuffix(p.text, "."), nil
+}
+
+// builtInRule is the position of the built-in rule of kind (for a service,
+// the one naming service), -1 for none.
+func (rs AccessRules) builtInRule(kind accessKind, service string) int {
+	for i, r := range rs {
+		if r.kind == kind && r.service == service {
+			return i
+		}
+	}
+	return -1
+}
+
+// AccessDomains are the domains with lists of their own, in the order they
+// were stored; none without stored access rules. "own" stands in their add
+// lists only with a bundled server.
+func (c *Config) AccessDomains() []AccessDomain {
+	if c == nil {
+		return []AccessDomain{}
+	}
+	o := c.overrides()
+	if o.Access == nil {
+		return []AccessDomain{}
+	}
+	_, bundled := c.Bundled()
+	out := make([]AccessDomain, 0, len(o.AccessDomains))
+	for _, d := range o.AccessDomains {
+		if d.Add != nil && !bundled {
+			d.Add = slices.DeleteFunc(slices.Clone(d.Add), AccessRule.IsOwn)
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// AccessDomain is domain's own lists, false when it has none.
+func (c *Config) AccessDomain(domain string) (AccessDomain, bool) {
+	domain = strings.TrimSuffix(strings.ToLower(domain), ".")
+	for _, d := range c.AccessDomains() {
+		if d.Domain == domain {
+			return d, true
+		}
+	}
+	return AccessDomain{}, false
+}
+
+// SignInAlsoAt are the webmail addresses a domain's people may sign in at
+// besides the one SignInAt names; none when the domain has no lists.
+func (c *Config) SignInAlsoAt(domain string) []string {
+	d, _ := c.AccessDomain(domain)
+	return d.SignInAt
+}
+
+// AddRulesFor are the rules that decide what someone signed in with address
+// may add: their domain's add list when it has one, else nil for the rules.
+func (c *Config) AddRulesFor(address string) AccessRules {
+	addr, err := NormalizeAddress(address)
+	if err != nil {
+		// Not an address (an older IMAP username): no domain to have lists.
+		return nil
+	}
+	_, domain, _ := strings.Cut(addr, "@")
+	d, _ := c.AccessDomain(domain)
+	return d.Add
 }

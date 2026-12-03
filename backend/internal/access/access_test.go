@@ -178,7 +178,7 @@ func TestLookupsOnlyWhenTheyCouldDecide(t *testing.T) {
 		if !e.SignIn(ctx, a, "") {
 			t.Errorf("%s refused with the defaults", a)
 		}
-		if ok, _ := e.MayAdd(ctx, a, ""); !ok {
+		if ok, _ := e.MayAdd(ctx, "", a, ""); !ok {
 			t.Errorf("%s refused adding with the defaults", a)
 		}
 	}
@@ -203,7 +203,7 @@ externalAccounts:
 	if q := mx.questions(); len(q) != 0 {
 		t.Errorf("asked DNS for a sign-in Google's rule allows: %v", q)
 	}
-	if ok, by := e.MayAdd(ctx, "alice@example.com", ""); ok || by != "google" {
+	if ok, by := e.MayAdd(ctx, "", "alice@example.com", ""); ok || by != "google" {
 		t.Errorf("adding a Google domain: %v by %q", ok, by)
 	}
 	if q := mx.questions(); !slices.Equal(q, []string{"example.com"}) {
@@ -231,7 +231,7 @@ func TestFailedLookup(t *testing.T) {
 	if e.SignIn(ctx, "alice@example.com", "") {
 		t.Error("signed in on a failed lookup")
 	}
-	if ok, by := e.MayAdd(ctx, "alice@example.com", ""); ok || by != "" {
+	if ok, by := e.MayAdd(ctx, "", "alice@example.com", ""); ok || by != "" {
 		t.Errorf("adding on a failed lookup: %v by %q", ok, by)
 	}
 	if !e.StillSignedIn(ctx, "alice@example.com") {
@@ -249,7 +249,7 @@ func TestKnownService(t *testing.T) {
 	if !e.SignIn(ctx, "alice@example.com", "microsoft") {
 		t.Error("a Microsoft address proven by its page was refused")
 	}
-	if ok, by := e.MayAdd(ctx, "alice@example.com", "microsoft"); ok || by != "microsoft" {
+	if ok, by := e.MayAdd(ctx, "", "alice@example.com", "microsoft"); ok || by != "microsoft" {
 		t.Errorf("adding: %v by %q", ok, by)
 	}
 	if e.SignIn(ctx, "alice@example.com", "") {
@@ -419,13 +419,13 @@ func TestProviderUses(t *testing.T) {
 		{"a refusing rule", []config.AccessRuleInput{rule("gmail.com", false, false)}, false, false},
 	} {
 		e := Evaluator{Resolver: mx}.WithRules(rules(t, false, append(slices.Clone(off), tc.extra...)...))
-		if signIn, add := e.ProviderUses(ctx, "google"); signIn != tc.signIn || add != tc.add {
+		if signIn, add := e.ProviderUses(ctx, "", "google"); signIn != tc.signIn || add != tc.add {
 			t.Errorf("%s: %v, %v; want %v, %v", tc.name, signIn, add, tc.signIn, tc.add)
 		}
 	}
 	mx.asked = nil
 	e := Evaluator{Resolver: mx}.WithRules(rules(t, false, rule("example.com", true, true)))
-	if signIn, add := e.ProviderUses(ctx, "google"); !signIn || !add {
+	if signIn, add := e.ProviderUses(ctx, "", "google"); !signIn || !add {
 		t.Errorf("google on: %v, %v", signIn, add)
 	}
 	if q := mx.questions(); len(q) != 0 {

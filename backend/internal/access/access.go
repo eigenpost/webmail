@@ -63,15 +63,53 @@ type Evaluator struct {
 	Bundled func(domain string) bool
 
 	// rules, when set, replaces the rules in force, to try rules before
-	// they are kept.
-	rules config.AccessRules
-	tried bool
+	// they are kept; domains, when set, replaces the domains' lists.
+	rules        config.AccessRules
+	tried        bool
+	domains      []config.AccessDomain
+	triedDomains bool
 }
 
 // WithRules is e deciding by rules instead of the rules in force.
 func (e Evaluator) WithRules(rules config.AccessRules) Evaluator {
 	e.rules, e.tried = rules, true
 	return e
+}
+
+// WithDomains is e reading the domains' own lists from domains instead of
+// those in force.
+func (e Evaluator) WithDomains(domains []config.AccessDomain) Evaluator {
+	e.domains, e.triedDomains = domains, true
+	return e
+}
+
+// addRules are the rules deciding what someone signed in with adder may
+// add: their domain's add list when it has one, else the rules.
+func (e Evaluator) addRules(adder string) config.AccessRules {
+	if list, ok := e.domainAdd(adder); ok {
+		return list
+	}
+	return e.current()
+}
+
+// domainAdd is the add list of person's domain, false when it has none.
+func (e Evaluator) domainAdd(person string) (config.AccessRules, bool) {
+	if !e.triedDomains {
+		list := e.Config.AddRulesFor(person)
+		return list, list != nil
+	}
+	addr, err := config.NormalizeAddress(person)
+	if err != nil {
+		return nil, false
+	}
+	_, domain, _ := strings.Cut(addr, "@")
+	domain = strings.TrimSuffix(domain, ".")
+	for _, d := range e.domains {
+		if d.Domain == domain && d.Add != nil {
+			return d.Add, true
+		}
+	}
+	return nil, false
 }
 
 func (e Evaluator) current() config.AccessRules {
@@ -91,7 +129,11 @@ func (e Evaluator) policy() external.Policy {
 // MX, looked up only when no rule more specific covers the address and their
 // rule for use differs from "*"'s. A failed lookup counts as no service.
 func (e Evaluator) Decide(ctx context.Context, address string, use Use, service string) Decision {
-	rules := e.current()
+	return e.decideBy(ctx, e.current(), address, use, service)
+}
+
+// decideBy is Decide by rules: the rules in force, or a domain's add list.
+func (e Evaluator) decideBy(ctx context.Context, rules config.AccessRules, address string, use Use, service string) Decision {
 	all := rules.All()
 	if all < 0 {
 		// No rules at all: nothing refuses.
@@ -166,11 +208,12 @@ func (e Evaluator) StillSignedIn(ctx context.Context, address string) bool {
 	return d.Allowed || d.LookupFailed
 }
 
-// MayAdd reports whether mailbox may be added as another account; when it
-// may not and an outside service's rule decided, refusedBy names it.
-// service is as for SignIn.
-func (e Evaluator) MayAdd(ctx context.Context, mailbox, service string) (ok bool, refusedBy string) {
-	d := e.Decide(ctx, mailbox, Add, service)
+// MayAdd reports whether mailbox may be added as another account by
+// someone signed in with adder: their domain's add list decides when it has
+// one, else the rules. When it may not and an outside service's entry
+// decided, refusedBy names it. service is as for SignIn.
+func (e Evaluator) MayAdd(ctx context.Context, adder, mailbox, service string) (ok bool, refusedBy string) {
+	d := e.decideBy(ctx, e.addRules(adder), mailbox, Add, service)
 	if d.Allowed {
 		return true, ""
 	}
@@ -188,13 +231,24 @@ var sampleDomains = map[string][]string{
 }
 
 // ProviderUses reports whether anyone at service could sign in, and be
-// added, through its sign-in page: its rule allows the use, or a rule of
-// levels 1 to 4 allowing it covers one of the service's domains, by their
-// names or, for a domain rule without "*", by MX. Lookups are made only for
-// a use the service's rule refuses; all of them together take at most
-// external.MXTimeout, and a failed one counts as not the service.
-func (e Evaluator) ProviderUses(ctx context.Context, service string) (signIn, add bool) {
-	rules := e.current()
+// added by person, through its sign-in page. person is the address of who
+// is signed in, "" for nobody: their domain's add list, when it has one,
+// decides adding; the rules decide the rest.
+func (e Evaluator) ProviderUses(ctx context.Context, person, service string) (signIn, add bool) {
+	signIn, add = e.providerUses(ctx, e.current(), service)
+	if list, ok := e.domainAdd(person); person != "" && ok {
+		_, add = e.providerUses(ctx, list, service)
+	}
+	return signIn, add
+}
+
+// providerUses is ProviderUses by rules: a use is on when the service's
+// rule allows it, or a rule of levels 1 to 4 allowing it covers one of the
+// service's domains, by their names or, for a domain rule without "*", by
+// MX. Lookups are made only for a use the service's rule refuses; all of
+// them together take at most external.MXTimeout, and a failed one counts as
+// not the service.
+func (e Evaluator) providerUses(ctx context.Context, rules config.AccessRules, service string) (signIn, add bool) {
 	if i := rules.ServiceRule(service); i >= 0 {
 		signIn, add = rules[i].SignIn, rules[i].AddAccount
 	} else {

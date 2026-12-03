@@ -24,7 +24,7 @@ type switchRules struct {
 	noAdd    map[string]bool
 }
 
-func (s *switchRules) ProviderUses(_ context.Context, service string) (signIn, add bool) {
+func (s *switchRules) ProviderUses(_ context.Context, _, service string) (signIn, add bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return !s.noSignIn[service], !s.noAdd[service]
@@ -282,3 +282,46 @@ var (
 	_ StillSignedIn = access.Evaluator{}
 	_ auth.Access   = access.Evaluator{}
 )
+
+// Signed in, addAccount follows the person's domain list when it has one;
+// signIn, and someone signed out, follow the rules.
+func TestOptionsFollowThePersonsList(t *testing.T) {
+	rules, err := config.NewAccessRules([]config.AccessRuleInput{
+		{Match: "service:google", SignIn: false, AddAccount: false},
+		{Match: "*", SignIn: false, AddAccount: false},
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := []config.AccessRuleInput{{Match: "service:google", AddAccount: true}}
+	domains, err := config.NewAccessDomains([]config.AccessDomainInput{{Domain: "example.net", Add: &add}}, rules, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	people := map[string]string{"token-bob": "bob@example.net", "token-alice": "alice@example.org"}
+	svc := &fakeAuthService{CurrentUserFunc: func(token string) (auth.User, error) {
+		address, ok := people[token]
+		if !ok {
+			return auth.User{}, auth.ErrUnauthenticated
+		}
+		return auth.User{ID: token, SignInAddress: &address}, nil
+	}}
+	handler := NewAccountRecoveryHandlers(svc, false, func() []string { return []string{"google"} },
+		access.Evaluator{}.WithRules(rules).WithDomains(domains), nil)
+	for token, want := range map[string]string{
+		"":              `{"addAccount":[],"forgotPassword":false,"providers":["google"],"signIn":[]}`,
+		"token-unknown": `{"addAccount":[],"forgotPassword":false,"providers":["google"],"signIn":[]}`,
+		"token-alice":   `{"addAccount":[],"forgotPassword":false,"providers":["google"],"signIn":[]}`,
+		"token-bob":     `{"addAccount":["google"],"forgotPassword":false,"providers":["google"],"signIn":[]}`,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "https://mail.example.org/api/v1/auth/options", nil)
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != want {
+			t.Errorf("session %q: %d %s\nwant %s", token, rec.Code, got, want)
+		}
+	}
+}

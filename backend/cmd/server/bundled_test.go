@@ -61,7 +61,7 @@ func TestAccessListsAllowBundledDomains(t *testing.T) {
 			if got := rules.SignIn(context.Background(), tc.address, ""); got != tc.signIn {
 				t.Errorf("SignIn(%q) = %v, want %v", tc.address, got, tc.signIn)
 			}
-			if got, _ := rules.MayAdd(context.Background(), tc.address, ""); got != tc.addAccount {
+			if got, _ := rules.MayAdd(context.Background(), "", tc.address, ""); got != tc.addAccount {
 				t.Errorf("MayAdd(%q) = %v, want %v", tc.address, got, tc.addAccount)
 			}
 		})
