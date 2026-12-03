@@ -1,10 +1,11 @@
 /**
  * Who may use this webmail: one row for this install's own domains, one per outside service, one per address or
- * domain added, then everything else, each with a Sign in and an Add switch. The most specific row covering an
- * address decides, so what a row says is what happens. One Save stores every row.
+ * domain added, then everything else, each choosing Sign in (and be added), Add (only) or Off. Your domains have
+ * no choice: they are who this webmail is for. The most specific row covering an address decides, so what a row
+ * says is what happens. One Save stores every row.
  *
- * "Only your domains can sign in" turns every other row's Sign in off and holds it there; it is read from the rows,
- * never stored. A row whose service can't work without its sign-in page set up (Microsoft) is off and disabled,
+ * "Only your domains can sign in" moves every other row off Sign in and holds it there; it is read from the rows,
+ * never stored. A row whose service can't work without its sign-in page set up (Microsoft) is Off and disabled,
  * saying why, with Set up now; Google works with app passwords meanwhile, so its row only says so. The smaller
  * services fold away while they follow Everything else. A change that would refuse the signed-in administrator
  * names the row that would, and can't be saved.
@@ -17,7 +18,7 @@ import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
 import { Switch } from '@imapio/ui/components/switch'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { AdminLoadError, Disclosure } from '@/sections/admin-shared'
+import { AdminLoadError, Disclosure, Segmented } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { ProviderCard, ProviderUnavailable } from '@/sections/outside-accounts'
@@ -29,7 +30,20 @@ import { useDomains } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
 
-type Use = 'signIn' | 'addAccount'
+/** A row's one choice: Sign in (which also lets it be added), Add only, or Off. */
+type Choice = 'signIn' | 'add' | 'off'
+
+const USES: Record<Choice, Pick<AccessRule, 'signIn' | 'addAccount'>> = {
+  signIn: { signIn: true, addAccount: true },
+  add: { signIn: false, addAccount: true },
+  off: { signIn: false, addAccount: false },
+}
+
+/** What a rule chooses; a stored sign-in without adding, which no choice gives, shows nothing chosen. */
+function choiceOf(rule: AccessRule): Choice | null {
+  if (rule.signIn) return rule.addAccount ? 'signIn' : null
+  return rule.addAccount ? 'add' : 'off'
+}
 
 const serviceMatch = (service: ExternalService) => `service:${service}`
 const isBuiltIn = (match: string) => match === 'own' || match === '*' || match.startsWith('service:')
@@ -97,14 +111,13 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
     if (serverMatch !== null) clearError()
   }
 
-  function turn(match: string, use: Use, on: boolean) {
+  function choose(match: string, choice: Choice) {
     change((previous) => {
-      const before = previous.find((rule) => rule.match === match)
-      const carried = match === '*' && before !== undefined && following
+      const carried = match === '*' && following
       return previous.map((rule) => {
-        if (rule.match === match) return { ...rule, [use]: on }
+        if (rule.match === match) return { ...rule, ...USES[choice] }
         // Folded under "Same as Everything else", the smaller services change with it.
-        if (carried && smaller.some(({ service }) => serviceMatch(service) === rule.match)) return { ...rule, [use]: on }
+        if (carried && smaller.some(({ service }) => serviceMatch(service) === rule.match)) return { ...rule, ...USES[choice] }
         return rule
       })
     })
@@ -112,7 +125,8 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
 
   function chooseOnlyOwn(on: boolean) {
     setOnlyOwn(on)
-    if (on) change((previous) => previous.map((rule) => (rule.match === 'own' ? rule : { ...rule, signIn: false })))
+    // Whoever could sign in can still be added.
+    if (on) change((previous) => previous.map((rule) => (rule.match === 'own' || !rule.signIn ? rule : { ...rule, ...USES.add })))
   }
 
   /** Adds what's typed as a row before Everything else, signing in and adding; anything refused stays to be fixed. */
@@ -165,7 +179,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
       label={label}
       name={label}
       rule={rule}
-      onTurn={(use, on) => turn(rule.match, use, on)}
+      onChoose={(choice) => choose(rule.match, choice)}
       locked={locked === rule.match ? lockedText : null}
       disabled={busy}
       signInHeld={onlyOwn && rule.match !== 'own' ? onlyOwnId : undefined}
@@ -236,11 +250,11 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
         </div>
 
         <div className="flex flex-col">
-          <ColumnHeads />
           {own !== undefined && (
-            <ul className="flex flex-col divide-y border-t">
+            <ul className="flex flex-col divide-y border-y">
               {row(own, t('admin.access.own'), {
                 detail: domains !== null && domains.length > 0 ? <span dir="ltr">{domains.map((entry) => entry.domain).join(', ')}</span> : undefined,
+                fixed: true,
               })}
             </ul>
           )}
@@ -342,22 +356,7 @@ export function AccessCard({ setting, onSaved }: { setting: Setting<AccessSettin
   )
 }
 
-/** The switch columns' widths, shared by the heads and every row so they line up. */
-const CELL = 'flex w-14 shrink-0 flex-col items-center gap-1'
 const ACTION = 'flex w-8 shrink-0 justify-center'
-
-/** Sign in and Add over the switch columns, for the eye; each switch carries its own name. */
-function ColumnHeads() {
-  const t = useT()
-  return (
-    <div aria-hidden="true" className="hidden items-end gap-1 px-4 pb-1.5 text-xs font-medium text-muted-foreground sm:flex">
-      <span className="flex-1" />
-      <span className={CELL}>{t('admin.access.signIn')}</span>
-      <span className={CELL}>{t('admin.access.addAccount')}</span>
-      <span className={ACTION} />
-    </div>
-  )
-}
 
 function Heading({ id, hint, children }: { id?: string; hint?: string; children: ReactNode }) {
   return (
@@ -371,48 +370,40 @@ function Heading({ id, hint, children }: { id?: string; hint?: string; children:
 }
 
 interface RowProps {
-  /** The row's name in words, for its switches' names. */
+  /** The row's name in words, for its choice's name. */
   label: string
   /** The row's name as shown. */
   name: ReactNode
   /** A line under the name: the domains it covers. */
   detail?: ReactNode
   rule: AccessRule
-  onTurn: (use: Use, on: boolean) => void
+  onChoose: (choice: Choice) => void
   /** This row would refuse the signed-in administrator: the line saying so. */
   locked: string | null
   disabled: boolean
-  /** Both switches off and held, by the element that says why (a service that needs its set-up). */
+  /** Off and held, by the element that says why (a service that needs its set-up). */
   held?: string
-  /** Sign in off and held, by the element that says why ("Only your domains can sign in"). */
+  /** Sign in held back, by the element that says why ("Only your domains can sign in"). */
   signInHeld?: string
-  /** After the switches: Remove. */
+  /** Shown, not chosen: your domains. */
+  fixed?: boolean
+  /** After the choice: Remove. */
   action?: ReactNode
   /** Under the row: a provider's sign-in set-up. */
   children?: ReactNode
 }
 
-/** One row: its name and what it covers, its two switches beside it (under it when narrow), and anything it holds. */
-function AccessRow({ label, name, detail, rule, onTurn, locked, disabled, held, signInHeld, action, children }: RowProps) {
+/** One row: its name and what it covers, its choice beside it (under it when narrow), and anything it holds. */
+function AccessRow({ label, name, detail, rule, onChoose, locked, disabled, held, signInHeld, fixed = false, action, children }: RowProps) {
   const t = useT()
   const id = useId()
   const lockedId = `${id}-locked`
-  const cell = (use: Use, heading: string, heldBy: string | undefined) => (
-    <div className={CELL}>
-      {/* For the eye on a narrow screen, where the column heads are gone; the switch is named on its own. */}
-      <span aria-hidden="true" className="text-xs text-muted-foreground sm:hidden">
-        {heading}
-      </span>
-      <Switch
-        checked={heldBy === undefined && rule[use]}
-        disabled={disabled || heldBy !== undefined}
-        aria-label={t('admin.access.switchName', { row: label, use: heading })}
-        aria-invalid={use === 'signIn' && locked !== null}
-        aria-describedby={[heldBy, use === 'signIn' && locked !== null ? lockedId : undefined].filter(Boolean).join(' ') || undefined}
-        onCheckedChange={(on) => onTurn(use, on)}
-      />
-    </div>
-  )
+  const labels: Record<Choice, string> = {
+    signIn: t('admin.access.signIn'),
+    add: t('admin.access.addAccount'),
+    off: t('admin.access.off'),
+  }
+  const choice = held === undefined ? choiceOf(rule) : 'off'
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
@@ -421,8 +412,23 @@ function AccessRow({ label, name, detail, rule, onTurn, locked, disabled, held, 
           {detail !== undefined && <span className="text-xs break-words text-muted-foreground">{detail}</span>}
         </div>
         <div className="flex items-center gap-1">
-          {cell('signIn', t('admin.access.signIn'), held ?? signInHeld)}
-          {cell('addAccount', t('admin.access.addAccount'), held)}
+          {fixed ? (
+            <span className="px-3 text-sm text-muted-foreground">{choice === null ? null : labels[choice]}</span>
+          ) : (
+            <Segmented<Choice>
+              label={label}
+              value={choice}
+              disabled={disabled || held !== undefined}
+              invalid={locked !== null}
+              describedBy={[held ?? signInHeld, locked !== null ? lockedId : undefined].filter(Boolean).join(' ') || undefined}
+              options={(['signIn', 'add', 'off'] as const).map((value) => ({
+                value,
+                label: labels[value],
+                disabled: value === 'signIn' && signInHeld !== undefined,
+              }))}
+              onChange={onChoose}
+            />
+          )}
           <span className={ACTION}>{action}</span>
         </div>
       </div>

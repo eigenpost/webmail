@@ -1013,7 +1013,7 @@
   "admin.access.noOwnDomains": "No domains on this server",
   "admin.access.signIn": "Sign in",
   "admin.access.addAccount": "Add",
-  "admin.access.switchName": "{{row}}: {{use}}",
+  "admin.access.off": "Off",
   "admin.access.locksYouOut": "This would sign you out ({{address}})",
   "admin.access.ownAlready": "Already one of your domains",
   "admin.access.followsEverythingElse": "Same as Everything else",

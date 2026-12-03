@@ -63,8 +63,12 @@ async function open(name: string) {
 }
 
 /** The row named `row`'s Sign in or Add switch. */
-function switchOf(row: string, use: 'Sign in' | 'Add') {
-  return screen.getByRole('switch', { name: `${row}: ${use}` })
+function choiceOf(row: string) {
+  return screen.getByRole('radiogroup', { name: row })
+}
+
+function option(row: string, choice: 'Sign in' | 'Add' | 'Off') {
+  return within(choiceOf(row)).getByRole('radio', { name: choice })
 }
 
 function sent(): AccessSetting {
@@ -79,27 +83,25 @@ describe('Accounts: who may use this webmail', () => {
     vi.mocked(putSetting).mockImplementation(async (_key, value) => ({ value, source: 'dashboard', fileSet: false }) as never)
   })
 
-  it('shows each row with its two switches; Microsoft is held off until set up', async () => {
+  it('shows each row with its choice; your domains have none, and Microsoft is held off until set up', async () => {
     vi.mocked(getSettings).mockResolvedValue({ ...settings(), access: access([{ match: 'alice@example.net', signIn: false, addAccount: true }]) })
     renderPage(<AccountsSection />, '/accounts')
     await screen.findByRole('region', { name: 'Who may use this webmail' })
-    expect(switchOf('Your domains', 'Sign in')).toBeChecked()
-    expect(switchOf('alice@example.net', 'Sign in')).not.toBeChecked()
-    expect(switchOf('alice@example.net', 'Add')).toBeChecked()
-    expect(switchOf('Everything else', 'Add')).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Your domains' })).not.toBeInTheDocument()
+    expect(option('alice@example.net', 'Add')).toHaveAttribute('aria-checked', 'true')
+    expect(option('Everything else', 'Sign in')).toBeInTheDocument()
     await open('Microsoft')
-    const microsoft = switchOf('Microsoft', 'Add')
-    expect(microsoft).not.toBeChecked()
-    expect(microsoft).toHaveAttribute('data-disabled')
-    expect(microsoft).toHaveAccessibleDescription('Needs Microsoft sign-in.')
-    expect(switchOf('Google', 'Add')).toBeChecked()
+    expect(option('Microsoft', 'Off')).toHaveAttribute('aria-checked', 'true')
+    expect(option('Microsoft', 'Add')).toBeDisabled()
+    expect(choiceOf('Microsoft')).toHaveAccessibleDescription('Needs Microsoft sign-in.')
+    expect(option('Google', 'Sign in')).toHaveAttribute('aria-checked', 'true')
   })
 
   it('saves a changed row with every rule', async () => {
     const user = setup()
     renderPage(<AccountsSection />, '/accounts')
     await screen.findByRole('region', { name: 'Who may use this webmail' })
-    await user.click(switchOf('Google', 'Sign in'))
+    await user.click(option('Google', 'Add'))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
     const expected = access().value.rules.map((rule) => (rule.match === 'service:google' ? { ...rule, signIn: false } : rule))
@@ -111,9 +113,9 @@ describe('Accounts: who may use this webmail', () => {
     renderPage(<AccountsSection />, '/accounts')
     await screen.findByRole('region', { name: 'Who may use this webmail' })
     await user.click(screen.getByRole('switch', { name: 'Only your domains can sign in' }))
-    expect(switchOf('Google', 'Sign in')).not.toBeChecked()
-    expect(switchOf('Everything else', 'Sign in')).toHaveAttribute('data-disabled')
-    await user.click(switchOf('Everything else', 'Add'))
+    expect(option('Google', 'Add')).toHaveAttribute('aria-checked', 'true')
+    expect(option('Everything else', 'Sign in')).toBeDisabled()
+    await user.click(option('Everything else', 'Off'))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
     for (const rule of sent().rules) {
@@ -127,7 +129,7 @@ describe('Accounts: who may use this webmail', () => {
     renderPage(<AccountsSection />, '/accounts')
     const field = await screen.findByRole('textbox', { name: 'Add an address or domain' })
     await user.type(field, 'Example.NET{Enter}')
-    expect(switchOf('example.net', 'Sign in')).toBeChecked()
+    expect(option('example.net', 'Sign in')).toHaveAttribute('aria-checked', 'true')
     await user.type(field, 'example.net{Enter}')
     expect(screen.getByRole('alert')).toHaveTextContent('Already in the list')
     await user.clear(field)
@@ -138,7 +140,7 @@ describe('Accounts: who may use this webmail', () => {
     await waitFor(() => expect(putSetting).toHaveBeenCalled())
     expect(sent().rules.map((rule) => rule.match).slice(-2)).toEqual(['example.net', '*'])
     await user.click(screen.getByRole('button', { name: 'Remove example.net' }))
-    expect(screen.queryByRole('switch', { name: 'example.net: Sign in' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'example.net' })).not.toBeInTheDocument()
   })
 
   it('holds a change that would sign the administrator out, naming its row', async () => {
@@ -146,9 +148,9 @@ describe('Accounts: who may use this webmail', () => {
     vi.mocked(listAccounts).mockResolvedValue([{ id: 'a1', imapUsername: ADMIN_ADDRESS, address: ADMIN_ADDRESS, isPrimary: true, credentialStatus: 'ok' }])
     renderPage(<AccountsSection />, '/accounts')
     await screen.findByRole('region', { name: 'Who may use this webmail' })
-    await user.click(switchOf('Your domains', 'Sign in'))
-    const own = switchOf('Your domains', 'Sign in')
-    await waitFor(() => expect(own).toHaveAccessibleDescription(`This would sign you out (${ADMIN_ADDRESS})`))
+    await user.type(screen.getByRole('textbox', { name: 'Add an address or domain' }), `${ADMIN_ADDRESS}{Enter}`)
+    await user.click(option(ADMIN_ADDRESS, 'Off'))
+    await waitFor(() => expect(choiceOf(ADMIN_ADDRESS)).toHaveAccessibleDescription(`This would sign you out (${ADMIN_ADDRESS})`))
     const save = screen.getByRole('button', { name: 'Save' })
     expect(save).toHaveAttribute('aria-disabled', 'true')
     expect(save).toHaveAccessibleDescription('This would sign you out')
