@@ -8,7 +8,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, enterSetupCode, getSession, getSettings, getSetup, handoff, listAccounts, putSetting, setupAdministrator, setupServer } from '@imapio/api'
-import type { OperatorSettings, SetupState } from '@imapio/api/types'
+import type { AccessSetting, OperatorSettings, SetupState } from '@imapio/api/types'
 import { access, currentUrl, externalAccounts, openOn, renderApp } from '@/test-render'
 
 vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
@@ -261,10 +261,9 @@ describe('Setup: the first administrator', () => {
     await user.type(screen.getByLabelText('Repeat password'), 'correct horse')
     await user.click(screen.getByRole('button', { name: 'Create administrator' }))
     await waitFor(() => expect(setupAdministrator).toHaveBeenCalledWith('alice@example.org', 'correct horse'))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Who can sign in' })).toBeInTheDocument()
-    // The administrator's own domain is allowed to start with; the blocked entries already set stay.
-    expect(await screen.findByRole('region', { name: 'Allow' })).toHaveTextContent('example.org')
-    expect(screen.getByRole('region', { name: 'Block' })).toHaveTextContent('spam.example.com')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Purpose' })).toBeInTheDocument()
+    // Nothing chosen yet starts on the narrower answer.
+    expect(await screen.findByRole('radio', { name: /Mail for your organization/ })).toBeChecked()
   })
 
   it('catches passwords that differ, focus on the repeat', async () => {
@@ -280,14 +279,40 @@ describe('Setup: the first administrator', () => {
   })
 })
 
-describe('Setup: who may sign in', () => {
-  it('saves the allow list, starting with the administrator’s domain', async () => {
+describe('Setup: what the server is for', () => {
+  const ruleFor = (match: string) => (vi.mocked(putSetting).mock.calls[0]?.[1] as AccessSetting).rules.find((rule) => rule.match === match)
+
+  it('lets the organization sign in, and no one else', async () => {
     const user = setup()
     needsSetup('signin')
     renderApp('/')
     await user.click(await screen.findByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('signIn', { allow: ['example.org'], block: ['spam.example.com'] }))
+    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('access', expect.anything()))
+    expect(ruleFor('own')?.signIn).toBe(true)
+    expect(ruleFor('*')?.signIn).toBe(false)
     expect(await screen.findByRole('heading', { level: 1, name: 'Admin app addresses' })).toBeInTheDocument()
+  })
+
+  it('lets anyone sign in for a webmail of any mail account', async () => {
+    const user = setup()
+    needsSetup('signin')
+    renderApp('/')
+    await user.click(await screen.findByRole('radio', { name: /A webmail for any mail account/ }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('access', expect.anything()))
+    expect(ruleFor('*')?.signIn).toBe(true)
+  })
+
+  it('names the administrator’s domain before someone else’s mail server', async () => {
+    const user = setup()
+    needsSetup('signin', { bundled: false })
+    vi.mocked(getSettings).mockResolvedValue(settings({ access: { ...access(), value: { ...access().value, rules: access().value.rules.filter((rule) => rule.match !== 'own') } } }))
+    renderApp('/')
+    await user.click(await screen.findByRole('radio', { name: /Mail at example\.org/ }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('access', expect.anything()))
+    expect(ruleFor('example.org')?.signIn).toBe(true)
+    expect(ruleFor('*')?.signIn).toBe(false)
   })
 })
 
