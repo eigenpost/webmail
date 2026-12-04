@@ -58,7 +58,17 @@ import { whileDragging } from '@/lib/drag-cancel'
 import { useT } from '@/i18n'
 import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
-import { folderDisplayName, folderIgnoresReadState, folderListsRecipients, folderRole, holdsSpam, inboxFolderName, junkFolderName } from '@/lib/folder-role'
+import {
+  folderDisplayName,
+  folderIgnoresReadState,
+  folderListsRecipients,
+  folderRole,
+  holdsSpam,
+  inboxFolderName,
+  junkFolderName,
+  rejectsFolder,
+} from '@/lib/folder-role'
+import { mailPath } from '@/lib/mail-route'
 import { openMessageWindow } from '@/lib/read-window'
 import { cancelPrefetch, prefetchFirstPage } from '@/lib/mail-cache/prefetch'
 import { readFirstPage, saveFirstPage } from '@/lib/mail-cache/store'
@@ -69,7 +79,7 @@ import {
   cantUndo,
   describeUndo,
   displayFolderName,
-  isComposeOnlyFolder,
+  refusesMovedMail,
   isMoveKind,
   orderBySendAt,
 } from './helpers'
@@ -170,6 +180,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     conversations = false,
     ownAddresses,
     onRowDrag,
+    onSelectFolder,
   },
   ref,
 ) {
@@ -1252,7 +1263,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * filed in (Move to's own list). */
   function canDropOn(target: Folder): boolean {
     const drag = dragging.current
-    if (drag === null || isComposeOnlyFolder(target) || target.attributes.includes('\\Noselect')) return false
+    if (drag === null || refusesMovedMail(target) || target.attributes.includes('\\Noselect')) return false
     return target.name !== (drag.kind === 'row' ? drag.rowFolder : folder)
   }
 
@@ -1316,8 +1327,27 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     return unread > 0 ? { value: unread, label: t('shell.folderList.unread', { folder: label, count: unread }) } : undefined
   })()
 
+  // Rejects is shown as Refused inside Spam: a row at the top of Spam opens it (its total, since
+  // nothing there is ever counted as unread), and its title leads back to Spam.
+  const rejects = rejectsFolder(folders, specialFolders)
+  const folderLink = (name: string) => ({
+    href: mailPath(name),
+    onOpen: () => {
+      if (onSelectFolder) onSelectFolder(name)
+      else void navigate(mailPath(name))
+    },
+  })
+  const refusedRow =
+    folder !== null && folder === spamFolder && rejects !== null && rejects.exists > 0 && !hasActiveSearch
+      ? { label: folderDisplayName(rejects.name, 'rejects'), count: rejects.exists, ...folderLink(rejects.name) }
+      : undefined
+  const parentFolder =
+    folder !== null && rejects !== null && folder === rejects.name && spamFolder !== null
+      ? { label: displayFolderName(spamFolder, folders), ...folderLink(spamFolder) }
+      : undefined
+
   const moveDestinations = (folders ?? []).filter(
-    (candidate) => candidate.name !== folder && !isComposeOnlyFolder(candidate),
+    (candidate) => candidate.name !== folder && !refusesMovedMail(candidate),
   )
 
   const bulkModeActive = selection.size > 0
@@ -1516,6 +1546,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         <MessageListHeader
           folder={folder}
           folderLabel={displayFolderName(folder, folders)}
+          parent={parentFolder}
           liveReconnecting={liveReconnecting}
           menuButton={menuButton}
           selectionBar={selectionBar}
@@ -1554,6 +1585,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         specialFolders={specialFolders}
         onSelectMessage={selectMessage}
         listRows={listOrdered}
+        refused={refusedRow}
+        folderLabelOf={(name) => displayFolderName(name, folders)}
         ownAddresses={ownAddresses}
         hasMore={list.pages.hasMore}
         loading={(grouped ? convLoading : loading) || list.pages.loading}

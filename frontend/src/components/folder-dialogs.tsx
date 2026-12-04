@@ -282,7 +282,9 @@ export function useFolderDialogs({
           candidate.name !== current &&
           !candidate.name.startsWith(inside) &&
           candidate.delimiter === folder.delimiter &&
-          holdsSubfolders(candidate),
+          holdsSubfolders(candidate) &&
+          // Rejects shows only as Refused inside Spam, never as a place to file.
+          folderRole(candidate.name, candidate.attributes) !== 'rejects',
       )
       .map((candidate) => ({ name: candidate.name, label: pathLabel(candidate) }))
     return current === '' ? targets : [{ name: '', label: t('shell.folderDialogs.topLevel') }, ...targets]

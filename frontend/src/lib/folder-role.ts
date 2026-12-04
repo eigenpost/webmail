@@ -1,7 +1,8 @@
 /** A folder's role: its special-use attribute (RFC 6154), else a guess from its name
  * (many servers, Greenmail included, report no attributes). `null` is a folder of the
  * person's own. Rejects has no attribute or telling name: only the server's
- * `specialFolders.rejects` names it, so callers that show it pass that name. */
+ * `specialFolders.rejects` names it, so `useFolders` marks it in the list it returns
+ * (`REJECTS_MARK`), and callers holding a list from elsewhere pass that name. */
 import { t, type TranslationKey } from '@/i18n'
 import type { Folder, SpecialFolders } from '@imapio/api/types'
 
@@ -16,6 +17,7 @@ export type FolderRole =
   | 'all'
   | 'flagged'
   | 'rejects'
+  | 'reports'
 
 const SPECIAL_USE: Record<string, FolderRole> = {
   '\\Sent': 'sent',
@@ -27,8 +29,35 @@ const SPECIAL_USE: Record<string, FolderRole> = {
   '\\Flagged': 'flagged',
 }
 
+/** Not IMAP attributes: the marks `markServerFolders` puts on the bundled server's Rejects folder
+ * and its DMARC/TLS report folders, so every lookup through a folder's attributes finds their
+ * roles. Never sent to the server. */
+export const REJECTS_MARK = 'imapio:rejects'
+export const REPORTS_MARK = 'imapio:reports'
+
+/** `folders` with the server's Rejects folder (`specialFolders.rejects`) and report folders
+ * (`specialFolders.reports`) marked. */
+export function markServerFolders(folders: Folder[], specialFolders: SpecialFolders | null): Folder[] {
+  const rejects = specialFolders?.rejects ?? null
+  const reports = specialFolders?.reports ?? []
+  if (rejects === null && reports.length === 0) return folders
+  return folders.map((folder) => {
+    const mark = folder.name === rejects ? REJECTS_MARK : reports.includes(folder.name) ? REPORTS_MARK : null
+    return mark === null || folder.attributes.includes(mark) ? folder : { ...folder, attributes: [...folder.attributes, mark] }
+  })
+}
+
+/** The Rejects folder in `folders` that Spam shows as its Refused row: named by the server and
+ * listed. `null` when the account has none. */
+export function rejectsFolder(folders: Folder[] | null | undefined, specialFolders: SpecialFolders | null | undefined): Folder | null {
+  const rejects = specialFolders?.rejects ?? null
+  if (rejects === null) return null
+  return folders?.find((folder) => folder.name === rejects) ?? null
+}
+
 export function folderRole(name: string, attributes: string[], rejects: string | null = null): FolderRole | null {
-  if (rejects !== null && name === rejects) return 'rejects'
+  if ((rejects !== null && name === rejects) || attributes.includes(REJECTS_MARK)) return 'rejects'
+  if (attributes.includes(REPORTS_MARK)) return 'reports'
   for (const attribute of attributes) {
     const role = SPECIAL_USE[attribute]
     if (role) return role
@@ -52,11 +81,14 @@ const ROLE_ORDER: FolderRole[] = ['inbox', 'drafts', 'scheduled', 'sent', 'archi
 
 /** The order people expect, which the server's own (often alphabetical) one isn't:
  * special folders first, by role; then the person's own, in `order` (theirs, from a drag
- * or Move up/down), and any `order` doesn't name last, as the server lists them. */
+ * or Move up/down), and any `order` doesn't name last, as the server lists them; then the
+ * server's report folders. */
 export function sortFolders(folders: Folder[], order: readonly string[] | null = null, rejects: string | null = null): Folder[] {
   const own = ROLE_ORDER.length
   const rank = (folder: Folder) => {
     const role = folderRole(folder.name, folder.attributes, rejects)
+    // The server's report folders come after the person's own, in the server's order.
+    if (role === 'reports') return own + 1
     return role === null ? own : ROLE_ORDER.indexOf(role)
   }
   const place = new Map(order?.map((name, index) => [name, index]))
@@ -73,7 +105,8 @@ export function isOwnFolder(folder: Folder, rejects: string | null = null): bool
   return folderRole(folder.name, folder.attributes, rejects) === null
 }
 
-const DISPLAY_NAMES: Record<FolderRole, TranslationKey> = {
+// Report folders keep the name the server gave them.
+const DISPLAY_NAMES: Record<Exclude<FolderRole, 'reports'>, TranslationKey> = {
   inbox: 'reading.folder.inbox',
   sent: 'reading.folder.sent',
   drafts: 'reading.folder.drafts',
@@ -90,7 +123,7 @@ const DISPLAY_NAMES: Record<FolderRole, TranslationKey> = {
 /** The name shown for a folder: a special folder's name in the active language, else the
  * last segment of its path ("Projects/2026" → "2026"). The server name stays the key. */
 export function folderDisplayName(name: string, role: FolderRole | null): string {
-  if (role) return t(DISPLAY_NAMES[role])
+  if (role && role !== 'reports') return t(DISPLAY_NAMES[role])
   return name.split(/[/.]/).pop() || name
 }
 

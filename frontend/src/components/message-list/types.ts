@@ -62,6 +62,9 @@ export interface MessageListProps {
   /** A single row's drag began (its row) or ended (`null`), so the reading area can offer
    * to open it beside what is there. A drag of the ticked rows reports nothing. */
   onRowDrag?: (row: ListRow | null) => void
+  /** Opens another folder: Refused from Spam, and Spam back from Refused. Without it the two are
+   * plain links. */
+  onSelectFolder?: (folder: string) => void
 }
 
 /** Imperative escape hatch so `App.tsx` can keep this component's own accumulated

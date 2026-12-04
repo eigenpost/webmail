@@ -1,8 +1,9 @@
 /**
- * Settings → Junk: how strict the bundled mail server's junk filter is for one account, and
- * whether the mail it refuses stays in Rejects. The account is picked as in Filters and
- * Auto-reply: the shown mailbox's account, else the primary. Only the bundled server has these
- * settings; on any other the section stays, disabled, with that reason, so people learn it exists.
+ * Settings → Junk: how strict the bundled mail server's junk filter is for one account, whether
+ * it keeps a copy of the mail it refuses (in Refused: the Rejects folder, shown inside Spam), and
+ * whether Refused is never emptied. The account is picked as in Filters and Auto-reply: the
+ * shown mailbox's account, else the primary. Only the bundled server has these settings; on any
+ * other the section stays, disabled, with that reason, so people learn it exists.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { AnswerGroup } from '@imapio/ui/components/answer-group'
@@ -13,6 +14,7 @@ import { Skeleton } from '@imapio/ui/components/skeleton'
 import { Switch } from '@imapio/ui/components/switch'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
+import { cn } from '@imapio/ui/lib/utils'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useOffline, useOfflineReason } from '@/context/connection-context'
@@ -153,18 +155,23 @@ function JunkForm({ accountId, initial, onSaved, unavailableReason }: JunkFormPr
   const offlineReason = useOfflineReason()
   const id = useId()
   const [filter, setFilter] = useState<JunkFilter | null>(initial?.filter ?? null)
+  const [keepRefused, setKeepRefused] = useState(initial?.keepRefused ?? false)
   const [keepRejects, setKeepRejects] = useState(initial?.keepRejects ?? false)
   const [pending, setPending] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const off = unavailableReason !== undefined
   // Save waits for a change from what the server holds.
-  const changed = filter !== null && (initial === null || filter !== initial.filter || keepRejects !== initial.keepRejects)
+  // Without copies the server ignores Never empty and reads it as off, so it is compared and sent so.
+  const neverEmpty = keepRefused && keepRejects
+  const changed =
+    filter !== null &&
+    (initial === null || filter !== initial.filter || keepRefused !== initial.keepRefused || neverEmpty !== initial.keepRejects)
   const reasonId = `${id}-reason`
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (pending || off || filter === null) return
-    const settings: JunkSettings = { filter, keepRejects }
+    const settings: JunkSettings = { filter, keepRefused, keepRejects: neverEmpty }
     setPending(true)
     setFormError(null)
     try {
@@ -201,20 +208,34 @@ function JunkForm({ accountId, initial, onSaved, unavailableReason }: JunkFormPr
           onChoose={setFilter}
         />
 
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-3">
           <div className="flex items-center gap-2">
-            <Switch
-              id={`${id}-keep`}
-              checked={keepRejects}
-              disabled={off}
-              aria-describedby={`${id}-keep-detail`}
-              onCheckedChange={setKeepRejects}
-            />
-            <Label htmlFor={`${id}-keep`}>{t('settings.junk.keepRejects')}</Label>
+            <Switch id={`${id}-copy`} checked={keepRefused} disabled={off} onCheckedChange={setKeepRefused} />
+            <Label htmlFor={`${id}-copy`}>{t('settings.junk.keepRefused')}</Label>
           </div>
-          <p id={`${id}-keep-detail`} className="ps-10 text-[0.8rem] text-muted-foreground">
-            {t('settings.junk.neverRemoved')}
-          </p>
+          <div className="flex items-start gap-2">
+            <UnavailableIf reason={!off && !keepRefused ? t('settings.junk.noCopies') : undefined}>
+              <Switch
+                id={`${id}-keep`}
+                checked={neverEmpty}
+                disabled={off}
+                onCheckedChange={(on) => {
+                  if (keepRefused) setKeepRejects(on)
+                }}
+              />
+            </UnavailableIf>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <Label htmlFor={`${id}-keep`} className={cn(!keepRefused && 'text-muted-foreground')}>
+                {t('settings.junk.keepRejects')}
+              </Label>
+              {/* The reason is also on the switch for screen readers, so the line itself is hidden from them. */}
+              {!off && !keepRefused && (
+                <span aria-hidden className="text-[0.8rem] text-muted-foreground">
+                  {t('settings.junk.noCopies')}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
         {formError && (

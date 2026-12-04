@@ -20,6 +20,7 @@ import { useOfflineReason } from '@/context/connection-context'
 import { useFolders } from '@/hooks/use-folders'
 import { useT, type TranslationKey } from '@/i18n'
 import { ApiError } from '@/lib/api'
+import { folderRole } from '@/lib/folder-role'
 import type {
   Action,
   ActionType,
@@ -93,10 +94,13 @@ export function FilterRuleDialog({
   )
 }
 
-/** Folders mail can be filed into: not the ones that only hold other folders. */
+/** Folders mail can be filed into: not the ones that only hold other folders, nor Rejects, which
+ * only the server files into (it shows as Refused inside Spam). */
 function fileableFolders(folders: Folder[] | null): Folder[] {
   return (folders ?? []).filter(
-    (folder) => !folder.attributes.some((attr) => /^\\(noselect|nonexistent)$/i.test(attr)),
+    (folder) =>
+      !folder.attributes.some((attr) => /^\\(noselect|nonexistent)$/i.test(attr)) &&
+      folderRole(folder.name, folder.attributes) !== 'rejects',
   )
 }
 

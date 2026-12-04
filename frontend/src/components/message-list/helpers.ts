@@ -63,6 +63,12 @@ export function isComposeOnlyFolder(candidate: Folder): boolean {
   return role === 'sent' || role === 'drafts' || role === 'scheduled'
 }
 
+/** Folders Move to and a drag never offer: Sent, Drafts and Scheduled (`isComposeOnlyFolder`),
+ * and Rejects, which only the server files into and which shows as Refused inside Spam. */
+export function refusesMovedMail(candidate: Folder): boolean {
+  return isComposeOnlyFolder(candidate) || folderRole(candidate.name, candidate.attributes) === 'rejects'
+}
+
 /** The name shown for the folder called `name`: its role from its attributes in `folders`
  * when listed there, else from the name alone. The server name stays the key. */
 export function displayFolderName(name: string, folders?: Folder[] | null): string {

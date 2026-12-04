@@ -73,7 +73,7 @@ import {
   describeMuteFailures,
   cantUndo,
   describeMove,
-  isComposeOnlyFolder,
+  refusesMovedMail,
 } from '@/components/message-list/helpers'
 import { rowKey } from '@/components/message-list/list-state'
 import type { MoveKind } from '@/components/message-list/types'
@@ -946,7 +946,7 @@ export function ConversationView({
 
   const moveDestinations = (from: string) =>
     (folders ?? [])
-      .filter((candidate) => candidate.name !== from && !isComposeOnlyFolder(candidate))
+      .filter((candidate) => candidate.name !== from && !refusesMovedMail(candidate))
       .map((candidate) => ({
         value: candidate.name,
         label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),

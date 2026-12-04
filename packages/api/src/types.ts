@@ -30,6 +30,10 @@ export interface SpecialFolders {
   /** On the bundled mail server, the folder it sets refused mail aside in, treated like Spam;
    * `null` elsewhere. Absent from a folder list cached before the server sent it. */
   rejects?: string | null
+  /** On the bundled mail server, the folders it files DMARC and TLS reports in: no unread count,
+   * never notified, listed after the person's own folders. `[]` elsewhere; absent from a folder
+   * list cached before the server sent it. */
+  reports?: string[]
 }
 
 /** Mirrors `GET .../folders`'s full `200 OK` response shape. */
@@ -617,7 +621,10 @@ export type JunkFilter = 'off' | 'normal' | 'strict'
 /** `GET`/`PUT /api/v1/accounts/{accountID}/junk`, on the bundled mail server only. */
 export interface JunkSettings {
   filter: JunkFilter
-  /** Refused mail stays in Rejects instead of being removed after a while. */
+  /** The server keeps a copy of the mail it refuses, in Rejects; off by default. */
+  keepRefused: boolean
+  /** Refused mail stays in Rejects instead of being removed after a while. Ignored, and read as
+   * false, while `keepRefused` is off. */
   keepRejects: boolean
 }
 

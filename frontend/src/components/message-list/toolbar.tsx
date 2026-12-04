@@ -4,6 +4,7 @@ import type { ReactNode, Ref } from 'react'
 import {
   ArchiveIcon,
   CheckCheckIcon,
+  ChevronRightIcon,
   ArchiveRestoreIcon,
   BellIcon,
   BellOffIcon,
@@ -48,6 +49,7 @@ import { PaneBottomBar, ToolbarIconButton } from '@/components/pane-toolbar'
 import { paneCommand, type PaneAction } from '@/components/pane-action'
 import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@imapio/ui/components/unavailable'
 import type { BulkActionKind } from './types'
+import type { FolderLink } from './list'
 
 /** Read, flag, spam and move stay out while the bar is narrow. */
 const SHOWN_WHEN_ROOMY = 'hidden @min-[22rem]:inline-flex'
@@ -496,6 +498,9 @@ export interface MessageListHeaderProps {
   folderLabel: string
   /** The server name, shown as the title's tooltip when it differs. */
   folder: string
+  /** The folder this one is shown inside (Spam, for Refused): the title reads "Spam › Refused",
+   * "Spam" a link back. */
+  parent?: FolderLink
   liveReconnecting?: boolean
   /** The phone's menu button, before the title. */
   menuButton?: ReactNode
@@ -529,6 +534,7 @@ export interface MessageListHeaderProps {
 export function MessageListHeader({
   folderLabel,
   folder,
+  parent,
   liveReconnecting,
   menuButton,
   selectionBar,
@@ -566,6 +572,22 @@ export function MessageListHeader({
             >
               {/* With a number the heading is read as the folder list reads the folder, "Inbox,
                   77 unread": the visible name and number stand aside for that phrase. */}
+              {parent && (
+                <>
+                  <a
+                    href={parent.href}
+                    onClick={(event) => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                      event.preventDefault()
+                      parent.onOpen()
+                    }}
+                    className="-mx-1 shrink-0 self-center rounded-sm px-1 font-normal text-muted-foreground outline-ring hover:text-foreground focus-visible:outline-2 pointer-coarse:py-3"
+                  >
+                    {parent.label}
+                  </a>
+                  <ChevronRightIcon className="size-3.5 shrink-0 self-center text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
+                </>
+              )}
               <span className="truncate" aria-hidden={count === undefined ? undefined : true}>
                 {folderLabel}
               </span>

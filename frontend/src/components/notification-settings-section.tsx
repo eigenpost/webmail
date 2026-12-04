@@ -43,12 +43,12 @@ const MAX_NOTIFY_FOLDERS = 100
 const COLLECTIONS = new Set(['\\all', '\\flagged', '\\important'])
 
 /** Folders whose mail never notifies, and folders that can't hold mail. `rejects` is the
- * server's Rejects folder, which never notifies, as Spam. */
+ * server's Rejects folder, which never notifies, as Spam; its report folders never notify either. */
 function offered(folder: Folder, rejects: string | null): boolean {
   const attributes = folder.attributes.map((a) => a.toLowerCase())
   if (attributes.some((a) => a === '\\noselect' || a === '\\nonexistent' || COLLECTIONS.has(a))) return false
   const role = folderRole(folder.name, folder.attributes, rejects)
-  return role !== 'junk' && role !== 'rejects' && role !== 'trash' && role !== 'sent' && role !== 'drafts' && role !== 'scheduled'
+  return role !== 'junk' && role !== 'rejects' && role !== 'reports' && role !== 'trash' && role !== 'sent' && role !== 'drafts' && role !== 'scheduled'
 }
 
 function sameFolder(a: string, b: string): boolean {

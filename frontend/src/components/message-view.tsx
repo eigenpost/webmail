@@ -55,7 +55,7 @@ import {
   describeActionError,
   cantUndo,
   describeMove,
-  isComposeOnlyFolder,
+  refusesMovedMail,
   markOneSpam,
 } from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
@@ -546,7 +546,7 @@ export function MessageView({
   // The keys act while the message shows, nothing is ticked and nothing is in flight.
   const acts = showing && !listSelecting && !actionPending
   const moveDestinations = (folders ?? [])
-    .filter((candidate) => candidate.name !== currentFolder && !isComposeOnlyFolder(candidate))
+    .filter((candidate) => candidate.name !== currentFolder && !refusesMovedMail(candidate))
     .map((candidate) => ({
       value: candidate.name,
       label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),

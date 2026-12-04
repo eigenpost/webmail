@@ -1721,6 +1721,7 @@ function MailboxView({
                 onSelectionSizeChanged={handleSelectionSizeChanged}
                 conversations={listGroups}
                 ownAddresses={ownAddresses}
+                onSelectFolder={handleSelectFolder}
                 onRowDrag={(row) => {
                   setRowDrag(row)
                   setRowTarget(null)

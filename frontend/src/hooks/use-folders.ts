@@ -30,7 +30,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { listFolders } from '@/lib/api'
 import type { Folder, SpecialFolders } from '@imapio/api/types'
 import { ApiError } from '@/lib/api'
-import { sortFolders } from '@/lib/folder-role'
+import { markServerFolders, sortFolders } from '@/lib/folder-role'
 import { folderOrderOf } from '@/lib/preferences'
 import { PreferencesContext } from '@/context/preferences-context'
 import { readFolders, saveFolders } from '@/lib/mail-cache/store'
@@ -168,7 +168,12 @@ export function useFolders(accountId: string): UseFoldersResult {
   const preferences = useContext(PreferencesContext)
   const order = preferences && accountId ? folderOrderOf(preferences.preferences, accountId) : null
   const rejects = specialFolders?.rejects ?? null
-  const ordered = useMemo(() => (data === null ? null : sortFolders(data, order, rejects)), [data, order, rejects])
+  // Rejects (shown as Refused, inside Spam) and the report folders (no unread count, after the
+  // person's own) are marked, so their roles hold wherever this list goes.
+  const ordered = useMemo(
+    () => (data === null ? null : sortFolders(markServerFolders(data, specialFolders), order, rejects)),
+    [data, specialFolders, order, rejects],
+  )
 
   if (!accountId) {
     return {
