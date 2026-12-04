@@ -706,7 +706,6 @@
   "admin.settings.assistants.question": "Wer darf Assistenten verbinden?",
   "admin.settings.assistants.listedDetail": "Nur die aufgeführten Adressen und Domains.",
   "admin.settings.assistants.noOneDetail": "Verbundene Assistenten werden abgewiesen, nicht entfernt.",
-  "admin.settings.assistants.blocklistDetail": "Adressen und Domains, die in jedem Fall abgewiesen werden.",
   "admin.settings.assistants.placeholder": "Domain oder Adresse",
   "admin.settings.assistants.addTo": "{{list}}: Domain oder Adresse",
   "admin.settings.assistants.anyone": "Alle, die sich anmelden können",

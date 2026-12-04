@@ -30,7 +30,7 @@ import { EndpointFields } from '@/server-fields'
 import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { adminErrorText } from '@/use-admin'
-import { AnswerGroup, EntryField, EntryList, LeaveGuard, ListOption } from '@/sections/access-rows'
+import { AnswerGroup, EntryField, EntryList, LeaveGuard } from '@/sections/access-rows'
 import { matchEntry } from '@/access-entries'
 import { entryChoices } from '@/access-rules'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
@@ -175,8 +175,8 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
 type AssistantsAnswer = 'anyone' | 'listed' | 'off'
 
 /**
- * Who can connect an assistant, asked as Access asks who can sign in: anyone who can sign in, an allowlist, or no one,
- * with a blocklist to tick while assistants are on. Turning them off refuses connected assistants but keeps them.
+ * Who can connect an assistant, asked as Access asks who can sign in: anyone who can sign in, an allowlist, or no one.
+ * Turning them off refuses connected assistants but keeps them. Who can't sign in at all is the Blocklist page's.
  */
 function AssistantsCard({
   setting,
@@ -192,7 +192,7 @@ function AssistantsCard({
   const [only, setOnly] = useState(setting.value.allow.length > 0)
   // The allowlist as it was before Anyone, so choosing Allowlist again brings it back.
   const [kept, setKept] = useState<string[]>([])
-  const [drafts, setDrafts] = useState({ allow: '', block: '' })
+  const [draft, setDraft] = useState('')
   const title = t('admin.settings.assistants.title')
   const { save, busy, error, field } = useSettingSave('assistants', title, onSaved)
   const dirty = !same(value, setting.value)
@@ -200,7 +200,7 @@ function AssistantsCard({
   const turningOff = setting.value.enabled && !value.enabled
   const answer: AssistantsAnswer = !value.enabled ? 'off' : only ? 'listed' : 'anyone'
   let reason: string | undefined
-  if (drafts.allow.trim() !== '' || drafts.block.trim() !== '') reason = t('admin.access.entryPending')
+  if (draft.trim() !== '') reason = t('admin.access.entryPending')
   else if (answer === 'listed' && value.allow.length === 0) reason = t('admin.settings.access.addOne')
 
   function choose(next: AssistantsAnswer) {
@@ -218,10 +218,10 @@ function AssistantsCard({
     setValue((previous) => ({ ...previous, enabled: true, allow: previous.allow.length === 0 ? kept : previous.allow }))
   }
 
-  /** One of the two lists: addresses and domains, each picked from what's typed. */
-  const list = (on: 'allow' | 'block', listTitle: string) => {
-    const listed = value[on]
-    const draft = drafts[on]
+  /** The allowlist: addresses and domains, each picked from what's typed. */
+  const allowlist = () => {
+    const listTitle = t('admin.access.answer.listed')
+    const listed = value.allow
     const match = draft.trim().toLowerCase()
     return (
       <EntryList
@@ -230,7 +230,7 @@ function AssistantsCard({
         entries={listed.map((entry) => matchEntry(entry, t))}
         empty={t('admin.access.list.empty')}
         disabled={busy}
-        onRemove={(entry) => setValue((previous) => ({ ...previous, [on]: previous[on].filter((item) => item !== entry) }))}
+        onRemove={(entry) => setValue((previous) => ({ ...previous, allow: previous.allow.filter((item) => item !== entry) }))}
         field={
           <EntryField
             label={t('admin.settings.assistants.addTo', { list: listTitle })}
@@ -242,15 +242,14 @@ function AssistantsCard({
               .map((entry) => matchEntry(entry, t))}
             none={t(listed.includes(match) ? 'admin.access.duplicate' : 'admin.patterns.invalid')}
             disabled={busy}
-            onChange={(next) => setDrafts((previous) => ({ ...previous, [on]: next }))}
-            onPick={(entry) => setValue((previous) => ({ ...previous, [on]: [...previous[on], entry] }))}
+            onChange={setDraft}
+            onPick={(entry) => setValue((previous) => ({ ...previous, allow: [...previous.allow, entry] }))}
           />
         }
       />
     )
   }
 
-  const blocklist = t('admin.section.blocklist')
   return (
     <form
       noValidate
@@ -279,29 +278,11 @@ function AssistantsCard({
           disabled={busy}
           options={[
             { value: 'anyone', label: t('admin.settings.assistants.anyone') },
-            { value: 'listed', label: t('admin.access.answer.listed'), detail: t('admin.settings.assistants.listedDetail'), content: list('allow', t('admin.access.answer.listed')) },
+            { value: 'listed', label: t('admin.access.answer.listed'), detail: t('admin.settings.assistants.listedDetail'), content: allowlist() },
             { value: 'off', label: t('admin.settings.assistants.noOne'), detail: t('admin.settings.assistants.noOneDetail') },
           ]}
           onChoose={choose}
-        >
-          {value.enabled && (
-            <ListOption
-              name={blocklist}
-              detail={t('admin.settings.assistants.blocklistDetail')}
-              count={value.block.length}
-              disabled={busy}
-              onClear={() => {
-                const taken = value.block
-                setValue((previous) => ({ ...previous, block: [] }))
-                setDrafts((previous) => ({ ...previous, block: '' }))
-                return taken
-              }}
-              onRestore={(taken) => setValue((previous) => ({ ...previous, block: [...taken] }))}
-            >
-              {list('block', blocklist)}
-            </ListOption>
-          )}
-        </AnswerGroup>
+        />
       </SettingCard>
     </form>
   )

@@ -683,7 +683,6 @@
   "admin.settings.assistants.question": "アシスタントを接続できるのは誰ですか?",
   "admin.settings.assistants.listedDetail": "リストにあるアドレスとドメインのみ。",
   "admin.settings.assistants.noOneDetail": "接続済みのアシスタントは削除されず、拒否されます。",
-  "admin.settings.assistants.blocklistDetail": "常に拒否するアドレスとドメイン。",
   "admin.settings.assistants.placeholder": "ドメインまたはアドレス",
   "admin.settings.assistants.addTo": "{{list}}: ドメインまたはアドレス",
   "admin.settings.assistants.anyone": "サインインできるすべてのユーザー",

@@ -752,7 +752,6 @@
   "admin.settings.assistants.question": "Kto może łączyć asystentów?",
   "admin.settings.assistants.listedDetail": "Tylko wymienione adresy i domeny.",
   "admin.settings.assistants.noOneDetail": "Połączeni asystenci są odrzucani, ale nie usuwani.",
-  "admin.settings.assistants.blocklistDetail": "Adresy i domeny odrzucane niezależnie od reguł.",
   "admin.settings.assistants.placeholder": "Domena lub adres",
   "admin.settings.assistants.addTo": "{{list}}: domena lub adres",
   "admin.settings.assistants.anyone": "Każdy, kto może się zalogować",

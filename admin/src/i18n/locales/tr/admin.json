@@ -706,7 +706,6 @@
   "admin.settings.assistants.question": "Asistanları kimler bağlayabilir?",
   "admin.settings.assistants.listedDetail": "Yalnızca listelediğiniz adresler ve alan adları.",
   "admin.settings.assistants.noOneDetail": "Bağlı asistanlar kaldırılmaz, reddedilir.",
-  "admin.settings.assistants.blocklistDetail": "Yine de reddedilen adresler ve alan adları.",
   "admin.settings.assistants.placeholder": "Alan adı veya adres",
   "admin.settings.assistants.addTo": "{{list}}: alan adı veya adres",
   "admin.settings.assistants.anyone": "Oturum açabilen herkes",

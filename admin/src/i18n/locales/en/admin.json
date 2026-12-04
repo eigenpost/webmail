@@ -519,7 +519,6 @@
   "admin.settings.assistants.question": "Who can connect assistants?",
   "admin.settings.assistants.listedDetail": "Only the addresses and domains you list.",
   "admin.settings.assistants.noOneDetail": "Connected assistants are refused, not removed.",
-  "admin.settings.assistants.blocklistDetail": "Addresses and domains refused anyway.",
   "admin.settings.assistants.placeholder": "Domain or address",
   "admin.settings.assistants.addTo": "{{list}}: domain or address",
   "admin.settings.assistants.anyone": "Anyone who can sign in",

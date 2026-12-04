@@ -798,7 +798,6 @@
   "admin.settings.assistants.question": "من يمكنه ربط المساعدين؟",
   "admin.settings.assistants.listedDetail": "العناوين والنطاقات التي تدرجها فقط.",
   "admin.settings.assistants.noOneDetail": "يُرفض المساعدون المربوطون ولا يُزالون.",
-  "admin.settings.assistants.blocklistDetail": "عناوين ونطاقات مرفوضة في كل الأحوال.",
   "admin.settings.assistants.placeholder": "نطاق أو عنوان",
   "admin.settings.assistants.addTo": "{{list}}: نطاق أو عنوان",
   "admin.settings.assistants.anyone": "كل من يمكنه تسجيل الدخول",

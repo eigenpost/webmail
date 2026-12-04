@@ -729,7 +729,6 @@
   "admin.settings.assistants.question": "Qui peut connecter des assistants ?",
   "admin.settings.assistants.listedDetail": "Seulement les adresses et domaines de la liste.",
   "admin.settings.assistants.noOneDetail": "Les assistants connectés sont refusés, pas retirés.",
-  "admin.settings.assistants.blocklistDetail": "Adresses et domaines refusés dans tous les cas.",
   "admin.settings.assistants.placeholder": "Domaine ou adresse",
   "admin.settings.assistants.addTo": "{{list}} : domaine ou adresse",
   "admin.settings.assistants.anyone": "Toute personne qui peut se connecter",

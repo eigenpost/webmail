@@ -683,7 +683,6 @@
   "admin.settings.assistants.question": "谁可以连接助手？",
   "admin.settings.assistants.listedDetail": "仅限列出的地址和域名。",
   "admin.settings.assistants.noOneDetail": "已连接的助手将被拒绝，但不会被移除。",
-  "admin.settings.assistants.blocklistDetail": "无论如何都会被拒绝的地址和域名。",
   "admin.settings.assistants.placeholder": "域名或地址",
   "admin.settings.assistants.addTo": "{{list}}：域名或地址",
   "admin.settings.assistants.anyone": "所有可以登录的用户",

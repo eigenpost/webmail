@@ -683,7 +683,6 @@
   "admin.settings.assistants.question": "누가 어시스턴트를 연결할 수 있나요?",
   "admin.settings.assistants.listedDetail": "목록에 넣은 주소와 도메인만 가능합니다.",
   "admin.settings.assistants.noOneDetail": "연결된 어시스턴트는 제거되지 않고 거부됩니다.",
-  "admin.settings.assistants.blocklistDetail": "무조건 거부되는 주소와 도메인입니다.",
   "admin.settings.assistants.placeholder": "도메인 또는 주소",
   "admin.settings.assistants.addTo": "{{list}}: 도메인 또는 주소",
   "admin.settings.assistants.anyone": "로그인할 수 있는 모든 사용자",

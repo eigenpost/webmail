@@ -729,7 +729,6 @@
   "admin.settings.assistants.question": "Chi può collegare assistenti?",
   "admin.settings.assistants.listedDetail": "Solo gli indirizzi e i domini in elenco.",
   "admin.settings.assistants.noOneDetail": "Gli assistenti collegati vengono rifiutati, non rimossi.",
-  "admin.settings.assistants.blocklistDetail": "Indirizzi e domini rifiutati comunque.",
   "admin.settings.assistants.placeholder": "Dominio o indirizzo",
   "admin.settings.assistants.addTo": "{{list}}: dominio o indirizzo",
   "admin.settings.assistants.anyone": "Chiunque possa accedere",
