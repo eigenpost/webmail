@@ -20,6 +20,7 @@ export function useMailboxShortcuts({
   onCompose,
   stepMessage,
   onEscape,
+  onToggleSheet,
 }: {
   /** Offline, the keys for what needs the server do nothing, as their buttons do. */
   online: boolean
@@ -34,6 +35,8 @@ export function useMailboxShortcuts({
   onCompose: (inNewWindow?: boolean) => void
   stepMessage: (direction: 1 | -1, held: boolean) => void
   onEscape: () => void
+  /** `]` */
+  onToggleSheet?: () => void
 }) {
   /** E # U X: on the open message through the reading pane's toolbar
    * handlers (X ticks its row), else on the list's focused row through the row's. */
@@ -109,6 +112,7 @@ export function useMailboxShortcuts({
     onNextInConversation: messageShown ? () => messageViewRef.current?.nextMessage() : undefined,
     onPreviousInConversation: messageShown ? () => messageViewRef.current?.previousMessage() : undefined,
     onToggleMessage: messageShown ? () => messageViewRef.current?.toggleMessage() : undefined,
+    onToggleSheet,
     onEscape,
   })
 }

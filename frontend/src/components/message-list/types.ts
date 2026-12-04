@@ -48,6 +48,8 @@ export interface MessageListProps {
   liveReconnecting?: boolean
   /** Shown first in the header (the phone's menu button). */
   menuButton?: ReactNode
+  /** At the end of the list's bar, whatever it shows: the right sheet's button. */
+  endButton?: ReactNode
   /** Banners about this folder or account, shown under the list's bar. */
   notices?: ReactNode
   /** The number of ticked rows in the list shown, whenever it changes: the reading

@@ -114,7 +114,8 @@ export function AppearanceSettingsSection() {
   const t = useT()
   const { preferences, resetLayout } = usePreferences()
   const resetId = useId()
-  const layoutSet = preferences.sidebarWidth !== undefined || preferences.listWidth !== undefined
+  const layoutSet =
+    preferences.sidebarWidth !== undefined || preferences.listWidth !== undefined || preferences.sheetWidth !== undefined
 
   return (
     <div className="flex max-w-xl flex-col gap-8">

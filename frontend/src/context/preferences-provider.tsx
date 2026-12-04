@@ -87,7 +87,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [change],
   )
 
-  const resetLayout = useCallback(() => change({ sidebarWidth: null, listWidth: null }), [change])
+  const resetLayout = useCallback(() => change({ sidebarWidth: null, listWidth: null, sheetWidth: null }), [change])
   const setFolderOrder = useCallback<PreferencesValue['setFolderOrder']>(
     (accountId, names) => {
       if (names !== null && !isValidFolderOrder(names)) {

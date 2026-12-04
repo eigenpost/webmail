@@ -504,6 +504,8 @@ export interface MessageListHeaderProps {
   liveReconnecting?: boolean
   /** The phone's menu button, before the title. */
   menuButton?: ReactNode
+  /** At the bar's end, beside the title or the selection bar. */
+  endButton?: ReactNode
   /** The selection bar while rows are ticked; it replaces the title row in place. */
   selectionBar: ReactNode
   /** Set while viewing Trash or Spam: Empty, a whole-folder action, sits by the title. */
@@ -537,6 +539,7 @@ export function MessageListHeader({
   parent,
   liveReconnecting,
   menuButton,
+  endButton,
   selectionBar,
   onEmpty,
   emptyDisabled = false,
@@ -635,6 +638,7 @@ export function MessageListHeader({
             )}
           </>
         )}
+        {endButton}
       </div>
       {notices}
       {/* Below the bar, at the same height as the open message's subject. */}

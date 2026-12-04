@@ -255,7 +255,7 @@ describe('PreferencesProvider saving', () => {
     await settle()
     await click('reset layout')
 
-    expect(mockedPatch).toHaveBeenCalledWith({ sidebarWidth: null, listWidth: null })
+    expect(mockedPatch).toHaveBeenCalledWith({ sidebarWidth: null, listWidth: null, sheetWidth: null })
     expect(shown()).toEqual({})
   })
 

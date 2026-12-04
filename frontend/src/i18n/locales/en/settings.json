@@ -69,7 +69,7 @@
   "settings.appearance.readingPane.right": "Right",
   "settings.appearance.readingPane.off": "Off",
   "settings.appearance.resetLayout.label": "Reset layout",
-  "settings.appearance.resetLayout.description": "Return the folder and message list widths to their defaults.",
+  "settings.appearance.resetLayout.description": "Return the pane widths to their defaults.",
   "settings.reading.conversations.label": "Conversations",
   "settings.reading.conversations.description": "Group replies into conversations.",
   "settings.reading.markRead.label": "Mark as read",

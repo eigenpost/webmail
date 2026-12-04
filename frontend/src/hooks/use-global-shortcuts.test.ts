@@ -29,6 +29,7 @@ function handlers(): Handlers {
     onNextInConversation: vi.fn(),
     onPreviousInConversation: vi.fn(),
     onToggleMessage: vi.fn(),
+    onToggleSheet: vi.fn(),
     onEscape: vi.fn(),
   }
 }

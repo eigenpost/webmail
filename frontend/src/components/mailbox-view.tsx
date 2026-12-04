@@ -1,6 +1,6 @@
 // Long on purpose: MailboxView owns the state every pane shares (the address, the open message, its
 // tiles and the composes), and its handlers cross all of it. The parts that stand alone are in ./mailbox.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { PenSquareIcon } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router'
 import { AutoReplyNotice } from '@/components/auto-reply-notice'
@@ -85,6 +85,12 @@ import { useMailHistory, type MailHistory } from '@/components/mailbox/use-mail-
 import { useMailboxShortcuts } from '@/components/mailbox/use-mailbox-shortcuts'
 import { useMessageStepping } from '@/components/mailbox/use-message-stepping'
 import { useTileLayout } from '@/components/mailbox/use-tile-layout'
+import { MESSAGE_PANE_MIN } from '@/components/mailbox/pane-widths'
+import { RightSheet } from '@/components/calendar/right-sheet'
+import { SheetButton } from '@/components/calendar/sheet-button'
+import { CalendarContext, useSheet } from '@/context/calendar-context'
+import { useElementSize } from '@/hooks/use-element-size'
+import { WIDTH_BOUNDS } from '@/lib/preferences'
 
 /**
  * The mailbox at `/mail/:folder[/:uid]`. The address names the folder, the open message and the
@@ -309,6 +315,14 @@ function MailboxView({
 
   const { preferences, setPreference } = usePreferences()
   const widths = usePaneWidths({ singlePane, preferences, setPreference })
+  // The right sheet: beside the mail from 1024 px, over it when the mail can't spare its width.
+  const sheet = useSheet()
+  const calendar = useContext(CalendarContext)
+  const [sheetRow, setSheetRow] = useState<HTMLDivElement | null>(null)
+  const sheetRowWidth = useElementSize(sheetRow).width
+  const sheetOverlay =
+    sheetRowWidth > 0 &&
+    sheetRowWidth - widths.sheet.value < (singlePane ? 0 : WIDTH_BOUNDS.listWidth.min) + MESSAGE_PANE_MIN
 
   const location = useLocation()
   const navigate = useNavigate()
@@ -1576,6 +1590,7 @@ function MailboxView({
     onCompose: handleCompose,
     stepMessage,
     onEscape: handleEscape,
+    onToggleSheet: sheet !== null && calendar !== null && !calendar.unavailable ? sheet.toggle : undefined,
   })
 
   // A refused password leaves nothing to show: no folders, no mail, no sending. The account's
@@ -1659,10 +1674,13 @@ function MailboxView({
           {/* Below 1024 px the list and the pane share one cell and the one not shown
               is made invisible and inert, not unmounted or `display: none`: the list
               keeps its live state and its scroll offset for Back. */}
+          {/* The mail and, from 1024 px, the right sheet after it: outside the tiles, so compose
+              never shares its width. */}
+          <div ref={setSheetRow} className="relative flex min-h-0 flex-1">
           <div
             ref={widths.mailRef}
             className={cn(
-              'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]',
+              'grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)]',
               singlePane && 'grid-cols-1',
               // The message's slide starts beside the screen, not past its edge.
               layoutMode === 'phone' && 'overflow-clip',
@@ -1698,6 +1716,7 @@ function MailboxView({
                 }
                 liveReconnecting={live.reconnecting}
                 menuButton={menuButton}
+                endButton={<SheetButton />}
                 notices={
                   <>
                     <NotificationOffer onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
@@ -2026,6 +2045,8 @@ function MailboxView({
                 )
               })}
             </div>
+          </div>
+          <RightSheet narrow={layoutMode !== 'desktop'} overlay={sheetOverlay} width={widths.sheet} />
           </div>
           {floatingCompose && offlineReason !== undefined && (
             <Unavailable reason={offlineReason}>

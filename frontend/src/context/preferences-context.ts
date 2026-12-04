@@ -11,7 +11,7 @@ export interface PreferencesValue {
   preferences: Preferences
   /** Applies at once and saves in the background; `null` removes the field (default). */
   setPreference: <K extends PreferenceField>(field: K, value: NonNullable<KnownPreferences[K]> | null) => void
-  /** Removes both pane widths. */
+  /** Removes the pane widths. */
   resetLayout: () => void
   /** Stores `accountId`'s folder order; `null` removes it. */
   setFolderOrder: (accountId: string, names: string[] | null) => void

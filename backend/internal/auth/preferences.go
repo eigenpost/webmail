@@ -57,6 +57,10 @@ var preferenceRules = map[string]preferenceRule{
 	"clock":        oneOf("locale", "12h", "24h"),
 	"sidebarWidth": wholeNumberIn(192, 320),
 	"listWidth":    wholeNumberIn(288, 640),
+	"sheetWidth":   wholeNumberIn(280, 480),
+	// The calendars the person hid, as "<accountId>/<calendarId>", and the expanded page's view.
+	"hiddenCalendars": folderNames(50, 300),
+	"calendarView":    oneOf("week", "month"),
 
 	"textSize":           oneOf("small", "default", "large"),
 	"senderPictures":     jsonBoolean(),

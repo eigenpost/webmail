@@ -61,6 +61,9 @@ vi.mock('@imapio/api', async () => {
     getPreferences: () => Promise.resolve({ preferences: prefs.saved, updatedAt: null }),
     // The mail screen's auto-reply line reads the account's auto-reply.
     getAutoReply: () => Promise.resolve(prefs.autoReply),
+    // The calendars load for the signed-in app; these accounts have no calendar server.
+    listCalendars: () => Promise.resolve({ available: false, reason: 'no_calendar_server' }),
+    listEvents: () => Promise.resolve([]),
     // The sign-in screen asks which providers are on: none here.
     getAuthOptions: () => Promise.resolve({ forgotPassword: false, providers: [], signIn: [], addAccount: [] }),
   }

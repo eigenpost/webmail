@@ -42,6 +42,8 @@ import type { AccountListItem } from '@imapio/api/types'
 
 import { Mailbox } from '@/components/mailbox-view'
 import { MessageWindow } from '@/components/message-window'
+import { CalendarProvider } from '@/components/calendar/calendar-provider'
+import { CalendarPage } from '@/components/calendar/calendar-page'
 import { ComposeOnlyWindow } from '@/components/compose-only-window'
 
 function Loading() {
@@ -180,6 +182,24 @@ function ComposeEntry() {
   return <ComposeOnlyWindow accounts={accounts} accountId={accountId} draftUid={route.draftUid} />
 }
 
+/** `/calendar`: the calendar filling the mail area, on the tab's account's folder rail. */
+function CalendarEntry() {
+  const { accounts, error } = useEntryAccounts()
+  const accountId = useTabAccount(accounts)
+  if (accounts === null) return error ? <AccountsError error={error} /> : <Loading />
+  if (accounts.length === 0) return <NoAccounts />
+  if (accountId === null) return <Loading />
+  return <CalendarPage accountId={accountId} />
+}
+
+/** Calendars for the signed-in app; a message's or compose's own window doesn't remind, as the tab
+ * it came from already does. */
+function Calendars({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  const remind = parseReadPath(pathname) === null && parseComposePath(pathname) === null
+  return <CalendarProvider remind={remind}>{children}</CalendarProvider>
+}
+
 /** New-mail notifications and the tab total, except in a message's or compose's own window: its
  * tab shows the subject, and the tab it came from already notifies. */
 function TabNotifier() {
@@ -242,6 +262,7 @@ function App() {
                 <UpdateNotice />
                 <UserTrustedSenders>
                   <ShortcutsProvider>
+                    <Calendars>
                     <Routes>
                       <Route path="/login" element={<LoginRoute />} />
                       <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
@@ -298,6 +319,14 @@ function App() {
                         }
                       />
                       <Route
+                        path="/calendar"
+                        element={
+                          <ProtectedRoute>
+                            <CalendarEntry />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
                         path="/read/:folder/:uid"
                         element={
                           <ProtectedRoute>
@@ -324,6 +353,7 @@ function App() {
                       {/* Any other address goes to the mail, through its sign-in check, rather than a blank page. */}
                       <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
+                    </Calendars>
                   </ShortcutsProvider>
                 </UserTrustedSenders>
               </Notices>

@@ -175,6 +175,7 @@ describe('defaults (data-model.md)', () => {
       clock: 'locale',
       sidebarWidth: 256,
       listWidth: 384,
+      sheetWidth: 320,
       textSize: 'default',
       senderPictures: true,
       previewLine: true,
@@ -201,6 +202,8 @@ describe('defaults (data-model.md)', () => {
       notifySystem: true,
       notifyBanner: false,
       notifyDetail: 'full',
+      hiddenCalendars: [],
+      calendarView: 'week',
     })
   })
 

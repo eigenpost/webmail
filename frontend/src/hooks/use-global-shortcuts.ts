@@ -44,6 +44,8 @@ export interface GlobalShortcutHandlers {
   onPreviousInConversation?: () => void
   /** `o`: opens or folds that message */
   onToggleMessage?: () => void
+  /** `]`: shows or hides the right sheet */
+  onToggleSheet?: () => void
   /** Escape: close the topmost thing (compose, then the open message). Works with the
    * shortcuts preference off, and inside compose's fields. */
   onEscape?: () => void
@@ -170,6 +172,8 @@ function letterAction(handlers: GlobalShortcutHandlers, key: string, shift: bool
       return handlers.onToggleMessage
     case '/':
       return handlers.onFocusSearch
+    case ']':
+      return handlers.onToggleSheet
     default:
       return undefined
   }

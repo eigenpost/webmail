@@ -175,6 +175,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onReadStateChanged,
     liveReconnecting,
     menuButton,
+    endButton,
     notices,
     onSelectionSizeChanged,
     conversations = false,
@@ -1538,7 +1539,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           still needs the menu. */}
       {folder === null && (
         <div className="flex shrink-0 flex-col">
-          <div className="flex h-pane-bar shrink-0 items-center border-b px-3">{menuButton}</div>
+          <div className="flex h-pane-bar shrink-0 items-center border-b px-3">
+            {menuButton}
+            <div className="ms-auto">{endButton}</div>
+          </div>
           {notices}
         </div>
       )}
@@ -1549,6 +1553,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           parent={parentFolder}
           liveReconnecting={liveReconnecting}
           menuButton={menuButton}
+          endButton={endButton}
           selectionBar={selectionBar}
           onEmpty={isViewingTrash || isViewingSpam ? () => setDeleteAllOpen(true) : undefined}
           emptyDisabled={folderTotal === 0}

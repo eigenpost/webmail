@@ -37,7 +37,7 @@ describe('AppearanceSettingsSection', () => {
   it('describes Reset layout', () => {
     renderSection()
     expect(screen.getByRole('button', { name: 'Reset layout' })).toHaveAccessibleDescription(
-      'Return the folder and message list widths to their defaults.',
+      'Return the pane widths to their defaults.',
     )
   })
 
