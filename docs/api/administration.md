@@ -163,12 +163,12 @@ at start and when a mailbox is created, so history begins then.
 | `GET deliverability/reports?domain=&days=30` | `{dmarc: [{reporter, messages, passed, failed}], tls: [{reporter, succeeded, failed}]}` |
 | `GET deliverability/reports/{kind}?domain=&days=30` | `kind` `dmarc` or `tls`: `[{id, domain, reporter, start, end, passed, failed}]`, newest first; `days` 1–90 |
 | `GET deliverability/reports/{kind}/{domain}/{id}` | one report, below |
-| `GET domains/{domain}/report-addresses` | `{dmarc: {address, mailbox}, tls: {address, mailbox}}`; `address` receives the domain's reports, `mailbox` holds them |
-| `PUT domains/{domain}/report-addresses` | the same body → 204; `address` is on the domain, `mailbox` a mailbox address on this server (`400 invalid_request` with `field`) |
+| `GET domains/{domain}/report-addresses` | `{dmarc: {address, mailbox}, tls: {address, mailbox}}`; `address` receives the domain's reports, `mailbox` holds them; both `""` when the domain gets none |
+| `PUT domains/{domain}/report-addresses` | the same body → 204; `address` is on the domain, `mailbox` a mailbox address on this server (`400 invalid_request` with `field`, as `dmarc.address`); both `""` turns that kind off |
 
 A DMARC report: `{reporter, start, end, policy: {domain, p, sp, pct}, rows: [{sourceIp, count, disposition, dkim:
 [{domain, selector, result}], spf: [{domain, result}]}]}`. A TLS report: `{reporter, start, end, policies:
-[{policy, successes, failures: [{type, sendingMta, receivingHost, count, reason}]}]}`. Result words are the
+[{policy, successes, failures: [{type, sendingMta, receivingHost, count, reason}]}]}`. `id` is a string. A TLS `policy` is the policy's type (`sts`, `tlsa`, `no-policy-found`). Result words are the
 report's own (`pass`, `fail`, `none`, …).
 
 ## Signing keys
@@ -222,11 +222,12 @@ are `null` when not applicable. Overview never waits on DNS: domain items come f
 first, 100 a page. `id` is a string; `next` is the `before` value for the next page (an opaque string), or
 `null`. Kept 90 days.
 
-`action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`,
+`action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`, `domain.report_addresses`,
 `mailbox.add`, `mailbox.invite`, `mailbox.password`, `mailbox.disable`, `mailbox.enable`, `mailbox.remove`,
 `mailbox.limits`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
 `brand.create`, `brand.set`, `brand.assign`, `brand.remove`, `auth.handoff` (target: the host signed in at), `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
-`queue.release`, `queue.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,
+`queue.release`, `queue.remove`, `hold_rule.add`, `hold_rule.remove`, `suppressed.remove` (target: the mailbox),
+`dkim.rotate`, `dkim.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,
 `user.sign_out`, `invitation.add`, `invitation.resend`, `invitation.remove`, `settings.<key>` (the
 settings key, as `settings.signIn`), `settings.systemMail.test` (a test of the sender, sent or not), `keys.rotate`, `setup.finish`, `import.start`, `import.stop` ([moving-in.md](moving-in.md)). `target` is the address,
 domain, provider, queue id or person's address. Never a password, secret or message content.
