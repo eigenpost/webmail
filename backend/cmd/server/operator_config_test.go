@@ -28,6 +28,7 @@ func TestLoadOperatorConfig(t *testing.T) {
 		{"no file is open and warned", "", false, []string{"sign-in is open"}},
 		// Only that the dev Stalwart is reached over plain HTTP, inside Docker.
 		{"dev file warns only about its local mail server", filepath.Join("..", "..", "imapio.dev.yaml"), false, []string{"manage.url is not https"}},
+		{"local file warns the same", filepath.Join("..", "..", "imapio.local.yaml"), false, []string{"manage.url is not https"}},
 		{"disabled limit warned", write("limits.yaml", "signin: {allow: [example.com]}\nlimits: {twoFactor: {attempts: 0}}\n"), false, []string{"limits.twoFactor is off"}},
 		{"invalid file fails", write("bad.yaml", "signin: {allow: [\"@example.com\"]}\n"), true, nil},
 		{"missing file fails", filepath.Join(dir, "missing.yaml"), true, nil},

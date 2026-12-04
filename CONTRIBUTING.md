@@ -40,6 +40,18 @@ See [README.md](README.md) for setup. In short, `make up` starts the database, a
 backend and the frontend with hot reload; open `http://localhost:8080` and sign in as `test@localhost` /
 `testpass`. `make seed` fills the test mailbox with folders and sample mail.
 
+The dev mox runs in its local mode, without DNS or certificates, so the admin app's domain checks fail on
+it. `make local-up`, after `make up`, adds a pretend internet beside the stack (`local/compose.yaml`): mox
+in real mode at `mail.example.test`, a DNS server holding the records mox asks for, and a test certificate
+authority. The dev backend uses that mox until `make local-down` or the next `make up`. `make local-dns`
+writes the records again after a domain is added or a key rotated. Every check passes except DNSSEC,
+because the zones aren't signed. Mail to real outside domains doesn't leave the machine.
+
+To open it in a browser, point `mail.example.test` and `admin.example.test` at this machine (the hosts
+file) and have a local web server forward them to `localhost:8080` with a certificate the browser trusts
+(Caddy with an mkcert certificate, say). `admin.localhost:8080` keeps hot reload; over HTTPS the page
+loads the current code on each reload.
+
 ## Checks
 
 A pull request has to pass the same checks GitHub runs on it:

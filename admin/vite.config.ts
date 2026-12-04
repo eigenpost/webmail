@@ -39,6 +39,8 @@ export default defineConfig({
     // The page comes through the backend on admin.localhost:8080, but the hot reload socket connects
     // straight here, as the webmail's does, so a Go restart doesn't reload the page.
     ws: { clientPort: 5174 },
+    // The local mail server's hosts (local/compose.yaml), which reach this server through the backend.
+    allowedHosts: ['.example.test'],
     // Vite would otherwise serve any file in the workspace, backend/ included.
     fs: { allow: ['.', '../node_modules', '../packages', '../frontend/public'] },
   },

@@ -1,0 +1,50 @@
+# imapio.dev.yaml with the local mox (local/compose.yaml) as the bundled server, picked by `make local-up`.
+# The dev Greenmail still serves example.com, so the seeded user signs in as test@example.com. See
+# imapio.example.yaml for every key.
+signin:
+  allow: ["example.com", "example.org", "example.net"]
+
+servers:
+  - domains: ["example.com"]
+    imap: {host: "greenmail", port: 3143, tls: "none"}
+    smtp: {host: "greenmail", port: 3025, tls: "none"}
+    # Filters and the auto-reply: the dev Dovecot. Mail arrives in Greenmail, so an
+    # auto-reply is saved and read back here but never fires.
+    sieve: {host: "dovecot", port: 4190, tls: "none"}
+    username: "localpart"
+  # The dev Stalwart, for changing a password: alice@example.org / Alice-dev-pass-1.
+  - domains: ["example.org"]
+    imap: {host: "stalwart", port: 143, tls: "none"}
+    smtp: {host: "stalwart", port: 25, tls: "none"}
+    # Its own address, so its people sign in only there: open http://127.0.0.1:8080 for them.
+    webmail: "http://127.0.0.1:8080"
+    brand: {name: "Example Co", logo: "dev-brand.svg", accent: "#008579", radius: "0.375rem", surfaces: {background: "#030303", card: "#0c1110", sidebar: "#050a09", muted: "#181c1b", highlight: "#009a8d", foreground: "#e8e8e8", mutedForeground: "#949494", sidebarForeground: "#b0b0b0", border: "#222827", input: "#2b3230"}}
+    manage: {type: stalwart, url: "http://stalwart:8080/jmap/", invitations: true}
+    # Its address book, so contacts live on the server.
+    contacts: {type: carddav, url: "http://stalwart:8080/dav/card/"}
+    authservId: "mail.example.org"
+
+# The local mox (local/compose.yaml, `make local-up`) as the bundled server: mox in real mode at
+# mail.example.test, with DNS and certificates, so the dashboard's domain checks run as on a real server.
+# Every domain added to it is served from it, unless a servers entry above names the domain. The password
+# file holds the dev admin password moxadmin: nothing secret.
+bundled:
+  imap: {host: "mail.example.test", port: 143, tls: "none"}
+  smtp: {host: "mail.example.test", port: 587, tls: "none"}
+  sieve: {host: "mail.example.test", port: 4190, tls: "none"}
+  admin: "http://mail.example.test:1080/admin/"
+  adminPasswordFile: dev-mox-admin-password
+
+# The admin app, at https://admin.example.test through the machine's own web server, and still at
+# http://admin.localhost:8080 for hot reload.
+admin:
+  hosts: ["admin.localhost", "admin.example.test"]
+
+# Imapio's own mail (reset and confirmation links) goes through Greenmail, so it is read by
+# signing in as test@example.com. Use that as the recovery address.
+webmail: "http://localhost:8080"
+systemMail:
+  from: "Imapio <no-reply@example.com>"
+  host: "greenmail"
+  port: 3025
+  tls: "none"

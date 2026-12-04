@@ -33,8 +33,8 @@ services:
       # the gitignored .dev/ folder and holds only throwaway keys.
       IMAPIO_KEYSET_FILE: /run/imapio-keys/keyset.json
       IMAPIO_COOKIE_SECURE: "false"
-      # Access lists and mail servers; read at start.
-      IMAPIO_CONFIG: /src/imapio.dev.yaml
+      # Access lists and mail servers; read at start. `make local-up` picks imapio.local.yaml.
+      IMAPIO_CONFIG: /src/${IMAPIO_DEV_CONFIG:-imapio.dev.yaml}
       # The page and its modules come from Vite, through this server (internal/web/devproxy.go).
       IMAPIO_DEV_FRONTEND: http://frontend:5173
       # The admin app's pages, for admin.hosts, from its own Vite dev server.
