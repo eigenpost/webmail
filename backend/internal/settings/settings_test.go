@@ -145,7 +145,7 @@ func TestSettingsFromFileAndDefault(t *testing.T) {
 	want := map[string]string{
 		"signIn":           `{"value":{"allow":["example.com"],"block":[]},"source":"file","fileSet":true}`,
 		"addAccount":       `{"value":{"allow":[],"block":[]},"source":"default","fileSet":false}`,
-		"assistants":       `{"value":{"enabled":true,"allow":[],"block":[]},"source":"default","fileSet":false}`,
+		"assistants":       `{"value":{"enabled":true},"source":"default","fileSet":false}`,
 		"mailServers":      `{"value":{"default":null,"domains":[{"domain":"example.com","server":{"imap":{"host":"mail.example.com","port":993,"tls":"tls"},"smtp":{"host":"mail.example.com","port":465,"tls":"tls"},"sieve":null}}]},"source":"file","fileSet":true}`,
 		"webmail":          `{"value":{"url":"https://mail.example.com"},"source":"file","fileSet":true}`,
 		"systemMail":       `{"value":{"address":"","smtp":{"host":"","port":0,"tls":"tls"},"username":"","passwordSet":false},"source":"default","fileSet":false}`,
@@ -190,13 +190,13 @@ func TestSettingsPutEachKey(t *testing.T) {
 	if c.AddAccountAllowed("dave@biz.example") || !c.AddAccountAllowed("dave@example.net") {
 		t.Error("addAccount doesn't apply")
 	}
-	f.put("assistants", `{"enabled":false,"allow":[],"block":[]}`)
+	f.put("assistants", `{"enabled":false}`)
 	if c.AssistantsAllowed("alice@example.org") {
 		t.Error("assistants stay on")
 	}
-	f.put("assistants", `{"enabled":true,"allow":["example.org"],"block":[]}`)
-	if !c.AssistantsAllowed("alice@example.org") || c.AssistantsAllowed("alice@example.com") {
-		t.Error("the assistants lists don't apply")
+	f.put("assistants", `{"enabled":true}`)
+	if !c.AssistantsAllowed("alice@example.org") {
+		t.Error("assistants stay off")
 	}
 	e := f.put("mailServers", `{"default":{"imap":{"host":"IMAP.example.net","port":993,"tls":"tls"},"smtp":{"host":"smtp.example.net","port":587,"tls":"starttls"},"sieve":null},
 		"domains":[{"domain":"example.org","server":{"imap":{"host":"imap.example.org","port":993,"tls":"tls"},"smtp":{"host":"smtp.example.org","port":465,"tls":"tls"},"sieve":{"host":"imap.example.org","port":4190,"tls":"starttls"}}}]}`)
@@ -247,7 +247,9 @@ func TestSettingsRefused(t *testing.T) {
 	for _, c := range []struct{ key, body, field string }{
 		{"signIn", `{"allow":["a@b@c"],"block":[]}`, "allow[0]"},
 		{"signIn", `{"allow":[],"block":[],"extra":1}`, ""},
-		{"assistants", `{"allow":[],"block":[]}`, "enabled"},
+		{"assistants", `{}`, "enabled"},
+		// The lists of earlier releases are gone, not quietly dropped.
+		{"assistants", `{"enabled":true,"allow":["example.org"]}`, ""},
 		{"mailServers", `{"default":{"imap":{"host":"","port":993,"tls":"tls"},"smtp":{"host":"s","port":465,"tls":"tls"}},"domains":[]}`, "default.imap.host"},
 		{"mailServers", `{"default":null,"domains":[{"domain":"alice@example.org","server":{"imap":{"host":"i","port":993,"tls":"tls"},"smtp":{"host":"s","port":465,"tls":"tls"}}}]}`, "domains[0].domain"},
 		{"mailServers", `{"default":null,"domains":[{"domain":"example.org","server":{"imap":{"host":"i","port":993,"tls":"tls"},"smtp":{"host":"s","port":0,"tls":"tls"}}}]}`, "domains[0].server.smtp.port"},

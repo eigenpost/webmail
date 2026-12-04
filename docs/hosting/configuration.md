@@ -127,10 +127,12 @@ AI assistants connected through the MCP endpoint ([user's guide](../guide/assist
 | Key | Default | What it does |
 |---|---|---|
 | `assistants.enabled` | `true` | `false` turns assistant connections off for everyone: no Settings section, no `/mcp`, no sign-in. Existing connections are refused, not deleted. |
-| `assistants.allow` | empty | Patterns of sign-in addresses who may connect assistants. Empty means everyone the other lists let in. |
-| `assistants.block` | empty | Patterns refused; wins over `allow`. `block: ["example.org"]` turns it off for one domain. |
 | `assistants.callsPerMinute` | `60` | Each connection's average rate, in bursts of up to 10. |
 | `assistants.keepActivity` | `720h` | How long each connection's activity list is kept. A Go duration. |
+
+Assistants are on or off for everyone who can sign in. The `assistants.allow` and `assistants.block` lists of
+earlier releases are gone: empty ones are let be, and a file whose lists still name anyone refuses to
+start, so remove them (and set `enabled: false` if they were keeping assistants from everyone).
 
 Web assistants sign in at the webmail address configured for the domain (`webmail` here or in its `servers`
 entry); a host with no address of its own offers no sign-in. Read at start: restart after a change.

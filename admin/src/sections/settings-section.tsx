@@ -30,9 +30,7 @@ import { EndpointFields } from '@/server-fields'
 import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { adminErrorText } from '@/use-admin'
-import { AnswerGroup, EntryField, EntryList, LeaveGuard } from '@/sections/access-rows'
-import { matchEntry } from '@/access-entries'
-import { entryChoices } from '@/access-rules'
+import { AnswerGroup, LeaveGuard } from '@/sections/access-rows'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
 import { hostOf, hostsErrorText, leftOutHost, type HostRules } from '@/admin-host-rules'
 import { Segmented } from '@/sections/admin-shared'
@@ -172,11 +170,11 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
   )
 }
 
-type AssistantsAnswer = 'anyone' | 'listed' | 'off'
+type AssistantsAnswer = 'anyone' | 'off'
 
 /**
- * Who can connect an assistant, asked as Access asks who can sign in: anyone who can sign in, an allowlist, or no one.
- * Turning them off refuses connected assistants but keeps them. Who can't sign in at all is the Blocklist page's.
+ * Whether assistants can connect: on for anyone who can sign in, or off. Turning them off refuses connected
+ * assistants but keeps them. Who can't sign in at all is the Blocklist page's.
  */
 function AssistantsCard({
   setting,
@@ -188,74 +186,19 @@ function AssistantsCard({
   const t = useT()
   const id = useId()
   const [value, setValue] = useState<AssistantsSetting>(setting.value)
-  // The Allowlist stays chosen while its list is being filled, though an empty list saves as anyone.
-  const [only, setOnly] = useState(setting.value.allow.length > 0)
-  // The allowlist as it was before Anyone, so choosing Allowlist again brings it back.
-  const [kept, setKept] = useState<string[]>([])
-  const [draft, setDraft] = useState('')
   const title = t('admin.settings.assistants.title')
   const { save, busy, error, field } = useSettingSave('assistants', title, onSaved)
   const dirty = !same(value, setting.value)
   // Turning off refuses the assistants already connected; their connections stay.
   const turningOff = setting.value.enabled && !value.enabled
-  const answer: AssistantsAnswer = !value.enabled ? 'off' : only ? 'listed' : 'anyone'
-  let reason: string | undefined
-  if (draft.trim() !== '') reason = t('admin.access.entryPending')
-  else if (answer === 'listed' && value.allow.length === 0) reason = t('admin.settings.access.addOne')
-
-  function choose(next: AssistantsAnswer) {
-    if (next === 'off') {
-      setValue((previous) => ({ ...previous, enabled: false }))
-      return
-    }
-    if (next === 'anyone') {
-      if (value.allow.length > 0) setKept(value.allow)
-      setOnly(false)
-      setValue((previous) => ({ ...previous, enabled: true, allow: [] }))
-      return
-    }
-    setOnly(true)
-    setValue((previous) => ({ ...previous, enabled: true, allow: previous.allow.length === 0 ? kept : previous.allow }))
-  }
-
-  /** The allowlist: addresses and domains, each picked from what's typed. */
-  const allowlist = () => {
-    const listTitle = t('admin.access.answer.listed')
-    const listed = value.allow
-    const match = draft.trim().toLowerCase()
-    return (
-      <EntryList
-        title={listTitle}
-        level="h4"
-        entries={listed.map((entry) => matchEntry(entry, t))}
-        empty={t('admin.access.list.empty')}
-        disabled={busy}
-        onRemove={(entry) => setValue((previous) => ({ ...previous, allow: previous.allow.filter((item) => item !== entry) }))}
-        field={
-          <EntryField
-            label={t('admin.settings.assistants.addTo', { list: listTitle })}
-            placeholder={t('admin.settings.assistants.placeholder')}
-            value={draft}
-            // Assistants are let in by address or domain; a mail service isn't one of these.
-            choices={entryChoices(draft, listed)
-              .filter((entry) => !entry.startsWith('service:'))
-              .map((entry) => matchEntry(entry, t))}
-            none={t(listed.includes(match) ? 'admin.access.duplicate' : 'admin.patterns.invalid')}
-            disabled={busy}
-            onChange={setDraft}
-            onPick={(entry) => setValue((previous) => ({ ...previous, allow: [...previous.allow, entry] }))}
-          />
-        }
-      />
-    )
-  }
+  const answer: AssistantsAnswer = value.enabled ? 'anyone' : 'off'
 
   return (
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        if (dirty && reason === undefined) void save(value)
+        if (dirty) void save(value)
       }}
     >
       <LeaveGuard dirty={dirty && !busy} />
@@ -267,7 +210,7 @@ function AssistantsCard({
         bare
         footer={
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <SaveButton busy={busy} dirty={dirty} reason={reason} />
+            <SaveButton busy={busy} dirty={dirty} />
             {turningOff && <p className="text-sm text-muted-foreground">{t('admin.settings.assistants.refused')}</p>}
           </div>
         }
@@ -278,10 +221,9 @@ function AssistantsCard({
           disabled={busy}
           options={[
             { value: 'anyone', label: t('admin.settings.assistants.anyone') },
-            { value: 'listed', label: t('admin.access.answer.listed'), detail: t('admin.settings.assistants.listedDetail'), content: allowlist() },
             { value: 'off', label: t('admin.settings.assistants.noOne'), detail: t('admin.settings.assistants.noOneDetail') },
           ]}
-          onChoose={choose}
+          onChoose={(next) => setValue({ enabled: next === 'anyone' })}
         />
       </SettingCard>
     </form>

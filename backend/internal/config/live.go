@@ -16,8 +16,8 @@ import (
 type Overrides struct {
 	SignIn     *AccessList
 	AddAccount *AccessList
-	// Assistants replaces the switch and the lists; the rate and how long
-	// activity is kept stay the file's.
+	// Assistants replaces the switch; the rate and how long activity is
+	// kept stay the file's.
 	Assistants  *AssistantAccess
 	MailServers *MailServers
 	Webmail     *string
@@ -39,10 +39,9 @@ type Overrides struct {
 	AccessBlocklist AccessRules
 }
 
-// AssistantAccess is who may use assistants: the switch and the lists.
+// AssistantAccess is whether assistants are on, for everyone who can sign in.
 type AssistantAccess struct {
 	Enabled bool
-	List    AccessList
 }
 
 // MailServers are the mail servers for domains the bundled server doesn't
@@ -193,9 +192,9 @@ func (c *Config) FileSignIn() AccessList { return c.signIn }
 // FileAddAccount is the operator file's add-account lists.
 func (c *Config) FileAddAccount() AccessList { return c.addAccount }
 
-// FileAssistants is the operator file's assistant switch and lists.
+// FileAssistants is the operator file's assistant switch.
 func (c *Config) FileAssistants() AssistantAccess {
-	return AssistantAccess{Enabled: c.assistants.Enabled, List: c.assistants.List}
+	return AssistantAccess{Enabled: c.assistants.Enabled}
 }
 
 // FileMailServers is the operator file's servers, one per domain they name,

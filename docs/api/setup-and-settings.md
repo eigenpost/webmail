@@ -31,7 +31,7 @@ default. `400 invalid_request` with `field`. Changes apply within a second, no r
 |---|---|
 | `signIn` | `{allow: [pattern], block: [pattern]}` (patterns as the file's: `example.com`, `*.example.net`, `alice@example.org`) |
 | `addAccount` | `{allow: [pattern], block: [pattern]}` |
-| `assistants` | `{enabled, allow: [pattern], block: [pattern]}` |
+| `assistants` | `{enabled}`: on or off for everyone who can sign in |
 | `mailServers` | `{default: server \| null, domains: [{domain, server}]}`, server `{imap: {host, port, tls}, smtp: {host, port, tls}, sieve: {host, port, tls} \| null}` |
 | `externalAccounts` | `{services: {<service>: {signIn, addAccount}}}` (booleans), as in [external-accounts.md](external-accounts.md#the-setting) |
 | `access` | `{rules: [{match, signIn, addAccount}]}`, as in [access.md](access.md); once stored it alone decides who may sign in and be added, over `signIn`, `addAccount` and `externalAccounts` |

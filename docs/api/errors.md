@@ -88,7 +88,7 @@ is an error code there.
 
 | Code | Status | When |
 |---|---|---|
-| `assistants_off` | 404 | The operator turned assistant connections off for this person |
+| `assistants_off` | 404 | The operator turned assistant connections off |
 | `invalid_name` | 400 | A connection name that is empty or over 80 characters after trimming; with `field` |
 | `invalid_permission` | 400 | A permission other than `read` or `draft`; with `field` |
 | `invalid_accounts` | 400 | No account, or one that isn't the person's; with `field` |

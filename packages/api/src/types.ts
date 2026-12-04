@@ -1319,7 +1319,8 @@ export interface AccessLists {
   block: string[]
 }
 
-export interface AssistantsSetting extends AccessLists {
+/** Assistants are on or off for everyone who can sign in. */
+export interface AssistantsSetting {
   enabled: boolean
 }
 

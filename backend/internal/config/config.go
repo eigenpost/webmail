@@ -164,8 +164,6 @@ type Config struct {
 type Assistants struct {
 	// Enabled is false when the operator turned assistants off for everyone.
 	Enabled bool
-	// List decides who may use assistants, matched against the sign-in address.
-	List AccessList
 	// CallsPerMinute is how many calls one connection may make a minute.
 	CallsPerMinute int
 	// KeepActivity is how long a connection's activity log is kept.
@@ -286,17 +284,17 @@ func (c *Config) AddAccountAllowed(address string) bool { return c.addAccountLis
 func (c *Config) Assistants() Assistants {
 	a := c.assistants
 	if o := c.overrides(); o.Assistants != nil {
-		a.Enabled, a.List = o.Assistants.Enabled, o.Assistants.List
+		a.Enabled = o.Assistants.Enabled
 	}
 	return a
 }
 
 // AssistantsAllowed reports whether the person signing in with address may use
-// assistants: the switch is on and the assistants lists let the address in,
-// matched as the sign-in lists match.
-func (c *Config) AssistantsAllowed(address string) bool {
-	a := c.Assistants()
-	return a.Enabled && a.List.Allowed(address)
+// assistants. Assistants are on or off for everyone who can sign in; the
+// address is asked for so a rule per person, if one is ever needed, has one
+// place to go.
+func (c *Config) AssistantsAllowed(string) bool {
+	return c.Assistants().Enabled
 }
 
 // SignInRestricted reports whether sign-in has an allow list.
@@ -833,7 +831,7 @@ func (r rawConfig) build() (*Config, error) {
 	c.fileKeys = map[string]bool{
 		KeySignIn:           r.SignIn != nil,
 		KeyAddAccount:       r.AddAccount != nil,
-		KeyAssistants:       r.Assistants != nil && (r.Assistants.Enabled != nil || r.Assistants.Allow != nil || r.Assistants.Block != nil),
+		KeyAssistants:       r.Assistants != nil && r.Assistants.Enabled != nil,
 		KeyMailServers:      len(r.Servers) > 0 || r.Default != nil,
 		KeyWebmail:          r.Webmail.set,
 		KeySystemMail:       r.SystemMail != nil,
@@ -1148,9 +1146,16 @@ func buildAssistants(r *rawAssistants) (Assistants, error) {
 	if r.Enabled != nil {
 		a.Enabled = r.Enabled.val
 	}
-	var err error
-	if a.List, err = buildList("assistants", &rawList{Allow: r.Allow, Block: r.Block}); err != nil {
-		return Assistants{}, err
+	// The lists of earlier releases are refused rather than ignored once they
+	// name anyone: ignoring one would let in everyone it kept out. Empty ones,
+	// as the example file had them, keep no one out and are let be.
+	for _, old := range []struct {
+		key  string
+		list []yString
+	}{{"assistants.allow", r.Allow}, {"assistants.block", r.Block}} {
+		if len(old.list) > 0 {
+			return Assistants{}, fieldErr(old.key, old.list[0].line, "is no longer read: assistants are on or off for everyone (assistants.enabled); remove it")
+		}
 	}
 	if r.CallsPerMinute.set {
 		if r.CallsPerMinute.val < 1 {

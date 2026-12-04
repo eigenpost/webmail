@@ -35,7 +35,7 @@ function settings(): OperatorSettings {
   return {
     signIn: { value: { allow: ['example.org'], block: [] }, source: 'file', fileSet: true },
     addAccount: { value: { allow: [], block: [] }, source: 'default', fileSet: false },
-    assistants: { value: { enabled: true, allow: [], block: [] }, source: 'default', fileSet: false },
+    assistants: { value: { enabled: true }, source: 'default', fileSet: false },
     mailServers: { value: { default: null, domains: [{ domain: 'example.net', server: SERVER }] }, source: 'dashboard', fileSet: false },
     webmail: { value: { url: 'https://mail.example.org' }, source: 'file', fileSet: true },
     systemMail: {
@@ -127,30 +127,19 @@ describe('Settings: the cards', () => {
     const unchanged = within(assistants).getByRole('button', { name: 'Save' })
     expect(unchanged).toHaveAttribute('aria-disabled', 'true')
     expect(unchanged).toHaveAccessibleDescription('No changes')
-    await user.click(within(assistants).getByRole('radio', { name: 'Allowlist' }))
-    await user.type(within(assistants).getByRole('combobox', { name: 'Allowlist: domain or address' }), 'example.net{Enter}')
+    await user.click(within(assistants).getByRole('radio', { name: 'No one' }))
     const save = within(assistants).getByRole('button', { name: 'Save' })
     expect(save).not.toHaveAttribute('aria-disabled')
     await user.click(save)
-    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('assistants', { enabled: true, allow: ['example.net'], block: [] }))
-  })
-
-  it('refuses an entry that is not a domain, a *.domain or an address', async () => {
-    const user = setup()
-    render({ page: 'assistants' })
-    const assistants = await card('Assistants')
-    await user.click(within(assistants).getByRole('radio', { name: 'Allowlist' }))
-    await user.type(within(assistants).getByRole('combobox', { name: 'Allowlist: domain or address' }), 'not_a_domain')
-    expect(await screen.findByText('Use a domain, *.domain or an address.')).toBeInTheDocument()
-    // The open list hides the rest of the page from screen readers until it closes.
-    expect(within(assistants).getByRole('button', { name: 'Save', hidden: true })).toHaveAttribute('aria-disabled', 'true')
+    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('assistants', { enabled: false }))
   })
 
   it('turns assistants off with No one', async () => {
     const user = setup()
     render()
     const assistants = await card('Assistants')
-    // Who can't sign in at all is the Blocklist page's; assistants have no list of their own.
+    // On or off for everyone: no allowlist or blocklist of their own.
+    expect(within(assistants).getAllByRole('radio')).toHaveLength(2)
     expect(within(assistants).queryByRole('checkbox')).not.toBeInTheDocument()
     await user.click(within(assistants).getByRole('radio', { name: 'No one' }))
     await user.click(within(assistants).getByRole('radio', { name: 'Anyone who can sign in' }))
@@ -158,7 +147,7 @@ describe('Settings: the cards', () => {
     await user.click(within(assistants).getByRole('radio', { name: 'No one' }))
     expect(within(assistants).getByText('Connected assistants will be refused')).toBeInTheDocument()
     await user.click(within(assistants).getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('assistants', { enabled: false, allow: [], block: [] }))
+    await waitFor(() => expect(putSetting).toHaveBeenCalledWith('assistants', { enabled: false }))
   })
 })
 

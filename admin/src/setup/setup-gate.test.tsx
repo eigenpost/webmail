@@ -20,7 +20,7 @@ function settings(rest: Partial<OperatorSettings> = {}): OperatorSettings {
   return {
     signIn: { value: { allow: [], block: ['spam.example.com'] }, source: 'default', fileSet: false },
     addAccount: { value: { allow: [], block: [] }, source: 'default', fileSet: false },
-    assistants: { value: { enabled: true, allow: [], block: [] }, source: 'default', fileSet: false },
+    assistants: { value: { enabled: true }, source: 'default', fileSet: false },
     mailServers: { value: { default: null, domains: [] }, source: 'default', fileSet: false },
     webmail: { value: { url: 'https://mail.example.org' }, source: 'file', fileSet: true },
     systemMail: { value: { address: '', smtp: { host: '', port: 587, tls: 'starttls' }, username: '', passwordSet: false }, source: 'default', fileSet: false },

@@ -203,8 +203,7 @@ func (s *Store) entry(key string) Entry {
 		}
 	case config.KeyAssistants:
 		if !dashboard {
-			a := s.file.FileAssistants()
-			value = Assistants{Enabled: a.Enabled, Allow: orEmpty(a.List.Allow()), Block: orEmpty(a.List.Block())}
+			value = Assistants{Enabled: s.file.FileAssistants().Enabled}
 		}
 	case config.KeyMailServers:
 		if !dashboard {

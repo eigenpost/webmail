@@ -19,11 +19,9 @@ type Lists struct {
 	Block []string `json:"block"`
 }
 
-// Assistants is the assistants switch and lists.
+// Assistants is the assistants switch, for everyone who can sign in.
 type Assistants struct {
-	Enabled bool     `json:"enabled"`
-	Allow   []string `json:"allow"`
-	Block   []string `json:"block"`
+	Enabled bool `json:"enabled"`
 }
 
 // Endpoint is one server address.
@@ -211,9 +209,7 @@ func (s *Store) parse(key string, body []byte, stored bool) (parsed, error) {
 		}}, nil
 	case config.KeyAssistants:
 		var v struct {
-			Enabled *bool    `json:"enabled"`
-			Allow   []string `json:"allow"`
-			Block   []string `json:"block"`
+			Enabled *bool `json:"enabled"`
 		}
 		if err := decodeStrict(key, body, &v); err != nil {
 			return parsed{}, err
@@ -221,12 +217,8 @@ func (s *Store) parse(key string, body []byte, stored bool) (parsed, error) {
 		if v.Enabled == nil {
 			return parsed{}, &config.SettingError{Key: key, Field: "enabled", Reason: "required"}
 		}
-		l, err := config.NewAccessList(key, v.Allow, v.Block)
-		if err != nil {
-			return parsed{}, err
-		}
-		access := config.AssistantAccess{Enabled: *v.Enabled, List: l}
-		return parsed{value: Assistants{Enabled: access.Enabled, Allow: orEmpty(l.Allow()), Block: orEmpty(l.Block())},
+		access := config.AssistantAccess{Enabled: *v.Enabled}
+		return parsed{value: Assistants{Enabled: access.Enabled},
 			apply: func(o *config.Overrides) { o.Assistants = &access }}, nil
 	case config.KeyMailServers:
 		var v MailServers
