@@ -211,3 +211,124 @@ func TestMoxDomainSettings(t *testing.T) {
 		t.Errorf("version = %q", version)
 	}
 }
+
+func TestMoxRetiredMatching(t *testing.T) {
+	fake := moxtest.New(t)
+	m := newMox(t, fake.URL, moxtest.Password)
+	now := time.Now()
+	fake.Retire(moxtest.Retired{Account: "alice@example.org", From: "alice@example.org", To: "bob@example.net", Finished: now.Add(-time.Hour), Delivered: true, Attempts: 1})
+	fake.Retire(moxtest.Retired{Account: "alice@example.org", From: "alice@example.org", To: "carol@example.net", Finished: now.Add(-2 * time.Hour), Attempts: 8, LastError: "550 no such user"})
+	fake.Retire(moxtest.Retired{Account: "bob@example.org", From: "bob@example.org", To: "dave@example.net", Finished: now.Add(-3 * time.Hour), Attempts: 8, LastError: "550 no such user"})
+
+	failed := false
+	for _, tc := range []struct {
+		name   string
+		filter mailadmin.MoxRetiredFilter
+		want   []string
+	}{
+		{"all", mailadmin.MoxRetiredFilter{}, []string{"bob@example.net", "carol@example.net", "dave@example.net"}},
+		{"one mailbox", mailadmin.MoxRetiredFilter{Account: "alice@example.org"}, []string{"bob@example.net", "carol@example.net"}},
+		{"failed", mailadmin.MoxRetiredFilter{Delivered: &failed}, []string{"carol@example.net", "dave@example.net"}},
+		{"one mailbox's failed", mailadmin.MoxRetiredFilter{Account: "bob@example.org", Delivered: &failed}, []string{"dave@example.net"}},
+	} {
+		got, err := m.RetiredMatching(context.Background(), now.Add(-24*time.Hour), tc.filter)
+		must(t, tc.name, err)
+		to := []string{}
+		for _, r := range got {
+			to = append(to, r.To)
+		}
+		if !reflect.DeepEqual(to, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, to, tc.want)
+		}
+	}
+}
+
+func TestMoxHoldRules(t *testing.T) {
+	fake := moxtest.New(t)
+	m := newMox(t, fake.URL, moxtest.Password)
+	ctx := context.Background()
+	queued := fake.Enqueue(moxtest.Queued{From: "alice@example.org", To: "bob@example.net"})
+	other := fake.Enqueue(moxtest.Queued{From: "alice@example.org", To: "carol@example.com"})
+
+	rule, err := m.HoldRuleAdd(ctx, mailadmin.MoxHoldRule{RecipientDomain: "example.net"})
+	must(t, "add", err)
+	if rule.ID == 0 || rule.RecipientDomain != "example.net" || rule.Account != "" || rule.SenderDomain != "" {
+		t.Errorf("rule = %+v", rule)
+	}
+	if q, _ := fake.Message(queued); !q.Held {
+		t.Error("queued mail the rule matches isn't held")
+	}
+	if q, _ := fake.Message(other); q.Held {
+		t.Error("held mail the rule doesn't match")
+	}
+	byAccount, err := m.HoldRuleAdd(ctx, mailadmin.MoxHoldRule{Account: "alice@example.org"})
+	must(t, "add by mailbox", err)
+
+	rules, err := m.HoldRules(ctx)
+	must(t, "list", err)
+	if !reflect.DeepEqual(rules, []mailadmin.MoxHoldRule{rule, byAccount}) {
+		t.Errorf("rules = %+v", rules)
+	}
+	must(t, "remove", m.HoldRuleRemove(ctx, rule.ID))
+	if q, _ := fake.Message(queued); !q.Held {
+		t.Error("removing the rule released its mail")
+	}
+	if err := m.HoldRuleRemove(ctx, rule.ID); !errors.Is(err, mailadmin.ErrNotFound) {
+		t.Errorf("removing it again: %v", err)
+	}
+	if _, err := m.HoldRuleAdd(ctx, mailadmin.MoxHoldRule{SenderDomain: "not a domain"}); !isRejectedErr(err) {
+		t.Errorf("a bad domain: %v", err)
+	}
+}
+
+func TestMoxReportsOneByOne(t *testing.T) {
+	fake := moxtest.New(t)
+	m := newMox(t, fake.URL, moxtest.Password)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	older := fake.DMARCReport("example.org", "example.net", now.Add(-48*time.Hour), 5, 0)
+	newer := fake.DMARCReport("example.org", "example.com", now.Add(-24*time.Hour), 10, 2)
+	fake.DMARCReport("example.com", "example.net", now.Add(-24*time.Hour), 1, 1)
+	tlsID := fake.TLSReport("example.org", "example.net", now.Add(-24*time.Hour), 30, 1)
+
+	dmarc, err := m.DMARCReportList(ctx, "example.org", now.Add(-30*24*time.Hour), now)
+	must(t, "dmarc list", err)
+	want := []mailadmin.MoxReport{
+		{ID: newer, Domain: "example.org", Reporter: "example.com", Start: now.Add(-48 * time.Hour), End: now.Add(-24 * time.Hour), Passed: 10, Failed: 2},
+		{ID: older, Domain: "example.org", Reporter: "example.net", Start: now.Add(-72 * time.Hour), End: now.Add(-48 * time.Hour), Passed: 5},
+	}
+	if !reflect.DeepEqual(dmarc, want) {
+		t.Errorf("dmarc list = %+v\nwant %+v", dmarc, want)
+	}
+	report, err := m.DMARCReport(ctx, "example.org", newer)
+	must(t, "dmarc report", err)
+	if report.Reporter != "example.com" || report.Policy != (mailadmin.MoxDMARCPolicy{Domain: "example.org", P: "reject", Pct: 100}) ||
+		len(report.Rows) != 2 || report.Rows[1].Count != 2 || report.Rows[1].Disposition != "reject" ||
+		report.Rows[1].DKIM[0] != (mailadmin.MoxDKIMResult{Domain: "example.org", Selector: "fake", Result: "fail"}) ||
+		report.Rows[0].SPF[0] != (mailadmin.MoxSPFResult{Domain: "example.org", Result: "pass"}) {
+		t.Errorf("dmarc report = %+v", report)
+	}
+
+	tls, err := m.TLSReportList(ctx, "", now.Add(-30*24*time.Hour), now)
+	must(t, "tls list", err)
+	if len(tls) != 1 || tls[0].ID != tlsID || tls[0].Passed != 30 || tls[0].Failed != 1 || !tls[0].End.Equal(now.Add(-24*time.Hour)) {
+		t.Errorf("tls list = %+v", tls)
+	}
+	tlsReport, err := m.TLSReport(ctx, "example.org", tlsID)
+	must(t, "tls report", err)
+	if len(tlsReport.Policies) != 1 || tlsReport.Policies[0].Successes != 30 || len(tlsReport.Policies[0].Failures) != 1 ||
+		tlsReport.Policies[0].Failures[0] != (mailadmin.MoxTLSFailure{Type: "certificate-expired", SendingMTA: "192.0.2.1", ReceivingHost: "mail.example.org", Count: 1, Reason: "certificate expired"}) {
+		t.Errorf("tls report = %+v", tlsReport)
+	}
+
+	// A report is found only under its own domain.
+	for name, err := range map[string]error{
+		"dmarc under another domain": func() error { _, err := m.DMARCReport(ctx, "example.com", newer); return err }(),
+		"missing dmarc":              func() error { _, err := m.DMARCReport(ctx, "example.org", 999); return err }(),
+		"tls under another domain":   func() error { _, err := m.TLSReport(ctx, "example.com", tlsID); return err }(),
+	} {
+		if !errors.Is(err, mailadmin.ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

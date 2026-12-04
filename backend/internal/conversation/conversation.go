@@ -19,6 +19,9 @@ import (
 // MaxParticipants is the most participants a row lists.
 const MaxParticipants = 4
 
+// MutedKeyword marks every message of a conversation the person muted.
+const MutedKeyword = "$Muted"
+
 // Participant is one From address of a conversation.
 type Participant struct {
 	Name    string `json:"name"`
@@ -51,6 +54,8 @@ type Row struct {
 	// Flagged and HasAttachments: any member, Sent included.
 	Flagged        bool
 	HasAttachments bool
+	// Muted: any member, Sent included, carries MutedKeyword.
+	Muted bool
 	// Members, oldest first, every folder.
 	Members []Entry
 }
@@ -154,6 +159,9 @@ func NewRow(members []Entry, folder string, own map[string]bool) (Row, bool) {
 		}
 		if hasFlag(m.Flags, `\Flagged`) {
 			row.Flagged = true
+		}
+		if hasFlag(m.Flags, MutedKeyword) {
+			row.Muted = true
 		}
 		if m.HasAttachments {
 			row.HasAttachments = true

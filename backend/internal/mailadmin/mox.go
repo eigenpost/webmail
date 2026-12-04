@@ -109,6 +109,16 @@ type MoxAccount struct {
 	Limits MoxLimits
 	// StorageUsed is the size of its mail in bytes.
 	StorageUsed int64
+	// RejectsMailbox is the mailbox mox files mail it refused in, "" for none.
+	RejectsMailbox string
+	// KeepRejects keeps that mail; otherwise mox removes it after a while.
+	KeepRejects bool
+	// JunkThreshold is the spam score above which the junk filter refuses
+	// mail, 0 when the filter is off.
+	JunkThreshold float64
+	// KeepRetiredMessages is how long mox keeps a record of the account's
+	// messages once they left the queue, 0 for not at all.
+	KeepRetiredMessages time.Duration
 }
 
 // MoxLimits are an account's limits, 0 for none.
@@ -255,6 +265,10 @@ func (m *Mox) Account(ctx context.Context, name string) (MoxAccount, error) {
 		QuotaMessageSize             int64
 		MaxOutgoingMessagesPerDay    int32
 		MaxFirstTimeRecipientsPerDay int32
+		RejectsMailbox               string
+		KeepRejects                  bool
+		JunkFilter                   *struct{ Threshold float64 }
+		KeepRetiredMessagePeriod     time.Duration
 	}
 	if err := decodeNullable(answer[0], &account); err != nil {
 		return MoxAccount{}, err
@@ -268,9 +282,15 @@ func (m *Mox) Account(ctx context.Context, name string) (MoxAccount, error) {
 		addresses = append(addresses, address)
 	}
 	slices.Sort(addresses)
+	threshold := 0.0
+	if account.JunkFilter != nil {
+		threshold = account.JunkFilter.Threshold
+	}
 	return MoxAccount{
 		Name: name, Domain: account.Domain, Addresses: addresses, LoginDisabled: account.LoginDisabled,
 		FullName: account.FullName, StorageUsed: used,
+		RejectsMailbox: account.RejectsMailbox, KeepRejects: account.KeepRejects, JunkThreshold: threshold,
+		KeepRetiredMessages: max(account.KeepRetiredMessagePeriod, 0),
 		Limits: MoxLimits{
 			// mox reads a negative quota as unlimited, the same as none here.
 			Storage:       max(account.QuotaMessageSize, 0),
@@ -544,6 +564,9 @@ var (
 		"no such account", "no such domain", "no such alias",
 		"does not exist", "does not exists", // mox spells it both ways
 		"address not found", "unknown domain", "domain not present",
+		// what mox's database says of a report, hold rule or suppression
+		// that isn't there
+		": absent",
 	}
 	// moxServerRefusals are the server:error messages that are really the
 	// caller's: the server only noticed them late.

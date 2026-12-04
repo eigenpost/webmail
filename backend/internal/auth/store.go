@@ -372,8 +372,22 @@ type Store interface {
 	// (used by AdminDisableTwoFactor's session-invalidation step).
 	DeleteSessionsForUser(ctx context.Context, userID string) error
 
-	// DeleteOtherSessions deletes all of a user's sessions except the one with token keep.
-	DeleteOtherSessions(ctx context.Context, userID, keep string) error
+	// DeleteOtherSessions deletes all of a user's sessions except the one with
+	// token keep and returns how many it deleted.
+	DeleteOtherSessions(ctx context.Context, userID, keep string) (int, error)
+
+	// RecordSignIn keeps one sign-in of a User. A raw session token in it is
+	// kept only as its hash.
+	RecordSignIn(ctx context.Context, signIn SignIn) error
+
+	// ListSignIns returns userID's sign-ins since since, newest first, at most
+	// limit. The one whose session is currentSession has Current set; an
+	// empty currentSession marks none.
+	ListSignIns(ctx context.Context, userID, currentSession string, since time.Time, limit int) ([]SignIn, error)
+
+	// PruneSignIns deletes every User's sign-ins from before cutoff and
+	// returns how many.
+	PruneSignIns(ctx context.Context, cutoff time.Time) (int64, error)
 
 	// CreateHandoff keeps a handoff link under tokenHash, the token itself
 	// never reaching the store, and deletes those expired before now.

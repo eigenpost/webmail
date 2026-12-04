@@ -73,6 +73,19 @@ func (b *bundledServer) firstRefresh(resolver *discovery.Resolver, logger *slog.
 	logger.Info("bundled mail server", "admin", b.config.AdminURL, "domains", len(resolver.BundledDomainList()))
 }
 
+// keepHistory has every mailbox on the bundled server keep its delivery
+// history, for those that keep none, such as mailboxes made before Imapio
+// did this or outside it. A failure is only logged: the history is missing
+// meanwhile, and the next start tries again.
+func (b *bundledServer) keepHistory(ctx context.Context, logger *slog.Logger) {
+	if b == nil {
+		return
+	}
+	if err := b.mox.KeepHistoryEverywhere(ctx); err != nil {
+		logger.Warn("could not have every mailbox keep its delivery history", "error", err)
+	}
+}
+
 // authOptions lets invitations and password changes on the bundled server's
 // domains go through it; none without one.
 func (b *bundledServer) authOptions(resolver *discovery.Resolver) []auth.ServiceOption {

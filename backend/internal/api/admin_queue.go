@@ -194,14 +194,19 @@ func days(w http.ResponseWriter, r *http.Request, fallback, most int) (int, bool
 }
 
 // queueHistory answers the messages that finished in the last days, sent
-// from or to the domain when one is asked for, failed first, then newest.
+// from or to the domain when one is asked for, sent by the mailbox and only
+// the failed or delivered ones when asked, failed first, then newest.
 func (h *mailAdminHandlers) queueHistory(w http.ResponseWriter, r *http.Request, _ string) {
 	n, ok := days(w, r, 7, 30)
 	if !ok {
 		return
 	}
+	filter, ok := h.historyFilter(w, r)
+	if !ok {
+		return
+	}
 	domain := normalDomain(r.URL.Query().Get("domain"))
-	retired, err := h.Server.Retired(r.Context(), h.now().AddDate(0, 0, -n))
+	retired, err := h.Server.RetiredMatching(r.Context(), h.now().AddDate(0, 0, -n), filter)
 	if err != nil {
 		writeMailAdminError(w, r, err)
 		return

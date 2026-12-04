@@ -8,6 +8,7 @@ import (
 
 	"github.com/imapio/webmail/backend/internal/imap"
 	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/live"
 )
 
 // ImapHandlersOption configures NewImapHandlers.
@@ -21,6 +22,12 @@ type imapHandlersConfig struct {
 	authservFor func(r *http.Request, accountID string) string
 	// draftAuthors marks the drafts assistants wrote; nil marks none.
 	draftAuthors DraftAuthors
+	// muter mutes, as a list loads, replies to muted conversations that
+	// arrived while nothing watched the account; nil mutes none.
+	muter *live.Muter
+	// bundled names each bundled account's Rejects folder in the folder
+	// list; nil names none.
+	bundled *BundledMailboxes
 }
 
 // WithAuthservID lets message structures report senderVerified, against the name for(r, accountID)

@@ -41,13 +41,16 @@ type Server struct {
 	// addresses maps a canonical address to its account name.
 	addresses map[string]string
 
-	queue      []*Queued
-	retired    []Retired
-	lastQueued int64
-	signIns    []SignIn
-	blocklists map[string]map[string]string
-	dmarc      []report
-	tls        []report
+	queue        []*Queued
+	retired      []Retired
+	lastQueued   int64
+	signIns      []SignIn
+	blocklists   map[string]map[string]string
+	dmarc        []report
+	tls          []report
+	lastReport   int64
+	holdRules    []HoldRule
+	lastHoldRule int64
 	// checkGate, while set, holds every domain check until it is closed.
 	checkGate     chan struct{}
 	checksWaiting int
@@ -60,9 +63,12 @@ type Server struct {
 type domain struct {
 	disabled bool
 	aliases  map[string]*alias
-	// reports is the account DomainAdd named: mox sends it the domain's DMARC
-	// and TLS reports, so it can't be removed while the domain remains.
-	reports string
+	// dmarc and tlsrpt are where the domain's reports go, nil for nowhere.
+	// DomainAdd names its account, which then can't be removed while they do.
+	dmarc, tlsrpt *reportAddress
+	// dkim are the domain's DKIM selectors, sign those it signs with.
+	dkim map[string]selector
+	sign []string
 }
 
 type alias struct {
@@ -85,6 +91,22 @@ type account struct {
 	limits      Limits
 	// firstTimeSenderDelay is mox's default for a new account.
 	firstTimeSenderDelay bool
+	rejectsMailbox       string
+	keepRejects          bool
+	// junk is the junk filter's settings, nil when it is off.
+	junk                map[string]any
+	keepRetiredMessages int64
+	keepRetiredWebhooks int64
+	suppressions        []Suppression
+}
+
+// newAccount is an account as mox makes it: refused mail filed in Rejects,
+// its junk filter on, new senders waiting the first time.
+func newAccount(domainName, address string) *account {
+	return &account{
+		domain: domainName, addresses: []string{address}, firstTimeSenderDelay: true, rejectsMailbox: "Rejects",
+		junk: map[string]any{"Threshold": 0.95, "Onegrams": true, "Twograms": false, "Threegrams": false, "MaxPower": 0.01, "TopWords": 10, "IgnoreWords": 0.1, "RareWords": 2},
+	}
 }
 
 type personSession struct {
@@ -330,9 +352,26 @@ var functions = map[string]function{
 	"ClientConfigsDomain":      {1, (*Server).clientConfigsDomain},
 	"DomainDisabledSave":       {2, (*Server).domainDisabledSave},
 	"Version":                  {0, (*Server).version},
-	"WebserverConfig":          {0, (*Server).webserverConfig},
-	"ConfigFiles":              {0, (*Server).configFiles},
-	"WebserverConfigSave":      {2, (*Server).webserverConfigSave},
+	"DomainConfig":             {1, (*Server).domainConfig},
+	"DomainDKIMAdd":            {9, (*Server).domainDKIMAdd},
+	"DomainDKIMSave":           {3, (*Server).domainDKIMSave},
+	"DomainDKIMRemove":         {2, (*Server).domainDKIMRemove},
+	"DomainDMARCAddressSave":   {5, (*Server).domainDMARCAddressSave},
+	"DomainTLSRPTAddressSave":  {5, (*Server).domainTLSRPTAddressSave},
+	"DMARCReportID":            {2, (*Server).dmarcReportID},
+	"TLSReportID":              {2, (*Server).tlsReportID},
+	"QueueHoldRuleList":        {0, (*Server).queueHoldRuleList},
+	"QueueHoldRuleAdd":         {1, (*Server).queueHoldRuleAdd},
+	"QueueHoldRuleRemove":      {1, (*Server).queueHoldRuleRemove},
+	// Calls only Imapio's fork of mox has.
+	"AccountSuppressionList":        {1, (*Server).accountSuppressionList},
+	"AccountSuppressionRemove":      {2, (*Server).accountSuppressionRemove},
+	"AccountJunkFilterSave":         {2, (*Server).accountJunkFilterSave},
+	"AccountRejectsSave":            {3, (*Server).accountRejectsSave},
+	"AccountKeepRetiredPeriodsSave": {3, (*Server).accountKeepRetiredPeriodsSave},
+	"WebserverConfig":               {0, (*Server).webserverConfig},
+	"ConfigFiles":                   {0, (*Server).configFiles},
+	"WebserverConfigSave":           {2, (*Server).webserverConfigSave},
 }
 
 // SetWebserver replaces the web server configuration, given as mox's admin
@@ -496,7 +535,7 @@ func (s *Server) domainAdd(p params) (any, *refusal) {
 	if existing == nil && localpart == "" {
 		return nil, userError("adding domain: bad request: account does not yet exist (specify a localpart)")
 	}
-	s.domains[name] = &domain{aliases: map[string]*alias{}, reports: accountName}
+	s.domains[name] = newDomain(name, accountName)
 	if existing != nil {
 		// mox gives an existing account the domain's postmaster address.
 		address := "postmaster@" + name
@@ -505,7 +544,7 @@ func (s *Server) domainAdd(p params) (any, *refusal) {
 		return nil, nil
 	}
 	address := localpart + "@" + name
-	s.accounts[accountName] = &account{domain: name, addresses: []string{address}, firstTimeSenderDelay: true}
+	s.accounts[accountName] = newAccount(name, address)
 	s.addresses[canonical(address)] = accountName
 	return nil, nil
 }
@@ -531,15 +570,16 @@ func (s *Server) domainRemove(p params) (any, *refusal) {
 
 func (s *Server) domainRecords(p params) (any, *refusal) {
 	name := strings.ToLower(p.str(0))
-	if s.domains[name] == nil {
+	d := s.domains[name]
+	if d == nil {
 		return nil, userError("lookup domain: unknown domain")
 	}
-	return []string{
+	return append([]string{
 		"; Deliver email for the domain to this host.",
 		name + ".                    MX 10 mail.example.net.",
 		name + ".                    TXT \"v=spf1 mx ~all\"",
 		"_dmarc." + name + ".             TXT \"v=DMARC1;p=reject\"",
-	}, nil
+	}, d.dkimRecords(name)...), nil
 }
 
 func (s *Server) checkDomain(p params) (any, *refusal) {
@@ -588,6 +628,8 @@ func (s *Server) getAccount(p params) (any, *refusal) {
 		"Domain": a.domain, "LoginDisabled": a.loginDisabled, "Destinations": destinations, "FullName": a.fullName,
 		"MaxOutgoingMessagesPerDay": a.limits.Send, "MaxFirstTimeRecipientsPerDay": a.limits.NewRecipients,
 		"QuotaMessageSize": a.limits.Storage, "NoFirstTimeSenderDelay": !a.firstTimeSenderDelay, "NoCustomPassword": !a.ownPassword,
+		"RejectsMailbox": a.rejectsMailbox, "KeepRejects": a.keepRejects, "JunkFilter": a.junk,
+		"KeepRetiredMessagePeriod": a.keepRetiredMessages, "KeepRetiredWebhookPeriod": a.keepRetiredWebhooks,
 	}, a.used}, nil
 }
 
@@ -620,7 +662,7 @@ func (s *Server) accountAdd(p params) (any, *refusal) {
 		return nil, userError("adding account: bad request: %s", failed.message)
 	}
 	_, domainName, _ := split(address)
-	s.accounts[name] = &account{domain: domainName, addresses: []string{address}, firstTimeSenderDelay: true}
+	s.accounts[name] = newAccount(domainName, address)
 	s.addresses[canonical(address)] = name
 	return nil, nil
 }
@@ -633,8 +675,15 @@ func (s *Server) accountRemove(p params) (any, *refusal) {
 	}
 	var reporting []string
 	for dn, d := range s.domains {
-		if d.reports == name {
-			reporting = append(reporting, fmt.Sprintf("domain %s: DMARC account %q does not exist; domain %s: TLSRPT account %q does not exist", dn, name, dn, name))
+		var parts []string
+		if d.dmarc != nil && d.dmarc.Account == name {
+			parts = append(parts, fmt.Sprintf("domain %s: DMARC account %q does not exist", dn, name))
+		}
+		if d.tlsrpt != nil && d.tlsrpt.Account == name {
+			parts = append(parts, fmt.Sprintf("domain %s: TLSRPT account %q does not exist", dn, name))
+		}
+		if len(parts) > 0 {
+			reporting = append(reporting, strings.Join(parts, "; "))
 		}
 	}
 	if len(reporting) > 0 {

@@ -444,7 +444,8 @@ func headerSearchPredicate(field, value string) searchPredicate {
 		case "to":
 			return searchAddressListContainsFold(m.To, needle)
 		case "message-id":
-			return strings.Contains(strings.ToLower(m.MessageID), needle)
+			// The header carries the angle brackets MessageID leaves out.
+			return strings.Contains(strings.ToLower("<"+m.MessageID+">"), needle)
 		case "content-type":
 			return strings.Contains(strings.ToLower(m.ContentType), needle)
 		default:

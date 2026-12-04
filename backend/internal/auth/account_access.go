@@ -134,7 +134,7 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 	if err := s.store.SetPasswordChangedAt(ctx, userID, s.now()); err != nil {
 		log.ErrorContext(ctx, "auth: password changed, but recording when failed", "error", err)
 	}
-	if err := s.store.DeleteOtherSessions(ctx, userID, keepSession); err != nil {
+	if _, err := s.store.DeleteOtherSessions(ctx, userID, keepSession); err != nil {
 		log.ErrorContext(ctx, "auth: password changed, but ending other sessions failed", "error", err)
 	}
 	if err := s.store.RevokeAllAssistantConnections(ctx, userID, s.now()); err != nil {

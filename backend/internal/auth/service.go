@@ -164,6 +164,15 @@ type Service interface {
 	// rules no longer let sign in.
 	EndSessions(ctx context.Context, userID string) error
 
+	// ListSignIns returns userID's sign-ins of the last SignInsKeep, newest
+	// first, at most MaxSignIns; the one that started currentSession is
+	// marked Current.
+	ListSignIns(ctx context.Context, userID, currentSession string) ([]SignIn, error)
+
+	// EndOtherSessions signs out every session of userID but keepSession and
+	// returns how many ended.
+	EndOtherSessions(ctx context.Context, userID, keepSession string) (int, error)
+
 	// ListAccounts returns every Mail Account owned by userID (scoped by
 	// owner at the query level, not filtered after fetch).
 	ListAccounts(ctx context.Context, userID string) ([]AccountSummary, error)

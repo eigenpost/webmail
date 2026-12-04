@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 )
 
@@ -87,7 +88,7 @@ func (m *Mox) MailboxExists(ctx context.Context, address string) (bool, error) {
 // later. A mailbox that can't be finished is removed again, so a retry finds
 // the address free. It returns ErrAddressTaken, ErrNotFound for a domain the
 // server doesn't serve, *ErrRejected for a password it refuses, or
-// *ErrUnavailable.
+// *ErrUnavailable. The mailbox keeps its delivery history for HistoryKept.
 func (m *Mox) CreateMailbox(ctx context.Context, address, password string) error {
 	if err := m.AccountAdd(ctx, address, address); err != nil {
 		return err
@@ -97,6 +98,11 @@ func (m *Mox) CreateMailbox(ctx context.Context, address, password string) error
 		err = m.AllowOwnPassword(ctx, address)
 	}
 	if err == nil {
+		// The mailbox works without its history, and the next start sets it
+		// again, so a failure here is only logged.
+		if err := m.KeepHistory(ctx, address); err != nil {
+			slog.Default().WarnContext(ctx, "mailadmin: keeping the new mailbox's delivery history failed", "mailbox", address, "error", err)
+		}
 		return nil
 	}
 	// The mailbox was made for this call alone, so taking it away loses nothing,

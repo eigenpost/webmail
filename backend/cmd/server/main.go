@@ -160,6 +160,9 @@ func main() {
 	jobs, stopJobs := context.WithCancel(context.Background())
 	defer stopJobs()
 	go resolver.KeepBundledFresh(jobs)
+	// Delivery history shows only what the bundled server keeps, which is
+	// nothing for a mailbox until this sets it.
+	go bundled.keepHistory(jobs, logger)
 	authOpts := []auth.ServiceOption{
 		auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithAccess(rules),
 		// Failed sign-ins and wrong two-factor codes are slowed per address
@@ -311,6 +314,11 @@ func main() {
 		mux.Handle("POST /api/v1/auth/verify/email", accountAccessHandler)
 		mux.Handle("GET /api/v1/auth/recovery-address", accountAccessHandler)
 		mux.Handle("PUT /api/v1/auth/recovery-address", accountAccessHandler)
+		// The person's own sign-ins, and signing out everywhere else.
+		signInsHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewSignInsHandlers(authService))
+		for _, pattern := range api.SignInsRoutes {
+			mux.Handle(pattern, signInsHandler)
+		}
 		// Signed out: forgetting a password, and the links Imapio mails.
 		// Signing in through Google and Microsoft: the routes are there only
 		// when the operator configured a provider.
@@ -366,9 +374,16 @@ func main() {
 		// so no separate "require administrator" middleware exists --
 		// admin_handlers.go's own error mapping is the only enforcement
 		// point needed at this layer.
-		// What administrators change in the admin app, kept 90 days.
+		// What administrators change in the admin app, kept 90 days; the
+		// people's sign-ins, kept 30.
 		activity := auth.NewAdminActivityLog(dbPool)
-		go pruneAdminActivity(jobs, activity, logger)
+		// DKIM keys that stopped signing go a week later, with the daily prune.
+		dkimKeys := &mailadmin.PostgresDKIM{Pool: dbPool}
+		var dkimRetirement dkimRemover
+		if server := bundled.server(); server != nil {
+			dkimRetirement = api.DKIMRetirement{Server: server, Store: dkimKeys}
+		}
+		go pruneDaily(jobs, activity, store, dkimRetirement, logger)
 		adminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewAdminHandlers(authService, activity))
 		mux.Handle("POST /api/v1/admin/users/{userID}/2fa/disable", adminHandler)
 		mux.Handle("GET /api/v1/admin/recovery-actions", adminHandler)
@@ -380,6 +395,7 @@ func main() {
 		mailAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewMailAdminHandlers(api.MailAdmin{
 			Auth: authService, Server: bundled.server(), Refresh: resolver.Refresh, Activity: activity, Background: jobs,
 			RoutedElsewhere: routedElsewhere(operatorConfig), Checks: &mailadmin.PostgresChecks{Pool: dbPool}, SignInAt: operatorConfig.SignInAt,
+			DKIMKeys: dkimKeys,
 		}))
 		for _, pattern := range api.MailAdminRoutes() {
 			mux.Handle(pattern, mailAdminHandler)
@@ -580,11 +596,19 @@ func main() {
 			imapOpts = append(imapOpts, api.WithAuthservID(authservFor(operatorConfig, store)))
 		}
 		// Drafts an assistant wrote carry its name in lists and when opened.
-		var draftAuthorOpts []api.ImapHandlersOption
+		var listOpts []api.ImapHandlersOption
 		if assistantStore, ok := store.(auth.AssistantStore); ok {
-			draftAuthorOpts = append(draftAuthorOpts, api.WithDraftAuthors(auth.NewAssistants(assistantStore)))
+			listOpts = append(listOpts, api.WithDraftAuthors(auth.NewAssistants(assistantStore)))
 		}
-		imapOpts = append(imapOpts, draftAuthorOpts...)
+		// One Muter for the lists and the live hub: replies to muted
+		// conversations are muted as they arrive, or at the next list.
+		muter := live.NewMuter()
+		listOpts = append(listOpts, api.WithMuter(muter))
+		imapOpts = append(imapOpts, listOpts...)
+		// Bundled accounts' Rejects folder, named in the folder list and kept
+		// quiet by the live hub; their junk settings.
+		bundledMailboxes := bundled.mailboxes()
+		imapOpts = append(imapOpts, api.WithBundledMailboxes(bundledMailboxes))
 		// The mail endpoints' moves are told to the live hub (set up below, when
 		// live updates are on), so mail the person puts back in a folder isn't
 		// announced as new.
@@ -648,11 +672,12 @@ func main() {
 			// A notifier started for push resumes where the last one stood,
 			// and reports where it stands as it goes.
 			var resumeFor func(userID string) map[string]map[string]live.FolderPosition
-			hubOpts := []live.HubOption{live.WithResolver(liveWatchResolver(store.GetMailAccount, creds, dialFor))}
+			hubOpts := []live.HubOption{live.WithResolver(liveWatchResolver(store.GetMailAccount, creds, dialFor)), live.WithMuter(muter)}
 			if pushManager != nil {
 				resumeFor = pushManager.ResumeFor
 				hubOpts = append(hubOpts, live.WithNotifyProgress(pushManager.Progress))
 			}
+			hubOpts = append(hubOpts, quietRejects(bundledMailboxes, store.GetMailAccount)...)
 			hubOpts = append(hubOpts, live.WithNotifySource(notifySource(authService, store, creds, dialFor, resumeFor)))
 			hub = live.NewHub(liveCfg, imapPool, logger, hubOpts...)
 			liveEvents = hub
@@ -669,6 +694,11 @@ func main() {
 			return user.ID, cfg, err
 		}
 		mux.Handle("GET /api/v1/accounts/{accountID}/events", requireAuth(api.NewEventsHandler(liveEvents, resolveLiveConfig)))
+
+		// Junk settings, on the bundled server only.
+		junkHandler := requireAuth(api.NewJunkHandlers(bundledMailboxes))
+		mux.Handle("GET /api/v1/accounts/{accountID}/junk", junkHandler)
+		mux.Handle("PUT /api/v1/accounts/{accountID}/junk", junkHandler)
 
 		// New mail across every account of the user: per user, so the
 		// access token alone, like the preferences.
@@ -692,7 +722,7 @@ func main() {
 
 		// Conversation rows and one message's conversation, from a
 		// per-folder index dropped with the account (accountChanged above).
-		conversationsHandler := requireAuth(api.NewConversationHandlers(authService, resolveIMAPEngine, conversationIndexes, draftAuthorOpts...))
+		conversationsHandler := requireAuth(api.NewConversationHandlers(authService, resolveIMAPEngine, conversationIndexes, listOpts...))
 		mux.Handle("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", conversationsHandler)
 		mux.Handle("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/conversation", conversationsHandler)
 

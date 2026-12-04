@@ -259,10 +259,25 @@ type MoxRetired struct {
 // retiredLimit bounds how many finished messages one listing reads.
 const retiredLimit = 1000
 
+// MoxRetiredFilter narrows a listing of finished messages; its zero value
+// lists them all.
+type MoxRetiredFilter struct {
+	// Account is the mox account that sent them, "" for any.
+	Account string
+	// Delivered, when set, keeps only the delivered (true) or the failed.
+	Delivered *bool
+}
+
 // Retired lists the messages that left the queue since, newest first, at
 // most retiredLimit. mox keeps them only as long as each account's setting
 // says.
 func (m *Mox) Retired(ctx context.Context, since time.Time) ([]MoxRetired, error) {
+	return m.RetiredMatching(ctx, since, MoxRetiredFilter{})
+}
+
+// RetiredMatching lists as Retired does those messages filter keeps. mox
+// filters them itself, so the limit counts only those.
+func (m *Mox) RetiredMatching(ctx context.Context, since time.Time, filter MoxRetiredFilter) ([]MoxRetired, error) {
 	type retiredFilter struct {
 		Max          int32
 		IDs          []int64
@@ -286,7 +301,7 @@ func (m *Mox) Retired(ctx context.Context, since time.Time) ([]MoxRetired, error
 		LastActivity       time.Time
 		Success            bool
 	}
-	if err := m.call(ctx, "RetiredList", []any{retiredFilter{Max: retiredLimit}, moxSort{Field: "LastActivity"}}, &answer); err != nil {
+	if err := m.call(ctx, "RetiredList", []any{retiredFilter{Max: retiredLimit, Account: filter.Account, Success: filter.Delivered}, moxSort{Field: "LastActivity"}}, &answer); err != nil {
 		return nil, err
 	}
 	out := []MoxRetired{}
@@ -490,4 +505,60 @@ func (m *Mox) Version(ctx context.Context) (string, error) {
 	// mox adds the Go release it was built with.
 	version, _, _ := strings.Cut(answer[0], "-go")
 	return version, nil
+}
+
+// MoxHoldRule holds new outgoing mail that matches it in the queue until it
+// is released. An empty field matches anything.
+type MoxHoldRule struct {
+	ID int64
+	// Account is the mox account sending.
+	Account         string
+	SenderDomain    string
+	RecipientDomain string
+}
+
+// moxHoldRule is a hold rule as mox takes and gives it. mox fills in the
+// parsed domains itself from the Str fields; the others are sent empty, as
+// its own page does.
+type moxHoldRule struct {
+	ID                 int64
+	Account            string
+	SenderDomain       dnsDomain
+	RecipientDomain    dnsDomain
+	SenderDomainStr    string
+	RecipientDomainStr string
+}
+
+func (r moxHoldRule) rule() MoxHoldRule {
+	return MoxHoldRule{ID: r.ID, Account: r.Account, SenderDomain: r.SenderDomainStr, RecipientDomain: r.RecipientDomainStr}
+}
+
+// HoldRules lists the hold rules, in mox's order.
+func (m *Mox) HoldRules(ctx context.Context) ([]MoxHoldRule, error) {
+	var answer []moxHoldRule
+	if err := m.call(ctx, "QueueHoldRuleList", nil, &answer); err != nil {
+		return nil, err
+	}
+	out := make([]MoxHoldRule, 0, len(answer))
+	for _, r := range answer {
+		out = append(out, r.rule())
+	}
+	return out, nil
+}
+
+// HoldRuleAdd adds rule, whose ID is ignored, and returns it as saved. mox
+// also holds the mail already queued that matches it.
+func (m *Mox) HoldRuleAdd(ctx context.Context, rule MoxHoldRule) (MoxHoldRule, error) {
+	var saved moxHoldRule
+	add := moxHoldRule{Account: rule.Account, SenderDomainStr: rule.SenderDomain, RecipientDomainStr: rule.RecipientDomain}
+	if err := m.call(ctx, "QueueHoldRuleAdd", []any{add}, &saved); err != nil {
+		return MoxHoldRule{}, err
+	}
+	return saved.rule(), nil
+}
+
+// HoldRuleRemove removes the hold rule id, or returns ErrNotFound. The
+// messages it held stay held.
+func (m *Mox) HoldRuleRemove(ctx context.Context, id int64) error {
+	return m.call(ctx, "QueueHoldRuleRemove", []any{id}, nil)
 }

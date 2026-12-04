@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/imapio/webmail/backend/internal/imap"
@@ -25,9 +27,12 @@ type folderResponse struct {
 	Unseen      uint32   `json:"unseen"`
 	// UIDNext is 0 when the server didn't answer it.
 	UIDNext uint32 `json:"uidNext"`
+	// Keywords: the folder keeps keywords, so its conversations can be
+	// muted.
+	Keywords bool `json:"keywords"`
 }
 
-func handleListFolders(resolve ImapResolver) http.HandlerFunc {
+func handleListFolders(resolve ImapResolver, bundled *BundledMailboxes) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			folders, subscriptionKnown, err := engine.ListFolders(r.Context())
@@ -46,6 +51,7 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 					Exists:      f.Exists,
 					Unseen:      f.Unseen,
 					UIDNext:     f.UIDNext,
+					Keywords:    f.Keywords,
 				})
 			}
 
@@ -54,6 +60,7 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 			// costs one LIST. null when nothing matches.
 			trash := specialFolderOrNil(folders, imap.SpecialFolderTrash)
 			archive := specialFolderOrNil(folders, imap.SpecialFolderArchive)
+			rejects := rejectsFolderOrNil(r, bundled, folders)
 
 			// subscriptionKnown: true when the LIST asked for subscription state; when
 			// false, a missing "\Subscribed" does not mean "not subscribed".
@@ -62,6 +69,7 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 				"specialFolders": map[string]any{
 					"trash":   trash,
 					"archive": archive,
+					"rejects": rejects,
 				},
 				"subscriptionKnown": subscriptionKnown,
 			})
@@ -78,6 +86,42 @@ func specialFolderOrNil(folders []imap.Folder, kind imap.SpecialFolder) *string 
 		return nil
 	}
 	return &name
+}
+
+// WithBundledMailboxes has the folder list name, for an account on the
+// bundled mail server, the folder that server sets refused mail aside in.
+func WithBundledMailboxes(b *BundledMailboxes) ImapHandlersOption {
+	return func(c *imapHandlersConfig) {
+		c.bundled = b
+	}
+}
+
+// rejectsFolderOrNil is the account's Rejects folder on the bundled server
+// once it exists among folders; nil elsewhere. A server that doesn't answer
+// only leaves it out: the list itself came from IMAP.
+func rejectsFolderOrNil(r *http.Request, bundled *BundledMailboxes, folders []imap.Folder) *string {
+	account, ok := AccountFromContext(r.Context())
+	if !ok || !bundled.Serves(account) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), rejectsLookupTimeout)
+	defer cancel()
+	name, err := bundled.Rejects(ctx, account)
+	if err != nil {
+		if r.Context().Err() == nil {
+			slog.Default().WarnContext(r.Context(), "api: reading the Rejects folder from the bundled server failed", "accountID", account.ID, "error", err)
+		}
+		return nil
+	}
+	if name == "" {
+		return nil
+	}
+	for _, f := range folders {
+		if f.Name == name {
+			return &name
+		}
+	}
+	return nil
 }
 
 // ensurableRoles are the roles the client may ask to have made: an action

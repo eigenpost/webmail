@@ -74,7 +74,9 @@ func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken 
 		return LoginResult{}, s.tooManyAttempts(ctx, "two-factor", pending.subject, wait)
 	}
 	result, wrongCode, err := s.completeTwoFactorLogin(ctx, pendingLoginToken, pending.userID, code)
-	if !wrongCode {
+	if wrongCode {
+		s.recordSignInAttempt(ctx, pending.userID, SignInTwoFactorFailed, "")
+	} else {
 		attempt.Release()
 	}
 	if err == nil {

@@ -5,14 +5,18 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/proxyproto"
 )
 
 // WithClientAddress records each request's client, so a mail connection opened for it can name that
-// client to the mail server. It comes only from ClientIP, so a visitor can't choose it.
+// client to the mail server, and a sign-in can be kept in the person's history with where it came from.
+// The address comes only from ClientIP, so a visitor can't choose it.
 func WithClientAddress(trusted []netip.Prefix, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := proxyproto.WithClient(r.Context(), ClientIP(r, trusted))
+		ip := ClientIP(r, trusted)
+		ctx := proxyproto.WithClient(r.Context(), ip)
+		ctx = auth.WithSignInClient(ctx, auth.SignInClient{Address: ip, UserAgent: r.UserAgent()})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

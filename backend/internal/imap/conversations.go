@@ -186,6 +186,9 @@ type ServerQuirks struct {
 	mu sync.Mutex
 	// fields is whether HEADER.FIELDS works on this server.
 	fields headerFieldsState
+	// keywords holds, per mailbox and folder, whether the folder keeps
+	// keywords, from the last SELECT of it (mute.go).
+	keywords map[string]bool
 }
 
 type headerFieldsState int

@@ -97,6 +97,11 @@ func (s *service) login(ctx context.Context, addr, password string) (LoginResult
 		// rejected failure, or any other connect failure) is the
 		// deliberately generic "invalid credentials".
 		slog.Default().InfoContext(ctx, "auth: login refused: the mail server did not accept the sign-in", "domain", domainOf(addr), "error", err)
+		// Only a User's own history keeps it: an address that belongs to no
+		// one leaves nothing behind.
+		if target.exists {
+			s.recordSignInAttempt(ctx, target.user.ID, SignInWrongPassword, "")
+		}
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
@@ -417,6 +422,9 @@ func (s *service) issueSession(ctx context.Context, userID string) (Session, err
 	if err := s.store.CreateSession(ctx, session); err != nil {
 		return Session{}, err
 	}
+	// Every session starts with a sign-in, so the history can mark the one
+	// in use.
+	s.recordSignInAttempt(ctx, userID, SignInOK, token)
 	return session, nil
 }
 

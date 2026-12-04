@@ -58,6 +58,22 @@ type fakeAuthService struct {
 	ProviderSignInFunc       func(p auth.ProviderLogin) (auth.LoginResult, error)
 	AddProviderAccountFunc   func(userID string, p auth.ProviderLogin) (auth.AccountSummary, error)
 	RenewProviderAccountFunc func(userID, accountID string, p auth.ProviderLogin, switching bool) (auth.AccountSummary, error)
+	ListSignInsFunc          func(userID, currentSession string) ([]auth.SignIn, error)
+	EndOtherSessionsFunc     func(userID, keepSession string) (int, error)
+}
+
+func (f *fakeAuthService) ListSignIns(ctx context.Context, userID, currentSession string) ([]auth.SignIn, error) {
+	if f.ListSignInsFunc != nil {
+		return f.ListSignInsFunc(userID, currentSession)
+	}
+	panic("fakeAuthService: ListSignInsFunc not set")
+}
+
+func (f *fakeAuthService) EndOtherSessions(ctx context.Context, userID, keepSession string) (int, error) {
+	if f.EndOtherSessionsFunc != nil {
+		return f.EndOtherSessionsFunc(userID, keepSession)
+	}
+	panic("fakeAuthService: EndOtherSessionsFunc not set")
 }
 
 func (f *fakeAuthService) HasPassword(ctx context.Context, userID string) (bool, error) {

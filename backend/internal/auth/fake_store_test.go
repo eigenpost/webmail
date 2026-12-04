@@ -37,6 +37,7 @@ type fakeStore struct {
 	nextLink      int
 	passwordAt    map[string]time.Time
 	assistants    fakeAssistantData
+	signIns       []SignIn // oldest first
 }
 
 type fakeSignature struct {
@@ -772,15 +773,73 @@ func (f *fakeStore) UseHandoff(ctx context.Context, tokenHash string) (Handoff, 
 	return h, nil
 }
 
-func (f *fakeStore) DeleteOtherSessions(ctx context.Context, userID, keep string) error {
+func (f *fakeStore) DeleteOtherSessions(ctx context.Context, userID, keep string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	n := 0
 	for token, session := range f.sessions {
 		if session.UserID == userID && token != keep {
 			delete(f.sessions, token)
+			n++
 		}
 	}
+	return n, nil
+}
+
+func (f *fakeStore) RecordSignIn(ctx context.Context, in SignIn) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.signIns = append(f.signIns, in)
 	return nil
+}
+
+func (f *fakeStore) ListSignIns(ctx context.Context, userID, currentSession string, since time.Time, limit int) ([]SignIn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []SignIn{}
+	for i := len(f.signIns) - 1; i >= 0 && len(out) < limit; i-- {
+		in := f.signIns[i]
+		if in.UserID != userID || in.At.Before(since) {
+			continue
+		}
+		in.Current = currentSession != "" && in.SessionToken == currentSession
+		in.SessionToken = ""
+		out = append(out, in)
+	}
+	return out, nil
+}
+
+func (f *fakeStore) PruneSignIns(ctx context.Context, cutoff time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	kept := f.signIns[:0]
+	for _, in := range f.signIns {
+		if !in.At.Before(cutoff) {
+			kept = append(kept, in)
+		}
+	}
+	n := int64(len(f.signIns) - len(kept))
+	f.signIns = kept
+	return n, nil
+}
+
+// signInsOf returns userID's recorded sign-ins, oldest first.
+func (f *fakeStore) signInsOf(userID string) []SignIn {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []SignIn
+	for _, in := range f.signIns {
+		if in.UserID == userID {
+			out = append(out, in)
+		}
+	}
+	return out
 }
 
 func (f *fakeStore) DeleteSessionsForUser(ctx context.Context, userID string) error {

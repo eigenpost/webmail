@@ -31,8 +31,8 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	}
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders", handleListFolders(resolve))
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages", handleListMessages(resolve, cfg.draftAuthors))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders", handleListFolders(resolve, cfg.bundled))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages", handleListMessages(resolve, cfg.draftAuthors, cfg.muter))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/previews", handleFetchPreviews(resolve, cfg.previewParallelism))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}", handleFetchBodyPart(resolve))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/structure", handleFetchStructure(resolve, cfg.authservFor, cfg.draftAuthors))

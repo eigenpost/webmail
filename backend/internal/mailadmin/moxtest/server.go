@@ -2,6 +2,7 @@ package moxtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -34,7 +35,9 @@ type Queued struct {
 
 // Retired is a message that left the queue.
 type Retired struct {
-	ID        int64
+	ID int64
+	// Account is the mox account that sent it.
+	Account   string
 	From      string
 	To        string
 	Subject   string
@@ -58,6 +61,7 @@ type SignIn struct {
 }
 
 type report struct {
+	id               int64
 	domain, reporter string
 	at               time.Time
 	passed, failed   int64
@@ -178,18 +182,24 @@ func (s *Server) configFiles(params) (any, *refusal) {
 	return []any{"config/mox.conf", "config/domains.conf", s.static, ""}, nil
 }
 
-// DMARCReport records a DMARC report reporter sent about domain at.
-func (s *Server) DMARCReport(domain, reporter string, at time.Time, passed, failed int64) {
+// DMARCReport records a DMARC report reporter sent about domain, covering
+// the day up to at, and returns its id.
+func (s *Server) DMARCReport(domain, reporter string, at time.Time, passed, failed int64) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.dmarc = append(s.dmarc, report{domain: domain, reporter: reporter, at: at, passed: passed, failed: failed})
+	s.lastReport++
+	s.dmarc = append(s.dmarc, report{id: s.lastReport, domain: domain, reporter: reporter, at: at, passed: passed, failed: failed})
+	return s.lastReport
 }
 
-// TLSReport records a TLS report reporter sent about domain at.
-func (s *Server) TLSReport(domain, reporter string, at time.Time, succeeded, failed int64) {
+// TLSReport records a TLS report reporter sent about domain, covering the
+// day up to at, and returns its id.
+func (s *Server) TLSReport(domain, reporter string, at time.Time, succeeded, failed int64) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.tls = append(s.tls, report{domain: domain, reporter: reporter, at: at, passed: succeeded, failed: failed})
+	s.lastReport++
+	s.tls = append(s.tls, report{id: s.lastReport, domain: domain, reporter: reporter, at: at, passed: succeeded, failed: failed})
+	return s.lastReport
 }
 
 // SetUsage sets how much mail the account holds.
@@ -326,15 +336,27 @@ func (s *Server) queueDrop(p params) (any, *refusal) {
 
 func (s *Server) queueSize(params) (any, *refusal) { return len(s.queue), nil }
 
-func (s *Server) retiredList(params) (any, *refusal) {
+// retiredList filters on the sending account and the result, the parts of
+// mox's filter Imapio uses.
+func (s *Server) retiredList(p params) (any, *refusal) {
+	var filter struct {
+		Account string
+		Success *bool
+	}
+	if err := json.Unmarshal(p[0], &filter); err != nil {
+		return nil, &refusal{"sherpa:badParams", "bad filter"}
+	}
 	sorted := slices.Clone(s.retired)
 	slices.SortStableFunc(sorted, func(a, b Retired) int { return b.Finished.Compare(a.Finished) })
 	out := []map[string]any{}
 	for _, r := range sorted {
+		if filter.Account != "" && r.Account != filter.Account || filter.Success != nil && r.Delivered != *filter.Success {
+			continue
+		}
 		senderLP, senderDomain := localpartDomain(r.From)
 		rcptLP, rcptDomain := localpartDomain(r.To)
 		out = append(out, map[string]any{
-			"ID": r.ID, "SenderLocalpart": senderLP, "SenderDomainStr": senderDomain, "RecipientLocalpart": rcptLP,
+			"ID": r.ID, "SenderAccount": r.Account, "SenderLocalpart": senderLP, "SenderDomainStr": senderDomain, "RecipientLocalpart": rcptLP,
 			"RecipientDomainStr": rcptDomain, "Attempts": r.Attempts, "Results": results(r.LastError, r.Attempts),
 			"Subject": r.Subject, "LastActivity": r.Finished, "Success": r.Delivered,
 		})
@@ -374,18 +396,93 @@ func (s *Server) dmarcReports(p params) (any, *refusal) {
 	if failed != nil {
 		return nil, failed
 	}
-	out := []map[string]any{}
+	out := []any{}
 	for _, r := range found {
-		row := func(count int64, verdict string) map[string]any {
-			return map[string]any{"Row": map[string]any{"Count": count, "PolicyEvaluated": map[string]any{"DKIM": verdict, "SPF": verdict}}}
-		}
-		out = append(out, map[string]any{
-			"Domain":         r.domain,
-			"ReportMetadata": map[string]any{"OrgName": r.reporter},
-			"Records":        []any{row(r.passed, "pass"), row(r.failed, "fail")},
-		})
+		out = append(out, r.dmarcReport())
 	}
 	return out, nil
+}
+
+// dmarcReport is the report as mox stores it: a row that passed and one
+// that failed, from documentation addresses.
+func (r report) dmarcReport() map[string]any {
+	row := func(ip string, count int64, verdict, disposition string) map[string]any {
+		return map[string]any{
+			"Row": map[string]any{"SourceIP": ip, "Count": count, "PolicyEvaluated": map[string]any{
+				"Disposition": disposition, "DKIM": verdict, "SPF": verdict,
+			}},
+			"AuthResults": map[string]any{
+				"DKIM": []any{map[string]any{"Domain": r.domain, "Selector": "fake", "Result": verdict}},
+				"SPF":  []any{map[string]any{"Domain": r.domain, "Scope": "mfrom", "Result": verdict}},
+			},
+		}
+	}
+	return map[string]any{
+		"ID": r.id, "Domain": r.domain, "FromDomain": r.domain,
+		"ReportMetadata": map[string]any{
+			"OrgName": r.reporter, "ReportID": fmt.Sprint(r.id),
+			"DateRange": map[string]any{"Begin": r.at.Add(-24 * time.Hour).Unix(), "End": r.at.Unix()},
+		},
+		"PolicyPublished": map[string]any{"Domain": r.domain, "Policy": "reject", "SubdomainPolicy": "", "Percentage": 100},
+		"Records":         []any{row("192.0.2.1", r.passed, "pass", "none"), row("198.51.100.7", r.failed, "fail", "reject")},
+	}
+}
+
+// tlsReport is the report as mox stores it: one policy, with one kind of
+// failure when any failed.
+func (r report) tlsReport() map[string]any {
+	failures := []any{}
+	if r.failed > 0 {
+		failures = append(failures, map[string]any{
+			"ResultType": "certificate-expired", "SendingMTAIP": "192.0.2.1", "ReceivingMXHostname": "mail." + r.domain,
+			"FailedSessionCount": r.failed, "FailureReasonCode": "", "AdditionalInformation": "certificate expired",
+		})
+	}
+	return map[string]any{
+		"ID": r.id, "Domain": r.domain, "FromDomain": r.reporter,
+		"Report": map[string]any{
+			"OrganizationName": r.reporter,
+			"DateRange":        map[string]any{"Start": r.at.Add(-24 * time.Hour), "End": r.at},
+			"Policies": []any{map[string]any{
+				"Policy": map[string]any{"Type": "sts", "Domain": r.domain},
+				"Summary": map[string]any{
+					"TotalSuccessfulSessionCount": r.passed, "TotalFailureSessionCount": r.failed,
+				},
+				"FailureDetails": failures,
+			}},
+		},
+	}
+}
+
+// reportID finds report p[1] among all when it is about domain p[0], as mox
+// does; otherwise mox's refusal.
+func reportID(all []report, p params, kind string) (report, *refusal) {
+	var id int64
+	if err := json.Unmarshal(p[1], &id); err != nil {
+		return report{}, &refusal{"sherpa:badParams", "bad reportID"}
+	}
+	for _, r := range all {
+		if r.id == id && r.domain == p.str(0) {
+			return r, nil
+		}
+	}
+	return report{}, userError("fetching %s from database: absent", kind)
+}
+
+func (s *Server) dmarcReportID(p params) (any, *refusal) {
+	r, failed := reportID(s.dmarc, p, "dmarc aggregate report")
+	if failed != nil {
+		return nil, failed
+	}
+	return r.dmarcReport(), nil
+}
+
+func (s *Server) tlsReportID(p params) (any, *refusal) {
+	r, failed := reportID(s.tls, p, "tls report")
+	if failed != nil {
+		return nil, failed
+	}
+	return r.tlsReport(), nil
 }
 
 func (s *Server) tlsReports(p params) (any, *refusal) {
@@ -393,17 +490,9 @@ func (s *Server) tlsReports(p params) (any, *refusal) {
 	if failed != nil {
 		return nil, failed
 	}
-	out := []map[string]any{}
+	out := []any{}
 	for _, r := range found {
-		out = append(out, map[string]any{
-			"Domain": r.domain,
-			"Report": map[string]any{
-				"OrganizationName": r.reporter,
-				"Policies": []any{map[string]any{"Summary": map[string]any{
-					"TotalSuccessfulSessionCount": r.passed, "TotalFailureSessionCount": r.failed,
-				}}},
-			},
-		})
+		out = append(out, r.tlsReport())
 	}
 	return out, nil
 }
@@ -431,4 +520,82 @@ func (s *Server) domainDisabledSave(p params) (any, *refusal) {
 
 func (s *Server) version(params) (any, *refusal) {
 	return []string{"v0.0.15-go1.24.2", "linux", "amd64"}, nil
+}
+
+// HoldRule is a hold rule as mox keeps it.
+type HoldRule struct {
+	ID              int64
+	Account         string
+	SenderDomain    string
+	RecipientDomain string
+}
+
+func (r HoldRule) answer() map[string]any {
+	domain := func(name string) map[string]string { return map[string]string{"ASCII": name, "Unicode": ""} }
+	return map[string]any{
+		"ID": r.ID, "Account": r.Account, "SenderDomain": domain(r.SenderDomain), "RecipientDomain": domain(r.RecipientDomain),
+		"SenderDomainStr": r.SenderDomain, "RecipientDomainStr": r.RecipientDomain,
+	}
+}
+
+// HoldRules returns the hold rules, oldest first.
+func (s *Server) HoldRules() []HoldRule {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.holdRules)
+}
+
+func (s *Server) queueHoldRuleList(params) (any, *refusal) {
+	out := []any{}
+	for _, r := range s.holdRules {
+		out = append(out, r.answer())
+	}
+	return out, nil
+}
+
+// queueHoldRuleAdd adds the rule and holds the queued mail it matches, as
+// mox does. The fake's queue knows no accounts, so a rule naming one holds
+// nothing already queued.
+func (s *Server) queueHoldRuleAdd(p params) (any, *refusal) {
+	var hr struct {
+		Account            string
+		SenderDomainStr    string
+		RecipientDomainStr string
+	}
+	if err := json.Unmarshal(p[0], &hr); err != nil {
+		return nil, &refusal{"sherpa:badParams", "bad hold rule"}
+	}
+	for _, d := range []string{hr.SenderDomainStr, hr.RecipientDomainStr} {
+		if strings.ContainsAny(d, " @/") {
+			return nil, userError("parsing domain %q: idna: disallowed rune", d)
+		}
+	}
+	s.lastHoldRule++
+	rule := HoldRule{
+		ID: s.lastHoldRule, Account: hr.Account,
+		SenderDomain: strings.ToLower(hr.SenderDomainStr), RecipientDomain: strings.ToLower(hr.RecipientDomainStr),
+	}
+	s.holdRules = append(s.holdRules, rule)
+	for _, q := range s.queue {
+		_, from := localpartDomain(q.From)
+		_, to := localpartDomain(q.To)
+		if rule.Account == "" && (rule.SenderDomain == "" || strings.EqualFold(from, rule.SenderDomain)) &&
+			(rule.RecipientDomain == "" || strings.EqualFold(to, rule.RecipientDomain)) {
+			q.Held = true
+		}
+	}
+	return rule.answer(), nil
+}
+
+func (s *Server) queueHoldRuleRemove(p params) (any, *refusal) {
+	var id int64
+	if err := json.Unmarshal(p[0], &id); err != nil {
+		return nil, &refusal{"sherpa:badParams", "bad holdRuleID"}
+	}
+	before := len(s.holdRules)
+	s.holdRules = slices.DeleteFunc(s.holdRules, func(r HoldRule) bool { return r.ID == id })
+	if len(s.holdRules) == before {
+		return nil, &refusal{"server:error", "removing queue hold rule: absent"}
+	}
+	return nil, nil
 }

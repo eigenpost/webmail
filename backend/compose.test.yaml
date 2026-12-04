@@ -112,6 +112,11 @@ services:
       - ./migrations/0020_domain_checks.up.sql:/docker-entrypoint-initdb.d/0020.sql:ro
       - ./migrations/0021_brand_variants.up.sql:/docker-entrypoint-initdb.d/0021.sql:ro
       - ./migrations/0022_session_handoffs.up.sql:/docker-entrypoint-initdb.d/0022.sql:ro
+      - ./migrations/0023_settings_access_keys.up.sql:/docker-entrypoint-initdb.d/0023.sql:ro
+      - ./migrations/0024_assistants_on_or_off.up.sql:/docker-entrypoint-initdb.d/0024.sql:ro
+      - ./migrations/0025_sign_ins.up.sql:/docker-entrypoint-initdb.d/0025.sql:ro
+      - ./migrations/0026_dkim_keys.up.sql:/docker-entrypoint-initdb.d/0026.sql:ro
+      - ./migrations/0027_activity_action_dots.up.sql:/docker-entrypoint-initdb.d/0027.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
       interval: 2s

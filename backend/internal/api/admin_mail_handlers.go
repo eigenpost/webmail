@@ -47,6 +47,9 @@ type MailAdmin struct {
 	// SignInAt is a domain's own webmail address in force, "" when its
 	// people sign in anywhere. Nil answers "" for every domain.
 	SignInAt func(domain string) string
+	// DKIMKeys keeps when Imapio made each DKIM key and when a retired one is
+	// removed; nil keeps them in memory only.
+	DKIMKeys DKIMKeyStore
 }
 
 // DomainCheckStore keeps each domain's last DNS check past a restart;
@@ -83,7 +86,10 @@ func NewMailAdminHandlers(d MailAdmin) http.Handler {
 // newMailAdminHandlers is NewMailAdminHandlers with its clock, returning the
 // handlers too for tests.
 func newMailAdminHandlers(d MailAdmin, now func() time.Time) (*mailAdminHandlers, http.Handler) {
-	h := &mailAdminHandlers{MailAdmin: d, now: now}
+	h := &mailAdminHandlers{MailAdmin: d, now: now, dkim: &dkimKeys{store: d.DKIMKeys}}
+	if d.DKIMKeys == nil {
+		h.dkim.store = &memoryDKIMKeys{}
+	}
 	h.checks = newRefresher(d.Background, parallelChecks, checkFresh, now, func(ctx context.Context, domain string) ([]mailadmin.MoxCheck, error) {
 		return d.Server.CheckDomain(ctx, domain)
 	})
@@ -147,6 +153,9 @@ var mailAdminRoutes = []struct {
 	{"PUT /api/v1/admin/domains/{domain}/catch-all", func(h *mailAdminHandlers) adminHandlerFunc { return h.setCatchAll }},
 	{"POST /api/v1/admin/domains/{domain}/disabled", func(h *mailAdminHandlers) adminHandlerFunc { return h.setDomainDisabled }},
 	{"GET /api/v1/admin/domains/{domain}/client-settings", func(h *mailAdminHandlers) adminHandlerFunc { return h.clientSettings }},
+	{"GET /api/v1/admin/domains/{domain}/dkim", func(h *mailAdminHandlers) adminHandlerFunc { return h.getDKIM }},
+	{"POST /api/v1/admin/domains/{domain}/dkim/rotate", func(h *mailAdminHandlers) adminHandlerFunc { return h.rotateDKIM }},
+	{"DELETE /api/v1/admin/domains/{domain}/dkim/{selector}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeDKIM }},
 	{"GET /api/v1/admin/mailboxes", func(h *mailAdminHandlers) adminHandlerFunc { return h.listMailboxes }},
 	{"GET /api/v1/admin/mailboxes/{address}", func(h *mailAdminHandlers) adminHandlerFunc { return h.getMailbox }},
 	{"PATCH /api/v1/admin/mailboxes/{address}", func(h *mailAdminHandlers) adminHandlerFunc { return h.setMailboxLimits }},
@@ -158,8 +167,17 @@ var mailAdminRoutes = []struct {
 	{"DELETE /api/v1/admin/queue/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeQueued }},
 	{"POST /api/v1/admin/queue/actions", func(h *mailAdminHandlers) adminHandlerFunc { return h.queueAction }},
 	{"GET /api/v1/admin/queue/history", func(h *mailAdminHandlers) adminHandlerFunc { return h.queueHistory }},
+	{"GET /api/v1/admin/queue/hold-rules", func(h *mailAdminHandlers) adminHandlerFunc { return h.listHoldRules }},
+	{"POST /api/v1/admin/queue/hold-rules", func(h *mailAdminHandlers) adminHandlerFunc { return h.addHoldRule }},
+	{"DELETE /api/v1/admin/queue/hold-rules/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeHoldRule }},
+	{"GET /api/v1/admin/mailboxes/{address}/suppressed", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSuppressed }},
+	{"DELETE /api/v1/admin/mailboxes/{address}/suppressed/{suppressed}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeSuppressed }},
 	{"GET /api/v1/admin/deliverability/blocklists", func(h *mailAdminHandlers) adminHandlerFunc { return h.listBlocklists }},
 	{"GET /api/v1/admin/deliverability/reports", func(h *mailAdminHandlers) adminHandlerFunc { return h.deliverabilityReports }},
+	{"GET /api/v1/admin/deliverability/reports/{kind}", func(h *mailAdminHandlers) adminHandlerFunc { return h.listReports }},
+	{"GET /api/v1/admin/deliverability/reports/{kind}/{domain}/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.getReport }},
+	{"GET /api/v1/admin/domains/{domain}/report-addresses", func(h *mailAdminHandlers) adminHandlerFunc { return h.getReportAddresses }},
+	{"PUT /api/v1/admin/domains/{domain}/report-addresses", func(h *mailAdminHandlers) adminHandlerFunc { return h.setReportAddresses }},
 	{"GET /api/v1/admin/overview", func(h *mailAdminHandlers) adminHandlerFunc { return h.overview }},
 	{"POST /api/v1/admin/mailboxes", func(h *mailAdminHandlers) adminHandlerFunc { return h.addMailbox }},
 	{"POST /api/v1/admin/mailboxes/{address}/password", func(h *mailAdminHandlers) adminHandlerFunc { return h.setMailboxPassword }},
@@ -183,6 +201,7 @@ type mailAdminHandlers struct {
 	// records keeps each domain's records: mox looks up DNS for them, and
 	// they change only with the domain, so they are fetched once and ahead.
 	records *refresher[[]string]
+	dkim    *dkimKeys
 }
 
 const (
@@ -472,6 +491,7 @@ func (h *mailAdminHandlers) removeDomain(w http.ResponseWriter, r *http.Request,
 	if err := h.records.forget(ctx, domain); err != nil {
 		slog.Default().WarnContext(ctx, "admin: forgetting the removed domain's records failed", "domain", domain, "error", err)
 	}
+	h.forgetDKIM(context.WithoutCancel(ctx), domain)
 	audit(r, h.Activity, adminID, "domain.remove", domain)
 	if hasOwn && len(elsewhere) == 0 {
 		// The domain is gone already, so a postmaster left behind is only

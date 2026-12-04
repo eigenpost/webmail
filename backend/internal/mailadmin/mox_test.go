@@ -85,7 +85,7 @@ func TestMoxManagesDomainsAndMailboxes(t *testing.T) {
 	must(t, "add address", m.AddressAdd(ctx, "al@example.org", "alice"))
 	account, err := m.Account(ctx, "alice")
 	must(t, "account", err)
-	want := mailadmin.MoxAccount{Name: "alice", Domain: "example.org", Addresses: []string{"al@example.org", "alice@example.org"}}
+	want := mailadmin.MoxAccount{Name: "alice", Domain: "example.org", Addresses: []string{"al@example.org", "alice@example.org"}, RejectsMailbox: "Rejects", JunkThreshold: 0.95}
 	if !reflect.DeepEqual(account, want) {
 		t.Errorf("account = %+v, want %+v", account, want)
 	}

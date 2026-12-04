@@ -746,11 +746,70 @@ func (s *PostgresStore) DeleteSessionsForUser(ctx context.Context, userID string
 	return nil
 }
 
-func (s *PostgresStore) DeleteOtherSessions(ctx context.Context, userID, keep string) error {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, userID, HashSessionToken(keep)); err != nil {
-		return fmt.Errorf("auth: postgres: delete other sessions: %w", err)
+func (s *PostgresStore) DeleteOtherSessions(ctx context.Context, userID, keep string) (int, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, userID, HashSessionToken(keep))
+	if err != nil {
+		return 0, fmt.Errorf("auth: postgres: delete other sessions: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// RecordSignIn implements Store.
+func (s *PostgresStore) RecordSignIn(ctx context.Context, in SignIn) error {
+	var tokenHash *string
+	if in.SessionToken != "" {
+		h := HashSessionToken(in.SessionToken)
+		tokenHash = &h
+	}
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO sign_ins (user_id, at, client_address, user_agent, result, session_token_hash) VALUES ($1, $2, $3, $4, $5, $6)`,
+		in.UserID, in.At, in.ClientAddress, in.UserAgent, in.Result, tokenHash,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: record sign-in: %w", err)
 	}
 	return nil
+}
+
+// ListSignIns implements Store.
+func (s *PostgresStore) ListSignIns(ctx context.Context, userID, currentSession string, since time.Time, limit int) ([]SignIn, error) {
+	// Without a session the comparison is with NULL, which marks nothing.
+	var current *string
+	if currentSession != "" {
+		h := HashSessionToken(currentSession)
+		current = &h
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT at, result, client_address, user_agent, COALESCE(session_token_hash = $2::text, false)
+		FROM sign_ins
+		WHERE user_id = $1 AND at >= $3
+		ORDER BY at DESC, id DESC
+		LIMIT $4`, userID, current, since, limit)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list sign-ins: %w", err)
+	}
+	defer rows.Close()
+	out := []SignIn{}
+	for rows.Next() {
+		in := SignIn{UserID: userID}
+		if err := rows.Scan(&in.At, &in.Result, &in.ClientAddress, &in.UserAgent, &in.Current); err != nil {
+			return nil, fmt.Errorf("auth: postgres: list sign-ins: scan: %w", err)
+		}
+		out = append(out, in)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list sign-ins: %w", err)
+	}
+	return out, nil
+}
+
+// PruneSignIns implements Store.
+func (s *PostgresStore) PruneSignIns(ctx context.Context, cutoff time.Time) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM sign_ins WHERE at < $1`, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("auth: postgres: prune sign-ins: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 // CreateHandoff implements Store.
