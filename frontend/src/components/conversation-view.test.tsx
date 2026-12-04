@@ -744,3 +744,137 @@ describe('ConversationView bars', () => {
     })
   })
 })
+
+describe('ConversationView Mute', () => {
+  const muteDone = {
+    results: [
+      { folder: 'INBOX', uid: 1, error: null },
+      { folder: 'Sent', uid: 4, error: null },
+      { folder: 'INBOX', uid: 3, error: null },
+    ],
+  }
+  const targets = [
+    { folder: 'INBOX', uid: 1, uidValidity: 7 },
+    { folder: 'Sent', uid: 4, uidValidity: 3 },
+    { folder: 'INBOX', uid: 3, uidValidity: 7 },
+  ]
+  const mutedMark = () => screen.queryByRole('img', { name: 'Muted' })
+
+  async function openMore() {
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Conversation actions' })).getByRole('button', { name: 'More' }))
+  }
+
+  it('Mute in More marks every member, Sent included; the header shows it and Undo takes it off', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue(muteDone)
+    const onStateChanged = vi.fn()
+    renderView({ onStateChanged })
+    await waitFor(() => expect(cards()).toHaveLength(3))
+    expect(mutedMark()).not.toBeInTheDocument()
+
+    await openMore()
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mute' }))
+
+    await waitFor(() => expect(mutedMark()).toBeInTheDocument())
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', { action: 'set_flags', targets, add: ['$Muted'], remove: [] })
+    expect(onStateChanged).toHaveBeenCalledWith(['INBOX:1', 'Sent:4', 'INBOX:3'], { muted: true })
+    expect(await screen.findByText('Muted', { selector: ':not([role=img])' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+    await waitFor(() => expect(mutedMark()).not.toBeInTheDocument())
+    expect(bulkMessageAction).toHaveBeenLastCalledWith('test', { action: 'set_flags', targets, add: [], remove: ['$Muted'] })
+  })
+
+  it('a member muted in lower case counts as muted, so More offers Unmute', async () => {
+    serve([member(1, 1), member(3, 3, { flags: ['\\Seen', '$muted'] })])
+    vi.mocked(bulkMessageAction).mockResolvedValue({
+      results: [
+        { folder: 'INBOX', uid: 1, error: null },
+        { folder: 'INBOX', uid: 3, error: null },
+      ],
+    })
+    renderView()
+    await waitFor(() => expect(cards()).toHaveLength(2))
+    expect(mutedMark()).toBeInTheDocument()
+
+    await openMore()
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unmute' }))
+
+    expect(await screen.findByText('Unmuted')).toBeInTheDocument()
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', expect.objectContaining({ add: [], remove: ['$Muted'] }))
+    await waitFor(() => expect(mutedMark()).not.toBeInTheDocument())
+  })
+
+  it('M (through the handle) toggles it', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue(muteDone)
+    const ref = createRef<MessageViewHandle>()
+    renderView({ ref })
+    await waitFor(() => expect(cards()).toHaveLength(3))
+
+    act(() => ref.current?.toggleMute())
+
+    await waitFor(() => expect(mutedMark()).toBeInTheDocument())
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', { action: 'set_flags', targets, add: ['$Muted'], remove: [] })
+  })
+
+  describe('in a folder that keeps no keywords', () => {
+    const noKeywords = folders.map((candidate) => ({ ...candidate, keywords: false }))
+
+    it('shows Mute disabled with the reason, and M sends nothing', async () => {
+      serve([member(1, 1), member(3, 3)])
+      const ref = createRef<MessageViewHandle>()
+      renderView({ ref, folders: noKeywords })
+      await waitFor(() => expect(cards()).toHaveLength(2))
+
+      await openMore()
+      const item = await screen.findByRole('menuitem', { name: /Mute/ })
+      expect(item).toHaveAttribute('aria-disabled', 'true')
+      expect(item).toHaveTextContent('Not supported by this mail server')
+
+      act(() => ref.current?.toggleMute())
+      await act(async () => {})
+      expect(bulkMessageAction).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe('ConversationView Send and archive', () => {
+  it('a reply from a conversation outside Archive carries it, for Send and archive', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    const onReply = vi.fn()
+    const ref = createRef<MessageViewHandle>()
+    renderView({ ref, onReply })
+    await waitFor(() => expect(cards()).toHaveLength(3))
+    await screen.findByText('Body 3')
+
+    act(() => ref.current?.reply())
+
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+    expect(onReply.mock.calls[0][0].conversation).toEqual({
+      accountId: 'test',
+      folder: 'INBOX',
+      members: [
+        { folder: 'INBOX', uid: 1, uidValidity: 7 },
+        { folder: 'Sent', uid: 4, uidValidity: 3 },
+        { folder: 'INBOX', uid: 3, uidValidity: 7 },
+      ],
+    })
+  })
+
+  it('a reply from Archive carries none: there is nowhere further to file it', async () => {
+    serve([member(1, 1, { folder: 'Archive' }), member(3, 3, { folder: 'Archive' })])
+    const onReply = vi.fn()
+    const ref = createRef<MessageViewHandle>()
+    renderView({ ref, onReply, folder: 'Archive', anchor: { folder: 'Archive', uid: 3, uidValidity: 7 } })
+    await waitFor(() => expect(cards()).toHaveLength(2))
+    await screen.findByText('Body 3')
+
+    act(() => ref.current?.forward())
+
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+    expect(onReply.mock.calls[0][0]).toMatchObject({ origin: { folder: 'Archive', uid: 3, action: 'forward' } })
+    expect(onReply.mock.calls[0][0].conversation).toBeUndefined()
+  })
+})

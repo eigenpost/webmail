@@ -91,6 +91,7 @@ describe('useGlobalShortcuts', () => {
     ['u', 'onToggleRead'],
     ['x', 'onToggleSelect'],
     ['!', 'onSpam'],
+    ['m', 'onToggleMute'],
     ['z', 'onUndo'],
     ['/', 'onFocusSearch'],
   ])('%s runs %s once and nothing else', (key, name) => {
