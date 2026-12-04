@@ -72,6 +72,9 @@ type Server struct {
 	Brand *Brand
 	// Contacts is the mail server's address book, nil when Imapio keeps contacts itself.
 	Contacts *Contacts
+	// Calendars is the mail server's CalDAV server, nil when the configuration names none:
+	// the account's calendar server is then looked for.
+	Calendars *Calendars
 	// AuthservID is the name the server signs its sender verdicts with; empty means its IMAP host.
 	AuthservID string
 }
@@ -314,13 +317,13 @@ func (c *Config) ServerFor(domain string) (Server, bool) {
 	}
 	// The admin app's server for the domain wins over the file's. The file's
 	// entry still says what else it says about its domains: how they sign
-	// in, their own address, their adapter, brand, address book and verdicts.
+	// in, their own address, their adapter, brand, address book, calendars and verdicts.
 	for _, e := range ms.Domains {
 		if p, err := ParsePattern(e.Domain); err == nil && p.matchDomain(d) {
 			s := e.Server
 			if fileOK && !file.IsDefault {
 				s.Username, s.Webmail, s.SignInOwn, s.Manage = file.Username, file.Webmail, file.SignInOwn, file.Manage
-				s.Brand, s.Contacts, s.AuthservID = file.Brand, file.Contacts, file.AuthservID
+				s.Brand, s.Contacts, s.Calendars, s.AuthservID = file.Brand, file.Contacts, file.Calendars, file.AuthservID
 			}
 			s.IsDefault = false
 			return s, true
@@ -717,12 +720,13 @@ type rawServer struct {
 	Proxy    yBool        `yaml:"proxyProtocol"`
 	// These are only on `servers`: a mailbox password is only sent to a server
 	// the operator named for that domain, never one merely found for it.
-	Webmail    yString      `yaml:"webmail"`
-	SignIn     yString      `yaml:"signIn"`
-	Manage     *rawManage   `yaml:"manage"`
-	Brand      *rawBrand    `yaml:"brand"`
-	Contacts   *rawContacts `yaml:"contacts"`
-	AuthservID yString      `yaml:"authservId"`
+	Webmail    yString       `yaml:"webmail"`
+	SignIn     yString       `yaml:"signIn"`
+	Manage     *rawManage    `yaml:"manage"`
+	Brand      *rawBrand     `yaml:"brand"`
+	Contacts   *rawContacts  `yaml:"contacts"`
+	Calendars  *rawCalendars `yaml:"calendars"`
+	AuthservID yString       `yaml:"authservId"`
 }
 
 type rawDefault struct {
@@ -1044,6 +1048,9 @@ func buildServer(key string, r rawServer) (serverEntry, error) {
 		return serverEntry{}, err
 	}
 	if e.server.Contacts, err = buildContacts(key+".contacts", r.Contacts); err != nil {
+		return serverEntry{}, err
+	}
+	if e.server.Calendars, err = buildCalendars(key+".calendars", r.Calendars); err != nil {
 		return serverEntry{}, err
 	}
 	e.server.AuthservID = strings.ToLower(strings.TrimSpace(r.AuthservID.val))

@@ -149,6 +149,7 @@ The fixed messages, by code:
 | `calendar_read_only` | `This calendar can't be changed` |
 | `event_changed` | `The event changed elsewhere` |
 | `last_calendar` | `An account keeps at least one calendar` |
+| `no_calendar_server` | `No calendar server for this account` |
 | bulk per-target `error` | `uid_validity_changed: …`, `already_there`, else one of the messages above |
 | `sentCopyError` | `Sent, but not saved to Sent` |
 | any 5xx | generic, as before (`writeJSON`) |

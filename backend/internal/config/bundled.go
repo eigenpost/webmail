@@ -21,6 +21,10 @@ type Bundled struct {
 	// http://mox:1080/admin/, always ending in a slash.
 	AdminURL          string
 	AdminPasswordFile string
+	// CalendarsURL is its CalDAV listener, such as http://mox:1080/dav/cal/:
+	// the file's `calendars`, else the administration interface's scheme and
+	// host with /dav/cal/, where mox serves it.
+	CalendarsURL string
 	// AdminPassword is read from AdminPasswordFile when the file is loaded
 	// (Load); empty in a configuration from Parse, which reads no files.
 	AdminPassword Secret
@@ -49,6 +53,7 @@ type rawBundled struct {
 	Sieve             *rawEndpoint `yaml:"sieve"`
 	Admin             yString      `yaml:"admin"`
 	AdminPasswordFile yString      `yaml:"adminPasswordFile"`
+	Calendars         yString      `yaml:"calendars"`
 }
 
 // buildBundled requires every key once the block is there: a server Imapio can
@@ -85,7 +90,13 @@ func buildBundled(r *rawBundled) (*Bundled, error) {
 	if file == "" {
 		return nil, fieldErr("bundled.adminPasswordFile", r.AdminPasswordFile.line, "required")
 	}
-	return &Bundled{IMAP: imap, SMTP: smtp, Sieve: sieve, AdminURL: admin, AdminPasswordFile: file}, nil
+	calendars := (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/dav/cal/"}).String()
+	if r.Calendars.set {
+		if calendars, err = parseCalendarsURL("bundled.calendars", r.Calendars); err != nil {
+			return nil, err
+		}
+	}
+	return &Bundled{IMAP: imap, SMTP: smtp, Sieve: sieve, AdminURL: admin, AdminPasswordFile: file, CalendarsURL: calendars}, nil
 }
 
 // loadBundledPassword reads the administration password, relative to dir, so a

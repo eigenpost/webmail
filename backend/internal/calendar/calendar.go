@@ -1,0 +1,124 @@
+// Package calendar is a person's calendars, kept on their mail server and read over CalDAV.
+// Imapio stores nothing about events: every call is a live CalDAV operation. Each event is
+// held as its whole iCalendar object, so properties Imapio doesn't show survive an edit.
+package calendar
+
+import (
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+var (
+	// ErrNoServer reports an account without a calendar server.
+	ErrNoServer = errors.New("calendar: no calendar server")
+	// ErrUnavailable reports a calendar server that can't be reached or answered in a way
+	// Imapio can't use.
+	ErrUnavailable = errors.New("calendar: the calendar server can't be reached")
+	// ErrNotFound reports a calendar or event that isn't there.
+	ErrNotFound = errors.New("calendar: not found")
+	// ErrReadOnly reports a write to a calendar the server keeps read-only.
+	ErrReadOnly = errors.New("calendar: read-only calendar")
+	// ErrLastCalendar reports deleting an account's last writable calendar.
+	ErrLastCalendar = errors.New("calendar: last calendar")
+)
+
+// ChangedError reports a write refused because the server holds a newer copy of the event
+// than the one the change was based on. Current is that copy.
+type ChangedError struct {
+	Current Event
+}
+
+func (e *ChangedError) Error() string { return "calendar: the event changed on the server" }
+
+// FieldError reports a request field that fails validation.
+type FieldError struct {
+	Field  string
+	Reason string
+}
+
+func (e *FieldError) Error() string { return fmt.Sprintf("calendar: %s: %s", e.Field, e.Reason) }
+
+// DefaultColor is a calendar's colour when the server gives it none.
+const DefaultColor = "#3b82f6"
+
+// DefaultName is the name of the calendar made for an account that has none.
+const DefaultName = "Calendar"
+
+// Calendar is one of an account's calendars.
+type Calendar struct {
+	ID        string `json:"id"`
+	AccountID string `json:"accountId"`
+	Name      string `json:"name"`
+	Color     string `json:"color"`
+	ReadOnly  bool   `json:"readOnly"`
+
+	// path is the calendar's collection on the server.
+	path string
+}
+
+// Event is one occurrence of an event, as the calendar views draw it.
+type Event struct {
+	CalendarID      string     `json:"calendarId"`
+	EventID         string     `json:"eventId"`
+	ETag            string     `json:"etag"`
+	Occurrence      *string    `json:"occurrence"`
+	Title           string     `json:"title"`
+	Start           string     `json:"start"`
+	End             string     `json:"end"`
+	AllDay          bool       `json:"allDay"`
+	TimeZone        *string    `json:"timeZone"`
+	Location        string     `json:"location"`
+	Notes           string     `json:"notes"`
+	ReminderMinutes *int       `json:"reminderMinutes"`
+	Repeat          *Repeat    `json:"repeat"`
+	Attendees       []Attendee `json:"attendees"`
+	Organizer       *Person    `json:"organizer"`
+	MyStatus        *string    `json:"myStatus"`
+}
+
+// Repeat is how an event repeats: a frequency and interval with at most one of Until and
+// Count, or Custom for a rule Imapio can't edit.
+type Repeat struct {
+	Freq     string `json:"freq,omitempty"`
+	Interval int    `json:"interval,omitempty"`
+	Until    string `json:"until,omitempty"`
+	Count    int    `json:"count,omitempty"`
+	Custom   bool   `json:"custom,omitempty"`
+}
+
+// Attendee is someone invited to an event, with their answer.
+type Attendee struct {
+	Address string `json:"address"`
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+}
+
+// Person is an event's organiser.
+type Person struct {
+	Address string `json:"address"`
+	Name    string `json:"name"`
+}
+
+// Answers an attendee can give.
+const (
+	StatusNeedsAction = "needs_action"
+	StatusAccepted    = "accepted"
+	StatusTentative   = "tentative"
+	StatusDeclined    = "declined"
+)
+
+// encodeID turns a server path into an opaque id that is one URL path segment.
+func encodeID(path string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(path))
+}
+
+// decodeID reverses encodeID; false for anything encodeID can't have made.
+func decodeID(id string) (string, bool) {
+	b, err := base64.RawURLEncoding.DecodeString(id)
+	if err != nil || len(b) == 0 || !strings.HasPrefix(string(b), "/") {
+		return "", false
+	}
+	return string(b), true
+}

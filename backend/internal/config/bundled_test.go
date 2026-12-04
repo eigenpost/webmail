@@ -30,6 +30,7 @@ func TestBundledLoad(t *testing.T) {
 		AdminURL:          "http://mox:1080/admin/",
 		AdminPasswordFile: "mox-admin",
 		AdminPassword:     "admin-secret-1",
+		CalendarsURL:      "http://mox:1080/dav/cal/",
 	}
 	if b != want {
 		t.Errorf("Bundled() = %+v, want %+v", b, want)
