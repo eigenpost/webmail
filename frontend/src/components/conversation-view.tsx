@@ -99,6 +99,7 @@ import {
   type OpenConversation,
   type ShownMember,
 } from '@/components/conversation/helpers'
+import { MUTED, hasKeyword, withoutKeywords } from '@/lib/keywords'
 
 /** What the pane bar holds: the actions on the item read, a conversation or a message alone. */
 export interface ItemActions {
@@ -455,7 +456,7 @@ export function ConversationView({
   const slotKeys = slots.map((slot) => (slot.kind === 'fold' ? foldKey(slot.members) : memberKey(slot.member)))
   const anyUnread = members.some(isUnread)
   const anyFlagged = members.some((member) => member.flags.includes('\\Flagged'))
-  const anyMuted = members.some((member) => member.flags.includes('$Muted'))
+  const anyMuted = members.some((member) => hasKeyword(member.flags, MUTED))
   // Mute is a keyword on the messages: a folder that can't keep keywords can't hold it.
   const muteUnavailable =
     folders?.find((candidate) => candidate.name === folder)?.keywords === false ? t('notices.unavailable.noKeywords') : undefined
@@ -474,8 +475,8 @@ export function ConversationView({
     const patch = (list: ConversationMember[]) =>
       list.map((member) => {
         if (!wanted.has(memberKey(member))) return member
-        const flags = member.flags.filter((flag) => !remove.includes(flag))
-        for (const flag of add) if (!flags.includes(flag)) flags.push(flag)
+        const flags = withoutKeywords(member.flags, remove)
+        for (const flag of add) if (!hasKeyword(flags, flag)) flags.push(flag)
         return { ...member, flags }
       })
     const now = latest.current
@@ -495,7 +496,7 @@ export function ConversationView({
     if (add.includes('\\Flagged') || remove.includes('\\Flagged')) {
       state.flagged = next.some((member) => member.flags.includes('\\Flagged'))
     }
-    if (add.includes('$Muted') || remove.includes('$Muted')) state.muted = next.some((member) => member.flags.includes('$Muted'))
+    if (hasKeyword(add, MUTED) || hasKeyword(remove, MUTED)) state.muted = next.some((member) => hasKeyword(member.flags, MUTED))
     onStateChanged?.(next.map(memberKey), state)
   }
 
@@ -778,10 +779,10 @@ export function ConversationView({
   /** Mute or Unmute: `$Muted` on every member, Sent included. Shown at once; a failure puts
    * back what didn't change and says so. */
   async function setMuted(mute: boolean) {
-    const add = mute ? ['$Muted'] : []
-    const remove = mute ? [] : ['$Muted']
+    const add = mute ? [MUTED] : []
+    const remove = mute ? [] : [MUTED]
     const keys = members.map(memberKey)
-    const before = new Set(members.filter((member) => member.flags.includes('$Muted')).map(memberKey))
+    const before = new Set(members.filter((member) => hasKeyword(member.flags, MUTED)).map(memberKey))
     const targets = members.map((member) => ({ folder: member.folder, uid: member.uid, uidValidity: member.uidValidity }))
     if (targets.length === 0) return
     applyFlags(keys, add, remove)
@@ -791,8 +792,8 @@ export function ConversationView({
     const revert = (missed: string[]) => {
       const had = missed.filter((key) => before.has(key))
       const hadNot = missed.filter((key) => !before.has(key))
-      if (had.length > 0) applyFlags(had, ['$Muted'], [])
-      if (hadNot.length > 0) applyFlags(hadNot, [], ['$Muted'])
+      if (had.length > 0) applyFlags(had, [MUTED], [])
+      if (hadNot.length > 0) applyFlags(hadNot, [], [MUTED])
     }
     try {
       const { results } = await bulkMessageAction(accountId, { action: 'set_flags', targets, add, remove })

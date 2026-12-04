@@ -27,6 +27,7 @@
 import type { BulkTarget, ConversationRow, MessageRef, MessageSummary } from '@imapio/api/types'
 import type { AfterMove } from '@/lib/preferences'
 import type { MessageSelection } from './types'
+import { MUTED, hasKeyword, withoutKeywords } from '@/lib/keywords'
 
 export interface ListRow {
   folder: string
@@ -273,7 +274,7 @@ export function liveConversationFlags(
       if (!flagged && !single) return null
       updates.push({ keys: [key], flagged })
     }
-    const muted = change.flags.includes('$Muted')
+    const muted = hasKeyword(change.flags, MUTED)
     if (muted !== conversation.muted) {
       if (!muted && !single) return null
       updates.push({ keys: [key], muted })
@@ -479,7 +480,7 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
           flags = event.flagged ? withFlag(flags, '\\Flagged') : flags.filter((flag) => flag !== '\\Flagged')
         }
         if (event.muted !== undefined) {
-          flags = event.muted ? withFlag(flags, '$Muted') : flags.filter((flag) => flag !== '$Muted')
+          flags = event.muted ? (hasKeyword(flags, MUTED) ? flags : [...flags, MUTED]) : withoutKeywords(flags, [MUTED])
         }
         return {
           ...row,

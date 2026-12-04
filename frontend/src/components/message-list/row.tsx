@@ -36,6 +36,7 @@ import { readsAsSending } from '@/lib/schedule-times'
 import type { ConversationInfo } from './list-state'
 import type { RowMotion } from './row-motion'
 import type { RowMenuAction } from './types'
+import { MUTED, hasKeyword } from '@/lib/keywords'
 
 /** A touch held this long ticks the row. */
 const LONG_PRESS_MS = 500
@@ -156,7 +157,7 @@ export function MessageRow({
   const isAnswered = flags.includes('\\answered')
   // Imapio sets `$Forwarded`; other clients use either keyword.
   const isForwarded = flags.includes('$forwarded') || flags.includes('forwarded')
-  const isMuted = conversation ? conversation.muted : flags.includes('$muted')
+  const isMuted = conversation ? conversation.muted : hasKeyword(flags, MUTED)
   const recipients = showsRecipients && !conversation ? recipientsOf(message) : null
   // Who the row is about, for its initials: the sender, or the first recipient.
   const person = recipients ? recipients[0] : message.envelope.from[0]

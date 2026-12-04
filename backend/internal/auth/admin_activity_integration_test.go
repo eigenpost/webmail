@@ -216,3 +216,27 @@ func TestAdminActivityLog_Integration(t *testing.T) {
 	}
 
 }
+
+// An action may name a sub-step after a second dot, as the system mail test
+// does; the table still refuses one that names nothing after a dot.
+func TestAdminActivityLog_Integration_SubStepActions(t *testing.T) {
+	pool := freshSchemaPool(t)
+	log := NewAdminActivityLog(pool)
+	ctx := context.Background()
+	alice := insertUser(t, pool, "alice@example.org", true)
+
+	for _, action := range []string{"settings.systemMail.test", "dkim.rotate", "queue.holdRule.add"} {
+		if err := log.RecordAdminActivity(ctx, alice, action, "example.org"); err != nil {
+			t.Errorf("%s: %v", action, err)
+		}
+	}
+	for _, action := range []string{"settings", "settings..test", "settings.systemMail.", "Settings.systemMail"} {
+		if err := log.RecordAdminActivity(ctx, alice, action, "example.org"); err == nil {
+			t.Errorf("the table took %q", action)
+		}
+	}
+	all, err := log.ListAdminActivity(ctx, ActivityFilter{}, 0, 10)
+	if err != nil || len(all) != 3 || all[2].Action != "settings.systemMail.test" {
+		t.Errorf("entries = %+v, %v", all, err)
+	}
+}

@@ -24,6 +24,7 @@ import {
   type ListState,
 } from './list-state'
 import type { BulkActionKind, MessageListProps, MoveKind } from './types'
+import { MUTED } from '@/lib/keywords'
 
 /** The generation of the folder list and of the search results when an action started. */
 export interface Generations {
@@ -262,8 +263,8 @@ export function conversationActions({
       const { results } = await bulkMessageAction(accountId, {
         action: 'set_flags',
         targets,
-        add: mute ? ['$Muted'] : [],
-        remove: mute ? [] : ['$Muted'],
+        add: mute ? [MUTED] : [],
+        remove: mute ? [] : [MUTED],
       })
       const failed = results.filter((r) => r.error !== null)
       const staleTargets = failed.filter(isUidValidityChangedResult)
