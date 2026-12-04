@@ -107,6 +107,7 @@
   "reading.messageView.deleteForever": "Delete forever",
   "reading.conversationView.expandAll": "Expand all",
   "reading.conversationView.collapseAll": "Collapse all",
+  "reading.conversationView.muted": "Muted",
   "reading.conversationView.earlierMessages_one": "{{count}} earlier message",
   "reading.conversationView.earlierMessages_other": "{{count}} earlier messages",
   "reading.conversationView.earlier_one": "earlier message",

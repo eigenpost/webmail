@@ -60,7 +60,8 @@ import { useScheduleMessage } from '@/hooks/use-schedule-message'
 import { useClock } from '@/hooks/use-clock'
 import { useOfflineReason } from '@/context/connection-context'
 import { SendButton } from '@/components/compose/send-button'
-import { archiveAfterSend } from '@/components/compose/archive-after-send'
+import { archiveAfterSend, unarchiveAfterSend } from '@/components/compose/archive-after-send'
+import { describeActionError } from '@/components/message-list/helpers'
 import { formatSendTime } from '@imapio/i18n/format-date'
 import { useCorrespondents } from '@/hooks/use-correspondents'
 import { useContacts, withContactsFirst } from '@/hooks/use-contacts'
@@ -196,6 +197,8 @@ export interface ComposeViewProps {
   onReopenDraft?: (draft: { accountId: string; uid: number }) => void
   /** Send and archive moved the conversation (every member's `rowKey`) to Archive. */
   onArchived?: (memberKeys: string[]) => void
+  /** Send and archive's Undo moved the conversation back; compose has closed by then. */
+  onArchiveUndone?: () => void
   ref?: Ref<ComposeHandle>
 }
 
@@ -226,6 +229,7 @@ export function ComposeView({
   onDiscard,
   onReopenDraft,
   onArchived,
+  onArchiveUndone,
   ref,
 }: ComposeViewProps) {
   // The sending account: From's choice. The draft, signature and suggestions follow it.
@@ -241,6 +245,7 @@ export function ComposeView({
   const t = useT()
   // Chosen once per compose: changing the setting mid-message doesn't swap the editor.
   const composeFormat = usePreference('composeFormat')
+  const undoSeconds = usePreference('undoSeconds')
   const [rich] = useState(() => composeFormat === 'rich')
   const navigate = useNavigate()
   const recent = useCorrespondents(sender)
@@ -361,9 +366,9 @@ export function ComposeView({
   const saveStatus = saveStatusKey === undefined ? undefined : t(saveStatusKey)
   // The latest report callbacks: App passes new ones each render, and a report is due
   // only when what it says changes.
-  const reports = useRef({ onSummaryChange, onDirtyChange, onArchived })
+  const reports = useRef({ onSummaryChange, onDirtyChange, onArchived, onArchiveUndone })
   useEffect(() => {
-    reports.current = { onSummaryChange, onDirtyChange, onArchived }
+    reports.current = { onSummaryChange, onDirtyChange, onArchived, onArchiveUndone }
   })
   useEffect(() => {
     reports.current.onSummaryChange?.({ title, status: saveStatus })
@@ -403,25 +408,64 @@ export function ComposeView({
         notify({ tone: 'warning', text: notDeliveredText(t, result.rejected), startedAt })
         return
       }
+      const conversation = archiveOnSent.current ? initialValues?.conversation : undefined
+      // A warning about the send outranks the archive's own message, which then isn't shown.
+      let warned = true
       if (result.sentCopy === 'failed' || result.sentCopyError !== undefined) {
         notify({ tone: 'warning', text: t('compose.status.sentNoCopy'), startedAt })
       } else if (result.draftRemoved === false) {
         // The send carried the saved draft, which is still in Drafts.
         notify({ tone: 'warning', text: t('compose.status.sentDraftKept'), startedAt })
       } else {
-        notify({ tone: 'success', text: t('compose.status.sent'), startedAt })
+        warned = false
+        // Send and archive says Sent once the archive is done too.
+        if (!conversation) notify({ tone: 'success', text: t('compose.status.sent'), startedAt })
       }
-      const conversation = initialValues?.conversation
-      if (archiveOnSent.current && conversation) {
-        void archiveAfterSend(conversation, (keys) => reports.current.onArchived?.(keys), (text) =>
-          notify({ tone: 'danger', text: t('compose.status.sentNotArchived', { reason: text }), startedAt }),
-        )
+      if (conversation) {
+        void archiveAfterSend(conversation).then((outcome) => {
+          if (outcome.kind === 'failed') {
+            notify({ tone: 'danger', text: t('compose.status.sentNotArchived', { reason: outcome.reason }), startedAt })
+            return
+          }
+          if (outcome.kind === 'archived') reports.current.onArchived?.(outcome.memberKeys)
+          if (warned) return
+          if (outcome.kind === 'skipped') {
+            notify({ tone: 'success', text: t('compose.status.sent'), startedAt })
+            return
+          }
+          const { moved } = outcome
+          const undoArchive = reports.current.onArchiveUndone
+          notify({
+            tone: 'neutral',
+            text: t('compose.status.sentAndArchived'),
+            startedAt,
+            duration: undoSeconds * 1000,
+            action:
+              moved === null
+                ? undefined
+                : {
+                    label: t('notices.undo'),
+                    onAction: async () => {
+                      const undoStartedAt = Date.now()
+                      try {
+                        const notBack = await unarchiveAfterSend(conversation.accountId, conversation.folder, moved)
+                        undoArchive?.()
+                        if (notBack > 0) {
+                          notify({ tone: 'danger', text: t('list.notices.notRestored', { count: notBack }), startedAt: undoStartedAt })
+                        }
+                      } catch (err) {
+                        notify({ tone: 'danger', text: describeActionError(err), startedAt: undoStartedAt })
+                      }
+                    },
+                  },
+          })
+        })
       }
       onClose()
     } else if (error !== null) {
       reportFailure(error, startedAt)
     }
-  }, [status, result, error, notify, onClose, reportFailure, t, initialValues])
+  }, [status, result, error, notify, onClose, reportFailure, t, initialValues, undoSeconds])
 
   // A schedule's outcome, reported once as a send's is. Compose has closed by the time its Undo
   // runs: that takes the message out of the schedule, back to Drafts, and opens it again.
@@ -813,10 +857,16 @@ export function ComposeView({
             className="flex h-full flex-col gap-2"
             onSubmit={handleSubmit}
             onKeyDown={(event) => {
-              // Ctrl/⌘ + Enter sends from any field.
-              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !sending) {
-                event.preventDefault()
+              // Ctrl/⌘ + Enter sends from any field; with Shift, Send and archive. Where Send and
+              // archive isn't offered, Shift does nothing rather than send without archiving.
+              if (!(event.ctrlKey || event.metaKey) || event.key !== 'Enter' || sending) return
+              event.preventDefault()
+              if (!event.shiftKey) {
                 event.currentTarget.requestSubmit()
+                return
+              }
+              if (initialValues?.conversation && scheduleUnavailable === undefined && !fullySent && !scheduled) {
+                handleSendAndArchive()
               }
             }}
           >

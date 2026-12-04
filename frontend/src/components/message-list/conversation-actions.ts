@@ -10,6 +10,7 @@ import {
   describeActionError,
   describeBulkFailures,
   describeMessagesMoved,
+  describeMuteFailures,
   describeMove,
   isMoveKind,
 } from './helpers'
@@ -243,11 +244,12 @@ export function conversationActions({
 
   /** Mute or Unmute `rows`: `$Muted` on every member, Sent included, so other mail apps and
    * the server's check for new mail see the same. The rows change at once; a failure puts back
-   * what the server still holds and says so. */
+   * what the server still holds and says so. Success says so with an Undo, unless this is that
+   * Undo. */
   async function runConversationMute(
     rows: ConversationListRow[],
     mute: boolean,
-    options: { fromSelection?: boolean } = {},
+    options: { fromSelection?: boolean; undoing?: boolean } = {},
   ): Promise<void> {
     const targets: BulkTarget[] = rows.flatMap((row) => row.conversation.members)
     if (targets.length === 0) return
@@ -284,9 +286,20 @@ export function conversationActions({
           const muted = mute ? reached.some(Boolean) || row.conversation.muted : !reached.every(Boolean)
           listDispatch({ type: 'conversationFlags', keys: [keyOf(row)], muted })
         }
-        report({ tone: 'danger', text: describeBulkFailures(mute ? 'flag' : 'unflag', failed.length), startedAt })
-      } else if (options.fromSelection) {
-        clearSelections()
+        report({ tone: 'danger', text: describeMuteFailures(mute, failed.length), startedAt })
+        return
+      }
+      if (options.fromSelection) clearSelections()
+      if (!options.undoing) {
+        // Undo works on the rows as they are now, muted or not.
+        const changed = rows.map((row) => ({ ...row, conversation: { ...row.conversation, muted: mute } }))
+        report({
+          tone: 'neutral',
+          text: mute ? t('list.notices.muted') : t('list.notices.unmuted'),
+          startedAt,
+          action: { label: t('notices.undo'), onAction: () => runConversationMute(changed, !mute, { undoing: true }) },
+          duration: undoSeconds * 1000,
+        })
       }
     } catch (err) {
       for (const previous of before) listDispatch({ type: 'conversationFlags', ...previous })

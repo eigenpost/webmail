@@ -47,7 +47,7 @@ import { matches, usePaged } from '@/list-state'
 import { DomainHealth } from '@/sections/domain-health'
 import { ReportAddressesCard } from '@/sections/report-addresses'
 import { domainStatus, useDomainCheck } from '@/sections/domain-checks'
-import { adminErrorText, isNoServer, useAdminLoad } from '@/use-admin'
+import { adminErrorText, isNoServer, mailChangeErrorText, useAdminLoad } from '@/use-admin'
 import { DOMAIN_HOME, domainPath, useDomains, useRouteDomain } from '@/domains-state'
 import type { Section } from '@/section-list'
 import { useBundled } from '@/app-info-state'
@@ -302,7 +302,7 @@ function AddDomainDialog({ open, onClose, onAdded }: { open: boolean; onClose: (
       onClose()
       onAdded(added)
     } catch (err) {
-      setError(adminErrorText(err, 'admin.domains.addFailed'))
+      setError(mailChangeErrorText(err, 'admin.domains.addFailed'))
     } finally {
       setBusy(false)
     }

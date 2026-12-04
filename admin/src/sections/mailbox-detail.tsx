@@ -30,7 +30,7 @@ import { cn } from '@imapio/ui/lib/utils'
 import { AdminLoadError, ConfirmDialog, EmptyLine, StatusBadge, Time } from '@/sections/admin-shared'
 import type { MailboxAction } from '@/sections/mailboxes-section'
 import { SignInList } from '@/sections/sign-ins-section'
-import { adminErrorText, useAdminLoad } from '@/use-admin'
+import { adminErrorText, mailChangeErrorText, useAdminLoad } from '@/use-admin'
 import { useOfflineReason } from '@/offline'
 import { SaveBar } from '@/sections/settings-card'
 import { EntryField, EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
@@ -193,7 +193,7 @@ function SuppressedAddresses({ address }: { address: string }) {
     try {
       await removeSuppressed(address, suppressed)
     } catch (err) {
-      setRemoveError(adminErrorText(err, 'admin.suppressed.removeFailed'))
+      setRemoveError(mailChangeErrorText(err, 'admin.suppressed.removeFailed'))
     } finally {
       setBusy(false)
       reload()
@@ -225,15 +225,16 @@ function SuppressedAddresses({ address }: { address: string }) {
           labelledBy={`${id}-title`}
           entries={entries}
           disabled={busy || offlineReason !== undefined}
+          describedBy={offlineReason !== undefined ? `${id}-unavailable` : undefined}
           onRemove={(suppressed) => void remove(suppressed)}
         />
       )}
-      {data !== null && data.length > 0 && offlineReason !== undefined && <p className="text-[0.8rem] text-muted-foreground">{offlineReason}</p>}
-      {removeError !== null && (
-        <p role="alert" className="text-sm text-destructive">
-          {removeError}
+      {data !== null && data.length > 0 && offlineReason !== undefined && (
+        <p id={`${id}-unavailable`} className="text-[0.8rem] text-muted-foreground">
+          {offlineReason}
         </p>
       )}
+      {removeError !== null && <Notice tone="danger">{removeError}</Notice>}
     </section>
   )
 }

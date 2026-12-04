@@ -1995,6 +1995,10 @@ function MailboxView({
                           handleConversationMoved(memberKeys)
                           refetchFolders()
                         }}
+                        onArchiveUndone={() => {
+                          messageListRef.current?.applyLive.reload()
+                          refetchFolders()
+                        }}
                         initialValues={session.initialValues}
                         chrome={chrome}
                         onSummaryChange={(next) =>

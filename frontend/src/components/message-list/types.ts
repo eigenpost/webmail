@@ -123,6 +123,9 @@ export interface MessageListHandle {
    * focus, through the row's own handlers (confirm delete and Undo apply). False when
    * there is no such row shown. */
   rowAction: (action: RowAction, target?: { folder: string; uid: number }) => boolean
+  /** M with conversations ticked: Mute or Unmute them, as the selection bar does. False when no
+   * conversation is ticked. */
+  muteSelection: () => boolean
   /** The reading pane moved the conversation with these member keys away: drops its row
    * (kept for nothing; its Undo reloads the list) and returns the row to open next. */
   removeConversation: (memberKeys: string[]) => ListRow | null
@@ -187,8 +190,18 @@ export type BulkActionKind =
   | 'not_spam'
 
 /** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (for
- * good in Trash, after asking), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
-export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam' | 'restore' | 'openWindow' | ComposeMode
+ * good in Trash, after asking), U toggles read, X ticks, ! marks as spam (Not spam in Spam),
+ * M mutes or unmutes a conversation. */
+export type RowAction =
+  | 'archive'
+  | 'delete'
+  | 'toggleRead'
+  | 'toggleSelect'
+  | 'spam'
+  | 'toggleMute'
+  | 'restore'
+  | 'openWindow'
+  | ComposeMode
 
 /** Reply, Reply all or Forward started from a row: the message opens, then compose. */
 export type ComposeMode = 'reply' | 'replyAll' | 'forward'

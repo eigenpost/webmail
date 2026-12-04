@@ -6,7 +6,7 @@
  */
 import { useCallback, useId, useState, type FormEvent } from 'react'
 import { AtSignIcon, PlusIcon } from 'lucide-react'
-import { addAlias, addMailboxAddress, deleteAlias, listAliases, listMailboxes, removeMailboxAddress, updateAlias } from '@imapio/api'
+import { ApiError, addAlias, addMailboxAddress, deleteAlias, listAliases, listMailboxes, removeMailboxAddress, updateAlias } from '@imapio/api'
 import type { AdminAlias, AdminMailbox } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
@@ -31,7 +31,7 @@ import {
 } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, Pager, RowMenu, SearchField } from '@/data-table'
 import { matches, usePaged } from '@/list-state'
-import { adminErrorText, isNoServer, useAdminLoad, type Loaded } from '@/use-admin'
+import { isNoServer, mailChangeErrorText, useAdminLoad, type Loaded } from '@/use-admin'
 import { useDomains, useRouteDomain } from '@/domains-state'
 import { CatchAll } from '@/sections/catch-all'
 import { EntryField, EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
@@ -190,7 +190,7 @@ function AddAddressDialog({
       onClose()
       onAdded()
     } catch (err) {
-      setError(adminErrorText(err, 'admin.extra.addFailed'))
+      setError(mailChangeErrorText(err, 'admin.extra.addFailed'))
     } finally {
       setBusy(false)
     }
@@ -268,12 +268,15 @@ function MemberEntries({
   disabled,
   onDraft,
   onChange,
+  error,
 }: {
   domain: string
   mailboxes: readonly AdminMailbox[]
   members: readonly string[]
   draft: string
   disabled: boolean
+  /** A refusal of the members, shown under them. */
+  error: string | null
   onDraft: (value: string) => void
   onChange: (next: string[]) => void
 }) {
@@ -298,6 +301,7 @@ function MemberEntries({
         entries={members.map(entry)}
         empty={t('admin.access.list.empty')}
         disabled={disabled}
+        describedBy={error === null ? undefined : `${id}-error`}
         onRemove={(value) => onChange(members.filter((member) => member !== value))}
         field={
           <EntryField
@@ -312,6 +316,11 @@ function MemberEntries({
           />
         }
       />
+      {error !== null && (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   )
 }
@@ -413,6 +422,8 @@ function AliasDialog({
   const [isPublic, setPublic] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A refusal of the members shows under them; anything else above the fields.
+  const [membersError, setMembersError] = useState<string | null>(null)
   const [kept, setKept] = useState(alias)
   if (alias !== null && alias !== kept) {
     setKept(alias)
@@ -421,6 +432,7 @@ function AliasDialog({
     setDraft('')
     setPublic(alias === 'new' ? false : alias.public)
     setError(null)
+    setMembersError(null)
   }
   const creating = kept === 'new'
 
@@ -441,13 +453,16 @@ function AliasDialog({
     const body: AdminAlias = { address, members: list, public: isPublic }
     setPending(true)
     setError(null)
+    setMembersError(null)
     try {
       if (alias === 'new') await addAlias(body)
       else await updateAlias(body)
       onClose()
       onSaved()
     } catch (err) {
-      setError(adminErrorText(err, 'admin.aliases.saveFailed'))
+      const text = mailChangeErrorText(err, 'admin.aliases.saveFailed')
+      if (err instanceof ApiError && err.field === 'members') setMembersError(text)
+      else setError(text)
     } finally {
       setPending(false)
     }
@@ -492,9 +507,11 @@ function AliasDialog({
             draft={draft}
             disabled={pending}
             onDraft={setDraft}
+            error={membersError}
             onChange={(next) => {
               setMembers(next)
               setError(null)
+              setMembersError(null)
             }}
           />
           <div className="flex items-center gap-2">

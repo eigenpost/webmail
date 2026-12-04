@@ -175,6 +175,11 @@ export function describeBulkFailures(kind: BulkActionKind, failedCount: number):
   return t('list.notices.notUpdated', { count: failedCount })
 }
 
+/** The bottom message when some members of a Mute or Unmute failed. */
+export function describeMuteFailures(mute: boolean, failedCount: number): string {
+  return mute ? t('list.notices.notMuted', { count: failedCount }) : t('list.notices.notUnmuted', { count: failedCount })
+}
+
 /** `rows` with the scheduled ones first, earliest send time first; the rest keep their order after
  * them, since a message in Scheduled that has no schedule has no time to go by. */
 export function orderBySendAt<Row extends { folder: string; message: { uid: number } }>(

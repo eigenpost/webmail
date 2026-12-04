@@ -172,31 +172,7 @@ export function EmptyLine({ children, action }: { children: ReactNode; action?: 
   )
 }
 
-export type StatusTone = 'good' | 'warning' | 'bad' | 'neutral'
-
-const STATUS_TONES: Record<StatusTone, string> = {
-  good: 'bg-success/10 text-success',
-  // The warning hue is light for small text on its own tint in the light theme: darkened there to read.
-  warning: 'bg-warning/10 text-[color-mix(in_oklch,var(--warning),black_22%)] dark:text-warning',
-  bad: 'bg-destructive/10 text-destructive',
-  neutral: 'bg-muted text-muted-foreground',
-}
-
-/** A short state word in a tinted pill: Ready, Held, Failed. The word carries it, not the colour. */
-export function StatusBadge({ id, tone, icon, children }: { id?: string; tone: StatusTone; icon?: ReactNode; children: ReactNode }) {
-  return (
-    <span
-      id={id}
-      className={cn(
-        'inline-flex w-fit shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap [&>svg]:size-3',
-        STATUS_TONES[tone],
-      )}
-    >
-      {icon}
-      {children}
-    </span>
-  )
-}
+export { StatusBadge, type StatusTone } from '@imapio/ui/components/status-badge'
 
 /**
  * A few choices of which one holds (Failed / All, 1 / 7 / 30 days), as a radio group: one tab stop, the
@@ -575,10 +551,13 @@ export function SearchableSelect({
   placeholder,
   searchLabel,
   noMatch,
+  errorId,
 }: {
   id?: string
   /** Its name for a screen reader when no label element names it. */
   label?: string
+  /** The id of the refusal shown under it, when there is one. */
+  errorId?: string
   choices: readonly Choice[]
   value: string | null
   onChange: (value: string) => void
@@ -601,6 +580,8 @@ export function SearchableSelect({
       <ComboboxPrimitive.Trigger
         id={id}
         aria-label={label === undefined ? undefined : `${label}, ${value === null ? (placeholder ?? '') : labelOf(value)}`}
+        aria-describedby={errorId}
+        aria-invalid={errorId !== undefined || undefined}
         render={
           <Button
             type="button"

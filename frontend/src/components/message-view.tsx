@@ -77,6 +77,8 @@ export interface MessageViewHandle {
   markUnread: () => void
   /** !: Spam (Not spam in Spam), where the account has a Spam folder. */
   spam: () => void
+  /** M: Mute or Unmute, on a conversation in a folder that keeps keywords. */
+  toggleMute: () => void
   /** N and P: the next or previous message of the conversation. */
   nextMessage: () => void
   previousMessage: () => void

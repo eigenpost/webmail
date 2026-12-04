@@ -2,7 +2,8 @@
  * Where a domain's DMARC and TLS reports go, on its Checks page: per kind, the address on the domain that
  * receives them and the mailbox that holds them. Both empty turns that kind off.
  */
-import { useCallback, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
+import { useLocation } from 'react-router'
 import { ApiError, getReportAddresses, listMailboxes, setReportAddresses } from '@imapio/api'
 import type { ReportAddress, ReportAddresses, ReportKind } from '@imapio/api/types'
 import { Input } from '@imapio/ui/components/input'
@@ -13,10 +14,20 @@ import { AdminLoadError, SearchableSelect } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { LeaveGuard } from '@/sections/access-rows'
 import { same } from '@/sections/settings-save'
-import { adminErrorText, useAdminLoad } from '@/use-admin'
+import { mailChangeErrorText, useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'
 
 const KINDS: readonly ReportKind[] = ['dmarc', 'tls']
+
+/** Where the form is on its page, for a link from elsewhere (`#report-addresses`). */
+export const REPORT_ADDRESSES_ANCHOR = 'report-addresses'
+
+/** The fields a refused save can name, as the server names them. */
+const FIELDS: readonly string[] = KINDS.flatMap((kind) => [`${kind}.address`, `${kind}.mailbox`])
+
+function inputId(formId: string, field: string): string {
+  return `${formId}-${field.replace('.', '-')}`
+}
 
 // Not an address (no local part), so it can't clash with a mailbox.
 const NO_MAILBOX = '@'
@@ -96,7 +107,30 @@ function ReportAddressesForm({
   const dirty = !same(next, stored)
   // An address with nowhere to keep its reports, or a mailbox with no address to receive them, can't be saved.
   const half = KINDS.some((kind) => (next[kind].address === '') !== (next[kind].mailbox === ''))
-  const fieldId = (name: string) => `${id}-${name.replace('.', '-')}`
+  const fieldId = (name: string) => inputId(id, name)
+  // A refusal naming a field shows under it; anything else at the top of the form.
+  const fieldError = error !== null && field !== null && FIELDS.includes(field) ? field : null
+  const { hash } = useLocation()
+
+  // Arrived by a link to the form: it comes into view with its first field ready.
+  useEffect(() => {
+    if (hash !== `#${REPORT_ADDRESSES_ANCHOR}`) return
+    const first = document.getElementById(inputId(id, 'dmarc.address'))
+    first?.scrollIntoView({ block: 'center' })
+    first?.focus({ preventScroll: true })
+  }, [hash, id])
+
+  // Once per refusal of a field, after the fields are enabled again.
+  useEffect(() => {
+    if (fieldError !== null && !busy) document.getElementById(inputId(id, fieldError))?.focus()
+  }, [fieldError, busy, id])
+
+  const errorUnder = (name: string) =>
+    fieldError === name ? (
+      <p id={`${fieldId(name)}-error`} className="text-sm text-destructive">
+        {error}
+      </p>
+    ) : null
 
   async function save() {
     const startedAt = Date.now()
@@ -108,13 +142,14 @@ function ReportAddressesForm({
       onSaved()
     } catch (err) {
       setField(err instanceof ApiError ? (err.field ?? null) : null)
-      setError(adminErrorText(err, 'admin.reportAddresses.saveFailed'))
+      setError(mailChangeErrorText(err, 'admin.reportAddresses.saveFailed'))
     } finally {
       setBusy(false)
     }
   }
 
   function change(kind: ReportKind, part: Partial<Draft[ReportKind]>) {
+    if (fieldError !== null) setError(null)
     setDraft((current) => ({ ...current, [kind]: { ...current[kind], ...part } }))
   }
 
@@ -130,11 +165,10 @@ function ReportAddressesForm({
       <LeaveGuard dirty={dirty && !busy} />
       <SettingCard
         id={`${id}-card`}
+        anchor={REPORT_ADDRESSES_ANCHOR}
         title={t('admin.reportAddresses.title')}
         description={t('admin.reportAddresses.description')}
-        error={error}
-        errorField={field}
-        fieldId={fieldId}
+        error={fieldError === null ? error : null}
         footer={<SaveButton busy={busy} dirty={dirty} reason={half ? t('admin.reportAddresses.both') : undefined} />}
       >
         {KINDS.map((kind) => {
@@ -155,11 +189,13 @@ function ReportAddressesForm({
                       spellCheck={false}
                       className="min-w-32 flex-1"
                       value={draft[kind].local}
-                      aria-invalid={field === `${kind}.address` && error !== null}
+                      aria-invalid={fieldError === `${kind}.address`}
+                      aria-describedby={fieldError === `${kind}.address` ? `${fieldId(`${kind}.address`)}-error` : undefined}
                       onChange={(event) => change(kind, { local: event.target.value })}
                     />
                     <span className="text-sm break-all text-muted-foreground">@{domain}</span>
                   </div>
+                  {errorUnder(`${kind}.address`)}
                 </div>
                 <div className="flex min-w-0 flex-col gap-1.5">
                   <Label htmlFor={fieldId(`${kind}.mailbox`)}>{t('admin.reportAddresses.mailbox')}</Label>
@@ -174,7 +210,9 @@ function ReportAddressesForm({
                     searchLabel={t('admin.mailboxes.search')}
                     noMatch={t('admin.noMatch')}
                     onChange={(value) => change(kind, { mailbox: value === NO_MAILBOX ? '' : value })}
+                    errorId={fieldError === `${kind}.mailbox` ? `${fieldId(`${kind}.mailbox`)}-error` : undefined}
                   />
+                  {errorUnder(`${kind}.mailbox`)}
                 </div>
               </div>
             </fieldset>

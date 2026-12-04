@@ -2,7 +2,7 @@
  * Settings → Security → Sign-ins: this user's sign-ins of the last 30 days, newest first, so a
  * stranger's shows; and Sign out everywhere else, which ends every session but this one.
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,29 +14,15 @@ import {
 } from '@imapio/ui/components/alert-dialog'
 import { Button } from '@imapio/ui/components/button'
 import { Skeleton } from '@imapio/ui/components/skeleton'
+import { StatusBadge } from '@imapio/ui/components/status-badge'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
-import { cn } from '@imapio/ui/lib/utils'
 import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
 import type { MySignIn } from '@imapio/api/types'
 import { ApiError, endOtherSessions, listMySignIns } from '@/lib/api'
 import { useOfflineReason } from '@/context/connection-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
-
-/** A short state word in a tinted pill; the word carries it, not the colour. */
-function Tag({ tone, children }: { tone: 'bad' | 'neutral'; children: ReactNode }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex w-fit shrink-0 items-center rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap',
-        tone === 'bad' ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground',
-      )}
-    >
-      {children}
-    </span>
-  )
-}
 
 /**
  * Whether another session may still be open. Sessions aren't listed, only sign-ins, so this is
@@ -129,10 +115,10 @@ export function SignInsSection() {
               <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium">{signIn.device || t('settings.security.signIns.unknownDevice')}</span>
-                  {signIn.current && <Tag tone="neutral">{t('settings.security.signIns.thisDevice')}</Tag>}
-                  {signIn.result === 'wrong_password' && <Tag tone="bad">{t('settings.security.signIns.wrongPassword')}</Tag>}
+                  {signIn.current && <StatusBadge tone="neutral">{t('settings.security.signIns.thisDevice')}</StatusBadge>}
+                  {signIn.result === 'wrong_password' && <StatusBadge tone="bad">{t('settings.security.signIns.wrongPassword')}</StatusBadge>}
                   {signIn.result === 'two_factor_failed' && (
-                    <Tag tone="bad">{t('settings.security.signIns.twoFactorFailed')}</Tag>
+                    <StatusBadge tone="bad">{t('settings.security.signIns.twoFactorFailed')}</StatusBadge>
                   )}
                 </div>
                 <span className="text-xs break-all text-muted-foreground tabular-nums">{signIn.clientAddress}</span>
@@ -157,11 +143,13 @@ export function SignInsSection() {
             size="sm"
             disabled={ending}
             focusableWhenDisabled
+            className="pointer-coarse:h-11"
             onClick={() => setConfirming(true)}
           >
             {t('settings.security.signIns.endOthers')}
           </Button>
         </UnavailableIf>
+        {/* The button carries the reason as its description, so it is read once, with the button. */}
         {unavailableReason !== undefined && (
           <p aria-hidden="true" className="text-xs text-muted-foreground">
             {unavailableReason}

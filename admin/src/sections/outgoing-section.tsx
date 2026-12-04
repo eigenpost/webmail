@@ -4,7 +4,7 @@
  * deliveries that finished in the last days, failed ones first with the reason, narrowed to a mailbox or
  * a result. The mail server's reasons are put in plain words where they are known.
  */
-import { useCallback, useId, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { PauseIcon } from 'lucide-react'
 import {
@@ -29,7 +29,6 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '@imapio/ui/components/d
 import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
 import {
@@ -49,9 +48,10 @@ import {
 import { EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
 import { BulkBar, DataCell, DataRow, DataTable, Pager, RefreshButton, RowMenu, SearchField, SelectAll } from '@/data-table'
 import { matches, usePaged, useSelection } from '@/list-state'
-import { adminErrorText, useAdminLoad, type Loaded } from '@/use-admin'
+import { adminErrorText, mailChangeErrorText, useAdminLoad, type Loaded } from '@/use-admin'
 import { useDomains } from '@/domains-state'
 import { useOfflineReason } from '@/offline'
+import { isHostName } from '@/patterns'
 import { formatCount, formatSize } from '@/format'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
 
@@ -99,7 +99,7 @@ export function OutgoingSection() {
   const mailboxes = useInstallMailboxes()
   return (
     <Page width="wide">
-      <PageHeader title={t('admin.section.outgoing')} lead={t('admin.outgoing.lead')} />
+      <PageHeader title={t('admin.section.outgoing')} lead={t('admin.outgoing.leadWithRules')} />
       <Queue />
       <HoldRules mailboxes={mailboxes} />
       <History mailboxes={mailboxes} />
@@ -425,6 +425,11 @@ function HoldRuleDialog({
   // A refusal of one field shows under it; anything else above the fields.
   const [error, setError] = useState<{ field: RuleField | null; text: string } | null>(null)
 
+  // Once per refusal, after the fields are enabled again: focus goes to the field it names.
+  useEffect(() => {
+    if (error?.field != null && !busy) document.getElementById(`${id}-${error.field}`)?.focus()
+  }, [error, busy, id])
+
   const choices = [
     { value: ANY_MAILBOX, label: t('admin.outgoing.anyMailbox') },
     ...(mailboxes.data ?? []).map((address) => ({ value: address, label: address })),
@@ -441,7 +446,12 @@ function HoldRuleDialog({
     event.preventDefault()
     const rule: HoldRuleFields = { mailbox, senderDomain: senderDomain.trim().toLowerCase(), recipientDomain: recipientDomain.trim().toLowerCase() }
     if (!rule.mailbox && !rule.senderDomain && !rule.recipientDomain) {
-      setError({ field: null, text: t('admin.outgoing.holdRuleNeedsOne') })
+      setError({ field: null, text: t('admin.outgoing.holdRuleChooseOne') })
+      return
+    }
+    const badDomain = (['senderDomain', 'recipientDomain'] as const).find((field) => rule[field] !== '' && !isDomainName(rule[field]))
+    if (badDomain !== undefined) {
+      setError({ field: badDomain, text: t('admin.outgoing.domainInvalid') })
       return
     }
     setBusy(true)
@@ -452,8 +462,9 @@ function HoldRuleDialog({
       onClose()
       onAdded()
     } catch (err) {
+      // A refusal naming a field shows under it; the server's field names are the request's.
       const field = err instanceof ApiError && (err.field === 'mailbox' || err.field === 'senderDomain' || err.field === 'recipientDomain') ? err.field : null
-      setError({ field, text: adminErrorText(err, 'admin.outgoing.holdRuleAddFailed') })
+      setError({ field, text: mailChangeErrorText(err, 'admin.outgoing.holdRuleAddFailed') })
     } finally {
       setBusy(false)
     }
@@ -498,6 +509,7 @@ function HoldRuleDialog({
                 setMailbox(value === ANY_MAILBOX ? '' : value)
                 setError(null)
               }}
+              errorId={describedBy('mailbox')}
             />
             {mailboxes.error !== null && <p className="text-sm text-destructive">{adminErrorText(mailboxes.error, 'admin.mailboxes.loadFailed')}</p>}
             {fieldError('mailbox')}
@@ -536,7 +548,15 @@ function HoldRuleDialog({
   )
 }
 
+/** A domain as typed: no spaces, every label valid, international names allowed (checked in their ASCII form). */
+function isDomainName(value: string): boolean {
+  if (/[\s/\\:@?#%]/.test(value) || !URL.canParse(`http://${value}`)) return false
+  return isHostName(new URL(`http://${value}`).hostname)
+}
+
 const DAY_CHOICES = [1, 7, 30] as const
+// The history's two filters are one size.
+const FILTER_WIDTH = 'w-full sm:w-56'
 const RESULT_CHOICES: readonly HistoryResult[] = ['all', 'delivered', 'failed']
 const HISTORY_COLUMNS = '@3xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1.6fr)_8rem]'
 
@@ -576,19 +596,20 @@ function History({ mailboxes }: { mailboxes: Loaded<string[]> }) {
   ]
   const resultChoices = RESULT_CHOICES.map((value) => ({
     value,
-    label: value === 'all' ? t('admin.outgoing.allResults') : value === 'delivered' ? t('admin.outgoing.delivered') : t('admin.outgoing.failed'),
+    // The server's "failed" covers mail removed from the queue too, so it is said as not delivered.
+    label: value === 'all' ? t('admin.outgoing.allResults') : value === 'delivered' ? t('admin.outgoing.delivered') : t('admin.outgoing.notDelivered'),
   }))
 
   return (
-    <section className="mt-4 flex flex-col gap-3" aria-labelledby="outgoing-history">
+    <section className="flex flex-col gap-3" aria-labelledby="outgoing-history">
       <SectionHeading
         id="outgoing-history"
         title={t('admin.outgoing.finished')}
-        count={data !== null ? t('admin.outgoing.finishedCount', { total: formatCount(data.length), failed: formatCount(failed) }) : undefined}
+        count={data === null ? undefined : failed > 0 ? t('admin.outgoing.finishedCount', { total: formatCount(data.length), failed: formatCount(failed) }) : formatCount(data.length)}
       />
       <div className="flex flex-wrap items-center gap-2">
         <SearchField label={t('admin.outgoing.search')} value={search} onChange={setSearch} />
-        <div className="w-full sm:w-64">
+        <div className={FILTER_WIDTH}>
           <SearchableSelect
             label={t('admin.outgoing.filterMailbox')}
             choices={mailboxChoices}
@@ -599,25 +620,19 @@ function History({ mailboxes }: { mailboxes: Loaded<string[]> }) {
             onChange={(value) => setParam('mailbox', value === ANY_MAILBOX ? '' : value, '')}
           />
         </div>
-        <Select
-          value={result}
-          items={resultChoices}
-          onValueChange={(value) => {
-            const picked = RESULT_CHOICES.find((choice) => choice === value)
-            if (picked !== undefined) setParam('result', picked, 'all')
-          }}
-        >
-          <SelectTrigger aria-label={t('admin.outgoing.result')} className="w-full sm:w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {resultChoices.map((choice) => (
-              <SelectItem key={choice.value} value={choice.value}>
-                {choice.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className={FILTER_WIDTH}>
+          <SearchableSelect
+            label={t('admin.outgoing.result')}
+            choices={resultChoices}
+            value={result}
+            searchLabel={t('admin.outgoing.result')}
+            noMatch={t('admin.noMatch')}
+            onChange={(value) => {
+              const picked = RESULT_CHOICES.find((choice) => choice === value)
+              if (picked !== undefined) setParam('result', picked, 'all')
+            }}
+          />
+        </div>
         <Segmented
           label={t('admin.outgoing.period')}
           value={days}

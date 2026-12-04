@@ -75,8 +75,8 @@ export interface SelectionBarProps {
    * folder yet `destFolder` is empty and the action makes one. With `unavailableReason` it
    * shows disabled with that reason instead. */
   spam: { destFolder: string; kind: 'spam' | 'not_spam'; unavailableReason?: string } | null
-  /** Mute or Unmute for ticked conversations; `null` when no conversation is ticked. It lives in
-   * More at every width. */
+  /** Mute or Unmute for ticked conversations; `null` when no conversation is ticked. It sits
+   * after Flag, folding into More with it. */
   mute?: { muted: boolean; run: () => void; unavailableReason?: string } | null
   moveDestinations: Folder[]
   handleBulkAction: (kind: BulkActionKind, destFolder?: string) => Promise<void>
@@ -93,8 +93,7 @@ export type SelectionActionsProps = Omit<
   'allVisibleSelected' | 'someVisibleSelected' | 'onToggleSelectAllVisible' | 'onClear'
 >
 
-/** Mute or Unmute as a More item, after Flag; offline it shows the offline reason unless it has
- * its own. */
+/** Mute or Unmute, after Flag; offline it shows the offline reason unless it has its own. */
 function useMuteAction({ mute }: SelectionActionsProps): FoldableAction | null {
   const t = useT()
   const offlineReason = useOfflineReason()
@@ -169,7 +168,7 @@ function useFoldingActions({
 
 /** Replaces the header's title row while one or more rows are ticked: select all (with
  * everything ticked, a click clears the selection), the count and the bulk actions. Archive, delete (or restore) always show; read,
- * flag, spam and move show while the bar's own container is at least 22rem wide and fold into
+ * flag, mute, spam and move show while the bar's own container is at least 22rem wide and fold into
  * More below that. On touch the actions sit in `SelectionBottomBar` instead, where the thumb is,
  * and this keeps select all, the count and a close button. */
 export function SelectionBar(props: SelectionBarProps) {
@@ -212,7 +211,7 @@ export function SelectionBar(props: SelectionBarProps) {
     )
   }
 
-  /** More, shown with `className`: the narrow one holds what folded, the roomy one only Mute. */
+  /** More, shown with `className`: on a narrow bar it holds what folded. */
   function moreMenu(className: string, children: ReactNode) {
     return (
       <DropdownMenu>
@@ -273,7 +272,7 @@ export function SelectionBar(props: SelectionBarProps) {
       {selectAll}
       {count}
       <div className="flex shrink-0 items-center gap-1">
-        {folding.map((action) =>
+        {afterFlag(folding, mute).map((action) =>
           action.unavailableReason !== undefined ? (
             // The reason takes the tooltip's place; the label stays the accessible name.
             <Unavailable key={action.key} reason={action.unavailableReason}>
@@ -375,7 +374,6 @@ export function SelectionBar(props: SelectionBarProps) {
             </ToolbarIconButton>
           )
         )}
-        {mute && moreMenu(SHOWN_WHEN_ROOMY, moreItem(mute))}
         {moreMenu(
           HIDDEN_WHEN_ROOMY,
           <>

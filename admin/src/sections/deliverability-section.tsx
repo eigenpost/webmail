@@ -7,13 +7,16 @@ import { useCallback, useState } from 'react'
 import { CheckIcon, CircleAlertIcon } from 'lucide-react'
 import { listBlocklists, listReports } from '@imapio/api'
 import type { ReportKind, ReportSummary } from '@imapio/api/types'
+import { Link } from 'react-router'
+import { Button } from '@imapio/ui/components/button'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, SectionHeading, StatusBadge } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, Pager } from '@/data-table'
 import { ReportSheet, type OpenReport } from '@/sections/report-detail'
 import { usePaged } from '@/list-state'
 import { useAdminLoad } from '@/use-admin'
-import { useDomains } from '@/domains-state'
+import { domainPath, useDomains } from '@/domains-state'
+import { REPORT_ADDRESSES_ANCHOR } from '@/sections/report-addresses'
 import { formatCount, formatPeriod } from '@/format'
 import { useT } from '@/i18n'
 
@@ -155,10 +158,10 @@ function ReportTable({
   const t = useT()
   const { page, pager } = usePaged(rows, '')
   return (
-    <section className="mt-4 flex flex-col gap-3" aria-labelledby={id}>
+    <section className="flex flex-col gap-3" aria-labelledby={id}>
       <SectionHeading id={id} title={title} count={formatCount(rows.length)} />
       {rows.length === 0 ? (
-        <EmptyLine>{t('admin.deliverability.noReports')}</EmptyLine>
+        <EmptyLine action={<ReportAddressesLink />}>{t('admin.deliverability.noReports')}</EmptyLine>
       ) : (
         <>
           <DataTable
@@ -188,7 +191,11 @@ function ReportTable({
                   <span className="tabular-nums">{formatCount(row.passed)}</span>
                 </DataCell>
                 <DataCell label={t('admin.deliverability.failed')}>
-                  <span className={row.failed > 0 ? 'font-medium text-destructive tabular-nums' : 'tabular-nums'}>{formatCount(row.failed)}</span>
+                  {row.failed > 0 ? (
+                    <StatusBadge tone="bad">{formatCount(row.failed)}</StatusBadge>
+                  ) : (
+                    <span className="tabular-nums">{formatCount(row.failed)}</span>
+                  )}
                 </DataCell>
               </DataRow>
             ))}
@@ -197,5 +204,22 @@ function ReportTable({
         </>
       )}
     </section>
+  )
+}
+
+/**
+ * To the form that says where reports go: a domain's Checks page. With one domain it opens there; with
+ * several, the Domains list, where each has its Checks.
+ */
+function ReportAddressesLink() {
+  const t = useT()
+  const domains = useDomains()
+  const list = domains.data ?? []
+  const only = list.length === 1 ? list[0] : undefined
+  const to = only === undefined ? '/domains' : `${domainPath(only.domain, 'checks')}#${REPORT_ADDRESSES_ANCHOR}`
+  return (
+    <Button variant="outline" size="sm" render={<Link to={to} />} nativeButton={false}>
+      {t('admin.deliverability.setReportAddresses')}
+    </Button>
   )
 }

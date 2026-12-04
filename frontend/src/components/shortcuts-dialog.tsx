@@ -55,10 +55,16 @@ const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
     id: 'compose',
     title: 'shell.shortcuts.compose',
     shortcuts: [
-      { keys: [{ legend: MOD_KEY }, { legend: 'Enter' }], action: 'shell.shortcuts.send' },
+      { keys: [{ legend: MOD_KEY }, { legend: 'Enter' }], separate: true, action: 'shell.shortcuts.send' },
+      {
+        keys: [{ legend: MOD_KEY }, { legend: 'Shift' }, { legend: 'Enter' }],
+        separate: true,
+        action: 'shell.shortcuts.sendAndArchive',
+      },
       { keys: [{ legend: 'Esc', name: 'Escape' }], action: 'shell.shortcuts.minimise' },
       {
         keys: [{ legend: 'Ctrl' }, { legend: 'Alt' }, { legend: '←↑→↓', nameKey: 'shell.shortcuts.arrowKey' }],
+        separate: true,
         action: 'shell.shortcuts.swapTile',
       },
     ],
@@ -72,6 +78,7 @@ const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
       { keys: [{ legend: 'U' }], action: 'shell.shortcuts.readUnread' },
       { keys: [{ legend: 'X' }], action: 'shell.shortcuts.select' },
       { keys: [{ legend: '!' }], action: 'shell.shortcuts.spam' },
+      { keys: [{ legend: 'M' }], action: 'shell.shortcuts.mute' },
       { keys: [{ legend: 'Z' }], action: 'shell.shortcuts.undo' },
     ],
   },

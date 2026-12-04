@@ -19,6 +19,7 @@ function handlers(): Handlers {
     onToggleRead: vi.fn(),
     onToggleSelect: vi.fn(),
     onSpam: vi.fn(),
+    onToggleMute: vi.fn(),
     onUndo: vi.fn(),
     onFocusSearch: vi.fn(),
     onOpenFilters: vi.fn(),

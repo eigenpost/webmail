@@ -24,9 +24,17 @@ import { formatDay } from '@/format'
 import { useT } from '@/i18n'
 import { FRAME } from '@/frame'
 
+// The server removes the key that stopped signing this many days after a rotation.
+const RETIRE_DAYS = 7
+
 /** The key waiting to sign: not signing and not on its way out. */
 function spareOf(keys: readonly DkimKey[]): DkimKey | undefined {
   return keys.find((key) => !key.signing && key.removeAt === null)
+}
+
+/** The signing key first, then the spare, then the ones on their way out. */
+function rank(key: DkimKey): number {
+  return key.signing ? 0 : key.removeAt === null ? 1 : 2
 }
 
 export function DkimSection() {
@@ -39,8 +47,11 @@ export function DkimSection() {
   const [rotated, setRotated] = useState<DkimKey[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState<DkimKey | null>(null)
+  // The day the current key goes, set when Rotate is asked; null while not asking.
+  const [confirming, setConfirming] = useState<string | null>(null)
   // A rotation's answer shows at once; a later load replaces it.
-  const keys = rotated ?? data
+  const shown = rotated ?? data
+  const keys = shown === null ? null : [...shown].sort((a, b) => rank(a) - rank(b))
   const spare = keys === null ? undefined : spareOf(keys)
   const unpublished = spare !== undefined && spare.published !== true
 
@@ -49,7 +60,7 @@ export function DkimSection() {
     reload()
   }
 
-  async function rotate() {
+  async function addSpare() {
     const startedAt = Date.now()
     setBusy(true)
     try {
@@ -57,12 +68,31 @@ export function DkimSection() {
     } catch (err) {
       // Asked of a domain with one key, the server makes the spare and answers that it isn't
       // published yet: that is the spare being added, not a failure.
-      const addedSpare = spare === undefined && err instanceof ApiError && err.code === 'spare_not_published'
+      const addedSpare = err instanceof ApiError && err.code === 'spare_not_published'
       if (!addedSpare) notify({ tone: 'danger', text: adminErrorText(err, 'admin.dkim.rotateFailed'), startedAt })
       refresh()
     } finally {
       setBusy(false)
     }
+  }
+
+  /** From the confirm dialog, which shows a failure itself. */
+  async function rotate() {
+    const startedAt = Date.now()
+    setBusy(true)
+    try {
+      setRotated(await rotateDkim(domain))
+      notify({ tone: 'success', text: t('admin.dkim.rotated'), startedAt })
+    } catch (err) {
+      refresh()
+      throw err
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function askRotate() {
+    setConfirming(formatDay(new Date(Date.now() + RETIRE_DAYS * 24 * 60 * 60 * 1000).toISOString()))
   }
 
   const rotateReason = offlineReason ?? (unpublished ? t('admin.dkim.publishFirst') : undefined)
@@ -72,7 +102,7 @@ export function DkimSection() {
       <PageHeader title={t('admin.section.dkim')} lead={t('admin.dkim.lead')} count={keys?.length}>
         {keys !== null && (
           <UnavailableIf reason={rotateReason}>
-            <Button type="button" disabled={busy} onClick={() => void rotate()}>
+            <Button type="button" disabled={busy} onClick={() => (spare === undefined ? void addSpare() : askRotate())}>
               {spare === undefined ? <PlusIcon data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" className={cn(busy && 'motion-safe:animate-spin')} />}
               {spare === undefined ? t('admin.dkim.addSpare') : t('admin.dkim.rotate')}
             </Button>
@@ -91,6 +121,16 @@ export function DkimSection() {
         </ul>
       )}
 
+      <ConfirmDialog
+        open={confirming !== null}
+        title={t('admin.dkim.rotateTitle')}
+        body={t('admin.dkim.rotateBody', { date: confirming ?? '' })}
+        confirm={t('admin.dkim.rotate')}
+        destructive={false}
+        failed="admin.dkim.rotateFailed"
+        onConfirm={rotate}
+        onClose={() => setConfirming(null)}
+      />
       <ConfirmDialog
         open={removing !== null}
         title={t('admin.dkim.removeTitle', { selector: removing?.selector ?? '' })}
@@ -158,7 +198,7 @@ function KeyStatus({ dkimKey }: { dkimKey: DkimKey }) {
   const t = useT()
   if (dkimKey.signing) return <StatusBadge tone="good">{t('admin.dkim.signing')}</StatusBadge>
   if (dkimKey.removeAt !== null) {
-    return <StatusBadge tone="neutral">{t('admin.dkim.removedOn', { date: formatDay(dkimKey.removeAt) })}</StatusBadge>
+    return <StatusBadge tone="neutral">{t('admin.dkim.removalOn', { date: formatDay(dkimKey.removeAt) })}</StatusBadge>
   }
   return <StatusBadge tone="neutral">{t('admin.dkim.spare')}</StatusBadge>
 }

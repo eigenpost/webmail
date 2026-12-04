@@ -70,6 +70,7 @@ import {
   clearJunkKeyword,
   describeActionError,
   describeBulkFailures,
+  describeMuteFailures,
   cantUndo,
   describeMove,
   isComposeOnlyFolder,
@@ -113,8 +114,8 @@ export interface ItemActions {
   bottom: PaneAction[]
   /** The bottom bar's More. */
   bottomMore: PaneAction[][]
-  /** The keys E, #, U and !. */
-  keys: Pick<MessageViewHandle, 'archive' | 'delete' | 'markUnread' | 'spam'>
+  /** The keys E, #, U and !, and M where the item is a conversation. */
+  keys: Pick<MessageViewHandle, 'archive' | 'delete' | 'markUnread' | 'spam'> & { toggleMute?: () => void }
   /** A move of the item is in flight: its own live "removed" is not `gone`. */
   moving: boolean
   /** The actions' confirmations. */
@@ -777,12 +778,16 @@ export function ConversationView({
   }
 
   /** Mute or Unmute: `$Muted` on every member, Sent included. Shown at once; a failure puts
-   * back what didn't change and says so. */
-  async function setMuted(mute: boolean) {
+   * back what didn't change and says so. Success says so with an Undo, unless this is that Undo. */
+  async function setMuted(mute: boolean, undoing = false) {
     const add = mute ? [MUTED] : []
     const remove = mute ? [] : [MUTED]
     const keys = members.map(memberKey)
-    const before = new Set(members.filter((member) => hasKeyword(member.flags, MUTED)).map(memberKey))
+    // An Undo runs from the render that muted, whose members still hold the flags from before:
+    // what it puts back on failure is what that Mute or Unmute left, every member alike.
+    const before = undoing
+      ? new Set(mute ? [] : keys)
+      : new Set(members.filter((member) => hasKeyword(member.flags, MUTED)).map(memberKey))
     const targets = members.map((member) => ({ folder: member.folder, uid: member.uid, uidValidity: member.uidValidity }))
     if (targets.length === 0) return
     applyFlags(keys, add, remove)
@@ -801,7 +806,15 @@ export function ConversationView({
       if (failed.some(isUidValidityChangedResult)) onUidValidityChanged?.()
       if (failed.length > 0) {
         revert(failed.map((r) => memberKey(r)))
-        report({ tone: 'danger', text: describeBulkFailures(mute ? 'flag' : 'unflag', failed.length), startedAt })
+        report({ tone: 'danger', text: describeMuteFailures(mute, failed.length), startedAt })
+      } else if (!undoing) {
+        report({
+          tone: 'neutral',
+          text: mute ? t('list.notices.muted') : t('list.notices.unmuted'),
+          startedAt,
+          action: { label: t('notices.undo'), onAction: () => setMuted(!mute, true) },
+          duration: undoSeconds * 1000,
+        })
       }
     } catch (err) {
       revert(keys)
@@ -1051,6 +1064,9 @@ export function ConversationView({
       spam: () => {
         if (acts) void markSpam()
       },
+      toggleMute: () => {
+        if (acts && muteUnavailable === undefined) void setMuted(!anyMuted)
+      },
     },
     moving,
     dialogs: (
@@ -1119,6 +1135,7 @@ export function ConversationView({
     delete: items.keys.delete,
     markUnread: items.keys.markUnread,
     spam: items.keys.spam,
+    toggleMute: () => items.keys.toggleMute?.(),
     nextMessage: () => stepMessage(1),
     previousMessage: () => stepMessage(-1),
     toggleMessage: toggleCurrent,
@@ -1218,7 +1235,16 @@ export function ConversationView({
       <div ref={scrollerRef} className="@container min-h-0 flex-1 overflow-auto">
         {/* Starts as far below the bar as the list's search does, and scrolls with the messages.
             Expand all sits on the subject's first line, however tall its button. */}
-        <MessageSubject subject={subject} compact={compact}>
+        <MessageSubject
+          subject={subject}
+          compact={compact}
+          // The list row's mark, after the title: new mail here arrives read and unannounced.
+          mark={
+            anyMuted ? (
+              <BellOffIcon role="img" aria-label={t('reading.conversationView.muted')} className="size-[0.7em] text-muted-foreground" />
+            ) : undefined
+          }
+        >
           {several &&
             (anyCollapsed ? (
               <Button type="button" variant="ghost" size="sm" onClick={expandAll} className="shrink-0 text-muted-foreground">

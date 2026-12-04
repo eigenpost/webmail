@@ -293,7 +293,18 @@ export function MessageHeader({
 
 /** The subject row above the messages: the subject, then `children` (Expand all) centred on its
  * first line. On a phone it is clamped to two lines, the whole subject in its title. */
-export function MessageSubject({ subject, compact = false, children }: { subject: string; compact?: boolean; children?: ReactNode }) {
+export function MessageSubject({
+  subject,
+  compact = false,
+  mark,
+  children,
+}: {
+  subject: string
+  compact?: boolean
+  /** A small state mark that follows the subject's last word (Muted). */
+  mark?: ReactNode
+  children?: ReactNode
+}) {
   const decoded = decodeEncodedWords(subject)
   const size = compact ? 'text-lg' : 'text-2xl'
   return (
@@ -308,6 +319,7 @@ export function MessageSubject({ subject, compact = false, children }: { subject
         )}
       >
         {decoded}
+        {mark && <span className="ms-2 inline-flex align-[-0.05em]">{mark}</span>}
       </h1>
       {/* One line of the subject tall, however tall the button: the row is as tall with it as
           without, so a conversation's messages start where a single message's do. */}

@@ -3,7 +3,8 @@
  * a question's list, what a service on it covers, the field adding to it, and the leave guard both pages ask
  * before unsaved changes go.
  */
-import { Fragment, createContext, useContext, useId, useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
+import { useAnswerQuestion } from '@imapio/ui/hooks/use-answer-question'
 import { useNavigate } from 'react-router'
 import { XIcon, type LucideIcon } from 'lucide-react'
 import type { ExternalService } from '@imapio/api/types'
@@ -16,84 +17,7 @@ import { useLeaveGuard } from '@/use-leave-guard'
 import { useT } from '@/i18n'
 import { FRAME } from '@/frame'
 
-/** The heading of the question a list sits under, so two lists with the same title are told apart. */
-const QuestionHeading = createContext<string | undefined>(undefined)
-
-/**
- * One plain question and its answers, one line each with what it means under it. An answer that can't be chosen
- * says why in its place. Nothing chosen (`null`) leaves every answer unchecked; the page says what decides instead.
- * What an answer needs, its list or a warning, shows under it while it's chosen; anything else comes after the answers.
- */
-export function AnswerGroup<A extends string>({
-  question,
-  hint,
-  value,
-  options,
-  disabled,
-  onChoose,
-  children,
-}: {
-  question: string
-  hint?: ReactNode
-  value: A | null
-  /** `content` shows under its answer while that answer is chosen: its list, or a warning it needs. */
-  options: ReadonlyArray<{ value: A; label: string; detail?: string; unavailable?: string; content?: ReactNode }>
-  disabled: boolean
-  onChoose: (answer: A) => void
-  children?: ReactNode
-}) {
-  const id = useId()
-  return (
-    <fieldset className="flex min-w-0 flex-col gap-3">
-      <legend className="contents">
-        {/* A heading too, so both pages' questions are found and announced alike. */}
-        <h2 id={`${id}-question`} className="text-base font-semibold">
-          {question}
-        </h2>
-      </legend>
-      {hint !== undefined && <div className="-mt-2 text-[0.8rem] text-muted-foreground">{hint}</div>}
-      <div className="flex flex-col">
-        {options.map((option) => {
-          const detail = option.unavailable ?? option.detail
-          const off = disabled || option.unavailable !== undefined
-          return (
-            <Fragment key={option.value}>
-            <label className={`flex items-start gap-3 py-2 ${off ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
-              <input
-                type="radio"
-                name={id}
-                value={option.value}
-                checked={value === option.value}
-                disabled={off}
-                aria-labelledby={`${id}-${option.value}-label`}
-                aria-describedby={detail === undefined ? undefined : `${id}-${option.value}`}
-                className="mt-0.5 size-4 shrink-0 accent-primary pointer-coarse:size-5"
-                onChange={() => onChoose(option.value)}
-              />
-              <span className="flex min-w-0 flex-col gap-0.5 text-sm">
-                <span id={`${id}-${option.value}-label`} className="font-medium">
-                  {option.label}
-                </span>
-                {detail !== undefined && (
-                  <span id={`${id}-${option.value}`} className="text-[0.8rem] text-muted-foreground">
-                    {detail}
-                  </span>
-                )}
-              </span>
-            </label>
-            {value === option.value && option.content !== undefined && (
-              <div className="flex flex-col gap-3 pb-2 ps-7">
-                <QuestionHeading value={`${id}-question`}>{option.content}</QuestionHeading>
-              </div>
-            )}
-            </Fragment>
-          )
-        })}
-      </div>
-      <QuestionHeading value={`${id}-question`}>{children}</QuestionHeading>
-    </fieldset>
-  )
-}
+export { AnswerGroup } from '@imapio/ui/components/answer-group'
 
 /** One entry on a list: a mark for its kind, its name, what it covers, and its Remove (or what stands in for it); under it, why it can't stay, if so. */
 export interface ListEntry {
@@ -140,10 +64,13 @@ export function EntryList({
   disabled,
   onRemove,
   field,
+  describedBy,
 }: {
   title: string
   /** A visible heading that names the list instead of its own hidden one. */
   labelledBy?: string
+  /** The id of a line that says more about the list, as why it can't be changed. */
+  describedBy?: string
   level?: 'h2' | 'h3' | 'h4'
   entries: readonly ListEntry[]
   /** What an empty list says. */
@@ -155,11 +82,12 @@ export function EntryList({
 }) {
   const t = useT()
   const id = useId()
-  const question = useContext(QuestionHeading)
+  const question = useAnswerQuestion()
   const Heading = level
   return (
     <section
       aria-labelledby={labelledBy ?? (question === undefined ? id : `${question} ${id}`)}
+      aria-describedby={describedBy}
       className={FRAME}
     >
       {labelledBy === undefined && (
@@ -392,7 +320,7 @@ export function ListOption({
   children: ReactNode
 }) {
   const id = useId()
-  const question = useContext(QuestionHeading)
+  const question = useAnswerQuestion()
   const [ticked, setTicked] = useState(false)
   const [stash, setStash] = useState<string[]>([])
   const checked = ticked || count > 0

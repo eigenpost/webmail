@@ -15,6 +15,15 @@ export function adminErrorText(err: unknown, fallback: TranslationKey): string {
   return translate(fallback)
 }
 
+/**
+ * The text for a failed change the mail server makes: its own refusal comes as `invalid_request` naming no
+ * field, in its words, so it is said in ours; anything else as `adminErrorText`.
+ */
+export function mailChangeErrorText(err: unknown, fallback: TranslationKey): string {
+  if (err instanceof ApiError && err.code === 'invalid_request' && err.field === undefined) return translate('admin.mailServerRefused')
+  return adminErrorText(err, fallback)
+}
+
 /** The mail server didn't answer: not a fault in what was asked, so said plainly. */
 export function isMailServerDown(err: unknown): boolean {
   return err instanceof ApiError && err.code === 'mail_server_unavailable'

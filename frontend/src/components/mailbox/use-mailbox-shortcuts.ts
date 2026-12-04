@@ -70,6 +70,16 @@ export function useMailboxShortcuts({
     if (listShown) messageListRef.current?.rowAction(action)
   }
 
+  /** M: the ticked conversations, else the open conversation, else the focused row. */
+  function toggleMute() {
+    if (messageListRef.current?.muteSelection()) return
+    if (messageShown && selectedMessage !== null) {
+      messageViewRef.current?.toggleMute()
+      return
+    }
+    if (listShown) messageListRef.current?.rowAction('toggleMute')
+  }
+
   // The keyboard shortcuts list (`?`); the dialog lives in the app shell's
   // `ShortcutsProvider` so the user menu opens the same one.
   const showShortcuts = useShowShortcuts()
@@ -87,6 +97,7 @@ export function useMailboxShortcuts({
     onToggleRead: online ? () => actOnMessage('toggleRead') : undefined,
     onToggleSelect: () => actOnMessage('toggleSelect'),
     onSpam: online ? () => actOnMessage('spam') : undefined,
+    onToggleMute: online ? toggleMute : undefined,
     onUndo: online && undoKey ? () => void undoKey.undoCurrent() : undefined,
     onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
     onOpenFilters: listShown ? () => messageListRef.current?.openFilters() : undefined,

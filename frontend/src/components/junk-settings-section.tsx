@@ -5,6 +5,7 @@
  * settings; on any other the section stays, disabled, with that reason, so people learn it exists.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
+import { AnswerGroup } from '@imapio/ui/components/answer-group'
 import { Button } from '@imapio/ui/components/button'
 import { Label } from '@imapio/ui/components/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
@@ -12,7 +13,6 @@ import { Skeleton } from '@imapio/ui/components/skeleton'
 import { Switch } from '@imapio/ui/components/switch'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
-import { cn } from '@imapio/ui/lib/utils'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useOffline, useOfflineReason } from '@/context/connection-context'
@@ -157,6 +157,8 @@ function JunkForm({ accountId, initial, onSaved, unavailableReason }: JunkFormPr
   const [pending, setPending] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const off = unavailableReason !== undefined
+  // Save waits for a change from what the server holds.
+  const changed = filter !== null && (initial === null || filter !== initial.filter || keepRejects !== initial.keepRejects)
   const reasonId = `${id}-reason`
 
   async function handleSubmit(event: FormEvent) {
@@ -190,35 +192,29 @@ function JunkForm({ accountId, initial, onSaved, unavailableReason }: JunkFormPr
         </p>
       )}
       <fieldset disabled={off} aria-describedby={off ? reasonId : undefined} className="flex min-w-0 flex-col gap-5">
-        <fieldset className="flex min-w-0 flex-col gap-1">
-          <legend className="mb-1 text-sm font-medium">{t('settings.junk.question')}</legend>
-          {FILTERS.map((option) => (
-            <label
-              key={option.value}
-              className={cn('flex items-start gap-3 py-1.5', off ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}
-            >
-              <input
-                type="radio"
-                name={`${id}-filter`}
-                value={option.value}
-                checked={filter === option.value}
-                aria-describedby={`${id}-${option.value}`}
-                className="mt-0.5 size-4 shrink-0 accent-primary outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:size-5"
-                onChange={() => setFilter(option.value)}
-              />
-              <span className="flex min-w-0 flex-col gap-0.5 text-sm">
-                <span className="font-medium">{t(option.label)}</span>
-                <span id={`${id}-${option.value}`} className="text-xs text-muted-foreground">
-                  {t(option.detail)}
-                </span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        <AnswerGroup<JunkFilter>
+          question={t('settings.junk.question')}
+          headingLevel={3}
+          value={filter}
+          options={FILTERS.map((option) => ({ value: option.value, label: t(option.label), detail: t(option.detail) }))}
+          disabled={off}
+          onChoose={setFilter}
+        />
 
-        <div className="flex items-center gap-2">
-          <Switch id={`${id}-keep`} checked={keepRejects} disabled={off} onCheckedChange={setKeepRejects} />
-          <Label htmlFor={`${id}-keep`}>{t('settings.junk.keepRejects')}</Label>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <Switch
+              id={`${id}-keep`}
+              checked={keepRejects}
+              disabled={off}
+              aria-describedby={`${id}-keep-detail`}
+              onCheckedChange={setKeepRejects}
+            />
+            <Label htmlFor={`${id}-keep`}>{t('settings.junk.keepRejects')}</Label>
+          </div>
+          <p id={`${id}-keep-detail`} className="ps-10 text-[0.8rem] text-muted-foreground">
+            {t('settings.junk.neverRemoved')}
+          </p>
         </div>
 
         {formError && (
@@ -230,7 +226,7 @@ function JunkForm({ accountId, initial, onSaved, unavailableReason }: JunkFormPr
 
       <div>
         <UnavailableIf reason={unavailableReason ?? offlineReason}>
-          <Button type="submit" disabled={pending || (!off && filter === null)} focusableWhenDisabled>
+          <Button type="submit" disabled={pending || (!off && !changed)} focusableWhenDisabled>
             {pending ? t('settings.shared.saving') : t('common.save')}
           </Button>
         </UnavailableIf>

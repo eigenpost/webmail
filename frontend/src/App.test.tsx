@@ -167,6 +167,7 @@ vi.mock('@/components/message-list', () => ({
       focusAfterRemoval: () => listFocusSearch(),
       focusList: () => false,
       rowAction: (action, target) => listRowAction(action, target),
+      muteSelection: () => false,
       applyLive: {
         insert: () => {},
         previews: () => {},
@@ -418,6 +419,7 @@ function makeViewHandle(): { [K in keyof MessageViewHandle]: Mock<MessageViewHan
     delete: vi.fn(),
     markUnread: vi.fn(),
     spam: vi.fn(),
+    toggleMute: vi.fn(),
     nextMessage: vi.fn(),
     previousMessage: vi.fn(),
     toggleMessage: vi.fn(),

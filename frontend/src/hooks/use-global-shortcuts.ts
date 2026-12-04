@@ -24,6 +24,8 @@ export interface GlobalShortcutHandlers {
   onToggleSelect?: () => void
   /** `!`: Spam (Not spam in Spam) for the open message, else the focused row */
   onSpam?: () => void
+  /** `m`: Mute or Unmute the ticked conversations, else the open one, else the focused row */
+  onToggleMute?: () => void
   /** `z`: the bottom message's Undo */
   onUndo?: () => void
   /** `/` (Shift allowed where the layout needs it) */
@@ -156,6 +158,8 @@ function letterAction(handlers: GlobalShortcutHandlers, key: string, shift: bool
       return handlers.onToggleSelect
     case '!':
       return handlers.onSpam
+    case 'm':
+      return handlers.onToggleMute
     case 'z':
       return handlers.onUndo
     case 'n':

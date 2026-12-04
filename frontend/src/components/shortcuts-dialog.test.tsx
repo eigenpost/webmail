@@ -57,6 +57,7 @@ describe('ShortcutsDialog', () => {
     // Compose's own keys.
     expect(rows(group('Compose'))).toEqual([
       'Ctrl Enter → Send',
+      'Ctrl Shift Enter → Send and archive',
       'EscEscape → Minimise',
       'Ctrl Alt ←↑→↓an arrow key → Swap with the tile that way',
     ])
@@ -66,6 +67,7 @@ describe('ShortcutsDialog', () => {
       'U → Read or unread',
       'X → Select',
       '! → Spam or not spam',
+      'M → Mute or unmute',
       'Z → Undo',
     ])
     expect(rows(group('Find'))).toEqual(['/ → Search', 'Shift F → Filters', 'Shift / → Keyboard shortcuts'])

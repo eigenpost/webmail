@@ -709,6 +709,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       runRowAction(row.message, row.folder, isShowingSearchResults, action)
       return true
     },
+    muteSelection: () => {
+      if (muteForSelection === null) return false
+      muteForSelection.run()
+      return true
+    },
     applyLive: liveListActions({
       folder,
       grouped,
@@ -941,6 +946,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           { accountId, folder: rowFolder, uid: message.uid, uidValidity: uidValidityOf(rowFolder, message.uid, isSearchRow) },
           (path) => void navigate(path),
         )
+        return
+      case 'toggleMute':
+        if (!isSearchRow) handleToggleMute(message, rowFolder)
         return
       case 'spam': {
         const spam = spamMove(rowFolder)

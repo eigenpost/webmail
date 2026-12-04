@@ -36,6 +36,7 @@
   "compose.size.kilobytes": "{{size}} KB",
   "compose.size.megabytes": "{{size}} MB",
   "compose.status.sent": "Sent",
+  "compose.status.sentAndArchived": "Sent and archived",
   "compose.status.sentNotArchived": "Sent, but not archived: {{reason}}",
   "compose.status.sentNoCopy": "Sent, but not saved to Sent",
   "compose.status.sentDraftKept": "Sent, but the draft is still in Drafts",
