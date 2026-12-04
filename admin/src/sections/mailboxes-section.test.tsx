@@ -1,6 +1,6 @@
 import { screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
   cancelInvitation,
@@ -11,7 +11,9 @@ import {
   listInvitations,
   listMailboxes,
   listMailboxSignIns,
+  listSuppressed,
   patchMailbox,
+  removeSuppressed,
   resendInvitation,
   setMailboxDisabled,
   setMailboxPassword,
@@ -257,5 +259,55 @@ describe('Mailboxes: the detail panel', () => {
     await user.click(confirm)
     await waitFor(() => expect(deleteMailbox).toHaveBeenCalledWith('bob@example.org', 'bob@example.org'))
     await waitFor(() => expect(pageLocation().searchParams.has('mailbox')).toBe(false))
+  })
+})
+
+describe('Mailboxes: suppressed addresses', () => {
+  let offline: ReturnType<typeof vi.spyOn> | null = null
+
+  beforeEach(() => {
+    vi.mocked(listMailboxes).mockResolvedValue([mailbox('bob@example.org')])
+    vi.mocked(getMailbox).mockImplementation(async (address) => detail(address))
+    vi.mocked(listMailboxSignIns).mockResolvedValue([])
+    vi.mocked(listSuppressed).mockResolvedValue([
+      { address: 'carol@example.net', reason: '550 5.1.1 user unknown', at: '2026-11-30T09:00:00Z', manual: false },
+      { address: 'dave@example.net', reason: '', at: '2026-11-29T09:00:00Z', manual: true },
+    ])
+  })
+
+  afterEach(() => {
+    offline?.mockRestore()
+    offline = null
+  })
+
+  async function panel() {
+    renderAt('/domains/example.org/mailboxes?mailbox=bob%40example.org')
+    const sheet = await screen.findByRole('dialog', { name: 'bob@example.org' })
+    await within(sheet).findByText('carol@example.net')
+    return sheet
+  }
+
+  it('lists each address with why it was suppressed', async () => {
+    const sheet = await panel()
+    expect(listSuppressed).toHaveBeenCalledWith('bob@example.org')
+    expect(within(sheet).getByText(/^550 5\.1\.1 user unknown ·/)).toBeInTheDocument()
+    expect(within(sheet).getByText(/^Added by hand ·/)).toBeInTheDocument()
+  })
+
+  it('removes an address and lists again', async () => {
+    const user = setup()
+    vi.mocked(removeSuppressed).mockResolvedValue(undefined)
+    const sheet = await panel()
+    await user.click(within(sheet).getByRole('button', { name: 'Remove carol@example.net' }))
+    await waitFor(() => expect(removeSuppressed).toHaveBeenCalledWith('bob@example.org', 'carol@example.net'))
+    await waitFor(() => expect(listSuppressed).toHaveBeenCalledTimes(2))
+  })
+
+  it('holds Remove while offline, the list described by why', async () => {
+    offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const sheet = await panel()
+    const remove = within(sheet).getByRole('button', { name: 'Remove carol@example.net' })
+    expect(remove).toBeDisabled()
+    expect(remove.closest('section')).toHaveAccessibleDescription('Offline')
   })
 })

@@ -50,4 +50,34 @@ describe('Deliverability', () => {
     expect(rows[1]).toHaveTextContent('example.org')
     expect(screen.getByText('No reports')).toBeInTheDocument()
   })
+
+  it('marks the failed count only when some failed', async () => {
+    vi.mocked(listReports).mockImplementation(async (kind, domain) =>
+      kind === 'dmarc' && domain === 'example.org'
+        ? [
+            { id: 'r1', domain, reporter: 'bad.example.com', start: '2026-11-02T00:00:00Z', end: '2026-11-03T00:00:00Z', passed: 9, failed: 4 },
+            { id: 'r2', domain, reporter: 'good.example.com', start: '2026-11-01T00:00:00Z', end: '2026-11-02T00:00:00Z', passed: 7, failed: 0 },
+          ]
+        : [],
+    )
+    renderPage(<DeliverabilitySection />, '/deliverability')
+    const dmarc = await screen.findByRole('table', { name: 'DMARC reports, last 30 days' })
+    const [bad, good] = within(dmarc).getAllByRole('row').slice(1)
+    expect(within(bad!).getByText('4').closest('[data-slot="status-badge"]')).not.toBeNull()
+    expect(within(good!).getByText('0').closest('[data-slot="status-badge"]')).toBeNull()
+  })
+
+  it('offers to set report addresses where none came, on the one domain’s Checks', async () => {
+    vi.mocked(listDomains).mockResolvedValue([domain('example.org')])
+    renderPage(<DeliverabilitySection />, '/deliverability')
+    const links = await screen.findAllByRole('button', { name: 'Set report addresses' })
+    expect(links).toHaveLength(2)
+    expect(links[0]).toHaveAttribute('href', '/domains/example.org/checks#report-addresses')
+  })
+
+  it('sends to the Domains list for report addresses when there are several', async () => {
+    renderPage(<DeliverabilitySection />, '/deliverability')
+    const links = await screen.findAllByRole('button', { name: 'Set report addresses' })
+    expect(links[0]).toHaveAttribute('href', '/domains')
+  })
 })
