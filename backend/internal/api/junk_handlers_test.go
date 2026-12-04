@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/imapio/webmail/backend/internal/auth"
@@ -74,31 +75,49 @@ func TestJunk_GetAndPut(t *testing.T) {
 	h := NewJunkHandlers(mailboxes)
 
 	if got := junkGet(t, h); got != (junkSettings{Filter: "normal"}) {
-		t.Errorf("a new mailbox = %+v, want normal without keeping rejects", got)
+		t.Errorf("a new mailbox = %+v, want normal without copies of refused mail", got)
 	}
 
-	rec := junkCall(t, h, aliceOnBundled, http.MethodPut, map[string]any{"filter": "strict", "keepRejects": true})
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("PUT strict: %d %s", rec.Code, rec.Body.String())
+	put := func(body map[string]any) {
+		t.Helper()
+		if rec := junkCall(t, h, aliceOnBundled, http.MethodPut, body); rec.Code != http.StatusNoContent {
+			t.Fatalf("PUT %v: %d %s", body, rec.Code, rec.Body.String())
+		}
 	}
+	put(map[string]any{"filter": "strict", "keepRefused": true, "keepRejects": true})
 	settings, _ := fake.Settings("alice")
 	if settings.JunkFilter["Threshold"] != junkStrictThreshold || !settings.KeepRejects || settings.RejectsMailbox != "Rejects" {
-		t.Errorf("saved = %+v, want threshold 0.8, rejects kept in Rejects", settings)
+		t.Errorf("saved = %+v, want threshold 0.8, copies kept in Rejects", settings)
 	}
-	if got := junkGet(t, h); got != (junkSettings{Filter: "strict", KeepRejects: true}) {
+	if got := junkGet(t, h); got != (junkSettings{Filter: "strict", KeepRefused: true, KeepRejects: true}) {
 		t.Errorf("after PUT = %+v", got)
 	}
 
-	rec = junkCall(t, h, aliceOnBundled, http.MethodPut, map[string]any{"filter": "off", "keepRejects": false})
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("PUT off: %d %s", rec.Code, rec.Body.String())
+	put(map[string]any{"filter": "strict", "keepRefused": true, "keepRejects": false})
+	if settings, _ := fake.Settings("alice"); settings.RejectsMailbox != "Rejects" || settings.KeepRejects {
+		t.Errorf("saved = %+v, want copies in Rejects, removed after a while", settings)
 	}
+
+	// Without copies keepRejects is ignored, so it may be left out.
+	put(map[string]any{"filter": "off", "keepRefused": false})
 	settings, _ = fake.Settings("alice")
-	if settings.JunkFilter != nil || settings.KeepRejects {
-		t.Errorf("saved = %+v, want the filter off and rejects not kept", settings)
+	if settings.JunkFilter != nil || settings.KeepRejects || settings.RejectsMailbox != "" {
+		t.Errorf("saved = %+v, want the filter off and no copies", settings)
 	}
 	if got := junkGet(t, h); got != (junkSettings{Filter: "off"}) {
 		t.Errorf("after off = %+v", got)
+	}
+	before := fake.Calls("AccountRejectsSave")
+	put(map[string]any{"filter": "off", "keepRefused": false, "keepRejects": true})
+	if fake.Calls("AccountRejectsSave") != before {
+		t.Error("keepRejects was saved without copies")
+	}
+
+	// keepRejects reads false without copies, whatever the server keeps.
+	put(map[string]any{"filter": "off", "keepRefused": true, "keepRejects": true})
+	fake.SetRejectsMailbox("alice", "")
+	if got := junkGet(t, h); got != (junkSettings{Filter: "off"}) {
+		t.Errorf("no Rejects mailbox = %+v, want no copies and keepRejects false", got)
 	}
 
 	// A threshold set outside Imapio reads as the nearer choice, and saving
@@ -114,10 +133,7 @@ func TestJunk_GetAndPut(t *testing.T) {
 			t.Errorf("threshold %v reads %q, want %q", tt.threshold, got.Filter, tt.want)
 		}
 		before := fake.Calls("AccountJunkFilterSave")
-		rec := junkCall(t, h, aliceOnBundled, http.MethodPut, map[string]any{"filter": tt.want, "keepRejects": false})
-		if rec.Code != http.StatusNoContent {
-			t.Fatalf("PUT %s: %d %s", tt.want, rec.Code, rec.Body.String())
-		}
+		put(map[string]any{"filter": tt.want, "keepRefused": false})
 		if fake.Calls("AccountJunkFilterSave") != before {
 			t.Errorf("threshold %v: saving %q again changed the filter", tt.threshold, tt.want)
 		}
@@ -131,9 +147,10 @@ func TestJunk_Invalid(t *testing.T) {
 		body  any
 		field string
 	}{
-		{map[string]any{"filter": "lenient", "keepRejects": true}, "filter"},
-		{map[string]any{"keepRejects": true}, "filter"},
-		{map[string]any{"filter": "normal"}, "keepRejects"},
+		{map[string]any{"filter": "lenient", "keepRefused": true, "keepRejects": true}, "filter"},
+		{map[string]any{"keepRefused": true, "keepRejects": true}, "filter"},
+		{map[string]any{"filter": "normal", "keepRejects": true}, "keepRefused"},
+		{map[string]any{"filter": "normal", "keepRefused": true}, "keepRejects"},
 	} {
 		rec := junkCall(t, h, aliceOnBundled, http.MethodPut, tt.body)
 		var got map[string]any
@@ -161,7 +178,7 @@ func TestJunk_NeedsBundledServer(t *testing.T) {
 		"no bundled server":        {NewJunkHandlers(nil), aliceOnBundled},
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodPut} {
-			rec := junkCall(t, tt.h, tt.account, method, map[string]any{"filter": "off", "keepRejects": false})
+			rec := junkCall(t, tt.h, tt.account, method, map[string]any{"filter": "off", "keepRefused": false})
 			var got map[string]any
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
@@ -185,9 +202,15 @@ func TestJunk_ServerDown(t *testing.T) {
 	}
 }
 
-// listRejects lists account's folders on srv and returns
-// specialFolders.rejects.
-func listRejects(t *testing.T, srv *imaptest.Server, mailboxes *BundledMailboxes, account auth.MailAccount) *string {
+// bundledSpecial is a folder list's specialFolders.rejects and .reports.
+type bundledSpecial struct {
+	Rejects *string  `json:"rejects"`
+	Reports []string `json:"reports"`
+}
+
+// listSpecial lists account's folders on srv and returns its bundled
+// server's special folders.
+func listSpecial(t *testing.T, srv *imaptest.Server, mailboxes *BundledMailboxes, account auth.MailAccount) bundledSpecial {
 	t.Helper()
 	resolve, _ := poolResolver(t, srv, pool.Config{})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/"+account.ID+"/folders", nil)
@@ -198,16 +221,44 @@ func listRejects(t *testing.T, srv *imaptest.Server, mailboxes *BundledMailboxes
 		t.Fatalf("list folders: %d %s", rec.Code, rec.Body.String())
 	}
 	var got struct {
-		SpecialFolders map[string]*string `json:"specialFolders"`
+		SpecialFolders map[string]json.RawMessage `json:"specialFolders"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	rejects, ok := got.SpecialFolders["rejects"]
-	if !ok {
-		t.Fatal("specialFolders has no rejects key")
+	for _, key := range []string{"rejects", "reports"} {
+		if _, ok := got.SpecialFolders[key]; !ok {
+			t.Fatalf("specialFolders has no %s key", key)
+		}
 	}
-	return rejects
+	if string(got.SpecialFolders["reports"]) == "null" {
+		t.Fatal("specialFolders.reports is null, want a list")
+	}
+	var special bundledSpecial
+	if err := json.Unmarshal(rec.Body.Bytes(), &struct {
+		SpecialFolders *bundledSpecial `json:"specialFolders"`
+	}{&special}); err != nil {
+		t.Fatal(err)
+	}
+	return special
+}
+
+// listRejects lists account's folders on srv and returns
+// specialFolders.rejects.
+func listRejects(t *testing.T, srv *imaptest.Server, mailboxes *BundledMailboxes, account auth.MailAccount) *string {
+	t.Helper()
+	return listSpecial(t, srv, mailboxes, account).Rejects
+}
+
+func folderServer(t *testing.T, names ...string) *imaptest.Server {
+	t.Helper()
+	folders := make([]imaptest.Folder, 0, len(names))
+	for i, name := range names {
+		folders = append(folders, imaptest.Folder{Name: name, Delimiter: "/", UIDValidity: uint32(i + 1)})
+	}
+	srv := imaptest.NewServer(t, imaptest.WithFolders(folders))
+	t.Cleanup(srv.Close)
+	return srv
 }
 
 func TestListFolders_Rejects(t *testing.T) {
@@ -217,17 +268,19 @@ func TestListFolders_Rejects(t *testing.T) {
 		{Name: "Rejects", Delimiter: "/", UIDValidity: 3},
 	}))
 	defer withRejects.Close()
-	withoutRejects := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{Name: "INBOX", Delimiter: "/", UIDValidity: 1}}))
-	defer withoutRejects.Close()
+	withoutRejects := folderServer(t, "INBOX")
 
-	fake, _, mailboxes := newBundledMailboxes(t)
+	fake, m, mailboxes := newBundledMailboxes(t)
+	if err := m.SetKeepRefused(t.Context(), "alice", true); err != nil {
+		t.Fatal(err)
+	}
 	if got := listRejects(t, withRejects, mailboxes, aliceOnBundled); got == nil || *got != "Rejects" {
 		t.Errorf("bundled account: rejects = %v, want Rejects", got)
 	}
 	// Remembered with the account: further lists don't ask the server.
-	calls := fake.Calls("Account") + fake.Calls("DomainLocalparts")
+	calls := fake.Calls("Account") + fake.Calls("DomainLocalparts") + fake.Calls("Domains")
 	listRejects(t, withRejects, mailboxes, aliceOnBundled)
-	if got := fake.Calls("Account") + fake.Calls("DomainLocalparts"); got != calls {
+	if got := fake.Calls("Account") + fake.Calls("DomainLocalparts") + fake.Calls("Domains"); got != calls {
 		t.Errorf("a second list made %d calls to the bundled server, want none", got-calls)
 	}
 
@@ -242,11 +295,15 @@ func TestListFolders_Rejects(t *testing.T) {
 		t.Errorf("no bundled server: rejects = %q, want null", *got)
 	}
 
-	// An account the server keeps no Rejects mailbox for has none.
+	// An account that keeps no copies any more still answers its Rejects
+	// folder while it exists, so the copies kept before stay reachable.
 	fake.SetRejectsMailbox("alice", "")
 	_, _, fresh := newBundledMailboxesOn(t, fake)
-	if got := listRejects(t, withRejects, fresh, aliceOnBundled); got != nil {
-		t.Errorf("no Rejects mailbox: rejects = %q, want null", *got)
+	if got := listRejects(t, withRejects, fresh, aliceOnBundled); got == nil || *got != "Rejects" {
+		t.Errorf("no copies, folder kept: rejects = %v, want Rejects", got)
+	}
+	if got := listRejects(t, withoutRejects, fresh, aliceOnBundled); got != nil {
+		t.Errorf("no copies, no folder: rejects = %q, want null", *got)
 	}
 
 	// A server that doesn't answer leaves it out of a list that still works.
@@ -254,6 +311,66 @@ func TestListFolders_Rejects(t *testing.T) {
 	_, _, down := newBundledMailboxesOn(t, fake)
 	if got := listRejects(t, withRejects, down, aliceOnBundled); got != nil {
 		t.Errorf("server down: rejects = %q, want null", *got)
+	}
+}
+
+// Saving the junk settings shows in the next folder list at once, though
+// the Rejects folder is otherwise remembered for an hour.
+func TestListFolders_RejectsAfterJunkSave(t *testing.T) {
+	srv := folderServer(t, "INBOX", "Rejects", "Refused")
+	fake, _, mailboxes := newBundledMailboxes(t)
+	if got := listRejects(t, srv, mailboxes, aliceOnBundled); got == nil || *got != "Rejects" {
+		t.Fatalf("before: rejects = %v, want Rejects", got)
+	}
+	// Renamed outside Imapio: the remembered answer stands.
+	fake.SetRejectsMailbox("alice", "Refused")
+	if got := listRejects(t, srv, mailboxes, aliceOnBundled); got == nil || *got != "Rejects" {
+		t.Fatalf("remembered: rejects = %v, want Rejects", got)
+	}
+	rec := junkCall(t, NewJunkHandlers(mailboxes), aliceOnBundled, http.MethodPut, map[string]any{"filter": "normal", "keepRefused": true, "keepRejects": false})
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := listRejects(t, srv, mailboxes, aliceOnBundled); got == nil || *got != "Refused" {
+		t.Errorf("after a junk save: rejects = %v, want Refused", got)
+	}
+}
+
+func TestListFolders_Reports(t *testing.T) {
+	both := folderServer(t, "INBOX", "Rejects", "DMARC", "TLSRPT")
+	dmarcOnly := folderServer(t, "INBOX", "DMARC")
+	// alice's domain sends its reports to her, as the domain's first account.
+	fake, m, mailboxes := newBundledMailboxes(t)
+
+	if got := listSpecial(t, both, mailboxes, aliceOnBundled).Reports; !slices.Equal(got, []string{"DMARC", "TLSRPT"}) {
+		t.Errorf("reports = %v, want [DMARC TLSRPT]", got)
+	}
+	if got := listSpecial(t, dmarcOnly, mailboxes, aliceOnBundled).Reports; !slices.Equal(got, []string{"DMARC"}) {
+		t.Errorf("before TLSRPT exists: reports = %v, want [DMARC]", got)
+	}
+	elsewhere := auth.MailAccount{ID: "acct2", IMAPHost: "imap.example.net", IMAPUsername: "alice@example.org"}
+	if got := listSpecial(t, both, mailboxes, elsewhere).Reports; len(got) != 0 {
+		t.Errorf("another server: reports = %v, want []", got)
+	}
+	if got := listSpecial(t, both, nil, aliceOnBundled).Reports; len(got) != 0 {
+		t.Errorf("no bundled server: reports = %v, want []", got)
+	}
+
+	// bob receives none, and both of a domain's kinds in one folder show once.
+	if err := m.CreateMailbox(t.Context(), "bob@example.org", "Bob-password-1"); err != nil {
+		t.Fatal(err)
+	}
+	bob := auth.MailAccount{ID: "acct3", IMAPHost: bundledHost, IMAPUsername: "bob@example.org"}
+	if got := listSpecial(t, both, mailboxes, bob).Reports; len(got) != 0 {
+		t.Errorf("bob: reports = %v, want []", got)
+	}
+	to := mailadmin.MoxReportAddress{Localpart: "reports", Account: "alice", Mailbox: "DMARC"}
+	if err := m.SetTLSReportAddress(t.Context(), "example.org", to); err != nil {
+		t.Fatal(err)
+	}
+	_, _, fresh := newBundledMailboxesOn(t, fake)
+	if got := listSpecial(t, both, fresh, aliceOnBundled).Reports; !slices.Equal(got, []string{"DMARC"}) {
+		t.Errorf("one folder for both: reports = %v, want [DMARC]", got)
 	}
 }
 
@@ -265,4 +382,35 @@ func newBundledMailboxesOn(t *testing.T, fake *moxtest.Server) (*moxtest.Server,
 		t.Fatal(err)
 	}
 	return fake, m, NewBundledMailboxes(m, bundledHost)
+}
+
+func TestBundledMailboxes_Quiet(t *testing.T) {
+	fake, m, mailboxes := newBundledMailboxes(t)
+	got, err := mailboxes.Quiet(t.Context(), aliceOnBundled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without copies, Rejects stays quiet for those kept before.
+	if want := []string{"DMARC", "TLSRPT", "Rejects"}; !slices.Equal(got, want) {
+		t.Errorf("alice = %v, want %v", got, want)
+	}
+
+	if err := m.SetKeepRefused(t.Context(), "alice", true); err != nil {
+		t.Fatal(err)
+	}
+	fake.SetRejectsMailbox("alice", "Refused")
+	_, _, fresh := newBundledMailboxesOn(t, fake)
+	if got, err := fresh.Quiet(t.Context(), aliceOnBundled); err != nil || !slices.Equal(got, []string{"DMARC", "TLSRPT", "Refused"}) {
+		t.Errorf("copies in Refused = %v, %v", got, err)
+	}
+
+	elsewhere := auth.MailAccount{ID: "acct2", IMAPHost: "imap.example.net", IMAPUsername: "alice@example.org"}
+	if got, err := fresh.Quiet(t.Context(), elsewhere); err != nil || len(got) != 0 {
+		t.Errorf("another server = %v, %v, want none", got, err)
+	}
+	fake.SetDown(true)
+	_, _, down := newBundledMailboxesOn(t, fake)
+	if _, err := down.Quiet(t.Context(), aliceOnBundled); err == nil {
+		t.Error("server down: no error, want one so the roles stay unknown")
+	}
 }

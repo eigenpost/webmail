@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,11 +19,14 @@ type BundledMailboxServer interface {
 	Account(ctx context.Context, name string) (mailadmin.MoxAccount, error)
 	SetJunkThreshold(ctx context.Context, name string, threshold float64) error
 	SetKeepRejects(ctx context.Context, name string, keep bool) error
+	SetKeepRefused(ctx context.Context, name string, keep bool) error
+	ReportMailboxes(ctx context.Context, account string) ([]string, error)
 }
 
 // BundledMailboxes finds a signed-in person's own mailbox on the bundled
-// mail server, and remembers the folder it sets refused mail aside in, so a
-// folder list or a notifier asks the server only now and then. A nil
+// mail server, and remembers the folder it sets refused mail aside in and
+// those it files domain reports in, so a folder list or a notifier asks the
+// server only now and then. A nil
 // *BundledMailboxes serves no account.
 type BundledMailboxes struct {
 	server   BundledMailboxServer
@@ -37,13 +41,17 @@ type BundledMailboxes struct {
 type bundledMailbox struct {
 	name    string // the server's account name
 	rejects string // "" when it has no Rejects mailbox
-	err     error  // the reading failed; kept briefly so a down server isn't asked on every list
+	// reports are the mailboxes the server files DMARC and TLS reports in
+	// for this account, none when it receives none.
+	reports []string
+	err     error // the reading failed; kept briefly so a down server isn't asked on every list
 	at      time.Time
 }
 
 const (
-	// mailboxKept is how long a mailbox's Rejects folder is remembered. It
-	// changes only when the server's administrator renames it, outside Imapio.
+	// mailboxKept is how long a mailbox's Rejects and report folders are
+	// remembered. They change in Imapio only through the junk settings, which
+	// forget them at once, or when the server's administrator changes them.
 	mailboxKept = time.Hour
 	// mailboxFailureKept is how long a failed reading stands before the
 	// server is asked again.
@@ -71,7 +79,9 @@ func (b *BundledMailboxes) Serves(a auth.MailAccount) bool {
 }
 
 // Rejects is the folder the bundled server sets the account's refused mail
-// aside in; "" when the account isn't on it or has none.
+// aside in; "" when the account isn't on it. An account that keeps no copies
+// any more answers mailadmin.RefusedMailbox, so copies kept before stay quiet
+// and reachable while that folder exists; the caller checks that it does.
 func (b *BundledMailboxes) Rejects(ctx context.Context, a auth.MailAccount) (string, error) {
 	if !b.Serves(a) {
 		return "", nil
@@ -80,7 +90,52 @@ func (b *BundledMailboxes) Rejects(ctx context.Context, a auth.MailAccount) (str
 	if errors.Is(err, mailadmin.ErrNotFound) {
 		return "", nil
 	}
-	return m.rejects, err
+	if err != nil {
+		return "", err
+	}
+	if m.rejects == "" {
+		return mailadmin.RefusedMailbox, nil
+	}
+	return m.rejects, nil
+}
+
+// Reports are the folders the bundled server files DMARC and TLS reports
+// in when the account receives them; none when the account isn't on it.
+// The folders need not exist yet.
+func (b *BundledMailboxes) Reports(ctx context.Context, a auth.MailAccount) ([]string, error) {
+	if !b.Serves(a) {
+		return nil, nil
+	}
+	m, err := b.lookup(ctx, a)
+	if errors.Is(err, mailadmin.ErrNotFound) {
+		return nil, nil
+	}
+	return m.reports, err
+}
+
+// Quiet are the account's folders on the bundled server whose mail counts
+// toward no unread total and never notifies: its Rejects folder and its
+// report folders, whether or not they exist yet. None elsewhere.
+func (b *BundledMailboxes) Quiet(ctx context.Context, a auth.MailAccount) ([]string, error) {
+	rejects, err := b.Rejects(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	reports, err := b.Reports(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	quiet := slices.Clone(reports)
+	if rejects != "" && !slices.Contains(quiet, rejects) {
+		quiet = append(quiet, rejects)
+	}
+	return quiet, nil
+}
+
+// changed forgets what was read of the account's mailbox, after its junk
+// settings were saved, so the next folder list shows the change.
+func (b *BundledMailboxes) changed(a auth.MailAccount) {
+	b.forget(addressKey(a))
 }
 
 // account reads the account's mailbox afresh, for its settings; it returns
@@ -101,7 +156,7 @@ func (b *BundledMailboxes) account(ctx context.Context, a auth.MailAccount) (mai
 	if err != nil {
 		return mailadmin.MoxAccount{}, err
 	}
-	b.remember(key, bundledMailbox{name: m.name, rejects: account.RejectsMailbox, at: b.now()})
+	b.remember(key, bundledMailbox{name: m.name, rejects: account.RejectsMailbox, reports: m.reports, at: b.now()})
 	return account, nil
 }
 
@@ -132,7 +187,7 @@ func (b *BundledMailboxes) lookup(ctx context.Context, a auth.MailAccount) (bund
 }
 
 // read asks the server which of its accounts address delivers to, and
-// that account's Rejects mailbox. An account's name need not be its
+// that account's Rejects and report mailboxes. An account's name need not be its
 // address: mailboxes made outside Imapio are often named otherwise.
 func (b *BundledMailboxes) read(ctx context.Context, address string) (bundledMailbox, error) {
 	localPart, domain, ok := strings.Cut(address, "@")
@@ -157,7 +212,11 @@ func (b *BundledMailboxes) read(ctx context.Context, address string) (bundledMai
 	if err != nil {
 		return bundledMailbox{}, err
 	}
-	return bundledMailbox{name: name, rejects: account.RejectsMailbox}, nil
+	reports, err := b.server.ReportMailboxes(ctx, name)
+	if err != nil {
+		return bundledMailbox{}, err
+	}
+	return bundledMailbox{name: name, rejects: account.RejectsMailbox, reports: reports}, nil
 }
 
 func (b *BundledMailboxes) remember(key string, m bundledMailbox) {

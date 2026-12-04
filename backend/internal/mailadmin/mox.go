@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"slices"
@@ -201,8 +202,22 @@ func (m *Mox) DomainLocalparts(ctx context.Context, domain string) (map[string]s
 
 // DomainAdd adds domain with a new account holding localpart@domain, or,
 // with localpart empty, gives an existing account that address-less domain.
+// A new account keeps no copies of the mail mox refuses for it, as a mailbox
+// made by CreateMailbox doesn't.
 func (m *Mox) DomainAdd(ctx context.Context, domain, accountName, localpart string) error {
-	return m.call(ctx, "DomainAdd", []any{false, domain, accountName, localpart}, nil)
+	if err := m.call(ctx, "DomainAdd", []any{false, domain, accountName, localpart}, nil); err != nil {
+		return err
+	}
+	if localpart == "" {
+		return nil
+	}
+	// The domain is made either way and its mailbox works; failing the call
+	// now would leave a retry refused as a domain already present, so a
+	// failure here is only logged.
+	if err := m.SetKeepRefused(ctx, accountName, false); err != nil {
+		slog.Default().WarnContext(ctx, "mailadmin: turning off refused-mail copies for the new domain's mailbox failed", "account", accountName, "error", err)
+	}
+	return nil
 }
 
 // DomainRemove removes domain. The server refuses while any address in it is

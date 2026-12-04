@@ -40,8 +40,8 @@ func (s *choicesSource) set(c NotifyChoices) {
 
 // notifyServerFolders is alice's mailbox: an Inbox with two unread
 // messages, the first <a@example.com> in a conversation she muted, a Spam
-// folder, Gmail's All mail, the bundled server's Rejects, and an ordinary
-// folder.
+// folder, Gmail's All mail, the bundled server's Rejects and DMARC report
+// folder, and an ordinary folder.
 func notifyServerFolders() []imaptest.Folder {
 	return []imaptest.Folder{
 		folder("INBOX", 7,
@@ -51,21 +51,22 @@ func notifyServerFolders() []imaptest.Folder {
 		{Name: "All Mail", Delimiter: "/", Attributes: []string{`\All`}, UIDValidity: 9, RealFetch: true},
 		folder("Work", 10),
 		folder("Rejects", 11),
+		folder("DMARC", 12),
 	}
 }
 
-// quietRejects names acct-1's Rejects as quiet, as the bundled server's
-// lookup does.
+// quietRejects names acct-1's Rejects and DMARC report folder as quiet, as
+// the bundled server's lookup does.
 func quietRejects(_ context.Context, _, accountID string) ([]string, error) {
 	if accountID == "acct-1" {
-		return []string{"Rejects"}, nil
+		return []string{"DMARC", "Rejects"}, nil
 	}
 	return nil, nil
 }
 
 // newNotifyEnv is a hub serving notification streams from src, on a fake
 // server whose STATUS reports the live UIDNEXT, with rounds every 30 ms and
-// testBurst as the burst window. acct-1's Rejects is quiet.
+// testBurst as the burst window. acct-1's Rejects and DMARC are quiet.
 func newNotifyEnv(t *testing.T, src *choicesSource) *env {
 	t.Helper()
 	e := newEnvWith(t, pool.Config{}, []HubOption{WithNotifySource(src.get), WithQuietFolders(quietRejects)},
@@ -167,6 +168,12 @@ func TestNotifier_Vectors(t *testing.T) {
 			msgs:       []imaptest.Message{bob("refused")},
 			wantCounts: map[folderKey]uint32{{"acct-1", "INBOX"}: 2, {"acct-1", "Work"}: 0},
 			neverRead:  "Rejects",
+		},
+		{
+			name: "reports on the bundled server", chosen: []string{"INBOX", "Work", "DMARC"}, to: "DMARC",
+			msgs:       []imaptest.Message{bob("report")},
+			wantCounts: map[folderKey]uint32{{"acct-1", "INBOX"}: 2, {"acct-1", "Work"}: 0},
+			neverRead:  "DMARC",
 		},
 		{
 			name: "all mail chosen", chosen: []string{"INBOX", "Work", "All Mail"}, to: "All Mail",

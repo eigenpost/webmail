@@ -85,7 +85,8 @@ func (m *Mox) MailboxExists(ctx context.Context, address string) (bool, error) {
 
 // CreateMailbox creates a mailbox for address, named by the address so no two
 // domains' mailboxes clash, with password, and lets it change its own password
-// later. A mailbox that can't be finished is removed again, so a retry finds
+// later, and keeps no copies of the mail mox refuses for it. A mailbox that
+// can't be finished is removed again, so a retry finds
 // the address free. It returns ErrAddressTaken, ErrNotFound for a domain the
 // server doesn't serve, *ErrRejected for a password it refuses, or
 // *ErrUnavailable. The mailbox keeps its delivery history for HistoryKept.
@@ -93,7 +94,12 @@ func (m *Mox) CreateMailbox(ctx context.Context, address, password string) error
 	if err := m.AccountAdd(ctx, address, address); err != nil {
 		return err
 	}
-	err := m.SetPassword(ctx, address, password)
+	// mox keeps copies of refused mail for every account it adds; Imapio's
+	// mailboxes start without them, as on other servers.
+	err := m.SetKeepRefused(ctx, address, false)
+	if err == nil {
+		err = m.SetPassword(ctx, address, password)
+	}
 	if err == nil {
 		err = m.AllowOwnPassword(ctx, address)
 	}

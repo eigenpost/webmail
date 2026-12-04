@@ -20,17 +20,30 @@ func TestMoxJunkAndRejects(t *testing.T) {
 
 	account, err := m.Account(ctx, alice)
 	must(t, "account", err)
-	if account.JunkThreshold != 0.95 || account.RejectsMailbox != "Rejects" || account.KeepRejects {
-		t.Errorf("a new account = %+v", account)
+	if account.JunkThreshold != 0.95 || account.RejectsMailbox != "" || account.KeepRejects {
+		t.Errorf("a new account = %+v, want no copies of refused mail", account)
 	}
 
 	must(t, "strict", m.SetJunkThreshold(ctx, alice, 0.8))
+	must(t, "keep refused", m.SetKeepRefused(ctx, alice, true))
 	must(t, "keep rejects", m.SetKeepRejects(ctx, alice, true))
 	account, err = m.Account(ctx, alice)
 	must(t, "account", err)
 	if account.JunkThreshold != 0.8 || account.RejectsMailbox != "Rejects" || !account.KeepRejects {
 		t.Errorf("after the change = %+v", account)
 	}
+	// Turning copies off and on again keeps what was chosen for them.
+	must(t, "no copies", m.SetKeepRefused(ctx, alice, false))
+	if settings, _ := fake.Settings(alice); settings.RejectsMailbox != "" || settings.KeepRejects {
+		t.Errorf("copies off = %+v", settings)
+	}
+	must(t, "keep rejects", m.SetKeepRejects(ctx, alice, false))
+	fake.SetRejectsMailbox(alice, "")
+	must(t, "copies again", m.SetKeepRefused(ctx, alice, true))
+	if settings, _ := fake.Settings(alice); settings.RejectsMailbox != "Rejects" || settings.KeepRejects {
+		t.Errorf("copies on = %+v, want Rejects without keeping", settings)
+	}
+	must(t, "keep rejects", m.SetKeepRejects(ctx, alice, true))
 	settings, _ := fake.Settings(alice)
 	if settings.JunkFilter["TopWords"] != float64(10) || settings.JunkFilter["Onegrams"] != true {
 		t.Errorf("the filter's other settings changed: %v", settings.JunkFilter)

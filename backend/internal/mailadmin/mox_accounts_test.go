@@ -56,6 +56,40 @@ func TestMoxCreateMailbox(t *testing.T) {
 	}
 }
 
+// mox keeps copies of refused mail for every account it adds; the mailboxes
+// Imapio adds start without them, the domain's own included, and an existing
+// account given a domain keeps its choice.
+func TestMoxNewMailboxesKeepNoRefusedCopies(t *testing.T) {
+	fake, m := moxWithDomain(t)
+	ctx := context.Background()
+	must(t, "create", m.CreateMailbox(ctx, "alice@example.org", "Alice-password-1"))
+	for _, name := range []string{"postmaster", "alice@example.org"} {
+		if settings, _ := fake.Settings(name); settings.RejectsMailbox != "" || settings.KeepRejects {
+			t.Errorf("%s = %+v, want no Rejects mailbox", name, settings)
+		}
+	}
+	must(t, "copies", m.SetKeepRefused(ctx, "alice@example.org", true))
+	must(t, "another domain", m.DomainAdd(ctx, "example.net", "alice@example.org", ""))
+	if settings, _ := fake.Settings("alice@example.org"); settings.RejectsMailbox != "Rejects" {
+		t.Errorf("an existing account given a domain = %+v, want its copies kept", settings)
+	}
+
+	// The domain is made even when its mailbox's setting can't be saved.
+	fake.RefuseNext("AccountRejectsSave", "saving rejects: no")
+	must(t, "a third domain", m.DomainAdd(ctx, "example.com", "postmaster@example.com", "postmaster"))
+	if _, err := m.Domain(ctx, "example.com"); err != nil {
+		t.Errorf("domain: %v", err)
+	}
+	// A mailbox whose setting can't be saved is undone, so a retry works.
+	fake.RefuseNext("AccountRejectsSave", "saving rejects: no")
+	if err := m.CreateMailbox(ctx, "bob@example.org", "Bob-password-1"); err == nil {
+		t.Fatal("create with the setting refused: no error")
+	}
+	if taken, err := m.MailboxExists(ctx, "bob@example.org"); err != nil || taken {
+		t.Errorf("after a refused setting: taken %v, %v", taken, err)
+	}
+}
+
 // A password the server refuses leaves no mailbox behind, so trying again
 // with a better one works.
 func TestMoxCreateMailboxUndoes(t *testing.T) {

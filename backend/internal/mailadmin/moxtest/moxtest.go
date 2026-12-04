@@ -509,7 +509,8 @@ func (s *Server) listDomains(params) (any, *refusal) {
 	slices.Sort(names)
 	out := []map[string]any{}
 	for _, name := range names {
-		out = append(out, map[string]any{"Disabled": s.domains[name].disabled, "Domain": map[string]string{"ASCII": name, "Unicode": ""}})
+		d := s.domains[name]
+		out = append(out, map[string]any{"Disabled": d.disabled, "Domain": map[string]string{"ASCII": name, "Unicode": ""}, "DMARC": d.dmarc, "TLSRPT": d.tlsrpt})
 	}
 	return out, nil
 }

@@ -9,7 +9,7 @@ import (
 )
 
 // mailboxes finds people's own mailboxes on the bundled server, for their
-// junk settings and Rejects folder; nil without one.
+// junk settings and their Rejects and report folders; nil without one.
 func (b *bundledServer) mailboxes() *api.BundledMailboxes {
 	if b == nil {
 		return nil
@@ -17,10 +17,10 @@ func (b *bundledServer) mailboxes() *api.BundledMailboxes {
 	return api.NewBundledMailboxes(b.mox, b.config.IMAP.Host)
 }
 
-// quietRejects keeps each bundled account's Rejects folder out of
-// notifications and unseen counts, as Spam is; none without the bundled
-// server.
-func quietRejects(mailboxes *api.BundledMailboxes, account func(ctx context.Context, userID, accountID string) (auth.MailAccount, error)) []live.HubOption {
+// quietBundledFolders keeps each bundled account's Rejects folder and the
+// folders its domain reports are filed in out of notifications and unseen
+// counts, as Spam is; none without the bundled server.
+func quietBundledFolders(mailboxes *api.BundledMailboxes, account func(ctx context.Context, userID, accountID string) (auth.MailAccount, error)) []live.HubOption {
 	if mailboxes == nil {
 		return nil
 	}
@@ -29,10 +29,6 @@ func quietRejects(mailboxes *api.BundledMailboxes, account func(ctx context.Cont
 		if err != nil {
 			return nil, err
 		}
-		name, err := mailboxes.Rejects(ctx, a)
-		if err != nil || name == "" {
-			return nil, err
-		}
-		return []string{name}, nil
+		return mailboxes.Quiet(ctx, a)
 	})}
 }

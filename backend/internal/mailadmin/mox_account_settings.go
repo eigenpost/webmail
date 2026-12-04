@@ -34,6 +34,7 @@ var defaultJunkFilter = moxJunkFilter{Threshold: 0.95, Onegrams: true, MaxPower:
 // changed, since mox saves some of them only together.
 type accountSettingsNow struct {
 	RejectsMailbox           string
+	KeepRejects              bool
 	JunkFilter               *moxJunkFilter
 	KeepRetiredWebhookPeriod time.Duration
 }
@@ -80,6 +81,25 @@ func (m *Mox) SetKeepRejects(ctx context.Context, name string, keep bool) error 
 		return err
 	}
 	return m.call(ctx, "AccountRejectsSave", []any{name, now.RejectsMailbox, keep}, nil)
+}
+
+// RefusedMailbox is the mailbox Imapio has mox keep copies of refused mail
+// in, the name mox itself gives it.
+const RefusedMailbox = "Rejects"
+
+// SetKeepRefused sets whether mox keeps a copy of the mail it refuses for
+// the account, in RefusedMailbox, as it does unless told otherwise; other
+// servers keep none. Turned on, it keeps the account's keep-rejects choice;
+// turned off, that choice goes with it.
+func (m *Mox) SetKeepRefused(ctx context.Context, name string, keep bool) error {
+	if !keep {
+		return m.call(ctx, "AccountRejectsSave", []any{name, "", false}, nil)
+	}
+	now, err := m.accountSettingsNow(ctx, name)
+	if err != nil {
+		return err
+	}
+	return m.call(ctx, "AccountRejectsSave", []any{name, RefusedMailbox, now.KeepRejects}, nil)
 }
 
 // SetKeepRetiredMessages sets how long mox keeps a record of the account's

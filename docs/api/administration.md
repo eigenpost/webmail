@@ -15,7 +15,7 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 | `GET domains/{domain}/records` | `{records: [string]}`; no check |
 | `GET domains/{domain}/checks` | `{ready, checkedAt, checks: [{area, ok, errors[], warnings[], instructions[]}]}`; `POST` checks afresh |
 | `GET mailboxes?domain=` | `[{address, addresses[], disabled}]` |
-| `POST mailboxes` | `{address, password}` → 201, or `{address, invite: email}` → 201 with the invitation |
+| `POST mailboxes` | `{address, password}` → 201, or `{address, invite: email}` → 201 with the invitation. A new mailbox keeps no copies of refused mail until its owner turns them on |
 | `POST mailboxes/{address}/password` | `{password}` → 204 |
 | `POST mailboxes/{address}/disabled` | `{disabled: bool}` → 204 |
 | `DELETE mailboxes/{address}` | `{confirm: address}` must equal the address (`400 confirm_mismatch`); `409 last_administrator` for one's own last admin mailbox |

@@ -151,3 +151,27 @@ func (m *Mox) SetDMARCReportAddress(ctx context.Context, domain string, to MoxRe
 func (m *Mox) SetTLSReportAddress(ctx context.Context, domain string, to MoxReportAddress) error {
 	return m.call(ctx, "DomainTLSRPTAddressSave", []any{domain, to.Localpart, to.Domain, to.Account, to.Mailbox}, nil)
 }
+
+// ReportMailboxes lists, sorted and once each, the mailboxes mox files the
+// DMARC and TLS reports about any of its domains in when account receives
+// them. The host-wide TLS reports are left out: mox's administration
+// interface doesn't show where they go.
+func (m *Mox) ReportMailboxes(ctx context.Context, account string) ([]string, error) {
+	var answer []struct {
+		DMARC  *MoxReportAddress
+		TLSRPT *MoxReportAddress
+	}
+	if err := m.call(ctx, "Domains", nil, &answer); err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, d := range answer {
+		for _, to := range []*MoxReportAddress{d.DMARC, d.TLSRPT} {
+			if to != nil && to.Account == account && to.Mailbox != "" && !slices.Contains(out, to.Mailbox) {
+				out = append(out, to.Mailbox)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}

@@ -605,7 +605,7 @@ func main() {
 		muter := live.NewMuter()
 		listOpts = append(listOpts, api.WithMuter(muter))
 		imapOpts = append(imapOpts, listOpts...)
-		// Bundled accounts' Rejects folder, named in the folder list and kept
+		// Bundled accounts' Rejects and report folders, named in the folder list and kept
 		// quiet by the live hub; their junk settings.
 		bundledMailboxes := bundled.mailboxes()
 		imapOpts = append(imapOpts, api.WithBundledMailboxes(bundledMailboxes))
@@ -677,7 +677,7 @@ func main() {
 				resumeFor = pushManager.ResumeFor
 				hubOpts = append(hubOpts, live.WithNotifyProgress(pushManager.Progress))
 			}
-			hubOpts = append(hubOpts, quietRejects(bundledMailboxes, store.GetMailAccount)...)
+			hubOpts = append(hubOpts, quietBundledFolders(bundledMailboxes, store.GetMailAccount)...)
 			hubOpts = append(hubOpts, live.WithNotifySource(notifySource(authService, store, creds, dialFor, resumeFor)))
 			hub = live.NewHub(liveCfg, imapPool, logger, hubOpts...)
 			liveEvents = hub

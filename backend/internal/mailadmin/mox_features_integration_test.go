@@ -330,9 +330,16 @@ func TestMoxJunkSettings_Real(t *testing.T) {
 
 	before, err := m.Account(ctx, mb.account)
 	must(t, "account", err)
-	// mox makes every account with Rejects and its junk filter on.
-	if before.RejectsMailbox == "" || before.JunkThreshold == 0 {
+	// mox makes every account with Rejects and its junk filter on; the
+	// mailboxes Imapio makes keep no copies of refused mail.
+	if before.RejectsMailbox != "" || before.KeepRejects || before.JunkThreshold == 0 {
 		t.Errorf("a new account = %+v", before)
+	}
+	must(t, "keep refused", m.SetKeepRefused(ctx, mb.account, true))
+	before, err = m.Account(ctx, mb.account)
+	must(t, "account", err)
+	if before.RejectsMailbox != mailadmin.RefusedMailbox {
+		t.Errorf("copies on = %+v", before)
 	}
 
 	must(t, "junk threshold", m.SetJunkThreshold(ctx, mb.account, 0.8))
@@ -351,6 +358,10 @@ func TestMoxJunkSettings_Real(t *testing.T) {
 	must(t, "account", err)
 	if a.JunkThreshold != 0 || a.KeepRejects || a.RejectsMailbox != before.RejectsMailbox || a.KeepRetiredMessages != 0 {
 		t.Errorf("after turning them off = %+v", a)
+	}
+	must(t, "no copies", m.SetKeepRefused(ctx, mb.account, false))
+	if a, err := m.Account(ctx, mb.account); err != nil || a.RejectsMailbox != "" || a.KeepRejects {
+		t.Errorf("copies off = %+v, %v", a, err)
 	}
 	// Turned on again, the filter gets mox's settings for a new account.
 	must(t, "junk filter on", m.SetJunkThreshold(ctx, mb.account, 0.9))
