@@ -5,7 +5,7 @@
  * queries on the pane's own width, never the viewport's). The reading pane's
  * (`conversation-view.tsx`), for a conversation and for a message read alone.
  */
-import { Fragment, useRef, useState, type ReactElement, type Ref } from 'react'
+import { Fragment, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react'
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon, MoreVerticalIcon, XIcon } from 'lucide-react'
 import { ActionSheet } from '@/components/action-sheet'
 import { Button } from '@imapio/ui/components/button'
@@ -342,6 +342,8 @@ export interface PaneToolbarProps {
   /** The line before More, shown with this class (folding with an action). */
   moreDivider?: string
   onClose?: () => void
+  /** Something that belongs at the far end of the bar, after the actions (the side panel's toggle). */
+  end?: ReactNode
 }
 
 export function PaneToolbar({
@@ -360,6 +362,7 @@ export function PaneToolbar({
   menuGroups,
   moreDivider,
   onClose,
+  end,
 }: PaneToolbarProps) {
   const t = useT()
   // The folding buttons, and which of them the container query hid when More last
@@ -539,6 +542,9 @@ export function PaneToolbar({
             </>
           )}
         </div>
+      )}
+      {end !== undefined && (
+        <div className={cn('flex shrink-0 items-center', !(groups.some((group) => group.length > 0) || menuGroups !== null || onClose) && 'ms-auto')}>{end}</div>
       )}
     </div>
   )

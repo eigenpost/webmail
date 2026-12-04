@@ -188,6 +188,8 @@ export interface ConversationViewProps {
   listSelecting?: boolean
   /** "Open in new window" for the open message (More) and for each message's own More. */
   onOpenInWindow?: (message: { folder: string; uid: number; uidValidity?: number }) => void
+  /** At the far end of the pane bar: the side panel's toggle, on the pane at the window's edge. */
+  barEnd?: ReactNode
   /** Back's name; when set, Back shows at any width (a window of its own, where Back leaves for the
    * mailbox). */
   backLabel?: string
@@ -234,6 +236,7 @@ export function ConversationView({
   onClose,
   listSelecting = false,
   onOpenInWindow,
+  barEnd,
   backLabel,
   showNavigation = true,
 }: ConversationViewProps) {
@@ -1171,9 +1174,15 @@ export function ConversationView({
     return (
       // A phone never shows an empty reading pane: this only ever flashed behind the list while the
       // message slid away on Back.
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground max-md:hidden">
-        <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
-        <p className="text-sm">{t('reading.message.noneSelected')}</p>
+      <div className="flex h-full flex-col max-md:hidden">
+        {/* A bar only to keep the side panel's toggle in the corner, lined up with the list's. */}
+        {barEnd !== undefined && (
+          <div className="flex h-pane-bar shrink-0 items-center justify-end border-b px-3">{barEnd}</div>
+        )}
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
+          <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
+          <p className="text-sm">{t('reading.message.noneSelected')}</p>
+        </div>
       </div>
     )
   }
@@ -1229,6 +1238,7 @@ export function ConversationView({
           groups={listSelecting || compact ? [] : [items.bar]}
           menuGroups={listSelecting || compact || items.more.length === 0 ? null : items.more}
           onClose={onClose}
+          end={barEnd}
         />
       </div>
 

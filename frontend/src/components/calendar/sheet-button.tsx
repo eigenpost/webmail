@@ -1,9 +1,10 @@
 /**
- * The header's Calendar button: opens or closes the right sheet, pressed while it is open. Without
- * any calendar server it stays, disabled with the reason. Phones reach the sheet from the account
+ * The side panel's toggle, at the far end of the bar nearest the window's edge. It names the panel,
+ * not one of its tabs, since the panel holds more than the calendar. While the panel is open its own
+ * bar has Close in this corner, so the toggle steps aside. Phones reach the panel from the account
  * menu instead.
  */
-import { CalendarIcon } from 'lucide-react'
+import { PanelRightIcon } from 'lucide-react'
 import { Button } from '@imapio/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
 import { Unavailable } from '@imapio/ui/components/unavailable'
@@ -17,13 +18,13 @@ export function SheetButton() {
   const sheet = useSheet()
   const calendar = useContext(CalendarContext)
   const phone = useLayoutMode() === 'phone'
-  if (sheet === null || calendar === null || phone) return null
-  const label = t('calendar.sheet.calendar')
+  if (sheet === null || calendar === null || phone || sheet.open) return null
+  const label = t('calendar.sheet.toggle')
   if (calendar.unavailable) {
     return (
       <Unavailable reason={t('calendar.sheet.unavailable')}>
         <Button type="button" variant="ghost" size="icon-sm" aria-label={label} className="shrink-0">
-          <CalendarIcon />
+          <PanelRightIcon className="rtl:-scale-x-100" />
         </Button>
       </Unavailable>
     )
@@ -37,13 +38,12 @@ export function SheetButton() {
             variant="ghost"
             size="icon-sm"
             aria-label={label}
-            aria-pressed={sheet.open}
             onClick={sheet.toggle}
-            className="shrink-0 aria-pressed:bg-muted aria-pressed:text-foreground"
+            className="shrink-0"
           />
         }
       >
-        <CalendarIcon />
+        <PanelRightIcon className="rtl:-scale-x-100" />
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>

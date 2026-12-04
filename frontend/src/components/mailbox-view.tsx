@@ -1560,6 +1560,9 @@ function MailboxView({
       : 'list'
   const listShown = !singlePane || pane === 'list'
   const mainShown = !singlePane || pane !== 'list'
+  // The side panel's toggle sits at the far end of the bar nearest the window's edge: the reading
+  // area's (an open message's, or the empty pane's), else the list's while tiles are laid out.
+  const sheetAtMessage = !singlePane && !tiling
   // The list's Menu (phones); the message view has Back instead.
   const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label={t('shell.mailbox.menu')} /> : undefined
   // Phones have no rail: Compose floats over the list pane.
@@ -1716,7 +1719,7 @@ function MailboxView({
                 }
                 liveReconnecting={live.reconnecting}
                 menuButton={menuButton}
-                endButton={<SheetButton />}
+                endButton={sheetAtMessage ? undefined : <SheetButton />}
                 notices={
                   <>
                     <NotificationOffer onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
@@ -1810,6 +1813,7 @@ function MailboxView({
                         onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
                         onFoldersChanged={refetchFolders}
                         onMarkedUnread={backToListUnread}
+                        barEnd={sheetAtMessage ? <SheetButton /> : undefined}
                         onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
                         onPrevious={handleSelectPreviousMessage}
                         onNext={handleSelectNextMessage}
@@ -1865,6 +1869,7 @@ function MailboxView({
                       onBack={singlePane ? closeMessagePane : undefined}
                       onClose={singlePane ? undefined : closeAddressMessage}
                       listSelecting={listSelecting}
+                      barEnd={sheetAtMessage ? <SheetButton /> : undefined}
                       onOpenInWindow={
                         selectedMessage === null || draftRow !== null
                           ? undefined

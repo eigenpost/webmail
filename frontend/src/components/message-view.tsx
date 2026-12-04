@@ -6,7 +6,7 @@
  * forever… in Trash; Delete; Mark as unread where read state means something; Flag; Spam or Not
  * spam; Move to; and a scheduled message's own limits. Moves report with an Undo, as the list's do.
  */
-import { useEffect, useRef, useState, type Ref } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import type { ComposeMode } from '@/components/message-list/types'
 import {
   ArchiveIcon,
@@ -194,6 +194,8 @@ export interface MessageViewProps {
   listSelecting?: boolean
   /** "Open in new window" in More and the right-click menu. */
   onOpenInWindow?: () => void
+  /** At the far end of the pane bar: the side panel's toggle, on the pane at the window's edge. */
+  barEnd?: ReactNode
   /** Back's name; when set, Back shows at any width (a window of its own, where Back leaves for the
    * mailbox). */
   backLabel?: string
@@ -253,6 +255,7 @@ export function MessageView({
   onClose,
   listSelecting = false,
   onOpenInWindow,
+  barEnd,
   backLabel,
   showNavigation = true,
 }: MessageViewProps) {
@@ -729,6 +732,7 @@ export function MessageView({
       onClose={onClose}
       listSelecting={listSelecting}
       onOpenInWindow={onOpenInWindow && (() => onOpenInWindow())}
+      barEnd={barEnd}
       backLabel={backLabel}
       showNavigation={showNavigation}
     />
