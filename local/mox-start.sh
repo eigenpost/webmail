@@ -1,7 +1,8 @@
 #!/bin/sh
 # Starts the local mox (compose.yaml). On the first start it writes mox's configuration the way the
 # install does: example.test with its postmaster, two DKIM keys, certificates from the local CA, and
-# the dev admin password `moxadmin` (backend/dev-mox-admin-password).
+# the dev admin password `moxadmin` (backend/dev-mox-admin-password), and the postmaster mailbox's
+# dev password `testpass`, as Greenmail's test account has.
 set -eu
 
 CONF=/mox/state/config
@@ -128,6 +129,7 @@ ${T}${T}${T}JunkMailboxRegexp: ^(junk|spam)
 ${T}${T}${T}NeutralMailboxRegexp: ^(inbox|neutral|postmaster|dmarc|tlsrpt|rejects)
 EOF
 	printf 'moxadmin' | mox -config "$CONF/mox.conf" setadminpassword
+	printf 'testpass' | mox -config "$CONF/mox.conf" setaccountpassword "$POSTMASTER"
 fi
 
 # mox runs as its own user and rewrites domains.conf when the dashboard changes it.
