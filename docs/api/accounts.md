@@ -236,7 +236,8 @@ On the bundled mail server only, the person's own junk handling there.
 
 - `normal` is the server's filter at threshold 0.95, as the install sets it; `strict` at 0.8; `off` turns it off. A
   threshold set some other way reads as the nearest of the two.
-- `keepRejects`: refused mail is kept in Rejects ([folders-and-search.md](folders-and-search.md#list-folders)).
+- `keepRejects`: mail the server refused stays in Rejects ([folders-and-search.md](folders-and-search.md#list-folders))
+  instead of being removed after a while.
 - **Errors**: `409 needs_bundled_server` for an account on any other server; `400 invalid_request` with `field`.
 
 ### Add an account
