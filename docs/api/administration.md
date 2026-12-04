@@ -144,10 +144,16 @@ attempt is grouped as the mail server groups it, so `count` attempts between `fi
 | `POST queue/{id}/retry` | → 204, tries now |
 | `POST queue/{id}/held` | `{held: bool}` → 204 |
 | `DELETE queue/{id}` | → 204, removed without a bounce |
-| `GET queue/history?days=7` | `[{id, from, to, subject, finishedAt, delivered, attempts, lastError}]`, failed first, then newest; `days` 1–30 |
+| `GET queue/history?days=7&mailbox=&result=all\|failed\|delivered` | `[{id, from, to, subject, finishedAt, delivered, attempts, lastError}]`, failed first, then newest; `days` 1–30; `mailbox` an address on this server |
+| `GET queue/hold-rules` | `[{id, mailbox, senderDomain, recipientDomain}]`; an empty string matches anything |
+| `POST queue/hold-rules` | `{mailbox, senderDomain, recipientDomain}` → 201 with the rule; `400 invalid_request` when all three are empty. New mail that matches waits in the queue, held |
+| `DELETE queue/hold-rules/{id}` | → 204; the messages it held stay held until released |
 
 `id` is the mail server's number, as a string. `lastError` is `null` or one line. A message gone meanwhile:
 `404 not_found`.
+
+History holds what the mail server kept. Imapio has it keep finished messages for 30 days on every mailbox, set
+at start and when a mailbox is created, so history begins then.
 
 ## Deliverability
 
@@ -155,6 +161,37 @@ attempt is grouped as the mail server groups it, so `count` attempts between `fi
 |---|---|
 | `GET deliverability/blocklists` | `[{ip, list, listed, detail}]`; `[]` when the server checks none |
 | `GET deliverability/reports?domain=&days=30` | `{dmarc: [{reporter, messages, passed, failed}], tls: [{reporter, succeeded, failed}]}` |
+| `GET deliverability/reports/{kind}?domain=&days=30` | `kind` `dmarc` or `tls`: `[{id, domain, reporter, start, end, passed, failed}]`, newest first; `days` 1–90 |
+| `GET deliverability/reports/{kind}/{domain}/{id}` | one report, below |
+| `GET domains/{domain}/report-addresses` | `{dmarc: {address, mailbox}, tls: {address, mailbox}}`; `address` receives the domain's reports, `mailbox` holds them |
+| `PUT domains/{domain}/report-addresses` | the same body → 204; `address` is on the domain, `mailbox` a mailbox address on this server (`400 invalid_request` with `field`) |
+
+A DMARC report: `{reporter, start, end, policy: {domain, p, sp, pct}, rows: [{sourceIp, count, disposition, dkim:
+[{domain, selector, result}], spf: [{domain, result}]}]}`. A TLS report: `{reporter, start, end, policies:
+[{policy, successes, failures: [{type, sendingMta, receivingHost, count, reason}]}]}`. Result words are the
+report's own (`pass`, `fail`, `none`, …).
+
+## Signing keys
+
+| Method and path | Body / answer |
+|---|---|
+| `GET domains/{domain}/dkim` | `{keys: [{selector, signing, record, published, removeAt}]}` |
+| `POST domains/{domain}/dkim/rotate` | → 200 with the keys |
+| `DELETE domains/{domain}/dkim/{selector}` | → 204 |
+
+- `published` comes from the domain's latest checks, never a fresh lookup; `null` before the first check.
+- Rotate signs with the spare key and adds a new spare, whose `record` is to publish. The key that stopped signing
+  gets `removeAt`, 7 days on, and is removed then. When the spare isn't published yet, rotate answers `409
+  spare_not_published` with its `record` and changes nothing; a domain with one key gets a spare first and answers
+  the same.
+- Removing the signing key is `409 signing_key`.
+
+## Suppressed addresses
+
+| Method and path | Body / answer |
+|---|---|
+| `GET mailboxes/{address}/suppressed` | `[{address, reason, at, manual}]`: addresses the mailbox's mail isn't sent to, after a bounce or complaint (`reason`, one line) or added by hand (`manual`) |
+| `DELETE mailboxes/{address}/suppressed/{suppressed}` | → 204, also when it wasn't there; mail to it is sent again |
 
 ## Overview and the app
 

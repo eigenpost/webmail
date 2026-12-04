@@ -74,6 +74,20 @@ on page load and whenever a request answers `401`.
 
 `POST /api/v1/auth/logout`. Ends the session and clears the cookie. **204 No Content**, also when already signed out.
 
+### My sign-ins
+
+`GET /api/v1/auth/sign-ins` → `[{at, result, clientAddress, device, current}]`, newest first, the last 30 days,
+at most 100.
+
+- Written at each sign-in to Imapio of an address that belongs to a user: `result` is `ok`, `wrong_password` or
+  `two_factor_failed`. Attempts for addresses that belong to no one aren't kept.
+- `clientAddress` is the client's address as Imapio sees it; `device` is the user agent cut to its browser and
+  system (`"Firefox on Linux"`), `""` when unknown; `current` marks the sign-in that started this session.
+- Rows older than 30 days are removed.
+
+`POST /api/v1/auth/sessions/end-others` → **200** `{"ended": 2}`: every other session of this user is signed out;
+this one stays.
+
 ### Sign-in options
 
 `GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true, "providers": ["google", "microsoft"],
@@ -210,6 +224,20 @@ mailbox in without a `Host` check.
   `alice@example.com`, so clients use `address` for the person's own addresses (Reply all, From).
 - `newSignatureId`, `replySignatureId`: the account's default signatures
   ([compose-and-drafts.md](compose-and-drafts.md#signatures)).
+
+### Junk settings
+
+On the bundled mail server only, the person's own junk handling there.
+
+| Method and path | Body / answer |
+|---|---|
+| `GET /api/v1/accounts/{accountID}/junk` | `{"filter": "off"\|"normal"\|"strict", "keepRejects": bool}` |
+| `PUT /api/v1/accounts/{accountID}/junk` | the same body → **204** |
+
+- `normal` is the server's filter at threshold 0.95, as the install sets it; `strict` at 0.8; `off` turns it off. A
+  threshold set some other way reads as the nearest of the two.
+- `keepRejects`: refused mail is kept in Rejects ([folders-and-search.md](folders-and-search.md#list-folders)).
+- **Errors**: `409 needs_bundled_server` for an account on any other server; `400 invalid_request` with `field`.
 
 ### Add an account
 

@@ -105,7 +105,8 @@ expected; a second from the same person is served alike.
 
 - The first `counts` lists every notified folder of every account; later ones may list only the folders that changed.
 - `folder` is the server name; the client shows it by its role's name.
-- **Not notified**: mail with `\Seen` on arrival; mail from the account's own addresses; mail the person moved in from
+- **Not notified**: mail with `\Seen` on arrival; mail in a muted conversation ([conversations.md](conversations.md#mute)),
+  which the server marks `\Seen` as it arrives; mail in the bundled server's Rejects folder; mail from the account's own addresses; mail the person moved in from
   Imapio within the last 15 minutes (an undo, Not spam, a restore from Trash: a new UID, but no news); Spam, Trash,
   Sent, Drafts; and folders that only show mail kept elsewhere (`\All`, `\Flagged`, `\Important`: Gmail's All mail,
   Starred and Important), which would count every arrival twice.
@@ -123,6 +124,8 @@ expected; a second from the same person is served alike.
 | Mail from alice@example.org (her own address) to her INBOX | none | +1 if unseen |
 | Mail arriving already `\Seen` | none | unchanged |
 | Mail in Spam | none | none |
+| A reply to a conversation alice muted | none | unchanged (it arrives `\Seen`) |
+| Mail in Rejects on the bundled server | none | none |
 | Mail in Gmail's All mail (`\All`) chosen in `notifyFolders` | none | none |
 | `notifyFolders:<id>` = `[]` | none for that account | none for it |
 
