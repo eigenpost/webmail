@@ -8,7 +8,8 @@
   "notices.newMessages_many": "{{count}} رسالة جديدة",
   "notices.newMessages_other": "{{count}} رسالة جديدة",
   "notices.unavailable.noInbox": "لا يحتوي هذا الحساب على صندوق وارد",
+  "notices.unavailable.noFilters": "لا توجد مرشِّحات في هذا الحساب",
+  "notices.unavailable.noKeywords": "غير مدعوم من خادم البريد هذا",
   "notices.update.available": "تحديث متاح",
-  "notices.update.reload": "إعادة التحميل",
-  "notices.unavailable.noFilters": "لا توجد مرشِّحات في هذا الحساب"
+  "notices.update.reload": "إعادة التحميل"
 }

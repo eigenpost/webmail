@@ -133,5 +133,14 @@
   "list.errors.searchUnsupported": "Dieser Mailserver unterstützt keine Suche.",
   "list.errors.searchFailed": "Beim Durchsuchen Ihrer Nachrichten ist ein Fehler aufgetreten.",
   "list.errors.folderNotFound": "Ordner nicht gefunden.",
-  "list.errors.loadFailed": "Beim Laden der Nachrichten ist ein Fehler aufgetreten."
+  "list.errors.loadFailed": "Beim Laden der Nachrichten ist ein Fehler aufgetreten.",
+  "list.actions.mute": "Stummschalten",
+  "list.actions.unmute": "Stummschaltung aufheben",
+  "list.row.muted": "Stummgeschaltet",
+  "list.notices.muted": "Stummgeschaltet",
+  "list.notices.unmuted": "Stummschaltung aufgehoben",
+  "list.notices.notMuted_one": "{{count}} nicht stummgeschaltet",
+  "list.notices.notMuted_other": "{{count}} nicht stummgeschaltet",
+  "list.notices.notUnmuted_one": "{{count}} Stummschaltung nicht aufgehoben",
+  "list.notices.notUnmuted_other": "{{count}} Stummschaltungen nicht aufgehoben"
 }

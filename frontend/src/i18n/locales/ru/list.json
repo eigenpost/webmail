@@ -163,5 +163,18 @@
   "list.filters.done": "Готово",
   "list.body.noMatchesFilters": "Нет подходящих писем",
   "list.body.filtersSkipped": "Не удалось применить: {{filters}}",
-  "list.row.yesterday": "Вчера"
+  "list.row.yesterday": "Вчера",
+  "list.actions.mute": "Заглушить",
+  "list.actions.unmute": "Включить уведомления",
+  "list.row.muted": "Заглушено",
+  "list.notices.muted": "Заглушено",
+  "list.notices.unmuted": "Уведомления включены",
+  "list.notices.notMuted_one": "Не заглушено: {{count}}",
+  "list.notices.notMuted_few": "Не заглушено: {{count}}",
+  "list.notices.notMuted_many": "Не заглушено: {{count}}",
+  "list.notices.notMuted_other": "Не заглушено: {{count}}",
+  "list.notices.notUnmuted_one": "Уведомления не включены: {{count}}",
+  "list.notices.notUnmuted_few": "Уведомления не включены: {{count}}",
+  "list.notices.notUnmuted_many": "Уведомления не включены: {{count}}",
+  "list.notices.notUnmuted_other": "Уведомления не включены: {{count}}"
 }

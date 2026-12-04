@@ -106,5 +106,9 @@
   "reading.conversationView.earlier_other": "以前のメッセージ",
   "reading.conversationView.notRestored_other": "{{count}}件は元に戻されませんでした",
   "reading.conversationView.unread": "未読",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.folder.rejects": "拒否",
+  "reading.actions.mute": "ミュート",
+  "reading.actions.unmute": "ミュート解除",
+  "reading.conversationView.muted": "ミュート中"
 }

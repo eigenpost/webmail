@@ -148,5 +148,16 @@
   "list.errors.searchUnsupported": "Este servidor de correo no admite la búsqueda.",
   "list.errors.searchFailed": "Algo salió mal al buscar tus mensajes.",
   "list.errors.folderNotFound": "Carpeta no encontrada.",
-  "list.errors.loadFailed": "Algo salió mal al cargar los mensajes."
+  "list.errors.loadFailed": "Algo salió mal al cargar los mensajes.",
+  "list.actions.mute": "Silenciar",
+  "list.actions.unmute": "Dejar de silenciar",
+  "list.row.muted": "Silenciado",
+  "list.notices.muted": "Silenciado",
+  "list.notices.unmuted": "Silencio desactivado",
+  "list.notices.notMuted_one": "{{count}} no silenciado",
+  "list.notices.notMuted_many": "{{count}} de no silenciados",
+  "list.notices.notMuted_other": "{{count}} no silenciados",
+  "list.notices.notUnmuted_one": "{{count}} sin quitar el silencio",
+  "list.notices.notUnmuted_many": "{{count}} de sin quitar el silencio",
+  "list.notices.notUnmuted_other": "{{count}} sin quitar el silencio"
 }

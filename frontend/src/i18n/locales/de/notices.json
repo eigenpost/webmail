@@ -6,5 +6,6 @@
   "notices.unavailable.noInbox": "Dieses Konto hat keinen Posteingang",
   "notices.update.available": "Update verfügbar",
   "notices.update.reload": "Neu laden",
-  "notices.unavailable.noFilters": "Dieses Konto hat keine Filter"
+  "notices.unavailable.noFilters": "Dieses Konto hat keine Filter",
+  "notices.unavailable.noKeywords": "Von diesem Mailserver nicht unterstützt"
 }

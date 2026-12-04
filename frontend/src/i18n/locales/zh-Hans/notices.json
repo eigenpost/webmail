@@ -3,7 +3,8 @@
   "notices.newMail": "新邮件",
   "notices.newMessages_other": "{{count}} 封新邮件",
   "notices.unavailable.noInbox": "此账户没有收件箱",
+  "notices.unavailable.noFilters": "此账户没有过滤规则",
+  "notices.unavailable.noKeywords": "此邮件服务器不支持",
   "notices.update.available": "有可用更新",
-  "notices.update.reload": "重新加载",
-  "notices.unavailable.noFilters": "此账户没有过滤规则"
+  "notices.update.reload": "重新加载"
 }

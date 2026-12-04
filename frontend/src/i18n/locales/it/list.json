@@ -148,5 +148,16 @@
   "list.errors.searchFailed": "Si è verificato un errore durante la ricerca dei messaggi.",
   "list.errors.folderNotFound": "Cartella non trovata.",
   "list.errors.loadFailed": "Si è verificato un errore durante il caricamento dei messaggi.",
-  "list.row.yesterday": "Ieri"
+  "list.row.yesterday": "Ieri",
+  "list.actions.mute": "Silenzia",
+  "list.actions.unmute": "Riattiva",
+  "list.row.muted": "Silenziata",
+  "list.notices.muted": "Silenziata",
+  "list.notices.unmuted": "Riattivata",
+  "list.notices.notMuted_one": "{{count}} non silenziata",
+  "list.notices.notMuted_many": "{{count}} di non silenziate",
+  "list.notices.notMuted_other": "{{count}} non silenziate",
+  "list.notices.notUnmuted_one": "{{count}} non riattivata",
+  "list.notices.notUnmuted_many": "{{count}} di non riattivate",
+  "list.notices.notUnmuted_other": "{{count}} non riattivate"
 }

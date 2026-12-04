@@ -172,5 +172,7 @@
   "shell.mailbox.messageNotFound": "Mensaje no encontrado",
   "shell.mailbox.draftNotSaved": "Borrador no guardado",
   "shell.mailbox.serverUnreachable": "Servidor inaccesible",
-  "shell.mailbox.messageNotLoaded": "Mensaje no cargado"
+  "shell.mailbox.messageNotLoaded": "Mensaje no cargado",
+  "shell.shortcuts.sendAndArchive": "Enviar y archivar",
+  "shell.shortcuts.mute": "Silenciar o dejar de silenciar"
 }

@@ -5,7 +5,8 @@
   "notices.newMessages_many": "{{count}} de novas mensagens",
   "notices.newMessages_other": "{{count}} novas mensagens",
   "notices.unavailable.noInbox": "Esta conta não tem Caixa de entrada",
+  "notices.unavailable.noFilters": "Esta conta não tem filtros",
+  "notices.unavailable.noKeywords": "Não compatível com este servidor de e-mail",
   "notices.update.available": "Atualização disponível",
-  "notices.update.reload": "Recarregar",
-  "notices.unavailable.noFilters": "Esta conta não tem filtros"
+  "notices.update.reload": "Recarregar"
 }

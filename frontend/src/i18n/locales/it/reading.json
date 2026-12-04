@@ -116,5 +116,9 @@
   "reading.conversationView.earlierMessages_other": "{{count}} messaggi precedenti",
   "reading.conversationView.earlier_one": "messaggio precedente",
   "reading.conversationView.earlier_many": "messaggi precedenti",
-  "reading.conversationView.earlier_other": "messaggi precedenti"
+  "reading.conversationView.earlier_other": "messaggi precedenti",
+  "reading.folder.rejects": "Rifiutati",
+  "reading.actions.mute": "Silenzia",
+  "reading.actions.unmute": "Riattiva",
+  "reading.conversationView.muted": "Silenziata"
 }

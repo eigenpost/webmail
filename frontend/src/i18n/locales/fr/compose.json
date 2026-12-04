@@ -103,5 +103,9 @@
   "compose.schedule.confirm": "Programmer",
   "compose.schedule.scheduling": "Programmation…",
   "compose.schedule.scheduled": "Programmé pour {{time}}",
-  "compose.schedule.scheduledDraftKept": "Programmé pour {{time}}, mais le brouillon est toujours dans Brouillons"
+  "compose.schedule.scheduledDraftKept": "Programmé pour {{time}}, mais le brouillon est toujours dans Brouillons",
+  "compose.sendAndArchive": "Envoyer et archiver",
+  "compose.sendOptions": "Options d’envoi",
+  "compose.status.sentAndArchived": "Envoyé et archivé",
+  "compose.status.sentNotArchived": "Envoyé, mais non archivé : {{reason}}"
 }

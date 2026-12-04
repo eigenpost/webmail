@@ -102,5 +102,9 @@
   "compose.schedule.confirm": "Planen",
   "compose.schedule.scheduling": "Wird geplant…",
   "compose.schedule.scheduled": "Geplant für {{time}}",
-  "compose.schedule.scheduledDraftKept": "Geplant für {{time}}, aber der Entwurf liegt noch in den Entwürfen"
+  "compose.schedule.scheduledDraftKept": "Geplant für {{time}}, aber der Entwurf liegt noch in den Entwürfen",
+  "compose.sendAndArchive": "Senden und archivieren",
+  "compose.sendOptions": "Sendeoptionen",
+  "compose.status.sentAndArchived": "Gesendet und archiviert",
+  "compose.status.sentNotArchived": "Gesendet, aber nicht archiviert: {{reason}}"
 }

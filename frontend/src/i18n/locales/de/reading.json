@@ -111,5 +111,9 @@
   "reading.conversationView.notRestored_one": "{{count}} nicht wiederhergestellt",
   "reading.conversationView.notRestored_other": "{{count}} nicht wiederhergestellt",
   "reading.conversationView.unread": "Ungelesen",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.folder.rejects": "Abgewiesen",
+  "reading.actions.mute": "Stummschalten",
+  "reading.actions.unmute": "Stummschaltung aufheben",
+  "reading.conversationView.muted": "Stummgeschaltet"
 }

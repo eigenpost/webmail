@@ -165,5 +165,7 @@
   "shell.mailbox.messageNotFound": "Nachricht nicht gefunden",
   "shell.mailbox.draftNotSaved": "Entwurf nicht gespeichert",
   "shell.mailbox.serverUnreachable": "Server nicht erreichbar",
-  "shell.mailbox.messageNotLoaded": "Nachricht nicht geladen"
+  "shell.mailbox.messageNotLoaded": "Nachricht nicht geladen",
+  "shell.shortcuts.sendAndArchive": "Senden und archivieren",
+  "shell.shortcuts.mute": "Stummschalten oder Stummschaltung aufheben"
 }

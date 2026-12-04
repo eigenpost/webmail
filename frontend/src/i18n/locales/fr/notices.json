@@ -7,5 +7,6 @@
   "notices.unavailable.noInbox": "Ce compte n’a pas de boîte de réception",
   "notices.update.available": "Mise à jour disponible",
   "notices.update.reload": "Recharger",
-  "notices.unavailable.noFilters": "Ce compte n’a aucun filtre"
+  "notices.unavailable.noFilters": "Ce compte n’a aucun filtre",
+  "notices.unavailable.noKeywords": "Non pris en charge par ce serveur de messagerie"
 }

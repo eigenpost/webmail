@@ -6,5 +6,6 @@
   "notices.unavailable.noInbox": "Bu hesapta Gelen kutusu yok",
   "notices.update.available": "Güncelleme mevcut",
   "notices.update.reload": "Yeniden yükle",
-  "notices.unavailable.noFilters": "Bu hesapta filtre yok"
+  "notices.unavailable.noFilters": "Bu hesapta filtre yok",
+  "notices.unavailable.noKeywords": "Bu posta sunucusunda desteklenmiyor"
 }

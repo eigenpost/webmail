@@ -116,5 +116,9 @@
   "reading.conversationView.notRestored_many": "{{count}} de no restaurados",
   "reading.conversationView.notRestored_other": "{{count}} no restaurados",
   "reading.conversationView.unread": "No leído",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.folder.rejects": "Rechazados",
+  "reading.actions.mute": "Silenciar",
+  "reading.actions.unmute": "Dejar de silenciar",
+  "reading.conversationView.muted": "Silenciado"
 }

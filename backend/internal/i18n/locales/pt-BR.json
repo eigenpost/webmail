@@ -39,6 +39,7 @@
   "mail.securityNotice.foot": "Não foi você? Fale com seu provedor.",
   "push.newMail": "Novo e-mail",
   "push.newMessages_one": "{{count}} nova mensagem",
+  "push.newMessages_many": "{{count}} novas mensagens",
   "push.newMessages_other": "{{count}} novas mensagens",
   "push.reauth.title": "Entre novamente",
   "push.reauth.body": "Entre novamente para receber notificações de e-mail de {{address}}",
@@ -51,6 +52,5 @@
   "compose.forward.date": "Data: {{value}}",
   "compose.forward.subject": "Assunto: {{value}}",
   "compose.forward.to": "Para: {{value}}",
-  "compose.forward.cc": "Cc: {{value}}",
-  "push.newMessages_many": "{{count}} novas mensagens"
+  "compose.forward.cc": "Cc: {{value}}"
 }

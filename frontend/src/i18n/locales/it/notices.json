@@ -7,5 +7,6 @@
   "notices.unavailable.noInbox": "Questo account non ha la Posta in arrivo",
   "notices.update.available": "Aggiornamento disponibile",
   "notices.update.reload": "Ricarica",
-  "notices.unavailable.noFilters": "Questo account non ha filtri"
+  "notices.unavailable.noFilters": "Questo account non ha filtri",
+  "notices.unavailable.noKeywords": "Non supportato da questo server di posta"
 }

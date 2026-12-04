@@ -8,5 +8,6 @@
   "notices.unavailable.noInbox": "В этой учётной записи нет папки «Входящие»",
   "notices.update.available": "Доступно обновление",
   "notices.update.reload": "Перезагрузить",
-  "notices.unavailable.noFilters": "В этой учётной записи нет фильтров"
+  "notices.unavailable.noFilters": "В этой учётной записи нет фильтров",
+  "notices.unavailable.noKeywords": "Не поддерживается этим почтовым сервером"
 }

@@ -148,5 +148,16 @@
   "list.notices.notDeleted_many": "{{count}} non supprimés",
   "list.notices.notUpdated_many": "{{count}} non mis à jour",
   "list.notices.notRestored_many": "{{count}} non restaurés",
-  "list.notices.maxMessages_many": "{{count}} de messages maximum"
+  "list.notices.maxMessages_many": "{{count}} de messages maximum",
+  "list.actions.mute": "Mettre en sourdine",
+  "list.actions.unmute": "Réactiver",
+  "list.row.muted": "En sourdine",
+  "list.notices.muted": "Mis en sourdine",
+  "list.notices.unmuted": "Réactivé",
+  "list.notices.notMuted_one": "{{count}} non mis en sourdine",
+  "list.notices.notMuted_many": "{{count}} de non mis en sourdine",
+  "list.notices.notMuted_other": "{{count}} non mis en sourdine",
+  "list.notices.notUnmuted_one": "{{count}} non réactivé",
+  "list.notices.notUnmuted_many": "{{count}} de non réactivés",
+  "list.notices.notUnmuted_other": "{{count}} non réactivés"
 }

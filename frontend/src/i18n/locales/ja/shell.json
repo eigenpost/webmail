@@ -158,5 +158,7 @@
   "shell.mailbox.messageNotFound": "メッセージが見つかりません",
   "shell.mailbox.draftNotSaved": "下書きを保存できませんでした",
   "shell.mailbox.serverUnreachable": "サーバーに接続できません",
-  "shell.mailbox.messageNotLoaded": "メッセージを読み込めませんでした"
+  "shell.mailbox.messageNotLoaded": "メッセージを読み込めませんでした",
+  "shell.shortcuts.sendAndArchive": "送信してアーカイブ",
+  "shell.shortcuts.mute": "ミュートまたはミュート解除"
 }

@@ -172,5 +172,7 @@
   "shell.tiles.full": "Chiudi prima un riquadro",
   "shell.shortcuts.newMessageInWindow": "Nuovo messaggio in una nuova finestra",
   "shell.shortcuts.nextPreviousInConversation": "Successivo, precedente nella conversazione",
-  "shell.shortcuts.openFold": "Apri o comprimi il messaggio"
+  "shell.shortcuts.openFold": "Apri o comprimi il messaggio",
+  "shell.shortcuts.sendAndArchive": "Invia e archivia",
+  "shell.shortcuts.mute": "Silenzia o riattiva"
 }

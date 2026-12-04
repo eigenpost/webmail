@@ -111,5 +111,9 @@
   "reading.conversationView.earlierMessages_one": "{{count}} önceki ileti",
   "reading.conversationView.earlierMessages_other": "{{count}} önceki ileti",
   "reading.conversationView.earlier_one": "önceki ileti",
-  "reading.conversationView.earlier_other": "önceki iletiler"
+  "reading.conversationView.earlier_other": "önceki iletiler",
+  "reading.folder.rejects": "Reddedilenler",
+  "reading.actions.mute": "Sessize al",
+  "reading.actions.unmute": "Sessizden çıkar",
+  "reading.conversationView.muted": "Sessize alındı"
 }

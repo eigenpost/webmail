@@ -7,5 +7,6 @@
   "notices.unavailable.noInbox": "Esta cuenta no tiene Recibidos",
   "notices.update.available": "Actualización disponible",
   "notices.update.reload": "Recargar",
-  "notices.unavailable.noFilters": "Esta cuenta no tiene filtros"
+  "notices.unavailable.noFilters": "Esta cuenta no tiene filtros",
+  "notices.unavailable.noKeywords": "Este servidor de correo no lo admite"
 }

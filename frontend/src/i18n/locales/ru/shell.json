@@ -179,5 +179,7 @@
   "shell.tiles.full": "Сначала закройте одну из панелей",
   "shell.shortcuts.newMessageInWindow": "Новое письмо в новом окне",
   "shell.shortcuts.nextPreviousInConversation": "Следующее, предыдущее в цепочке",
-  "shell.shortcuts.openFold": "Развернуть или свернуть сообщение"
+  "shell.shortcuts.openFold": "Развернуть или свернуть сообщение",
+  "shell.shortcuts.sendAndArchive": "Отправить и в архив",
+  "shell.shortcuts.mute": "Заглушить или включить звук"
 }

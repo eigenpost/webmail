@@ -172,5 +172,7 @@
   "shell.deleteAllDialog.moved_many": "{{count}} déplacés vers la corbeille",
   "shell.deleteAllDialog.deleted_many": "{{count}} de messages supprimés",
   "shell.deleteAllDialog.permanent_many": "{{count}} de messages seront supprimés définitivement.",
-  "shell.deleteAllDialog.toTrash_many": "{{count}} de messages seront déplacés vers la corbeille."
+  "shell.deleteAllDialog.toTrash_many": "{{count}} de messages seront déplacés vers la corbeille.",
+  "shell.shortcuts.sendAndArchive": "Envoyer et archiver",
+  "shell.shortcuts.mute": "Mettre en sourdine ou réactiver"
 }

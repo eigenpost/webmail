@@ -116,5 +116,9 @@
   "reading.messageContent.includeFailed_many": "Impossible d’inclure {{count}} de pièces jointes",
   "reading.conversationView.notRestored_many": "{{count}} non restaurés",
   "reading.conversationView.earlierMessages_many": "{{count}} de messages précédents",
-  "reading.conversationView.earlier_many": "messages précédents"
+  "reading.conversationView.earlier_many": "messages précédents",
+  "reading.folder.rejects": "Refusés",
+  "reading.actions.mute": "Mettre en sourdine",
+  "reading.actions.unmute": "Réactiver",
+  "reading.conversationView.muted": "En sourdine"
 }

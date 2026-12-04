@@ -165,5 +165,7 @@
   "shell.tiles.full": "Önce bir kutucuğu kapatın",
   "shell.shortcuts.newMessageInWindow": "Yeni pencerede yeni ileti",
   "shell.shortcuts.nextPreviousInConversation": "Konuşmada sonraki, önceki",
-  "shell.shortcuts.openFold": "İletiyi aç veya daralt"
+  "shell.shortcuts.openFold": "İletiyi aç veya daralt",
+  "shell.shortcuts.sendAndArchive": "Gönder ve arşivle",
+  "shell.shortcuts.mute": "Sessize al veya sessizden çıkar"
 }

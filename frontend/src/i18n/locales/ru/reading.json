@@ -121,5 +121,9 @@
   "reading.conversationView.earlier_one": "предыдущее сообщение",
   "reading.conversationView.earlier_few": "предыдущих сообщения",
   "reading.conversationView.earlier_many": "предыдущих сообщений",
-  "reading.conversationView.earlier_other": "предыдущего сообщения"
+  "reading.conversationView.earlier_other": "предыдущего сообщения",
+  "reading.folder.rejects": "Отклонённые",
+  "reading.actions.mute": "Заглушить",
+  "reading.actions.unmute": "Включить уведомления",
+  "reading.conversationView.muted": "Заглушено"
 }
