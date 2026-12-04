@@ -270,7 +270,7 @@ func writeMailAdminError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, mailadmin.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "not found"})
 	case errors.As(err, &rejected):
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": rejected.Reason})
+		writeMailServerRefusal(w, r, "", err)
 	default:
 		writeInternalError(w, r, err)
 	}
@@ -411,7 +411,7 @@ func (h *mailAdminHandlers) addDomain(w http.ResponseWriter, r *http.Request, ad
 		return
 	}
 	domain := normalDomain(body.Domain)
-	if domain == "" || strings.ContainsAny(domain, "@/ ") || !strings.Contains(domain, ".") {
+	if !validDomain(domain) {
 		writeInvalid(w, "domain", "Enter a domain such as example.com.")
 		return
 	}
@@ -431,12 +431,7 @@ func (h *mailAdminHandlers) addDomain(w http.ResponseWriter, r *http.Request, ad
 // writeDomainFieldError is writeMailAdminError, naming the domain field when
 // the server refuses the domain itself.
 func writeDomainFieldError(w http.ResponseWriter, r *http.Request, err error) {
-	var rejected *mailadmin.ErrRejected
-	if errors.As(err, &rejected) {
-		writeInvalid(w, "domain", rejected.Reason)
-		return
-	}
-	writeMailAdminError(w, r, err)
+	writeMailServerRefusal(w, r, "domain", err)
 }
 
 // removeDomain removes a domain without mailboxes, in the order mox allows:

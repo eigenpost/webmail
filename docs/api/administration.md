@@ -100,9 +100,14 @@ Answers in detail:
   `autodiscover`.
 - The `postmaster@` mailbox a domain is created with belongs to the domain: not listed, not counted, removed
   with it.
-- A body or path that fails validation, or a refusal from the mail server, answers `400 invalid_request` with
-  `field` and the server's reason; a password it refuses, `422 password_rejected`; an address already there,
+- A body or path that fails validation answers `400 invalid_request` with `field` where one field is at
+  fault. A refusal from the mail server answers the same code with a fixed message (`The mail server refused
+  the change.`) and the field when known; the server's own words go to Imapio's log, never to the client. A
+  password it refuses is the exception, `422 password_rejected` with its reason; an address already there,
   `409 exists` (invitations too).
+- A domain is two or more dot-separated labels of 1–63 letters (any script), digits or inner hyphens, 253
+  characters at most. An address is a local part of 1–64 characters (a space only inside quotes) at such a
+  domain.
 - An install without a bundled mail server answers `404 not_found` on the domain, mailbox and alias routes;
   the dashboard shows "No mail server to manage" there.
 
@@ -146,7 +151,7 @@ attempt is grouped as the mail server groups it, so `count` attempts between `fi
 | `DELETE queue/{id}` | → 204, removed without a bounce |
 | `GET queue/history?days=7&mailbox=&result=all\|failed\|delivered` | `[{id, from, to, subject, finishedAt, delivered, attempts, lastError}]`, failed first, then newest; `days` 1–30; `mailbox` an address on this server |
 | `GET queue/hold-rules` | `[{id, mailbox, senderDomain, recipientDomain}]`; an empty string matches anything |
-| `POST queue/hold-rules` | `{mailbox, senderDomain, recipientDomain}` → 201 with the rule; `400 invalid_request` when all three are empty. New mail that matches waits in the queue, held |
+| `POST queue/hold-rules` | `{mailbox, senderDomain, recipientDomain}` → 201 with the rule; `400 invalid_request` without `field` when all three are empty; with `field` (`mailbox`, `senderDomain`, `recipientDomain`) for a mailbox not on this server or a domain that isn't one. New mail that matches waits in the queue, held |
 | `DELETE queue/hold-rules/{id}` | → 204; the messages it held stay held until released |
 
 `id` is the mail server's number, as a string. `lastError` is `null` or one line. A message gone meanwhile:
@@ -164,7 +169,7 @@ at start and when a mailbox is created, so history begins then.
 | `GET deliverability/reports/{kind}?domain=&days=30` | `kind` `dmarc` or `tls`: `[{id, domain, reporter, start, end, passed, failed}]`, newest first; `days` 1–90 |
 | `GET deliverability/reports/{kind}/{domain}/{id}` | one report, below |
 | `GET domains/{domain}/report-addresses` | `{dmarc: {address, mailbox}, tls: {address, mailbox}}`; `address` receives the domain's reports, `mailbox` holds them; both `""` when the domain gets none |
-| `PUT domains/{domain}/report-addresses` | the same body → 204; `address` is on the domain, `mailbox` a mailbox address on this server (`400 invalid_request` with `field`, as `dmarc.address`); both `""` turns that kind off |
+| `PUT domains/{domain}/report-addresses` | the same body → 204; `address` is on the domain, `mailbox` a mailbox address on this server (`400 invalid_request` with `field`: `dmarc.address` or `tls.address` for an address that isn't one or isn't on the domain, `dmarc.mailbox` or `tls.mailbox` for an unknown mailbox); both `""` turns that kind off |
 
 A DMARC report: `{reporter, start, end, policy: {domain, p, sp, pct}, rows: [{sourceIp, count, disposition, dkim:
 [{domain, selector, result}], spf: [{domain, result}]}]}`. A TLS report: `{reporter, start, end, policies:
@@ -191,7 +196,7 @@ report's own (`pass`, `fail`, `none`, …).
 | Method and path | Body / answer |
 |---|---|
 | `GET mailboxes/{address}/suppressed` | `[{address, reason, at, manual}]`: addresses the mailbox's mail isn't sent to, after a bounce or complaint (`reason`, one line) or added by hand (`manual`) |
-| `DELETE mailboxes/{address}/suppressed/{suppressed}` | → 204, also when it wasn't there; mail to it is sent again |
+| `DELETE mailboxes/{address}/suppressed/{suppressed}` | → 204, also when it wasn't there; mail to it is sent again. `400 invalid_request`, `field: "suppressed"`, when it isn't an address |
 
 ## Overview and the app
 

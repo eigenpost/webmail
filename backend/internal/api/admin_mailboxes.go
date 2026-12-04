@@ -411,12 +411,7 @@ func members(w http.ResponseWriter, in []string) ([]string, bool) {
 // writeMembersError names the members field when the server refuses them,
 // such as a member that isn't one of its addresses.
 func writeMembersError(w http.ResponseWriter, r *http.Request, err error) {
-	var rejected *mailadmin.ErrRejected
-	if errors.As(err, &rejected) {
-		writeInvalid(w, "members", rejected.Reason)
-		return
-	}
-	writeMailAdminError(w, r, err)
+	writeMailServerRefusal(w, r, "members", err)
 }
 
 func (h *mailAdminHandlers) addAlias(w http.ResponseWriter, r *http.Request, adminID string) {

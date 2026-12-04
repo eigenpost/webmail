@@ -170,7 +170,7 @@ func (h *mailAdminHandlers) rotateDKIM(w http.ResponseWriter, r *http.Request, a
 	if len(spares) == 0 {
 		spare, err := h.addDKIMSpare(ctx, domain, conf.DKIMKeys)
 		if err != nil {
-			writeMailAdminError(w, r, err)
+			writeMailServerRefusal(w, r, "", err)
 			return
 		}
 		audit(r, h.Activity, adminID, "dkim.rotate", domain, "spareAdded", spare)
@@ -193,7 +193,7 @@ func (h *mailAdminHandlers) rotateDKIM(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	if err := h.Server.DKIMSign(ctx, domain, []string{next}); err != nil {
-		writeMailAdminError(w, r, err)
+		writeMailServerRefusal(w, r, "", err)
 		return
 	}
 	removeAt := h.now().Add(dkimRetireAfter)
@@ -209,7 +209,7 @@ func (h *mailAdminHandlers) rotateDKIM(w http.ResponseWriter, r *http.Request, a
 	}
 	spare, err := h.addDKIMSpare(ctx, domain, conf.DKIMKeys)
 	if err != nil {
-		writeMailAdminError(w, r, err)
+		writeMailServerRefusal(w, r, "", err)
 		return
 	}
 	audit(r, h.Activity, adminID, "dkim.rotate", domain, "signing", next, "spareAdded", spare, "retiring", strings.Join(signing, ","))
@@ -330,7 +330,7 @@ func (h *mailAdminHandlers) removeDKIM(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	if err := h.Server.DKIMRemove(ctx, domain, selector); err != nil {
-		writeMailAdminError(w, r, err)
+		writeMailServerRefusal(w, r, "", err)
 		return
 	}
 	h.forgetRecords(ctx, domain)

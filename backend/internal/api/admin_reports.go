@@ -331,14 +331,9 @@ func (h *mailAdminHandlers) setReportAddresses(w http.ResponseWriter, r *http.Re
 			continue
 		}
 		if err := c.set(ctx, domain, c.next); err != nil {
-			var rejected *mailadmin.ErrRejected
-			if errors.As(err, &rejected) {
-				// The mailbox was found just now, so mox objects to the
-				// address, such as one already in use.
-				writeInvalid(w, c.kind+".address", rejected.Reason)
-				return
-			}
-			writeMailAdminError(w, r, err)
+			// The mailbox was found just now, so a refusal is about the
+			// address, such as one already in use.
+			writeMailServerRefusal(w, r, c.kind+".address", err)
 			return
 		}
 		changed = true
@@ -359,7 +354,7 @@ func (h *mailAdminHandlers) reportAddressIn(ctx context.Context, domain string, 
 		return mailadmin.MoxReportAddress{}, "", "", nil
 	}
 	localpart, at, ok := splitAddress(address)
-	if !ok {
+	if !ok || !validAddress(address) {
 		return out, "address", "Not an address.", nil
 	}
 	if at != domain {

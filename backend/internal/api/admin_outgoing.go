@@ -120,8 +120,17 @@ func (h *mailAdminHandlers) addHoldRule(w http.ResponseWriter, r *http.Request, 
 	rule := mailadmin.MoxHoldRule{SenderDomain: normalDomain(body.SenderDomain), RecipientDomain: normalDomain(body.RecipientDomain)}
 	mailbox := strings.TrimSpace(body.Mailbox)
 	if mailbox == "" && rule.SenderDomain == "" && rule.RecipientDomain == "" {
-		// A rule naming nothing would hold every message sent.
-		writeInvalid(w, "mailbox", "Name a mailbox, a sender domain or a recipient domain.")
+		// A rule naming nothing would hold every message sent. No one field
+		// is wrong, so none is named.
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "Name a mailbox, a sender domain or a recipient domain."})
+		return
+	}
+	if rule.SenderDomain != "" && !validDomain(rule.SenderDomain) {
+		writeInvalid(w, "senderDomain", "Enter a domain such as example.com.")
+		return
+	}
+	if rule.RecipientDomain != "" && !validDomain(rule.RecipientDomain) {
+		writeInvalid(w, "recipientDomain", "Enter a domain such as example.com.")
 		return
 	}
 	if mailbox != "" {
@@ -142,7 +151,7 @@ func (h *mailAdminHandlers) addHoldRule(w http.ResponseWriter, r *http.Request, 
 	}
 	saved, err := h.Server.HoldRuleAdd(ctx, rule)
 	if err != nil {
-		writeMailAdminError(w, r, err)
+		writeMailServerRefusal(w, r, "", err)
 		return
 	}
 	audit(r, h.Activity, adminID, "hold_rule.add", holdRuleTarget(mailbox, saved),
@@ -212,14 +221,18 @@ func (h *mailAdminHandlers) listSuppressed(w http.ResponseWriter, r *http.Reques
 func (h *mailAdminHandlers) removeSuppressed(w http.ResponseWriter, r *http.Request, adminID string) {
 	ctx := r.Context()
 	address := strings.ToLower(r.PathValue("address"))
+	suppressed := strings.TrimSpace(r.PathValue("suppressed"))
+	if !validAddress(suppressed) {
+		writeInvalid(w, "suppressed", "Not an address.")
+		return
+	}
 	account, err := h.accountOf(ctx, address)
 	if err != nil {
 		writeMailAdminError(w, r, err)
 		return
 	}
-	suppressed := strings.TrimSpace(r.PathValue("suppressed"))
 	if err := h.Server.SuppressionRemove(ctx, account, suppressed); err != nil {
-		writeMailAdminError(w, r, err)
+		writeMailServerRefusal(w, r, "", err)
 		return
 	}
 	audit(r, h.Activity, adminID, "suppressed.remove", address, "suppressed", suppressed)

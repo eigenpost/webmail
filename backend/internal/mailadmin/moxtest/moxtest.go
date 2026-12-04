@@ -58,6 +58,9 @@ type Server struct {
 	webserver json.RawMessage
 	// static is mox.conf as ConfigFiles answers it.
 	static string
+	// refusals are the user errors the next call to each function answers
+	// with instead of doing it.
+	refusals map[string]string
 }
 
 type domain struct {
@@ -121,6 +124,7 @@ func New(t *testing.T) *Server {
 		sessions:   map[string]string{},
 		people:     map[string]personSession{},
 		calls:      map[string]int{},
+		refusals:   map[string]string{},
 		domains:    map[string]*domain{},
 		accounts:   map[string]*account{},
 		addresses:  map[string]string{},
@@ -149,6 +153,14 @@ func (s *Server) SetDown(down bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.down = down
+}
+
+// RefuseNext makes the next call to function refuse with message as a user
+// error, as mox does for a change it judges wrong that the fake would take.
+func (s *Server) RefuseNext(function, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusals[function] = message
 }
 
 // Logins returns how many times the administrator logged in.
@@ -240,6 +252,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(body.Params) != handler.params {
 		answer(w, nil, &refusal{"sherpa:badParams", fmt.Sprintf("function %q: bad number of parameters: got %d, want %d", function, len(body.Params), handler.params)})
+		return
+	}
+	if message, ok := s.refusals[function]; ok {
+		delete(s.refusals, function)
+		answer(w, nil, userError("%s", message))
 		return
 	}
 	result, failed := handler.run(s, params(body.Params))
