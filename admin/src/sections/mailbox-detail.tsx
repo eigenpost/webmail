@@ -1,10 +1,20 @@
 /**
  * One mailbox in a panel at the side (the whole screen on a phone), opened from the Mailboxes page and
  * kept in the address (`?mailbox=`): its actions, its name, storage used against its limit, the
- * storage and daily sending limits, its extra addresses to add and remove, and its recent sign-ins.
+ * storage and daily sending limits, the addresses its mail isn't sent to, its extra addresses to add and
+ * remove, and its recent sign-ins.
  */
 import { useCallback, useId, useState, type FormEvent } from 'react'
-import { addMailboxAddress, getMailbox, listMailboxSignIns, patchMailbox, removeMailboxAddress, setMailboxDisabled } from '@imapio/api'
+import {
+  addMailboxAddress,
+  getMailbox,
+  listMailboxSignIns,
+  listSuppressed,
+  patchMailbox,
+  removeMailboxAddress,
+  removeSuppressed,
+  setMailboxDisabled,
+} from '@imapio/api'
 import type { AdminMailbox, AdminMailboxDetail, MailboxLimits } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
 import { Input } from '@imapio/ui/components/input'
@@ -14,10 +24,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@imapio/ui/components/sheet'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { AtSignIcon } from 'lucide-react'
+import { AtSignIcon, MailXIcon } from 'lucide-react'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { cn } from '@imapio/ui/lib/utils'
-import { AdminLoadError, ConfirmDialog, StatusBadge } from '@/sections/admin-shared'
+import { AdminLoadError, ConfirmDialog, EmptyLine, StatusBadge, Time } from '@/sections/admin-shared'
 import type { MailboxAction } from '@/sections/mailboxes-section'
 import { SignInList } from '@/sections/sign-ins-section'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
@@ -141,12 +151,90 @@ function MailboxDetail({ address, onChanged, onAct }: { address: string; onChang
                 onChanged()
               }}
             />
+            <SuppressedAddresses address={mailbox.address} />
             <ExtraAddresses mailbox={mailbox} onChanged={changed} />
           </>
         )}
         <RecentSignIns address={address} />
       </div>
     </>
+  )
+}
+
+/** Addresses this mailbox's mail isn't sent to, after a bounce or complaint or by hand; Remove sends to it again. */
+function SuppressedAddresses({ address }: { address: string }) {
+  const t = useT()
+  const id = useId()
+  const offlineReason = useOfflineReason()
+  const load = useCallback(() => listSuppressed(address), [address])
+  const { data, error, reload } = useAdminLoad(load)
+  const [busy, setBusy] = useState(false)
+  const [removeError, setRemoveError] = useState<string | null>(null)
+
+  const entries = (data ?? []).map(
+    (item): ListEntry => ({
+      key: item.address,
+      label: item.address,
+      name: <EntryName match={item.address} />,
+      detail: (
+        <>
+          {item.manual && !item.reason ? t('admin.suppressed.manual') : item.reason}
+          {' · '}
+          <Time at={item.at} />
+        </>
+      ),
+      icon: MailXIcon,
+    }),
+  )
+
+  async function remove(suppressed: string) {
+    setBusy(true)
+    setRemoveError(null)
+    try {
+      await removeSuppressed(address, suppressed)
+    } catch (err) {
+      setRemoveError(adminErrorText(err, 'admin.suppressed.removeFailed'))
+    } finally {
+      setBusy(false)
+      reload()
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2" aria-labelledby={`${id}-title`}>
+      <h3 id={`${id}-title`} className="text-sm font-semibold">
+        {t('admin.suppressed.title')}
+      </h3>
+      {error !== null && (
+        <Notice
+          tone="danger"
+          action={
+            <Button type="button" variant="outline" size="sm" onClick={reload}>
+              {t('admin.retry')}
+            </Button>
+          }
+        >
+          {adminErrorText(error, 'admin.suppressed.loadFailed')}
+        </Notice>
+      )}
+      {data === null && error === null && <Skeleton className="h-16 w-full" />}
+      {data !== null && data.length === 0 && <EmptyLine>{t('admin.access.list.empty')}</EmptyLine>}
+      {data !== null && data.length > 0 && (
+        <EntryList
+          title={t('admin.suppressed.title')}
+          labelledBy={`${id}-title`}
+          entries={entries}
+          disabled={busy || offlineReason !== undefined}
+          onRemove={(suppressed) => void remove(suppressed)}
+        />
+      )}
+      {data !== null && data.length > 0 && offlineReason !== undefined && <p className="text-[0.8rem] text-muted-foreground">{offlineReason}</p>}
+      {removeError !== null && (
+        <p role="alert" className="text-sm text-destructive">
+          {removeError}
+        </p>
+      )}
+    </section>
   )
 }
 

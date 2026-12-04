@@ -12,6 +12,9 @@ export interface Folder {
   unseen: number
   /** The folder's UIDNEXT; 0 when the server didn't answer it. Bounds Delete all to what was there. */
   uidNext: number
+  /** The server stores keywords on this folder's messages; Mute needs it. Absent from a
+   * folder list cached before the server sent it. */
+  keywords?: boolean
 }
 
 /**
@@ -24,6 +27,9 @@ export interface Folder {
 export interface SpecialFolders {
   trash: string | null
   archive: string | null
+  /** On the bundled mail server, the folder it sets refused mail aside in, treated like Spam;
+   * `null` elsewhere. Absent from a folder list cached before the server sent it. */
+  rejects?: string | null
 }
 
 /** Mirrors `GET .../folders`'s full `200 OK` response shape. */
@@ -277,6 +283,7 @@ export type ApiErrorCode =
   | 'imap_unavailable'
   | 'internal_error'
   | 'no_junk_folder'
+  | 'needs_bundled_server'
   // Auth and account routes
   | 'invalid_credentials'
   | 'invalid_account'
@@ -326,6 +333,8 @@ export type ApiErrorCode =
   | 'exists'
   | 'domain_not_empty'
   | 'last_administrator'
+  | 'spare_not_published'
+  | 'signing_key'
   | 'confirm_mismatch'
   | 'provider_test_failed'
   // Setup in the browser
@@ -602,6 +611,27 @@ export interface AccountListItem {
   replySignatureId?: string | null
 }
 
+/** How strict the bundled mail server's junk filter is for one account. */
+export type JunkFilter = 'off' | 'normal' | 'strict'
+
+/** `GET`/`PUT /api/v1/accounts/{accountID}/junk`, on the bundled mail server only. */
+export interface JunkSettings {
+  filter: JunkFilter
+  /** Refused mail stays in Rejects instead of being removed after a while. */
+  keepRejects: boolean
+}
+
+/** One entry of `GET /api/v1/auth/sign-ins`: a sign-in to this user, newest first. */
+export interface MySignIn {
+  at: string
+  result: 'ok' | 'wrong_password' | 'two_factor_failed'
+  clientAddress: string
+  /** Browser and system ("Firefox on Linux"), `""` when unknown. */
+  device: string
+  /** The sign-in that started this session. */
+  current: boolean
+}
+
 /** One of the person's named signatures.
  * Pictures are `data:` URLs inside `html`. */
 export interface Signature {
@@ -738,6 +768,8 @@ export interface ConversationRow {
   participants: { name: string; address: string }[]
   unread: boolean
   flagged: boolean
+  /** A member carries `$Muted`. Absent from a page cached before the server sent it. */
+  muted?: boolean
   hasAttachments: boolean
   /** Oldest first, Sent included. */
   members: MessageRef[]
@@ -1066,6 +1098,39 @@ export interface FinishedDelivery {
   lastError: string | null
 }
 
+/** Which finished deliveries `GET /api/v1/admin/queue/history` answers. */
+export type HistoryResult = 'all' | 'failed' | 'delivered'
+
+/** `GET /api/v1/admin/queue/history`'s filters; left out, each matches anything. */
+export interface QueueHistoryFilters {
+  domain?: string
+  /** An address on this server. */
+  mailbox?: string
+  result?: HistoryResult
+}
+
+/** `GET /api/v1/admin/queue/hold-rules`, one entry: an empty field matches anything. */
+export interface HoldRule {
+  /** As a string. */
+  id: string
+  mailbox: string
+  senderDomain: string
+  recipientDomain: string
+}
+
+/** `POST /api/v1/admin/queue/hold-rules`: at least one field set. */
+export type HoldRuleFields = Omit<HoldRule, 'id'>
+
+/** `GET /api/v1/admin/mailboxes/{address}/suppressed`, one entry. */
+export interface SuppressedAddress {
+  address: string
+  /** One line: the bounce or complaint, or why it was added by hand. */
+  reason: string
+  at: string
+  /** Added by hand rather than after a bounce or complaint. */
+  manual: boolean
+}
+
 /** `GET /api/v1/admin/deliverability/blocklists`, one entry. */
 export interface BlocklistStatus {
   ip: string
@@ -1078,6 +1143,73 @@ export interface BlocklistStatus {
 export interface DeliverabilityReports {
   dmarc: Array<{ reporter: string; messages: number; passed: number; failed: number }>
   tls: Array<{ reporter: string; succeeded: number; failed: number }>
+}
+
+export type ReportKind = 'dmarc' | 'tls'
+
+/** One report of `GET /api/v1/admin/deliverability/reports/{kind}`, newest first. */
+export interface ReportSummary {
+  /** The mail server's id, as a string. */
+  id: string
+  domain: string
+  reporter: string
+  start: string
+  end: string
+  passed: number
+  failed: number
+}
+
+/** A DMARC report, `GET .../deliverability/reports/dmarc/{domain}/{id}`. Result words are the report's own. */
+export interface DmarcReport {
+  reporter: string
+  start: string
+  end: string
+  policy: { domain: string; p: string; sp: string; pct: number }
+  rows: Array<{
+    sourceIp: string
+    count: number
+    disposition: string
+    dkim: Array<{ domain: string; selector: string; result: string }>
+    spf: Array<{ domain: string; result: string }>
+  }>
+}
+
+/** A TLS report, `GET .../deliverability/reports/tls/{domain}/{id}`. `policy` is the policy's type. */
+export interface TlsReport {
+  reporter: string
+  start: string
+  end: string
+  policies: Array<{
+    policy: string
+    successes: number
+    failures: Array<{ type: string; sendingMta: string; receivingHost: string; count: number; reason: string }>
+  }>
+}
+
+/** Where a domain's reports of one kind go: both `""` when it gets none. */
+export interface ReportAddress {
+  /** On the domain; receives the reports. */
+  address: string
+  /** A mailbox on this server that holds them. */
+  mailbox: string
+}
+
+/** `GET`/`PUT /api/v1/admin/domains/{domain}/report-addresses`. */
+export interface ReportAddresses {
+  dmarc: ReportAddress
+  tls: ReportAddress
+}
+
+/** One of a domain's DKIM keys, `GET /api/v1/admin/domains/{domain}/dkim`. */
+export interface DkimKey {
+  selector: string
+  signing: boolean
+  /** The DNS record to publish, `""` when the server lists none. */
+  record: string
+  /** From the domain's latest checks; `null` before the first. */
+  published: boolean | null
+  /** When a key that stopped signing is removed. */
+  removeAt: string | null
 }
 
 export type AttentionKind = 'domain_not_ready' | 'domain_unchecked' | 'queue_failing' | 'blocklisted' | 'sign_in_failures'

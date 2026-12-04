@@ -236,7 +236,7 @@ function MessageWindowView({ accounts, accountId, folder, uid }: MessageWindowPr
 
   // What the folder shows decides message or conversation, so the folder list comes first.
   const foldersSettled = folders !== null || foldersError !== null
-  const conversation = conversationsOn && folderGroupsConversations(folder, folders)
+  const conversation = conversationsOn && folderGroupsConversations(folder, folders, specialFolders?.rejects ?? null)
   const backLabel = backToMail ? t('settings.view.back') : undefined
 
   let view

@@ -58,7 +58,7 @@ import { whileDragging } from '@/lib/drag-cancel'
 import { useT } from '@/i18n'
 import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
-import { folderDisplayName, folderIgnoresReadState, folderListsRecipients, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
+import { folderDisplayName, folderIgnoresReadState, folderListsRecipients, folderRole, holdsSpam, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { openMessageWindow } from '@/lib/read-window'
 import { cancelPrefetch, prefetchFirstPage } from '@/lib/mail-cache/prefetch'
 import { readFirstPage, saveFirstPage } from '@/lib/mail-cache/store'
@@ -88,6 +88,8 @@ import {
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  BellIcon,
+  BellOffIcon,
   FlagIcon,
   FlagOffIcon,
   FolderInputIcon,
@@ -726,7 +728,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     return isSearchRow ? searchDispatch : listDispatch
   }
 
-  const { conversationRowOf, runConversationAction } = conversationActions({
+  const { conversationRowOf, runConversationAction, runConversationMute } = conversationActions({
     accountId,
     folder,
     specialFolders,
@@ -788,6 +790,19 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onFoldersChanged,
     onReadStateChanged,
   })
+
+  // Mute is a keyword on the messages: a folder that can't keep keywords can't hold it.
+  const muteUnavailableReason =
+    folders?.find((candidate) => candidate.name === folder)?.keywords === false
+      ? t('notices.unavailable.noKeywords')
+      : undefined
+
+  /** Mute or Unmute from a conversation row's menu. */
+  function handleToggleMute(message: MessageSummary, rowFolder: string) {
+    if (muteUnavailableReason !== undefined) return
+    const row = conversationRowOf(rowFolder, message.uid, false)
+    if (row) void runConversationMute([row], !row.conversation.muted)
+  }
 
   /** Delete all finished in the open folder: the list reloads from its first
    * page, and an open message of that folder closes. */
@@ -959,15 +974,15 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * in Spam, else Spam; `null` without a Spam folder (or, in Spam, without an Inbox). */
   function spamMove(rowFolder: string): { destFolder: string; kind: 'spam' | 'not_spam' } | null {
     if (notSpamNoInbox(rowFolder)) return null
+    if (holdsSpam(rowFolder, spamFolder, specialFolders)) return { destFolder: 'INBOX', kind: 'not_spam' }
     if (spamFolder === null) return null
-    if (rowFolder === spamFolder) return { destFolder: 'INBOX', kind: 'not_spam' }
     return { destFolder: spamFolder, kind: 'spam' }
   }
 
   /** In Spam without an Inbox, Not spam has nowhere to go: it shows, disabled, with why,
    * and nothing may fall back to reporting it as spam into the folder it is already in. */
   function notSpamNoInbox(rowFolder: string): boolean {
-    return spamFolder !== null && rowFolder === spamFolder && inboxFolder === null
+    return holdsSpam(rowFolder, spamFolder, specialFolders) && inboxFolder === null
   }
 
   /** Shift + ↑/↓: ticks every row from the anchor (the last toggled
@@ -1272,7 +1287,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const trimmedSearchQuery = searchQuery.trim()
   const isViewingTrash = folder !== null && specialFolders?.trash === folder
   const isViewingArchive = folder !== null && specialFolders?.archive === folder
-  const isViewingSpam = folder !== null && spamFolder === folder
+  const isViewingSpam = folder !== null && holdsSpam(folder, spamFolder, specialFolders)
   // The open folder as the folder list has it: its total (`exists`, kept current by live
   // events) and the snapshot Delete all takes.
   const openFolder = folder === null ? undefined : folders?.find((candidate) => candidate.name === folder)
@@ -1317,6 +1332,22 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     if (!row) return false
     return row.conversation ? row.conversation.unread : !row.message.flags.includes('\\Seen')
   })
+  // Mute takes conversations: on ticked conversation rows, Unmute when every one is muted.
+  const selectedConversations =
+    grouped && !isShowingSearchResults ? list.rows.filter((row) => selection.has(keyOf(row))).filter(isConversationRow) : []
+  const toolbarIsMuted = selectedConversations.length > 0 && selectedConversations.every((row) => row.conversation.muted)
+  const muteForSelection =
+    selectedConversations.length === 0
+      ? null
+      : {
+          muted: toolbarIsMuted,
+          run: () => {
+            if (muteUnavailableReason === undefined) {
+              void runConversationMute(selectedConversations, !toolbarIsMuted, { fromSelection: true })
+            }
+          },
+          unavailableReason: muteUnavailableReason,
+        }
   const toolbarIsFlagged = !Array.from(selection.values()).some((t) => {
     const row = findSelectedRow(t)
     if (!row) return false
@@ -1366,6 +1397,18 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       icon: toolbarIsFlagged ? <FlagOffIcon /> : <FlagIcon />,
       run: () => void handleBulkAction(toolbarIsFlagged ? 'unflag' : 'flag'),
     },
+    ...(muteForSelection
+      ? [
+          {
+            id: 'mute' as const,
+            group: 1,
+            label: muteForSelection.muted ? t('list.actions.unmute') : t('list.actions.mute'),
+            icon: muteForSelection.muted ? <BellIcon /> : <BellOffIcon />,
+            run: muteForSelection.run,
+            unavailableReason: muteForSelection.unavailableReason,
+          },
+        ]
+      : []),
     ...(moveDestinations.length > 0
       ? [
           {
@@ -1434,6 +1477,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     isViewingArchive,
     isViewingTrash,
     spam: spamForSelection,
+    mute: muteForSelection,
     moveDestinations,
     handleBulkAction,
     requestBulkAction,
@@ -1541,6 +1585,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         scheduleOf={scheduleOf}
         onToggleRead={handleToggleRead}
         onToggleFlag={handleToggleFlag}
+        onToggleMute={handleToggleMute}
+        muteUnavailableReason={muteUnavailableReason}
         onMove={requestMove}
       />
       {/* On touch the bulk actions sit along the bottom, where the thumb is. */}

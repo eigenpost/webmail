@@ -117,6 +117,8 @@ export {
   regenerateRecoveryCodes,
   adminDisableTwoFactor,
   listRecoveryActions,
+  listMySignIns,
+  endOtherSessions,
 } from './auth'
 export type { VerifyAction, VerifyMethod, VerifyOptions, Invitation, InvitationList, PasswordStatus } from './auth'
 export {
@@ -126,6 +128,8 @@ export {
   removeAccount,
   updateAccountCredentials,
   updateAccountPassword,
+  getJunkSettings,
+  putJunkSettings,
 } from './accounts'
 export {
   listSignatures,
@@ -178,6 +182,8 @@ export {
   getMailbox,
   patchMailbox,
   listMailboxSignIns,
+  listSuppressed,
+  removeSuppressed,
   addMailbox,
   inviteMailbox,
   setMailboxPassword,
@@ -205,8 +211,19 @@ export {
   removeQueued,
   queueAction,
   listQueueHistory,
+  listHoldRules,
+  addHoldRule,
+  removeHoldRule,
   listBlocklists,
   getDeliverabilityReports,
+  listReports,
+  getDmarcReport,
+  getTlsReport,
+  getReportAddresses,
+  setReportAddresses,
+  listDkimKeys,
+  rotateDkim,
+  removeDkimKey,
   getOverview,
   getAdminApp,
   listUsers,

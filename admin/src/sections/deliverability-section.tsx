@@ -1,37 +1,28 @@
 /**
  * The admin app's Deliverability page: whether the server's address is on a blocklist, then the DMARC
- * and TLS reports other servers sent in the last 30 days, as passed and failed per sender, added up
- * over every domain.
+ * and TLS reports other servers sent in the last 30 days for every domain, newest first. A report opens
+ * in a panel at the side with what it says, row by row.
  */
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { CheckIcon, CircleAlertIcon } from 'lucide-react'
-import { getDeliverabilityReports, listBlocklists } from '@imapio/api'
-import type { DeliverabilityReports } from '@imapio/api/types'
+import { listBlocklists, listReports } from '@imapio/api'
+import type { ReportKind, ReportSummary } from '@imapio/api/types'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, SectionHeading, StatusBadge } from '@/sections/admin-shared'
-import { DataCell, DataRow, DataTable } from '@/data-table'
+import { DataCell, DataRow, DataTable, Pager } from '@/data-table'
+import { ReportSheet, type OpenReport } from '@/sections/report-detail'
+import { usePaged } from '@/list-state'
 import { useAdminLoad } from '@/use-admin'
 import { useDomains } from '@/domains-state'
-import { formatCount } from '@/format'
+import { formatCount, formatPeriod } from '@/format'
 import { useT } from '@/i18n'
 
 const REPORT_DAYS = 30
 
-/** Reports from several domains as one: each sender's counts added up. */
-function addUp(all: DeliverabilityReports[]): DeliverabilityReports {
-  const dmarc = new Map<string, { reporter: string; messages: number; passed: number; failed: number }>()
-  const tls = new Map<string, { reporter: string; succeeded: number; failed: number }>()
-  for (const reports of all) {
-    for (const row of reports.dmarc) {
-      const sum = dmarc.get(row.reporter) ?? { reporter: row.reporter, messages: 0, passed: 0, failed: 0 }
-      dmarc.set(row.reporter, { ...sum, messages: sum.messages + row.messages, passed: sum.passed + row.passed, failed: sum.failed + row.failed })
-    }
-    for (const row of reports.tls) {
-      const sum = tls.get(row.reporter) ?? { reporter: row.reporter, succeeded: 0, failed: 0 }
-      tls.set(row.reporter, { ...sum, succeeded: sum.succeeded + row.succeeded, failed: sum.failed + row.failed })
-    }
-  }
-  return { dmarc: [...dmarc.values()], tls: [...tls.values()] }
+/** Every domain's reports of one kind as one list, newest first. */
+async function allReports(kind: ReportKind, domains: readonly string[]): Promise<ReportSummary[]> {
+  const lists = await Promise.all(domains.map((domain) => listReports(kind, domain, REPORT_DAYS)))
+  return lists.flat().sort((a, b) => b.end.localeCompare(a.end) || a.reporter.localeCompare(b.reporter))
 }
 
 const BLOCKLIST_COLUMNS = '@3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_8rem]'
@@ -104,9 +95,11 @@ function Reports() {
   const names = (domains.data ?? []).map((item) => item.domain).join(',')
   const load = useCallback(async () => {
     const all = names === '' ? [] : names.split(',')
-    return addUp(await Promise.all(all.map((name) => getDeliverabilityReports(name, REPORT_DAYS))))
+    const [dmarc, tls] = await Promise.all([allReports('dmarc', all), allReports('tls', all)])
+    return { dmarc, tls }
   }, [names])
   const { data, error, reload } = useAdminLoad(domains.data === null ? null : load)
+  const [open, setOpen] = useState<OpenReport | null>(null)
 
   return (
     <>
@@ -121,66 +114,87 @@ function Reports() {
         <>
           <ReportTable
             id="deliverability-dmarc"
+            kind="dmarc"
             title={t('admin.deliverability.dmarc', { count: REPORT_DAYS })}
-            rows={data.dmarc.map((row) => ({ reporter: row.reporter, extra: row.messages, passed: row.passed, failed: row.failed }))}
-            heads={[t('admin.deliverability.reporter'), t('admin.deliverability.messages'), t('admin.deliverability.passed'), t('admin.deliverability.failed')]}
+            rows={data.dmarc}
+            passedHead={t('admin.deliverability.passed')}
+            onOpen={setOpen}
           />
           <ReportTable
             id="deliverability-tls"
+            kind="tls"
             title={t('admin.deliverability.tls', { count: REPORT_DAYS })}
-            rows={data.tls.map((row) => ({ reporter: row.reporter, extra: null, passed: row.succeeded, failed: row.failed }))}
-            heads={[t('admin.deliverability.reporter'), t('admin.deliverability.succeeded'), t('admin.deliverability.failed')]}
+            rows={data.tls}
+            passedHead={t('admin.deliverability.succeeded')}
+            onOpen={setOpen}
           />
         </>
       )}
+      <ReportSheet report={open} onClose={() => setOpen(null)} />
     </>
   )
 }
 
-interface ReportRow {
-  reporter: string
-  /** DMARC's message count; TLS reports have none. */
-  extra: number | null
-  passed: number
-  failed: number
-}
+const REPORT_COLUMNS = '@3xl:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_6rem_6rem]'
 
-const WITH_EXTRA = '@3xl:grid-cols-[minmax(0,2fr)_7rem_7rem_7rem]'
-const WITHOUT_EXTRA = '@3xl:grid-cols-[minmax(0,2fr)_7rem_7rem]'
-
-function ReportTable({ id, title, rows, heads }: { id: string; title: string; rows: ReportRow[]; heads: string[] }) {
+function ReportTable({
+  id,
+  kind,
+  title,
+  rows,
+  passedHead,
+  onOpen,
+}: {
+  id: string
+  kind: ReportKind
+  title: string
+  rows: ReportSummary[]
+  passedHead: string
+  onOpen: (report: OpenReport) => void
+}) {
   const t = useT()
-  const hasExtra = heads.length === 4
-  const columns = hasExtra ? WITH_EXTRA : WITHOUT_EXTRA
-  // Senders with failures first: those are the ones to look into.
-  const sorted = [...rows].sort((a, b) => b.failed - a.failed || a.reporter.localeCompare(b.reporter))
-  const [, ...countHeads] = heads
+  const { page, pager } = usePaged(rows, '')
   return (
     <section className="mt-4 flex flex-col gap-3" aria-labelledby={id}>
-      <SectionHeading id={id} title={title} count={formatCount(sorted.length)} />
-      {sorted.length === 0 ? (
+      <SectionHeading id={id} title={title} count={formatCount(rows.length)} />
+      {rows.length === 0 ? (
         <EmptyLine>{t('admin.deliverability.noReports')}</EmptyLine>
       ) : (
-        <DataTable label={title} columns={columns} heads={heads}>
-          {sorted.map((row) => {
-            const counts = hasExtra ? [row.extra ?? 0, row.passed, row.failed] : [row.passed, row.failed]
-            return (
-              <DataRow key={row.reporter} columns={columns}>
+        <>
+          <DataTable
+            label={title}
+            columns={REPORT_COLUMNS}
+            heads={[t('admin.deliverability.reporter'), t('admin.domain'), t('admin.deliverability.period'), passedHead, t('admin.deliverability.failed')]}
+          >
+            {page.map((row) => (
+              <DataRow key={`${row.domain}/${row.id}`} columns={REPORT_COLUMNS}>
                 <DataCell kind="main">
-                  <span className="break-all">{row.reporter}</span>
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    className="inline-flex min-h-6 max-w-full items-center rounded-sm text-start font-medium break-all underline decoration-foreground/25 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+                    onClick={() => onOpen({ kind, domain: row.domain, id: row.id, reporter: row.reporter })}
+                  >
+                    {row.reporter}
+                  </button>
                 </DataCell>
-                {counts.map((value, index) => {
-                  const isFailed = index === counts.length - 1
-                  return (
-                    <DataCell key={index} label={countHeads[index]}>
-                      <span className={isFailed && value > 0 ? 'font-medium text-destructive tabular-nums' : 'tabular-nums'}>{formatCount(value)}</span>
-                    </DataCell>
-                  )
-                })}
+                <DataCell label={t('admin.domain')}>
+                  <span className="break-all">{row.domain}</span>
+                </DataCell>
+                <DataCell label={t('admin.deliverability.period')}>
+                  <span className="tabular-nums">{formatPeriod(row.start, row.end)}</span>
+                </DataCell>
+                <DataCell label={passedHead}>
+                  <span className="tabular-nums">{formatCount(row.passed)}</span>
+                </DataCell>
+                <DataCell label={t('admin.deliverability.failed')}>
+                  <span className={row.failed > 0 ? 'font-medium text-destructive tabular-nums' : 'tabular-nums'}>{formatCount(row.failed)}</span>
+                </DataCell>
               </DataRow>
-            )
-          })}
-        </DataTable>
+            ))}
+          </DataTable>
+          <Pager state={pager} />
+        </>
       )}
     </section>
   )

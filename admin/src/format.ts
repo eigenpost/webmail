@@ -30,6 +30,16 @@ export function formatDay(iso: string): string {
   return new Intl.DateTimeFormat(formatLocale(), { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed)
 }
 
+/** Two moments as one short range of days, in the language showing: "3–4 Dec 2026". */
+export function formatPeriod(start: string, end: string): string {
+  const from = new Date(start)
+  const to = new Date(end)
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return `${start} – ${end}`
+  // A range must run forwards; a report with its ends swapped still reads.
+  if (from > to) return formatPeriod(end, start)
+  return new Intl.DateTimeFormat(formatLocale(), { day: 'numeric', month: 'short', year: 'numeric' }).formatRange(from, to)
+}
+
 /** A clock time, "14:05" or "2:05 PM" as the language has it: when a list was last loaded. */
 export function formatClock(at: Date): string {
   const locale = formatLocale()

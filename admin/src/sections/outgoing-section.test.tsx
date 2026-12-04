@@ -126,6 +126,6 @@ describe('Outgoing mail: finished', () => {
     const user = setup()
     renderPage(<OutgoingSection />, '/outgoing')
     await user.click(await screen.findByRole('radio', { name: '30 days' }))
-    await waitFor(() => expect(listQueueHistory).toHaveBeenCalledWith(30))
+    await waitFor(() => expect(listQueueHistory).toHaveBeenCalledWith(30, {}))
   })
 })

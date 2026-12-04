@@ -11,6 +11,7 @@ import { AddressesSection } from '@/sections/addresses-section'
 import { BrandsSection } from '@/sections/brands-section'
 import { DeliverabilitySection } from '@/sections/deliverability-section'
 import { DomainChecksSection, DomainsSection } from '@/sections/domains-section'
+import { DkimSection } from '@/sections/dkim-section'
 import { DomainAccessSection } from '@/sections/domain-access-section'
 import { ImportSection } from '@/sections/import-section'
 import { KeysSection } from '@/sections/keys-section'
@@ -90,6 +91,7 @@ export const DOMAIN_PAGES: readonly Section[] = [
   { path: 'import', label: 'admin.section.import', icon: ImportIcon, Component: ImportSection, bundledOnly: true },
   { path: 'access', label: 'admin.section.domainAccess', icon: UserCheckIcon, Component: DomainAccessSection, bundledOnly: true },
   { path: 'checks', label: 'admin.section.checks', icon: ListChecksIcon, Component: DomainChecksSection, bundledOnly: true },
+  { path: 'signing-keys', label: 'admin.section.dkim', icon: KeyRoundIcon, Component: DkimSection, bundledOnly: true },
 ]
 
 

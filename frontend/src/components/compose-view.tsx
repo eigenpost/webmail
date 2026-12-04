@@ -60,6 +60,7 @@ import { useScheduleMessage } from '@/hooks/use-schedule-message'
 import { useClock } from '@/hooks/use-clock'
 import { useOfflineReason } from '@/context/connection-context'
 import { SendButton } from '@/components/compose/send-button'
+import { archiveAfterSend } from '@/components/compose/archive-after-send'
 import { formatSendTime } from '@imapio/i18n/format-date'
 import { useCorrespondents } from '@/hooks/use-correspondents'
 import { useContacts, withContactsFirst } from '@/hooks/use-contacts'
@@ -67,7 +68,7 @@ import { AddressField } from '@/components/compose/address-field'
 import type { ComposeChrome } from '@/components/compose/compose-window'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
 import { cancelScheduled, deleteDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
-import type { MadeBy, MessageOrigin, MessageRef, Signature } from '@imapio/api/types'
+import type { BulkTarget, MadeBy, MessageOrigin, MessageRef, Signature } from '@imapio/api/types'
 import { MadeByTag } from '@/components/made-by-tag'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { dataUrlBytes } from '@/lib/mime'
@@ -137,6 +138,9 @@ export interface ComposeInitialValues {
   html?: string
   /** The draft this compose reopens: saves replace it, and its attachments stay by path. */
   draft?: { uid: number; folder: string; kept: DraftAttachmentItem[]; madeBy?: MadeBy | null }
+  /** A reply or forward opened from a conversation read in `folder`: Send and archive moves
+   * its `members` in that folder to Archive once sent. */
+  conversation?: { accountId: string; folder: string; members: BulkTarget[] }
 }
 
 /** A reply's or forward's original: HTML shown framed and sent as `blockquote.imapio-quote`;
@@ -190,6 +194,8 @@ export interface ComposeViewProps {
   /** A scheduled message's Undo put it back in `accountId`'s Drafts as `uid`: open it in
    * compose again. Without it, Undo only takes it out of the schedule. */
   onReopenDraft?: (draft: { accountId: string; uid: number }) => void
+  /** Send and archive moved the conversation (every member's `rowKey`) to Archive. */
+  onArchived?: (memberKeys: string[]) => void
   ref?: Ref<ComposeHandle>
 }
 
@@ -219,6 +225,7 @@ export function ComposeView({
   onRequestClose,
   onDiscard,
   onReopenDraft,
+  onArchived,
   ref,
 }: ComposeViewProps) {
   // The sending account: From's choice. The draft, signature and suggestions follow it.
@@ -294,6 +301,9 @@ export function ComposeView({
   const [showBcc, setShowBcc] = useState(() => Boolean(initialValues?.bcc))
   const formId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Send and archive's submit, and whether the send in flight archives once it is sent.
+  const archiveRequested = useRef(false)
+  const archiveOnSent = useRef(false)
 
   // Scheduling locks the form as sending does: both carry the message as it stands.
   const sending = status === 'sending' || scheduleStatus === 'scheduling'
@@ -351,9 +361,9 @@ export function ComposeView({
   const saveStatus = saveStatusKey === undefined ? undefined : t(saveStatusKey)
   // The latest report callbacks: App passes new ones each render, and a report is due
   // only when what it says changes.
-  const reports = useRef({ onSummaryChange, onDirtyChange })
+  const reports = useRef({ onSummaryChange, onDirtyChange, onArchived })
   useEffect(() => {
-    reports.current = { onSummaryChange, onDirtyChange }
+    reports.current = { onSummaryChange, onDirtyChange, onArchived }
   })
   useEffect(() => {
     reports.current.onSummaryChange?.({ title, status: saveStatus })
@@ -401,11 +411,17 @@ export function ComposeView({
       } else {
         notify({ tone: 'success', text: t('compose.status.sent'), startedAt })
       }
+      const conversation = initialValues?.conversation
+      if (archiveOnSent.current && conversation) {
+        void archiveAfterSend(conversation, (keys) => reports.current.onArchived?.(keys), (text) =>
+          notify({ tone: 'danger', text: t('compose.status.sentNotArchived', { reason: text }), startedAt }),
+        )
+      }
       onClose()
     } else if (error !== null) {
       reportFailure(error, startedAt)
     }
-  }, [status, result, error, notify, onClose, reportFailure, t])
+  }, [status, result, error, notify, onClose, reportFailure, t, initialValues])
 
   // A schedule's outcome, reported once as a send's is. Compose has closed by the time its Undo
   // runs: that takes the message out of the schedule, back to Drafts, and opens it again.
@@ -556,13 +572,27 @@ export function ComposeView({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    // Send and archive submits the form too; any other submit is a plain Send.
+    archiveOnSent.current = archiveRequested.current
+    archiveRequested.current = false
     sendStartedAt.current = Date.now()
     scheduling.reset()
     await deliver(send)
   }
 
+  /** Send and archive: Send through the form (so its checks apply), marked to archive once sent. */
+  function handleSendAndArchive() {
+    const formElement = document.getElementById(formId)
+    if (!(formElement instanceof HTMLFormElement)) return
+    archiveRequested.current = true
+    formElement.requestSubmit()
+    // A submit the form's own checks stopped never reached `handleSubmit`.
+    archiveRequested.current = false
+  }
+
   /** Send's path with a time: the same message waits in Scheduled until `sendAt`. */
   async function handleSchedule(sendAt: Date) {
+    archiveOnSent.current = false
     sendStartedAt.current = Date.now()
     reset()
     await deliver((message) => scheduling.schedule({ ...message, sendAt }))
@@ -760,6 +790,7 @@ export function ComposeView({
             disabled={sending || fullySent || scheduled}
             scheduleUnavailable={scheduleUnavailable}
             onSchedule={(sendAt) => void handleSchedule(sendAt)}
+            onSendAndArchive={initialValues?.conversation ? handleSendAndArchive : undefined}
           />
         </div>
       </div>

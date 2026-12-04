@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router'
 import { XIcon, type LucideIcon } from 'lucide-react'
 import type { ExternalService } from '@imapio/api/types'
 import { Button } from '@imapio/ui/components/button'
+import { cn } from '@imapio/ui/lib/utils'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@imapio/ui/components/combobox'
 import { ConfirmDialog } from '@/sections/admin-shared'
 import { SERVICE_ADDRESSES, SERVICE_NAME, isSignInProvider } from '@/access-rules'
@@ -149,7 +150,8 @@ export function EntryList({
   empty?: string
   disabled: boolean
   onRemove: (key: string) => void
-  field: ReactNode
+  /** The field adding to the list; left out when something else adds to it, as a dialog. */
+  field?: ReactNode
 }) {
   const t = useT()
   const id = useId()
@@ -165,11 +167,11 @@ export function EntryList({
           {title}
         </Heading>
       )}
-      <div className="p-3">{field}</div>
+      {field !== undefined && <div className="p-3">{field}</div>}
       {entries.length === 0 ? (
-        empty !== undefined && <p className="border-t px-3 py-2.5 text-sm text-muted-foreground">{empty}</p>
+        empty !== undefined && <p className={cn('px-3 py-2.5 text-sm text-muted-foreground', field !== undefined && 'border-t')}>{empty}</p>
       ) : (
-        <ul className="flex flex-col divide-y border-t">
+        <ul className={cn('flex flex-col divide-y', field !== undefined && 'border-t')}>
           {entries.map((entry) => (
             <li key={entry.key} className="flex flex-col gap-1 px-3 py-2.5">
               <div className="flex items-center gap-3">

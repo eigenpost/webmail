@@ -5,6 +5,8 @@ import {
   ArchiveIcon,
   CheckCheckIcon,
   ArchiveRestoreIcon,
+  BellIcon,
+  BellOffIcon,
   FlagIcon,
   FlagOffIcon,
   FolderInputIcon,
@@ -73,6 +75,9 @@ export interface SelectionBarProps {
    * folder yet `destFolder` is empty and the action makes one. With `unavailableReason` it
    * shows disabled with that reason instead. */
   spam: { destFolder: string; kind: 'spam' | 'not_spam'; unavailableReason?: string } | null
+  /** Mute or Unmute for ticked conversations; `null` when no conversation is ticked. It lives in
+   * More at every width. */
+  mute?: { muted: boolean; run: () => void; unavailableReason?: string } | null
   moveDestinations: Folder[]
   handleBulkAction: (kind: BulkActionKind, destFolder?: string) => Promise<void>
   requestBulkAction: (kind: 'move' | 'delete', destFolder?: string) => void
@@ -87,6 +92,28 @@ export type SelectionActionsProps = Omit<
   SelectionBarProps,
   'allVisibleSelected' | 'someVisibleSelected' | 'onToggleSelectAllVisible' | 'onClear'
 >
+
+/** Mute or Unmute as a More item, after Flag; offline it shows the offline reason unless it has
+ * its own. */
+function useMuteAction({ mute }: SelectionActionsProps): FoldableAction | null {
+  const t = useT()
+  const offlineReason = useOfflineReason()
+  if (!mute) return null
+  return {
+    key: 'mute',
+    label: mute.muted ? t('list.actions.unmute') : t('list.actions.mute'),
+    icon: mute.muted ? <BellIcon /> : <BellOffIcon />,
+    run: mute.run,
+    unavailableReason: mute.unavailableReason ?? offlineReason,
+  }
+}
+
+/** `actions` with `extra` right after Flag. */
+function afterFlag(actions: FoldableAction[], extra: FoldableAction | null): FoldableAction[] {
+  if (extra === null) return actions
+  const flag = actions.findIndex((action) => action.key === 'flag')
+  return [...actions.slice(0, flag + 1), extra, ...actions.slice(flag + 1)]
+}
 
 /** A bulk action that folds into More when the bar is narrow: defined once, rendered
  * as an icon button when wide and as a menu item when narrow. */
@@ -165,10 +192,49 @@ export function SelectionBar(props: SelectionBarProps) {
   const t = useT()
   const offlineReason = useOfflineReason()
   const folding = useFoldingActions(props)
+  const mute = useMuteAction(props)
   const touch = useTouch()
 
   function moveTo(value: string) {
     requestBulkAction('move', value)
+  }
+
+  function moreItem(action: FoldableAction) {
+    return action.unavailableReason !== undefined ? (
+      <UnavailableMenuItem key={action.key} reason={action.unavailableReason} icon={action.icon}>
+        {action.label}
+      </UnavailableMenuItem>
+    ) : (
+      <DropdownMenuItem key={action.key} disabled={bulkPending} onClick={action.run}>
+        {action.icon}
+        {action.label}
+      </DropdownMenuItem>
+    )
+  }
+
+  /** More, shown with `className`: the narrow one holds what folded, the roomy one only Mute. */
+  function moreMenu(className: string, children: ReactNode) {
+    return (
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <DropdownMenuTrigger
+                render={
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={t('list.actions.more')} className={className} />
+                }
+              />
+            }
+          >
+            <MoreVerticalIcon />
+          </TooltipTrigger>
+          <TooltipContent>{t('list.actions.more')}</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-auto">
+          {children}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
   }
 
   const count = (
@@ -309,40 +375,11 @@ export function SelectionBar(props: SelectionBarProps) {
             </ToolbarIconButton>
           )
         )}
-        <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t('list.actions.more')}
-                      className={HIDDEN_WHEN_ROOMY}
-                    />
-                  }
-                />
-              }
-            >
-              <MoreVerticalIcon />
-            </TooltipTrigger>
-            <TooltipContent>{t('list.actions.more')}</TooltipContent>
-          </Tooltip>
-          <DropdownMenuContent align="end" className="w-auto">
-            {folding.map((action) =>
-              action.unavailableReason !== undefined ? (
-                <UnavailableMenuItem key={action.key} reason={action.unavailableReason} icon={action.icon}>
-                  {action.label}
-                </UnavailableMenuItem>
-              ) : (
-                <DropdownMenuItem key={action.key} disabled={bulkPending} onClick={action.run}>
-                  {action.icon}
-                  {action.label}
-                </DropdownMenuItem>
-              ),
-            )}
+        {mute && moreMenu(SHOWN_WHEN_ROOMY, moreItem(mute))}
+        {moreMenu(
+          HIDDEN_WHEN_ROOMY,
+          <>
+            {afterFlag(folding, mute).map(moreItem)}
             {moveDestinations.length > 0 && offlineReason !== undefined && (
               <UnavailableMenuItem reason={offlineReason} icon={<FolderInputIcon />}>
                 {t('list.actions.moveTo')}
@@ -367,8 +404,8 @@ export function SelectionBar(props: SelectionBarProps) {
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
             )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+          </>,
+        )}
       </div>
     </>
   )
@@ -393,6 +430,7 @@ export function SelectionBottomBar(props: SelectionActionsProps) {
   const t = useT()
   const offlineReason = useOfflineReason()
   const folding = useFoldingActions(props)
+  const mute = useMuteAction(props)
   const options = { disabled: bulkPending, unavailableReason: offlineReason }
 
   const actions: PaneAction[] = []
@@ -425,7 +463,10 @@ export function SelectionBottomBar(props: SelectionActionsProps) {
   const read = folding.find((action) => action.key === 'read')
   if (read) actions.push(asPane(read))
 
-  const marks = folding.filter((action) => action.key === 'flag').map(asPane)
+  const marks = afterFlag(
+    folding.filter((action) => action.key === 'flag'),
+    mute,
+  ).map(asPane)
   const filing: PaneAction[] = folding.filter((action) => action.key === 'spam').map(asPane)
   if (moveDestinations.length > 0) {
     filing.unshift({

@@ -45,6 +45,7 @@ import {
   folderIgnoresReadState,
   folderRole,
   inboxFolderName,
+  holdsSpam,
   junkFolderName,
 } from '@/lib/folder-role'
 import { rowKey } from '@/components/message-list/list-state'
@@ -312,17 +313,18 @@ export function MessageView({
   // In Trash a message can only come back or go for good: Restore, and Delete forever….
   const isViewingTrash = specialFolders?.trash != null && currentFolder === specialFolders.trash
 
-  // Spam / Not spam: only with a Spam folder; in Spam it is Not spam, back
+  // Spam / Not spam: only with a Spam folder; in Spam (or Rejects) it is Not spam, back
   // to Inbox.
   const spamFolder = junkFolderName(folders)
-  const isViewingSpam = spamFolder !== null && currentFolder === spamFolder
+  const isViewingSpam = holdsSpam(currentFolder, spamFolder, specialFolders)
   // In Spam without an Inbox, Not spam has nowhere to go: it shows, disabled, with why.
   const notSpamNoInbox = isViewingSpam && inboxFolderName(folders) === null
-  const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null =
-    spamFolder === null || notSpamNoInbox
-      ? null
-      : isViewingSpam
-        ? { destFolder: 'INBOX', kind: 'not_spam' }
+  const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null = notSpamNoInbox
+    ? null
+    : isViewingSpam
+      ? { destFolder: 'INBOX', kind: 'not_spam' }
+      : spamFolder === null
+        ? null
         : { destFolder: spamFolder, kind: 'spam' }
 
   /** Report spam with no Spam folder makes one first. */

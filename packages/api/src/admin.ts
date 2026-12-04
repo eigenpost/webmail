@@ -21,9 +21,13 @@ import type {
   BlocklistStatus,
   ClientSettings,
   DeliverabilityReports,
+  DkimKey,
+  DmarcReport,
   DomainChecks,
   DomainRecords,
   FinishedDelivery,
+  HoldRule,
+  HoldRuleFields,
   ImportJob,
   ImportProbe,
   ImportRequest,
@@ -38,10 +42,16 @@ import type {
   QueuedMessage,
   QueueAction,
   QueueActionResult,
+  ReportAddresses,
+  ReportKind,
+  ReportSummary,
+  TlsReport,
+  QueueHistoryFilters,
   ProviderSettings,
   ProviderTestResult,
   ServerEndpoint,
   SignInProvider,
+  SuppressedAddress,
 } from './types'
 import { DEFAULT_BASE_URL, authorizedFetch, throwApiError } from './core'
 import type { Invitation } from './auth'
@@ -142,6 +152,17 @@ export async function patchMailbox(address: string, limits: MailboxLimits, baseU
 export async function listMailboxSignIns(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminSignIn[]> {
   const response = await call(`/mailboxes/${part(address)}/sign-ins`, { method: 'GET' }, baseUrl)
   return (await response.json()) as AdminSignIn[]
+}
+
+/** GET /api/v1/admin/mailboxes/{address}/suppressed: addresses the mailbox's mail isn't sent to. */
+export async function listSuppressed(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<SuppressedAddress[]> {
+  const response = await call(`/mailboxes/${part(address)}/suppressed`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as SuppressedAddress[]
+}
+
+/** DELETE /api/v1/admin/mailboxes/{address}/suppressed/{suppressed}: mail to it is sent again. */
+export async function removeSuppressed(address: string, suppressed: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/mailboxes/${part(address)}/suppressed/${part(suppressed)}`, { method: 'DELETE' }, baseUrl)
 }
 
 /** POST /api/v1/admin/mailboxes with a password. */
@@ -348,10 +369,38 @@ export async function removeQueued(id: string, baseUrl: string = DEFAULT_BASE_UR
   await call(`/queue/${part(id)}`, { method: 'DELETE' }, baseUrl)
 }
 
-/** GET /api/v1/admin/queue/history?days=&domain=: finished deliveries, failed first; `days` 1–30. */
-export async function listQueueHistory(days: number, domain?: string, baseUrl: string = DEFAULT_BASE_URL): Promise<FinishedDelivery[]> {
-  const response = await call(`/queue/history${queryString({ days, domain })}`, { method: 'GET' }, baseUrl)
+/**
+ * GET /api/v1/admin/queue/history?days=&domain=&mailbox=&result=: finished deliveries, failed first;
+ * `days` 1–30. A mailbox not on this server is `400 invalid_request` with `field: "mailbox"`.
+ */
+export async function listQueueHistory(
+  days: number,
+  filters: QueueHistoryFilters = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<FinishedDelivery[]> {
+  const { domain, mailbox, result } = filters
+  const response = await call(`/queue/history${queryString({ days, domain, mailbox, result })}`, { method: 'GET' }, baseUrl)
   return (await response.json()) as FinishedDelivery[]
+}
+
+/** GET /api/v1/admin/queue/hold-rules: new mail that matches one waits in the queue, held. */
+export async function listHoldRules(baseUrl: string = DEFAULT_BASE_URL): Promise<HoldRule[]> {
+  const response = await call('/queue/hold-rules', { method: 'GET' }, baseUrl)
+  return (await response.json()) as HoldRule[]
+}
+
+/**
+ * POST /api/v1/admin/queue/hold-rules: an empty field matches anything, but not all three; that and a
+ * mailbox not on this server are `400 invalid_request` with `field: "mailbox"`.
+ */
+export async function addHoldRule(rule: HoldRuleFields, baseUrl: string = DEFAULT_BASE_URL): Promise<HoldRule> {
+  const response = await call('/queue/hold-rules', json('POST', rule), baseUrl)
+  return (await response.json()) as HoldRule
+}
+
+/** DELETE /api/v1/admin/queue/hold-rules/{id}: the messages it held stay held until released. */
+export async function removeHoldRule(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/queue/hold-rules/${part(id)}`, { method: 'DELETE' }, baseUrl)
 }
 
 /** GET /api/v1/admin/deliverability/blocklists. */
@@ -369,6 +418,71 @@ export async function getDeliverabilityReports(
   const response = await call(`/deliverability/reports?domain=${part(domain)}&days=${days}`, { method: 'GET' }, baseUrl)
   const body = (await response.json()) as Partial<DeliverabilityReports>
   return { dmarc: body.dmarc ?? [], tls: body.tls ?? [] }
+}
+
+/** GET /api/v1/admin/deliverability/reports/{kind}?domain=&days=: one domain's reports of a kind, newest first. */
+export async function listReports(
+  kind: ReportKind,
+  domain: string,
+  days: number = 30,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<ReportSummary[]> {
+  const response = await call(`/deliverability/reports/${kind}?domain=${part(domain)}&days=${days}`, { method: 'GET' }, baseUrl)
+  return ((await response.json()) as ReportSummary[] | null) ?? []
+}
+
+/** GET /api/v1/admin/deliverability/reports/dmarc/{domain}/{id}. Lists the server sent as null read as empty. */
+export async function getDmarcReport(domain: string, id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<DmarcReport> {
+  const response = await call(`/deliverability/reports/dmarc/${part(domain)}/${part(id)}`, { method: 'GET' }, baseUrl)
+  const report = (await response.json()) as DmarcReport
+  return {
+    ...report,
+    rows: (report.rows ?? []).map((row) => ({ ...row, dkim: row.dkim ?? [], spf: row.spf ?? [] })),
+  }
+}
+
+/** GET /api/v1/admin/deliverability/reports/tls/{domain}/{id}. Lists the server sent as null read as empty. */
+export async function getTlsReport(domain: string, id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<TlsReport> {
+  const response = await call(`/deliverability/reports/tls/${part(domain)}/${part(id)}`, { method: 'GET' }, baseUrl)
+  const report = (await response.json()) as TlsReport
+  return {
+    ...report,
+    policies: (report.policies ?? []).map((policy) => ({ ...policy, failures: policy.failures ?? [] })),
+  }
+}
+
+/** GET /api/v1/admin/domains/{domain}/report-addresses: where the domain's DMARC and TLS reports go. */
+export async function getReportAddresses(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<ReportAddresses> {
+  const response = await call(`/domains/${part(domain)}/report-addresses`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as ReportAddresses
+}
+
+/** PUT /api/v1/admin/domains/{domain}/report-addresses: both `""` turns that kind off. */
+export async function setReportAddresses(domain: string, addresses: ReportAddresses, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/domains/${part(domain)}/report-addresses`, json('PUT', addresses), baseUrl)
+}
+
+/** GET /api/v1/admin/domains/{domain}/dkim: the domain's signing keys. */
+export async function listDkimKeys(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<DkimKey[]> {
+  const response = await call(`/domains/${part(domain)}/dkim`, { method: 'GET' }, baseUrl)
+  const body = (await response.json()) as { keys: DkimKey[] | null }
+  return body.keys ?? []
+}
+
+/**
+ * POST /api/v1/admin/domains/{domain}/dkim/rotate: signs with the spare and adds a new one. `409
+ * spare_not_published` while the spare's record isn't seen yet, and for a domain with one key, which gets
+ * its spare first.
+ */
+export async function rotateDkim(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<DkimKey[]> {
+  const response = await call(`/domains/${part(domain)}/dkim/rotate`, { method: 'POST' }, baseUrl)
+  const body = (await response.json()) as { keys: DkimKey[] | null }
+  return body.keys ?? []
+}
+
+/** DELETE /api/v1/admin/domains/{domain}/dkim/{selector}: `409 signing_key` on the key that signs. */
+export async function removeDkimKey(domain: string, selector: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/domains/${part(domain)}/dkim/${part(selector)}`, { method: 'DELETE' }, baseUrl)
 }
 
 /** GET /api/v1/admin/overview: what needs attention, the counts and the mail server's version. */

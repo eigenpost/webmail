@@ -35,6 +35,8 @@ import {
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  BellIcon,
+  BellOffIcon,
   ExternalLinkIcon,
   FlagIcon,
   FlagOffIcon,
@@ -83,7 +85,7 @@ import { useNotify, useUndoKey, type NotifyInput } from '@imapio/ui/lib/notify'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
 import { useT } from '@/i18n'
-import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
+import { folderDisplayName, folderIgnoresReadState, folderRole, holdsSpam, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { decodeEncodedWords } from '@/lib/mime'
 import { baseSubject } from '@/lib/subject'
 import { cn } from '@imapio/ui/lib/utils'
@@ -160,8 +162,8 @@ export interface ConversationViewProps {
   onRestored?: (restored: { uid: number; newUid: number; uidValidity?: number }[]) => void
   /** One of its messages was moved alone, or came back: the list's row changes. */
   onMembersChanged?: () => void
-  /** Its read or flag state changed here; the list's row follows. */
-  onStateChanged?: (memberKeys: string[], state: { unread?: boolean; flagged?: boolean }) => void
+  /** Its read, flag or mute state changed here; the list's row follows. */
+  onStateChanged?: (memberKeys: string[], state: { unread?: boolean; flagged?: boolean; muted?: boolean }) => void
   onFoldersChanged?: () => void
   /** Mark as unread went through: the mailbox goes back to the list. */
   onMarkedUnread?: () => void
@@ -453,6 +455,10 @@ export function ConversationView({
   const slotKeys = slots.map((slot) => (slot.kind === 'fold' ? foldKey(slot.members) : memberKey(slot.member)))
   const anyUnread = members.some(isUnread)
   const anyFlagged = members.some((member) => member.flags.includes('\\Flagged'))
+  const anyMuted = members.some((member) => member.flags.includes('$Muted'))
+  // Mute is a keyword on the messages: a folder that can't keep keywords can't hold it.
+  const muteUnavailable =
+    folders?.find((candidate) => candidate.name === folder)?.keywords === false ? t('notices.unavailable.noKeywords') : undefined
   const inFolder = members.filter((member) => member.folder === folder)
   const messageIds = new Set(members.map((member) => normalizeId(member.messageId)).filter((id) => id !== ''))
   const showsReadState = !folderIgnoresReadState(folder, folders)
@@ -484,11 +490,12 @@ export function ConversationView({
     setConversation((previous) =>
       previous !== null && previous.key === now.key ? { ...previous, members: patch(previous.members) } : previous,
     )
-    const state: { unread?: boolean; flagged?: boolean } = {}
+    const state: { unread?: boolean; flagged?: boolean; muted?: boolean } = {}
     if (add.includes('\\Seen') || remove.includes('\\Seen')) state.unread = next.some(isUnread)
     if (add.includes('\\Flagged') || remove.includes('\\Flagged')) {
       state.flagged = next.some((member) => member.flags.includes('\\Flagged'))
     }
+    if (add.includes('$Muted') || remove.includes('$Muted')) state.muted = next.some((member) => member.flags.includes('$Muted'))
     onStateChanged?.(next.map(memberKey), state)
   }
 
@@ -768,6 +775,60 @@ export function ConversationView({
     }
   }
 
+  /** Mute or Unmute: `$Muted` on every member, Sent included. Shown at once; a failure puts
+   * back what didn't change and says so. */
+  async function setMuted(mute: boolean) {
+    const add = mute ? ['$Muted'] : []
+    const remove = mute ? [] : ['$Muted']
+    const keys = members.map(memberKey)
+    const before = new Set(members.filter((member) => member.flags.includes('$Muted')).map(memberKey))
+    const targets = members.map((member) => ({ folder: member.folder, uid: member.uid, uidValidity: member.uidValidity }))
+    if (targets.length === 0) return
+    applyFlags(keys, add, remove)
+    setActionPending(true)
+    const startedAt = Date.now()
+    /** Puts `missed` back as they were before. */
+    const revert = (missed: string[]) => {
+      const had = missed.filter((key) => before.has(key))
+      const hadNot = missed.filter((key) => !before.has(key))
+      if (had.length > 0) applyFlags(had, ['$Muted'], [])
+      if (hadNot.length > 0) applyFlags(hadNot, [], ['$Muted'])
+    }
+    try {
+      const { results } = await bulkMessageAction(accountId, { action: 'set_flags', targets, add, remove })
+      const failed = results.filter((r) => r.error !== null)
+      if (failed.some(isUidValidityChangedResult)) onUidValidityChanged?.()
+      if (failed.length > 0) {
+        revert(failed.map((r) => memberKey(r)))
+        report({ tone: 'danger', text: describeBulkFailures(mute ? 'flag' : 'unflag', failed.length), startedAt })
+      }
+    } catch (err) {
+      revert(keys)
+      report({ tone: 'danger', text: describeActionError(err), startedAt })
+      if (isUidValidityChanged(err)) onUidValidityChanged?.()
+    } finally {
+      setActionPending(false)
+    }
+  }
+
+  /** Reply and forward from a message of the conversation carry it, so compose can offer Send
+   * and archive. Not in Archive, where there is nowhere further to file it. */
+  function replyFromConversation(values: ComposeInitialValues) {
+    if (!onReply) return
+    if (alone || !known || values.origin === undefined || !specialFolders || isViewingArchive) {
+      onReply(values)
+      return
+    }
+    onReply({
+      ...values,
+      conversation: {
+        accountId,
+        folder,
+        members: members.map((member) => ({ folder: member.folder, uid: member.uid, uidValidity: member.uidValidity })),
+      },
+    })
+  }
+
   /** The folder for `role`, made first when the account has none; `null` once the
    * reason it couldn't be is shown. */
   async function folderFor(role: EnsurableRole, known: string | null | undefined): Promise<string | null> {
@@ -804,16 +865,17 @@ export function ConversationView({
     void deleteMembers(target)
   }
 
-  /** Spam / Not spam: only with a Spam folder; in Spam it is Not spam. */
+  /** Spam / Not spam: only with a Spam folder; in Spam (or Rejects) it is Not spam. */
   const spamFolder = junkFolderName(folders)
-  const isViewingSpam = spamFolder !== null && folder === spamFolder
+  const isViewingSpam = holdsSpam(folder, spamFolder, specialFolders)
   // In Spam without an Inbox, Not spam has nowhere to go: it shows, disabled, with why.
   const notSpamNoInbox = isViewingSpam && inboxFolderName(folders) === null
-  const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null =
-    spamFolder === null || notSpamNoInbox
-      ? null
-      : isViewingSpam
-        ? { destFolder: 'INBOX', kind: 'not_spam' }
+  const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null = notSpamNoInbox
+    ? null
+    : isViewingSpam
+      ? { destFolder: 'INBOX', kind: 'not_spam' }
+      : spamFolder === null
+        ? null
         : { destFolder: spamFolder, kind: 'spam' }
 
   /** Report spam with no Spam folder makes one first. */
@@ -928,6 +990,15 @@ export function ConversationView({
   const conversationDestinations = moveDestinations(folder)
   const conversationMore: PaneAction[][] = (
     [
+      [
+        paneCommand(
+          'mute',
+          anyMuted ? t('reading.actions.unmute') : t('reading.actions.mute'),
+          anyMuted ? <BellIcon /> : <BellOffIcon />,
+          () => void setMuted(!anyMuted),
+          { disabled: disabled || muteUnavailable !== undefined, unavailableReason: muteUnavailable },
+        ),
+      ],
       ...(conversationDestinations.length > 0
         ? [
             [
@@ -965,7 +1036,7 @@ export function ConversationView({
     bar: conversationBar,
     more: conversationMore,
     bottom: [...pick(['archive', 'markRead']), ...pick(['markUnread']).map((action) => ({ ...action, short: t('list.row.unread') }))],
-    bottomMore: [pick(['delete', 'move', 'flag', 'spam'])].filter((group) => group.length > 0),
+    bottomMore: [pick(['delete', 'move', 'flag', 'mute', 'spam'])].filter((group) => group.length > 0),
     keys: {
       archive: () => {
         if (acts) void archiveToggle()
@@ -1206,7 +1277,7 @@ export function ConversationView({
                       ownActions={memberActions(member)}
                       paneActions={paneActions}
                       onCollapse={several && key !== newestKey ? () => toggleMessage(key) : undefined}
-                      onReply={onReply}
+                      onReply={onReply && replyFromConversation}
                       report={report}
                       onLoaded={() => handleMessageLoaded(member)}
                       onNotFound={single?.onNotFound && (() => single.onNotFound?.(member.folder, member.uid))}

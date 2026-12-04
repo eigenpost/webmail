@@ -1,5 +1,5 @@
 // The signed-in user's mail accounts.
-import type { AccountConfigRequest, AccountListItem, AddAccountByEmailRequest } from './types'
+import type { AccountConfigRequest, AccountListItem, AddAccountByEmailRequest, JunkSettings } from './types'
 import { DEFAULT_BASE_URL, authorizedFetch, throwApiError } from './core'
 
 /**
@@ -138,6 +138,41 @@ export async function updateAccountPassword(
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * GET /api/v1/accounts/{accountID}/junk: the account's junk handling on the bundled mail server.
+ * Throws `ApiError` 409 `needs_bundled_server` for an account on any other server.
+ */
+export async function getJunkSettings(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<JunkSettings> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/junk`, {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as JunkSettings
+}
+
+/**
+ * PUT /api/v1/accounts/{accountID}/junk. Resolves on `204`. Throws `ApiError` 409
+ * `needs_bundled_server` for an account on any other server, 400 `invalid_request` with `field`.
+ */
+export async function putJunkSettings(
+  accountId: string,
+  settings: JunkSettings,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/junk`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
     },
     baseUrl,
   )

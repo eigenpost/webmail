@@ -2,8 +2,9 @@
  * The admin app's Domains page, the way into everything about one domain: every domain with how it
  * stands (from the stored check, filling in while the server checks), its mailboxes, brand, when it was
  * last checked and its catch-all. A domain opens its own pages under `/domains/:domain/` (Mailboxes,
- * Addresses, Import mail, Checks), with tabs between them. Its Checks page shows the stored result at
- * once with its age, what to fix with the records to set, and the settings a mail app needs. A domain
+ * Addresses, Import mail, Checks, Signing keys), with tabs between them. Its Checks page shows the stored
+ * result at once with its age, what to fix with the records to set, the settings a mail app needs and
+ * where its DMARC and TLS reports go. A domain
  * just added that a `servers` entry still sends to another server says so there, with the command that
  * removes the entry; the server answers that only when the domain is added.
  */
@@ -44,6 +45,7 @@ import {
 import { DataCell, DataRow, DataTable, Pager, RowMenu, SearchField, UnavailableItem } from '@/data-table'
 import { matches, usePaged } from '@/list-state'
 import { DomainHealth } from '@/sections/domain-health'
+import { ReportAddressesCard } from '@/sections/report-addresses'
 import { domainStatus, useDomainCheck } from '@/sections/domain-checks'
 import { adminErrorText, isNoServer, useAdminLoad } from '@/use-admin'
 import { DOMAIN_HOME, domainPath, useDomains, useRouteDomain } from '@/domains-state'
@@ -442,6 +444,7 @@ export function DomainChecksSection() {
       {routedElsewhere && <RoutedElsewhere domain={name} />}
       <DomainHealth domain={name} state={state} />
       <ClientSettings domain={name} />
+      <ReportAddressesCard domain={name} />
     </Page>
   )
 }

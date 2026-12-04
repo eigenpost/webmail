@@ -1,7 +1,7 @@
-/** Deliverability: blocklists, listed first; DMARC and TLS reports per sender, added up over every domain. */
+/** Deliverability: blocklists, listed first; every domain's DMARC and TLS reports, newest first. */
 import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getDeliverabilityReports, listBlocklists, listDomains } from '@imapio/api'
+import { listBlocklists, listDomains, listReports } from '@imapio/api'
 import { domain, renderPage } from '@/test-render'
 import { DeliverabilitySection } from '@/sections/deliverability-section'
 
@@ -12,7 +12,7 @@ beforeEach(() => {
   localStorage.clear()
   vi.mocked(listDomains).mockResolvedValue([domain('example.org'), domain('example.net')])
   vi.mocked(listBlocklists).mockResolvedValue([])
-  vi.mocked(getDeliverabilityReports).mockResolvedValue({ dmarc: [], tls: [] })
+  vi.mocked(listReports).mockResolvedValue([])
 })
 
 describe('Deliverability', () => {
@@ -35,15 +35,19 @@ describe('Deliverability', () => {
     expect(await screen.findByText('The mail server checks no blocklists')).toBeInTheDocument()
   })
 
-  it('adds up every domain’s reports per sender', async () => {
-    vi.mocked(getDeliverabilityReports).mockResolvedValue({ dmarc: [{ reporter: 'a.example.com', messages: 4, passed: 3, failed: 1 }], tls: [] })
+  it('lists every domain’s reports, newest first', async () => {
+    vi.mocked(listReports).mockImplementation(async (kind, domain) =>
+      kind === 'dmarc'
+        ? [{ id: `${domain}-1`, domain, reporter: 'a.example.com', start: domain === 'example.org' ? '2026-11-01T00:00:00Z' : '2026-11-02T00:00:00Z', end: domain === 'example.org' ? '2026-11-02T00:00:00Z' : '2026-11-03T00:00:00Z', passed: 3, failed: 1 }]
+        : [],
+    )
     renderPage(<DeliverabilitySection />, '/deliverability')
     const dmarc = await screen.findByRole('table', { name: 'DMARC reports, last 30 days' })
-    await waitFor(() => expect(getDeliverabilityReports).toHaveBeenCalledTimes(2))
-    const row = within(dmarc).getAllByRole('row')[1]!
-    // Messages, passed and failed, each the two domains' sum.
-    const counts = within(row).getAllByRole('cell').slice(1).map((cell) => cell.textContent?.replace(/\D/g, ''))
-    expect(counts).toEqual(['8', '6', '2'])
+    await waitFor(() => expect(listReports).toHaveBeenCalledTimes(4))
+    const rows = within(dmarc).getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('example.net')
+    expect(rows[1]).toHaveTextContent('example.org')
     expect(screen.getByText('No reports')).toBeInTheDocument()
   })
 })

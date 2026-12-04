@@ -5,6 +5,7 @@
   "notices.newMessages_other": "{{count}} new messages",
   "notices.unavailable.noInbox": "This account has no Inbox",
   "notices.unavailable.noFilters": "This account has no filters",
+  "notices.unavailable.noKeywords": "Not supported by this mail server",
   "notices.update.available": "Update available",
   "notices.update.reload": "Reload"
 }

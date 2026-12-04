@@ -29,6 +29,7 @@ vi.mock('@/lib/api', async () => {
     enrollTwoFactor: vi.fn(),
     getPasswordStatus: vi.fn(),
     getRecoveryAddress: vi.fn(),
+    listMySignIns: vi.fn().mockResolvedValue([]),
     getVerifyOptions: vi.fn(),
     regenerateRecoveryCodes: vi.fn(),
     sendVerificationCode: vi.fn(),

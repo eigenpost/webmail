@@ -1,10 +1,11 @@
 /**
- * Compose's Send, split: the button sends now, and the chevron beside it offers a time to send
- * later instead (Tomorrow morning, Monday morning, or a date and time picked in a dialog).
+ * Compose's Send, split: the button sends now, and the chevron beside it offers Send and archive
+ * for a reply or forward from a conversation, and a time to send later instead (Tomorrow
+ * morning, Monday morning, or a date and time picked in a dialog).
  * Times are the browser's local ones in the person's clock; the server gets the instant.
  */
 import { useId, useState, type SyntheticEvent } from 'react'
-import { CalendarClockIcon, CalendarDaysIcon, ChevronDownIcon, SendIcon, SunriseIcon } from 'lucide-react'
+import { ArchiveIcon, CalendarClockIcon, CalendarDaysIcon, ChevronDownIcon, SendIcon, SunriseIcon } from 'lucide-react'
 import { Button } from '@imapio/ui/components/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
 import {
@@ -34,6 +35,9 @@ export interface SendButtonProps {
    * reports its own failure. */
   scheduleUnavailable?: string
   onSchedule: (sendAt: Date) => void
+  /** Send, then archive the conversation answered; absent outside a conversation. Unavailable
+   * for the same reasons as a later time. */
+  onSendAndArchive?: () => void
 }
 
 /** The menu and dialog are portalled out of compose's header, but React still bubbles their
@@ -44,13 +48,15 @@ const keepInside = {
   onContextMenu: (event: SyntheticEvent) => event.stopPropagation(),
 }
 
-export function SendButton({ formId, busy, disabled, scheduleUnavailable, onSchedule }: SendButtonProps) {
+export function SendButton({ formId, busy, disabled, scheduleUnavailable, onSchedule, onSendAndArchive }: SendButtonProps) {
   const t = useT()
   const clock = useClock()
   // The quick times are worked out when the menu opens, not once per compose.
   const [now, setNow] = useState(() => new Date())
   const [picking, setPicking] = useState(false)
 
+  // With Send and archive in it, the menu is more than a time to send.
+  const menuLabel = onSendAndArchive ? t('compose.sendOptions') : t('compose.schedule.menu')
   const tomorrow = tomorrowMorning(now)
   const monday = mondayMorning(now)
   const quick = [
@@ -86,7 +92,7 @@ export function SendButton({ formId, busy, disabled, scheduleUnavailable, onSche
                   <Button
                     type="button"
                     size="sm"
-                    aria-label={t('compose.schedule.menu')}
+                    aria-label={menuLabel}
                     disabled={disabled}
                     // A hairline in the button's own colour keeps the two halves apart.
                     className="rounded-s-none rounded-e-full border-s-primary-foreground/25 px-2 pointer-coarse:h-11 pointer-coarse:min-w-11"
@@ -97,9 +103,24 @@ export function SendButton({ formId, busy, disabled, scheduleUnavailable, onSche
           >
             <ChevronDownIcon />
           </TooltipTrigger>
-          <TooltipContent>{t('compose.schedule.menu')}</TooltipContent>
+          <TooltipContent>{menuLabel}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end" className="w-auto min-w-56" {...keepInside}>
+          {onSendAndArchive && (
+            <>
+              {scheduleUnavailable !== undefined ? (
+                <UnavailableMenuItem reason={scheduleUnavailable} icon={<ArchiveIcon />}>
+                  {t('compose.sendAndArchive')}
+                </UnavailableMenuItem>
+              ) : (
+                <DropdownMenuItem onClick={onSendAndArchive}>
+                  <ArchiveIcon />
+                  {t('compose.sendAndArchive')}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+            </>
+          )}
           {scheduleUnavailable !== undefined ? (
             <>
               {quick.map((choice) => (

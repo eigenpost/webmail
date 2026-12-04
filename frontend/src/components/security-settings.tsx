@@ -5,6 +5,7 @@ import { Input } from '@imapio/ui/components/input'
 import { Label } from '@imapio/ui/components/label'
 import { Notice } from '@imapio/ui/components/notice'
 import { VerifyDialog, type VerifiedStep } from '@/components/verify-dialog'
+import { SignInsSection } from '@/components/sign-ins-section'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
@@ -95,6 +96,7 @@ export function SecuritySettings() {
         )}
         <TwoFactorRow />
       </ul>
+      <SignInsSection />
     </div>
   )
 }

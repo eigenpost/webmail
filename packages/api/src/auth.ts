@@ -3,6 +3,7 @@ import type {
   AuthOptions,
   LoginRequest,
   LoginResult,
+  MySignIn,
   ProviderIntent,
   ProviderMatch,
   RecoveryActionRow,
@@ -488,4 +489,23 @@ export async function listRecoveryActions(
   }
   const body = (await response.json()) as { actions: RecoveryActionRow[] }
   return body.actions
+}
+
+/** GET /api/v1/auth/sign-ins: this user's sign-ins of the last 30 days, newest first. */
+export async function listMySignIns(baseUrl: string = DEFAULT_BASE_URL): Promise<MySignIn[]> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/sign-ins`, { method: 'GET' }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MySignIn[]
+}
+
+/** POST /api/v1/auth/sessions/end-others: signs out every other session of this user; resolves with how many. */
+export async function endOtherSessions(baseUrl: string = DEFAULT_BASE_URL): Promise<number> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/sessions/end-others`, { method: 'POST' }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const body = (await response.json()) as { ended: number }
+  return body.ended
 }

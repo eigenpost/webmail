@@ -27,6 +27,7 @@ import {
   MoreHorizontalIcon,
   SendIcon,
   ShieldAlertIcon,
+  ShieldXIcon,
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react'
@@ -106,6 +107,7 @@ const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
   scheduled: CalendarClockIcon,
   trash: Trash2Icon,
   junk: ShieldAlertIcon,
+  rejects: ShieldXIcon,
   archive: ArchiveIcon,
 }
 
@@ -182,6 +184,7 @@ export function FolderList({
   // Unread counts off: no badge and no count in the name.
   const unreadCounts = usePreference('unreadCounts')
   const subscriptionKnown = menu?.subscriptionKnown === true
+  const rejects = menu?.specialFolders?.rejects ?? null
   // Hidden: one of the person's own the server says isn't subscribed.
   const hidden = (folder: Folder) =>
     subscriptionKnown && !folder.attributes.includes(SUBSCRIBED_ATTRIBUTE) && !isSystemFolder(folder, menu?.specialFolders ?? null)
@@ -226,7 +229,7 @@ export function FolderList({
           open={sheet?.open === true && sheetFolder !== undefined}
           onOpenChange={(open) => setSheet((current) => (current === null ? null : { ...current, open }))}
           groups={sheetFolder ? groupsFor(sheetFolder) : []}
-          title={sheetFolder ? folderDisplayName(sheetFolder.name, folderRole(sheetFolder.name, sheetFolder.attributes)) : undefined}
+          title={sheetFolder ? folderDisplayName(sheetFolder.name, folderRole(sheetFolder.name, sheetFolder.attributes, rejects)) : undefined}
         />
       </>
     ) : (
@@ -297,7 +300,7 @@ export function FolderList({
     <SidebarMenu aria-label={t('shell.folderList.label')}>
       {selectableFolders.map((folder) => {
         const isSelected = folder.name === selectedFolder
-        const role = folderRole(folder.name, folder.attributes)
+        const role = folderRole(folder.name, folder.attributes, rejects)
         const Icon = (role && ROLE_ICONS[role]) ?? FolderIcon
         // Drafts shows how many there are (they are never unread), as most mail apps do.
         const drafts = role === 'drafts'
@@ -308,7 +311,7 @@ export function FolderList({
         // A finger has no right-click and a long press is hard to discover, so touch gets a
         // visible button for the same actions. Not on the icon rail: there is no room beside the icon.
         const actionsButton = touch && !iconOnly && hasMenu(menuGroups)
-        const sortable = menu !== undefined && isOwnFolder(folder)
+        const sortable = menu !== undefined && isOwnFolder(folder, rejects)
         const overHere = over?.name === folder.name ? over : null
         return (
           <ActionMenu key={folder.name} groups={menuGroups}>

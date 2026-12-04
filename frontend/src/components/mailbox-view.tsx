@@ -479,11 +479,11 @@ function MailboxView({
   // judged by the result's own folder.
   const conversationsOn = usePreference('conversations')
   useWarmFolders(accountId, folders, conversationsOn)
-  const listGroups =conversationsOn && folderGroupsConversations(selectedFolder, folders)
+  const listGroups = conversationsOn && folderGroupsConversations(selectedFolder, folders, specialFolders?.rejects ?? null)
   const conversationPane =
     !searching
       ? listGroups
-      : conversationsOn && folderGroupsConversations(selectedMessage?.folder ?? selectedFolder, folders)
+      : conversationsOn && folderGroupsConversations(selectedMessage?.folder ?? selectedFolder, folders, specialFolders?.rejects ?? null)
   // Bumped on live changes to the open folder: the open conversation fetches its members again.
   const [conversationRefresh, setConversationRefresh] = useState(0)
   const refreshConversation = () => {
@@ -1463,7 +1463,7 @@ function MailboxView({
       hasPrevious: previous !== undefined,
       hasNext: next !== undefined,
     }
-    if (conversationsOn && folderGroupsConversations(row.folder, folders)) {
+    if (conversationsOn && folderGroupsConversations(row.folder, folders, specialFolders?.rejects ?? null)) {
       return (
         <ConversationView
           accountId={accountId}
@@ -1991,6 +1991,10 @@ function MailboxView({
                         onRequestClose={() => requestCloseSession(session.id)}
                         onDiscard={discardDraft}
                         onReopenDraft={reopenScheduledDraft}
+                        onArchived={(memberKeys) => {
+                          handleConversationMoved(memberKeys)
+                          refetchFolders()
+                        }}
                         initialValues={session.initialValues}
                         chrome={chrome}
                         onSummaryChange={(next) =>

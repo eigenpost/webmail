@@ -25,6 +25,7 @@ import { ActionsSettingsSection } from '@/components/actions-settings-section'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { AutoReplySettingsSection } from '@/components/auto-reply-settings-section'
 import { FilterSettingsSection } from '@/components/filter-settings-section'
+import { JunkSettingsSection } from '@/components/junk-settings-section'
 import { AccountSettingsSection } from '@/components/account-settings-section'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
@@ -43,7 +44,7 @@ type SettingsTab =
   | 'appearance'
   | 'reading'
   | 'actions'
-  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'contacts' | 'trusted-senders' | 'security' | 'assistants'
+  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'junk' | 'folders' | 'notifications' | 'contacts' | 'trusted-senders' | 'security' | 'assistants'
 
 type SettingsGroup = 'mail' | 'people' | 'account' | 'app'
 
@@ -76,6 +77,7 @@ export function SettingsView() {
     { id: 'signatures', label: 'settings.section.signatures', group: 'mail' },
     { id: 'auto-reply', label: 'settings.section.autoReply', group: 'mail' },
     { id: 'filters', label: 'settings.section.filters', group: 'mail' },
+    { id: 'junk', label: 'settings.section.junk', group: 'mail' },
     { id: 'folders', label: 'settings.section.folders', group: 'mail' },
     { id: 'notifications', label: 'settings.section.notifications', group: 'app' },
     { id: 'contacts', label: 'settings.section.contacts', group: 'people' },
@@ -145,6 +147,7 @@ export function SettingsView() {
       {tab === 'signatures' && <SignaturesSettingsSection />}
       {tab === 'auto-reply' && <AutoReplySettingsSection />}
       {tab === 'filters' && <FilterSettingsSection />}
+      {tab === 'junk' && <JunkSettingsSection />}
       {tab === 'folders' && <FolderSettingsSection />}
       {tab === 'notifications' && <NotificationSettingsSection />}
       {tab === 'contacts' && <ContactsSettingsSection />}

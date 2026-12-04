@@ -407,6 +407,7 @@ describe('conversation rows', () => {
         participants: [{ name: 'Bob', address: 'bob@example.com' }],
         unread: false,
         flagged: false,
+        muted: false,
         hasAttachments: false,
         members,
         ...extra,

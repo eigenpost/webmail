@@ -1,34 +1,56 @@
 /**
  * The admin app's Outgoing mail page: the messages waiting to leave, to retry now, hold, release or
- * remove, one at a time or ticked together; below, the deliveries that finished in the last days,
- * failed ones first with the reason. The mail server's reasons are put in plain words where they are
- * known.
+ * remove, one at a time or ticked together; the rules that hold new mail as it is queued; below, the
+ * deliveries that finished in the last days, failed ones first with the reason, narrowed to a mailbox or
+ * a result. The mail server's reasons are put in plain words where they are known.
  */
-import { useCallback, useState } from 'react'
+import { useCallback, useId, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
-import { listQueue, listQueueHistory, queueAction, removeQueued, retryQueued, setQueuedHeld } from '@imapio/api'
-import type { FinishedDelivery, QueueAction, QueuedMessage } from '@imapio/api/types'
+import { PauseIcon } from 'lucide-react'
+import {
+  ApiError,
+  addHoldRule,
+  listHoldRules,
+  listMailboxes,
+  listQueue,
+  listQueueHistory,
+  queueAction,
+  removeHoldRule,
+  removeQueued,
+  retryQueued,
+  setQueuedHeld,
+} from '@imapio/api'
+import type { FinishedDelivery, HistoryResult, HoldRule, HoldRuleFields, QueueAction, QueuedMessage } from '@imapio/api/types'
 import { formatFullDate, formatSendTime } from '@imapio/i18n/format-date'
 import { Button } from '@imapio/ui/components/button'
 import { Checkbox } from '@imapio/ui/components/checkbox'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@imapio/ui/components/dropdown-menu'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
 import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useNotify } from '@imapio/ui/lib/notify'
 import {
   AdminListSkeleton,
   AdminLoadError,
+  CancelButton,
   ConfirmDialog,
   EmptyLine,
   Page,
   PageHeader,
+  SearchableSelect,
   SectionHeading,
   Segmented,
   StatusBadge,
   Time,
 } from '@/sections/admin-shared'
+import { EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
 import { BulkBar, DataCell, DataRow, DataTable, Pager, RefreshButton, RowMenu, SearchField, SelectAll } from '@/data-table'
 import { matches, usePaged, useSelection } from '@/list-state'
-import { adminErrorText, useAdminLoad } from '@/use-admin'
+import { adminErrorText, useAdminLoad, type Loaded } from '@/use-admin'
+import { useDomains } from '@/domains-state'
 import { useOfflineReason } from '@/offline'
 import { formatCount, formatSize } from '@/format'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
@@ -74,13 +96,34 @@ function Subject({ text }: { text: string }) {
 
 export function OutgoingSection() {
   const t = useT()
+  const mailboxes = useInstallMailboxes()
   return (
     <Page width="wide">
       <PageHeader title={t('admin.section.outgoing')} lead={t('admin.outgoing.lead')} />
       <Queue />
-      <History />
+      <HoldRules mailboxes={mailboxes} />
+      <History mailboxes={mailboxes} />
     </Page>
   )
+}
+
+/** Every mailbox on the install, across its domains, for the pickers on this page. */
+function useInstallMailboxes(): Loaded<string[]> {
+  const domains = useDomains()
+  const key = (domains.data ?? []).map((domain) => domain.domain).join(',')
+  const load = useCallback(
+    () =>
+      Promise.all(key.split(',').map((domain) => listMailboxes(domain))).then((lists) =>
+        lists
+          .flat()
+          .map((mailbox) => mailbox.address)
+          .sort((a, b) => a.localeCompare(b)),
+      ),
+    [key],
+  )
+  // No domains yet means no mailboxes to ask for.
+  const none = useCallback(() => Promise.resolve<string[]>([]), [])
+  return useAdminLoad(domains.data === null ? null : key === '' ? none : load)
 }
 
 const QUEUE_COLUMNS = '@3xl:grid-cols-[1.25rem_minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_7rem_2.25rem]'
@@ -288,20 +331,253 @@ function QueueRow({
   )
 }
 
+/** The rule in words: its mailbox, the domain mail is from, the domain it goes to; the first leads. */
+function ruleParts(rule: HoldRule, t: Translate): string[] {
+  const parts: string[] = []
+  if (rule.mailbox) parts.push(rule.mailbox)
+  if (rule.senderDomain) parts.push(t('admin.outgoing.holdFrom', { domain: rule.senderDomain }))
+  if (rule.recipientDomain) parts.push(t('admin.outgoing.holdTo', { domain: rule.recipientDomain }))
+  return parts
+}
+
+function HoldRules({ mailboxes }: { mailboxes: Loaded<string[]> }) {
+  const t = useT()
+  const notify = useNotify()
+  const offlineReason = useOfflineReason()
+  const load = useCallback(() => listHoldRules(), [])
+  const rules = useAdminLoad(load)
+  const [adding, setAdding] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const entries = (rules.data ?? []).map((rule): ListEntry => {
+    const [first = '', ...rest] = ruleParts(rule, t)
+    return {
+      key: rule.id,
+      label: [first, ...rest].join(', '),
+      // An address reads left to right in every language; "From example.com" follows the page.
+      name: rule.mailbox ? <EntryName match={first} /> : first,
+      detail: rest.length > 0 ? rest.join(' · ') : undefined,
+      icon: PauseIcon,
+    }
+  })
+
+  async function remove(id: string) {
+    const startedAt = Date.now()
+    setBusy(true)
+    try {
+      await removeHoldRule(id)
+    } catch (err) {
+      notify({ tone: 'danger', text: adminErrorText(err, 'admin.outgoing.holdRuleRemoveFailed'), startedAt })
+    } finally {
+      setBusy(false)
+      rules.reload()
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="outgoing-hold-rules">
+      <SectionHeading id="outgoing-hold-rules" title={t('admin.outgoing.holdRules')} count={rules.data !== null ? formatCount(rules.data.length) : undefined}>
+        <UnavailableIf reason={offlineReason}>
+          <Button type="button" variant="outline" size="sm" onClick={() => setAdding(true)}>
+            {t('admin.outgoing.addHoldRule')}
+          </Button>
+        </UnavailableIf>
+      </SectionHeading>
+      {rules.error !== null && <AdminLoadError error={rules.error} fallback="admin.outgoing.holdRulesFailed" onRetry={rules.reload} />}
+      {rules.data === null && rules.error === null && <AdminListSkeleton rows={2} />}
+      {rules.data !== null && rules.data.length === 0 && <EmptyLine>{t('admin.access.list.empty')}</EmptyLine>}
+      {rules.data !== null && rules.data.length > 0 && (
+        <EntryList
+          title={t('admin.outgoing.holdRules')}
+          labelledBy="outgoing-hold-rules"
+          entries={entries}
+          disabled={busy || offlineReason !== undefined}
+          onRemove={(id) => void remove(id)}
+        />
+      )}
+      <HoldRuleDialog open={adding} mailboxes={mailboxes} onClose={() => setAdding(false)} onAdded={rules.reload} />
+    </section>
+  )
+}
+
+// Not an address, so it can't clash with a mailbox.
+const ANY_MAILBOX = '*'
+
+type RuleField = keyof HoldRuleFields
+
+function HoldRuleDialog({
+  open,
+  mailboxes,
+  onClose,
+  onAdded,
+}: {
+  open: boolean
+  mailboxes: Loaded<string[]>
+  onClose: () => void
+  onAdded: () => void
+}) {
+  const t = useT()
+  const id = useId()
+  const [mailbox, setMailbox] = useState('')
+  const [senderDomain, setSenderDomain] = useState('')
+  const [recipientDomain, setRecipientDomain] = useState('')
+  const [busy, setBusy] = useState(false)
+  // A refusal of one field shows under it; anything else above the fields.
+  const [error, setError] = useState<{ field: RuleField | null; text: string } | null>(null)
+
+  const choices = [
+    { value: ANY_MAILBOX, label: t('admin.outgoing.anyMailbox') },
+    ...(mailboxes.data ?? []).map((address) => ({ value: address, label: address })),
+  ]
+
+  function reset() {
+    setMailbox('')
+    setSenderDomain('')
+    setRecipientDomain('')
+    setError(null)
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const rule: HoldRuleFields = { mailbox, senderDomain: senderDomain.trim().toLowerCase(), recipientDomain: recipientDomain.trim().toLowerCase() }
+    if (!rule.mailbox && !rule.senderDomain && !rule.recipientDomain) {
+      setError({ field: null, text: t('admin.outgoing.holdRuleNeedsOne') })
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await addHoldRule(rule)
+      reset()
+      onClose()
+      onAdded()
+    } catch (err) {
+      const field = err instanceof ApiError && (err.field === 'mailbox' || err.field === 'senderDomain' || err.field === 'recipientDomain') ? err.field : null
+      setError({ field, text: adminErrorText(err, 'admin.outgoing.holdRuleAddFailed') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const fieldError = (field: RuleField) =>
+    error?.field === field ? (
+      <p id={`${id}-${field}-error`} role="alert" className="text-sm text-destructive">
+        {error.text}
+      </p>
+    ) : null
+  const describedBy = (field: RuleField) => (error?.field === field ? `${id}-${field}-error` : undefined)
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) {
+          reset()
+          onClose()
+        }
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t('admin.outgoing.addHoldRuleTitle')}</DialogTitle>
+        </DialogHeader>
+        {error !== null && error.field === null && (
+          <Notice tone="danger">{error.text}</Notice>
+        )}
+        <form id={`${id}-form`} className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-mailbox`}>{t('admin.outgoing.holdMailbox')}</Label>
+            <SearchableSelect
+              id={`${id}-mailbox`}
+              choices={choices}
+              value={mailbox || ANY_MAILBOX}
+              disabled={busy}
+              searchLabel={t('admin.mailboxes.search')}
+              noMatch={t('admin.noMatch')}
+              onChange={(value) => {
+                setMailbox(value === ANY_MAILBOX ? '' : value)
+                setError(null)
+              }}
+            />
+            {mailboxes.error !== null && <p className="text-sm text-destructive">{adminErrorText(mailboxes.error, 'admin.mailboxes.loadFailed')}</p>}
+            {fieldError('mailbox')}
+          </div>
+          {(['senderDomain', 'recipientDomain'] as const).map((field) => (
+            <div key={field} className="flex flex-col gap-1.5">
+              <Label htmlFor={`${id}-${field}`}>{t(`admin.outgoing.${field}`)}</Label>
+              <Input
+                id={`${id}-${field}`}
+                dir="ltr"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t('admin.outgoing.anyDomain')}
+                value={field === 'senderDomain' ? senderDomain : recipientDomain}
+                disabled={busy}
+                aria-invalid={error?.field === field}
+                aria-describedby={describedBy(field)}
+                onChange={(event) => {
+                  if (field === 'senderDomain') setSenderDomain(event.target.value)
+                  else setRecipientDomain(event.target.value)
+                  setError(null)
+                }}
+              />
+              {fieldError(field)}
+            </div>
+          ))}
+        </form>
+        <DialogFooter>
+          <CancelButton disabled={busy} />
+          <Button type="submit" form={`${id}-form`} disabled={busy}>
+            {t('admin.outgoing.addHoldRuleSubmit')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 const DAY_CHOICES = [1, 7, 30] as const
+const RESULT_CHOICES: readonly HistoryResult[] = ['all', 'delivered', 'failed']
 const HISTORY_COLUMNS = '@3xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1.6fr)_8rem]'
 
-function History() {
+function History({ mailboxes }: { mailboxes: Loaded<string[]> }) {
   const t = useT()
   const [params, setParams] = useSearchParams()
   const asked = Number(params.get('days'))
   const days = DAY_CHOICES.find((value) => value === asked) ?? 7
+  const mailbox = params.get('mailbox') ?? ''
+  const result = RESULT_CHOICES.find((value) => value === params.get('result')) ?? 'all'
   const [search, setSearch] = useState('')
-  const load = useCallback(() => listQueueHistory(days), [days])
+  const load = useCallback(
+    () => listQueueHistory(days, { ...(mailbox ? { mailbox } : {}), ...(result !== 'all' ? { result } : {}) }),
+    [days, mailbox, result],
+  )
   const { data, error, reload } = useAdminLoad(load)
   const rows = (data ?? []).filter((delivery) => matches(search, delivery.to, delivery.from, delivery.subject))
-  const { page, pager } = usePaged(rows, `${days}|${search}`)
+  const { page, pager } = usePaged(rows, `${days}|${mailbox}|${result}|${search}`)
   const failed = (data ?? []).filter((delivery) => !delivery.delivered).length
+  const narrowed = search !== '' || mailbox !== '' || result !== 'all'
+
+  /** One filter into the address, its default left out so a plain link stays plain. */
+  function setParam(name: string, value: string, fallback: string) {
+    setParams((previous) => {
+      const next = new URLSearchParams(previous)
+      if (value === fallback) next.delete(name)
+      else next.set(name, value)
+      return next
+    })
+  }
+
+  // A mailbox in the address that isn't on the list (gone, or typed) still shows as chosen.
+  const known = mailboxes.data ?? []
+  const mailboxChoices = [
+    { value: ANY_MAILBOX, label: t('admin.outgoing.allMailboxes') },
+    ...(mailbox !== '' && !known.includes(mailbox) ? [mailbox] : []).concat(known).map((address) => ({ value: address, label: address })),
+  ]
+  const resultChoices = RESULT_CHOICES.map((value) => ({
+    value,
+    label: value === 'all' ? t('admin.outgoing.allResults') : value === 'delivered' ? t('admin.outgoing.delivered') : t('admin.outgoing.failed'),
+  }))
 
   return (
     <section className="mt-4 flex flex-col gap-3" aria-labelledby="outgoing-history">
@@ -312,23 +588,47 @@ function History() {
       />
       <div className="flex flex-wrap items-center gap-2">
         <SearchField label={t('admin.outgoing.search')} value={search} onChange={setSearch} />
+        <div className="w-full sm:w-64">
+          <SearchableSelect
+            label={t('admin.outgoing.filterMailbox')}
+            choices={mailboxChoices}
+            value={mailbox || ANY_MAILBOX}
+            disabled={mailboxes.data === null && mailbox === ''}
+            searchLabel={t('admin.mailboxes.search')}
+            noMatch={t('admin.noMatch')}
+            onChange={(value) => setParam('mailbox', value === ANY_MAILBOX ? '' : value, '')}
+          />
+        </div>
+        <Select
+          value={result}
+          items={resultChoices}
+          onValueChange={(value) => {
+            const picked = RESULT_CHOICES.find((choice) => choice === value)
+            if (picked !== undefined) setParam('result', picked, 'all')
+          }}
+        >
+          <SelectTrigger aria-label={t('admin.outgoing.result')} className="w-full sm:w-40">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {resultChoices.map((choice) => (
+              <SelectItem key={choice.value} value={choice.value}>
+                {choice.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Segmented
           label={t('admin.outgoing.period')}
           value={days}
           options={DAY_CHOICES.map((value) => ({ value, label: t('admin.outgoing.days', { count: value }) }))}
-          onChange={(value) =>
-            setParams((previous) => {
-              const next = new URLSearchParams(previous)
-              if (value === 7) next.delete('days')
-              else next.set('days', String(value))
-              return next
-            })
-          }
+          onChange={(value) => setParam('days', String(value), '7')}
         />
+        {mailboxes.error !== null && <p className="text-xs text-destructive">{adminErrorText(mailboxes.error, 'admin.mailboxes.loadFailed')}</p>}
       </div>
       {error !== null && <AdminLoadError error={error} fallback="admin.outgoing.historyFailed" onRetry={reload} />}
       {data === null && error === null && <AdminListSkeleton rows={3} />}
-      {data !== null && rows.length === 0 && <EmptyLine>{search ? t('admin.noMatch') : t('admin.outgoing.noneFinished')}</EmptyLine>}
+      {data !== null && rows.length === 0 && <EmptyLine>{narrowed ? t('admin.noMatch') : t('admin.outgoing.noneFinished')}</EmptyLine>}
       {rows.length > 0 && (
         <>
           <DataTable

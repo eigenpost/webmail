@@ -48,7 +48,7 @@ export function isSystemFolder(folder: Folder, specialFolders: SpecialFolders | 
   const role = folderRole(folder.name, folder.attributes)
   if (role !== null && SYSTEM_ROLES.has(role)) return true
   if (!specialFolders) return false
-  return folder.name === specialFolders.trash || folder.name === specialFolders.archive
+  return folder.name === specialFolders.trash || folder.name === specialFolders.archive || folder.name === specialFolders.rejects
 }
 
 export function folderLabel(folder: Folder): string {
@@ -112,7 +112,7 @@ export function folderMenuGroups(
   const { order } = dialogs
   const moveTargets = own ? dialogs.moveTargets(folder) : []
   const subscribed = folder.attributes.includes(SUBSCRIBED_ATTRIBUTE)
-  const place = isOwnFolder(folder) ? order.own.indexOf(folder.name) : -1
+  const place = isOwnFolder(folder, specialFolders?.rejects ?? null) ? order.own.indexOf(folder.name) : -1
   // Sent and Drafts hold the person's own mail: read or unread means nothing there.
   const readable = markAllRead !== undefined && !ignoresReadState(folderRole(folder.name, folder.attributes))
   return [
@@ -235,7 +235,7 @@ export function useFolderDialogs({
 }): FolderDialogs {
   const t = useT()
   const formId = useId()
-  const order = useFolderOrder(accountId, folders)
+  const order = useFolderOrder(accountId, folders, specialFolders?.rejects ?? null)
   const notify = useContext(NotifyContext)
   const [createOpen, setCreateOpen] = useState(false)
   // Where New folder puts it: null is the top level.

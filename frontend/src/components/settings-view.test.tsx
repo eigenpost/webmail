@@ -210,6 +210,7 @@ describe('SettingsView routes', () => {
       'Signatures',
       'Auto-reply',
       'Filters',
+      'Junk',
       'Folders',
       'Notifications',
       'Contacts',

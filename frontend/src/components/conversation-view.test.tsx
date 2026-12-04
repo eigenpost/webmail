@@ -715,7 +715,7 @@ describe('ConversationView bars', () => {
 
       fireEvent.click(within(bottomBar()).getByRole('button', { name: 'More' }))
       const menu = await screen.findByRole('menu')
-      expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Delete', 'Move to', 'Flag', 'Report spam'])
+      expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Delete', 'Move to', 'Flag', 'Mute', 'Report spam'])
     })
 
     it("headers keep only More, as a single message's; an earlier message's Reply is in its More", async () => {

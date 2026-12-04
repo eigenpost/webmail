@@ -42,12 +42,13 @@ const MAX_NOTIFY_FOLDERS = 100
 /** Folders that only show mail kept in other folders. */
 const COLLECTIONS = new Set(['\\all', '\\flagged', '\\important'])
 
-/** Folders whose mail never notifies, and folders that can't hold mail. */
-function offered(folder: Folder): boolean {
+/** Folders whose mail never notifies, and folders that can't hold mail. `rejects` is the
+ * server's Rejects folder, which never notifies, as Spam. */
+function offered(folder: Folder, rejects: string | null): boolean {
   const attributes = folder.attributes.map((a) => a.toLowerCase())
   if (attributes.some((a) => a === '\\noselect' || a === '\\nonexistent' || COLLECTIONS.has(a))) return false
-  const role = folderRole(folder.name, folder.attributes)
-  return role !== 'junk' && role !== 'trash' && role !== 'sent' && role !== 'drafts' && role !== 'scheduled'
+  const role = folderRole(folder.name, folder.attributes, rejects)
+  return role !== 'junk' && role !== 'rejects' && role !== 'trash' && role !== 'sent' && role !== 'drafts' && role !== 'scheduled'
 }
 
 function sameFolder(a: string, b: string): boolean {
@@ -232,9 +233,15 @@ function AccountNotifications({ account }: { account: AccountListItem }) {
   const t = useT()
   const { preferences, setNotifyFolders } = usePreferences()
   const labelId = useId()
-  const { data: folders, error, refetch } = useFolders(account.id)
+  const { data: folders, specialFolders, error, refetch } = useFolders(account.id)
   const notified = notifyFoldersOf(preferences, account.id)
-  const choices = folders ? sortFolders(folders.filter(offered), folderOrderOf(preferences, account.id)) : null
+  const rejects = specialFolders?.rejects ?? null
+  const choices = folders
+    ? sortFolders(
+        folders.filter((folder) => offered(folder, rejects)),
+        folderOrderOf(preferences, account.id),
+      )
+    : null
   const isNotified = (name: string) => notified.some((n) => sameFolder(n, name))
   const atLimit = choices !== null && choices.filter((f) => isNotified(f.name)).length >= MAX_NOTIFY_FOLDERS
   const address = account.address ?? account.imapUsername

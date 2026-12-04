@@ -167,7 +167,8 @@ export function useFolders(accountId: string): UseFoldersResult {
 
   const preferences = useContext(PreferencesContext)
   const order = preferences && accountId ? folderOrderOf(preferences.preferences, accountId) : null
-  const ordered = useMemo(() => (data === null ? null : sortFolders(data, order)), [data, order])
+  const rejects = specialFolders?.rejects ?? null
+  const ordered = useMemo(() => (data === null ? null : sortFolders(data, order, rejects)), [data, order, rejects])
 
   if (!accountId) {
     return {

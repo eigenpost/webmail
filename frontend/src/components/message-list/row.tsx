@@ -3,6 +3,7 @@ import type React from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArchiveIcon,
+  BellOffIcon,
   CheckIcon,
   FlagIcon,
   FlagOffIcon,
@@ -155,6 +156,7 @@ export function MessageRow({
   const isAnswered = flags.includes('\\answered')
   // Imapio sets `$Forwarded`; other clients use either keyword.
   const isForwarded = flags.includes('$forwarded') || flags.includes('forwarded')
+  const isMuted = conversation ? conversation.muted : flags.includes('$muted')
   const recipients = showsRecipients && !conversation ? recipientsOf(message) : null
   // Who the row is about, for its initials: the sender, or the first recipient.
   const person = recipients ? recipients[0] : message.envelope.from[0]
@@ -640,6 +642,9 @@ export function MessageRow({
               )}
               {isForwarded && (
                 <ForwardIcon role="img" aria-label={t('list.row.forwarded')} className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+              )}
+              {isMuted && (
+                <BellOffIcon role="img" aria-label={t('list.row.muted')} className="size-3.5 shrink-0 text-muted-foreground" />
               )}
               {dateLabel && (
                 // Under the hover buttons: hidden, so it never shows through them.

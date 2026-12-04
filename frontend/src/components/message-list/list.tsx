@@ -34,6 +34,8 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowUpIcon,
+  BellIcon,
+  BellOffIcon,
   CloudOffIcon,
   ExternalLinkIcon,
   FlagIcon,
@@ -147,6 +149,10 @@ export interface MessageListBodyProps {
   /** A right-click on a ticked row: the selection's actions. */
   selectionMenu: RowMenuAction[]
   onToggleFlag: (message: MessageSummary, messageFolder: string, isSearchRow: boolean) => Promise<void>
+  /** Mutes or unmutes a conversation row. */
+  onToggleMute: (message: MessageSummary, rowFolder: string) => void
+  /** Why Mute can't be used in the folder shown (it holds no keywords); `undefined` when it can. */
+  muteUnavailableReason?: string
   onMove: (
     message: MessageSummary,
     messageFolder: string,
@@ -191,6 +197,8 @@ export function MessageListBody({
   onRowAction,
   onToggleRead,
   onToggleFlag,
+  onToggleMute,
+  muteUnavailableReason,
   spamKind,
   onRowDragStart,
   onRowDragEnd,
@@ -509,6 +517,16 @@ export function MessageListBody({
       icon: flagged ? <FlagOffIcon /> : <FlagIcon />,
       run: () => void onToggleFlag(message, rowFolder, isSearchRow),
     })
+    if (conversation && !isSearchRow) {
+      actions.push({
+        id: 'mute',
+        group: 2,
+        label: conversation.muted ? t('list.actions.unmute') : t('list.actions.mute'),
+        icon: conversation.muted ? <BellIcon /> : <BellOffIcon />,
+        run: () => onToggleMute(message, rowFolder),
+        unavailableReason: muteUnavailableReason,
+      })
+    }
     if (destinations.length > 0) {
       actions.push({
         id: 'move',

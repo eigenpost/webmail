@@ -20,10 +20,11 @@ export interface FolderOrder {
   rename: (from: string, to: string) => void
 }
 
-/** `folders` as shown (sorted); without a `PreferencesProvider` nothing is saved. */
-export function useFolderOrder(accountId: string, folders: Folder[] | null): FolderOrder {
+/** `folders` as shown (sorted), `rejects` the server's Rejects folder (never the person's own);
+ * without a `PreferencesProvider` nothing is saved. */
+export function useFolderOrder(accountId: string, folders: Folder[] | null, rejects: string | null = null): FolderOrder {
   const preferences = useContext(PreferencesContext)
-  const own = (folders ?? []).filter(isOwnFolder).map((folder) => folder.name)
+  const own = (folders ?? []).filter((folder) => isOwnFolder(folder, rejects)).map((folder) => folder.name)
 
   // The whole current list is written each time, which also drops folders that are gone.
   function save(names: string[]) {
