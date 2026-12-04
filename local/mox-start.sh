@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts the local mox (compose.yaml). On the first start it writes mox's configuration the way the
-# install does: example.test with its postmaster, two DKIM keys, certificates from the local CA, and
+# install does: example.test with its postmaster, two DKIM keys, certificates from the local CA, calendars
+# over CalDAV, and
 # the dev admin password `moxadmin` (backend/dev-mox-admin-password), and the postmaster mailbox's
 # dev password `testpass`, as Greenmail's test account has.
 set -eu
@@ -50,6 +51,8 @@ ${T}${T}AutoconfigHTTPS:
 ${T}${T}${T}Enabled: true
 ${T}${T}MTASTSHTTPS:
 ${T}${T}${T}Enabled: true
+${T}${T}CalDAVHTTPS:
+${T}${T}${T}Enabled: true
 ${T}${T}WebserverHTTP:
 ${T}${T}${T}Enabled: true
 ${T}${T}WebserverHTTPS:
@@ -71,6 +74,9 @@ ${T}${T}${T}Enabled: true
 ${T}${T}${T}Port: 1080
 ${T}${T}${T}Path: /account/
 ${T}${T}AdminHTTP:
+${T}${T}${T}Enabled: true
+${T}${T}${T}Port: 1080
+${T}${T}CalDAVHTTP:
 ${T}${T}${T}Enabled: true
 ${T}${T}${T}Port: 1080
 Postmaster:
@@ -130,6 +136,19 @@ ${T}${T}${T}NeutralMailboxRegexp: ^(inbox|neutral|postmaster|dmarc|tlsrpt|reject
 EOF
 	printf 'moxadmin' | mox -config "$CONF/mox.conf" setadminpassword
 	printf 'testpass' | mox -config "$CONF/mox.conf" setaccountpassword "$POSTMASTER"
+fi
+
+# A configuration written before calendars gets CalDAV: over HTTPS for phones on the public listener,
+# and over plain HTTP on the internal one, where the webmail reaches it.
+if ! grep -q CalDAVHTTPS "$CONF/mox.conf"; then
+	awk -v T="$T" '
+		{ print }
+		$0 == T "public:" { listener = "public" }
+		$0 == T "internal:" { listener = "internal" }
+		listener == "public" && $0 == T T "MTASTSHTTPS:" { getline; print; print T T "CalDAVHTTPS:"; print T T T "Enabled: true" }
+		listener == "internal" && $0 == T T "AdminHTTP:" { getline; print; getline; print; print T T "CalDAVHTTP:"; print T T T "Enabled: true"; print T T T "Port: 1080" }
+	' "$CONF/mox.conf" >"$CONF/mox.conf.new"
+	mv "$CONF/mox.conf.new" "$CONF/mox.conf"
 fi
 
 # mox runs as its own user and rewrites domains.conf when the dashboard changes it.

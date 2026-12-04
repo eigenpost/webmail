@@ -110,12 +110,25 @@ down)
 	$COMPOSE down
 	backend_with imapio.dev.yaml
 	;;
+caldav-check)
+	# An independent CalDAV client against mox: on the internal listener, as the webmail reaches it, and
+	# over HTTPS on the public one from /.well-known/caldav, as a phone does.
+	check() {
+		docker run --rm --network "$1" ${2:+--add-host "$2"} -v "$PWD/local/caldav-check.py:/check.py:ro" \
+			-v "$PWD/$LOCAL/ca/roots.pem:/roots.pem:ro" -e CALDAV_CA=/roots.pem python:3.12-slim \
+			sh -c "pip install --quiet --disable-pip-version-check --root-user-action=ignore caldav==1.4.0 icalendar==5.0.13 && python /check.py $3 postmaster@example.test testpass"
+	}
+	say "internal listener"
+	check imapio "" "http://$HOST:1080/dav/cal/"
+	say "public listener, from /.well-known/caldav"
+	check imapio-local_internet "$HOST:192.0.2.10" "https://$HOST/.well-known/caldav"
+	;;
 reset)
 	$COMPOSE down --volumes
 	rm -rf "$LOCAL"
 	backend_with imapio.dev.yaml
 	;;
 *)
-	die "usage: local.sh up|dns|down|reset"
+	die "usage: local.sh up|dns|down|reset|caldav-check"
 	;;
 esac

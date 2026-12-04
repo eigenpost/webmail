@@ -1,6 +1,6 @@
 GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume create imapio-go-build >/dev/null
 
-.PHONY: hooks up down db-down local-up local-dns local-down local-reset logs seed new-mail dev-backend dev-frontend build build-backend build-frontend \
+.PHONY: hooks up down db-down local-up local-dns local-down local-reset local-caldav-check logs seed new-mail dev-backend dev-frontend build build-backend build-frontend \
         mox-image test test-backend test-frontend test-integration test-image test-providers check-refs scan-history keys-init keys-add keys-rotate keys-retire lint lint-backend lint-frontend \
         walk-setup walk-setup-down access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
 
@@ -58,8 +58,9 @@ db-down:
 # A pretend internet beside the dev stack (local/compose.yaml): mox in real mode at mail.example.test,
 # its DNS and a test CA, so the dashboard's domain checks pass. Needs `make up`; points the dev backend at
 # that mox until local-down (or the next `make up`). local-dns writes the zones again after a domain is
-# added or a key rotated; local-reset also forgets mox's mail and configuration.
-local-up local-dns local-down local-reset:
+# added or a key rotated; local-reset also forgets mox's mail and configuration. local-caldav-check runs
+# an independent CalDAV client against its calendars.
+local-up local-dns local-down local-reset local-caldav-check:
 	local/local.sh $(subst local-,,$@)
 
 # make logs STACK=frontend (default: backend)
