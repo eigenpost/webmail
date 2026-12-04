@@ -82,6 +82,8 @@ export interface MessageSummary {
   previewPending?: boolean
   /** On a draft an assistant connection wrote: that connection. `null` or absent otherwise. */
   madeBy?: MadeBy | null
+  /** A calendar invitation, reply or cancellation the message carries; `null` or absent otherwise. */
+  invitation?: Invitation | null
 }
 
 /** The assistant connection that wrote a draft. */
@@ -266,6 +268,14 @@ export type ApiErrorCode =
   // Contacts
   | 'contact_exists'
   | 'contacts_unavailable'
+  // Calendar
+  | 'calendar_unavailable'
+  | 'event_changed'
+  | 'last_calendar'
+  | 'calendar_read_only'
+  | 'no_calendar_server'
+  | 'invitation_outdated'
+  | 'invalid_invitation'
   // Mail, folder, send, draft and Sieve routes
   | 'bad_request'
   | 'invalid_request'
@@ -369,6 +379,8 @@ export interface ApiErrorBody {
   stage?: SystemMailTestStage
   /** On `external_account_off`: the external service turned off for adding. */
   service?: string
+  /** On `event_changed`: the server's newer copy. */
+  event?: CalendarEvent
 }
 
 /** Mirrors the send request shape (docs/api/compose-and-drafts.md#send). */
@@ -1725,4 +1737,110 @@ export interface ImportJob {
   mailboxes: ImportMailbox[]
   /** Every mailbox given a new password, for the administrator to set or invite. */
   resetPasswords: string[]
+}
+
+/** One of an account's calendars (docs/api/calendar.md). `id` is opaque, one path segment. */
+export interface Calendar {
+  id: string
+  accountId: string
+  name: string
+  /** `#rrggbb`, lower-cased. */
+  color: string
+  readOnly: boolean
+}
+
+/** `GET /api/v1/accounts/{id}/calendars`. */
+export type CalendarsResponse =
+  | { available: true; calendars: Calendar[] }
+  | { available: false; reason: 'no_calendar_server' }
+
+export type AttendeeStatus = 'needs_action' | 'accepted' | 'tentative' | 'declined'
+
+export interface Attendee {
+  address: string
+  name: string
+  status: AttendeeStatus
+}
+
+export interface CalendarPerson {
+  address: string
+  name: string
+}
+
+/** How an event repeats; `custom` is a rule Imapio shows but can't edit, kept as it is on save. */
+export type Repeat =
+  | {
+      freq: 'daily' | 'weekly' | 'monthly' | 'yearly'
+      interval: number
+      /** `YYYY-MM-DD`. At most one of `until` and `count`. */
+      until?: string
+      count?: number
+    }
+  | { custom: true }
+
+/** One occurrence of an event, as drawn. Timed events carry RFC 3339 UTC times; all-day ones
+ * `YYYY-MM-DD` with `end` exclusive. */
+export interface CalendarEvent {
+  calendarId: string
+  /** Opaque, one path segment, shared by every occurrence of the event. */
+  eventId: string
+  etag: string
+  /** The occurrence's original start for a repeating event; `null` for a single one. */
+  occurrence: string | null
+  title: string
+  start: string
+  end: string
+  allDay: boolean
+  /** IANA zone; `null` for floating and all-day events. */
+  timeZone: string | null
+  location: string
+  notes: string
+  reminderMinutes: number | null
+  repeat: Repeat | null
+  attendees: Attendee[]
+  organizer: CalendarPerson | null
+  /** The account's own answer when someone else organises the event. */
+  myStatus: AttendeeStatus | null
+}
+
+/** The body of event create and change. */
+export interface CalendarEventInput {
+  calendarId: string
+  title: string
+  start: string
+  end: string
+  allDay: boolean
+  timeZone: string | null
+  location: string
+  notes: string
+  reminderMinutes: number | null
+  repeat: Repeat | null
+  attendees: { address: string; name: string }[]
+}
+
+/** Which occurrences a change or delete covers. */
+export interface EventScope {
+  scope: 'this' | 'all'
+  /** Required with `scope: 'this'`. */
+  occurrence?: string
+}
+
+/** A calendar message's `invitation` (docs/api/messages.md#invitations). */
+export interface Invitation {
+  method: 'request' | 'reply' | 'cancel'
+  uid: string
+  title: string
+  start: string
+  end: string
+  allDay: boolean
+  occurrence: string | null
+  organizer: CalendarPerson | null
+  from: string
+  /** Own answer on a request, the sender's on a reply, `null` on a cancel. */
+  status: AttendeeStatus | null
+  inCalendar: boolean
+  calendarId: string | null
+  eventId: string | null
+  /** The calendar holds a newer version; answering is refused. */
+  outdated: boolean
 }

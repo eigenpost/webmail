@@ -124,9 +124,58 @@ The message's headers and its parts, without the bodies. Never sets `\Seen`. `ui
 - **`filename`** is decoded (RFC 2047/2231); a missing name is omitted.
 - **`senderVerified`**: `true` when the account's own mail server confirmed the sender
   ([vectors](#test-vectors-sender-verification)); omitted otherwise.
+- **`invitation`**: when the message carries a calendar invitation, reply or cancellation (a `text/calendar` part
+  with a `METHOD`), what it says and where it stands in the person's calendars; `null` otherwise. See
+  [Invitations](#invitations).
 
 **Errors**: `404 not_found`, `409 uid_validity_changed`, `400 bad_request` for a non-numeric `uid` or
 `uidValidity`.
+
+## Invitations
+
+The `invitation` on a message's structure:
+
+```json
+{"method": "request", "uid": "…", "title": "Planning", "start": "2026-05-12T13:00:00Z",
+ "end": "2026-05-12T14:00:00Z", "allDay": false, "occurrence": null,
+ "organizer": {"address": "bob@example.org", "name": "Bob"}, "from": "bob@example.org",
+ "status": "needs_action", "inCalendar": false, "calendarId": null, "eventId": null, "outdated": false}
+```
+
+- `method` is `request`, `reply` or `cancel`. Other methods (`publish`, `counter` and so on) give `null`.
+- `start`, `end`, `allDay` and `occurrence` follow the [Event](calendar.md#event)'s rules; `occurrence` names the one
+  occurrence a message is about, `null` for the whole event.
+- `status`: for a `request`, the person's own answer as their calendar holds it (`needs_action` when the event isn't
+  in it); for a `reply`, the sender's answer in the message; for a `cancel`, `null`.
+- `inCalendar` with `calendarId` and `eventId` say whether and where the event (by `UID`) is in one of the account's
+  calendars.
+- `outdated` is `true` when the calendar holds a newer version of the event than the message (a later `SEQUENCE`);
+  answering is then refused.
+- An account without a calendar server still gets `invitation`, with `inCalendar: false`; answering or applying it
+  is `409 no_calendar_server`.
+
+### Answer
+
+`POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/invitation` with
+`{"answer": "accepted|tentative|declined", "calendarId": "…"}` → `200 {"invitation": …}`
+
+Writes the event with that answer into `calendarId` (or where it already is), then mails the organiser a `REPLY`
+through the account's normal send. Answering again changes the answer and mails a new `REPLY`. A declined event stays
+in the calendar, marked declined.
+
+### Apply
+
+`POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/invitation/apply` → `200 {"invitation": …}`
+
+- For a `reply`: records the sender's answer on the event's attendee.
+- For a `cancel`: removes the event, or the occurrence it names.
+- For a `request` from an organiser updating an event already in the calendar: writes the new version, keeping the
+  person's answer.
+
+**Errors** (both): `404 not_found` for the message, or when applying to an event in no calendar;
+`409 invitation_outdated` when `outdated`; `409 no_calendar_server`; `409 calendar_read_only`;
+`422 invalid_invitation` when the message has no invitation or the answer doesn't fit its method;
+`502 calendar_unavailable`.
 
 ## Parts
 

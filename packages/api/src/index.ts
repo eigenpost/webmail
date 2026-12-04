@@ -153,6 +153,18 @@ export {
   exportContacts,
 } from './contacts'
 export {
+  listCalendars,
+  createCalendar,
+  updateCalendar,
+  deleteCalendar,
+  listEvents,
+  createEvent,
+  updateEvent,
+  deleteEvent,
+  answerInvitation,
+  applyInvitation,
+} from './calendar'
+export {
   getPushKey,
   putPushDevice,
   deletePushDevice,

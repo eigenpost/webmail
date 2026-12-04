@@ -78,6 +78,8 @@ default:                       # optional; used when no servers entry matches
   form ([accounts.md](accounts.md#list-accounts)).
 - An entry may also name its address book (`contacts`) and the authserv-id its server writes in
   `Authentication-Results` (`authservId`), which decides [`senderVerified`](messages.md#test-vectors-sender-verification).
+  It may name its calendar server too (`calendars: {type: caldav, url: "https://mail.example.com/dav/cal/"}`), see
+  [Calendar discovery](#calendar-discovery).
 
 ### The bundled mail server
 
@@ -91,6 +93,7 @@ bundled:
   sieve: {host: "mail.example.com", port: 4190, tls: "starttls"}  # optional: its ManageSieve
   admin: "http://mail.example.com:1080/admin/"   # mox's admin interface, on the private network only
   adminPasswordFile: mox-admin-password          # beside the operator file, or an absolute path
+  calendars: "http://mail.example.com:1080/dav/cal/"  # optional: its CalDAV listener; default: admin's origin + /dav/cal/
 ```
 
 `imap`, `smtp`, `admin` and `adminPasswordFile` are required once the block is there; `sieve` is optional and
@@ -170,6 +173,30 @@ Credentials are the IMAP login: discovered settings store no username or secret 
 update covers Sieve too. Discovery has a 3 s limit and runs whenever an account without Sieve settings is used: at
 sign-in, add-account and its first Sieve request (before answering `sieve_not_configured`). It runs at most once an hour
 per account and never fails a sign-in.
+
+### Calendar discovery
+
+An account's CalDAV server is, in order:
+
+1. its `servers` entry's `calendars.url`;
+2. for a domain on the bundled server, `bundled.calendars` (by default the `admin` URL's scheme and host with
+   `/dav/cal/`);
+3. `https://<IMAP host>/.well-known/caldav`, following redirects on the same host only;
+4. otherwise none: `GET .../calendars` answers `available: false, reason: no_calendar_server`.
+
+Sign-in is the IMAP login and stored password. Discovery has a 3 s limit, and its result (a server and the calendar
+home, or none) is kept in memory per account for an hour; a `calendar_unavailable` answer drops it. Discovery connects
+only to public addresses, except the hosts the config names.
+
+### Test vectors: calendar discovery
+
+| Config | Account | CalDAV server |
+|---|---|---|
+| `servers` entry for `example.com` with `calendars.url: https://cal.example.com/dav/` | `alice@example.com` | `https://cal.example.com/dav/` |
+| `bundled.admin: http://mail.example.com:1080/admin/`, no `bundled.calendars`; the bundled server serves `example.org` | `bob@example.org` | `http://mail.example.com:1080/dav/cal/` |
+| `bundled.calendars: http://mox:1080/dav/cal/`; serves `example.org` | `bob@example.org` | `http://mox:1080/dav/cal/` |
+| No entry; IMAP host `imap.example.net` answers `/.well-known/caldav` with 308 to `/dav/` | `carol@example.net` | `https://imap.example.net/dav/` |
+| No entry; the well-known address answers 404 | `dave@example.net` | none |
 
 ## Limits
 

@@ -1,7 +1,7 @@
 // The shared request path: base URL, errors, the in-memory access token and its refresh, and the
 // reporters that tell the app when Imapio or a mail server stops answering.
 import { getLanguage, SOURCE_LANGUAGE, t, type TranslationKey } from '@imapio/i18n'
-import type { ApiErrorBody, ApiErrorCode, MailServerPart, ProviderProblem, SessionResponse, SystemMailTestStage } from './types'
+import type { ApiErrorBody, ApiErrorCode, CalendarEvent, MailServerPart, ProviderProblem, SessionResponse, SystemMailTestStage } from './types'
 
 export const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
 
@@ -25,6 +25,8 @@ export class ApiError extends Error {
   readonly stage: SystemMailTestStage | undefined
   /** On `external_account_off`, the external service turned off for adding (`google`, `yahoo`…). */
   readonly service: string | undefined
+  /** On `event_changed`, the server's newer copy. */
+  readonly event: CalendarEvent | undefined
 
   constructor({
     status,
@@ -38,6 +40,7 @@ export class ApiError extends Error {
     which,
     stage,
     service,
+    event,
   }: {
     status: number
     code: ApiErrorCode | undefined
@@ -50,6 +53,7 @@ export class ApiError extends Error {
     which?: MailServerPart
     stage?: SystemMailTestStage
     service?: string
+    event?: CalendarEvent
   }) {
     super(message)
     this.name = 'ApiError'
@@ -63,6 +67,7 @@ export class ApiError extends Error {
     this.which = which
     this.stage = stage
     this.service = service
+    this.event = event
   }
 }
 
@@ -454,6 +459,7 @@ export async function throwApiError(response: Response): Promise<never> {
       which: parsed.which === 'imap' || parsed.which === 'smtp' || parsed.which === 'sieve' ? parsed.which : undefined,
       stage: parsed.stage === 'connect' || parsed.stage === 'tls' || parsed.stage === 'auth' || parsed.stage === 'send' ? parsed.stage : undefined,
       service: typeof parsed.service === 'string' ? parsed.service : undefined,
+      event: parsed.error === 'event_changed' && typeof parsed.event === 'object' && parsed.event !== null ? parsed.event : undefined,
     })
   }
 

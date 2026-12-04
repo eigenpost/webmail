@@ -2,7 +2,7 @@
 
 Every error body is `{"error": "<code>", "message": "<text>"}`. Some add fields: `field` (the request field a
 validation error is about), `rejected` (`send_rejected`), `signInAt` (`wrong_address`), `id`
-(`contact_exists`). `Retry-After` accompanies every `429`.
+(`contact_exists`), `event` (`event_changed`). `Retry-After` accompanies every `429`.
 
 `message` is for logs and display. Clients branch on `error`; the frontend shows its own translation of the
 code where it has one, else `message`.
@@ -102,6 +102,18 @@ The sign-in routes outside `/api/v1` answer in OAuth's own `{error, error_descri
 [assistants.md](assistants.md#signing-in-from-a-web-assistant). Tool refusals on `/mcp` are listed in
 [mcp.md](mcp.md#refusal-reasons).
 
+## Calendar
+
+| Code | Status | When |
+|---|---|---|
+| `calendar_unavailable` | 502 | The calendar server can't be reached |
+| `event_changed` | 409 | The event changed on the server since it was loaded; carries `event`, the server's copy |
+| `last_calendar` | 409 | Deleting an account's last writable calendar |
+| `calendar_read_only` | 409 | Writing to a calendar the server keeps read-only |
+| `no_calendar_server` | 409 | Answering an invitation on an account without a calendar server |
+| `invitation_outdated` | 409 | Answering or applying an invitation the calendar already holds a newer version of |
+| `invalid_invitation` | 422 | The message has no invitation, or the request doesn't fit its method |
+
 ## Contacts and push
 
 | Code | Status | When |
@@ -134,6 +146,9 @@ The fixed messages, by code:
 | `invalid_account` | by its cause: did not respond / sign-in failed / not supported / `Refused by the mail server` |
 | `send_rejected` | `Refused by the mail server`; `rejected` keeps the addresses, each reason `Refused by the mail server` (also in a partly delivered send's `rejected`) |
 | `sieve_not_configured` | `No filter server for this account` |
+| `calendar_read_only` | `This calendar can't be changed` |
+| `event_changed` | `The event changed elsewhere` |
+| `last_calendar` | `An account keeps at least one calendar` |
 | bulk per-target `error` | `uid_validity_changed: …`, `already_there`, else one of the messages above |
 | `sentCopyError` | `Sent, but not saved to Sent` |
 | any 5xx | generic, as before (`writeJSON`) |

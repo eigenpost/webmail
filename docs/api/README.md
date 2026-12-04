@@ -19,6 +19,7 @@ the app manifest, icons) are in [pages-and-branding.md](pages-and-branding.md).
 | [compose-and-drafts.md](compose-and-drafts.md) | Sending, drafts, replies and forwards, inline pictures, kept attachments, signatures, address suggestions |
 | [scheduled-send.md](scheduled-send.md) | Messages sent later |
 | [contacts.md](contacts.md) | The address book |
+| [calendar.md](calendar.md) | Calendars and events on the account's CalDAV server, and the invitations mail carries |
 | [filters-and-auto-reply.md](filters-and-auto-reply.md) | Sieve scripts, filter rules, auto-reply |
 | [live-and-notifications.md](live-and-notifications.md) | The folder event stream, server state, the new-mail stream, Web Push |
 | [preferences.md](preferences.md) | The preferences document, its fields, languages |
