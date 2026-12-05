@@ -148,8 +148,8 @@ export function CalendarProvider({ remind, children }: { remind: boolean; childr
   return (
     <SheetContext value={sheet}>
       <CalendarContext value={value}>
-        {userId !== null && <AccountsWatcher key={userId} onAccounts={setAccountList} />}
-        {userId !== null && remind && <Reminders key={userId} />}
+        {userId !== null && <AccountsWatcher key={`accounts-${userId}`} onAccounts={setAccountList} />}
+        {userId !== null && remind && <Reminders key={`reminders-${userId}`} />}
         {children}
         {editor !== null && <EventEditor request={editor} onClose={() => setEditor(null)} />}
       </CalendarContext>
