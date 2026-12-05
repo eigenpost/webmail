@@ -47,7 +47,7 @@ import {
   preferenceOf,
   type NotifyDetail,
 } from '@/lib/preferences'
-import { readInboxUnread, showTabTotal, subscribeInboxUnread } from '@/lib/tab-badge'
+import { readInboxUnread, setInboxUnread, showTabTotal, subscribeInboxUnread } from '@/lib/tab-badge'
 
 const LOCK_NAME = 'imapio-notifier'
 const CHANNEL_NAME = 'imapio-notifier'
@@ -516,5 +516,11 @@ export function useNotifier(userId: string): void {
   useEffect(() => {
     showTabTotal(shown)
   }, [shown, shownBrand])
-  useEffect(() => () => showTabTotal(0), [])
+  useEffect(
+    () => () => {
+      setInboxUnread(0)
+      showTabTotal(0)
+    },
+    [],
+  )
 }

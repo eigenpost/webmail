@@ -507,10 +507,11 @@ function MailboxView({
   const inboxFolder = folders?.find((f) => f.name.toLowerCase() === 'inbox')
   // The tab's count when notifications are off; with them on, the notifier counts every account.
   const inboxUnseen = inboxFolder?.unseen ?? 0
+  // Kept when the mail screen gives way to the full calendar, so the tab's count doesn't drop out;
+  // the notifier clears it when the person signs out.
   useEffect(() => {
     setInboxUnread(inboxUnseen)
   }, [inboxUnseen])
-  useEffect(() => () => setInboxUnread(0), [])
 
   // A draft opened from Drafts opens compose instead of the reading pane.
   // Its UID changes with every save, so the URL goes back to the folder.
