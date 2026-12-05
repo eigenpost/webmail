@@ -67,6 +67,9 @@ services:
   # localhost or an IP, so its host name becomes the service's, as the install
   # makes it the mail host's. ManageSieve is on its usual 4190, without TLS like
   # IMAP; the Sieve and auto-reply tests run against it as against Dovecot.
+  # CalDAV is on the plain HTTP port with the web interfaces, at /dav/cal/, as the
+  # install puts it on the internal listener; the calendar tests run against it
+  # as against Stalwart.
   mox:
     # Imapio's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
     image: ${IMAPIO_MOX_IMAGE:-imapio-mox:sieve}
@@ -75,7 +78,7 @@ services:
       - >-
         mox localserve -dir /mox/localserve -ip 0.0.0.0 -initonly &&
         sed -i 's/^Hostname: localhost$$/Hostname: mox/' /mox/localserve/mox.conf &&
-        sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\t\tNoRequireSTARTTLS: true\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
+        sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\t\tNoRequireSTARTTLS: true\n\t\tCalDAVHTTP:\n\t\t\tEnabled: true\n\t\t\tPort: 1080\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
         exec mox localserve -dir /mox/localserve
     tmpfs: [/mox]
     healthcheck:
