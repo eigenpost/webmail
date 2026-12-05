@@ -5,7 +5,7 @@
  * address, and the sheet is as it was.
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from 'lucide-react'
 import type { CalendarEventInput } from '@imapio/api/types'
 import {
@@ -39,6 +39,7 @@ import {
   addMonths,
   firstDayOfWeek,
   monthGrid,
+  parseDayKey,
   startOfDay,
   startOfMonth,
   weekDays,
@@ -117,8 +118,11 @@ function CalendarScreen() {
   const phone = layoutMode === 'phone'
   const view = preferenceOf(preferences, 'calendarView')
   const now = useMinute()
-  const [anchor, setAnchor] = useState(() => startOfDay(new Date()))
-  const [miniMonth, setMiniMonth] = useState(() => startOfMonth(new Date()))
+  // `?day=YYYY-MM-DD` opens on that day (an invitation's "Open in calendar"); else today.
+  const [searchParams] = useSearchParams()
+  const [firstShown] = useState(() => parseDayKey(searchParams.get('day') ?? '') ?? new Date())
+  const [anchor, setAnchor] = useState(() => startOfDay(firstShown))
+  const [miniMonth, setMiniMonth] = useState(() => startOfMonth(firstShown))
   const [moving, setMoving] = useState<{ event: AccountEvent; start: Date; end: Date } | null>(null)
   const firstDay = firstDayOfWeek(formatLocale())
   const createReason = useCreateReason()

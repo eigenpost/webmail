@@ -91,3 +91,20 @@ export function formatFullDay(date: Date): string {
 export function formatShortDate(date: Date): string {
   return formatter({ day: 'numeric', month: 'short', year: 'numeric' }).format(date)
 }
+
+/** "Tue 12 May, 13:00 – 14:00", an event's days and times on one line; all-day as its days, `end`
+ * being the day after the last. With the year outside this one. */
+export function formatEventWhen(start: Date, end: Date, allDay: boolean, clock?: Clock, now: Date = new Date()): string {
+  const day: Intl.DateTimeFormatOptions = {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(start.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  }
+  if (allDay) {
+    const last = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1)
+    return last <= start ? formatter(day).format(start) : formatter(day).formatRange(start, last)
+  }
+  if (end <= start) return formatter({ ...day, ...timeOptions(formatLocale(), clock) }).format(start)
+  return formatter({ ...day, ...timeOptions(formatLocale(), clock) }).formatRange(start, end)
+}

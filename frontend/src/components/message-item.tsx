@@ -26,6 +26,8 @@ export interface MessageItemProps {
   onCollapse?: () => void
   /** A bar between the header and the body (a scheduled message's). */
   notice?: ReactNode
+  /** The calendar invitation the message carries, between the header and the body. */
+  invitation?: ReactNode
   /** A hairline under the header (a message read alone). */
   divided?: boolean
   /** What R, A and F answer, among several open messages: marked at the header's edge as the list
@@ -47,6 +49,7 @@ export function MessageItem({
   menu,
   onCollapse,
   notice,
+  invitation,
   divided = true,
   target = false,
   foldQuote = false,
@@ -102,6 +105,7 @@ export function MessageItem({
         </div>
       </ActionMenu>
       {notice}
+      {invitation}
       <MessageBody content={content} foldQuote={foldQuote} />
     </article>
   )

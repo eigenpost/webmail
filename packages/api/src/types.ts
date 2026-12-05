@@ -82,8 +82,6 @@ export interface MessageSummary {
   previewPending?: boolean
   /** On a draft an assistant connection wrote: that connection. `null` or absent otherwise. */
   madeBy?: MadeBy | null
-  /** A calendar invitation, reply or cancellation the message carries; `null` or absent otherwise. */
-  invitation?: Invitation | null
 }
 
 /** The assistant connection that wrote a draft. */
@@ -751,6 +749,8 @@ export interface MessagePart {
 export interface MessageStructure {
   /** The receiving server confirmed the sender's domain; absent means no. */
   senderVerified?: boolean
+  /** A calendar invitation, reply or cancellation the message carries; `null` otherwise. */
+  invitation?: Invitation | null
   headers: MessageStructureHeaders
   size: number
   /** Path of the text body to show, if any. */

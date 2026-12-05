@@ -6,7 +6,7 @@
  * Backspace in an empty field removes the last chip. The field reports its value as one
  * address list (chips, then any text not yet a chip), as compose sends it.
  */
-import { useMemo, useRef, useState, type Ref } from 'react'
+import { useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
 import { CopyIcon, PencilIcon, UserPlusIcon, XIcon } from 'lucide-react'
 import { ActionMenu } from '@/components/action-menu'
@@ -31,6 +31,10 @@ export interface AddressFieldProps {
   /** With these, a contacts button at the end of the field; `label` names it. */
   contacts?: Contact[]
   label?: string
+  /** Something shown before a chip's name (a guest's answer in the event editor). */
+  chipStart?: (chip: Address) => ReactNode
+  /** A chip's tooltip; its address by default. */
+  chipTitle?: (chip: Address) => string
 }
 
 const sameAddress = (a: Address, b: Address) => a.email.toLowerCase() === b.email.toLowerCase()
@@ -50,6 +54,8 @@ export function AddressField({
   className,
   contacts,
   label,
+  chipStart,
+  chipTitle,
 }: AddressFieldProps) {
   const t = useT()
   const addContact = useAddContact()
@@ -189,8 +195,9 @@ export function AddressField({
           >
           <Combobox.Chip
             className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pe-0.5 ps-2 text-xs"
-            title={chip.email}
+            title={chipTitle ? chipTitle(chip) : chip.email}
           >
+            {chipStart?.(chip)}
             <span dir="auto" className="truncate">{chip.name || chip.email}</span>
             <Combobox.ChipRemove
               aria-label={t('compose.address.removeNamed', { address: chip.email })}

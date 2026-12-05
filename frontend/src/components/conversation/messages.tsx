@@ -17,6 +17,7 @@ import type { Folder } from '@imapio/api/types'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { FoldedMessageHeader, type HeaderAddress } from '@/components/message-header'
 import { MessageItem } from '@/components/message-item'
+import { InvitationCard } from '@/components/calendar/invitation-card'
 import { ScheduledBar } from '@/components/scheduled-bar'
 import { useMessageContent } from '@/hooks/use-message-content'
 import { PaneMenu, ToolbarIconButton } from '@/components/pane-toolbar'
@@ -253,6 +254,7 @@ export function OpenMessage({
   const loaded = content.loaded
   const answerable = loaded && !isScheduled
   const filterLikeAction = useFilterLikeThisAction(content.headerFrom?.[0])
+  const invitation = content.state.status === 'done' ? (content.state.structure.invitation ?? null) : null
 
   const subject = content.subject
   const reportSubject = useEffectEvent((shown: string) => onSubject?.(shown))
@@ -408,6 +410,19 @@ export function OpenMessage({
             onLeft={onScheduledLeft}
             onFoldersChanged={onFoldersChanged}
             className="mx-3 mt-3 py-2"
+          />
+        )
+      }
+      invitation={
+        invitation !== null && (
+          <InvitationCard
+            key={key}
+            accountId={accountId}
+            folder={member.folder}
+            uid={member.uid}
+            uidValidity={member.uidValidity}
+            invitation={invitation}
+            sender={content.headerFrom?.[0]}
           />
         )
       }

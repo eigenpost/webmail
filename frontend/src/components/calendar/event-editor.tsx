@@ -4,8 +4,16 @@
  * the server holds a newer copy, the person's edits stay in the fields until they choose: take the
  * newer copy, or save theirs over it.
  */
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import type { CalendarEvent, CalendarEventInput, EventColor, EventScope, Repeat } from '@imapio/api/types'
+import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import type {
+  AttendeeStatus,
+  CalendarEvent,
+  CalendarEventInput,
+  CalendarPerson,
+  EventColor,
+  EventScope,
+  Repeat,
+} from '@imapio/api/types'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,8 +41,11 @@ import { Sheet, SheetContent, SheetTitle } from '@imapio/ui/components/sheet'
 import { Switch } from '@imapio/ui/components/switch'
 import { Textarea } from '@imapio/ui/components/textarea'
 import { Unavailable } from '@imapio/ui/components/unavailable'
+import { AddressField } from '@/components/compose/address-field'
 import { useCalendar, type EditorRequest } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
+import { useContacts, withContactsFirst } from '@/hooks/use-contacts'
+import { useCorrespondents } from '@/hooks/use-correspondents'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useT } from '@/i18n'
 import { ApiError, createEvent, deleteEvent, updateEvent } from '@/lib/api'
@@ -52,7 +63,10 @@ import {
   type AccountEvent,
 } from '@/lib/calendar-dates'
 import { formatDayMonth, formatTime, formatWeekdayLong } from '@/lib/calendar-format'
+import { formatAddressList, parseAddressList } from '@/lib/reply'
 import { SWATCHES } from './colours'
+import { GuestList, GuestStatusIcon } from './guest-status'
+import { useGuestTitle } from './guest-title'
 
 const LAST_CALENDAR_KEY = 'imapio-last-calendar'
 const REMINDERS = [null, 0, 5, 10, 30, 60, 1440] as const
@@ -83,6 +97,7 @@ interface Draft {
   location: string
   notes: string
   reminder: number | null
+  guests: CalendarPerson[]
 }
 
 function readLastCalendar(): string | null {
@@ -148,6 +163,7 @@ function draftOf(event: AccountEvent): Draft {
     location: event.location,
     notes: event.notes,
     reminder: event.reminderMinutes,
+    guests: event.attendees.map((attendee) => ({ address: attendee.address, name: attendee.name })),
   }
 }
 
@@ -166,6 +182,7 @@ function newDraft(start: Date, end: Date, allDay: boolean, calendar: string): Dr
     location: '',
     notes: '',
     reminder: allDay ? null : DEFAULT_REMINDER,
+    guests: [],
   }
 }
 
@@ -196,7 +213,7 @@ function repeatOf(draft: Draft): Repeat | null {
   }
 }
 
-function inputOf(draft: Draft, attendees: CalendarEvent['attendees']): CalendarEventInput | null {
+function inputOf(draft: Draft): CalendarEventInput | null {
   const times = instants(draft)
   if (times === null) return null
   const calendarId = draft.calendar.slice(draft.calendar.indexOf('/') + 1)
@@ -212,8 +229,7 @@ function inputOf(draft: Draft, attendees: CalendarEvent['attendees']): CalendarE
     notes: draft.notes,
     reminderMinutes: draft.reminder,
     repeat: repeatOf(draft),
-    // Guests aren't edited here yet; the ones the event has are kept.
-    attendees: attendees.map((attendee) => ({ address: attendee.address, name: attendee.name })),
+    attendees: draft.guests,
   }
 }
 
@@ -263,7 +279,17 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
   const [conflict, setConflict] = useState<{ newer: CalendarEvent; retry: Pending } | null>(null)
   const [asking, setAsking] = useState<'save' | 'delete' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // Grows when the fields take the server's copy, so the guest field starts again from it.
+  const [fieldsKey, setFieldsKey] = useState(0)
   const formId = useId()
+  const accountId = existing?.accountId ?? draft.calendar.slice(0, draft.calendar.indexOf('/'))
+  const accountAddress = accounts.find((account) => account.accountId === accountId)?.address.toLowerCase()
+  // Someone else's event: its guests are theirs to change, not this account's.
+  const guestsReadOnly =
+    existing !== null &&
+    existing.myStatus !== null &&
+    existing.organizer !== null &&
+    existing.organizer.address.toLowerCase() !== accountAddress
 
   const readOnly =
     existing !== null && (calendarOf(existing.accountId, existing.calendarId)?.readOnly ?? false)
@@ -286,14 +312,13 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
   }
 
   async function run({ op, scope }: Pending, useEtag: string) {
-    const accountId = existing?.accountId ?? draft.calendar.slice(0, draft.calendar.indexOf('/'))
     setPending(true)
     setError(null)
     try {
       if (op === 'delete' && existing !== null) {
         await deleteEvent(accountId, existing.eventId, useEtag, scope)
       } else {
-        const input = inputOf(draft, existing?.attendees ?? [])
+        const input = inputOf(draft)
         if (input === null) return
         if (existing === null) await createEvent(accountId, input)
         else await updateEvent(accountId, existing.eventId, { ...input, etag: useEtag }, scope)
@@ -352,6 +377,7 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
                   setEtag(conflict.newer.etag)
                   setConflict(null)
                   setFieldErrors({})
+                  setFieldsKey((n) => n + 1)
                 }}
               >
                 {t('calendar.editor.useNewer')}
@@ -376,6 +402,7 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
         </Notice>
       )}
       <EditorFields
+        key={fieldsKey}
         formId={formId}
         draft={draft}
         set={set}
@@ -384,6 +411,9 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
         errors={fieldErrors}
         targets={targets}
         showAccount={showAccount}
+        accountId={accountId}
+        attendees={existing?.attendees ?? []}
+        guestsReadOnly={guestsReadOnly}
         onSubmit={submit}
       />
       {error !== null && (
@@ -519,6 +549,9 @@ function EditorFields({
   errors,
   targets,
   showAccount,
+  accountId,
+  attendees,
+  guestsReadOnly,
   onSubmit,
 }: {
   formId: string
@@ -529,6 +562,10 @@ function EditorFields({
   errors: Record<string, string>
   targets: { key: string; address: string }[]
   showAccount: boolean
+  accountId: string
+  /** The event's guests as the server holds them, with their answers. */
+  attendees: CalendarEvent['attendees']
+  guestsReadOnly: boolean
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
 }) {
   const t = useT()
@@ -879,7 +916,81 @@ function EditorFields({
         </Select>
         <FieldError id={id('reminderMinutes-error')} text={errors.reminderMinutes} />
       </Field>
+
+      {guestsReadOnly ? (
+        <Field label={t('calendar.editor.guests')}>
+          <GuestList guests={attendees} />
+        </Field>
+      ) : (
+        accountId !== '' && (
+          <Field label={t('calendar.editor.guests')} htmlFor={id('guests')}>
+            <GuestsField
+              // The suggestions are the account's; another account starts the field again.
+              key={accountId}
+              id={id('guests')}
+              accountId={accountId}
+              guests={draft.guests}
+              attendees={attendees}
+              disabled={disabled}
+              onChange={(guests) => set('guests', guests)}
+            />
+            <FieldError id={id('attendees-error')} text={errors.attendees} />
+          </Field>
+        )
+      )}
     </form>
+  )
+}
+
+/** The guests as compose's address field, with the people from the account's mail suggested; each
+ * chip shows the guest's answer. */
+function GuestsField({
+  id,
+  accountId,
+  guests,
+  attendees,
+  disabled,
+  onChange,
+}: {
+  id: string
+  accountId: string
+  guests: CalendarPerson[]
+  attendees: CalendarEvent['attendees']
+  disabled: boolean
+  onChange: (guests: CalendarPerson[]) => void
+}) {
+  const t = useT()
+  const recent = useCorrespondents(accountId)
+  const contacts = useContacts()
+  const correspondents = useMemo(() => withContactsFirst(contacts, recent), [contacts, recent])
+  const title = useGuestTitle()
+  const [initial] = useState(() => formatAddressList(guests.map((guest) => ({ name: guest.name, email: guest.address }))))
+  const statuses = useMemo(
+    () => new Map(attendees.map((attendee) => [attendee.address.toLowerCase(), attendee.status])),
+    [attendees],
+  )
+  // A guest added here hasn't been asked yet.
+  const statusOf = (address: string): AttendeeStatus => statuses.get(address.toLowerCase()) ?? 'needs_action'
+  return (
+    <div className="flex min-h-8 items-center gap-1 rounded-lg border border-input px-1.5 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring has-disabled:cursor-not-allowed has-disabled:opacity-50 dark:bg-input/30 pointer-coarse:min-h-11">
+      <AddressField
+        id={id}
+        defaultValue={initial}
+        correspondents={correspondents}
+        contacts={contacts}
+        label={t('calendar.editor.guests')}
+        disabled={disabled}
+        chipStart={(chip) => <GuestStatusIcon status={statusOf(chip.email)} />}
+        chipTitle={(chip) => title({ address: chip.email, name: chip.name }, statusOf(chip.email))}
+        onChange={(value) =>
+          onChange(
+            parseAddressList(value)
+              .filter((address) => address.email.includes('@'))
+              .map((address) => ({ address: address.email, name: address.name })),
+          )
+        }
+      />
+    </div>
   )
 }
 
