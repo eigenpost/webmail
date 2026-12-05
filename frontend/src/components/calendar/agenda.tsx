@@ -128,7 +128,7 @@ function AgendaRow({
         className="group flex w-full items-stretch gap-2 rounded-lg px-1 py-1.5 text-start outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {time !== null && (
-          <span className="w-14 shrink-0 pt-px text-sm text-muted-foreground tabular-nums">{time}</span>
+          <span className="w-[4.5rem] shrink-0 pt-px text-sm whitespace-nowrap text-muted-foreground tabular-nums">{time}</span>
         )}
         <span
           aria-hidden="true"
