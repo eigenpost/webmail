@@ -96,7 +96,8 @@ export function InvitationCard({ accountId, folder, uid, uidValidity, invitation
   const [applied, setApplied] = useState(false)
   const [noServer, setNoServer] = useState(false)
 
-  const accountStatus = calendar?.accounts.find((account) => account.accountId === accountId)?.status
+  const account = calendar?.accounts.find((entry) => entry.accountId === accountId)
+  const accountStatus = account?.status
   const unavailable = noServer || accountStatus === 'unavailable'
   const copy = useCalendarCopy(
     accountId,
@@ -139,6 +140,9 @@ export function InvitationCard({ accountId, folder, uid, uidValidity, invitation
   const start = occurrenceStart(invitation)
   const end = new Date(start.getTime() + (eventEnd(invitation).getTime() - eventStart(invitation).getTime()))
   const organizer = invitation.organizer
+  // The organiser's own copy, in Sent: there is nothing for them to answer.
+  const ownInvitation =
+    organizer !== null && account !== undefined && organizer.address.toLowerCase() === account.address.toLowerCase()
   const reason = unavailable
     ? t('calendar.sheet.unavailable')
     : invitation.outdated
@@ -186,29 +190,31 @@ export function InvitationCard({ accountId, folder, uid, uidValidity, invitation
 
       {invitation.method === 'request' && (
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label={t('calendar.invitation.answer')} className="flex flex-wrap gap-1.5">
-            {ANSWERS.map((item) => {
-              const pressed = invitation.status === item.value
-              return (
-                <UnavailableIf key={item.value} reason={reason}>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-pressed={pressed}
-                    disabled={busy !== null}
-                    onClick={() => {
-                      if (!pressed) answer(item.value)
-                    }}
-                    className={cn(pressed && 'border-foreground/30 bg-muted text-foreground hover:bg-muted dark:bg-input/60')}
-                  >
-                    {pressed && <CheckIcon data-icon="inline-start" aria-hidden="true" />}
-                    {t(item.label)}
-                  </Button>
-                </UnavailableIf>
-              )
-            })}
-          </div>
+          {!ownInvitation && (
+            <div role="group" aria-label={t('calendar.invitation.answer')} className="flex flex-wrap gap-1.5">
+              {ANSWERS.map((item) => {
+                const pressed = invitation.status === item.value
+                return (
+                  <UnavailableIf key={item.value} reason={reason}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-pressed={pressed}
+                      disabled={busy !== null}
+                      onClick={() => {
+                        if (!pressed) answer(item.value)
+                      }}
+                      className={cn(pressed && 'border-foreground/30 bg-muted text-foreground hover:bg-muted dark:bg-input/60')}
+                    >
+                      {pressed && <CheckIcon data-icon="inline-start" aria-hidden="true" />}
+                      {t(item.label)}
+                    </Button>
+                  </UnavailableIf>
+                )
+              })}
+            </div>
+          )}
           {invitation.inCalendar && !unavailable && calendar !== null && (
             <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={openInCalendar}>
               {t('calendar.invitation.open')}
