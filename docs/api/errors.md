@@ -111,7 +111,7 @@ The sign-in routes outside `/api/v1` answer in OAuth's own `{error, error_descri
 | `calendar_read_only` | 409 | Writing to a calendar the server keeps read-only |
 | `no_calendar_server` | 409 | Answering an invitation on an account without a calendar server |
 | `invitation_outdated` | 409 | Answering or applying an invitation the calendar already holds a newer version of |
-| `invalid_invitation` | 422 | The message has no invitation, or the request doesn't fit its method |
+| `invalid_invitation` | 422 | The message has no invitation, the request doesn't fit its method, or the sender can't change that event |
 
 ## Contacts and push
 

@@ -221,3 +221,60 @@ func TestApplyRequestUpdate(t *testing.T) {
 		t.Errorf("stored = %s", stored)
 	}
 }
+
+// UIDs travel to every guest, so a message only changes an event when it comes from the
+// person entitled to change it: updates and cancellations from the stored organiser, replies
+// to the account's own event from a guest answering for themselves.
+func TestApplyRefusesOthers(t *testing.T) {
+	bobs := strings.Replace(organised, "ORGANIZER:mailto:alice@example.com", "ORGANIZER:mailto:bob@example.org", 1)
+	reply := func(attendee string) string {
+		return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Test//EN\r\nMETHOD:REPLY\r\n" +
+			"BEGIN:VEVENT\r\nUID:planning@example.org\r\nDTSTAMP:20260502T000000Z\r\nSEQUENCE:0\r\n" +
+			"ORGANIZER:mailto:alice@example.com\r\nATTENDEE;PARTSTAT=DECLINED:mailto:" + attendee + "\r\n" +
+			"END:VEVENT\r\nEND:VCALENDAR\r\n"
+	}
+	cases := []struct {
+		name, stored, message, from string
+	}{
+		{"cancel from someone else", bobs, invite("CANCEL", "0", ""), "carol@example.net"},
+		{"cancel claiming another organiser", bobs, strings.Replace(invite("CANCEL", "0", ""), "bob@example.org", "carol@example.net", 1), "carol@example.net"},
+		{"cancel of the account's own event", organised, strings.Replace(invite("CANCEL", "0", ""), "bob@example.org", "alice@example.com", 1), "alice@example.com"},
+		{"update from someone else", bobs, invite("REQUEST", "1", ""), "carol@example.net"},
+		{"reply for another guest", organised, reply("bob@example.org"), "carol@example.net"},
+		{"reply from a stranger", organised, reply("carol@example.net"), "carol@example.net"},
+		{"reply to an event the account doesn't organise", bobs, reply("bob@example.org"), "bob@example.org"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := caldavtest.New(t)
+			cal := srv.AddCalendar("mine", "Mine", "", false)
+			p := srv.Put(t, cal, "planning.ics", tc.stored)
+			before, _ := srv.Object(p)
+			_, c := open(t, srv)
+			if err := c.Apply(context.Background(), parse(t, tc.message, tc.from)); !errors.Is(err, calendar.ErrInvalidInvitation) {
+				t.Errorf("apply: %v", err)
+			}
+			if stored, ok := srv.Object(p); !ok || stored != before {
+				t.Errorf("stored changed: %s", stored)
+			}
+		})
+	}
+}
+
+// Answering an invitation to an event already in the calendar writes over it, so the message
+// must come from that event's organiser.
+func TestAnswerRefusesOthers(t *testing.T) {
+	srv := caldavtest.New(t)
+	cal := srv.AddCalendar("mine", "Mine", "", false)
+	stored := strings.Replace(invite("REQUEST", "0", ""), "METHOD:REQUEST\r\n", "", 1)
+	p := srv.Put(t, cal, "planning.ics", stored)
+	before, _ := srv.Object(p)
+	_, c := open(t, srv)
+	forged := strings.Replace(invite("REQUEST", "1", ""), "bob@example.org", "carol@example.net", 1)
+	if _, err := c.Answer(context.Background(), parse(t, forged, "carol@example.net"), calendar.StatusAccepted); !errors.Is(err, calendar.ErrInvalidInvitation) {
+		t.Errorf("answer: %v", err)
+	}
+	if now, _ := srv.Object(p); now != before {
+		t.Errorf("stored changed: %s", now)
+	}
+}

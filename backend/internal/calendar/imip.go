@@ -144,7 +144,8 @@ func (m *IMIP) occurrence() *eventTime {
 	return &rid
 }
 
-// replier is the attendee a REPLY carries the answer of: the sender's, else the first.
+// replier is the attendee a REPLY carries the answer of: the sender's own, nil without it. A
+// sender answers for themselves only.
 func (m *IMIP) replier(comp *ical.Component) *ical.Prop {
 	list := comp.Props.Values(ical.PropAttendee)
 	for i := range list {
@@ -152,10 +153,25 @@ func (m *IMIP) replier(comp *ical.Component) *ical.Prop {
 			return &list[i]
 		}
 	}
-	if len(list) > 0 {
-		return &list[0]
-	}
 	return nil
+}
+
+// organizerOf is the address of comp's ORGANIZER, "" without one.
+func organizerOf(comp *ical.Component) string {
+	if p := comp.Props.Get(ical.PropOrganizer); p != nil {
+		return address(p.Value)
+	}
+	return ""
+}
+
+// fromOrganizer reports whether the message may change the stored event s: it names the
+// organiser s already has, comes from that organiser's address, and the organiser isn't the
+// account itself. UIDs travel to every guest, so without this anyone who has seen one could
+// rewrite or cancel the event by mail.
+func (m *IMIP) fromOrganizer(s *series, me string) bool {
+	stored := organizerOf(s.first())
+	return stored != "" && strings.EqualFold(organizerOf(m.s.first()), stored) &&
+		strings.EqualFold(m.From, stored) && !strings.EqualFold(stored, me)
 }
 
 // describe is the invitation as the message alone tells it.
@@ -378,6 +394,9 @@ func (c *Client) Answer(ctx context.Context, m *IMIP, answer string) (Notice, er
 			return err
 		}
 		if found {
+			if !m.fromOrganizer(st.series, c.me) {
+				return ErrInvalidInvitation
+			}
 			if m.outdated(st.series) {
 				return ErrOutdated
 			}
@@ -422,6 +441,14 @@ func (c *Client) Apply(ctx context.Context, m *IMIP) error {
 		}
 		if !found {
 			return ErrNotFound
+		}
+		if m.Method == MethodReply {
+			// Only the organiser records answers, and only from guests the event already has.
+			if !strings.EqualFold(organizerOf(st.series.first()), c.me) {
+				return ErrInvalidInvitation
+			}
+		} else if !m.fromOrganizer(st.series, c.me) {
+			return ErrInvalidInvitation
 		}
 		if m.outdated(st.series) {
 			return ErrOutdated
@@ -488,7 +515,7 @@ func ridKey(comp *ical.Component) string {
 func (m *IMIP) recordReply(s *series, now time.Time) error {
 	for _, comp := range eventsOf(m.cal) {
 		who := m.replier(comp)
-		if who == nil {
+		if who == nil || !isGuest(s, m.From) {
 			return ErrInvalidInvitation
 		}
 		target := s.first()
@@ -516,6 +543,18 @@ func (m *IMIP) recordReply(s *series, now time.Time) error {
 		target.Props.SetDateTime(ical.PropLastModified, now.UTC())
 	}
 	return nil
+}
+
+// isGuest reports whether addr is an attendee of any of the stored event's occurrences.
+func isGuest(s *series, addr string) bool {
+	for _, comp := range eventsOf(s.cal) {
+		for _, p := range comp.Props.Values(ical.PropAttendee) {
+			if strings.EqualFold(address(p.Value), addr) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // cancelOccurrence removes the occurrence originally at occ. empty reports an object left
