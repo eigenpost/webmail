@@ -84,6 +84,8 @@ interface Draft {
   /** All-day: the last day, inclusive; the server's end is the day after. */
   endDay: string
   endMinutes: number
+  /** The event's length in minutes while the start date is half typed, for the end to keep. */
+  heldLength?: number
   timeZone: string
   repeat: RepeatChoice
   freq: Freq
@@ -233,14 +235,17 @@ function inputOf(draft: Draft): CalendarEventInput | null {
   }
 }
 
-/** The draft with its start moved, the end following so the length stays. */
+/** The draft with its start moved, the end following so the length stays. While the start date is
+ * half typed the end stays put, and the length it had waits for the date to be whole. */
 function moveStart(draft: Draft, day: string, minutes: number): Draft {
   const oldStart = parseDayKey(draft.startDay)
   const newStart = parseDayKey(day)
   const oldEnd = parseDayKey(draft.endDay)
-  if (oldStart === null || newStart === null || oldEnd === null) return { ...draft, startDay: day, startMinutes: minutes }
   const length =
-    (Math.round((oldEnd.getTime() - oldStart.getTime()) / 86_400_000) * 1440 + draft.endMinutes - draft.startMinutes)
+    oldStart !== null && oldEnd !== null
+      ? Math.round((oldEnd.getTime() - oldStart.getTime()) / 86_400_000) * 1440 + draft.endMinutes - draft.startMinutes
+      : draft.heldLength
+  if (newStart === null || length === undefined) return { ...draft, startDay: day, startMinutes: minutes, heldLength: length }
   const endTotal = minutes + length
   const endDays = Math.floor(endTotal / 1440)
   return {
@@ -249,6 +254,7 @@ function moveStart(draft: Draft, day: string, minutes: number): Draft {
     startMinutes: minutes,
     endDay: dayKey(addDays(newStart, endDays)),
     endMinutes: endTotal - endDays * 1440,
+    heldLength: undefined,
   }
 }
 

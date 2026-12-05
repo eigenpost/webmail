@@ -19,10 +19,11 @@ export function dayKey(date: Date): DayKey {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/** A `YYYY-MM-DD` day at its local midnight, or `null` when it isn't one. */
+/** A `YYYY-MM-DD` day at its local midnight, or `null` when it isn't one. A year before 1000 is a
+ * year still being typed: a date field reports 0002, 0020 and 0202 on the way to 2026. */
 export function parseDayKey(day: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
-  if (match === null) return null
+  if (match === null || Number(match[1]) < 1000) return null
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
 }
 
