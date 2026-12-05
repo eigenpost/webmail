@@ -53,7 +53,6 @@ A field that is absent takes the default the app uses.
 | `notifications`, `notifySound`, `notifySystem`, `notifyBanner`, `notifyDetail` | see [Notifications](#notifications) |
 | `notifyFolders:<accountId>` | see [Notifications](#notifications) |
 | `folderOrder:<accountId>` | see [Folder order](#folder-order) |
-| `hiddenCalendars` | calendars not shown: up to 50 distinct `<accountId>/<calendarId>` strings of 1–300 characters |
 | `calendarView` | `week` (default), `month`: the calendar page's view |
 | `language` | a language code, a string of up to 35 characters; see [Languages](#languages) |
 | `adminSkippedSteps` | the admin app's next steps this administrator skipped: a list of step ids (`webmail`, `twoFactor`, `domainDns`, `brand`, `providers`); kept as sent |
@@ -74,7 +73,6 @@ counts as `400`; `400.5` and `"400"` are refused).
 | `{"listWidth":288}` / `{"listWidth":640}` | 200 |
 | `{"listWidth":400.5}` | 400, field `listWidth` |
 | `{"sheetWidth":280}` / `{"sheetWidth":481}` | 200 / 400, field `sheetWidth` |
-| `{"hiddenCalendars":["a/b","a/b"]}` | 400, field `hiddenCalendars` |
 | `{"calendarView":"day"}` | 400, field `calendarView` |
 | `{"future":{"x":1}}` (`{"theme":"dark"}`) | 200 `{"theme":"dark","future":{"x":1}}` |
 | `{"textSize":"large","senderPictures":false}` | 200, both stored |

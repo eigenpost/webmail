@@ -25,15 +25,9 @@ export interface CalendarValue {
   accounts: AccountCalendars[]
   /** Every account answered that it has no calendar server. */
   unavailable: boolean
-  /** `accountId/calendarId` of each hidden calendar. */
-  hidden: ReadonlySet<string>
-  setHidden: (accountId: string, calendarId: string, hidden: boolean) => void
   calendarOf: (accountId: string, calendarId: string) => Calendar | undefined
   /** Asks a failed account again. */
   retryAccount: (accountId: string) => void
-  createCalendar: (accountId: string, input: { name: string; color: string }) => Promise<void>
-  updateCalendar: (accountId: string, calendarId: string, input: { name: string; color: string }) => Promise<void>
-  deleteCalendar: (accountId: string, calendarId: string) => Promise<void>
   /** Grows after every change, so event lists and reminders load again. */
   version: number
   /** Says an event was created, changed or deleted. */

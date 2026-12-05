@@ -74,8 +74,6 @@ export interface KnownPreferences {
   notifyDetail?: NotifyDetail
   /** A shipped language code. Absent: the brand's language, else the browser's. */
   language?: string
-  /** Calendars whose events don't show, as `accountId/calendarId`. */
-  hiddenCalendars?: readonly string[]
   calendarView?: CalendarView
 }
 
@@ -92,9 +90,6 @@ export const WIDTH_BOUNDS = {
   listWidth: { min: 288, max: 640 },
   sheetWidth: { min: 280, max: 480 },
 } as const
-
-/** Kept small: the whole preferences document is limited to 4 KiB. */
-export const HIDDEN_CALENDARS_MAX = 50
 
 export const MARK_READ_SECONDS = { min: 1, max: 60 } as const
 
@@ -136,13 +131,12 @@ export const DEFAULT_PREFERENCES = {
   notifyBanner: false,
   notifyDetail: 'full',
   language: '',
-  hiddenCalendars: [],
   calendarView: 'week',
 } as const satisfies Required<KnownPreferences>
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
 
-type Rule = 'boolean' | 'width' | 'seconds' | 'language' | 'calendars' | readonly (string | number)[]
+type Rule = 'boolean' | 'width' | 'seconds' | 'language' | readonly (string | number)[]
 
 /** Each known field's rule (the contract's, same as the backend's). */
 const RULES: { [K in PreferenceField]-?: Rule } = {
@@ -179,7 +173,6 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   notifyBanner: 'boolean',
   notifyDetail: ['full', 'sender', 'none'],
   language: 'language',
-  hiddenCalendars: 'calendars',
   calendarView: ['week', 'month'],
 }
 
@@ -203,23 +196,11 @@ export function isValidPreference(field: PreferenceField, value: unknown): boole
   const rule = RULES[field]
   if (rule === 'boolean') return typeof value === 'boolean'
   if (rule === 'width') return isWidthField(field) && isWidth(value, field)
-  if (rule === 'calendars') return isValidHiddenCalendars(value)
   if (rule === 'language') return typeof value === 'string' && isShipped(value)
   if (rule === 'seconds') {
     return typeof value === 'number' && Number.isInteger(value) && value >= MARK_READ_SECONDS.min && value <= MARK_READ_SECONDS.max
   }
   return (typeof value === 'string' || typeof value === 'number') && rule.includes(value)
-}
-
-/** Up to `HIDDEN_CALENDARS_MAX` distinct keys of 1 to 300 characters. */
-function isValidHiddenCalendars(value: unknown): value is string[] {
-  if (!Array.isArray(value) || value.length > HIDDEN_CALENDARS_MAX) return false
-  const seen = new Set<string>()
-  for (const key of value) {
-    if (typeof key !== 'string' || key.length === 0 || key.length > 300 || seen.has(key)) return false
-    seen.add(key)
-  }
-  return true
 }
 
 /** One field per mail account: the person's own folders, in the order they chose. */

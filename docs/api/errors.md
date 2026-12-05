@@ -108,7 +108,6 @@ The sign-in routes outside `/api/v1` answer in OAuth's own `{error, error_descri
 |---|---|---|
 | `calendar_unavailable` | 502 | The calendar server can't be reached |
 | `event_changed` | 409 | The event changed on the server since it was loaded; carries `event`, the server's copy |
-| `last_calendar` | 409 | Deleting an account's last writable calendar |
 | `calendar_read_only` | 409 | Writing to a calendar the server keeps read-only |
 | `no_calendar_server` | 409 | Answering an invitation on an account without a calendar server |
 | `invitation_outdated` | 409 | Answering or applying an invitation the calendar already holds a newer version of |
@@ -148,7 +147,6 @@ The fixed messages, by code:
 | `sieve_not_configured` | `No filter server for this account` |
 | `calendar_read_only` | `This calendar can't be changed` |
 | `event_changed` | `The event changed elsewhere` |
-| `last_calendar` | `An account keeps at least one calendar` |
 | `no_calendar_server` | `No calendar server for this account` |
 | bulk per-target `error` | `uid_validity_changed: …`, `already_there`, else one of the messages above |
 | `sentCopyError` | `Sent, but not saved to Sent` |

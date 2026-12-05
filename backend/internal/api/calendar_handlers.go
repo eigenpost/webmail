@@ -7,15 +7,12 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/imapio/webmail/backend/internal/calendar"
 )
 
 // maxEventRange is the longest range of events one request may ask for.
 const maxEventRange = 62 * 24 * time.Hour
-
-const maxCalendarName = 100
 
 // CalendarOpener opens an account's calendars. ctx carries the account the ownership
 // middleware resolved. calendar.ErrNoServer means the account has no calendar server.
@@ -27,9 +24,6 @@ func NewCalendarHandlers(open CalendarOpener) http.Handler {
 	h := calendarHandlers{open: open}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/calendars", h.listCalendars)
-	mux.HandleFunc("POST /api/v1/accounts/{accountID}/calendars", h.createCalendar)
-	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/calendars/{calendarID}", h.updateCalendar)
-	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}/calendars/{calendarID}", h.deleteCalendar)
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/calendar/events", h.listEvents)
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/calendar/events", h.createEvent)
 	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/calendar/events/{eventID}", h.changeEvent)
@@ -63,8 +57,6 @@ func writeCalendarError(w http.ResponseWriter, r *http.Request, err error) {
 		writeMailError(w, r, http.StatusNotFound, "not_found", msgNotFound, err)
 	case errors.Is(err, calendar.ErrReadOnly):
 		writeMailError(w, r, http.StatusConflict, "calendar_read_only", "This calendar can't be changed", err)
-	case errors.Is(err, calendar.ErrLastCalendar):
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "last_calendar", "message": "An account keeps at least one calendar"})
 	case errors.Is(err, calendar.ErrNoServer):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "no_calendar_server", "message": "No calendar server for this account"})
 	case errors.Is(err, calendar.ErrUnavailable):
@@ -96,72 +88,6 @@ func (h calendarHandlers) listCalendars(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"available": true, "calendars": list})
-}
-
-type calendarBody struct {
-	Name  string `json:"name"`
-	Color string `json:"color"`
-}
-
-// check validates a calendar body, answering the request itself when it fails.
-func (b *calendarBody) check(w http.ResponseWriter) bool {
-	b.Name = strings.TrimSpace(b.Name)
-	if b.Name == "" || utf8.RuneCountInString(b.Name) > maxCalendarName {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "field": "name", "message": "name must be 1 to 100 characters"})
-		return false
-	}
-	if !calendar.ValidColor(b.Color) {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "field": "color", "message": "color must be #rrggbb"})
-		return false
-	}
-	b.Color = strings.ToLower(b.Color)
-	return true
-}
-
-func (h calendarHandlers) createCalendar(w http.ResponseWriter, r *http.Request) {
-	var body calendarBody
-	if !decodeJSON(w, r, &body, invalidRequestBody) || !body.check(w) {
-		return
-	}
-	c, ok := h.client(w, r)
-	if !ok {
-		return
-	}
-	cal, err := c.CreateCalendar(r.Context(), body.Name, body.Color)
-	if err != nil {
-		writeCalendarError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, cal)
-}
-
-func (h calendarHandlers) updateCalendar(w http.ResponseWriter, r *http.Request) {
-	var body calendarBody
-	if !decodeJSON(w, r, &body, invalidRequestBody) || !body.check(w) {
-		return
-	}
-	c, ok := h.client(w, r)
-	if !ok {
-		return
-	}
-	cal, err := c.UpdateCalendar(r.Context(), r.PathValue("calendarID"), body.Name, body.Color)
-	if err != nil {
-		writeCalendarError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, cal)
-}
-
-func (h calendarHandlers) deleteCalendar(w http.ResponseWriter, r *http.Request) {
-	c, ok := h.client(w, r)
-	if !ok {
-		return
-	}
-	if err := c.DeleteCalendar(r.Context(), r.PathValue("calendarID")); err != nil {
-		writeCalendarError(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h calendarHandlers) listEvents(w http.ResponseWriter, r *http.Request) {

@@ -5,15 +5,12 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"path"
-	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -368,23 +365,6 @@ func (c *Client) fail(err error, write bool) error {
 	return fmt.Errorf("%w: %v", ErrUnavailable, err)
 }
 
-var colorPattern = regexp.MustCompile(`^#[0-9a-f]{6}$`)
-
-// ValidColor reports whether color is #rrggbb, case ignored.
-func ValidColor(color string) bool { return colorPattern.MatchString(strings.ToLower(color)) }
-
-// color reads a server's calendar-color, which Apple writes as #rrggbbaa.
-func color(value string) string {
-	v := strings.ToLower(strings.TrimSpace(value))
-	if len(v) == 9 {
-		v = v[:7]
-	}
-	if !colorPattern.MatchString(v) {
-		return DefaultColor
-	}
-	return v
-}
-
 // list reads the account's event calendars, sorted by name.
 func (c *Client) list(ctx context.Context) ([]Calendar, error) {
 	found, err := c.dav.FindCalendars(ctx, c.home)
@@ -400,7 +380,7 @@ func (c *Client) list(ctx context.Context) ([]Calendar, error) {
 		if name == "" {
 			name = DefaultName
 		}
-		out = append(out, Calendar{ID: encodeID(f.Path), AccountID: c.accountID, Name: name, Color: color(f.Color), ReadOnly: f.ReadOnly, path: withSlash(f.Path)})
+		out = append(out, Calendar{ID: encodeID(f.Path), AccountID: c.accountID, Name: name, ReadOnly: f.ReadOnly, path: withSlash(f.Path)})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out, nil
@@ -421,7 +401,7 @@ func (c *Client) Calendars(ctx context.Context) ([]Calendar, error) {
 	if err != nil || len(list) > 0 {
 		return list, err
 	}
-	if _, err := c.CreateCalendar(ctx, DefaultName, DefaultColor); err != nil {
+	if err := c.create(ctx, DefaultName); err != nil {
 		return nil, err
 	}
 	return c.list(ctx)
@@ -437,91 +417,20 @@ func find(list []Calendar, id string) (Calendar, error) {
 	return Calendar{}, ErrNotFound
 }
 
-// CreateCalendar makes a calendar. name and color are checked by the caller.
-func (c *Client) CreateCalendar(ctx context.Context, name, colour string) (Calendar, error) {
+// create makes the account's calendar, the one Imapio writes new events to: it makes no others,
+// and renames, recolours or deletes none.
+func (c *Client) create(ctx context.Context, name string) error {
 	p := c.home + newUID() + "/"
-	props, err := calendarProps(name, colour)
-	if err != nil {
-		return Calendar{}, err
+	var b strings.Builder
+	if err := xml.EscapeText(&b, []byte(name)); err != nil {
+		return err
 	}
-	body := `<?xml version="1.0" encoding="utf-8"?><C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:A="http://apple.com/ns/ical/"><D:set>` + props + `</D:set></C:mkcalendar>`
+	body := `<?xml version="1.0" encoding="utf-8"?><C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:set><D:prop><D:displayname>` + b.String() + `</D:displayname></D:prop></D:set></C:mkcalendar>`
 	resp, err := c.send(ctx, "MKCALENDAR", p, body)
 	if err != nil {
-		return Calendar{}, c.fail(err, true)
-	}
-	resp.Body.Close()
-	return Calendar{ID: encodeID(p), AccountID: c.accountID, Name: name, Color: strings.ToLower(colour), path: p}, nil
-}
-
-// UpdateCalendar renames and recolours a calendar.
-func (c *Client) UpdateCalendar(ctx context.Context, id, name, colour string) (Calendar, error) {
-	list, err := c.list(ctx)
-	if err != nil {
-		return Calendar{}, err
-	}
-	cal, err := find(list, id)
-	if err != nil {
-		return Calendar{}, err
-	}
-	if cal.ReadOnly {
-		return Calendar{}, ErrReadOnly
-	}
-	props, err := calendarProps(name, colour)
-	if err != nil {
-		return Calendar{}, err
-	}
-	body := `<?xml version="1.0" encoding="utf-8"?><D:propertyupdate xmlns:D="DAV:" xmlns:A="http://apple.com/ns/ical/"><D:set>` + props + `</D:set></D:propertyupdate>`
-	resp, err := c.send(ctx, "PROPPATCH", cal.path, body)
-	if err != nil {
-		return Calendar{}, c.fail(err, true)
-	}
-	defer resp.Body.Close()
-	if err := propstatOK(resp.Body); err != nil {
-		return Calendar{}, c.fail(err, true)
-	}
-	cal.Name, cal.Color = name, strings.ToLower(colour)
-	return cal, nil
-}
-
-// DeleteCalendar removes a calendar and its events. The account's last writable calendar
-// stays.
-func (c *Client) DeleteCalendar(ctx context.Context, id string) error {
-	list, err := c.list(ctx)
-	if err != nil {
-		return err
-	}
-	cal, err := find(list, id)
-	if err != nil {
-		return err
-	}
-	if cal.ReadOnly {
-		return ErrReadOnly
-	}
-	writable := 0
-	for _, other := range list {
-		if !other.ReadOnly && other.ID != id {
-			writable++
-		}
-	}
-	if writable == 0 {
-		return ErrLastCalendar
-	}
-	if err := c.dav.RemoveAll(ctx, cal.path, nil); err != nil {
 		return c.fail(err, true)
 	}
-	return nil
-}
-
-func calendarProps(name, colour string) (string, error) {
-	var b strings.Builder
-	b.WriteString("<D:prop><D:displayname>")
-	if err := xml.EscapeText(&b, []byte(name)); err != nil {
-		return "", err
-	}
-	b.WriteString("</D:displayname><A:calendar-color>")
-	b.WriteString(strings.ToLower(colour))
-	b.WriteString("</A:calendar-color></D:prop>")
-	return b.String(), nil
+	return resp.Body.Close()
 }
 
 // send makes a request Imapio writes itself, for what go-webdav's client lacks.
@@ -533,43 +442,6 @@ func (c *Client) send(ctx context.Context, method, p, body string) (*http.Respon
 	}
 	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
 	return c.hc.Do(req)
-}
-
-// propstatOK reads a PROPPATCH multistatus and fails on any property the server refused.
-func propstatOK(body io.Reader) error {
-	var ms struct {
-		Responses []struct {
-			Status    string `xml:"DAV: status"`
-			Propstats []struct {
-				Status string `xml:"DAV: status"`
-			} `xml:"DAV: propstat"`
-		} `xml:"DAV: response"`
-	}
-	if err := xml.NewDecoder(io.LimitReader(body, maxResponseBytes)).Decode(&ms); err != nil {
-		return fmt.Errorf("calendar: PROPPATCH answer: %w", err)
-	}
-	check := func(line string) error {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			return nil
-		}
-		code, err := strconv.Atoi(fields[1])
-		if err != nil || code < 200 || code > 299 {
-			return &statusError{code: code}
-		}
-		return nil
-	}
-	for _, r := range ms.Responses {
-		if err := check(r.Status); err != nil {
-			return err
-		}
-		for _, ps := range r.Propstats {
-			if err := check(ps.Status); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // quote gives an ETag as servers send it: go-webdav hands it over unquoted.

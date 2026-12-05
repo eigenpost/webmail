@@ -35,7 +35,7 @@ func TestCalendarMadeOnFirstOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0].Name != "Calendar" || list[0].Color != "#3b82f6" || list[0].ReadOnly || list[0].AccountID != "acc1" {
+	if len(list) != 1 || list[0].Name != "Calendar" || list[0].ReadOnly || list[0].AccountID != "acc1" {
 		t.Fatalf("calendars = %+v", list)
 	}
 	if strings.Contains(list[0].ID, "/") {
@@ -43,49 +43,18 @@ func TestCalendarMadeOnFirstOpen(t *testing.T) {
 	}
 }
 
-func TestCalendarLifecycle(t *testing.T) {
+// Calendars the server already has are listed as they are, read-only ones marked.
+func TestCalendarsListed(t *testing.T) {
 	srv := caldavtest.New(t)
 	srv.AddCalendar("shared", "Shared", "#FF0000FF", true)
+	srv.AddCalendar("work", "Work", "#16A34A", false)
 	_, c := open(t, srv)
-	ctx := context.Background()
-
-	work, err := c.CreateCalendar(ctx, "Work", "#16A34A")
-	if err != nil {
-		t.Fatal(err)
-	}
-	list, err := c.Calendars(ctx)
+	list, err := c.Calendars(context.Background())
 	if err != nil || len(list) != 2 {
 		t.Fatalf("calendars = %+v, %v", list, err)
 	}
-	if list[0].Name != "Shared" || list[0].Color != "#ff0000" || !list[0].ReadOnly || list[1].Color != "#16a34a" {
+	if list[0].Name != "Shared" || !list[0].ReadOnly || list[1].Name != "Work" || list[1].ReadOnly {
 		t.Errorf("calendars = %+v", list)
-	}
-	if _, err := c.UpdateCalendar(ctx, list[0].ID, "Mine", "#000000"); !errors.Is(err, calendar.ErrReadOnly) {
-		t.Errorf("rename a read-only calendar: %v", err)
-	}
-	renamed, err := c.UpdateCalendar(ctx, work.ID, "Office", "#123abc")
-	if err != nil || renamed.Name != "Office" {
-		t.Fatalf("rename = %+v, %v", renamed, err)
-	}
-	list, _ = c.Calendars(ctx)
-	if list[0].Name != "Office" || list[0].Color != "#123abc" {
-		t.Errorf("after rename: %+v", list)
-	}
-	if err := c.DeleteCalendar(ctx, work.ID); !errors.Is(err, calendar.ErrLastCalendar) {
-		t.Errorf("delete the last writable calendar: %v", err)
-	}
-	if err := c.DeleteCalendar(ctx, "nope"); !errors.Is(err, calendar.ErrNotFound) {
-		t.Errorf("delete an unknown calendar: %v", err)
-	}
-	home, err := c.CreateCalendar(ctx, "Home", "#00ff00")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.DeleteCalendar(ctx, home.ID); err != nil {
-		t.Errorf("delete: %v", err)
-	}
-	if got := len(srv.Calendars()); got != 2 {
-		t.Errorf("%d calendars left, want 2", got)
 	}
 }
 
@@ -98,11 +67,11 @@ func TestEventsWriteAndConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	cal := list[0]
-	zone := "Europe/Paris"
+	zone, green := "Europe/Paris", "Green"
 	ten, count := 10, 3
 	created, err := c.CreateEvent(ctx, calendar.Draft{
 		CalendarID: cal.ID, Title: "Team sync", Start: "2026-05-11T07:00:00Z", End: "2026-05-11T07:30:00Z",
-		TimeZone: &zone, ReminderMinutes: &ten, Repeat: &calendar.RepeatInput{Freq: "weekly", Count: &count},
+		TimeZone: &zone, ReminderMinutes: &ten, Color: &green, Repeat: &calendar.RepeatInput{Freq: "weekly", Count: &count},
 		Attendees: []calendar.Attendee{{Address: "bob@example.org", Name: "Bob"}},
 	})
 	if err != nil {
@@ -113,6 +82,9 @@ func TestEventsWriteAndConflict(t *testing.T) {
 	}
 	if created.Organizer == nil || created.Organizer.Address != caldavtest.User || len(created.Attendees) != 1 || created.Attendees[0].Status != calendar.StatusNeedsAction {
 		t.Errorf("guests = %+v %+v", created.Organizer, created.Attendees)
+	}
+	if created.Color == nil || *created.Color != "green" {
+		t.Errorf("color = %v", created.Color)
 	}
 	if created.Repeat == nil || *created.Repeat != (calendar.Repeat{Freq: "weekly", Interval: 1, Count: 3}) {
 		t.Errorf("repeat = %+v", created.Repeat)

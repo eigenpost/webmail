@@ -1,6 +1,5 @@
 // Calendars and events on each account's CalDAV server, and answering invitations from mail.
 import type {
-  Calendar,
   CalendarEvent,
   CalendarEventInput,
   CalendarsResponse,
@@ -31,47 +30,6 @@ export async function listCalendars(accountId: string, baseUrl: string = DEFAULT
   const response = await authorizedFetch(`${accountUrl(accountId, baseUrl)}/calendars`, {}, baseUrl)
   if (!response.ok) await throwApiError(response)
   return (await response.json()) as CalendarsResponse
-}
-
-/** POST …/calendars */
-export async function createCalendar(
-  accountId: string,
-  input: { name: string; color: string },
-  baseUrl: string = DEFAULT_BASE_URL,
-): Promise<Calendar> {
-  const response = await authorizedFetch(
-    `${accountUrl(accountId, baseUrl)}/calendars`,
-    { method: 'POST', headers: jsonHeaders, body: JSON.stringify(input) },
-    baseUrl,
-  )
-  if (!response.ok) await throwApiError(response)
-  return (await response.json()) as Calendar
-}
-
-/** PUT …/calendars/{id}: rename or recolour. */
-export async function updateCalendar(
-  accountId: string,
-  calendarId: string,
-  input: { name: string; color: string },
-  baseUrl: string = DEFAULT_BASE_URL,
-): Promise<Calendar> {
-  const response = await authorizedFetch(
-    `${accountUrl(accountId, baseUrl)}/calendars/${encodeURIComponent(calendarId)}`,
-    { method: 'PUT', headers: jsonHeaders, body: JSON.stringify(input) },
-    baseUrl,
-  )
-  if (!response.ok) await throwApiError(response)
-  return (await response.json()) as Calendar
-}
-
-/** DELETE …/calendars/{id}; the last one is `ApiError` 409 `last_calendar`. */
-export async function deleteCalendar(accountId: string, calendarId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
-  const response = await authorizedFetch(
-    `${accountUrl(accountId, baseUrl)}/calendars/${encodeURIComponent(calendarId)}`,
-    { method: 'DELETE' },
-    baseUrl,
-  )
-  if (!response.ok) await throwApiError(response)
 }
 
 /** GET …/calendar/events: occurrences overlapping `from`–`to` (at most 62 days), sorted by start. */

@@ -271,7 +271,6 @@ export type ApiErrorCode =
   // Calendar
   | 'calendar_unavailable'
   | 'event_changed'
-  | 'last_calendar'
   | 'calendar_read_only'
   | 'no_calendar_server'
   | 'invitation_outdated'
@@ -1744,8 +1743,6 @@ export interface Calendar {
   id: string
   accountId: string
   name: string
-  /** `#rrggbb`, lower-cased. */
-  color: string
   readOnly: boolean
 }
 
@@ -1778,6 +1775,9 @@ export type Repeat =
     }
   | { custom: true }
 
+/** An event's colour: iCalendar's `COLOR`, one of eight CSS colour names. */
+export type EventColor = 'blue' | 'green' | 'red' | 'orange' | 'yellow' | 'purple' | 'pink' | 'teal'
+
 /** One occurrence of an event, as drawn. Timed events carry RFC 3339 UTC times; all-day ones
  * `YYYY-MM-DD` with `end` exclusive. */
 export interface CalendarEvent {
@@ -1794,6 +1794,8 @@ export interface CalendarEvent {
   /** IANA zone; `null` for floating and all-day events. */
   timeZone: string | null
   location: string
+  /** `null` for none, drawn in the default blue. */
+  color: EventColor | null
   notes: string
   reminderMinutes: number | null
   repeat: Repeat | null
@@ -1812,6 +1814,7 @@ export interface CalendarEventInput {
   allDay: boolean
   timeZone: string | null
   location: string
+  color: EventColor | null
   notes: string
   reminderMinutes: number | null
   repeat: Repeat | null

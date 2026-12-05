@@ -202,7 +202,6 @@ describe('defaults (data-model.md)', () => {
       notifySystem: true,
       notifyBanner: false,
       notifyDetail: 'full',
-      hiddenCalendars: [],
       calendarView: 'week',
     })
   })

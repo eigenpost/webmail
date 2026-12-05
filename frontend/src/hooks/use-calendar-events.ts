@@ -1,12 +1,11 @@
 /**
- * The occurrences between two times across every account with calendars, merged and sorted, without
- * hidden calendars. Each account is asked on its own and shows as it answers; one that fails is
+ * The occurrences between two times across every account with calendars, merged and sorted. Each account is asked on its own and shows as it answers; one that fails is
  * listed in `failed` while the others still show. Loads again when the range or `version` changes.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCalendar } from '@/context/calendar-context'
 import { listEvents } from '@/lib/api'
-import { addDays, calendarKey, compareEvents, type AccountEvent } from '@/lib/calendar-dates'
+import { addDays, compareEvents, type AccountEvent } from '@/lib/calendar-dates'
 
 /** The server answers at most 62 days at a time. */
 const MAX_DAYS = 62
@@ -41,7 +40,7 @@ function spans(from: Date, to: Date): { from: Date; to: Date }[] {
 }
 
 export function useCalendarEvents(from: Date, to: Date, enabled = true): CalendarEvents {
-  const { accounts, hidden, version } = useCalendar()
+  const { accounts, version } = useCalendar()
   const [results, setResults] = useState<Record<string, AccountResult>>({})
   const [retries, setRetries] = useState<Record<string, number>>({})
   const range = `${from.toISOString()}|${to.toISOString()}|${version}`
@@ -100,12 +99,10 @@ export function useCalendarEvents(from: Date, to: Date, enabled = true): Calenda
       const result = results[account.accountId]
       // An older range's events stay until the new ones arrive, so paging doesn't flash empty.
       if (result === undefined) continue
-      for (const event of result.events) {
-        if (!hidden.has(calendarKey(account.accountId, event.calendarId))) merged.push(event)
-      }
+      merged.push(...result.events)
     }
     return merged.sort(compareEvents)
-  }, [results, hidden, accounts])
+  }, [results, accounts])
 
   const failed = ready
     .filter((account) => results[account.accountId]?.failed === true)

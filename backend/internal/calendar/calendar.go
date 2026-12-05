@@ -20,8 +20,6 @@ var (
 	ErrNotFound = errors.New("calendar: not found")
 	// ErrReadOnly reports a write to a calendar the server keeps read-only.
 	ErrReadOnly = errors.New("calendar: read-only calendar")
-	// ErrLastCalendar reports deleting an account's last writable calendar.
-	ErrLastCalendar = errors.New("calendar: last calendar")
 )
 
 // ChangedError reports a write refused because the server holds a newer copy of the event
@@ -40,8 +38,20 @@ type FieldError struct {
 
 func (e *FieldError) Error() string { return fmt.Sprintf("calendar: %s: %s", e.Field, e.Reason) }
 
-// DefaultColor is a calendar's colour when the server gives it none.
-const DefaultColor = "#3b82f6"
+// Colors are the colours an event can take, as iCalendar's COLOR names them (CSS colour names).
+// One from another app outside these reads as none.
+var Colors = []string{"blue", "green", "red", "orange", "yellow", "purple", "pink", "teal"}
+
+// knownColor returns name lower-cased when it's one of Colors, else "".
+func knownColor(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for _, c := range Colors {
+		if c == name {
+			return name
+		}
+	}
+	return ""
+}
 
 // DefaultName is the name of the calendar made for an account that has none.
 const DefaultName = "Calendar"
@@ -51,7 +61,6 @@ type Calendar struct {
 	ID        string `json:"id"`
 	AccountID string `json:"accountId"`
 	Name      string `json:"name"`
-	Color     string `json:"color"`
 	ReadOnly  bool   `json:"readOnly"`
 
 	// path is the calendar's collection on the server.
@@ -70,6 +79,7 @@ type Event struct {
 	AllDay          bool       `json:"allDay"`
 	TimeZone        *string    `json:"timeZone"`
 	Location        string     `json:"location"`
+	Color           *string    `json:"color"`
 	Notes           string     `json:"notes"`
 	ReminderMinutes *int       `json:"reminderMinutes"`
 	Repeat          *Repeat    `json:"repeat"`

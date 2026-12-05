@@ -33,6 +33,7 @@ type Draft struct {
 	AllDay          bool         `json:"allDay"`
 	TimeZone        *string      `json:"timeZone"`
 	Location        string       `json:"location"`
+	Color           *string      `json:"color"`
 	Notes           string       `json:"notes"`
 	ReminderMinutes *int         `json:"reminderMinutes"`
 	Repeat          *RepeatInput `json:"repeat"`
@@ -53,8 +54,10 @@ type RepeatInput struct {
 // checked is a draft that passed validation.
 type checked struct {
 	title, location, notes string
-	start, end             eventTime
-	reminder               *int
+	// color is one of Colors, or "" for none.
+	color      string
+	start, end eventTime
+	reminder   *int
 	// repeat is nil for none; custom keeps the rule the event has.
 	repeat    *Repeat
 	attendees []Attendee
@@ -90,6 +93,11 @@ func (d Draft) check() (checked, error) {
 	}
 	if utf8.RuneCountInString(d.Location) > maxLocation {
 		return checked{}, &FieldError{Field: "location", Reason: "over 500 characters"}
+	}
+	if d.Color != nil {
+		if c.color = knownColor(*d.Color); c.color == "" {
+			return checked{}, &FieldError{Field: "color", Reason: "not one of the event colours"}
+		}
 	}
 	if utf8.RuneCountInString(d.Notes) > maxNotes {
 		return checked{}, &FieldError{Field: "notes", Reason: "over 10,000 characters"}
@@ -198,6 +206,7 @@ func toEvent(calendarID, eventID, etag string, s *series, o occurrence, me strin
 		AllDay:     o.start.allDay,
 		TimeZone:   o.start.zoneName(),
 		Location:   text(comp, ical.PropLocation),
+		Color:      eventColor(comp),
 		Notes:      text(comp, ical.PropDescription),
 		Attendees:  []Attendee{},
 	}
@@ -227,6 +236,14 @@ func toEvent(calendarID, eventID, etag string, s *series, o occurrence, me strin
 		}
 	}
 	return e
+}
+
+// eventColor reads COLOR, nil when there's none Imapio draws.
+func eventColor(comp *ical.Component) *string {
+	if c := knownColor(text(comp, ical.PropColor)); c != "" {
+		return &c
+	}
+	return nil
 }
 
 func text(comp *ical.Component, name string) string {
@@ -321,6 +338,7 @@ func apply(comp *ical.Component, c checked, withRule bool, me string, now time.T
 	comp.Props.SetText(ical.PropSummary, c.title)
 	setOrDelete(comp, ical.PropLocation, c.location)
 	setOrDelete(comp, ical.PropDescription, c.notes)
+	setOrDelete(comp, ical.PropColor, c.color)
 	setTime(comp.Props, ical.PropDateTimeStart, c.start)
 	setTime(comp.Props, ical.PropDateTimeEnd, c.end)
 	comp.Props.Del(ical.PropDuration)

@@ -785,8 +785,7 @@ func main() {
 			user:          store.GetUserByID,
 		})))
 		for _, route := range []string{
-			"GET /api/v1/accounts/{accountID}/calendars", "POST /api/v1/accounts/{accountID}/calendars",
-			"PUT /api/v1/accounts/{accountID}/calendars/{calendarID}", "DELETE /api/v1/accounts/{accountID}/calendars/{calendarID}",
+			"GET /api/v1/accounts/{accountID}/calendars",
 			"GET /api/v1/accounts/{accountID}/calendar/events", "POST /api/v1/accounts/{accountID}/calendar/events",
 			"PUT /api/v1/accounts/{accountID}/calendar/events/{eventID}", "DELETE /api/v1/accounts/{accountID}/calendar/events/{eventID}",
 		} {

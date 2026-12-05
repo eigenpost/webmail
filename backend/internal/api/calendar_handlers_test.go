@@ -77,32 +77,10 @@ func TestCalendarRoutes(t *testing.T) {
 		t.Fatalf("%d %v", code, body)
 	}
 	first := body["calendars"].([]any)[0].(map[string]any)
-	if first["name"] != "Calendar" || first["color"] != "#3b82f6" || first["accountId"] != "acc1" {
+	if first["name"] != "Calendar" || first["accountId"] != "acc1" {
 		t.Errorf("made calendar = %v", first)
 	}
 
-	for _, bad := range []map[string]any{{"name": " ", "color": "#16a34a"}, {"name": strings.Repeat("a", 101), "color": "#16a34a"}, {"name": "Work", "color": "green"}} {
-		if code, body := calendarCall(t, h, http.MethodPost, calendarsURL, bad); code != http.StatusBadRequest || body["error"] != "invalid_request" || body["field"] == nil {
-			t.Errorf("%v: %d %v", bad, code, body)
-		}
-	}
-	code, work := calendarCall(t, h, http.MethodPost, calendarsURL, map[string]any{"name": " Work ", "color": "#16A34A"})
-	if code != http.StatusCreated || work["name"] != "Work" || work["color"] != "#16a34a" {
-		t.Fatalf("create: %d %v", code, work)
-	}
-	workURL := calendarsURL + "/" + work["id"].(string)
-	if code, body := calendarCall(t, h, http.MethodPut, workURL, map[string]any{"name": "Office", "color": "#000000"}); code != http.StatusOK || body["name"] != "Office" {
-		t.Errorf("rename: %d %v", code, body)
-	}
-	if code, _ := calendarCall(t, h, http.MethodPut, calendarsURL+"/nope", map[string]any{"name": "x", "color": "#000000"}); code != http.StatusNotFound {
-		t.Errorf("rename unknown: %d", code)
-	}
-	if code, _ := calendarCall(t, h, http.MethodDelete, workURL, nil); code != http.StatusNoContent {
-		t.Errorf("delete: %d", code)
-	}
-	if code, body := calendarCall(t, h, http.MethodDelete, calendarsURL+"/"+first["id"].(string), nil); code != http.StatusConflict || body["error"] != "last_calendar" {
-		t.Errorf("delete last: %d %v", code, body)
-	}
 }
 
 func TestEventRoutes(t *testing.T) {
@@ -129,6 +107,10 @@ func TestEventRoutes(t *testing.T) {
 	bad["timeZone"] = "Mars/Olympus"
 	if code, body := calendarCall(t, h, http.MethodPost, eventsURL, bad); code != http.StatusBadRequest || body["field"] != "timeZone" {
 		t.Errorf("bad zone: %d %v", code, body)
+	}
+	bad["timeZone"], bad["color"] = "Europe/Paris", "#16a34a"
+	if code, body := calendarCall(t, h, http.MethodPost, eventsURL, bad); code != http.StatusBadRequest || body["field"] != "color" {
+		t.Errorf("bad colour: %d %v", code, body)
 	}
 	code, created := calendarCall(t, h, http.MethodPost, eventsURL, draft)
 	if code != http.StatusCreated || created["occurrence"] != "2026-05-11T07:00:00Z" || created["timeZone"] != "Europe/Paris" {

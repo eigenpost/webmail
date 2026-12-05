@@ -9,7 +9,7 @@ import { useCalendar } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
 import { t } from '@/i18n'
 import { listEvents } from '@/lib/api'
-import { calendarKey, eventStart, occurrenceKey, type AccountEvent } from '@/lib/calendar-dates'
+import { eventStart, occurrenceKey, type AccountEvent } from '@/lib/calendar-dates'
 import { formatTime } from '@/lib/calendar-format'
 import { notificationPermission } from '@/lib/notification-permission'
 import { useNotify } from '@imapio/ui/lib/notify'
@@ -77,7 +77,7 @@ async function showDesktop(text: string, tag: string, onClick: () => void) {
 }
 
 export function Reminders() {
-  const { accounts, hidden, version, openEditor } = useCalendar()
+  const { accounts, version, openEditor } = useCalendar()
   const notify = useNotify()
   const clock = useClock()
   const [upcoming, setUpcoming] = useState<AccountEvent[]>([])
@@ -138,7 +138,6 @@ export function Reminders() {
     shown.current ??= readShown()
     const done = shown.current
     const due = upcoming
-      .filter((event) => !hidden.has(calendarKey(event.accountId, event.calendarId)))
       .filter((event) => !done.has(occurrenceKey(event)))
       .map((event) => ({ event, at: remindAt(event) }))
       .filter((entry): entry is { event: AccountEvent; at: number } => entry.at !== null)
@@ -168,7 +167,7 @@ export function Reminders() {
     }
     fire()
     return () => window.clearTimeout(timer)
-  }, [upcoming, hidden])
+  }, [upcoming])
 
   return null
 }

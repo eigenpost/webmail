@@ -13,7 +13,6 @@ import { useCalendarEvents } from '@/hooks/use-calendar-events'
 import { formatLocale } from '@imapio/i18n/format-date'
 import { addDays, firstDayOfWeek, monthGrid, startOfDay, startOfMonth } from '@/lib/calendar-dates'
 import { Agenda } from './agenda'
-import { CalendarList } from './calendar-list'
 import { MiniMonth } from './mini-month'
 import { daysWithEvents, newEventTimes, useCreateReason, useMinute } from './calendar-hooks'
 
@@ -70,9 +69,6 @@ export function CalendarPanel() {
           canCreate={createReason}
           onNew={() => openEditor({ kind: 'new', ...newEventTimes(selected, now), allDay: false })}
         />
-      </div>
-      <div className="-mx-3 max-h-[40%] shrink-0 overflow-y-auto border-t px-3 py-2">
-        <CalendarList />
       </div>
     </div>
   )

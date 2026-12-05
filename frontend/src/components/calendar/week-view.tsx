@@ -22,7 +22,7 @@ import {
   type AccountEvent,
 } from '@/lib/calendar-dates'
 import { formatDayNumber, formatFullDay, formatHour, formatTime, formatWeekdayShort } from '@/lib/calendar-format'
-import { DEFAULT_CALENDAR_COLOUR, tint } from './colours'
+import { eventColour, tint } from './colours'
 
 /** One hour's height, px. */
 const HOUR = 48
@@ -69,7 +69,7 @@ export function WeekView({
     // Only when the week changes, not as the clock moves on.
   }, [firstDay, todayIndex])
 
-  const colourOf = (event: AccountEvent) => calendarOf(event.accountId, event.calendarId)?.color ?? DEFAULT_CALENDAR_COLOUR
+  const colourOf = (event: AccountEvent) => eventColour(event.color)
   const writable = (event: AccountEvent) => !(calendarOf(event.accountId, event.calendarId)?.readOnly ?? true)
 
   /** The day column and the minute of the day under the pointer. */

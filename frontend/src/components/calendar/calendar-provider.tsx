@@ -4,8 +4,8 @@
  * shown (`use-calendar-events.ts`). The event editor and the reminders live here, so the sheet, the
  * expanded page and a reminder's Open all reach the same editor.
  */
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { AccountListItem, Calendar } from '@imapio/api/types'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { AccountListItem } from '@imapio/api/types'
 import {
   CalendarContext,
   SheetContext,
@@ -14,24 +14,15 @@ import {
   type EditorRequest,
   type SheetValue,
 } from '@/context/calendar-context'
-import { PreferencesContext } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { accountAddress } from '@/lib/account-address'
-import {
-  createCalendar as apiCreateCalendar,
-  deleteCalendar as apiDeleteCalendar,
-  listCalendars,
-  updateCalendar as apiUpdateCalendar,
-} from '@/lib/api'
-import { calendarKey } from '@/lib/calendar-dates'
-import { HIDDEN_CALENDARS_MAX, preferenceOf } from '@/lib/preferences'
+import { listCalendars } from '@/lib/api'
 import { EventEditor } from './event-editor'
 import { Reminders } from './reminders'
 import { withViewTransition } from '@imapio/ui/lib/view-transition'
 
 const SHEET_KEY = 'imapio-sheet'
-const NONE_HIDDEN: readonly string[] = []
 
 function readSheetOpen(): boolean {
   try {
@@ -64,7 +55,6 @@ function AccountsWatcher({ onAccounts }: { onAccounts: (accounts: AccountListIte
 export function CalendarProvider({ remind, children }: { remind: boolean; children: ReactNode }) {
   const { session } = useSession()
   const userId = session.status === 'authenticated' ? session.userId : null
-  const preferences = useContext(PreferencesContext)
 
   const [sheetOpen, setSheetOpenState] = useState(readSheetOpen)
   const setSheetOpen = useCallback((open: boolean) => {
@@ -141,56 +131,18 @@ export function CalendarProvider({ remind, children }: { remind: boolean; childr
     [accountList, loaded],
   )
 
-  const hiddenList = preferences === null ? NONE_HIDDEN : preferenceOf(preferences.preferences, 'hiddenCalendars')
-  const hidden = useMemo(() => new Set(hiddenList), [hiddenList])
-  const setPreference = preferences?.setPreference
-
-  const setHidden = useCallback(
-    (accountId: string, calendarId: string, hide: boolean) => {
-      const key = calendarKey(accountId, calendarId)
-      const rest = hiddenList.filter((entry) => entry !== key)
-      const next = hide ? [...rest, key].slice(-HIDDEN_CALENDARS_MAX) : rest
-      setPreference?.('hiddenCalendars', next.length === 0 ? null : next)
-    },
-    [hiddenList, setPreference],
-  )
-
-  const replaceCalendars = useCallback((accountId: string, change: (calendars: Calendar[]) => Calendar[]) => {
-    setLoaded((prev) => {
-      const entry = prev[accountId]
-      if (entry === undefined) return prev
-      return { ...prev, [accountId]: { ...entry, calendars: change(entry.calendars) } }
-    })
-  }, [])
-
   const value = useMemo<CalendarValue>(
     () => ({
       accounts,
       unavailable: accounts.length > 0 && accounts.every((account) => account.status === 'unavailable'),
-      hidden,
-      setHidden,
       calendarOf: (accountId, calendarId) =>
         loaded[accountId]?.calendars.find((calendar) => calendar.id === calendarId),
       retryAccount: load,
-      createCalendar: async (accountId, input) => {
-        const created = await apiCreateCalendar(accountId, input)
-        replaceCalendars(accountId, (calendars) => [...calendars, created])
-      },
-      updateCalendar: async (accountId, calendarId, input) => {
-        const updated = await apiUpdateCalendar(accountId, calendarId, input)
-        replaceCalendars(accountId, (calendars) => calendars.map((calendar) => (calendar.id === calendarId ? updated : calendar)))
-        setVersion((v) => v + 1)
-      },
-      deleteCalendar: async (accountId, calendarId) => {
-        await apiDeleteCalendar(accountId, calendarId)
-        replaceCalendars(accountId, (calendars) => calendars.filter((calendar) => calendar.id !== calendarId))
-        setVersion((v) => v + 1)
-      },
       version,
       eventsChanged: () => setVersion((v) => v + 1),
       openEditor: setEditor,
     }),
-    [accounts, hidden, setHidden, loaded, load, replaceCalendars, version],
+    [accounts, loaded, load, version],
   )
 
   return (

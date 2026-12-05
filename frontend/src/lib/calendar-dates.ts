@@ -124,7 +124,7 @@ export function occurrenceKey(event: AccountEvent): string {
   return `${event.accountId}|${event.eventId}|${event.occurrence ?? ''}`
 }
 
-/** How a calendar is named in the `hiddenCalendars` preference. */
+/** How the editor names a calendar: `accountId/calendarId`. */
 export function calendarKey(accountId: string, calendarId: string): string {
   return `${accountId}/${calendarId}`
 }

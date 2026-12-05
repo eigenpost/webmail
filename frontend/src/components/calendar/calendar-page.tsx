@@ -6,7 +6,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChevronLeftIcon, ChevronRightIcon, ListIcon, PlusIcon } from 'lucide-react'
+import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from 'lucide-react'
 import type { CalendarEventInput } from '@imapio/api/types'
 import {
   AlertDialog,
@@ -22,7 +22,6 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@imapio/ui/compon
 import { Unavailable } from '@imapio/ui/components/unavailable'
 import { NoticeSlot } from '@imapio/ui/components/notice-host'
 import { useNotify } from '@imapio/ui/lib/notify'
-import { cn } from '@imapio/ui/lib/utils'
 import { formatLocale } from '@imapio/i18n/format-date'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
@@ -50,7 +49,6 @@ import { readLastMailUrl } from '@/lib/last-mail-url'
 import { mailPath } from '@/lib/mail-route'
 import { preferenceOf, type CalendarView } from '@/lib/preferences'
 import { openNewComposeWindow } from '@/lib/read-window'
-import { CalendarList } from './calendar-list'
 import { CalendarPanel } from './calendar-panel'
 import { daysWithEvents, useCreateReason, useMinute } from './calendar-hooks'
 import { MiniMonth } from './mini-month'
@@ -99,6 +97,7 @@ function movedInput(event: AccountEvent, start: Date, end: Date): CalendarEventI
     allDay: false,
     timeZone: event.timeZone,
     location: event.location,
+    color: event.color,
     notes: event.notes,
     reminderMinutes: event.reminderMinutes,
     repeat: event.repeat,
@@ -120,7 +119,6 @@ function CalendarScreen() {
   const now = useMinute()
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()))
   const [miniMonth, setMiniMonth] = useState(() => startOfMonth(new Date()))
-  const [listOpen, setListOpen] = useState(false)
   const [moving, setMoving] = useState<{ event: AccountEvent; start: Date; end: Date } | null>(null)
   const firstDay = firstDayOfWeek(formatLocale())
   const createReason = useCreateReason()
@@ -199,19 +197,6 @@ function CalendarScreen() {
           </>
         )}
         {phone && <div className="flex-1" />}
-        {!phone && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-pressed={listOpen}
-            onClick={() => setListOpen((open) => !open)}
-            className="aria-pressed:bg-muted xl:hidden"
-          >
-            <ListIcon />
-            {t('calendar.list.title')}
-          </Button>
-        )}
         <Segmented
           label={t('calendar.page.view')}
           value={view}
@@ -249,7 +234,7 @@ function CalendarScreen() {
         <p className="px-3 pt-3 text-sm text-muted-foreground">{t('calendar.sheet.unavailable')}</p>
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div className={cn('w-60 shrink-0 flex-col gap-4 overflow-y-auto border-e px-3 pt-3 pb-3 xl:flex', listOpen ? 'flex' : 'hidden')}>
+          <div className="hidden w-60 shrink-0 flex-col gap-4 overflow-y-auto border-e px-3 pt-3 pb-3 xl:flex">
             <MiniMonth
               month={miniMonth}
               onMonthChange={setMiniMonth}
@@ -258,7 +243,6 @@ function CalendarScreen() {
               eventDays={eventDays}
               firstDay={firstDay}
             />
-            <CalendarList defaultOpen />
           </div>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {data.failed.map((failure) => (

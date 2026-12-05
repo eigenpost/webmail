@@ -13,35 +13,19 @@ Which CalDAV server an account uses is found as described in
 
 ```json
 {"available": true,
- "calendars": [{"id": "…", "accountId": "…", "name": "Calendar", "color": "#3b82f6", "readOnly": false}]}
+ "calendars": [{"id": "…", "accountId": "…", "name": "Calendar", "readOnly": false}]}
 ```
 
 - `id` is opaque and one path segment; it names the calendar's collection on the server.
-- `color` is `#rrggbb`. A calendar the server gives no colour comes back `#3b82f6`.
 - `readOnly` is `true` when the server refuses writes to it (a shared calendar, a subscription); events in it can't
-  be created, changed or deleted, and the calendar can't be renamed, recoloured or deleted.
+  be created, changed or deleted.
 - When the account has no calendar server: `200 {"available": false, "reason": "no_calendar_server"}`.
-- When the account has a calendar server but no calendar yet, one named `Calendar` is made first.
+- **One calendar per account.** When the account has a calendar server but no calendar yet, one named `Calendar` is
+  made first. Imapio makes no others and never renames, recolours or deletes one; new events go to the account's
+  first writable calendar. Calendars the server already has (made in another app, shared, subscribed) are listed so
+  their events show. Colour belongs to events, not calendars.
 
 **Errors**: `502 calendar_unavailable` when the server can't be reached.
-
-### Create
-
-`POST /api/v1/accounts/{accountID}/calendars` with `{"name": "Work", "color": "#16a34a"}` → `201` with the calendar.
-
-### Rename or recolour
-
-`PUT /api/v1/accounts/{accountID}/calendars/{calendarID}` with `{"name", "color"}` → `200` with the calendar.
-
-### Delete
-
-`DELETE /api/v1/accounts/{accountID}/calendars/{calendarID}` → `204`. Its events go with it.
-
-- The account's last writable calendar can't be deleted: `409 last_calendar`.
-
-**Validation** (create and change): `name` is 1–100 characters after trimming, `color` matches `#[0-9a-f]{6}`
-(case ignored, answered lower-cased). Otherwise `400 invalid_request` with `field`. A read-only calendar answers
-`409 calendar_read_only`; an unknown one `404 not_found`.
 
 ## Events in a range
 
@@ -68,6 +52,7 @@ Which CalDAV server an account uses is found as described in
   "allDay": false,
   "timeZone": "Europe/Paris",
   "location": "Room 2",
+  "color": "green",
   "notes": "",
   "reminderMinutes": 10,
   "repeat": {"freq": "weekly", "interval": 1},
@@ -94,6 +79,9 @@ Which CalDAV server an account uses is found as described in
 - `organizer` is `null` for an event without attendees. `myStatus` is the account's own answer when someone else
   organises the event, `null` otherwise.
 - `notes` and `location` are `""` when absent.
+- `color` is one of `blue`, `green`, `red`, `orange`, `yellow`, `purple`, `pink`, `teal` (iCalendar's `COLOR`, a CSS
+  colour name, so other apps show it too), or `null` for none, drawn in the default blue. A `COLOR` another app wrote
+  outside these reads as `null`.
 
 ## Change events
 
@@ -101,7 +89,7 @@ The body for create and change:
 
 ```json
 {"calendarId": "…", "title": "Team sync", "start": "2026-05-11T09:00:00Z", "end": "2026-05-11T09:30:00Z",
- "allDay": false, "timeZone": "Europe/Paris", "location": "", "notes": "", "reminderMinutes": 10,
+ "allDay": false, "timeZone": "Europe/Paris", "location": "", "color": "green", "notes": "", "reminderMinutes": 10,
  "repeat": {"freq": "weekly", "interval": 1, "count": 10},
  "attendees": [{"address": "bob@example.org", "name": "Bob"}]}
 ```
@@ -143,6 +131,7 @@ with the Event.
   - `end` not after `start`, or a time that doesn't parse;
   - an unknown `timeZone`;
   - `title` empty or over 500 characters; `location` over 500; `notes` over 10,000;
+  - `color` other than `null` or one of the eight names (case ignored, answered lower-cased);
   - `reminderMinutes` below 0 or over 40,320 (four weeks);
   - `repeat` with an unknown `freq`, `interval` outside 1–999, both `until` and `count`, or `count` outside 1–999;
   - more than 100 attendees, or an attendee address that isn't one;

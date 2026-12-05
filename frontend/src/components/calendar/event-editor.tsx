@@ -5,7 +5,7 @@
  * newer copy, or save theirs over it.
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import type { CalendarEvent, CalendarEventInput, EventScope, Repeat } from '@imapio/api/types'
+import type { CalendarEvent, CalendarEventInput, EventColor, EventScope, Repeat } from '@imapio/api/types'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,7 +52,7 @@ import {
   type AccountEvent,
 } from '@/lib/calendar-dates'
 import { formatDayMonth, formatTime, formatWeekdayLong } from '@/lib/calendar-format'
-import { DEFAULT_CALENDAR_COLOUR } from './colours'
+import { SWATCHES } from './colours'
 
 const LAST_CALENDAR_KEY = 'imapio-last-calendar'
 const REMINDERS = [null, 0, 5, 10, 30, 60, 1440] as const
@@ -77,8 +77,9 @@ interface Draft {
   ends: Ends
   until: string
   count: number
-  /** `accountId/calendarId` */
+  /** `accountId/calendarId`: the account's own calendar, where a new event goes. */
   calendar: string
+  color: EventColor | null
   location: string
   notes: string
   reminder: number | null
@@ -143,6 +144,7 @@ function draftOf(event: AccountEvent): Draft {
     timeZone: zone,
     ...repeatFields(event.repeat),
     calendar: calendarKey(event.accountId, event.calendarId),
+    color: event.color,
     location: event.location,
     notes: event.notes,
     reminder: event.reminderMinutes,
@@ -160,6 +162,7 @@ function newDraft(start: Date, end: Date, allDay: boolean, calendar: string): Dr
     timeZone: localTimeZone(),
     ...repeatFields(null),
     calendar,
+    color: null,
     location: '',
     notes: '',
     reminder: allDay ? null : DEFAULT_REMINDER,
@@ -205,6 +208,7 @@ function inputOf(draft: Draft, attendees: CalendarEvent['attendees']): CalendarE
     allDay: draft.allDay,
     timeZone: draft.allDay ? null : draft.timeZone,
     location: draft.location.trim(),
+    color: draft.color,
     notes: draft.notes,
     reminderMinutes: draft.reminder,
     repeat: repeatOf(draft),
@@ -239,20 +243,17 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
   const phone = useLayoutMode() === 'phone'
   const { accounts, calendarOf, eventsChanged } = useCalendar()
   const existing = request.kind === 'edit' ? request.event : null
-  const writable = accounts.flatMap((account) =>
-    account.status !== 'ready'
-      ? []
-      : account.calendars
-          .filter((calendar) => !calendar.readOnly)
-          // An event stays in its account: another account's calendar is another server.
-          .filter(() => existing === null || existing.accountId === account.accountId)
-          .map((calendar) => ({ key: calendarKey(account.accountId, calendar.id), calendar, address: account.address })),
-  )
-  const several = new Set(writable.map((entry) => entry.address)).size > 1
+  // One calendar per account: a new event goes to its account's first writable calendar, so the
+  // only choice is the account, and only when there are several.
+  const targets = accounts.flatMap((account) => {
+    const own = account.status === 'ready' ? account.calendars.find((calendar) => !calendar.readOnly) : undefined
+    return own === undefined ? [] : [{ key: calendarKey(account.accountId, own.id), address: account.address }]
+  })
+  const showAccount = existing === null && targets.length > 1
   const [draft, setDraft] = useState<Draft>(() => {
     if (existing !== null) return draftOf(existing)
     const last = readLastCalendar()
-    const calendar = writable.find((entry) => entry.key === last)?.key ?? writable[0]?.key ?? ''
+    const calendar = targets.find((entry) => entry.key === last)?.key ?? targets[0]?.key ?? ''
     return request.kind === 'new' ? newDraft(request.start, request.end, request.allDay, calendar) : newDraft(new Date(), new Date(), false, calendar)
   })
   const [etag, setEtag] = useState(existing?.etag ?? '')
@@ -269,7 +270,7 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
   const repeating = existing !== null && existing.occurrence !== null
   const saveReason = readOnly
     ? t('calendar.editor.readOnly')
-    : writable.length === 0
+    : existing === null && targets.length === 0
       ? t('calendar.sheet.unavailable')
       : undefined
 
@@ -381,8 +382,8 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
         setDraft={setDraft}
         disabled={pending || readOnly}
         errors={fieldErrors}
-        writable={writable}
-        several={several}
+        targets={targets}
+        showAccount={showAccount}
         onSubmit={submit}
       />
       {error !== null && (
@@ -516,8 +517,8 @@ function EditorFields({
   setDraft,
   disabled,
   errors,
-  writable,
-  several,
+  targets,
+  showAccount,
   onSubmit,
 }: {
   formId: string
@@ -526,8 +527,8 @@ function EditorFields({
   setDraft: (change: (prev: Draft) => Draft) => void
   disabled: boolean
   errors: Record<string, string>
-  writable: { key: string; calendar: { name: string; color: string }; address: string }[]
-  several: boolean
+  targets: { key: string; address: string }[]
+  showAccount: boolean
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
 }) {
   const t = useT()
@@ -560,7 +561,7 @@ function EditorFields({
     { value: 'until', label: t('calendar.editor.onDate') },
     { value: 'count', label: t('calendar.editor.after') },
   ]
-  const calendarItems = writable.map((entry) => ({ value: entry.key, label: entry.calendar.name }))
+  const accountItems = targets.map((entry) => ({ value: entry.key, label: entry.address }))
 
   return (
     <form id={formId} className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
@@ -781,31 +782,55 @@ function EditorFields({
         </Field>
       )}
 
-      <Field label={t('calendar.editor.calendar')} htmlFor={id('calendar')}>
-        <Select
-          value={draft.calendar}
-          disabled={disabled || writable.length === 0}
-          items={calendarItems}
-          onValueChange={(value: string | null) => value !== null && set('calendar', value)}
-        >
-          <SelectTrigger id={id('calendar')} className="w-full">
-            <SelectValue>
-              {(value: string) => {
-                const entry = writable.find((item) => item.key === value)
-                return entry === undefined ? null : <CalendarChoice entry={entry} several={several} />
-              }}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {writable.map((entry) => (
-              <SelectItem key={entry.key} value={entry.key}>
-                <CalendarChoice entry={entry} several={several} />
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <FieldError id={id('calendarId-error')} text={errors.calendarId} />
-      </Field>
+      {showAccount && (
+        <Field label={t('calendar.editor.account')} htmlFor={id('account')}>
+          <Select
+            value={draft.calendar}
+            disabled={disabled}
+            items={accountItems}
+            onValueChange={(value: string | null) => value !== null && set('calendar', value)}
+          >
+            <SelectTrigger id={id('account')} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {targets.map((entry) => (
+                <SelectItem key={entry.key} value={entry.key}>
+                  <span dir="auto" className="truncate">
+                    {entry.address}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldError id={id('calendarId-error')} text={errors.calendarId} />
+        </Field>
+      )}
+
+      <fieldset disabled={disabled} className="flex flex-col gap-1.5">
+        <legend className="mb-1.5 text-sm font-medium">{t('calendar.editor.colour')}</legend>
+        <div className="flex flex-wrap gap-2">
+          {SWATCHES.map((swatch) => (
+            <label
+              key={swatch.name}
+              className="relative flex size-7 cursor-pointer items-center justify-center rounded-full ring-offset-2 ring-offset-popover has-checked:ring-2 has-checked:ring-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-default pointer-coarse:size-11"
+            >
+              <input
+                type="radio"
+                name={id('color')}
+                value={swatch.name}
+                // No colour draws as blue, so blue reads as chosen.
+                checked={(draft.color ?? 'blue') === swatch.name}
+                onChange={() => set('color', swatch.name)}
+                className="sr-only"
+              />
+              <span aria-hidden="true" className="size-6 rounded-full" style={{ backgroundColor: swatch.colour }} />
+              <span className="sr-only">{t(swatch.label)}</span>
+            </label>
+          ))}
+        </div>
+        <FieldError id={id('color-error')} text={errors.color} />
+      </fieldset>
 
       <Field label={t('calendar.editor.location')} htmlFor={id('location')}>
         <Input
@@ -855,28 +880,6 @@ function EditorFields({
         <FieldError id={id('reminderMinutes-error')} text={errors.reminderMinutes} />
       </Field>
     </form>
-  )
-}
-
-function CalendarChoice({
-  entry,
-  several,
-}: {
-  entry: { calendar: { name: string; color: string }; address: string }
-  several: boolean
-}) {
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <span
-        aria-hidden="true"
-        className="size-3 shrink-0 rounded-full"
-        style={{ backgroundColor: entry.calendar.color || DEFAULT_CALENDAR_COLOUR }}
-      />
-      <span dir="auto" className="truncate">
-        {entry.calendar.name}
-      </span>
-      {several && <span className="truncate text-muted-foreground">{entry.address}</span>}
-    </span>
   )
 }
 
