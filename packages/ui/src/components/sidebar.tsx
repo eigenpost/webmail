@@ -5,6 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 
 import { useIsMobile } from "../hooks/use-mobile"
 import { cn } from "../lib/utils"
+import { withViewTransition } from "../lib/view-transition"
 import { Button } from "./button"
 import {
   Sheet,
@@ -85,8 +86,11 @@ function SidebarProvider({
   )
 
   // Helper to toggle the sidebar.
+  // Changed from shadcn: on desktop the change runs as a view transition, so the sidebar slides
+  // without animating its width (see withViewTransition).
   const toggleSidebar = React.useCallback(() => {
-    return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open)
+    if (isMobile) return setOpenMobile((open) => !open)
+    withViewTransition(() => setOpen((open) => !open))
   }, [isMobile, setOpen, setOpenMobile])
 
   // Adds a keyboard shortcut to toggle the sidebar.
@@ -231,6 +235,7 @@ function Sidebar({
       <div
         data-slot="sidebar-container"
         data-side={side}
+        style={{ viewTransitionName: "sidebar" }}
         className={cn(
           "fixed top-(--app-top-offset) bottom-0 z-10 hidden h-app w-(--sidebar-width) data-[side=start]:start-0 data-[side=start]:group-data-[collapsible=offcanvas]:start-[calc(var(--sidebar-width)*-1)] data-[side=end]:end-0 data-[side=end]:group-data-[collapsible=offcanvas]:end-[calc(var(--sidebar-width)*-1)] md:flex",
           // Adjust the padding for floating and inset variants.
@@ -311,6 +316,7 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
   return (
     <main
       data-slot="sidebar-inset"
+      style={{ viewTransitionName: "main" }}
       className={cn(
         "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2",
         className

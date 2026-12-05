@@ -86,7 +86,7 @@ export function RightSheet({ narrow, overlay, width }: { narrow: boolean; overla
   return (
     <aside
       aria-label={t('calendar.sheet.calendar')}
-      style={{ width: width.value }}
+      style={{ width: width.value, viewTransitionName: 'side-panel' }}
       className={cn(
         'flex min-h-0 shrink-0 flex-col border-s bg-background',
         overlay ? 'absolute inset-y-0 end-0 z-30 shadow-lg' : 'relative',

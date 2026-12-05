@@ -1688,7 +1688,7 @@ function MailboxView({
               // The message's slide starts beside the screen, not past its edge.
               layoutMode === 'phone' && 'overflow-clip',
             )}
-            style={singlePane ? undefined : { gridTemplateColumns: `${widths.list.value}px minmax(0, 1fr)` }}
+            style={{ viewTransitionName: 'mail', ...(singlePane ? {} : { gridTemplateColumns: `${widths.list.value}px minmax(0, 1fr)` }) }}
           >
             <section
               ref={listSectionRef}

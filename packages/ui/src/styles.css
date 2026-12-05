@@ -311,6 +311,71 @@
   }
 }
 
+/* Sidebars and the side panel open as view transitions (lib/view-transition.ts): the browser
+   slides snapshots of the page instead of re-laying it out on every frame. The panes are drawn at
+   their own size and clipped as their box changes, never stretched. */
+::view-transition-group(*) {
+  animation-duration: var(--motion-base);
+  animation-timing-function: var(--motion-ease);
+}
+::view-transition-group(sidebar),
+::view-transition-group(main),
+::view-transition-group(mail) {
+  overflow: clip;
+}
+::view-transition-old(sidebar),
+::view-transition-new(sidebar),
+::view-transition-old(main),
+::view-transition-new(main),
+::view-transition-old(mail),
+::view-transition-new(mail) {
+  width: auto;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+:root[dir=rtl]::view-transition-old(sidebar),
+:root[dir=rtl]::view-transition-new(sidebar),
+:root[dir=rtl]::view-transition-old(main),
+:root[dir=rtl]::view-transition-new(main),
+:root[dir=rtl]::view-transition-old(mail),
+:root[dir=rtl]::view-transition-new(mail) {
+  object-position: right top;
+}
+/* The side panel arrives from the window's edge and leaves the same way. */
+::view-transition-new(side-panel):only-child {
+  animation: var(--motion-base) var(--motion-ease) both view-slide-in-end;
+}
+::view-transition-old(side-panel):only-child {
+  animation: var(--motion-base) var(--motion-ease) both view-slide-out-end;
+}
+@keyframes view-slide-in-end {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes view-slide-out-end {
+  to {
+    transform: translateX(100%);
+  }
+}
+:root[dir=rtl]::view-transition-new(side-panel):only-child {
+  animation-name: view-slide-in-start;
+}
+:root[dir=rtl]::view-transition-old(side-panel):only-child {
+  animation-name: view-slide-out-start;
+}
+@keyframes view-slide-in-start {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes view-slide-out-start {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
 @keyframes motion-fade-in {
   from {
     opacity: 0;

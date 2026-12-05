@@ -28,6 +28,7 @@ import { calendarKey } from '@/lib/calendar-dates'
 import { HIDDEN_CALENDARS_MAX, preferenceOf } from '@/lib/preferences'
 import { EventEditor } from './event-editor'
 import { Reminders } from './reminders'
+import { withViewTransition } from '@imapio/ui/lib/view-transition'
 
 const SHEET_KEY = 'imapio-sheet'
 const NONE_HIDDEN: readonly string[] = []
@@ -68,7 +69,9 @@ export function CalendarProvider({ remind, children }: { remind: boolean; childr
   const [sheetOpen, setSheetOpenState] = useState(readSheetOpen)
   const setSheetOpen = useCallback((open: boolean) => {
     storeSheetOpen(open)
-    setSheetOpenState(open)
+    // Beside the mail it slides in as a view transition; below 1024 px it is a Sheet with its own.
+    if (window.matchMedia('(min-width: 1024px)').matches) withViewTransition(() => setSheetOpenState(open))
+    else setSheetOpenState(open)
   }, [])
   const sheet = useMemo<SheetValue>(
     () => ({
