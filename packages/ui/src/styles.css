@@ -320,7 +320,8 @@
 }
 ::view-transition-group(sidebar),
 ::view-transition-group(main),
-::view-transition-group(mail) {
+::view-transition-group(mail),
+::view-transition-group(side-panel) {
   overflow: clip;
 }
 ::view-transition-old(sidebar),
@@ -328,7 +329,9 @@
 ::view-transition-old(main),
 ::view-transition-new(main),
 ::view-transition-old(mail),
-::view-transition-new(mail) {
+::view-transition-new(mail),
+::view-transition-old(side-panel),
+::view-transition-new(side-panel) {
   width: auto;
   height: 100%;
   object-fit: none;
@@ -339,7 +342,9 @@
 :root[dir=rtl]::view-transition-old(main),
 :root[dir=rtl]::view-transition-new(main),
 :root[dir=rtl]::view-transition-old(mail),
-:root[dir=rtl]::view-transition-new(mail) {
+:root[dir=rtl]::view-transition-new(mail),
+:root[dir=rtl]::view-transition-old(side-panel),
+:root[dir=rtl]::view-transition-new(side-panel) {
   object-position: right top;
 }
 /* The side panel arrives from the window's edge and leaves the same way. */

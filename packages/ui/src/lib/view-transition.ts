@@ -7,13 +7,19 @@ import { flushSync } from "react-dom"
  * Without the API, or with less motion asked for, the change happens at once.
  */
 export function withViewTransition(update: () => void): void {
-  const root = document.documentElement
-  const lessMotion =
-    root.dataset.motion === "always" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  if (lessMotion || typeof document.startViewTransition !== "function") {
+  if (!viewTransitionsWanted()) {
     update()
     return
   }
   // React must have written the new layout before the browser takes its "after" snapshot.
   document.startViewTransition(() => flushSync(update))
+}
+
+/** Whether a change should run as a view transition: the browser has the API and less motion
+ * isn't asked for. For navigations, pass it as the router's `viewTransition`. */
+export function viewTransitionsWanted(): boolean {
+  const lessMotion =
+    document.documentElement.dataset.motion === "always" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  return !lessMotion && typeof document.startViewTransition === "function"
 }

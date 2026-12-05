@@ -57,6 +57,7 @@ import { MiniMonth } from './mini-month'
 import { MonthView } from './month-view'
 import { Segmented } from './segmented'
 import { WeekView } from './week-view'
+import { viewTransitionsWanted } from '@imapio/ui/lib/view-transition'
 
 export function CalendarPage({ accountId }: { accountId: string }) {
   return (
@@ -174,10 +175,11 @@ function CalendarScreen() {
   ]
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // Shares the side panel's name, so opening it grows the panel into this page and Back shrinks it again.
+    <div className="flex min-h-0 flex-1 flex-col" style={{ viewTransitionName: 'side-panel' }}>
       <div className="@container flex h-pane-bar shrink-0 items-center gap-1 border-b px-3">
         {phone && <SidebarTrigger aria-label={t('shell.mailbox.menu')} />}
-        <ToolbarIconButton label={t('calendar.page.backToMail')} onClick={() => void navigate(backTo)}>
+        <ToolbarIconButton label={t('calendar.page.backToMail')} onClick={() => void navigate(backTo, { viewTransition: viewTransitionsWanted() })}>
           <ArrowLeftIcon className="rtl:-scale-x-100" />
         </ToolbarIconButton>
         {!phone && (

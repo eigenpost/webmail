@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router'
 import { Maximize2Icon } from 'lucide-react'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
 import { useT } from '@/i18n'
+import { viewTransitionsWanted } from '@imapio/ui/lib/view-transition'
 import { useCalendar } from '@/context/calendar-context'
 import { useCalendarEvents } from '@/hooks/use-calendar-events'
 import { formatLocale } from '@imapio/i18n/format-date'
@@ -49,7 +50,7 @@ export function CalendarPanel() {
           eventDays={eventDays}
           firstDay={firstDay}
           end={
-            <ToolbarIconButton label={t('calendar.sheet.expand')} onClick={() => void navigate(CALENDAR_PATH)}>
+            <ToolbarIconButton label={t('calendar.sheet.expand')} onClick={() => void navigate(CALENDAR_PATH, { viewTransition: viewTransitionsWanted() })}>
               <Maximize2Icon />
             </ToolbarIconButton>
           }
