@@ -83,6 +83,14 @@ export function Reminders() {
   const [upcoming, setUpcoming] = useState<AccountEvent[]>([])
   const [visible, setVisible] = useState(0)
   const shown = useRef<Set<string> | null>(null)
+  // Reminder notices stay until dismissed; signing out takes them away with the person's calendar.
+  const dismissals = useRef<(() => void)[]>([])
+  useEffect(() => {
+    const list = dismissals.current
+    return () => {
+      for (const dismiss of list) dismiss()
+    }
+  }, [])
   const readyIds = accounts
     .filter((account) => account.status === 'ready')
     .map((account) => account.accountId)
@@ -129,7 +137,9 @@ export function Reminders() {
       time: formatTime(eventStart(event), clock),
     })
     const open = () => openEditor({ kind: 'edit', event })
-    notify({ tone: 'neutral', text, persistent: true, action: { label: t('calendar.reminder.open'), onAction: open } })
+    dismissals.current.push(
+      notify({ tone: 'neutral', text, persistent: true, action: { label: t('calendar.reminder.open'), onAction: open } }),
+    )
     void showDesktop(text, `imapio-reminder-${occurrenceKey(event)}`, open)
   })
 
