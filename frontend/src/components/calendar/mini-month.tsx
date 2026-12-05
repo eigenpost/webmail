@@ -25,7 +25,8 @@ export function MiniMonth({
   selected: Date
   onSelect: (day: Date) => void
   /** Days carrying a dot. */
-  eventDays: ReadonlySet<DayKey>
+  /** Each day with events, and its dots' shades. */
+  eventDays: ReadonlyMap<DayKey, readonly string[]>
   firstDay: number
   /** After the month's arrows: the side panel puts its way to the full calendar here. */
   end?: ReactNode
@@ -115,7 +116,8 @@ export function MiniMonth({
           const isSelected = sameDay(day, selected)
           const isToday = sameDay(day, today)
           const outside = day.getMonth() !== shownMonth
-          const hasEvents = eventDays.has(key)
+          const shades = eventDays.get(key) ?? []
+          const hasEvents = shades.length > 0
           return (
             <button
               key={key}
@@ -136,13 +138,16 @@ export function MiniMonth({
             >
               <span>{formatDayNumber(day)}</span>
               {hasEvents && (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'absolute bottom-1 size-1 rounded-full',
-                    isSelected ? 'bg-primary-foreground' : 'bg-muted-foreground',
-                  )}
-                />
+                <span aria-hidden="true" className="absolute bottom-1 flex gap-0.5">
+                  {shades.map((shade) => (
+                    <span
+                      key={shade}
+                      className={cn('size-1 rounded-full', isSelected && 'bg-primary-foreground')}
+                      // On the chosen day the dots take its text colour: a hue wouldn't show on the fill.
+                      style={isSelected ? undefined : { backgroundColor: shade }}
+                    />
+                  ))}
+                </span>
               )}
             </button>
           )

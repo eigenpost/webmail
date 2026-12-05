@@ -1,9 +1,11 @@
 /** What the sheet's calendar and the expanded page share: the moving clock, whether an event can
  * be made, a new event's times and the days that carry a dot. */
 import { useEffect, useState } from 'react'
+import type { EventColor } from '@imapio/api/types'
 import { useCalendar } from '@/context/calendar-context'
 import { useT } from '@/i18n'
 import { addDays, dayKey, eventEnd, eventStart, startOfDay, type DayKey } from '@/lib/calendar-dates'
+import { eventColour } from './colours'
 
 /** The time now, moved on each minute while shown: "Now" and the week's line follow it. */
 export function useMinute(): Date {
@@ -40,14 +42,24 @@ export function newEventTimes(day: Date, now: Date): { start: Date; end: Date } 
   return { start, end: new Date(start.getTime() + 60 * 60_000) }
 }
 
-/** The local days the events touch, for the month's dots. */
-export function daysWithEvents(events: { start: string; end: string; allDay: boolean }[]): Set<DayKey> {
-  const days = new Set<DayKey>()
+/** Most dots a day shows in the small month. */
+const MOST_DOTS = 3
+
+/** The local days the events touch, each with its dots' shades: the distinct event colours in the
+ * order the events come (they arrive sorted by start), at most three. */
+export function daysWithEvents(
+  events: { start: string; end: string; allDay: boolean; color: EventColor | null }[],
+): Map<DayKey, string[]> {
+  const days = new Map<DayKey, string[]>()
   for (const event of events) {
+    const shade = eventColour(event.color)
     const start = startOfDay(eventStart(event))
     const end = eventEnd(event)
     for (let day = start; day < end || day.getTime() === start.getTime(); day = addDays(day, 1)) {
-      days.add(dayKey(day))
+      const key = dayKey(day)
+      const shades = days.get(key) ?? []
+      if (shades.length < MOST_DOTS && !shades.includes(shade)) shades.push(shade)
+      days.set(key, shades)
       // A long event marks at most six weeks of days.
       if (days.size > 400) break
     }
