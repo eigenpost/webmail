@@ -3,6 +3,10 @@
  * month stays), and the calendars at the foot. The phone's calendar page shows the same.
  */
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { Maximize2Icon } from 'lucide-react'
+import { ToolbarIconButton } from '@/components/pane-toolbar'
+import { useT } from '@/i18n'
 import { useCalendar } from '@/context/calendar-context'
 import { useCalendarEvents } from '@/hooks/use-calendar-events'
 import { formatLocale } from '@imapio/i18n/format-date'
@@ -12,7 +16,12 @@ import { CalendarList } from './calendar-list'
 import { MiniMonth } from './mini-month'
 import { daysWithEvents, newEventTimes, useCreateReason, useMinute } from './calendar-hooks'
 
+/** The calendar page the side panel expands to. */
+export const CALENDAR_PATH = '/calendar'
+
 export function CalendarPanel() {
+  const t = useT()
+  const navigate = useNavigate()
   const { openEditor } = useCalendar()
   const now = useMinute()
   const [selected, setSelected] = useState(() => startOfDay(new Date()))
@@ -39,6 +48,11 @@ export function CalendarPanel() {
           onSelect={setSelected}
           eventDays={eventDays}
           firstDay={firstDay}
+          end={
+            <ToolbarIconButton label={t('calendar.sheet.expand')} onClick={() => void navigate(CALENDAR_PATH)}>
+              <Maximize2Icon />
+            </ToolbarIconButton>
+          }
         />
       </div>
       <div className="-mx-3 min-h-0 flex-1 overflow-y-auto px-3">

@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { CalendarIcon, Maximize2Icon, XIcon } from 'lucide-react'
+import { XIcon } from 'lucide-react'
 import { ResizeHandle } from '@imapio/ui/components/resize-handle'
 import { Sheet, SheetContent, SheetTitle } from '@imapio/ui/components/sheet'
 import { cn } from '@imapio/ui/lib/utils'
@@ -14,9 +14,6 @@ import { ToolbarIconButton } from '@/components/pane-toolbar'
 import { useCalendar, useSheet } from '@/context/calendar-context'
 import { useT } from '@/i18n'
 import { CalendarPanel } from './calendar-panel'
-import { Segmented } from './segmented'
-
-export const CALENDAR_PATH = '/calendar'
 
 interface Width {
   value: number
@@ -105,23 +102,12 @@ export function RightSheet({ narrow, overlay, width }: { narrow: boolean; overla
 
 function SheetBody({ onClose }: { onClose: () => void }) {
   const t = useT()
-  const navigate = useNavigate()
   const { unavailable } = useCalendar()
-  const reason = unavailable ? t('calendar.sheet.unavailable') : undefined
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-pane-bar shrink-0 items-center gap-1 border-b px-3">
-        <div className="min-w-0 flex-1">
-          <Segmented
-            label={t('calendar.sheet.tabs')}
-            value="calendar"
-            onChange={() => {}}
-            items={[{ value: 'calendar', label: t('calendar.sheet.calendar'), icon: <CalendarIcon />, unavailable: reason }]}
-          />
-        </div>
-        <ToolbarIconButton label={t('calendar.sheet.expand')} unavailableReason={reason} onClick={() => void navigate(CALENDAR_PATH)}>
-          <Maximize2Icon />
-        </ToolbarIconButton>
+        {/* A title while the panel holds one view; it becomes tabs when a second one arrives. */}
+        <h2 className="min-w-0 flex-1 truncate ps-1 text-sm font-medium">{t('calendar.sheet.calendar')}</h2>
         <ToolbarIconButton label={t('common.close')} onClick={onClose}>
           <XIcon />
         </ToolbarIconButton>

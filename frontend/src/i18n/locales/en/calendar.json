@@ -1,8 +1,7 @@
 {
   "calendar.sheet.calendar": "Calendar",
   "calendar.sheet.toggle": "Side panel",
-  "calendar.sheet.tabs": "Sheet",
-  "calendar.sheet.expand": "Expand",
+  "calendar.sheet.expand": "Full calendar",
   "calendar.sheet.resize": "Resize sheet",
   "calendar.sheet.unavailable": "Needs a mail server with calendars",
   "calendar.today": "Today",

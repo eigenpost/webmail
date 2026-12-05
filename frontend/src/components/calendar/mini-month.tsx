@@ -2,7 +2,7 @@
  * The small month: six weeks of days, today ringed, the chosen day filled, a dot under each day with
  * events. One day takes the tab stop; arrow keys move the choice, Page Up and Page Down a month.
  */
-import { useRef, type KeyboardEvent } from 'react'
+import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { Button } from '@imapio/ui/components/button'
 import { cn } from '@imapio/ui/lib/utils'
@@ -17,6 +17,7 @@ export function MiniMonth({
   onSelect,
   eventDays,
   firstDay,
+  end,
 }: {
   /** Any day in the month shown. */
   month: Date
@@ -26,6 +27,8 @@ export function MiniMonth({
   /** Days carrying a dot. */
   eventDays: ReadonlySet<DayKey>
   firstDay: number
+  /** After the month's arrows: the side panel puts its way to the full calendar here. */
+  end?: ReactNode
 }) {
   const t = useT()
   const gridRef = useRef<HTMLDivElement>(null)
@@ -95,6 +98,7 @@ export function MiniMonth({
         >
           <ChevronRightIcon className="rtl:-scale-x-100" />
         </Button>
+        {end}
       </div>
       <div ref={gridRef} role="group" aria-label={formatMonthTitle(month)} onKeyDown={onKeyDown} className="grid grid-cols-7 gap-y-0.5">
         {days.slice(0, 7).map((day) => (
