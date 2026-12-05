@@ -29,7 +29,7 @@ import { useContext, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
   ArrowLeftRightIcon,
-  PanelRightIcon,
+  CalendarIcon,
   CheckIcon,
   ChevronRightIcon,
   ChevronsUpDownIcon,
@@ -185,14 +185,14 @@ export function NavUser() {
                   (sheetReason !== undefined ? (
                     <Unavailable reason={sheetReason}>
                       <SidebarMenuButton className="h-11">
-                        <PanelRightIcon />
-                        <span>{t('calendar.sheet.toggle')}</span>
+                        <CalendarIcon />
+                        <span>{t('calendar.sheet.calendar')}</span>
                       </SidebarMenuButton>
                     </Unavailable>
                   ) : (
                     <SidebarMenuButton className="h-11" onClick={leave(() => sheet?.setOpen(true))}>
-                      <PanelRightIcon />
-                      <span>{t('calendar.sheet.toggle')}</span>
+                      <CalendarIcon />
+                      <span>{t('calendar.sheet.calendar')}</span>
                     </SidebarMenuButton>
                   ))}
                 <SidebarMenuButton className="h-11" onClick={leave(() => navigate('/settings'))}>
@@ -334,8 +334,8 @@ export function NavUser() {
             <DropdownMenuSeparator />
             {sheetHere &&
               (sheetReason !== undefined ? (
-                <UnavailableMenuItem reason={sheetReason} icon={<PanelRightIcon />}>
-                  {t('calendar.sheet.toggle')}
+                <UnavailableMenuItem reason={sheetReason} icon={<CalendarIcon />}>
+                  {t('calendar.sheet.calendar')}
                 </UnavailableMenuItem>
               ) : (
                 <DropdownMenuItem
@@ -344,8 +344,8 @@ export function NavUser() {
                     sheet?.setOpen(true)
                   }}
                 >
-                  <PanelRightIcon />
-                  {t('calendar.sheet.toggle')}
+                  <CalendarIcon />
+                  {t('calendar.sheet.calendar')}
                 </DropdownMenuItem>
               ))}
             <DropdownMenuItem onClick={() => navigate('/settings')}>

@@ -71,7 +71,7 @@ export function RightSheet({ narrow, overlay, width }: { narrow: boolean; overla
           if (!next) close()
         }}
       >
-        <SheetContent side="end" showCloseButton={false} className="w-full gap-0 p-0 sm:w-[400px] sm:max-w-none">
+        <SheetContent side="end" showCloseButton={false} className="gap-0 p-0 data-[side=end]:w-full data-[side=end]:sm:w-[400px] data-[side=end]:sm:max-w-none">
           <SheetTitle className="sr-only">{t('calendar.sheet.calendar')}</SheetTitle>
           {body}
         </SheetContent>
