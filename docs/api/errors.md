@@ -148,6 +148,8 @@ The fixed messages, by code:
 | `calendar_read_only` | `This calendar can't be changed` |
 | `event_changed` | `The event changed elsewhere` |
 | `no_calendar_server` | `No calendar server for this account` |
+| `invitation_outdated` | `The calendar holds a newer version` |
+| `invalid_invitation` | `This invitation can't be answered that way` |
 | bulk per-target `error` | `uid_validity_changed: …`, `already_there`, else one of the messages above |
 | `sentCopyError` | `Sent, but not saved to Sent` |
 | any 5xx | generic, as before (`writeJSON`) |

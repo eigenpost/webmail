@@ -96,6 +96,21 @@ type OutgoingMessage struct {
 	// CR/LF in any value, so they cannot inject another header.
 	InReplyTo  string
 	References []string
+
+	// Calendar, when set, makes the message a calendar message (an
+	// invitation, an answer or a cancellation, RFC 6047): a
+	// multipart/alternative of TextBody and this part. HTMLBody and
+	// Attachments are not written then.
+	Calendar *CalendarPart
+}
+
+// CalendarPart is the iCalendar object a calendar message carries.
+type CalendarPart struct {
+	// Method is the object's METHOD (REQUEST, REPLY, CANCEL), repeated as
+	// the Content-Type's method parameter, which RFC 6047 requires.
+	Method string
+	// Body is the iCalendar text.
+	Body []byte
 }
 
 // Attachment is one file attached to an OutgoingMessage. Content is read in

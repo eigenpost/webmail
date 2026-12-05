@@ -20,7 +20,7 @@ func calendarServer(t *testing.T) (*caldavtest.Server, http.Handler) {
 	svc := calendar.NewService(nil)
 	h := NewCalendarHandlers(func(ctx context.Context, accountID string) (*calendar.Client, error) {
 		return svc.Open(ctx, calendar.Account{ID: accountID, URL: srv.Endpoint(), Username: caldavtest.User, Password: caldavtest.Password, Address: caldavtest.User})
-	})
+	}, CalendarMail{})
 	return srv, h
 }
 
@@ -51,7 +51,7 @@ const calendarsURL = "/api/v1/accounts/acc1/calendars"
 const eventsURL = "/api/v1/accounts/acc1/calendar/events"
 
 func TestCalendarNoServer(t *testing.T) {
-	h := NewCalendarHandlers(func(context.Context, string) (*calendar.Client, error) { return nil, calendar.ErrNoServer })
+	h := NewCalendarHandlers(func(context.Context, string) (*calendar.Client, error) { return nil, calendar.ErrNoServer }, CalendarMail{})
 	code, body := calendarCall(t, h, http.MethodGet, calendarsURL, nil)
 	if code != http.StatusOK || body["available"] != false || body["reason"] != "no_calendar_server" {
 		t.Errorf("%d %v", code, body)

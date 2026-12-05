@@ -324,6 +324,10 @@ func newObject(uid string, c checked, me string, now time.Time) (*ical.Calendar,
 	if err := apply(ev, c, true, me, now); err != nil {
 		return nil, err
 	}
+	if len(c.attendees) > 0 {
+		// The first version an invitation goes out with.
+		setSequence(ev, 0)
+	}
 	cal.Children = append(cal.Children, ev)
 	return cal, nil
 }
@@ -366,14 +370,43 @@ func apply(comp *ical.Component, c checked, withRule bool, me string, now time.T
 	setAttendees(comp, c.attendees, me)
 	comp.Props.SetDateTime(ical.PropDateTimeStamp, now.UTC())
 	comp.Props.SetDateTime(ical.PropLastModified, now.UTC())
-	if p := comp.Props.Get(ical.PropSequence); p != nil {
-		n, err := p.Int()
-		if err != nil {
-			n = 0
+	// SEQUENCE is the organiser's count of versions, which attendees compare to tell an
+	// update from an old copy: only the organiser's side moves it, and an event with guests
+	// always carries one.
+	if organisedHere(comp, me) {
+		if comp.Props.Get(ical.PropSequence) != nil || len(comp.Props.Values(ical.PropAttendee)) > 0 {
+			setSequence(comp, sequenceOf(comp)+1)
 		}
-		comp.Props.SetText(ical.PropSequence, strconv.Itoa(n+1))
 	}
 	return nil
+}
+
+// organisedHere reports whether the account writes the event's versions: it has no
+// organiser, or the account is it.
+func organisedHere(comp *ical.Component, me string) bool {
+	org := comp.Props.Get(ical.PropOrganizer)
+	return org == nil || (me != "" && strings.EqualFold(address(org.Value), me))
+}
+
+// setSequence writes SEQUENCE as the integer it is.
+func setSequence(comp *ical.Component, n int) {
+	p := ical.NewProp(ical.PropSequence)
+	p.Value = strconv.Itoa(n)
+	comp.Props.Set(p)
+}
+
+// sequenceOf is the component's SEQUENCE, 0 when absent or unreadable. The value is read
+// whatever its VALUE parameter says: earlier versions wrote it marked as text.
+func sequenceOf(comp *ical.Component) int {
+	p := comp.Props.Get(ical.PropSequence)
+	if p == nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(p.Value))
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 func setOrDelete(comp *ical.Component, name, value string) {
@@ -576,25 +609,42 @@ func changeThis(s *series, c checked, occ time.Time, me string, now time.Time) e
 	if !ok {
 		return ErrNotFound
 	}
-	ex := s.exception(occ)
-	if ex == nil {
-		if s.master == nil {
-			return ErrNotFound
-		}
-		ex = copyComponent(s.master)
-		for _, name := range []string{ical.PropRecurrenceRule, ical.PropRecurrenceDates, ical.PropExceptionDates, "EXRULE"} {
-			ex.Props.Del(name)
-		}
-		rid, err := s.recurrenceForm(occ)
-		if err != nil {
-			return err
-		}
-		ex.Props.Set(timeProp(ical.PropRecurrenceID, rid))
-		s.cal.Children = append(s.cal.Children, ex)
-		s.exceptions = append(s.exceptions, ex)
+	ex, err := s.addException(occ)
+	if err != nil {
+		return err
 	}
 	c.repeat = nil
 	return apply(ex, c, false, me, now)
+}
+
+// addException returns the exception for the occurrence originally at occ, making it from
+// the master when there is none yet.
+func (s *series) addException(occ time.Time) (*ical.Component, error) {
+	if ex := s.exception(occ); ex != nil {
+		return ex, nil
+	}
+	if s.master == nil {
+		return nil, ErrNotFound
+	}
+	ex := copyComponent(s.master)
+	for _, name := range []string{ical.PropRecurrenceRule, ical.PropRecurrenceDates, ical.PropExceptionDates, "EXRULE"} {
+		ex.Props.Del(name)
+	}
+	rid, err := s.recurrenceForm(occ)
+	if err != nil {
+		return nil, err
+	}
+	start, end, err := span(s.master, s.cal)
+	if err != nil {
+		return nil, err
+	}
+	ex.Props.Set(timeProp(ical.PropRecurrenceID, rid))
+	setTime(ex.Props, ical.PropDateTimeStart, rid)
+	setTime(ex.Props, ical.PropDateTimeEnd, lasting(rid, start, end))
+	ex.Props.Del(ical.PropDuration)
+	s.cal.Children = append(s.cal.Children, ex)
+	s.exceptions = append(s.exceptions, ex)
+	return ex, nil
 }
 
 // deleteThis removes the occurrence originally at occ: an excluded date, and its exception

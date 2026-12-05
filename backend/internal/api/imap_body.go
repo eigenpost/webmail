@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/imapio/webmail/backend/internal/calendar"
 	"github.com/imapio/webmail/backend/internal/imap"
 )
 
@@ -135,6 +136,9 @@ type structureResponse struct {
 	// MadeBy is the assistant connection that wrote this draft; absent
 	// for every other message.
 	MadeBy *madeByResponse `json:"madeBy,omitempty"`
+	// Invitation is the calendar invitation, reply or cancellation the
+	// message carries; null for none.
+	Invitation *calendar.Invitation `json:"invitation"`
 }
 
 type structureHeaders struct {
@@ -188,7 +192,7 @@ func newStructureResponse(st imap.MessageStructure) structureResponse {
 // The optional uidValidity query
 // parameter is checked like the action routes' body field:
 // a mismatch is 409 uid_validity_changed.
-func handleFetchStructure(resolve ImapResolver, authservFor func(*http.Request, string) string, authors DraftAuthors) http.HandlerFunc {
+func handleFetchStructure(resolve ImapResolver, authservFor func(*http.Request, string) string, authors DraftAuthors, calendars CalendarOpener) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
 		uid, ok := parseUID(w, r)
@@ -213,6 +217,10 @@ func handleFetchStructure(resolve ImapResolver, authservFor func(*http.Request, 
 			// The structure carries no flags, so whether this is a draft is
 			// known only from the rows.
 			out.MadeBy = loadDraftMarks(r, authors, true).madeByMessage(folder, uidValidity, uid, st.Headers.MessageID)
+			if out.Invitation, err = structureInvitation(r, engine, calendars, folder, uid, uidValidity, st); err != nil {
+				writeImapError(w, r, err)
+				return
+			}
 			writeJSON(w, http.StatusOK, out)
 		})
 	}

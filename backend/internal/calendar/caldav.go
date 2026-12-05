@@ -578,34 +578,50 @@ func (c *Client) readBack(ctx context.Context, cal Calendar, p string, occ *time
 	return e, nil
 }
 
-// CreateEvent writes a new event and returns its first occurrence. A *FieldError reports a
-// draft that fails validation.
-func (c *Client) CreateEvent(ctx context.Context, d Draft) (Event, error) {
+// CreateEvent writes a new event and returns its first occurrence, with the invitations
+// its guests are owed. A *FieldError reports a draft that fails validation.
+func (c *Client) CreateEvent(ctx context.Context, d Draft) (Event, []Notice, error) {
 	checked, err := d.check()
 	if err != nil {
-		return Event{}, err
+		return Event{}, nil, err
 	}
 	list, err := c.list(ctx)
 	if err != nil {
-		return Event{}, err
+		return Event{}, nil, err
 	}
 	cal, err := find(list, d.CalendarID)
 	if err != nil {
-		return Event{}, err
+		return Event{}, nil, err
 	}
 	if cal.ReadOnly {
-		return Event{}, ErrReadOnly
+		return Event{}, nil, ErrReadOnly
 	}
 	uid := newUID()
-	obj, err := newObject(uid, checked, c.me, c.s.now())
+	now := c.s.now()
+	obj, err := newObject(uid, checked, c.me, now)
 	if err != nil {
-		return Event{}, err
+		return Event{}, nil, err
 	}
 	p := cal.path + uid + ".ics"
 	if _, err := c.dav.PutCalendarObject(ctx, p, obj, &caldav.PutCalendarObjectOptions{IfNoneMatch: "*"}); err != nil {
-		return Event{}, c.fail(err, true)
+		return Event{}, nil, c.fail(err, true)
 	}
-	return c.readBack(ctx, cal, p, nil)
+	e, err := c.readBack(ctx, cal, p, nil)
+	if err != nil {
+		return Event{}, nil, err
+	}
+	notices, err := savedNotices(nil, obj, c.me, now)
+	return e, c.notices(ctx, notices, err), nil
+}
+
+// notices passes on the mail a write owes. The write is done by then, so a notice that
+// can't be built is logged rather than failing it.
+func (c *Client) notices(ctx context.Context, list []Notice, err error) []Notice {
+	if err != nil {
+		c.s.log.ErrorContext(ctx, "calendar: the event was saved but its guests' mail can't be written", "accountID", c.accountID, "error", err)
+		return nil
+	}
+	return list
 }
 
 // Scopes of a change or delete on a repeating event.
@@ -615,41 +631,53 @@ const (
 )
 
 // ChangeEvent changes the event with id. With ScopeThis and occ, only that occurrence
-// changes (an exception); with ScopeAll the whole event does. A *FieldError reports a draft
-// that fails validation, a *ChangedError a newer copy on the server.
-func (c *Client) ChangeEvent(ctx context.Context, id string, occ *time.Time, scope string, d Draft) (Event, error) {
+// changes (an exception); with ScopeAll the whole event does. It returns the mail the
+// guests are owed. A *FieldError reports a draft that fails validation, a *ChangedError a
+// newer copy on the server.
+func (c *Client) ChangeEvent(ctx context.Context, id string, occ *time.Time, scope string, d Draft) (Event, []Notice, error) {
+	e, before, after, err := c.changeEvent(ctx, id, occ, scope, d)
+	if err != nil {
+		return Event{}, nil, err
+	}
+	notices, err := savedNotices(before, after, c.me, c.s.now())
+	return e, c.notices(ctx, notices, err), nil
+}
+
+// changeEvent is ChangeEvent's write; it also returns the event's object before and after.
+func (c *Client) changeEvent(ctx context.Context, id string, occ *time.Time, scope string, d Draft) (Event, *ical.Calendar, *ical.Calendar, error) {
 	checked, err := d.check()
 	if err != nil {
-		return Event{}, err
+		return Event{}, nil, nil, err
 	}
 	list, err := c.list(ctx)
 	if err != nil {
-		return Event{}, err
+		return Event{}, nil, nil, err
 	}
 	st, err := c.object(ctx, list, id)
 	if err != nil {
-		return Event{}, err
+		return Event{}, nil, nil, err
 	}
 	target, err := find(list, d.CalendarID)
 	if err != nil {
-		return Event{}, err
+		return Event{}, nil, nil, err
 	}
 	moving := target.ID != st.cal.ID
 	if moving && scope == ScopeThis {
-		return Event{}, &FieldError{Field: "calendarId", Reason: "only the whole event moves to another calendar"}
+		return Event{}, nil, nil, &FieldError{Field: "calendarId", Reason: "only the whole event moves to another calendar"}
 	}
 	if st.cal.ReadOnly || target.ReadOnly {
-		return Event{}, ErrReadOnly
+		return Event{}, nil, nil, ErrReadOnly
 	}
 	if d.ETag != "" && d.ETag != st.etag {
-		return Event{}, c.changed(ctx, list, id, occ)
+		return Event{}, nil, nil, c.changed(ctx, list, id, occ)
 	}
 	now := c.s.now()
 	s := st.series
+	before := &ical.Calendar{Component: copyComponent(s.cal.Component)}
 	var answerFor *time.Time
 	if scope == ScopeThis && occ != nil && s.repeating() {
 		if err := changeThis(s, checked, *occ, c.me, now); err != nil {
-			return Event{}, err
+			return Event{}, nil, nil, err
 		}
 		answerFor = occ
 	} else {
@@ -657,72 +685,81 @@ func (c *Client) ChangeEvent(ctx context.Context, id string, occ *time.Time, sco
 		if occ != nil && s.repeating() {
 			r, err := s.recurrenceForm(*occ)
 			if err != nil {
-				return Event{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+				return Event{}, nil, nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 			}
 			if ex := s.exception(*occ); ex != nil {
 				if r, _, err = span(ex, s.cal); err != nil {
-					return Event{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+					return Event{}, nil, nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 				}
 			}
 			ref = &r
 		}
 		if err := changeAll(s, checked, ref, c.me, now); err != nil {
-			return Event{}, err
+			return Event{}, nil, nil, err
 		}
 	}
 	if !moving {
 		if _, err := c.dav.PutCalendarObject(ctx, st.path, s.cal, &caldav.PutCalendarObjectOptions{IfMatch: webdav.ConditionalMatch(st.etag)}); err != nil {
 			if statusOf(err) == http.StatusPreconditionFailed {
-				return Event{}, c.changed(ctx, list, id, occ)
+				return Event{}, nil, nil, c.changed(ctx, list, id, occ)
 			}
-			return Event{}, c.fail(err, true)
+			return Event{}, nil, nil, c.fail(err, true)
 		}
-		return c.readBack(ctx, st.cal, st.path, answerFor)
+		e, err := c.readBack(ctx, st.cal, st.path, answerFor)
+		return e, before, s.cal, err
 	}
 	p := target.path + path.Base(st.path)
 	if _, err := c.dav.PutCalendarObject(ctx, p, s.cal, &caldav.PutCalendarObjectOptions{IfNoneMatch: "*"}); err != nil {
-		return Event{}, c.fail(err, true)
+		return Event{}, nil, nil, c.fail(err, true)
 	}
 	if err := c.dav.RemoveAll(ctx, st.path, &webdav.RemoveAllOptions{IfMatch: webdav.ConditionalMatch(st.etag)}); err != nil {
-		return Event{}, c.fail(err, true)
+		return Event{}, nil, nil, c.fail(err, true)
 	}
-	return c.readBack(ctx, target, p, nil)
+	e, err := c.readBack(ctx, target, p, nil)
+	return e, before, s.cal, err
 }
 
 // DeleteEvent removes the event with id, or with ScopeThis and occ only that occurrence.
-// etag, when given, is the copy the delete is based on.
-func (c *Client) DeleteEvent(ctx context.Context, id string, occ *time.Time, scope, etag string) error {
+// etag, when given, is the copy the delete is based on. It returns the cancellations the
+// guests are owed.
+func (c *Client) DeleteEvent(ctx context.Context, id string, occ *time.Time, scope, etag string) ([]Notice, error) {
 	list, err := c.list(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	st, err := c.object(ctx, list, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if st.cal.ReadOnly {
-		return ErrReadOnly
+		return nil, ErrReadOnly
 	}
 	if etag != "" && etag != st.etag {
-		return c.changed(ctx, list, id, occ)
+		return nil, c.changed(ctx, list, id, occ)
 	}
+	now := c.s.now()
+	var only *time.Time
+	if scope == ScopeThis {
+		only = occ
+	}
+	notices, noticeErr := deletedNotices(st.series, only, c.me, now)
 	if scope == ScopeThis && occ != nil && st.series.repeating() {
-		if err := deleteThis(st.series, *occ, c.s.now()); err != nil {
-			return err
+		if err := deleteThis(st.series, *occ, now); err != nil {
+			return nil, err
 		}
 		if _, err := c.dav.PutCalendarObject(ctx, st.path, st.series.cal, &caldav.PutCalendarObjectOptions{IfMatch: webdav.ConditionalMatch(st.etag)}); err != nil {
 			if statusOf(err) == http.StatusPreconditionFailed {
-				return c.changed(ctx, list, id, occ)
+				return nil, c.changed(ctx, list, id, occ)
 			}
-			return c.fail(err, true)
+			return nil, c.fail(err, true)
 		}
-		return nil
+		return c.notices(ctx, notices, noticeErr), nil
 	}
 	if err := c.dav.RemoveAll(ctx, st.path, &webdav.RemoveAllOptions{IfMatch: webdav.ConditionalMatch(st.etag)}); err != nil {
 		if statusOf(err) == http.StatusPreconditionFailed {
-			return c.changed(ctx, list, id, occ)
+			return nil, c.changed(ctx, list, id, occ)
 		}
-		return c.fail(err, true)
+		return nil, c.fail(err, true)
 	}
-	return nil
+	return c.notices(ctx, notices, noticeErr), nil
 }

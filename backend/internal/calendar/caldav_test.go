@@ -69,13 +69,18 @@ func TestEventsWriteAndConflict(t *testing.T) {
 	cal := list[0]
 	zone, green := "Europe/Paris", "Green"
 	ten, count := 10, 3
-	created, err := c.CreateEvent(ctx, calendar.Draft{
+	created, invited, err := c.CreateEvent(ctx, calendar.Draft{
 		CalendarID: cal.ID, Title: "Team sync", Start: "2026-05-11T07:00:00Z", End: "2026-05-11T07:30:00Z",
 		TimeZone: &zone, ReminderMinutes: &ten, Color: &green, Repeat: &calendar.RepeatInput{Freq: "weekly", Count: &count},
 		Attendees: []calendar.Attendee{{Address: "bob@example.org", Name: "Bob"}},
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The guest is invited, without the organiser's reminder and colour.
+	if len(invited) != 1 || invited[0].Method != "REQUEST" || len(invited[0].To) != 1 || invited[0].To[0].Address != "bob@example.org" ||
+		!strings.Contains(string(invited[0].Body), "METHOD:REQUEST") || strings.Contains(string(invited[0].Body), "VALARM") || strings.Contains(string(invited[0].Body), "COLOR") {
+		t.Errorf("invitations = %+v", invited)
 	}
 	if created.Occurrence == nil || *created.Occurrence != "2026-05-11T07:00:00Z" || created.ETag == "" || !strings.HasPrefix(created.ETag, `"`) {
 		t.Errorf("created = %+v", created)
@@ -98,11 +103,15 @@ func TestEventsWriteAndConflict(t *testing.T) {
 
 	// One occurrence moves; the others stay.
 	occ := time.Date(2026, 5, 18, 7, 0, 0, 0, time.UTC)
-	moved, err := c.ChangeEvent(ctx, created.EventID, &occ, calendar.ScopeThis, calendar.Draft{
+	moved, updated, err := c.ChangeEvent(ctx, created.EventID, &occ, calendar.ScopeThis, calendar.Draft{
 		CalendarID: cal.ID, Title: "Moved", Start: "2026-05-18T12:00:00Z", End: "2026-05-18T12:30:00Z", TimeZone: &zone, ETag: created.ETag,
+		Attendees: []calendar.Attendee{{Address: "bob@example.org", Name: "Bob"}},
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(updated) != 1 || updated[0].Method != "REQUEST" || updated[0].Subject != "Updated invitation: Team sync" || !strings.Contains(string(updated[0].Body), "SUMMARY:Moved") {
+		t.Errorf("after the move: %+v", updated)
 	}
 	if moved.Title != "Moved" || moved.Start != "2026-05-18T12:00:00Z" || moved.Occurrence == nil || *moved.Occurrence != "2026-05-18T07:00:00Z" {
 		t.Errorf("moved = %+v", moved)
@@ -113,7 +122,7 @@ func TestEventsWriteAndConflict(t *testing.T) {
 	}
 
 	// A change from the old copy is refused with the server's.
-	_, err = c.ChangeEvent(ctx, created.EventID, nil, calendar.ScopeAll, calendar.Draft{
+	_, _, err = c.ChangeEvent(ctx, created.EventID, nil, calendar.ScopeAll, calendar.Draft{
 		CalendarID: cal.ID, Title: "Stale", Start: "2026-05-11T07:00:00Z", End: "2026-05-11T07:30:00Z", ETag: created.ETag,
 	})
 	var changed *calendar.ChangedError
@@ -122,15 +131,23 @@ func TestEventsWriteAndConflict(t *testing.T) {
 	}
 
 	// Deleting one occurrence leaves an excluded date.
-	if err := c.DeleteEvent(ctx, created.EventID, &occ, calendar.ScopeThis, moved.ETag); err != nil {
+	cancelled, err := c.DeleteEvent(ctx, created.EventID, &occ, calendar.ScopeThis, moved.ETag)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(cancelled) != 1 || cancelled[0].Method != "CANCEL" || !strings.Contains(string(cancelled[0].Body), "RECURRENCE-ID;TZID=Europe/Paris:20260518T090000") {
+		t.Errorf("cancel one: %+v", cancelled)
 	}
 	events, _ = c.Events(ctx, nil, from, to)
 	if len(events) != 2 {
 		t.Errorf("after deleting one: %d events", len(events))
 	}
-	if err := c.DeleteEvent(ctx, created.EventID, nil, calendar.ScopeAll, ""); err != nil {
+	cancelled, err = c.DeleteEvent(ctx, created.EventID, nil, calendar.ScopeAll, "")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(cancelled) != 1 || cancelled[0].To[0].Address != "bob@example.org" || !strings.Contains(string(cancelled[0].Body), "STATUS:CANCELLED") || strings.Contains(string(cancelled[0].Body), "RECURRENCE-ID") {
+		t.Errorf("cancel all: %+v", cancelled)
 	}
 	if objects := srv.Objects(srv.Calendars()[0].Path); len(objects) != 0 {
 		t.Errorf("objects left: %v", objects)
@@ -149,7 +166,7 @@ func TestForeignPropertiesKept(t *testing.T) {
 		t.Fatalf("events = %+v, %v", events, err)
 	}
 	e := events[0]
-	if _, err := c.ChangeEvent(ctx, e.EventID, nil, calendar.ScopeAll, calendar.Draft{CalendarID: e.CalendarID, Title: "New", Start: e.Start, End: e.End, ETag: e.ETag}); err != nil {
+	if _, _, err := c.ChangeEvent(ctx, e.EventID, nil, calendar.ScopeAll, calendar.Draft{CalendarID: e.CalendarID, Title: "New", Start: e.Start, End: e.End, ETag: e.ETag}); err != nil {
 		t.Fatal(err)
 	}
 	text, _ := srv.Object(p + "x.ics")
@@ -171,7 +188,7 @@ func TestReadOnlyEvents(t *testing.T) {
 			roID = cal.ID
 		}
 	}
-	_, err := c.CreateEvent(ctx, calendar.Draft{CalendarID: roID, Title: "x", Start: "2026-05-11T09:00:00Z", End: "2026-05-11T10:00:00Z"})
+	_, _, err := c.CreateEvent(ctx, calendar.Draft{CalendarID: roID, Title: "x", Start: "2026-05-11T09:00:00Z", End: "2026-05-11T10:00:00Z"})
 	if !errors.Is(err, calendar.ErrReadOnly) {
 		t.Errorf("create in a read-only calendar: %v", err)
 	}

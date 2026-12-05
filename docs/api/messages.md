@@ -176,7 +176,8 @@ in the calendar, marked declined.
 **Errors** (both): `404 not_found` for the message, or when applying to an event in no calendar;
 `409 invitation_outdated` when `outdated`; `409 no_calendar_server`; `409 calendar_read_only`;
 `422 invalid_invitation` when the message has no invitation or the answer doesn't fit its method;
-`502 calendar_unavailable`.
+`502 calendar_unavailable`. When the `REPLY` can't be sent, Answer fails with the [send](compose-and-drafts.md#send) route's codes
+(`smtp_not_configured`, `send_rejected` and so on) after the calendar is written; answering again is safe.
 
 ## Parts
 

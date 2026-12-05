@@ -588,8 +588,16 @@ func main() {
 			}
 			return sess, nil
 		}
+		// Calendars, live over CalDAV on each account's own server. Message
+		// structures use them too, to place the invitations mail carries.
+		calendars := calendar.NewService(calendarDialPolicy(operatorConfig, discovery.NewSafeDialer(nil).DialContext), calendar.WithLogger(logger))
+		openCalendars := calendarOpener(calendars, keyring, calendarSources{
+			operator:      operatorConfig,
+			servesBundled: resolver.ServesBundled,
+			user:          store.GetUserByID,
+		})
 		// Deferred previews fetch over several pooled sessions at once.
-		var imapOpts []api.ImapHandlersOption
+		imapOpts := []api.ImapHandlersOption{api.WithInvitations(openCalendars)}
 		if imapPool != nil {
 			imapOpts = append(imapOpts, api.WithPreviewParallelism(api.PoolPreviewParallelism(imapPool)))
 		}
@@ -777,18 +785,14 @@ func main() {
 		mux.Handle("PUT /api/v1/accounts/{accountID}/filters", filtersHandler)
 		mux.Handle("POST /api/v1/accounts/{accountID}/filters/activate", filtersHandler)
 
-		// Calendars, live over CalDAV on each account's own server, behind the same checks.
-		calendars := calendar.NewService(calendarDialPolicy(operatorConfig, discovery.NewSafeDialer(nil).DialContext), calendar.WithLogger(logger))
-		calendarHandler := requireAuth(api.NewCalendarHandlers(calendarOpener(calendars, keyring, calendarSources{
-			operator:      operatorConfig,
-			servesBundled: resolver.ServesBundled,
-			user:          store.GetUserByID,
-		})))
-		for _, route := range []string{
-			"GET /api/v1/accounts/{accountID}/calendars",
-			"GET /api/v1/accounts/{accountID}/calendar/events", "POST /api/v1/accounts/{accountID}/calendar/events",
-			"PUT /api/v1/accounts/{accountID}/calendar/events/{eventID}", "DELETE /api/v1/accounts/{accountID}/calendar/events/{eventID}",
-		} {
+		// Calendars and invitations behind the same checks. Calendar mail
+		// goes through the account's normal send, so Sent keeps a copy.
+		calendarHandler := requireAuth(api.NewCalendarHandlers(openCalendars, api.CalendarMail{
+			Sender: sender,
+			SMTP:   resolveSMTPConfig,
+			IMAP:   resolveIMAPEngine,
+		}))
+		for _, route := range api.CalendarRoutes {
 			mux.Handle(route, calendarHandler)
 		}
 

@@ -111,8 +111,10 @@ with the Event.
   same amount.
 - `scope=this` with `occurrence` writes an exception for that occurrence only; `repeat` is ignored.
 - `calendarId` different from the event's moves the event to that calendar (`scope=all` only).
-- Attendees added or whose event changed are mailed a `REQUEST`; those removed a `CANCEL`. Only when the account is
-  the organiser.
+- Attendees added, or who see a change (title, times, place, notes, repeat), are mailed a `REQUEST`; those removed a
+  `CANCEL`. Only when the account is the organiser; a reminder or colour change mails no one.
+- Guest mail goes through the account's normal send, so Sent keeps a copy. When it can't be sent, the event is still
+  saved and answered as usual, and the failure is logged: failing the request would make a retry save it twice.
 
 ### Delete
 

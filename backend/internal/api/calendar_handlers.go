@@ -5,10 +5,14 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"strings"
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/calendar"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // maxEventRange is the longest range of events one request may ask for.
@@ -18,21 +22,48 @@ const maxEventRange = 62 * 24 * time.Hour
 // middleware resolved. calendar.ErrNoServer means the account has no calendar server.
 type CalendarOpener func(ctx context.Context, accountID string) (*calendar.Client, error)
 
-// NewCalendarHandlers serves an account's calendars and events. Mount it behind
-// RequireAccessToken and RequireAccountOwnership.
-func NewCalendarHandlers(open CalendarOpener) http.Handler {
-	h := calendarHandlers{open: open}
+// CalendarMail is how calendar mail leaves: the account's normal send, the same Sender and
+// outgoing server as compose, with the copy in Sent that a sent message gets. IMAP also
+// reads the invitations the invitation routes answer.
+type CalendarMail struct {
+	Sender smtp.Sender
+	SMTP   SmtpConfigResolver
+	IMAP   ImapResolver
+}
+
+// Invitation routes, beside a message's own.
+const (
+	invitationRoute = "POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/invitation"
+	applyRoute      = "POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/invitation/apply"
+)
+
+// CalendarRoutes are the routes NewCalendarHandlers serves, for mounting.
+var CalendarRoutes = []string{
+	"GET /api/v1/accounts/{accountID}/calendars",
+	"GET /api/v1/accounts/{accountID}/calendar/events", "POST /api/v1/accounts/{accountID}/calendar/events",
+	"PUT /api/v1/accounts/{accountID}/calendar/events/{eventID}", "DELETE /api/v1/accounts/{accountID}/calendar/events/{eventID}",
+	invitationRoute, applyRoute,
+}
+
+// NewCalendarHandlers serves an account's calendars and events, and answering the
+// invitations its mail carries. Invitations and cancellations for the events it organises
+// go out through mail. Mount it behind RequireAccessToken and RequireAccountOwnership.
+func NewCalendarHandlers(open CalendarOpener, mailer CalendarMail) http.Handler {
+	h := calendarHandlers{open: open, mail: mailer}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/calendars", h.listCalendars)
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/calendar/events", h.listEvents)
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/calendar/events", h.createEvent)
 	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/calendar/events/{eventID}", h.changeEvent)
 	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}/calendar/events/{eventID}", h.deleteEvent)
+	mux.HandleFunc(invitationRoute, h.answerInvitation)
+	mux.HandleFunc(applyRoute, h.applyInvitation)
 	return mux
 }
 
 type calendarHandlers struct {
 	open CalendarOpener
+	mail CalendarMail
 }
 
 // client opens the account's calendars, having answered the request itself when it can't.
@@ -59,6 +90,10 @@ func writeCalendarError(w http.ResponseWriter, r *http.Request, err error) {
 		writeMailError(w, r, http.StatusConflict, "calendar_read_only", "This calendar can't be changed", err)
 	case errors.Is(err, calendar.ErrNoServer):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "no_calendar_server", "message": "No calendar server for this account"})
+	case errors.Is(err, calendar.ErrOutdated):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "invitation_outdated", "message": "The calendar holds a newer version"})
+	case errors.Is(err, calendar.ErrInvalidInvitation):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_invitation", "message": "This invitation can't be answered that way"})
 	case errors.Is(err, calendar.ErrUnavailable):
 		logMailError(r, "calendar_unavailable", err)
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "calendar_unavailable", "message": mailServerUnavailableMessage})
@@ -129,11 +164,12 @@ func (h calendarHandlers) createEvent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	e, err := c.CreateEvent(r.Context(), d)
+	e, notices, err := c.CreateEvent(r.Context(), d)
 	if err != nil {
 		writeCalendarError(w, r, err)
 		return
 	}
+	h.mailSaved(r, c, notices)
 	writeJSON(w, http.StatusCreated, e)
 }
 
@@ -178,11 +214,12 @@ func (h calendarHandlers) changeEvent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	e, err := c.ChangeEvent(r.Context(), r.PathValue("eventID"), occ, scope, d)
+	e, notices, err := c.ChangeEvent(r.Context(), r.PathValue("eventID"), occ, scope, d)
 	if err != nil {
 		writeCalendarError(w, r, err)
 		return
 	}
+	h.mailSaved(r, c, notices)
 	writeJSON(w, http.StatusOK, e)
 }
 
@@ -195,9 +232,172 @@ func (h calendarHandlers) deleteEvent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := c.DeleteEvent(r.Context(), r.PathValue("eventID"), occ, scope, r.URL.Query().Get("etag")); err != nil {
+	notices, err := c.DeleteEvent(r.Context(), r.PathValue("eventID"), occ, scope, r.URL.Query().Get("etag"))
+	if err != nil {
 		writeCalendarError(w, r, err)
 		return
 	}
+	h.mailSaved(r, c, notices)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// mailSaved mails the guests what a save owes them. The event is saved by then and the
+// contract's answer is the event, so a mail that can't go is logged, not answered.
+func (h calendarHandlers) mailSaved(r *http.Request, c *calendar.Client, notices []calendar.Notice) {
+	for _, n := range notices {
+		if err := h.mail.send(r.Context(), r.PathValue("accountID"), nil, c.Address(), n); err != nil {
+			slog.Default().WarnContext(r.Context(), "api: calendar: the event was saved but its mail wasn't sent",
+				"accountID", r.PathValue("accountID"), "method", n.Method, "recipients", len(n.To), "error", err)
+		}
+	}
+}
+
+// send mails n from the account through its normal send and keeps the copy in Sent. engine,
+// when not nil, is an open session to store the copy with; otherwise one is opened.
+func (m CalendarMail) send(ctx context.Context, accountID string, engine imap.Engine, from string, n calendar.Notice) error {
+	if m.Sender == nil || m.SMTP == nil {
+		return errors.New("api: calendar mail isn't wired")
+	}
+	if from == "" || len(n.To) == 0 {
+		return errors.New("api: calendar mail without a sender or recipients")
+	}
+	cfg, err := m.SMTP(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	msg := smtp.OutgoingMessage{
+		From:     from,
+		Subject:  n.Subject,
+		TextBody: n.Text,
+		Calendar: &smtp.CalendarPart{Method: n.Method, Body: n.Body},
+		// Fixed up front, as compose's send does, so the Sent copy is the
+		// delivered message.
+		MessageID: smtp.GenerateMessageID(from),
+		Date:      time.Now(),
+	}
+	for _, p := range n.To {
+		msg.To = append(msg.To, (&mail.Address{Name: p.Name, Address: p.Address}).String())
+	}
+	result, err := m.Sender.Send(ctx, cfg, msg)
+	if err != nil {
+		return err
+	}
+	if len(result.Rejected) > 0 {
+		slog.Default().WarnContext(ctx, "api: calendar: some recipients were refused", "accountID", accountID, "refused", len(result.Rejected))
+	}
+	if engine == nil {
+		if m.IMAP == nil {
+			return errors.New("api: calendar mail sent, but there is no IMAP for the Sent copy")
+		}
+		opened, err := m.IMAP(ctx, accountID)
+		if err != nil {
+			slog.Default().WarnContext(ctx, "api: calendar: mail sent but IMAP unavailable for the Sent copy", "accountID", accountID, "error", err)
+			return nil
+		}
+		defer closeEngine(ctx, opened)
+		engine = opened
+	}
+	// keepSentCopy logs a copy that can't be kept; the mail is sent either way.
+	keepSentCopy(ctx, engine, func() ([]byte, error) {
+		return smtp.ComposeStored(msg, msg.MessageID, msg.Date)
+	})
+	return nil
+}
+
+// writeCalendarSendError answers a REPLY that couldn't be sent, as the send route does.
+func writeCalendarSendError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, config.ErrSMTPNotConfigured) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "smtp_not_configured", "message": "this account has no outgoing server"})
+		return
+	}
+	writeSmtpError(w, r, err)
+}
+
+// invitationOf reads the invitation the message carries, nil for none, with the session
+// that read it, which the caller closes.
+func (h calendarHandlers) invitationOf(w http.ResponseWriter, r *http.Request) (*calendar.IMIP, imap.Engine, bool) {
+	uid, ok := parseUID(w, r)
+	if !ok {
+		return nil, nil, false
+	}
+	engine, err := h.mail.IMAP(r.Context(), r.PathValue("accountID"))
+	if err != nil {
+		writeImapError(w, r, err)
+		return nil, nil, false
+	}
+	folder := r.PathValue("folder")
+	st, err := engine.FetchStructure(r.Context(), folder, uid, 0)
+	if err != nil {
+		closeEngine(r.Context(), engine)
+		writeImapError(w, r, err)
+		return nil, nil, false
+	}
+	m, err := readInvitation(r.Context(), engine, folder, uid, 0, st)
+	if err != nil {
+		closeEngine(r.Context(), engine)
+		writeImapError(w, r, err)
+		return nil, nil, false
+	}
+	if m == nil {
+		closeEngine(r.Context(), engine)
+		writeCalendarError(w, r, calendar.ErrInvalidInvitation)
+		return nil, nil, false
+	}
+	return m, engine, true
+}
+
+// answerInvitation implements POST .../messages/{uid}/invitation.
+func (h calendarHandlers) answerInvitation(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Answer string `json:"answer"`
+	}
+	if !decodeJSON(w, r, &body, invalidRequestBody) {
+		return
+	}
+	m, engine, ok := h.invitationOf(w, r)
+	if !ok {
+		return
+	}
+	defer closeEngine(r.Context(), engine)
+	c, ok := h.client(w, r)
+	if !ok {
+		return
+	}
+	reply, err := c.Answer(r.Context(), m, body.Answer)
+	if err != nil {
+		writeCalendarError(w, r, err)
+		return
+	}
+	if err := h.mail.send(r.Context(), r.PathValue("accountID"), engine, c.Address(), reply); err != nil {
+		writeCalendarSendError(w, r, err)
+		return
+	}
+	h.writeInvitation(w, r, m, c)
+}
+
+// applyInvitation implements POST .../messages/{uid}/invitation/apply.
+func (h calendarHandlers) applyInvitation(w http.ResponseWriter, r *http.Request) {
+	m, engine, ok := h.invitationOf(w, r)
+	if !ok {
+		return
+	}
+	defer closeEngine(r.Context(), engine)
+	c, ok := h.client(w, r)
+	if !ok {
+		return
+	}
+	if err := c.Apply(r.Context(), m); err != nil {
+		writeCalendarError(w, r, err)
+		return
+	}
+	h.writeInvitation(w, r, m, c)
+}
+
+func (h calendarHandlers) writeInvitation(w http.ResponseWriter, r *http.Request, m *calendar.IMIP, c *calendar.Client) {
+	inv, err := m.Describe(r.Context(), c)
+	if err != nil {
+		writeCalendarError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"invitation": inv})
 }

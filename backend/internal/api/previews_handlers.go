@@ -28,6 +28,8 @@ type imapHandlersConfig struct {
 	// bundled names each bundled account's Rejects folder in the folder
 	// list; nil names none.
 	bundled *BundledMailboxes
+	// calendars places the invitations messages carry; nil gives none.
+	calendars CalendarOpener
 }
 
 // WithAuthservID lets message structures report senderVerified, against the name for(r, accountID)
