@@ -157,9 +157,10 @@ The `invitation` on a message's structure:
 ### Answer
 
 `POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/invitation` with
-`{"answer": "accepted|tentative|declined", "calendarId": "…"}` → `200 {"invitation": …}`
+`{"answer": "accepted|tentative|declined"}` → `200 {"invitation": …}`
 
-Writes the event with that answer into `calendarId` (or where it already is), then mails the organiser a `REPLY`
+Writes the event with that answer where it already is, else into the account's own calendar (its first writable
+one, as new events go: [one calendar per account](calendar.md#calendars)), then mails the organiser a `REPLY`
 through the account's normal send. Answering again changes the answer and mails a new `REPLY`. A declined event stays
 in the calendar, marked declined.
 

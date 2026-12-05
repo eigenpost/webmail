@@ -108,7 +108,7 @@ export async function answerInvitation(
   accountId: string,
   folder: string,
   uid: number,
-  input: { answer: 'accepted' | 'tentative' | 'declined'; calendarId: string },
+  input: { answer: 'accepted' | 'tentative' | 'declined' },
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<Invitation> {
   const response = await authorizedFetch(
