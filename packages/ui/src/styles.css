@@ -347,6 +347,18 @@
 :root[dir=rtl]::view-transition-new(side-panel) {
   object-position: right top;
 }
+/* Panes that only change size don't cross-fade: the new layout is shown from the start, clipped
+   to its box as the box slides to its place, so mail never fades out and back in. */
+::view-transition-old(sidebar),
+::view-transition-old(main),
+::view-transition-old(mail) {
+  display: none;
+}
+::view-transition-new(sidebar),
+::view-transition-new(main),
+::view-transition-new(mail) {
+  animation: none;
+}
 /* The side panel arrives from the window's edge and leaves the same way. */
 ::view-transition-new(side-panel):only-child {
   animation: var(--motion-base) var(--motion-ease) both view-slide-in-end;
