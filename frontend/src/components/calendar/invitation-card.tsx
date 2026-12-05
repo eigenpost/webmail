@@ -14,7 +14,7 @@ import { useNotify } from '@imapio/ui/lib/notify'
 import { cn } from '@imapio/ui/lib/utils'
 import { CalendarContext } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
-import { useT } from '@/i18n'
+import { useT, type TranslationKey } from '@/i18n'
 import { ApiError, answerInvitation, applyInvitation, listEvents } from '@/lib/api'
 import { addDays, dayKey, eventEnd, eventStart, startOfDay } from '@/lib/calendar-dates'
 import { formatEventWhen } from '@/lib/calendar-format'
@@ -22,6 +22,13 @@ import { rememberInvitation } from '@/lib/mail-cache/read-through'
 import { CALENDAR_PATH } from './calendar-panel'
 
 type Answer = 'accepted' | 'tentative' | 'declined'
+
+const REPLIED: Record<AttendeeStatus, TranslationKey> = {
+  accepted: 'calendar.invitation.replied.accepted',
+  tentative: 'calendar.invitation.replied.tentative',
+  declined: 'calendar.invitation.replied.declined',
+  needs_action: 'calendar.invitation.replied.needs_action',
+}
 
 const ANSWERS = [
   { value: 'accepted', label: 'calendar.invitation.accept' },
@@ -214,7 +221,7 @@ export function InvitationCard({ accountId, folder, uid, uidValidity, invitation
       {invitation.method === 'reply' && (
         <div className="flex flex-wrap items-center gap-2">
           <p dir="auto" className="min-w-0 flex-1 text-sm">
-            {t(`calendar.invitation.replied.${replyStatus}`, { person })}
+            {t(REPLIED[replyStatus], { person })}
           </p>
           {(replyNeedsUpdate || unavailable) && applyButton(t('calendar.invitation.update'))}
         </div>

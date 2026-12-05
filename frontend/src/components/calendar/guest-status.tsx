@@ -5,7 +5,7 @@
 import { CircleCheckIcon, CircleHelpIcon, CircleXIcon, ClockIcon } from 'lucide-react'
 import type { Attendee, AttendeeStatus } from '@imapio/api/types'
 import { useT } from '@/i18n'
-import { useGuestTitle } from './guest-title'
+import { ANSWER_LABELS, useGuestTitle } from './guest-title'
 
 const ICONS: Record<AttendeeStatus, typeof ClockIcon> = {
   accepted: CircleCheckIcon,
@@ -20,7 +20,7 @@ export function GuestStatusIcon({ status }: { status: AttendeeStatus }) {
   return (
     <span className="flex shrink-0 text-muted-foreground">
       <Icon aria-hidden="true" className="size-3.5" />
-      <span className="sr-only">{t(`calendar.guest.${status}`)}</span>
+      <span className="sr-only">{t(ANSWER_LABELS[status])}</span>
     </span>
   )
 }
