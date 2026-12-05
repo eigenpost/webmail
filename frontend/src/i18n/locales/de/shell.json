@@ -113,6 +113,7 @@
   "shell.shortcuts.find": "Finden",
   "shell.shortcuts.search": "Suchen",
   "shell.shortcuts.filters": "Filter",
+  "shell.shortcuts.toggleSheet": "Seitenleiste ein- oder ausblenden",
   "shell.paneToolbar.back": "Zurück",
   "shell.paneToolbar.previous": "Vorherige Nachricht",
   "shell.paneToolbar.next": "Nächste Nachricht",

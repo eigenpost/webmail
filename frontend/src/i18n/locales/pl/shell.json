@@ -129,6 +129,7 @@
   "shell.shortcuts.find": "Znajdź",
   "shell.shortcuts.search": "Szukaj",
   "shell.shortcuts.filters": "Filtry",
+  "shell.shortcuts.toggleSheet": "Pokaż lub ukryj panel boczny",
   "shell.paneToolbar.back": "Wstecz",
   "shell.paneToolbar.previous": "Poprzednia wiadomość",
   "shell.paneToolbar.next": "Następna wiadomość",

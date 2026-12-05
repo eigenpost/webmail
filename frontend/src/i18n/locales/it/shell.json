@@ -174,5 +174,6 @@
   "shell.shortcuts.nextPreviousInConversation": "Successivo, precedente nella conversazione",
   "shell.shortcuts.openFold": "Apri o comprimi il messaggio",
   "shell.shortcuts.sendAndArchive": "Invia e archivia",
-  "shell.shortcuts.mute": "Silenzia o riattiva"
+  "shell.shortcuts.mute": "Silenzia o riattiva",
+  "shell.shortcuts.toggleSheet": "Mostra o nascondi il pannello laterale"
 }

@@ -143,6 +143,7 @@
   "shell.shortcuts.find": "بحث",
   "shell.shortcuts.search": "بحث",
   "shell.shortcuts.filters": "عوامل التصفية",
+  "shell.shortcuts.toggleSheet": "إظهار اللوحة الجانبية أو إخفاؤها",
   "shell.paneToolbar.back": "رجوع",
   "shell.paneToolbar.previous": "الرسالة السابقة",
   "shell.paneToolbar.next": "الرسالة التالية",

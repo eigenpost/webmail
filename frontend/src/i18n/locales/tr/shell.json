@@ -167,5 +167,6 @@
   "shell.shortcuts.nextPreviousInConversation": "Konuşmada sonraki, önceki",
   "shell.shortcuts.openFold": "İletiyi aç veya daralt",
   "shell.shortcuts.sendAndArchive": "Gönder ve arşivle",
-  "shell.shortcuts.mute": "Sessize al veya sessizden çıkar"
+  "shell.shortcuts.mute": "Sessize al veya sessizden çıkar",
+  "shell.shortcuts.toggleSheet": "Yan paneli göster veya gizle"
 }

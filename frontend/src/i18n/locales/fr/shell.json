@@ -113,6 +113,7 @@
   "shell.shortcuts.find": "Rechercher",
   "shell.shortcuts.search": "Recherche",
   "shell.shortcuts.filters": "Filtres",
+  "shell.shortcuts.toggleSheet": "Afficher ou masquer le panneau latéral",
   "shell.paneToolbar.back": "Retour",
   "shell.paneToolbar.previous": "Message précédent",
   "shell.paneToolbar.next": "Message suivant",

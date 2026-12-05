@@ -174,5 +174,6 @@
   "shell.mailbox.serverUnreachable": "Servidor inaccesible",
   "shell.mailbox.messageNotLoaded": "Mensaje no cargado",
   "shell.shortcuts.sendAndArchive": "Enviar y archivar",
-  "shell.shortcuts.mute": "Silenciar o dejar de silenciar"
+  "shell.shortcuts.mute": "Silenciar o dejar de silenciar",
+  "shell.shortcuts.toggleSheet": "Mostrar u ocultar el panel lateral"
 }
