@@ -2,7 +2,6 @@ package calendar
 
 import (
 	"context"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -178,7 +177,8 @@ func (s *Service) Open(ctx context.Context, a Account) (*Client, error) {
 		s.Forget(a.ID)
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	return &Client{s: s, accountID: a.ID, me: strings.TrimSpace(a.Address), dav: dav, hc: hc, base: base, home: p.home}, nil
+	return &Client{s: s, accountID: a.ID, me: strings.TrimSpace(a.Address), dav: dav, hc: hc, base: base, home: p.home,
+		sync: Sync{URL: p.endpoint, Username: a.Username}}, nil
 }
 
 func (s *Service) dav(endpoint string, a Account) (*caldav.Client, webdav.HTTPClient, error) {
@@ -350,6 +350,7 @@ type Client struct {
 	hc        webdav.HTTPClient
 	base      *url.URL
 	home      string
+	sync      Sync
 }
 
 // fail turns a server error into the package's: missing things are ErrNotFound, a refused
@@ -380,7 +381,7 @@ func (c *Client) list(ctx context.Context) ([]Calendar, error) {
 		if name == "" {
 			name = DefaultName
 		}
-		out = append(out, Calendar{ID: encodeID(f.Path), AccountID: c.accountID, Name: name, ReadOnly: f.ReadOnly, path: withSlash(f.Path)})
+		out = append(out, Calendar{ID: encodeID(f.Path), AccountID: c.accountID, Name: name, Color: ColorOf(f.Color), ReadOnly: f.ReadOnly, path: withSlash(f.Path)})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out, nil
@@ -401,7 +402,7 @@ func (c *Client) Calendars(ctx context.Context) ([]Calendar, error) {
 	if err != nil || len(list) > 0 {
 		return list, err
 	}
-	if err := c.create(ctx, DefaultName); err != nil {
+	if _, err := c.makeCalendar(ctx, DefaultName, nil); err != nil {
 		return nil, err
 	}
 	return c.list(ctx)
@@ -415,22 +416,6 @@ func find(list []Calendar, id string) (Calendar, error) {
 		}
 	}
 	return Calendar{}, ErrNotFound
-}
-
-// create makes the account's calendar, the one Imapio writes new events to: it makes no others,
-// and renames, recolours or deletes none.
-func (c *Client) create(ctx context.Context, name string) error {
-	p := c.home + newUID() + "/"
-	var b strings.Builder
-	if err := xml.EscapeText(&b, []byte(name)); err != nil {
-		return err
-	}
-	body := `<?xml version="1.0" encoding="utf-8"?><C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:set><D:prop><D:displayname>` + b.String() + `</D:displayname></D:prop></D:set></C:mkcalendar>`
-	resp, err := c.send(ctx, "MKCALENDAR", p, body)
-	if err != nil {
-		return c.fail(err, true)
-	}
-	return resp.Body.Close()
 }
 
 // send makes a request Imapio writes itself, for what go-webdav's client lacks.

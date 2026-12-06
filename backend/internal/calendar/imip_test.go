@@ -76,7 +76,7 @@ func TestAnswer(t *testing.T) {
 	ctx := context.Background()
 	m := parse(t, invite("REQUEST", "0", ""), "bob@example.org")
 
-	reply, err := c.Answer(ctx, m, calendar.StatusAccepted)
+	reply, err := c.Answer(ctx, m, calendar.StatusAccepted, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestAnswer(t *testing.T) {
 		t.Errorf("after answering: %+v, %v", inv, err)
 	}
 
-	if _, err := c.Answer(ctx, m, calendar.StatusDeclined); err != nil {
+	if _, err := c.Answer(ctx, m, calendar.StatusDeclined, ""); err != nil {
 		t.Fatal(err)
 	}
 	if objects := srv.Objects(cal); len(objects) != 1 {
@@ -112,10 +112,10 @@ func TestAnswer(t *testing.T) {
 		t.Errorf("declined = %+v", inv)
 	}
 
-	if _, err := c.Answer(ctx, m, "maybe"); !errors.Is(err, calendar.ErrInvalidInvitation) {
+	if _, err := c.Answer(ctx, m, "maybe", ""); !errors.Is(err, calendar.ErrInvalidInvitation) {
 		t.Errorf("unknown answer: %v", err)
 	}
-	if _, err := c.Answer(ctx, parse(t, invite("CANCEL", "0", ""), "bob@example.org"), calendar.StatusAccepted); !errors.Is(err, calendar.ErrInvalidInvitation) {
+	if _, err := c.Answer(ctx, parse(t, invite("CANCEL", "0", ""), "bob@example.org"), calendar.StatusAccepted, ""); !errors.Is(err, calendar.ErrInvalidInvitation) {
 		t.Errorf("answering a cancel: %v", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestOutdated(t *testing.T) {
 	if err != nil || !inv.InCalendar || !inv.Outdated {
 		t.Fatalf("describe = %+v, %v", inv, err)
 	}
-	if _, err := c.Answer(ctx, m, calendar.StatusAccepted); !errors.Is(err, calendar.ErrOutdated) {
+	if _, err := c.Answer(ctx, m, calendar.StatusAccepted, ""); !errors.Is(err, calendar.ErrOutdated) {
 		t.Errorf("answer: %v", err)
 	}
 	if err := c.Apply(ctx, m); !errors.Is(err, calendar.ErrOutdated) {
@@ -273,7 +273,7 @@ func TestAnswerRefusesOthers(t *testing.T) {
 	before, _ := srv.Object(p)
 	_, c := open(t, srv)
 	forged := strings.Replace(invite("REQUEST", "1", ""), "bob@example.org", "carol@example.net", 1)
-	if _, err := c.Answer(context.Background(), parse(t, forged, "carol@example.net"), calendar.StatusAccepted); !errors.Is(err, calendar.ErrInvalidInvitation) {
+	if _, err := c.Answer(context.Background(), parse(t, forged, "carol@example.net"), calendar.StatusAccepted, ""); !errors.Is(err, calendar.ErrInvalidInvitation) {
 		t.Errorf("answer: %v", err)
 	}
 	if now, _ := srv.Object(p); now != before {

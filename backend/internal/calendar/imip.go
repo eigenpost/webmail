@@ -329,6 +329,22 @@ func own(list []Calendar) (Calendar, error) {
 	return Calendar{}, ErrReadOnly
 }
 
+// answerTarget is the calendar an answered invitation is written to: the one with id, or
+// the first writable one when id is "".
+func answerTarget(list []Calendar, id string) (Calendar, error) {
+	if id == "" {
+		return own(list)
+	}
+	cal, err := find(list, id)
+	if err != nil {
+		return Calendar{}, err
+	}
+	if cal.ReadOnly {
+		return Calendar{}, ErrReadOnly
+	}
+	return cal, nil
+}
+
 // errRaced reports a conditional write another client got in before.
 var errRaced = errors.New("calendar: the event changed while it was written")
 
@@ -373,8 +389,9 @@ func retry(write func() error) error {
 func (c *Client) Address() string { return c.me }
 
 // Answer records the account's answer to a REQUEST: on the event where a calendar already
-// holds it, else in the account's own calendar. It returns the REPLY to mail the organiser.
-func (c *Client) Answer(ctx context.Context, m *IMIP, answer string) (Notice, error) {
+// holds it, else in the calendar with calendarID, or the first writable one when calendarID
+// is "". It returns the REPLY to mail the organiser.
+func (c *Client) Answer(ctx context.Context, m *IMIP, answer, calendarID string) (Notice, error) {
 	partstat, ok := partstats[answer]
 	if m.Method != MethodRequest || !ok || c.me == "" {
 		return Notice{}, ErrInvalidInvitation
@@ -409,7 +426,7 @@ func (c *Client) Answer(ctx context.Context, m *IMIP, answer string) (Notice, er
 			}
 			return c.put(ctx, st.path, obj, st.etag)
 		}
-		cal, err := own(list)
+		cal, err := answerTarget(list, calendarID)
 		if err != nil {
 			return err
 		}

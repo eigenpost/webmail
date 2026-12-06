@@ -77,10 +77,76 @@ func TestCalendarRoutes(t *testing.T) {
 		t.Fatalf("%d %v", code, body)
 	}
 	first := body["calendars"].([]any)[0].(map[string]any)
-	if first["name"] != "Calendar" || first["accountId"] != "acc1" {
+	if first["name"] != "Calendar" || first["accountId"] != "acc1" || first["color"] != nil {
 		t.Errorf("made calendar = %v", first)
 	}
+	if v, present := first["color"]; !present || v != nil {
+		t.Errorf("color = %v (present %v)", v, present)
+	}
+	sync, _ := body["sync"].(map[string]any)
+	if sync["username"] != caldavtest.User || !strings.HasSuffix(sync["url"].(string), "/dav/") {
+		t.Errorf("sync = %v", body["sync"])
+	}
+}
 
+func TestCalendarCreateChangeDelete(t *testing.T) {
+	srv, h := calendarServer(t)
+	srv.AddCalendar("home", "Home", "#5AC8FAFF", false)
+	srv.AddCalendar("shared", "Shared", "", true)
+	_, body := calendarCall(t, h, http.MethodGet, calendarsURL, nil)
+	home := body["calendars"].([]any)[0].(map[string]any)
+	shared := body["calendars"].([]any)[1].(map[string]any)
+	if home["name"] != "Home" || home["color"] != "blue" || shared["readOnly"] != true {
+		t.Fatalf("calendars = %v", body["calendars"])
+	}
+
+	for _, tc := range []struct {
+		body  any
+		field string
+	}{
+		{map[string]any{"name": " "}, "name"},
+		{map[string]any{"name": strings.Repeat("x", 101)}, "name"},
+		{map[string]any{"color": "green"}, "name"},
+		{map[string]any{"name": 1}, "name"},
+		{map[string]any{"name": "Work", "color": "mauve"}, "color"},
+		{map[string]any{"name": "Work", "color": 3}, "color"},
+	} {
+		if code, body := calendarCall(t, h, http.MethodPost, calendarsURL, tc.body); code != http.StatusBadRequest || body["error"] != "invalid_request" || body["field"] != tc.field {
+			t.Errorf("create %v: %d %v", tc.body, code, body)
+		}
+	}
+	code, work := calendarCall(t, h, http.MethodPost, calendarsURL, map[string]any{"name": "Work", "color": "GREEN"})
+	if code != http.StatusCreated || work["name"] != "Work" || work["color"] != "green" || work["readOnly"] != false {
+		t.Fatalf("create: %d %v", code, work)
+	}
+	workURL := calendarsURL + "/" + work["id"].(string)
+
+	if code, body := calendarCall(t, h, http.MethodPatch, workURL, map[string]any{"name": "Office", "color": "teal"}); code != http.StatusOK || body["name"] != "Office" || body["color"] != "teal" {
+		t.Errorf("change: %d %v", code, body)
+	}
+	if code, body := calendarCall(t, h, http.MethodPatch, workURL, map[string]any{"color": nil}); code != http.StatusOK || body["name"] != "Office" || body["color"] != nil {
+		t.Errorf("colour removed: %d %v", code, body)
+	}
+	if code, body := calendarCall(t, h, http.MethodPatch, calendarsURL+"/"+shared["id"].(string), map[string]any{"name": "Mine"}); code != http.StatusConflict || body["error"] != "calendar_read_only" {
+		t.Errorf("rename read-only: %d %v", code, body)
+	}
+	if code, body := calendarCall(t, h, http.MethodPatch, calendarsURL+"/nope", map[string]any{"name": "X"}); code != http.StatusNotFound || body["error"] != "not_found" {
+		t.Errorf("rename unknown: %d %v", code, body)
+	}
+
+	if code, _ := calendarCall(t, h, http.MethodDelete, workURL, nil); code != http.StatusNoContent {
+		t.Errorf("delete: %d", code)
+	}
+	if code, body := calendarCall(t, h, http.MethodDelete, calendarsURL+"/"+home["id"].(string), nil); code != http.StatusConflict || body["error"] != "last_calendar" {
+		t.Errorf("delete the last: %d %v", code, body)
+	}
+	if code, body := calendarCall(t, h, http.MethodDelete, calendarsURL+"/"+shared["id"].(string), nil); code != http.StatusConflict || body["error"] != "calendar_read_only" {
+		t.Errorf("delete read-only: %d %v", code, body)
+	}
+	srv.SetDown(true)
+	if code, body := calendarCall(t, h, http.MethodPost, calendarsURL, map[string]any{"name": "Work"}); code != http.StatusBadGateway || body["error"] != "calendar_unavailable" {
+		t.Errorf("server down: %d %v", code, body)
+	}
 }
 
 func TestEventRoutes(t *testing.T) {

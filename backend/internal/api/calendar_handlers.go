@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -39,7 +41,8 @@ const (
 
 // CalendarRoutes are the routes NewCalendarHandlers serves, for mounting.
 var CalendarRoutes = []string{
-	"GET /api/v1/accounts/{accountID}/calendars",
+	"GET /api/v1/accounts/{accountID}/calendars", "POST /api/v1/accounts/{accountID}/calendars",
+	"PATCH /api/v1/accounts/{accountID}/calendars/{calendarID}", "DELETE /api/v1/accounts/{accountID}/calendars/{calendarID}",
 	"GET /api/v1/accounts/{accountID}/calendar/events", "POST /api/v1/accounts/{accountID}/calendar/events",
 	"PUT /api/v1/accounts/{accountID}/calendar/events/{eventID}", "DELETE /api/v1/accounts/{accountID}/calendar/events/{eventID}",
 	invitationRoute, applyRoute,
@@ -52,6 +55,9 @@ func NewCalendarHandlers(open CalendarOpener, mailer CalendarMail) http.Handler 
 	h := calendarHandlers{open: open, mail: mailer}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/calendars", h.listCalendars)
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/calendars", h.createCalendar)
+	mux.HandleFunc("PATCH /api/v1/accounts/{accountID}/calendars/{calendarID}", h.updateCalendar)
+	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}/calendars/{calendarID}", h.deleteCalendar)
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/calendar/events", h.listEvents)
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/calendar/events", h.createEvent)
 	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/calendar/events/{eventID}", h.changeEvent)
@@ -86,6 +92,8 @@ func writeCalendarError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "event_changed", "message": "The event changed elsewhere", "event": changed.Current})
 	case errors.Is(err, calendar.ErrNotFound):
 		writeMailError(w, r, http.StatusNotFound, "not_found", msgNotFound, err)
+	case errors.Is(err, calendar.ErrLastCalendar):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "last_calendar", "message": "An account keeps at least one calendar"})
 	case errors.Is(err, calendar.ErrReadOnly):
 		writeMailError(w, r, http.StatusConflict, "calendar_read_only", "This calendar can't be changed", err)
 	case errors.Is(err, calendar.ErrNoServer):
@@ -122,7 +130,110 @@ func (h calendarHandlers) listCalendars(w http.ResponseWriter, r *http.Request) 
 		writeCalendarError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"available": true, "calendars": list})
+	writeJSON(w, http.StatusOK, map[string]any{"available": true, "sync": c.Sync(), "calendars": list})
+}
+
+// calendarBody is a create or change body. Its fields are read raw so that a value of the
+// wrong type is answered as that field's error, and a null colour told from a missing one.
+type calendarBody struct {
+	Name  json.RawMessage `json:"name"`
+	Color json.RawMessage `json:"color"`
+}
+
+// name reads the body's name, nil when absent.
+func (b calendarBody) name() (*string, error) {
+	if b.Name == nil {
+		return nil, nil
+	}
+	var name string
+	if err := json.Unmarshal(b.Name, &name); err != nil || bytes.Equal(bytes.TrimSpace(b.Name), []byte("null")) {
+		return nil, &calendar.FieldError{Field: "name", Reason: "must be a string"}
+	}
+	return &name, nil
+}
+
+// color reads the body's colour: set reports it is present, color nil for null.
+func (b calendarBody) color() (color *string, set bool, err error) {
+	if b.Color == nil {
+		return nil, false, nil
+	}
+	if bytes.Equal(bytes.TrimSpace(b.Color), []byte("null")) {
+		return nil, true, nil
+	}
+	var name string
+	if err := json.Unmarshal(b.Color, &name); err != nil {
+		return nil, true, &calendar.FieldError{Field: "color", Reason: "must be null or a colour name"}
+	}
+	return &name, true, nil
+}
+
+func (h calendarHandlers) createCalendar(w http.ResponseWriter, r *http.Request) {
+	var body calendarBody
+	if !decodeJSON(w, r, &body, invalidRequestBody) {
+		return
+	}
+	name, err := body.name()
+	if err == nil && name == nil {
+		err = &calendar.FieldError{Field: "name", Reason: "is required"}
+	}
+	if err != nil {
+		writeCalendarError(w, r, err)
+		return
+	}
+	color, _, err := body.color()
+	if err != nil {
+		writeCalendarError(w, r, err)
+		return
+	}
+	c, ok := h.client(w, r)
+	if !ok {
+		return
+	}
+	cal, err := c.CreateCalendar(r.Context(), *name, color)
+	if err != nil {
+		writeCalendarError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, cal)
+}
+
+func (h calendarHandlers) updateCalendar(w http.ResponseWriter, r *http.Request) {
+	var body calendarBody
+	if !decodeJSON(w, r, &body, invalidRequestBody) {
+		return
+	}
+	var change calendar.CalendarChange
+	var err error
+	if change.Name, err = body.name(); err != nil {
+		writeCalendarError(w, r, err)
+		return
+	}
+	if change.Color, change.ColorSet, err = body.color(); err != nil {
+		writeCalendarError(w, r, err)
+		return
+	}
+	c, ok := h.client(w, r)
+	if !ok {
+		return
+	}
+	cal, err := c.UpdateCalendar(r.Context(), r.PathValue("calendarID"), change)
+	if err != nil {
+		writeCalendarError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, cal)
+}
+
+func (h calendarHandlers) deleteCalendar(w http.ResponseWriter, r *http.Request) {
+	c, ok := h.client(w, r)
+	if !ok {
+		return
+	}
+	if err := c.DeleteCalendar(r.Context(), r.PathValue("calendarID")); err != nil {
+		writeCalendarError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h calendarHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
@@ -349,7 +460,8 @@ func (h calendarHandlers) invitationOf(w http.ResponseWriter, r *http.Request) (
 // answerInvitation implements POST .../messages/{uid}/invitation.
 func (h calendarHandlers) answerInvitation(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Answer string `json:"answer"`
+		Answer     string `json:"answer"`
+		CalendarID string `json:"calendarId"`
 	}
 	if !decodeJSON(w, r, &body, invalidRequestBody) {
 		return
@@ -363,7 +475,7 @@ func (h calendarHandlers) answerInvitation(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	reply, err := c.Answer(r.Context(), m, body.Answer)
+	reply, err := c.Answer(r.Context(), m, body.Answer, body.CalendarID)
 	if err != nil {
 		writeCalendarError(w, r, err)
 		return

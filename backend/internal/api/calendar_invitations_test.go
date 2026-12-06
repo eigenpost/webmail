@@ -180,6 +180,35 @@ func TestAnswerAndApplyInvitation(t *testing.T) {
 	}
 }
 
+// The answer goes to the calendar the body names when the event isn't stored yet.
+func TestAnswerInvitationIntoCalendar(t *testing.T) {
+	rig := newInvitationRig(t, false)
+	rig.dav.AddCalendar("home", "Home", "", false)
+	work := rig.dav.AddCalendar("work", "Work", "", false)
+	rig.dav.AddCalendar("shared", "Shared", "", true)
+	_, body := calendarCall(t, rig.calendar, http.MethodGet, calendarsURL, nil)
+	id := map[string]string{}
+	for _, cal := range body["calendars"].([]any) {
+		id[cal.(map[string]any)["name"].(string)] = cal.(map[string]any)["id"].(string)
+	}
+	if code, body := calendarCall(t, rig.calendar, http.MethodPost, inboxURL+"1/invitation", map[string]any{"answer": "accepted", "calendarId": "nope"}); code != http.StatusNotFound || body["error"] != "not_found" {
+		t.Errorf("unknown calendar: %d %v", code, body)
+	}
+	if code, body := calendarCall(t, rig.calendar, http.MethodPost, inboxURL+"1/invitation", map[string]any{"answer": "accepted", "calendarId": id["Shared"]}); code != http.StatusConflict || body["error"] != "calendar_read_only" {
+		t.Errorf("read-only calendar: %d %v", code, body)
+	}
+	if len(rig.sent) != 0 {
+		t.Fatalf("sent %d messages for refused answers", len(rig.sent))
+	}
+	code, body := calendarCall(t, rig.calendar, http.MethodPost, inboxURL+"1/invitation", map[string]any{"answer": "accepted", "calendarId": id["Work"]})
+	if inv, _ := body["invitation"].(map[string]any); code != http.StatusOK || inv["calendarId"] != id["Work"] {
+		t.Fatalf("answer: %d %v", code, body)
+	}
+	if objects := rig.dav.Objects(work); len(objects) != 1 {
+		t.Errorf("work holds %v", objects)
+	}
+}
+
 func TestInvitationNoCalendarServer(t *testing.T) {
 	rig := newInvitationRig(t, true)
 	if code, body := calendarCall(t, rig.calendar, http.MethodPost, inboxURL+"1/invitation", map[string]any{"answer": "accepted"}); code != http.StatusConflict || body["error"] != "no_calendar_server" {

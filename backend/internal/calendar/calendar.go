@@ -58,10 +58,11 @@ const DefaultName = "Calendar"
 
 // Calendar is one of an account's calendars.
 type Calendar struct {
-	ID        string `json:"id"`
-	AccountID string `json:"accountId"`
-	Name      string `json:"name"`
-	ReadOnly  bool   `json:"readOnly"`
+	ID        string  `json:"id"`
+	AccountID string  `json:"accountId"`
+	Name      string  `json:"name"`
+	Color     *string `json:"color"`
+	ReadOnly  bool    `json:"readOnly"`
 
 	// path is the calendar's collection on the server.
 	path string

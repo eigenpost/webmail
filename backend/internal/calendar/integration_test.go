@@ -394,7 +394,7 @@ func TestCalendarInvitationFromOutside(t *testing.T) {
 		if err != nil || inv.InCalendar || inv.Status == nil || *inv.Status != calendar.StatusNeedsAction {
 			t.Fatalf("before answering: %+v, %v", inv, err)
 		}
-		reply, err := c.Answer(ctx, request, calendar.StatusAccepted)
+		reply, err := c.Answer(ctx, request, calendar.StatusAccepted, "")
 		if err != nil {
 			t.Fatalf("answer: %v", err)
 		}

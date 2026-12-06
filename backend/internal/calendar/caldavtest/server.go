@@ -106,6 +106,16 @@ func (s *Server) Requests() int {
 	return s.requests
 }
 
+// AddTaskList makes a calendar named id that holds tasks only, as a phone's reminders list
+// is, and returns its path.
+func (s *Server) AddTaskList(id, name string) string {
+	p := s.AddCalendar(id, name, "", false)
+	s.mu.Lock()
+	s.calendars[p].cal.SupportedComponentSet = []string{ical.CompToDo}
+	s.mu.Unlock()
+	return p
+}
+
 // AddCalendar makes a calendar named id and returns its path.
 func (s *Server) AddCalendar(id, name, color string, readOnly bool) string {
 	p := Home + id + "/"
@@ -205,7 +215,13 @@ type props struct {
 	Sets []struct {
 		Name  string `xml:"prop>displayname"`
 		Color string `xml:"prop>calendar-color"`
+		Comps []struct {
+			Name string `xml:"name,attr"`
+		} `xml:"prop>supported-calendar-component-set>comp"`
 	} `xml:"set"`
+	Removes []struct {
+		Color *struct{} `xml:"prop>calendar-color"`
+	} `xml:"remove"`
 }
 
 func (s *Server) mkcalendar(w http.ResponseWriter, r *http.Request) {
@@ -224,10 +240,19 @@ func (s *Server) mkcalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, color := "", ""
+	var comps []string
 	for _, set := range body.Sets {
 		name, color = set.Name, set.Color
+		for _, c := range set.Comps {
+			comps = append(comps, c.Name)
+		}
 	}
 	s.AddCalendar(strings.TrimSuffix(strings.TrimPrefix(p, Home), "/"), name, color, false)
+	if comps != nil {
+		s.mu.Lock()
+		s.calendars[p].cal.SupportedComponentSet = comps
+		s.mu.Unlock()
+	}
 	w.WriteHeader(http.StatusCreated)
 }
 
@@ -250,6 +275,11 @@ func (s *Server) proppatch(w http.ResponseWriter, r *http.Request) {
 			}
 			if set.Color != "" {
 				c.cal.Color = set.Color
+			}
+		}
+		for _, remove := range body.Removes {
+			if remove.Color != nil {
+				c.cal.Color = ""
 			}
 		}
 	}

@@ -176,6 +176,26 @@ var preferenceVectors = []struct {
 	{name: "language as list", body: `{"language":["de"]}`, field: "language"},
 	{name: "language null removes", stored: `{"language":"de","theme":"dark"}`, body: `{"language":null}`, want: `{"theme":"dark"}`},
 
+	// Calendar.
+	{name: "calendar week start", body: `{"calendarWeekStart":"saturday"}`, want: `{"calendarWeekStart":"saturday"}`},
+	{name: "bad calendar week start", body: `{"calendarWeekStart":"friday"}`, field: "calendarWeekStart"},
+	{name: "calendar reminder none", body: `{"calendarReminder":-1}`, want: `{"calendarReminder":-1}`},
+	{name: "calendar reminder highest", body: `{"calendarReminder":40320}`, want: `{"calendarReminder":40320}`},
+	{name: "calendar reminder below", body: `{"calendarReminder":-2}`, field: "calendarReminder"},
+	{name: "calendar reminder above", body: `{"calendarReminder":40321}`, field: "calendarReminder"},
+	{name: "calendar event minutes bounds", body: `{"calendarEventMinutes":5}`, want: `{"calendarEventMinutes":5}`},
+	{name: "calendar event minutes below", body: `{"calendarEventMinutes":4}`, field: "calendarEventMinutes"},
+	{name: "calendar event minutes above", body: `{"calendarEventMinutes":1441}`, field: "calendarEventMinutes"},
+	{name: "calendar reminders", body: `{"calendarReminders":false}`, want: `{"calendarReminders":false}`},
+	{name: "calendar reminders as string", body: `{"calendarReminders":"false"}`, field: "calendarReminders"},
+	{name: "calendar default", body: `{"calendarDefault:a1":"x"}`, want: `{"calendarDefault:a1":"x"}`},
+	{name: "calendar default 201 characters", body: `{"calendarDefault:a1":"` + strings.Repeat("x", 201) + `"}`, field: "calendarDefault:a1"},
+	{name: "calendar hidden", body: `{"calendarHidden:a1":["x","y"]}`, want: `{"calendarHidden:a1":["x","y"]}`},
+	{name: "calendar hidden not a list", body: `{"calendarHidden:a1":"x"}`, field: "calendarHidden:a1"},
+	{name: "calendar hidden 101", body: `{"calendarHidden:a1":` + nameList(101, 1) + `}`, field: "calendarHidden:a1"},
+	{name: "calendar hidden 201 characters", body: `{"calendarHidden:a1":["` + strings.Repeat("x", 201) + `"]}`, field: "calendarHidden:a1"},
+	{name: "calendar hidden null in the list", body: `{"calendarHidden:a1":["x",null]}`, field: "calendarHidden:a1"},
+
 	// notifyStyle was replaced by notifySystem and notifyBanner: it is an
 	// unknown field now, kept as sent like any other, and null removes it.
 	{name: "old notify style kept as sent", body: `{"notifyStyle":"badge"}`, want: `{"notifyStyle":"badge"}`},
