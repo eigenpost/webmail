@@ -1,4 +1,4 @@
-/** Settings → Calendar: each account's calendars, their actions, and phone sync. */
+/** Settings → Calendar: each account's calendars, their actions, and phone setup. */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,12 +7,12 @@ import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { CalendarSettingsSection } from '@/components/calendar-settings-section'
 import { CalendarContext, type CalendarSource, type CalendarValue } from '@/context/calendar-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
-import { ApiError, createCalendar, deleteCalendar, updateCalendar } from '@/lib/api'
+import { ApiError, createCalendar, deleteCalendar, requestPhoneLink, updateCalendar } from '@/lib/api'
 import type { Preferences } from '@/lib/preferences'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
-  return { ...actual, createCalendar: vi.fn(), updateCalendar: vi.fn(), deleteCalendar: vi.fn() }
+  return { ...actual, createCalendar: vi.fn(), updateCalendar: vi.fn(), deleteCalendar: vi.fn(), requestPhoneLink: vi.fn() }
 })
 
 const HOME: Calendar = { id: 'cal-home', accountId: 'acct-1', name: 'Home', color: null, readOnly: false }
@@ -31,6 +31,7 @@ const ALICE = mailAccount({
   status: 'ready',
   calendars: [HOME, WORK, HOLIDAYS],
   sync: { url: 'https://mail.example.com/dav/cal/', username: 'alice@example.com' },
+  phoneSetup: true,
 })
 const BOB = mailAccount({ id: 'acct-2', name: 'bob@example.org', status: 'unavailable', reason: 'no_calendar_server', calendars: [], sync: null })
 const CAROL = mailAccount({
@@ -111,14 +112,19 @@ function isOff(element: HTMLElement): boolean {
   return element.hasAttribute('disabled') || element.hasAttribute('data-disabled') || element.getAttribute('aria-disabled') === 'true'
 }
 
+const SETUP = 'https://mail.example.com/calendar-setup/token-1'
+
 beforeEach(() => {
   vi.mocked(createCalendar).mockReset()
   vi.mocked(updateCalendar).mockReset()
   vi.mocked(deleteCalendar).mockReset()
+  vi.mocked(requestPhoneLink).mockReset()
+  vi.mocked(requestPhoneLink).mockResolvedValue({ url: SETUP, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() })
 })
 
 afterEach(() => {
   Reflect.deleteProperty(navigator, 'clipboard')
+  vi.unstubAllGlobals()
 })
 
 describe('CalendarSettingsSection', () => {
@@ -278,15 +284,44 @@ describe('CalendarSettingsSection', () => {
     expect(prefs.setPreference).not.toHaveBeenCalled()
   })
 
-  it('shows phone sync as text with copy buttons', async () => {
+  it('shows the setup link as a QR code once it arrives', async () => {
+    renderSection([ALICE])
+
+    const block = account('alice@example.com')
+    expect(block.getByText('Phone')).toBeInTheDocument()
+    expect(await block.findByRole('img', { name: "Scan with your phone's camera" })).toBeInTheDocument()
+    expect(requestPhoneLink).toHaveBeenCalledWith('acct-1')
+  })
+
+  it('asks for a fresh link on Download and goes to it', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    renderSection([ALICE])
+
+    const block = account('alice@example.com')
+    await block.findByRole('img', { name: "Scan with your phone's camera" })
+    const fresh = 'https://mail.example.com/calendar-setup/token-2'
+    vi.mocked(requestPhoneLink).mockResolvedValueOnce({ url: fresh, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() })
+    fireEvent.click(block.getByRole('button', { name: 'Download' }))
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(fresh))
+    expect(requestPhoneLink).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps manual setup closed, and opened shows the address and user name to copy, and the steps', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     renderSection([ALICE])
 
     const block = account('alice@example.com')
-    expect(block.getByText('Phone sync')).toBeInTheDocument()
+    expect(block.queryByText('https://mail.example.com/dav/cal/')).not.toBeInTheDocument()
+    expect(block.queryByRole('button', { name: 'Copy address' })).not.toBeInTheDocument()
+
+    fireEvent.click(block.getByRole('button', { name: 'Set up manually' }))
     expect(block.getByText('https://mail.example.com/dav/cal/').tagName).not.toBe('INPUT')
     expect(block.getByText('alice@example.com', { selector: 'span' })).toBeInTheDocument()
+    expect(block.getByText('Your mail password')).toBeInTheDocument()
+    expect(block.getByText(/^Android: install DAVx5/)).toBeInTheDocument()
     expect(block.queryByRole('textbox')).not.toBeInTheDocument()
 
     fireEvent.click(block.getByRole('button', { name: 'Copy address' }))
@@ -305,7 +340,7 @@ describe('CalendarSettingsSection', () => {
     expect(add).toHaveAttribute('aria-description', 'Needs a mail server with calendars')
     fireEvent.click(add)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(block.queryByText('Phone sync')).not.toBeInTheDocument()
+    expect(block.queryByText('Phone')).not.toBeInTheDocument()
     expect(block.queryByRole('switch')).not.toBeInTheDocument()
   })
 })

@@ -8,6 +8,7 @@ import type {
   CalendarInput,
   CalendarLink,
   CalendarLinkInput,
+  CalendarPhoneLink,
   CalendarsResponse,
   CalendarSubscription,
   EventColor,
@@ -227,11 +228,12 @@ export function calendarExportUrl(owner: CalendarOwner, calendarId: string, base
   return `${ownerUrl(owner, baseUrl)}/calendars/${encodeURIComponent(calendarId)}/export`
 }
 
-/** GET …/calendar/apple-profile: the profile that sets up an Apple device's calendar account,
- * without the password. A plain link: this route alone is signed in by the session cookie, so a
- * phone's browser opens it and offers to install it. */
-export function appleProfileUrl(accountId: string, baseUrl: string = DEFAULT_BASE_URL): string {
-  return `${accountUrl(accountId, baseUrl)}/calendar/apple-profile`
+/** POST …/calendar/phone-link: a setup link for a phone, which needs no sign-in and lapses at
+ * `expiresAt`. Opened on a device, the server answers with what that device installs. */
+export async function requestPhoneLink(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<CalendarPhoneLink> {
+  const response = await authorizedFetch(`${accountUrl(accountId, baseUrl)}/calendar/phone-link`, { method: 'POST' }, baseUrl)
+  if (!response.ok) await throwApiError(response)
+  return (await response.json()) as CalendarPhoneLink
 }
 
 /** POST …/calendar/access: where to send the browser for a Google account to allow calendar

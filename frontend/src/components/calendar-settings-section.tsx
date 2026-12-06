@@ -7,23 +7,29 @@
  * The calendars are the ones the calendar provider already loaded; a change made here goes into
  * that list at once, so the sheet and the page draw it without asking the server again.
  */
-import { Fragment, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
+  ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
   KeyRoundIcon,
   MoreHorizontalIcon,
   PaletteIcon,
   PencilIcon,
-  QrCodeIcon,
-  SmartphoneIcon,
   StarIcon,
   Trash2Icon,
   UploadIcon,
 } from 'lucide-react'
 import QRCode from 'qrcode'
 import { useProviderReturn } from '@/components/account-settings-section'
-import type { Calendar, CalendarImportResult, CalendarLink, CalendarSubscription, CalendarSync } from '@imapio/api/types'
+import type {
+  Calendar,
+  CalendarImportResult,
+  CalendarLink,
+  CalendarPhoneLink,
+  CalendarSubscription,
+  CalendarSync,
+} from '@imapio/api/types'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,6 +40,7 @@ import {
   AlertDialogTitle,
 } from '@imapio/ui/components/alert-dialog'
 import { Button } from '@imapio/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,7 +48,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@imapio/ui/components/dropdown-menu'
-import { Popover, PopoverContent, PopoverTrigger } from '@imapio/ui/components/popover'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { Switch } from '@imapio/ui/components/switch'
 import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@imapio/ui/components/unavailable'
@@ -65,7 +71,6 @@ import { ownerOf, useCalendar, type CalendarSource } from '@/context/calendar-co
 import { usePreferences } from '@/context/preferences-context'
 import { useT } from '@/i18n'
 import {
-  appleProfileUrl,
   calendarExportUrl,
   deleteCalendar,
   deleteCalendarLink,
@@ -73,9 +78,9 @@ import {
   downloadAuthorizedFile,
   importCalendar,
   requestCalendarAccess,
+  requestPhoneLink,
 } from '@/lib/api'
 import { calendarErrorMessage } from '@/lib/calendar-errors'
-import { davx5Link } from '@/lib/davx5'
 import { choice, type Choice } from '@/lib/preference-choices'
 import { calendarDefaultKey, calendarDefaultOf, calendarHiddenKey, calendarHiddenOf } from '@/lib/preferences'
 
@@ -453,10 +458,8 @@ function AccountBlock({ source, onAdd, actions }: { source: CalendarSource; onAd
     body = (
       <>
         <CalendarList source={source} onAdd={onAdd} actions={actions} />
-        {/* Google's calendars reach a phone through Google itself. */}
-        {source.sync !== null && source.managed === null && (
-          <PhoneSync accountId={source.id} sync={source.sync} phoneSetup={source.phoneSetup} />
-        )}
+        {/* Google's calendars reach a phone through Google itself, and phoneSetup is false for them. */}
+        {source.sync !== null && source.phoneSetup && <PhoneSync accountId={source.id} sync={source.sync} />}
       </>
     )
   }
@@ -750,85 +753,135 @@ function RowMenu({ label, groups }: { label: string; groups: MenuAction[][] }) {
   )
 }
 
-/** What a phone's calendar app needs: one-step setup when offered, then the address and user name
- * it asks for, each with a copy button. */
-function PhoneSync({ accountId, sync, phoneSetup }: { accountId: string; sync: CalendarSync; phoneSetup: boolean }) {
-  const t = useT()
-  return (
-    <div className="flex flex-col gap-2 pt-2">
-      <span className="text-sm font-medium">{t('settings.calendar.phoneSync')}</span>
-      {phoneSetup && (
-        <div className="flex flex-wrap gap-2">
-          <AppleProfileButton accountId={accountId} />
-          <AndroidSetup sync={sync} />
-        </div>
-      )}
-      <CopyRow label={t('settings.calendar.address')} copyLabel={t('settings.shared.copyAddress')} value={sync.url} />
-      <CopyRow label={t('settings.calendar.username')} copyLabel={t('settings.calendar.copyUsername')} value={sync.username} />
-    </div>
-  )
-}
+/** How long before a setup link lapses that a fresh one is asked for, so the code on screen still
+ * works when it is scanned. */
+const RENEW_BEFORE = 60_000
+/** The shortest wait before asking again, so a server clock that disagrees with this one can't make
+ * the page ask over and over. */
+const SHORTEST_RENEWAL = 10_000
 
-/** The profile that sets up an iPhone's or Mac's calendar account, as a plain link: that route is
- * signed in by the session cookie, and a phone's browser offers to install what it opens, never what
- * a page saves for it. */
-function AppleProfileButton({ accountId }: { accountId: string }) {
+/** What a phone needs to sync with a mail account: the setup link as a QR code to scan, Download for
+ * the device the page is on, and the address and user name to set it up by hand. */
+function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync }) {
   const t = useT()
-  return (
-    <Button variant="outline" nativeButton={false} render={<a href={appleProfileUrl(accountId)} />}>
-      <SmartphoneIcon />
-      {t('settings.calendar.addToApple')}
-    </Button>
-  )
-}
+  const notify = useNotify()
+  const captionId = useId()
+  const [link, setLink] = useState<CalendarPhoneLink | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  // Bumped to ask for a link again: before the one shown lapses, or on Try again.
+  const [round, setRound] = useState(0)
+  const [downloading, setDownloading] = useState(false)
 
-/** On a phone, the DAVx5 link itself; on a computer, its QR code to scan with the phone, and the
- * link under it for a phone that has this page open. */
-function AndroidSetup({ sync }: { sync: CalendarSync }) {
-  const t = useT()
-  const touch = useTouch()
-  const link = useMemo(() => {
-    try {
-      return davx5Link(sync)
-    } catch (err) {
-      console.warn('The calendar address is not a URL', err)
-      return null
-    }
-  }, [sync])
-  if (link === null) return null
-  if (touch) {
-    return (
-      <Button variant="outline" nativeButton={false} render={<a href={link} />}>
-        <SmartphoneIcon />
-        {t('settings.calendar.setUpAndroid')}
-      </Button>
+  useEffect(() => {
+    let live = true
+    let renew: ReturnType<typeof setTimeout> | undefined
+    requestPhoneLink(accountId).then(
+      (next) => {
+        if (!live) return
+        setLink(next)
+        setFailure(null)
+        const wait = Math.max(Date.parse(next.expiresAt) - Date.now() - RENEW_BEFORE, SHORTEST_RENEWAL)
+        renew = setTimeout(() => setRound((value) => value + 1), wait)
+      },
+      (err: unknown) => {
+        if (!live) return
+        // The code shown would lapse soon, so it goes rather than staying up to fail on the phone.
+        setLink(null)
+        setFailure(calendarErrorMessage(err))
+      },
     )
+    return () => {
+      live = false
+      clearTimeout(renew)
+    }
+  }, [accountId, round])
+
+  function retry() {
+    setFailure(null)
+    setRound((value) => value + 1)
   }
+
+  // A fresh link each time, so one that lapsed while the page stood open never fails. The server
+  // answers each device with what it installs, so the browser just goes there.
+  async function download() {
+    setDownloading(true)
+    try {
+      const fresh = await requestPhoneLink(accountId)
+      window.location.assign(fresh.url)
+    } catch (err) {
+      notify({ tone: 'danger', text: calendarErrorMessage(err) })
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  let code
+  if (failure !== null) {
+    code = (
+      <p role="alert" className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+        <span>{failure}</span>
+        <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={retry}>
+          {t('calendar.agenda.tryAgain')}
+        </Button>
+      </p>
+    )
+  } else if (link === null) {
+    code = <Skeleton aria-busy="true" className="size-40 shrink-0 rounded-md" />
+  } else {
+    code = <QrCode text={link.url} labelledBy={captionId} />
+  }
+
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button type="button" variant="outline">
-            <QrCodeIcon />
-            {t('settings.calendar.setUpAndroid')}
+    <div className="flex flex-col gap-3 pt-2">
+      <span className="text-sm font-medium">{t('settings.calendar.phone')}</span>
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+        {code}
+        <div className="flex flex-col items-start gap-3">
+          <p id={captionId} className="text-sm text-muted-foreground">
+            {t('settings.calendar.phoneScan')}
+          </p>
+          <Button type="button" variant="outline" disabled={downloading} onClick={() => void download()}>
+            <DownloadIcon />
+            {t('settings.calendar.phoneDownload')}
           </Button>
-        }
-      />
-      <PopoverContent align="start" className="flex w-60 flex-col items-center gap-2 p-4">
-        <QrCode text={link} />
-        <p className="text-sm text-muted-foreground">{t('settings.calendar.scanWithDavx5')}</p>
-        <a href={link} dir="ltr" className="max-w-full text-xs break-all text-muted-foreground underline underline-offset-2">
-          {link}
-        </a>
-      </PopoverContent>
-    </Popover>
+        </div>
+      </div>
+      <Collapsible>
+        <CollapsibleTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-ms-2 text-muted-foreground [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
+            />
+          }
+        >
+          <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+          {t('settings.calendar.setUpManually')}
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex flex-col gap-2 pt-2">
+          <CopyRow label={t('settings.calendar.address')} copyLabel={t('settings.shared.copyAddress')} value={sync.url} />
+          <CopyRow label={t('settings.calendar.username')} copyLabel={t('settings.calendar.copyUsername')} value={sync.username} />
+          <div className="flex min-h-9 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+            <span className="text-sm text-muted-foreground sm:w-24 sm:shrink-0">{t('settings.calendar.password')}</span>
+            <span className="text-sm text-muted-foreground">{t('settings.calendar.mailPassword')}</span>
+          </div>
+          <ol className="flex list-decimal flex-col gap-1 ps-5 pt-2 text-sm">
+            <li>{t('settings.calendar.phoneStepApple')}</li>
+            <li>{t('settings.calendar.phoneStepAndroid')}</li>
+            <li>{t('settings.calendar.phoneStepEnter')}</li>
+          </ol>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
   )
 }
 
 const QUIET = 2
 
-/** A QR code drawn in the text colour on the popover's own background, so it scans in both themes. */
-function QrCode({ text }: { text: string }) {
+/** A QR code drawn in the text colour on the page's own background, so it scans in both themes. */
+function QrCode({ text, labelledBy }: { text: string; labelledBy: string }) {
   const code = useMemo(() => {
     const { size, data } = QRCode.create(text).modules
     let path = ''
@@ -841,9 +894,8 @@ function QrCode({ text }: { text: string }) {
   }, [text])
   // Two modules of quiet zone around it, which scanners need to find the code.
   const view = `-${QUIET} -${QUIET} ${code.size + 2 * QUIET} ${code.size + 2 * QUIET}`
-  // The link under it says the same for a screen reader.
   return (
-    <svg aria-hidden="true" viewBox={view} shapeRendering="crispEdges" className="size-48">
+    <svg role="img" aria-labelledby={labelledBy} viewBox={view} shapeRendering="crispEdges" className="size-40 shrink-0">
       <path d={code.path} fill="currentColor" />
     </svg>
   )

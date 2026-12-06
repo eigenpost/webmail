@@ -165,7 +165,7 @@ export {
   applyInvitation,
   importCalendar,
   calendarExportUrl,
-  appleProfileUrl,
+  requestPhoneLink,
   requestCalendarAccess,
   listCalendarLinks,
   createCalendarLink,

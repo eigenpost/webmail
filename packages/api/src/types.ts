@@ -1770,6 +1770,12 @@ export interface CalendarSync {
   username: string
 }
 
+/** A phone's setup link: opened on the phone, it installs the calendar account. Good until `expiresAt`. */
+export interface CalendarPhoneLink {
+  url: string
+  expiresAt: string
+}
+
 /** Why an account or link shows no calendars: no server found, a Google account that hasn't
  * allowed calendar access, or a Microsoft account. */
 export type CalendarUnavailableReason = 'no_calendar_server' | 'calendar_access_needed' | 'provider_unsupported'
