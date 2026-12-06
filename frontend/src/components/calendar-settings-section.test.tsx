@@ -7,12 +7,31 @@ import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { CalendarSettingsSection } from '@/components/calendar-settings-section'
 import { CalendarContext, type CalendarSource, type CalendarValue } from '@/context/calendar-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
-import { ApiError, createCalendar, deleteCalendar, requestPhoneLink, updateCalendar } from '@/lib/api'
+import {
+  ApiError,
+  calendarExportUrl,
+  createCalendar,
+  deleteCalendar,
+  downloadAuthorizedFile,
+  importCalendar,
+  requestCalendarAccess,
+  requestPhoneLink,
+  updateCalendar,
+} from '@/lib/api'
 import type { Preferences } from '@/lib/preferences'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
-  return { ...actual, createCalendar: vi.fn(), updateCalendar: vi.fn(), deleteCalendar: vi.fn(), requestPhoneLink: vi.fn() }
+  return {
+    ...actual,
+    createCalendar: vi.fn(),
+    updateCalendar: vi.fn(),
+    deleteCalendar: vi.fn(),
+    requestPhoneLink: vi.fn(),
+    requestCalendarAccess: vi.fn(),
+    importCalendar: vi.fn(),
+    downloadAuthorizedFile: vi.fn(),
+  }
 })
 
 const HOME: Calendar = { id: 'cal-home', accountId: 'acct-1', name: 'Home', color: null, readOnly: false }
@@ -40,6 +59,31 @@ const CAROL = mailAccount({
   status: 'ready',
   calendars: [ONLY],
   sync: { url: 'https://dav.example.net/', username: 'carol' },
+})
+// Google's calendars reach a phone through Google itself, so the server offers no phone setup.
+const GOOGLE = mailAccount({
+  id: 'acct-4',
+  name: 'alice@gmail.example.com',
+  status: 'ready',
+  calendars: [{ id: 'cal-primary', accountId: 'acct-4', name: 'alice', color: null, readOnly: false }],
+  sync: { url: 'https://apidata.example.com/caldav/v2/', username: 'alice@gmail.example.com' },
+  managed: 'google',
+})
+const GOOGLE_NO_ACCESS = mailAccount({
+  id: 'acct-5',
+  name: 'bob@gmail.example.com',
+  status: 'unavailable',
+  reason: 'calendar_access_needed',
+  calendars: [],
+  sync: null,
+})
+const MICROSOFT = mailAccount({
+  id: 'acct-6',
+  name: 'bob@outlook.example.com',
+  status: 'unavailable',
+  reason: 'provider_unsupported',
+  calendars: [],
+  sync: null,
 })
 
 function renderSection(sources: CalendarSource[], preferences: Preferences = {}) {
@@ -119,6 +163,9 @@ beforeEach(() => {
   vi.mocked(updateCalendar).mockReset()
   vi.mocked(deleteCalendar).mockReset()
   vi.mocked(requestPhoneLink).mockReset()
+  vi.mocked(requestCalendarAccess).mockReset()
+  vi.mocked(importCalendar).mockReset()
+  vi.mocked(downloadAuthorizedFile).mockReset()
   vi.mocked(requestPhoneLink).mockResolvedValue({ url: SETUP, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() })
 })
 
@@ -342,5 +389,85 @@ describe('CalendarSettingsSection', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(block.queryByText('Phone')).not.toBeInTheDocument()
     expect(block.queryByRole('switch')).not.toBeInTheDocument()
+  })
+  it('offers no phone setup for a Google account, whose calendars Google keeps', () => {
+    renderSection([GOOGLE])
+
+    const block = account('alice@gmail.example.com')
+    expect(block.getByRole('switch', { name: 'Show alice' })).toBeInTheDocument()
+    expect(block.queryByText('Phone')).not.toBeInTheDocument()
+    expect(block.queryByRole('button', { name: 'Set up manually' })).not.toBeInTheDocument()
+    expect(requestPhoneLink).not.toHaveBeenCalled()
+  })
+
+  it('sends a Google account without calendar access to Google to allow it', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    const consent = 'https://accounts.example.com/consent?state=s1'
+    vi.mocked(requestCalendarAccess).mockResolvedValue(consent)
+    renderSection([GOOGLE_NO_ACCESS])
+
+    const block = account('bob@gmail.example.com')
+    expect(block.queryByRole('switch')).not.toBeInTheDocument()
+    fireEvent.click(block.getByRole('button', { name: 'Allow calendar access' }))
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(consent))
+    expect(requestCalendarAccess).toHaveBeenCalledWith('acct-5')
+  })
+
+  it('shows a Microsoft account’s calendars disabled with the reason', () => {
+    renderSection([MICROSOFT])
+
+    const block = account('bob@outlook.example.com')
+    const reason = 'Microsoft calendars aren\'t supported yet'
+    expect(block.getByText(reason)).toBeInTheDocument()
+    const add = block.getByRole('button', { name: 'Add calendar…' })
+    expect(add).toHaveAttribute('aria-disabled', 'true')
+    expect(add).toHaveAttribute('aria-description', reason)
+    expect(block.queryByText('Phone')).not.toBeInTheDocument()
+  })
+
+  it('imports a file into the chosen calendar and says how many went in', async () => {
+    vi.mocked(importCalendar).mockResolvedValue({ added: 2, updated: 1, failed: [] })
+    const { calendar } = renderSection([ALICE])
+
+    await pick('Work', 'Import…')
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')
+    if (input === null) throw new Error('no file input')
+    const file = new File(['BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n'], 'events.ics', { type: 'text/calendar' })
+    fireEvent.change(input, { target: { files: [file] } })
+
+    await waitFor(() => expect(importCalendar).toHaveBeenCalledWith('acct-1', 'cal-work', file))
+    expect(await screen.findByText('3 events imported')).toBeInTheDocument()
+    expect(calendar.eventsChanged).toHaveBeenCalled()
+  })
+
+  it('lists the events an import left out, with how many went in', async () => {
+    vi.mocked(importCalendar).mockResolvedValue({
+      added: 1,
+      updated: 1,
+      failed: [{ uid: 'task-1@example.com', title: 'Buy milk', reason: 'not_an_event' }],
+    })
+    renderSection([ALICE])
+
+    await pick('Home', 'Import…')
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')
+    if (input === null) throw new Error('no file input')
+    fireEvent.change(input, { target: { files: [new File(['x'], 'mixed.ics', { type: 'text/calendar' })] } })
+
+    const dialog = await screen.findByRole('dialog', { name: 'Imported 2 of 3' })
+    expect(within(dialog).getByText('Buy milk')).toBeInTheDocument()
+    expect(within(dialog).getByText('Not an event')).toBeInTheDocument()
+  })
+
+  it('downloads a calendar’s export, a read-only one too', async () => {
+    vi.mocked(downloadAuthorizedFile).mockResolvedValue(undefined)
+    renderSection([ALICE])
+
+    await pick('Holidays', 'Export')
+
+    await waitFor(() =>
+      expect(downloadAuthorizedFile).toHaveBeenCalledWith(calendarExportUrl('acct-1', 'cal-hol'), 'Holidays.ics'),
+    )
   })
 })

@@ -7,12 +7,12 @@ import type { Calendar, CalendarEvent } from '@imapio/api/types'
 import { CalendarPanel } from '@/components/calendar/calendar-panel'
 import { CalendarContext, type CalendarSource, type CalendarValue } from '@/context/calendar-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
-import { listEvents } from '@/lib/api'
+import { listEvents, listSubscriptionEvents } from '@/lib/api'
 import type { Preferences } from '@/lib/preferences'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
-  return { ...actual, listEvents: vi.fn() }
+  return { ...actual, listEvents: vi.fn(), listSubscriptionEvents: vi.fn() }
 })
 
 const HOME: Calendar = { id: 'cal-home', accountId: 'acct-1', name: 'Home', color: null, readOnly: false }
@@ -31,6 +31,28 @@ const ALICE: CalendarSource = {
   managed: null,
   link: null,
   subscription: null,
+}
+
+// A subscription's one calendar is itself, read-only, with the subscription's id.
+const HOLIDAYS: CalendarSource = {
+  kind: 'subscription',
+  id: 'sub-1',
+  name: 'Holidays',
+  status: 'ready',
+  reason: null,
+  calendars: [{ id: 'sub-1', accountId: 'sub-1', name: 'Holidays', color: 'red', readOnly: true }],
+  sync: null,
+  phoneSetup: false,
+  managed: null,
+  link: null,
+  subscription: {
+    id: 'sub-1',
+    url: 'https://example.org/holidays.ics',
+    name: 'Holidays',
+    color: 'red',
+    stale: false,
+    fetchedAt: '2026-05-11T06:00:00Z',
+  },
 }
 
 const GREEN = 'rgb(22, 163, 74)'
@@ -87,13 +109,13 @@ const EVENTS: CalendarEvent[] = [
   }),
 ]
 
-function renderPanel(preferences: Preferences = { 'calendarHidden:acct-1': ['cal-private'] }) {
+function renderPanel(preferences: Preferences = { 'calendarHidden:acct-1': ['cal-private'] }, sources: CalendarSource[] = [ALICE]) {
   const calendar: CalendarValue = {
-    sources: [ALICE],
+    sources,
     extrasLoaded: true,
     unavailable: false,
     calendarOf: (sourceId, calendarId) =>
-      sourceId === 'acct-1' ? ALICE.calendars.find((entry) => entry.id === calendarId) : undefined,
+      sources.find((source) => source.id === sourceId)?.calendars.find((entry) => entry.id === calendarId),
     retrySource: vi.fn(),
     updateCalendars: vi.fn(),
     linkSaved: vi.fn(),
@@ -144,6 +166,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 4, 11, 8))
   vi.mocked(listEvents).mockReset()
   vi.mocked(listEvents).mockResolvedValue(EVENTS)
+  vi.mocked(listSubscriptionEvents).mockReset()
 })
 
 afterEach(() => {
@@ -212,5 +235,35 @@ describe('CalendarPanel', () => {
     renderPanel()
 
     expect(await screen.findByText('No events')).toBeInTheDocument()
+  })
+  it('shows a subscription’s events beside the account’s, in its colour, and opens them as the subscription’s', async () => {
+    vi.mocked(listSubscriptionEvents).mockResolvedValue({
+      stale: false,
+      events: [
+        event({
+          eventId: 'ev-fair',
+          calendarId: 'sub-1',
+          etag: '',
+          title: 'Town fair',
+          start: new Date(2026, 4, 11, 12).toISOString(),
+          end: new Date(2026, 4, 11, 13).toISOString(),
+        }),
+      ],
+    })
+    const { calendar } = renderPanel(undefined, [ALICE, HOLIDAYS])
+
+    await waitFor(() => expect(agendaTitles()).toEqual(['Bank holiday', 'Team sync', 'Town fair']))
+    expect(listSubscriptionEvents).toHaveBeenCalledWith(
+      'sub-1',
+      { from: new Date(2026, 3, 27).toISOString(), to: new Date(2026, 5, 8).toISOString() },
+      expect.anything(),
+    )
+    expect(barOf('Town fair')).toBe(RED)
+
+    fireEvent.click(screen.getByRole('button', { name: /Town fair/ }))
+    expect(calendar.openEditor).toHaveBeenCalledWith({
+      kind: 'edit',
+      event: expect.objectContaining({ eventId: 'ev-fair', sourceId: 'sub-1', sourceKind: 'subscription' }),
+    })
   })
 })

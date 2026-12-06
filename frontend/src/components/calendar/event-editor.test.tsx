@@ -65,13 +65,17 @@ function event(overrides: Partial<SourceEvent> = {}): SourceEvent {
   }
 }
 
-function renderEditor(request: EditorRequest, preferences: Preferences = { 'calendarDefault:acct-1': 'cal-work' }) {
+function renderEditor(
+  request: EditorRequest,
+  preferences: Preferences = { 'calendarDefault:acct-1': 'cal-work' },
+  sources: CalendarSource[] = [ALICE],
+) {
   const calendar: CalendarValue = {
-    sources: [ALICE],
+    sources,
     extrasLoaded: true,
     unavailable: false,
     calendarOf: (sourceId, calendarId) =>
-      sourceId === 'acct-1' ? ALICE.calendars.find((entry) => entry.id === calendarId) : undefined,
+      sources.find((source) => source.id === sourceId)?.calendars.find((entry) => entry.id === calendarId),
     retrySource: vi.fn(),
     updateCalendars: vi.fn(),
     linkSaved: vi.fn(),
@@ -298,5 +302,31 @@ describe('EventEditor', () => {
       expect(vi.mocked(updateEvent).mock.calls[1][2]).toMatchObject({ etag: '"b2"', title: 'Mine' })
       await waitFor(() => expect(onClose).toHaveBeenCalled())
     })
+  })
+  it('shows a subscription’s event read-only, with its calendar named and only Close', () => {
+    const holidays: CalendarSource = {
+      ...ALICE,
+      kind: 'subscription',
+      id: 'sub-1',
+      name: 'Holidays',
+      calendars: [{ id: 'sub-1', accountId: 'sub-1', name: 'Holidays', color: 'red', readOnly: true }],
+      sync: null,
+    }
+    const { onClose } = renderEditor(
+      { kind: 'edit', event: event({ sourceId: 'sub-1', sourceKind: 'subscription', calendarId: 'sub-1', etag: '', title: 'Town fair' }) },
+      {},
+      [ALICE, holidays],
+    )
+
+    expect(title()).toHaveValue('Town fair')
+    expect(title()).toBeDisabled()
+    expect(screen.getByText('Holidays')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    // The footer's Close, not the corner button whose hidden label is also Close.
+    const close = screen.getAllByRole('button', { name: 'Close' }).find((button) => button.querySelector('.sr-only') === null)
+    if (close === undefined) throw new Error('no Close in the footer')
+    fireEvent.click(close)
+    expect(onClose).toHaveBeenCalled()
   })
 })
