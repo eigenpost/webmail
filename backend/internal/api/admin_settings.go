@@ -14,13 +14,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/access"
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/publicaddr"
-	"github.com/imapio/webmail/backend/internal/settings"
+	"github.com/eigenpost/webmail/backend/internal/access"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/publicaddr"
+	"github.com/eigenpost/webmail/backend/internal/settings"
 )
 
 // ServerTester connects to a mail server's IMAP, SMTP and Sieve without

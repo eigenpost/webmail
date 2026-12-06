@@ -11,7 +11,7 @@ import (
 // A domain's own settings on mox: the keys it signs mail with and where other
 // servers send their reports about it.
 
-// MoxDomainConfig is what Imapio reads of a domain's settings.
+// MoxDomainConfig is what Eigenpost reads of a domain's settings.
 type MoxDomainConfig struct {
 	// DKIMKeys are the domain's signing keys, sorted by selector.
 	DKIMKeys []MoxDKIMKey

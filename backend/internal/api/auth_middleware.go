@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // userContextKey is the unexported context key RequireAccessToken/

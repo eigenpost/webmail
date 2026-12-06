@@ -4,9 +4,9 @@
  * by the server.
  */
 import { useEffect, useState } from 'react'
-import { listActivity, listUsers } from '@imapio/api'
-import type { ActivityEntry } from '@imapio/api/types'
-import { Notice } from '@imapio/ui/components/notice'
+import { listActivity, listUsers } from '@eigenpost/api'
+import type { ActivityEntry } from '@eigenpost/api/types'
+import { Notice } from '@eigenpost/ui/components/notice'
 import { AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, SearchableSelect, Time } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, Pager, SearchField } from '@/data-table'
 import { matches, usePaged } from '@/list-state'

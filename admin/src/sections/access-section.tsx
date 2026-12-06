@@ -1,8 +1,8 @@
 /** The admin app's Access page: the defaults for who may sign in to this webmail and what accounts they may add, in one card. */
 import { useState } from 'react'
-import { getSettings } from '@imapio/api'
-import type { AccessSetting, Setting } from '@imapio/api/types'
-import { Skeleton } from '@imapio/ui/components/skeleton'
+import { getSettings } from '@eigenpost/api'
+import type { AccessSetting, Setting } from '@eigenpost/api/types'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { AccessLead, AccessCard } from '@/sections/access-card'
 import { useAdminLoad } from '@/use-admin'

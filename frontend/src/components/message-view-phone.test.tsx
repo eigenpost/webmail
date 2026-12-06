@@ -2,14 +2,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageView } from '@/components/message-view'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { FilterLikeThisContext } from '@/context/filter-like-this-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
-import type { Folder, SpecialFolders } from '@imapio/api/types'
+import type { Folder, SpecialFolders } from '@eigenpost/api/types'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 
 // A phone is touch: the header's More opens as the action sheet, whose rows can be read in order.
-vi.mock('@imapio/ui/hooks/use-touch', () => ({ useTouch: () => true }))
+vi.mock('@eigenpost/ui/hooks/use-touch', () => ({ useTouch: () => true }))
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

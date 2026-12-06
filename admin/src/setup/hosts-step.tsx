@@ -1,15 +1,15 @@
 /**
  * The admin app's own addresses, `admin.<domain>` suggested and the host this page is open on kept
- * where it can be one. On the mail server Imapio installed they are added to its web server, which
+ * where it can be one. On the mail server Eigenpost installed they are added to its web server, which
  * gets their certificates; either way the DNS records that point the names here are shown to copy,
  * and whether each name reaches this server yet. Saving them is setup's last step.
  */
 import { useState } from 'react'
-import { getSettings, putSetting } from '@imapio/api'
-import type { PublicAddresses } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Notice } from '@imapio/ui/components/notice'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { getSettings, putSetting } from '@eigenpost/api'
+import type { PublicAddresses } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
 import { hostOf, hostsErrorText, leftOutHost, startingHosts, type HostRules } from '@/admin-host-rules'
 import { currentHost, domainOf, isAdminHost, isHostName } from '@/patterns'
@@ -45,8 +45,8 @@ export function HostsStep({
         <HostsForm
           rules={{
             bundled,
-            // Beside Imapio's own mail server, setup runs on the mail host, which serves the webmail by
-            // name; an IP address there reaches Imapio directly and can be an admin host.
+            // Beside Eigenpost's own mail server, setup runs on the mail host, which serves the webmail by
+            // name; an IP address there reaches Eigenpost directly and can be an admin host.
             webmailHosts: [hostOf(data.webmail.value.url), bundled && isHostName(currentHost()) ? currentHost() : null].filter((host) => host !== null),
           }}
           existing={data.adminHosts.value.hosts ?? []}
@@ -76,7 +76,7 @@ function HostsForm({
   onBack: () => void
 }) {
   const t = useT()
-  // Addresses already saved stay, IP addresses included, which the starting suggestions leave out beside Imapio's own mail server.
+  // Addresses already saved stay, IP addresses included, which the starting suggestions leave out beside Eigenpost's own mail server.
   const [hosts, setHosts] = useState<string[]>(() => [...new Set([...existing.filter(isAdminHost), ...startingHosts(existing, domain, rules)])])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

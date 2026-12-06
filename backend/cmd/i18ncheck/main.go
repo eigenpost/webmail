@@ -16,7 +16,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/i18n"
+	"github.com/eigenpost/webmail/backend/internal/i18n"
 )
 
 const source = "en"

@@ -5,9 +5,9 @@
  * again finishes it. The page doesn't poll: Refresh shows where it stands.
  */
 import { useState } from 'react'
-import { listKeys, rotateKeys } from '@imapio/api'
-import { Button } from '@imapio/ui/components/button'
-import { Unavailable, UnavailableIf } from '@imapio/ui/components/unavailable'
+import { listKeys, rotateKeys } from '@eigenpost/api'
+import { Button } from '@eigenpost/ui/components/button'
+import { Unavailable, UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { AdminListSkeleton, AdminLoadError, ConfirmDialog, Page, PageHeader, StatusBadge, Time } from '@/sections/admin-shared'
 import { RefreshButton } from '@/data-table'
 import { useOfflineReason } from '@/offline'

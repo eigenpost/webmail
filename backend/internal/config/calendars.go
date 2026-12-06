@@ -16,7 +16,7 @@ type rawCalendars struct {
 	URL  yString `yaml:"url"`
 }
 
-// CalendarsCalDAV is the only kind of calendar server Imapio reads.
+// CalendarsCalDAV is the only kind of calendar server Eigenpost reads.
 const CalendarsCalDAV = "caldav"
 
 func buildCalendars(key string, r *rawCalendars) (*Calendars, error) {

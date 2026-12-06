@@ -1,6 +1,6 @@
 /** Shared types and constants for the `message-list/` modules. */
 import type { ReactNode } from 'react'
-import type { BulkTarget, Folder, MessageSummary, SpecialFolders } from '@imapio/api/types'
+import type { BulkTarget, Folder, MessageSummary, SpecialFolders } from '@eigenpost/api/types'
 import type { ListRow } from './list-state'
 
 export interface MessageListProps {

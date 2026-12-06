@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FilterRuleDialog, type FilterRuleDialogProps } from '@/components/filter-rule-dialog'
 import { ApiError } from '@/lib/api'
-import type { Action, Condition, FilterExtensions, Folder, Rule } from '@imapio/api/types'
+import type { Action, Condition, FilterExtensions, Folder, Rule } from '@eigenpost/api/types'
 import type { UseFoldersResult } from '@/hooks/use-folders'
 
 vi.mock('@/hooks/use-folders', () => ({

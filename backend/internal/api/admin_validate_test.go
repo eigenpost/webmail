@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 func TestValidDomain(t *testing.T) {
@@ -57,7 +57,7 @@ func TestValidAddress(t *testing.T) {
 	}
 }
 
-// A hold rule is checked in Imapio, each mistake on its own field, and none
+// A hold rule is checked in Eigenpost, each mistake on its own field, and none
 // reaches the mail server.
 func TestHoldRuleFieldErrors(t *testing.T) {
 	f := newMailAdminFixture(t)
@@ -124,7 +124,7 @@ func TestReportAddressChecked(t *testing.T) {
 	}
 }
 
-// What the mail server still refuses is answered in Imapio's words, on the
+// What the mail server still refuses is answered in Eigenpost's words, on the
 // field when there is one, never in the server's.
 func TestMailServerRefusalHidden(t *testing.T) {
 	const moxWords = "parsing domain: idna: disallowed rune U+0020"

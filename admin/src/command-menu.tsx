@@ -6,8 +6,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { GlobeIcon, InboxIcon, SearchIcon } from 'lucide-react'
-import { listMailboxes } from '@imapio/api'
-import { Button } from '@imapio/ui/components/button'
+import { listMailboxes } from '@eigenpost/api'
+import { Button } from '@eigenpost/ui/components/button'
 import {
   Command,
   CommandCollection,
@@ -19,7 +19,7 @@ import {
   CommandItem,
   CommandList,
   CommandShortcut,
-} from '@imapio/ui/components/command'
+} from '@eigenpost/ui/components/command'
 import type { LucideIcon } from 'lucide-react'
 import { DOMAIN_PAGES, SECTION_GROUPS } from '@/section-list'
 import { DOMAIN_HOME, domainPath, useDomains } from '@/domains-state'

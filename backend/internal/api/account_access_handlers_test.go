@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 func TestChangePasswordAnswers(t *testing.T) {

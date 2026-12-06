@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/importer"
+	"github.com/eigenpost/webmail/backend/internal/importer"
 )
 
 // maxImportBodyBytes caps an import request: a thousand mailboxes with their

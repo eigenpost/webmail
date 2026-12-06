@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // The junk filter's thresholds: the spam score above which the bundled
@@ -37,7 +37,7 @@ func junkSettingsOf(account mailadmin.MoxAccount) junkSettings {
 }
 
 // junkFilterOf names a threshold: 0 is off, and any other reads as the
-// nearer of normal and strict, since it may have been set outside Imapio.
+// nearer of normal and strict, since it may have been set outside Eigenpost.
 func junkFilterOf(threshold float64) string {
 	switch {
 	case threshold <= 0:
@@ -99,7 +99,7 @@ func NewJunkHandlers(mailboxes *BundledMailboxes) http.Handler {
 		// only part of the settings were saved.
 		defer mailboxes.changed(owner)
 		ctx := r.Context()
-		// Only what changed is saved, so a threshold set outside Imapio
+		// Only what changed is saved, so a threshold set outside Eigenpost
 		// stays as it was while it still reads as the choice sent.
 		if junkFilterOf(account.JunkThreshold) != *body.Filter {
 			if err := mailboxes.server.SetJunkThreshold(ctx, account.Name, threshold); err != nil {

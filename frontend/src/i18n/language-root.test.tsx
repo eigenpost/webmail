@@ -103,13 +103,13 @@ describe('LanguageRoot', () => {
   })
 
   it('takes the brand language when there is no preference', async () => {
-    window.imapioHostLanguage = 'ar'
+    window.eigenpostHostLanguage = 'ar'
     try {
       render(root({}))
       await waitFor(() => expect(document.documentElement).toHaveAttribute('dir', 'rtl'))
       expect(getLanguage()).toBe('ar')
     } finally {
-      delete window.imapioHostLanguage
+      delete window.eigenpostHostLanguage
     }
   })
 

@@ -9,10 +9,10 @@
  */
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { Button } from '@imapio/ui/components/button'
-import { Skeleton } from '@imapio/ui/components/skeleton'
+import { Button } from '@eigenpost/ui/components/button'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { useSession } from './use-session'
-import { useT } from '@imapio/i18n'
+import { useT } from '@eigenpost/i18n'
 
 /** Neutral loading state shown while the session bootstrap call is in flight, per
  * so a refreshed page never flashes unauthenticated content. Kept

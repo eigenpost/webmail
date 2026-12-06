@@ -16,17 +16,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func storePool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to run against a real PostgreSQL database (compose.test.yaml sets it); migrations must already be applied")
+		t.Skip("set EIGENPOST_TEST_DATABASE_URL to run against a real PostgreSQL database (compose.test.yaml sets it); migrations must already be applied")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -42,7 +42,7 @@ func storePool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// newUser adds a bare Imapio user, which is all the calendar tables refer to.
+// newUser adds a bare Eigenpost user, which is all the calendar tables refer to.
 func newUser(t *testing.T, pool *pgxpool.Pool) string {
 	t.Helper()
 	var id string

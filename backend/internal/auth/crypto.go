@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // masterKeyEnvVar is the environment variable holding the base64-encoded
 // 32-byte master key. It signs access tokens, and `keys init` imports it into
 // the keyset so the values it sealed before the keyset existed still open.
-const masterKeyEnvVar = "IMAPIO_MASTER_KEY"
+const masterKeyEnvVar = "EIGENPOST_MASTER_KEY"
 
-// loadMasterKey reads and decodes IMAPIO_MASTER_KEY. It never logs the raw
+// loadMasterKey reads and decodes EIGENPOST_MASTER_KEY. It never logs the raw
 // env var value, the decoded key, or any error text containing it -- only
 // generic failure descriptions.
 func loadMasterKey() ([]byte, error) {
@@ -33,7 +33,7 @@ func loadMasterKey() ([]byte, error) {
 	return key, nil
 }
 
-// MasterKeyFromEnv is the decoded IMAPIO_MASTER_KEY, for `keys init`.
+// MasterKeyFromEnv is the decoded EIGENPOST_MASTER_KEY, for `keys init`.
 func MasterKeyFromEnv() ([]byte, error) {
 	return loadMasterKey()
 }
@@ -88,7 +88,7 @@ func NewTokenSigner(masterKey []byte) (*TokenSigner, error) {
 	return &TokenSigner{subkey: accessTokenSubkey(masterKey)}, nil
 }
 
-// NewTokenSignerFromEnv is NewTokenSigner with IMAPIO_MASTER_KEY.
+// NewTokenSignerFromEnv is NewTokenSigner with EIGENPOST_MASTER_KEY.
 func NewTokenSignerFromEnv() (*TokenSigner, error) {
 	key, err := loadMasterKey()
 	if err != nil {

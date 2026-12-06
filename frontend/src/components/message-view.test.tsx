@@ -7,10 +7,10 @@ import { PreferencesContext } from '@/context/preferences-context'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import type { Preferences } from '@/lib/preferences'
 import { installMatchMedia } from '@/test-utils/match-media'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
-import { useUndoKey, type UndoKey } from '@imapio/ui/lib/notify'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
+import { useUndoKey, type UndoKey } from '@eigenpost/ui/lib/notify'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
-import type { MessagePart, MessageStructureHeaders, SpecialFolders } from '@imapio/api/types'
+import type { MessagePart, MessageStructureHeaders, SpecialFolders } from '@eigenpost/api/types'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { attributionLine } from '@/lib/reply'
 
@@ -39,7 +39,7 @@ import {
   setMessageFlags,
   trustSender,
 } from '@/lib/api'
-import type { Folder } from '@imapio/api/types'
+import type { Folder } from '@eigenpost/api/types'
 
 function Providers({ children }: { children: ReactNode }) {
   return (
@@ -297,9 +297,9 @@ describe('MessageView', () => {
   describe('offline', () => {
     const offline: AppConnectionValue = {
       offline: true,
-      imapioDown: false,
+      eigenpostDown: false,
       mailDown: false,
-      setImapioDown: () => {},
+      setEigenpostDown: () => {},
       setMailDown: () => {},
     }
     function renderOffline(ui: ReactElement) {
@@ -574,7 +574,7 @@ describe('MessageView', () => {
       const imgs = [...doc.querySelectorAll('img')]
       expect(imgs.slice(0, 100).every((img) => img.getAttribute('src')?.startsWith('data:image/png'))).toBe(true)
       expect(imgs[100].hasAttribute('src')).toBe(false)
-      expect(imgs[100].hasAttribute('data-imapio-missing')).toBe(true)
+      expect(imgs[100].hasAttribute('data-eigenpost-missing')).toBe(true)
       expect(requested().filter((path) => path !== 'structure' && path !== 'parts/1')).toHaveLength(100)
       expect(requested()).not.toContain('parts/102')
     })
@@ -594,7 +594,7 @@ describe('MessageView', () => {
       const imgs = [...doc.querySelectorAll('img')]
       expect(imgs[0].getAttribute('src')).toMatch(/^data:image\/png/)
       expect(imgs[1].getAttribute('src')).toMatch(/^data:image\/png/)
-      expect(imgs[2].hasAttribute('data-imapio-missing')).toBe(true)
+      expect(imgs[2].hasAttribute('data-eigenpost-missing')).toBe(true)
       expect(requested()).toEqual(['structure', 'parts/1', 'parts/2', 'parts/3'])
     })
 
@@ -625,7 +625,7 @@ describe('MessageView', () => {
 
       const doc = await frameDocument()
       expect(doc.body.textContent).toContain('Text')
-      expect(doc.querySelector('img')?.hasAttribute('data-imapio-missing')).toBe(true)
+      expect(doc.querySelector('img')?.hasAttribute('data-eigenpost-missing')).toBe(true)
     })
   })
 

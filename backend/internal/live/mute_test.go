@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
 )
 
 // mutedMessage is alice's message <a@example.com>, in a conversation she

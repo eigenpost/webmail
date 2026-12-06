@@ -6,8 +6,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
 )
 
 // FiltersManager is what the filters routes need from ManageSieve: the
@@ -23,7 +23,7 @@ type filtersHandlers struct {
 
 // NewFiltersHandlers serves the filter rules: GET and PUT
 // /api/v1/accounts/{accountID}/filters and POST .../filters/activate. The
-// rules are a block Imapio owns in its own script (sieve.ScriptName);
+// rules are a block Eigenpost owns in its own script (sieve.ScriptName);
 // resolveIMAP finds the Trash folder a delete files into.
 func NewFiltersHandlers(manager FiltersManager, resolve SieveConfigResolver, resolveIMAP ImapResolver) http.Handler {
 	h := &filtersHandlers{manager: manager, resolve: resolve, imap: resolveIMAP}
@@ -54,8 +54,8 @@ type filtersRequest struct {
 // filtersState is the account's scripts as the routes need them.
 type filtersState struct {
 	active  string // the active script's name, or ""
-	exists  bool   // Imapio's script exists
-	content string // Imapio's script, when it exists
+	exists  bool   // Eigenpost's script exists
+	content string // Eigenpost's script, when it exists
 }
 
 func (h *filtersHandlers) get(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +187,7 @@ func (h *filtersHandlers) begin(w http.ResponseWriter, r *http.Request) (sieve.S
 	return cfg, ext, true
 }
 
-// state reads which script is active and Imapio's script.
+// state reads which script is active and Eigenpost's script.
 func (h *filtersHandlers) state(ctx context.Context, cfg sieve.SieveConfig) (filtersState, error) {
 	scripts, err := h.manager.ListScripts(ctx, cfg)
 	if err != nil {

@@ -1,18 +1,19 @@
 # Production stack (docs/hosting/). Secrets come from .env.prod and the
-# access lists from config/imapio.yaml, both next to this file and never committed.
-# The config is mounted as a folder: `imapio config` replaces the file by renaming, which a
+# access lists from config/eigenpost.yaml, both next to this file and never committed.
+# The config is mounted as a folder: `eigenpost config` replaces the file by renaming, which a
 # single-file mount can't take.
 #
 # Run it with `--env-file .env.prod` (as the Makefile's PROD=1 does): Compose reads the port and
 # COMPOSE_PROFILES below only from the shell or --env-file, never from env_file.
-# The backend serves the app on IMAPIO_PUBLISH (default 127.0.0.1:8090) for the server's own
+# The backend serves the app on EIGENPOST_PUBLISH (default 127.0.0.1:8090) for the server's own
 # proxy. On a server without one, COMPOSE_PROFILES=caddy adds Caddy on 80/443 for HTTPS.
-# The webmail runs the published image, IMAPIO_VERSION of ghcr.io/imapio/webmail (latest if
-# unset); IMAPIO_IMAGE names another, such as one built here.
+# The webmail runs the published image, EIGENPOST_VERSION of ghcr.io/eigenpost/webmail (latest if
+# unset); EIGENPOST_IMAGE names another, such as one built here.
+# Stored name, kept from before the rename: the project names the certificate volumes.
 name: imapio-prod
 
 x-image: &image
-  image: ${IMAPIO_IMAGE:-ghcr.io/imapio/webmail}:${IMAPIO_VERSION:-latest}
+  image: ${EIGENPOST_IMAGE:-ghcr.io/eigenpost/webmail}:${EIGENPOST_VERSION:-latest}
 
 # Docker keeps logs forever by default, which fills a small server's disk.
 x-logging: &logging
@@ -46,35 +47,35 @@ services:
     <<: [*logging, *image]
     env_file: .env.prod
     environment:
-      IMAPIO_ADDR: ":8080"
-      IMAPIO_CONFIG: /etc/imapio/imapio.yaml
-      IMAPIO_KEYSET_FILE: /etc/imapio-keys/keyset.json
+      EIGENPOST_ADDR: ":8080"
+      EIGENPOST_CONFIG: /etc/eigenpost/eigenpost.yaml
+      EIGENPOST_KEYSET_FILE: /etc/eigenpost-keys/keyset.json
     volumes:
-      - ./config:/etc/imapio:ro
+      - ./config:/etc/eigenpost:ro
       # The keys that seal stored passwords; back them up with the database. Writable: the server makes
       # them on first start and the admin app rotates them.
-      - ./keys:/etc/imapio-keys
+      - ./keys:/etc/eigenpost-keys
     # Loopback by default: Docker-published ports skip the host firewall.
     ports:
-      - "${IMAPIO_PUBLISH:-127.0.0.1:8090}:8080"
+      - "${EIGENPOST_PUBLISH:-127.0.0.1:8090}:8080"
     # A mail server on this same machine: its name often maps to 127.0.1.1 in the host's
     # /etc/hosts, and Docker's DNS hands that to the container, which then dials itself.
     extra_hosts:
-      - "${IMAPIO_LOCAL_MAIL_HOST:-mail.invalid}:host-gateway"
+      - "${EIGENPOST_LOCAL_MAIL_HOST:-mail.invalid}:host-gateway"
     depends_on:
       migrate: {condition: service_completed_successfully}
     restart: unless-stopped
 
-  # `make ... PROD=1` edits config/imapio.yaml through this one-off container (the running backend
+  # `make ... PROD=1` edits config/eigenpost.yaml through this one-off container (the running backend
   # mounts it read-only), then restarts the backend.
   config:
     profiles: [tools]
     <<: *image
     environment:
-      IMAPIO_CONFIG: /etc/imapio/imapio.yaml
+      EIGENPOST_CONFIG: /etc/eigenpost/eigenpost.yaml
     volumes:
-      - ./config:/etc/imapio
-    entrypoint: ["/imapio", "config"]
+      - ./config:/etc/eigenpost
+    entrypoint: ["/eigenpost", "config"]
     user: "0:0"
 
   # `make invite ... PROD=1` and friends: the operator's invitations, one-off, with the backend's settings.
@@ -83,14 +84,14 @@ services:
     <<: *image
     env_file: .env.prod
     environment:
-      IMAPIO_CONFIG: /etc/imapio/imapio.yaml
-      IMAPIO_KEYSET_FILE: /etc/imapio-keys/keyset.json
+      EIGENPOST_CONFIG: /etc/eigenpost/eigenpost.yaml
+      EIGENPOST_KEYSET_FILE: /etc/eigenpost-keys/keyset.json
     volumes:
-      - ./config:/etc/imapio:ro
-      - ./keys:/etc/imapio-keys:ro
+      - ./config:/etc/eigenpost:ro
+      - ./keys:/etc/eigenpost-keys:ro
     extra_hosts:
-      - "${IMAPIO_LOCAL_MAIL_HOST:-mail.invalid}:host-gateway"
-    entrypoint: ["/imapio"]
+      - "${EIGENPOST_LOCAL_MAIL_HOST:-mail.invalid}:host-gateway"
+    entrypoint: ["/eigenpost"]
 
   # `make keys-init|keys-add|keys-rotate|keys-retire PROD=1`: the only one that may write the keys.
   keys:
@@ -98,18 +99,18 @@ services:
     <<: *image
     env_file: .env.prod
     environment:
-      IMAPIO_KEYSET_FILE: /etc/imapio-keys/keyset.json
+      EIGENPOST_KEYSET_FILE: /etc/eigenpost-keys/keyset.json
     volumes:
-      - ./keys:/etc/imapio-keys
-    entrypoint: ["/imapio", "keys"]
+      - ./keys:/etc/eigenpost-keys
+    entrypoint: ["/eigenpost", "keys"]
 
-  # `imapio run --rm microsoft https://mail.example.com`: registers the Microsoft sign-in app and writes its
+  # `eigenpost run --rm microsoft https://mail.example.com`: registers the Microsoft sign-in app and writes its
   # secret and config entry. Microsoft's own CLI image, so the webmail image needs nothing extra.
   microsoft:
     profiles: [tools]
     image: mcr.microsoft.com/azure-cli:2.67.0
     volumes:
-      - ./config:/etc/imapio
+      - ./config:/etc/eigenpost
       - ./docker/register-microsoft.sh:/register-microsoft.sh:ro
     entrypoint: ["sh", "/register-microsoft.sh"]
 
@@ -135,7 +136,7 @@ networks:
   default:
     ipam:
       config:
-        - subnet: ${IMAPIO_SUBNET:-172.30.0.0/24}
+        - subnet: ${EIGENPOST_SUBNET:-172.30.0.0/24}
 
 volumes:
   pgdata:

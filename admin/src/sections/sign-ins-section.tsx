@@ -6,8 +6,8 @@
  */
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import type { AdminSignIn } from '@imapio/api/types'
-import { listSignIns } from '@imapio/api'
+import type { AdminSignIn } from '@eigenpost/api/types'
+import { listSignIns } from '@eigenpost/api'
 import { AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, Segmented, StatusBadge, Time } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, Pager, RefreshButton, SearchField } from '@/data-table'
 import { matches, usePaged } from '@/list-state'

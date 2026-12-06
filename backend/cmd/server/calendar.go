@@ -5,13 +5,13 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/provider"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // calendarDialPolicy dials calendar servers: a host the configuration names (a mail host, or
@@ -82,8 +82,8 @@ func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src cal
 
 // calendarURLs picks the CalDAV address of an account at domain on imapHost, "" to look for
 // one: the `servers` entry's `calendars`, else the bundled server's for a domain it serves.
-// phone is where phones reach that address when Imapio's own isn't reachable from outside,
-// "" when it's the same: Imapio reaches the bundled server on its private listener, while
+// phone is where phones reach that address when Eigenpost's own isn't reachable from outside,
+// "" when it's the same: Eigenpost reaches the bundled server on its private listener, while
 // phones reach it over HTTPS at its mail host.
 func (src calendarSources) calendarURLs(domain, imapHost string) (url, phone string) {
 	if s, ok := src.operator.ServerFor(domain); ok && !s.IsDefault && s.Calendars != nil {

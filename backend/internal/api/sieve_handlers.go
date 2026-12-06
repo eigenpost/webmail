@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
 )
 
 // deactivateAllName is the reserved URL-safe literal name
@@ -50,9 +50,10 @@ func NewSieveHandlers(manager sieve.Manager, resolveConfig SieveConfigResolver) 
 type scriptSummaryResponse struct {
 	Name   string `json:"name"`
 	Active bool   `json:"active"`
-	// Imapio marks the script holding Imapio's own rules, which the
-	// Filters page shows as rules rather than among the other scripts.
-	Imapio bool `json:"imapio"`
+	// Eigenpost marks the script holding Eigenpost's own rules, which the
+	// Filters page shows as rules rather than among the other scripts. Its JSON
+	// name is a stored name kept from before the rename, like the script's.
+	Eigenpost bool `json:"imapio"`
 }
 
 type scriptResponse struct {
@@ -76,7 +77,7 @@ func handleListScripts(manager sieve.Manager, resolveConfig SieveConfigResolver)
 
 		out := make([]scriptSummaryResponse, 0, len(scripts))
 		for _, s := range scripts {
-			out = append(out, scriptSummaryResponse{Name: s.Name, Active: s.Active, Imapio: s.Name == sieve.ScriptName})
+			out = append(out, scriptSummaryResponse{Name: s.Name, Active: s.Active, Eigenpost: s.Name == sieve.ScriptName})
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{"scripts": out})
@@ -100,7 +101,7 @@ func handleGetScript(manager sieve.Manager, resolveConfig SieveConfigResolver) h
 			return
 		}
 
-		// The auto-reply block is Imapio's, not part of the person's
+		// The auto-reply block is Eigenpost's, not part of the person's
 		// filters: hidden here, kept by PUT and activate.
 		writeJSON(w, http.StatusOK, scriptResponse{Name: script.Name, Content: sieve.RemoveAutoReply(script.Content), Active: script.Active})
 	}

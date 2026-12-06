@@ -1,7 +1,7 @@
 /** Pure helpers shared by the `message-list/` modules. */
 import { t } from '@/i18n'
 import { ApiError, bulkMessageAction } from '@/lib/api'
-import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult, ScheduledItem } from '@imapio/api/types'
+import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult, ScheduledItem } from '@eigenpost/api/types'
 import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import type { BulkActionKind, MoveKind, PendingBulkUndo, PendingUndo } from './types'
 
@@ -29,7 +29,7 @@ export function describeActionError(err: unknown): string {
         return err.message || t('list.errors.actionFailed')
     }
   }
-  // `fetch` got no answer (offline, Imapio down): its own message reads "Failed to fetch".
+  // `fetch` got no answer (offline, Eigenpost down): its own message reads "Failed to fetch".
   if (err instanceof TypeError) return t('list.errors.serverUnreachable')
   return err instanceof Error ? err.message : t('list.errors.actionFailed')
 }

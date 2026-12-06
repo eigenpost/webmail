@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMessageSearch } from '@/hooks/use-message-search'
-import type { SearchFilters, SearchResult } from '@imapio/api/types'
+import type { SearchFilters, SearchResult } from '@eigenpost/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

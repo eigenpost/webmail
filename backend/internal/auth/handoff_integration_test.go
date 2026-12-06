@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // A handoff is kept as a hash, found once even by two requests at once, and

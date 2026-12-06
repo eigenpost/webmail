@@ -5,12 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AcceptInvitationScreen } from '@/components/accept-invitation-screen'
 import { ConfirmRecoveryScreen } from '@/components/confirm-recovery-screen'
 import { ForgotPasswordScreen } from '@/components/forgot-password-screen'
-import { LoginForm } from '@imapio/session/login-form'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
+import { LoginForm } from '@eigenpost/session/login-form'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { ResetPasswordScreen } from '@/components/reset-password-screen'
 import type { SessionContextValue } from '@/context/session-context'
 import { useSession } from '@/hooks/use-session'
-import { useSession as useSharedSession } from '@imapio/session/use-session'
+import { useSession as useSharedSession } from '@eigenpost/session/use-session'
 import {
   acceptInvitation,
   ApiError,
@@ -25,9 +25,9 @@ import {
 
 vi.mock('@/hooks/use-session', () => ({ useSession: vi.fn() }))
 // The sign-in form reads the shared session and client.
-vi.mock('@imapio/session/use-session', () => ({ useSession: vi.fn() }))
-vi.mock('@imapio/api', async () => {
-  const actual = await vi.importActual<typeof import('@imapio/api')>('@imapio/api')
+vi.mock('@eigenpost/session/use-session', () => ({ useSession: vi.fn() }))
+vi.mock('@eigenpost/api', async () => {
+  const actual = await vi.importActual<typeof import('@eigenpost/api')>('@eigenpost/api')
   return {
     ...actual,
     acceptInvitation: vi.fn(),

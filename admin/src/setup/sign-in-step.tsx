@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { getSettings, putSetting } from '@imapio/api'
-import type { AccessSetting, Setting } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Notice } from '@imapio/ui/components/notice'
+import { getSettings, putSetting } from '@eigenpost/api'
+import type { AccessSetting, Setting } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Notice } from '@eigenpost/ui/components/notice'
 import { addToList, applySignIn, signInAnswer } from '@/access-answers'
 import { AnswerGroup } from '@/sections/access-rows'
 import { domainOf } from '@/patterns'
@@ -40,7 +40,7 @@ export function SignInStep({ address, onDone }: { address: string | null; onDone
 function PurposeForm({ access: setting, domain, onDone }: { access: Setting<AccessSetting>; domain: string; onDone: () => void }) {
   const t = useT()
   const access = setting.value
-  // A server Imapio installed has domains of its own; in front of someone else's, the administrator's domain stands for them.
+  // A server Eigenpost installed has domains of its own; in front of someone else's, the administrator's domain stands for them.
   const ownDomains = access.rules.some((rule) => rule.match === 'own')
   // Nothing chosen yet starts on the narrower answer, though the default lets anyone in; a resumed setup shows what was saved.
   const [purpose, setPurpose] = useState<Purpose>(setting.source !== 'default' && signInAnswer(access.rules) === 'anyone' ? 'anyone' : 'own')

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
 )
 
 func newServer(t *testing.T, opts ...imaptest.Option) *imaptest.Server {
@@ -429,7 +429,7 @@ func TestHealth_WaitingLeaseFailsOnTransition(t *testing.T) {
 	}
 }
 
-func TestHealth_ImapioSideFailuresLeaveReachable(t *testing.T) {
+func TestHealth_EigenpostSideFailuresLeaveReachable(t *testing.T) {
 	t.Run("caller cancels", func(t *testing.T) {
 		srv := newServer(t, imaptest.WithHangCommand("LIST"))
 		p := newTestPool(t, Config{})
@@ -555,7 +555,7 @@ func TestHealth_Watch(t *testing.T) {
 		}
 		release()
 		if !p.Reachable("acct-1") {
-			t.Fatal("Reachable() = false after Imapio closed the watch itself")
+			t.Fatal("Reachable() = false after Eigenpost closed the watch itself")
 		}
 	})
 }

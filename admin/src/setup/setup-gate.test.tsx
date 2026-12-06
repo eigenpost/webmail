@@ -7,11 +7,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, enterSetupCode, getSession, getSettings, getSetup, handoff, listAccounts, putSetting, setupAdministrator, setupServer } from '@imapio/api'
-import type { AccessSetting, OperatorSettings, SetupState } from '@imapio/api/types'
+import { ApiError, enterSetupCode, getSession, getSettings, getSetup, handoff, listAccounts, putSetting, setupAdministrator, setupServer } from '@eigenpost/api'
+import type { AccessSetting, OperatorSettings, SetupState } from '@eigenpost/api/types'
 import { access, currentUrl, externalAccounts, openOn, renderApp } from '@/test-render'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 const CODE = 'ABCD-EFGH-JKLM-NPQR-STUV-WXYZ'
 const ADDRESSES = { ipv4: '198.51.100.20', ipv6: null }

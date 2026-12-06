@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // movedFor is how long a moved message is remembered: long enough for the

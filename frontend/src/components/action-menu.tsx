@@ -11,11 +11,11 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from '@imapio/ui/components/context-menu'
-import { UnavailableMenuItem } from '@imapio/ui/components/unavailable'
+} from '@eigenpost/ui/components/context-menu'
+import { UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
 import { ActionSheet } from '@/components/action-sheet'
-import { DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@imapio/ui/components/dropdown-menu'
-import { useTouch } from '@imapio/ui/hooks/use-touch'
+import { DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@eigenpost/ui/components/dropdown-menu'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 
 export interface MenuAction {
   id: string

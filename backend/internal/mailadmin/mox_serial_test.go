@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 // The client never has two calls at mox at once, whatever its callers do:

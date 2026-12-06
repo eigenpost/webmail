@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
 )
 
 // An answer go-imap cannot decode (an ENVELOPE To with unescaped quotes)

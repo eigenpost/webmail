@@ -9,19 +9,19 @@ import (
 	"os"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/brand"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/settings"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/brand"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/settings"
 )
 
 const inviteUsage = `usage:
-  imapio invite <new-mailbox> <their-current-email>
-  imapio invites
-  imapio invite-resend <id>
-  imapio invite-cancel <id>
+  eigenpost invite <new-mailbox> <their-current-email>
+  eigenpost invites
+  eigenpost invite-resend <id>
+  eigenpost invite-cancel <id>
 `
 
 func isInviteCommand(name string) bool {
@@ -43,7 +43,7 @@ type inviteService interface {
 // runInviteCommand connects to what the server uses and runs one command.
 func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	cfg, err := loadOperatorConfig(logger, os.Getenv("IMAPIO_CONFIG"))
+	cfg, err := loadOperatorConfig(logger, os.Getenv("EIGENPOST_CONFIG"))
 	if err != nil {
 		fmt.Fprintf(stderr, "invalid operator configuration: %v\n", err)
 		return 1
@@ -68,7 +68,7 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 	brands := brand.NewStore(cfg)
 	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, brands.BrandForPerson, operatorSettings), bundled.authOptions(resolver)...)...)
 	if !ok {
-		fmt.Fprintln(stderr, "could not reach the database (IMAPIO_DATABASE_URL, IMAPIO_MASTER_KEY)")
+		fmt.Fprintln(stderr, "could not reach the database (EIGENPOST_DATABASE_URL, EIGENPOST_MASTER_KEY)")
 		return 1
 	}
 	defer pool.Close()
@@ -126,7 +126,7 @@ func inviteErrorText(err error) string {
 	var unavailable *mailadmin.ErrUnavailable
 	switch {
 	case errors.Is(err, auth.ErrInvitationsOff):
-		return "invitations aren't set up: they need systemMail, IMAPIO_MAIL_ADMIN_KEY and manage.invitations (docs/hosting/accounts.md#invitations)"
+		return "invitations aren't set up: they need systemMail, EIGENPOST_MAIL_ADMIN_KEY and manage.invitations (docs/hosting/accounts.md#invitations)"
 	case errors.Is(err, auth.ErrDomainNotAllowed):
 		return "this domain can't take invitations: check manage.invitations, the sign-in lists, and that the mail server hosts it"
 	case errors.Is(err, auth.ErrAddressTaken):

@@ -4,8 +4,8 @@
  * few seconds and stops once it is done. Check again asks for a fresh check and waits for it.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { getDomainChecks, recheckDomain } from '@imapio/api'
-import type { AdminDomain, DomainCheck, DomainChecks } from '@imapio/api/types'
+import { getDomainChecks, recheckDomain } from '@eigenpost/api'
+import type { AdminDomain, DomainCheck, DomainChecks } from '@eigenpost/api/types'
 import type { StatusTone } from '@/sections/admin-shared'
 import type { Translate } from '@/i18n'
 

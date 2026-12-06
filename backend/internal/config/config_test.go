@@ -41,7 +41,7 @@ func TestLoadEmptyPathIsOpen(t *testing.T) {
 }
 
 func TestLoadExampleFile(t *testing.T) {
-	c, err := Load(filepath.Join("..", "..", "imapio.example.yaml"))
+	c, err := Load(filepath.Join("..", "..", "eigenpost.example.yaml"))
 	if err != nil {
 		t.Fatalf("Load example: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestLoadExampleFile(t *testing.T) {
 }
 
 func TestLoadDevFile(t *testing.T) {
-	c, err := Load(filepath.Join("..", "..", "imapio.dev.yaml"))
+	c, err := Load(filepath.Join("..", "..", "eigenpost.dev.yaml"))
 	if err != nil {
 		t.Fatalf("Load dev: %v", err)
 	}
@@ -279,7 +279,7 @@ servers:
 }
 
 func TestLoadErrorsNameTheFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "imapio.yaml")
+	path := filepath.Join(t.TempDir(), "eigenpost.yaml")
 	if err := os.WriteFile(path, []byte("signon: {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestAssistantsInvalid(t *testing.T) {
 }
 
 func TestLoadExampleFileAssistants(t *testing.T) {
-	c, err := Load(filepath.Join("..", "..", "imapio.example.yaml"))
+	c, err := Load(filepath.Join("..", "..", "eigenpost.example.yaml"))
 	if err != nil {
 		t.Fatalf("Load example: %v", err)
 	}

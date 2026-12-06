@@ -33,7 +33,7 @@ export default defineConfig({
     },
   },
   server: {
-    // The backend proxies admin hosts to this port (IMAPIO_DEV_ADMIN_FRONTEND), so it can't move.
+    // The backend proxies admin hosts to this port (EIGENPOST_DEV_ADMIN_FRONTEND), so it can't move.
     port: 5174,
     strictPort: true,
     // The page comes through the backend on admin.localhost:8080, but the hot reload socket connects

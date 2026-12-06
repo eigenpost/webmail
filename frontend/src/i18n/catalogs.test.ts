@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-// The webmail's phrases and the shared ones in @imapio/i18n: one language's area may be split
+// The webmail's phrases and the shared ones in @eigenpost/i18n: one language's area may be split
 // between the two, and is checked as one.
 const files = import.meta.glob<unknown>(['./locales/*/*.json', '../../../packages/i18n/locales/*/*.json'], {
   eager: true,

@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/provider"
 )
 
 // A provider account's calendars: Microsoft's aren't supported, Google's need calendar access.
@@ -36,8 +36,8 @@ func TestProviderCalendarReasons(t *testing.T) {
 	}
 }
 
-// Imapio reaches the bundled server's calendars on its private listener; phones are given
-// the same path over HTTPS at its mail host. Other accounts' phones get Imapio's address.
+// Eigenpost reaches the bundled server's calendars on its private listener; phones are given
+// the same path over HTTPS at its mail host. Other accounts' phones get Eigenpost's address.
 func TestCalendarURLs(t *testing.T) {
 	cfg, err := config.Parse([]byte(`
 servers:

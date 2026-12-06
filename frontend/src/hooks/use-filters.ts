@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useOffline } from '@/context/connection-context'
 import { activateFilters, ApiError, getFilters, putFilters } from '@/lib/api'
 import { t } from '@/i18n'
-import type { FiltersResponse, Rule } from '@imapio/api/types'
+import type { FiltersResponse, Rule } from '@eigenpost/api/types'
 
 export type FiltersStatus = 'loading' | 'ready' | 'not-configured' | 'unsupported' | 'error'
 
@@ -24,7 +24,7 @@ export interface UseFiltersResult {
   refetch: () => void
   /** Saves every rule, in order. */
   save: (rules: Rule[]) => Promise<void>
-  /** Makes Imapio's script the one the server runs. */
+  /** Makes Eigenpost's script the one the server runs. */
   activate: () => Promise<void>
 }
 

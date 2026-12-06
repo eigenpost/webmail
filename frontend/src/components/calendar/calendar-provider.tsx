@@ -6,7 +6,7 @@
  * all reach the same editor.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { CalendarOwner } from '@imapio/api'
+import type { CalendarOwner } from '@eigenpost/api'
 import type {
   AccountListItem,
   Calendar,
@@ -14,7 +14,7 @@ import type {
   CalendarSubscription,
   CalendarSync,
   CalendarUnavailableReason,
-} from '@imapio/api/types'
+} from '@eigenpost/api/types'
 import {
   CalendarContext,
   SheetContext,
@@ -29,9 +29,9 @@ import { accountAddress } from '@/lib/account-address'
 import { ApiError, listCalendarLinks, listCalendars, listCalendarSubscriptions } from '@/lib/api'
 import { EventEditor } from './event-editor'
 import { Reminders } from './reminders'
-import { withViewTransition } from '@imapio/ui/lib/view-transition'
+import { withViewTransition } from '@eigenpost/ui/lib/view-transition'
 
-const SHEET_KEY = 'imapio-sheet'
+export const SHEET_KEY = 'imapio-sheet' // Stored name, kept from before the rename.
 
 function readSheetOpen(): boolean {
   try {

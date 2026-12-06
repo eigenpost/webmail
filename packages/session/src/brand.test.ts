@@ -6,22 +6,22 @@ const host: Brand = { name: 'Host Co', light: null, dark: null }
 
 afterEach(() => {
   localStorage.clear()
-  delete window.imapioBrand
-  delete window.imapioHostBrand
-  delete window.imapioApplyBrand
+  delete window.eigenpostBrand
+  delete window.eigenpostHostBrand
+  delete window.eigenpostApplyBrand
 })
 
 describe('brand', () => {
   it('is the default with nothing applied', () => {
-    expect(brand.name).toBe('Imapio')
+    expect(brand.name).toBe('Eigenpost')
     expect(brand.logoUrl).toBeUndefined()
   })
 
   it('applies the signed-in brand and keeps a copy for the next load', () => {
     const apply = vi.fn((next: Brand | null) => {
-      window.imapioBrand = next
+      window.eigenpostBrand = next
     })
-    window.imapioApplyBrand = apply
+    window.eigenpostApplyBrand = apply
     setSignedInBrand(signedIn)
     expect(apply).toHaveBeenCalledWith(signedIn)
     expect(brand.name).toBe('Example Co')
@@ -29,7 +29,7 @@ describe('brand', () => {
   })
 
   it('goes back to the address brand on sign-out and forgets the copy', () => {
-    window.imapioHostBrand = host
+    window.eigenpostHostBrand = host
     setSignedInBrand(signedIn)
     clearSignedInBrand()
     expect(brand.name).toBe('Host Co')
@@ -37,7 +37,7 @@ describe('brand', () => {
   })
 
   it('falls back to the address brand when the domain has none', () => {
-    window.imapioHostBrand = host
+    window.eigenpostHostBrand = host
     setSignedInBrand(null)
     expect(brand.name).toBe('Host Co')
   })
@@ -65,11 +65,11 @@ describe('brand choice: address brand x person brand', () => {
 
   it.each(rows)('$row', ({ host: hostBrand, signedIn: who, shown, stored }) => {
     localStorage.setItem('imapio-brand', JSON.stringify(earlier))
-    window.imapioHostBrand = hostBrand
+    window.eigenpostHostBrand = hostBrand
     const apply = vi.fn((next: Brand | null) => {
-      window.imapioBrand = next
+      window.eigenpostBrand = next
     })
-    window.imapioApplyBrand = apply
+    window.eigenpostApplyBrand = apply
 
     if (who === 'none') clearSignedInBrand()
     else setSignedInBrand(who)
@@ -82,15 +82,15 @@ describe('brand choice: address brand x person brand', () => {
 
   it('shows the person brand at an unbranded address and replaces an earlier copy', () => {
     localStorage.setItem('imapio-brand', JSON.stringify(earlier))
-    window.imapioHostBrand = null
+    window.eigenpostHostBrand = null
     setSignedInBrand(person)
     expect(brand.name).toBe('Person Co')
     expect(JSON.parse(localStorage.getItem('imapio-brand') ?? 'null')).toEqual(person)
   })
 
   it('is the default when an unbranded address has nothing to show', () => {
-    window.imapioHostBrand = null
+    window.eigenpostHostBrand = null
     setSignedInBrand(null)
-    expect(brand.name).toBe('Imapio')
+    expect(brand.name).toBe('Eigenpost')
   })
 })

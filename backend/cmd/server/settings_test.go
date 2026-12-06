@@ -13,13 +13,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
-	"github.com/imapio/webmail/backend/internal/settings"
-	"github.com/imapio/webmail/backend/internal/web"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/settings"
+	"github.com/eigenpost/webmail/backend/internal/web"
 )
 
 // The first start without a keyset makes one, as `keys init` does, readable
@@ -75,8 +75,8 @@ func TestEnsureKeysetMakesOne(t *testing.T) {
 		t.Errorf("dataDir = %s", dataDir(path))
 	}
 
-	// IMAPIO_KEYSET_FILE wins, and names where the data folder is without
-	// IMAPIO_DATA_DIR.
+	// EIGENPOST_KEYSET_FILE wins, and names where the data folder is without
+	// EIGENPOST_DATA_DIR.
 	named := filepath.Join(t.TempDir(), "keys", "named.json")
 	t.Setenv(secrets.KeysetFileEnvVar, named)
 	t.Setenv(secrets.DataDirEnvVar, "")
@@ -130,7 +130,7 @@ func (m *memRows) DeleteSetting(_ context.Context, key string) (bool, error) {
 
 // A change in the admin app reaches what the server built at start, with no
 // restart: the sign-in lists with the bundled domains, the sender of
-// Imapio's own mail and the hosts the admin app is served at.
+// Eigenpost's own mail and the hosts the admin app is served at.
 func TestSettingsReachTheServer(t *testing.T) {
 	cfg, err := config.Parse([]byte(testBundled + `
 signin:

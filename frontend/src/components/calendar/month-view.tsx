@@ -2,7 +2,7 @@
  * Six weeks of days, each with up to three events and "+N more", which, like the day's number,
  * opens that day in the week view. Days outside the month are muted.
  */
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { useCalendar } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'

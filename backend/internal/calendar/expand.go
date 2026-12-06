@@ -11,7 +11,7 @@ import (
 	"github.com/teambition/rrule-go"
 
 	// The time zone database is built in, so events read the same wherever
-	// Imapio runs, even on an image without one.
+	// Eigenpost runs, even on an image without one.
 	_ "time/tzdata"
 )
 
@@ -111,7 +111,7 @@ func parseTime(value string, params ical.Params, cal *ical.Calendar) (eventTime,
 		}
 		return eventTime{t: t}, nil
 	}
-	// A time without a zone floats; Imapio reads it as UTC.
+	// A time without a zone floats; Eigenpost reads it as UTC.
 	var zone *time.Location
 	if tzid := params.Get(ical.ParamTimezoneID); tzid != "" {
 		zone = findZone(tzid, cal)
@@ -428,10 +428,10 @@ func (s *series) expand(from, to time.Time) ([]occurrence, error) {
 	return out, nil
 }
 
-// Frequencies Imapio can edit.
+// Frequencies Eigenpost can edit.
 var frequencies = map[string]string{"DAILY": "daily", "WEEKLY": "weekly", "MONTHLY": "monthly", "YEARLY": "yearly"}
 
-// repeatOf reads how a master repeats: nil when it doesn't, Custom for what Imapio can't edit.
+// repeatOf reads how a master repeats: nil when it doesn't, Custom for what Eigenpost can't edit.
 func repeatOf(master *ical.Component, start eventTime, cal *ical.Calendar) *Repeat {
 	rules := master.Props.Values(ical.PropRecurrenceRule)
 	extra := len(master.Props.Values(ical.PropRecurrenceDates)) > 0

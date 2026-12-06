@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/conversation"
+	"github.com/eigenpost/webmail/backend/internal/conversation"
 )
 
 // Engine is the IMAP-facing capability this package exposes. Callers obtain an
@@ -273,7 +273,7 @@ type Engine interface {
 	ServerFilesSentMail(ctx context.Context) (bool, error)
 
 	// FetchRaw returns one whole message as stored, read into memory (at
-	// most MaxRawMessageBytes), never setting \Seen: for a message Imapio
+	// most MaxRawMessageBytes), never setting \Seen: for a message Eigenpost
 	// stored to send later. A non-zero uidValidity is checked like
 	// SetFlags'; a missing UID is ErrNotFound.
 	FetchRaw(ctx context.Context, folder string, uid, uidValidity uint32) ([]byte, error)

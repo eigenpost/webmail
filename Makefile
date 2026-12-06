@@ -26,7 +26,7 @@ up:
 	$(BACKEND) up --detach --build
 	$(FRONTEND) up --detach
 
-# A fresh, never-set-up Imapio for walking first-run setup at http://localhost:8081, on its own empty
+# A fresh, never-set-up Eigenpost for walking first-run setup at http://localhost:8081, on its own empty
 # database; needs `make up`. Prints the setup link, code included, once it's ready. Run again to start over. Like an
 # install, the dev mox gets a site for the webmail (webmail.walk.localhost, forwarding to the walk),
 # which setup's admin app addresses are copied from; walk-setup-down removes it, the walk's admin
@@ -34,7 +34,7 @@ up:
 WALK_MOX = $(MAIL) exec -T mox sh -s
 
 walk-setup: walk-setup-down
-	$(DB) exec -T postgres psql -U imapio -d imapio -qc 'CREATE DATABASE imapio_walk'
+	$(DB) exec -T postgres psql -U imapio -d imapio -qc 'CREATE DATABASE eigenpost_walk'
 	$(WALK_MOX) add <backend/walk-mox.sh
 	docker compose -f backend/compose.walk.yaml up --detach
 	@echo "Waiting for the setup code…"
@@ -44,7 +44,7 @@ walk-setup: walk-setup-down
 walk-setup-down:
 	docker compose -f backend/compose.walk.yaml down --remove-orphans
 	$(WALK_MOX) remove <backend/walk-mox.sh
-	$(DB) exec -T postgres psql -U imapio -d imapio -qc 'DROP DATABASE IF EXISTS imapio_walk'
+	$(DB) exec -T postgres psql -U imapio -d imapio -qc 'DROP DATABASE IF EXISTS eigenpost_walk'
 
 # Leaves the database running (its data persists either way); `make db-down` stops it.
 down:
@@ -71,8 +71,8 @@ logs:
 # ONLY=022 appends just that spec's messages. ACCOUNT=alice seeds the dev Stalwart's
 # alice@example.org instead (mail/compose.yaml), which keeps mail in memory: reseed after
 # every restart.
-SEED_ALICE = -e IMAPIO_SEED_IMAP_HOST=stalwart -e IMAPIO_SEED_IMAP_PORT=143 -e IMAPIO_SEED_IMAP_USER=alice \
-	-e IMAPIO_SEED_IMAP_PASS=Alice-dev-pass-1 -e IMAPIO_SEED_ADDRESS=alice@example.org
+SEED_ALICE = -e EIGENPOST_SEED_IMAP_HOST=stalwart -e EIGENPOST_SEED_IMAP_PORT=143 -e EIGENPOST_SEED_IMAP_USER=alice \
+	-e EIGENPOST_SEED_IMAP_PASS=Alice-dev-pass-1 -e EIGENPOST_SEED_ADDRESS=alice@example.org
 seed:
 	$(GO_CACHES)
 	$(MAIL) run --rm $(if $(filter alice,$(ACCOUNT)),$(SEED_ALICE)) seed go run ./cmd/seed $(if $(FORCE),-force) $(if $(ONLY),-only=$(ONLY)) $(if $(NEW),-new)
@@ -93,13 +93,13 @@ PROD_COMPOSE = docker compose -f compose.prod.yaml --env-file .env.prod
 CONFIG_CMD = $(PROD_COMPOSE) run --rm config
 INVITE_CMD = $(PROD_COMPOSE) run --rm invite
 KEYS_CMD   = $(PROD_COMPOSE) run --rm keys
-KEYSET     = /etc/imapio-keys/keyset.json
+KEYSET     = /etc/eigenpost-keys/keyset.json
 RESTART    = $(PROD_COMPOSE) restart backend
 else
 CONFIG_CMD = $(BACKEND) exec -T backend go run ./cmd/server config
 INVITE_CMD = $(BACKEND) exec -T backend go run ./cmd/server
 KEYS_CMD   = $(BACKEND) exec -T backend go run ./cmd/server keys
-KEYSET     = /run/imapio-keys/keyset.json
+KEYSET     = /run/eigenpost-keys/keyset.json
 RESTART    = $(BACKEND) restart backend
 endif
 
@@ -119,7 +119,7 @@ allow block unlist:
 	$(CONFIG_CMD) $@ $(LIST) '$(ENTRY)'
 	$(RESTART)
 
-# --- Stalwart: prepares a server for Imapio's own mail and invitations (scripts/setup-stalwart.sh) ---
+# --- Stalwart: prepares a server for Eigenpost's own mail and invitations (scripts/setup-stalwart.sh) ---
 # make setup-stalwart DOMAIN=example.org URL=https://mail.example.org/jmap/ ADMIN=admin@example.org
 
 ENV_FILE ?= .env.prod
@@ -163,7 +163,7 @@ keys-retire:
 
 dev-backend:
 	cd backend && set -a && { [ ! -f .env ] || . ./.env; } && set +a && \
-		IMAPIO_DEV_FRONTEND=$${IMAPIO_DEV_FRONTEND:-http://localhost:5173} go run ./cmd/server
+		EIGENPOST_DEV_FRONTEND=$${EIGENPOST_DEV_FRONTEND:-http://localhost:5173} go run ./cmd/server
 
 dev-frontend:
 	pnpm --filter frontend dev
@@ -173,7 +173,7 @@ dev-frontend:
 build: build-backend build-frontend
 
 build-backend:
-	cd backend && go build -o ../bin/imapio ./cmd/server
+	cd backend && go build -o ../bin/eigenpost ./cmd/server
 
 build-frontend:
 	pnpm --filter frontend build
@@ -206,16 +206,16 @@ test-integration:
 	$(GO_CACHES)
 	$(TESTS) run --rm --build tests; status=$$?; $(TESTS) down --remove-orphans; exit $$status
 
-# The dev and test stacks' mox (IMAPIO_MOX_IMAGE, default imapio-mox:sieve), built from a checkout of
-# Imapio's mox fork until its published image is pinned.
+# The dev and test stacks' mox (EIGENPOST_MOX_IMAGE, default eigenpost-mox:sieve), built from a checkout of
+# Eigenpost's mox fork until its published image is pinned.
 MOX_SRC ?= ../imapio-mox
 mox-image:
-	docker build -t imapio-mox:sieve $(MOX_SRC)
+	docker build -t eigenpost-mox:sieve $(MOX_SRC)
 
 # Builds the production image and starts it as the stack does, on an empty Postgres.
 test-image:
-	docker build -f docker/backend.Dockerfile -t imapio-webmail:check .
-	docker/image-smoke.sh imapio-webmail:check
+	docker build -f docker/backend.Dockerfile -t eigenpost-webmail:check .
+	docker/image-smoke.sh eigenpost-webmail:check
 
 # Real providers (backend/.env.providers, from providers.env.example). Sends and deletes real mail.
 test-providers:

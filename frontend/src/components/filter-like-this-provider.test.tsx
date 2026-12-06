@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFilterLikeThisAction } from '@/components/filter-like-this-action'
 import { FilterLikeThisProvider } from '@/components/filter-like-this-provider'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
-import type { FiltersResponse, Folder, Rule } from '@imapio/api/types'
+import type { FiltersResponse, Folder, Rule } from '@eigenpost/api/types'
 import type { UseFoldersResult } from '@/hooks/use-folders'
 
 vi.mock('@/hooks/use-folders', () => ({
@@ -45,9 +45,9 @@ function response(rules: Rule[]): FiltersResponse {
 
 const offline: AppConnectionValue = {
   offline: true,
-  imapioDown: false,
+  eigenpostDown: false,
   mailDown: false,
-  setImapioDown: () => {},
+  setEigenpostDown: () => {},
   setMailDown: () => {},
 }
 

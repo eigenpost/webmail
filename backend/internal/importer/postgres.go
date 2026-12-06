@@ -9,16 +9,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/contacts"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/contacts"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // PasswordColumn holds the password an import gave a mailbox it created when
-// Imapio held none, sealed and bound to the mailbox's address.
+// Eigenpost held none, sealed and bound to the mailbox's address.
 var PasswordColumn = secrets.Column{Table: "import_mailboxes", Name: "password_sealed", IDColumn: "address"}
 
-// Postgres is the Store in Imapio's database.
+// Postgres is the Store in Eigenpost's database.
 type Postgres struct {
 	Pool    *pgxpool.Pool
 	Keyring *secrets.Keyring

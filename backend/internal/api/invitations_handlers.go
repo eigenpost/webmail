@@ -7,8 +7,8 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // NewInvitationHandlers serves administrators' invitations. The service checks

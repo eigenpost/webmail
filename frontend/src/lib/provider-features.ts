@@ -3,7 +3,7 @@
  * its mail server doesn't offer it.
  */
 import { t } from '@/i18n'
-import type { SignInProvider } from '@imapio/api/types'
+import type { SignInProvider } from '@eigenpost/api/types'
 
 /** The provider an account signs in through, or null for a password account. */
 export function accountProvider(account: { signIn?: string }): SignInProvider | null {

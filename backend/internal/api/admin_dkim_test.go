@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // newDKIMFixture adds example.org, which mox makes with two keys named for

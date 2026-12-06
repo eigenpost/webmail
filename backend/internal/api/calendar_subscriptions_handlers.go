@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
 )
 
 // CalendarSubscriptionStore keeps each person's calendar subscriptions. *calendar.Store

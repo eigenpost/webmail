@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Bundled is the mail server installed beside Imapio: where its mailboxes are
+// Bundled is the mail server installed beside Eigenpost: where its mailboxes are
 // read and sent from, and where its administration interface answers on the
 // private network.
 type Bundled struct {
@@ -56,7 +56,7 @@ type rawBundled struct {
 	Calendars         yString      `yaml:"calendars"`
 }
 
-// buildBundled requires every key once the block is there: a server Imapio can
+// buildBundled requires every key once the block is there: a server Eigenpost can
 // read mail from but not administer, or the reverse, would only fail later, in
 // front of someone.
 func buildBundled(r *rawBundled) (*Bundled, error) {

@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // HandoffAuth is what the handoff routes ask of the accounts.

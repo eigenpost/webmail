@@ -1,11 +1,11 @@
 /** One report in its panel: a DMARC report's sources with their results, a TLS report's policies with their failures. */
 import { screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getDmarcReport, getTlsReport, listDomains } from '@imapio/api'
+import { ApiError, getDmarcReport, getTlsReport, listDomains } from '@eigenpost/api'
 import { domain, renderPage } from '@/test-render'
 import { ReportSheet, type OpenReport } from '@/sections/report-detail'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 function renderReport(report: OpenReport) {
   return renderPage(<ReportSheet report={report} onClose={() => {}} />, '/deliverability')

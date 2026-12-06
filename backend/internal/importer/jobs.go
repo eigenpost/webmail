@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // ErrRunning is a job started while another runs.

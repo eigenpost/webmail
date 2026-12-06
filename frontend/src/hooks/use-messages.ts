@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { fetchPreviews, listMessages } from '@/lib/api'
-import type { MessageSummary } from '@imapio/api/types'
+import type { MessageSummary } from '@eigenpost/api/types'
 import { ApiError } from '@/lib/api'
 
 export interface MessageWindow {

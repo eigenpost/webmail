@@ -1,4 +1,4 @@
-// Package api implements Imapio's structured RPC/REST contract between the
+// Package api implements Eigenpost's structured RPC/REST contract between the
 // React frontend and the Go backend.
 //
 // NewImapHandlers exposes internal/imap's Engine as the three folders/

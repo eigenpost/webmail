@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
-import { ApiError, getSettings, testSystemMail } from '@imapio/api'
+import { ApiError, getSettings, testSystemMail } from '@eigenpost/api'
 import type {
   AssistantsSetting,
   OperatorSettingKey,
@@ -15,13 +15,13 @@ import type {
   Setting,
   SystemMailSetting,
   SystemMailUpdate,
-} from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+} from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
 import { SaveBar, SaveButton, SettingCard } from '@/sections/settings-card'

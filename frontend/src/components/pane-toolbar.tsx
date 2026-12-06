@@ -8,7 +8,7 @@
 import { Fragment, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react'
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon, MoreVerticalIcon, XIcon } from 'lucide-react'
 import { ActionSheet } from '@/components/action-sheet'
-import { Button } from '@imapio/ui/components/button'
+import { Button } from '@eigenpost/ui/components/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,12 +18,12 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@imapio/ui/components/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
-import { Unavailable, UnavailableMenuItem } from '@imapio/ui/components/unavailable'
-import { useTouch } from '@imapio/ui/hooks/use-touch'
+} from '@eigenpost/ui/components/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@eigenpost/ui/components/tooltip'
+import { Unavailable, UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useT } from '@/i18n'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { FOLDS, paneCommand, paneMenuGroups, type LabelRoom, type PaneAction } from './pane-action'
 
 const LABELLED: Record<LabelRoom, { button: string; text: string }> = {

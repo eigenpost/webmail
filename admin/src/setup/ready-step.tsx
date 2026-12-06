@@ -4,9 +4,9 @@
  * answers, signed in there by a one-use link, as this page's session isn't sent to another host.
  */
 import { useState, type ReactNode } from 'react'
-import { getSettings, handoff } from '@imapio/api'
-import { Button } from '@imapio/ui/components/button'
-import { Skeleton } from '@imapio/ui/components/skeleton'
+import { getSettings, handoff } from '@eigenpost/api'
+import { Button } from '@eigenpost/ui/components/button'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { currentHost } from '@/patterns'
 import { ReachBadge } from '@/admin-hosts'
 import { hostUrl, useReach } from '@/admin-host-rules'

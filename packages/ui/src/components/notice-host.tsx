@@ -14,7 +14,7 @@ import {
   type UndoableMove,
   type UndoKey,
 } from '../lib/notify'
-import { t, useT } from '@imapio/i18n'
+import { t, useT } from '@eigenpost/i18n'
 import { cn } from '../lib/utils'
 
 /**

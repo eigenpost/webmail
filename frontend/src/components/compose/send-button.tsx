@@ -6,23 +6,23 @@
  */
 import { useId, useState, type SyntheticEvent } from 'react'
 import { ArchiveIcon, CalendarClockIcon, CalendarDaysIcon, ChevronDownIcon, SendIcon, SunriseIcon } from 'lucide-react'
-import { Button } from '@imapio/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@imapio/ui/components/dropdown-menu'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
-import { UnavailableMenuItem } from '@imapio/ui/components/unavailable'
+} from '@eigenpost/ui/components/dropdown-menu'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@eigenpost/ui/components/tooltip'
+import { UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
-import { formatLocale, formatSendTime, type Clock } from '@imapio/i18n/format-date'
+import { formatLocale, formatSendTime, type Clock } from '@eigenpost/i18n/format-date'
 import { isSchedulable, mondayMorning, tomorrowMorning } from '@/lib/schedule-times'
 
 export interface SendButtonProps {

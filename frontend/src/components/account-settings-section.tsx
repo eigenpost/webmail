@@ -5,7 +5,7 @@
  * account card links there) to Switch to,
  * Change password, Connection details, Remove and the account's default signatures.
  *
- * Connection details only corrects what Imapio has saved for the account; it never touches the
+ * Connection details only corrects what Eigenpost has saved for the account; it never touches the
  * mail server. Change password does, and only on the primary account, so it lives in Security.
  *
  * An account that signs in through Google or Microsoft has no password or connection details to
@@ -31,28 +31,28 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
+} from '@eigenpost/ui/components/alert-dialog'
 import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
-import { ProviderButton } from '@imapio/session/provider-buttons'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { Button } from '@imapio/ui/components/button'
-import { Label } from '@imapio/ui/components/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { ProviderButton } from '@eigenpost/session/provider-buttons'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { Button } from '@eigenpost/ui/components/button'
+import { Label } from '@eigenpost/ui/components/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { PreferencesContext } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
-import { useProviderMatch, useSignInProviders } from '@imapio/session/use-sign-in-providers'
+import { useProviderMatch, useSignInProviders } from '@eigenpost/session/use-sign-in-providers'
 import { addAccountReason } from '@/lib/external-accounts'
 import { accountAddress } from '@/lib/account-address'
 import { ApiError, getPasswordChangeSupport, removeAccount, setSignatureDefaults } from '@/lib/api'
 import { dropAccount } from '@/lib/mail-cache/store'
-import type { AccountListItem, AuthOptions, Signature, SignInProvider } from '@imapio/api/types'
+import type { AccountListItem, AuthOptions, Signature, SignInProvider } from '@eigenpost/api/types'
 import { accountProvider, managedAtText } from '@/lib/provider-features'
-import { providerErrorText } from '@imapio/session/provider-sign-in'
-import { cn } from '@imapio/ui/lib/utils'
+import { providerErrorText } from '@eigenpost/session/provider-sign-in'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { useT, type Translate } from '@/i18n'
 
 export function AccountSettingsSection() {

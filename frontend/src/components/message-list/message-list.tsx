@@ -46,11 +46,11 @@ import type {
   Folder,
   MessageSummary,
   ScheduledItem,
-} from '@imapio/api/types'
+} from '@eigenpost/api/types'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
-import { useNotify, useUndoKey, type NotifyInput } from '@imapio/ui/lib/notify'
+import { useNotify, useUndoKey, type NotifyInput } from '@eigenpost/ui/lib/notify'
 import { usePreference } from '@/hooks/use-preference'
-import { useTouch } from '@imapio/ui/hooks/use-touch'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { startMessagesDrag } from '@/lib/drag'

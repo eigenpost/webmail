@@ -6,8 +6,8 @@ import (
 	"io"
 	"sync"
 
-	"github.com/imapio/webmail/backend/internal/conversation"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/conversation"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // errLeaseClosed is returned by every method of a Lease after Close.

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
 )
 
 const holidays = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Holidays//EN\r\n" +

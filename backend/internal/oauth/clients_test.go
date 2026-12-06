@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
 )
 
 // docServer serves a client metadata document over TLS; body builds it from the document's own

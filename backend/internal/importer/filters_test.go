@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
 )
 
 // sieveBox is one mailbox's scripts on a fake ManageSieve server.

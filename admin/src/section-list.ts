@@ -31,7 +31,7 @@ export interface Section {
   label: TranslationKey
   icon: LucideIcon
   Component: ComponentType
-  /** Manages the mail server Imapio runs, so it is unavailable where Imapio doesn't run one. */
+  /** Manages the mail server Eigenpost runs, so it is unavailable where Eigenpost doesn't run one. */
   bundledOnly?: boolean
 }
 

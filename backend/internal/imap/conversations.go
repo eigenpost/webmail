@@ -10,7 +10,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/webmail/backend/internal/conversation"
+	"github.com/eigenpost/webmail/backend/internal/conversation"
 )
 
 // The conversation index's reads: a folder's

@@ -3,10 +3,10 @@
  * for exactly the messages it marked. Mail that arrives meanwhile stays unread (the
  * folder's `uidNext` is the line).
  */
-import { useNotify } from '@imapio/ui/lib/notify'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { t } from '@/i18n'
 import { ApiError, markAllRead, setFlagsUids } from '@/lib/api'
-import type { Folder } from '@imapio/api/types'
+import type { Folder } from '@eigenpost/api/types'
 
 function describe(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {

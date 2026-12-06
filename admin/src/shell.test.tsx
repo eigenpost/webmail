@@ -2,11 +2,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getOverview, getSettings, listMailboxes, listUsers, logout } from '@imapio/api'
+import { getOverview, getSettings, listMailboxes, listUsers, logout } from '@eigenpost/api'
 import { ADMIN_ADDRESS, currentUrl, domain, renderApp, signedInAdmin } from '@/test-render'
 import { getTheme, setTheme } from '@/device-prefs'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 const OVERVIEW = {
   counts: { domains: 2, mailboxes: 3, aliases: 1, administrators: 1, queued: 0 },
@@ -149,7 +149,7 @@ describe('Admin shell: the command menu', () => {
   })
 })
 
-describe('Admin shell: a server Imapio did not install', () => {
+describe('Admin shell: a server Eigenpost did not install', () => {
   beforeEach(() => {
     signedInAdmin({ app: { bundled: false, version: null } })
     vi.mocked(getSettings).mockReturnValue(new Promise(() => {}))

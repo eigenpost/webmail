@@ -46,7 +46,7 @@ describe('splitHtmlQuote', () => {
     expect(result.quote).toBe('<p>On Monday, Bob wrote:</p><blockquote type="cite"><p>Thursday?</p></blockquote>')
   })
 
-  it("splits Imapio's own blockquote.imapio-quote", () => {
+  it("splits Eigenpost's own blockquote.imapio-quote", () => {
     const result = split(
       '<p>Fine by me</p><p>On Monday, Bob wrote:</p>' +
         '<blockquote type="cite" class="imapio-quote" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex"><p>Plan?</p></blockquote>',

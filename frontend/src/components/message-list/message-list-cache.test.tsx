@@ -6,10 +6,10 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import type { UseMessagesResult } from '@/hooks/use-messages'
-import type { Folder, MessageSummary } from '@imapio/api/types'
+import type { Folder, MessageSummary } from '@eigenpost/api/types'
 
 const mockedUseMessages = vi.hoisted(() => vi.fn<() => UseMessagesResult>())
 
@@ -130,9 +130,9 @@ describe('MessageList from the local cache', () => {
   describe('offline', () => {
     const offline: AppConnectionValue = {
       offline: true,
-      imapioDown: false,
+      eigenpostDown: false,
       mailDown: false,
-      setImapioDown: () => {},
+      setEigenpostDown: () => {},
       setMailDown: () => {},
     }
     const noAnswer = (): UseMessagesResult => ({

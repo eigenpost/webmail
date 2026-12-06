@@ -9,16 +9,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // The dashboard's brands kept in Postgres, through the store as the server uses it.
 func TestPostgresRows_Integration(t *testing.T) {
-	url := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	url := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if url == "" {
-		t.Skip("IMAPIO_TEST_DATABASE_URL not set")
+		t.Skip("EIGENPOST_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, url)

@@ -9,7 +9,7 @@ import (
 )
 
 // A domain's DKIM keys and report addresses, and the account settings only
-// Imapio's fork of mox lets the administrator change: the junk filter, refused
+// Eigenpost's fork of mox lets the administrator change: the junk filter, refused
 // mail, how long sent mail is remembered, and suppressed addresses.
 
 // reportAddress is where a domain's DMARC or TLS reports go, as mox's
@@ -219,7 +219,7 @@ func (s *Server) reportAddressSave(p params, kind string, field func(*domain) **
 	return nil, nil
 }
 
-// AccountSettings are the settings of an account Imapio's fork lets the
+// AccountSettings are the settings of an account Eigenpost's fork lets the
 // administrator change, as last saved.
 type AccountSettings struct {
 	RejectsMailbox string
@@ -246,7 +246,7 @@ func (s *Server) Settings(accountName string) (AccountSettings, bool) {
 }
 
 // SetKeepRetiredWebhooks sets how long the account keeps finished webhooks,
-// which nothing in Imapio changes.
+// which nothing in Eigenpost changes.
 func (s *Server) SetKeepRetiredWebhooks(accountName string, period time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

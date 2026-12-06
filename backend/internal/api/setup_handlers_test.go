@@ -16,13 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
-	"github.com/imapio/webmail/backend/internal/publicaddr"
-	"github.com/imapio/webmail/backend/internal/setup"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/publicaddr"
+	"github.com/eigenpost/webmail/backend/internal/setup"
 )
 
 // memSetupStore keeps setup's state, and who is an administrator, in memory.
@@ -354,7 +354,7 @@ func TestSetupBundled(t *testing.T) {
 	}
 }
 
-// A server Imapio didn't install: found from its domain or given outright,
+// A server Eigenpost didn't install: found from its domain or given outright,
 // tested, and made the default; the administrator signs in there.
 func TestSetupExisting(t *testing.T) {
 	f := newSetupFixture(t, false, &memSetupStore{})

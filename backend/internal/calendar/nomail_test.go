@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/calendar/caldavtest"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar/caldavtest"
 )
 
 // A source without mail (a linked account) keeps its events' guests as the server holds

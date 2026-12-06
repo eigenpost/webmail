@@ -14,10 +14,10 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// CommandUsage is the help text of `imapio config`.
-const CommandUsage = `Usage: imapio config [--file PATH] <command>
+// CommandUsage is the help text of `eigenpost config`.
+const CommandUsage = `Usage: eigenpost config [--file PATH] <command>
 
-Edits the operator configuration file (default: $IMAPIO_CONFIG).
+Edits the operator configuration file (default: $EIGENPOST_CONFIG).
 Changes apply when the backend restarts.
 
 Commands:
@@ -44,13 +44,13 @@ const (
 // command exits non-zero, but the file is untouched.
 var errNotListed = errors.New("not listed")
 
-// RunCommand runs `imapio config <args>` and returns the exit code. envPath
-// is IMAPIO_CONFIG; --file overrides it. Edits go through the YAML node tree
+// RunCommand runs `eigenpost config <args>` and returns the exit code. envPath
+// is EIGENPOST_CONFIG; --file overrides it. Edits go through the YAML node tree
 // (comments and key order survive), the result is validated with Parse, and
 // only a valid result is written, atomically. On any error the file is
 // unchanged.
 func RunCommand(args []string, stdout, stderr io.Writer, envPath string) int {
-	fsFlags := flag.NewFlagSet("imapio config", flag.ContinueOnError)
+	fsFlags := flag.NewFlagSet("eigenpost config", flag.ContinueOnError)
 	fsFlags.SetOutput(io.Discard)
 	file := fsFlags.String("file", envPath, "configuration file")
 	if err := fsFlags.Parse(args); err != nil {
@@ -58,7 +58,7 @@ func RunCommand(args []string, stdout, stderr io.Writer, envPath string) int {
 			fmt.Fprint(stdout, CommandUsage)
 			return exitOK
 		}
-		fmt.Fprintf(stderr, "imapio config: %v\n\n%s", err, CommandUsage)
+		fmt.Fprintf(stderr, "eigenpost config: %v\n\n%s", err, CommandUsage)
 		return exitUsage
 	}
 	rest := fsFlags.Args()
@@ -76,27 +76,27 @@ func RunCommand(args []string, stdout, stderr io.Writer, envPath string) int {
 	var ue usageError
 	switch {
 	case errors.As(err, &ue):
-		fmt.Fprintf(stderr, "imapio config: %v\n\n%s", err, CommandUsage)
+		fmt.Fprintf(stderr, "eigenpost config: %v\n\n%s", err, CommandUsage)
 		return exitUsage
 	case err != nil:
-		fmt.Fprintf(stderr, "imapio config: %v\n", err) // an invalid entry
+		fmt.Fprintf(stderr, "eigenpost config: %v\n", err) // an invalid entry
 		return exitFail
 	}
 	if *file == "" {
-		fmt.Fprintln(stderr, "imapio config: no configuration file: set IMAPIO_CONFIG or pass --file")
+		fmt.Fprintln(stderr, "eigenpost config: no configuration file: set EIGENPOST_CONFIG or pass --file")
 		return exitUsage
 	}
 
 	if op == nil {
 		if err := show(*file, stdout); err != nil {
-			fmt.Fprintf(stderr, "imapio config: %v\n", err)
+			fmt.Fprintf(stderr, "eigenpost config: %v\n", err)
 			return exitFail
 		}
 		return exitOK
 	}
 	if err := runEdit(*file, op, stdout, stderr); err != nil {
 		if !errors.Is(err, errNotListed) {
-			fmt.Fprintf(stderr, "imapio config: %v\n", err)
+			fmt.Fprintf(stderr, "eigenpost config: %v\n", err)
 		}
 		return exitFail
 	}
@@ -663,10 +663,10 @@ func writeAtomic(path string, data []byte, mode fs.FileMode, owner *fileOwner, w
 		serr := d.Sync()
 		cerr := d.Close()
 		if serr != nil || cerr != nil {
-			fmt.Fprintf(warn, "imapio config: warning: syncing %s: %v\n", dir, errors.Join(serr, cerr))
+			fmt.Fprintf(warn, "eigenpost config: warning: syncing %s: %v\n", dir, errors.Join(serr, cerr))
 		}
 	} else {
-		fmt.Fprintf(warn, "imapio config: warning: syncing %s: %v\n", dir, derr)
+		fmt.Fprintf(warn, "eigenpost config: warning: syncing %s: %v\n", dir, derr)
 	}
 	return nil
 }

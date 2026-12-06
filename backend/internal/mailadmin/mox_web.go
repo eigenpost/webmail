@@ -12,7 +12,8 @@ import (
 // The web handlers the install writes in mox's domains.conf: the webmail's,
 // named imapio, and one per admin app host, named imapio-admin-<host>. Each
 // forwards every path to the webmail, which tells the hosts apart, and mox
-// fetches each host's certificate.
+// fetches each host's certificate. Both are stored names kept from before the
+// rename: installed mox configurations already hold them.
 const (
 	webmailHandler     = "imapio"
 	adminHandlerPrefix = "imapio-admin-"
@@ -39,7 +40,7 @@ func (d dnsDomain) is(host string) bool {
 	return strings.EqualFold(d.ASCII, host) || d.Unicode != "" && strings.EqualFold(d.Unicode, host)
 }
 
-// webHandler is the part of a mox web handler Imapio reads; the rest is kept
+// webHandler is the part of a mox web handler Eigenpost reads; the rest is kept
 // as mox gave it.
 type webHandler struct {
 	LogName    string
@@ -48,9 +49,9 @@ type webHandler struct {
 	WebForward json.RawMessage
 }
 
-// imapios reports whether the handler is one Imapio writes: the webmail's or
+// ours reports whether the handler is one Eigenpost writes: the webmail's or
 // an admin host's.
-func (h webHandler) imapios() bool {
+func (h webHandler) ours() bool {
 	return h.LogName == webmailHandler || strings.HasPrefix(h.LogName, adminHandlerPrefix)
 }
 
@@ -62,11 +63,11 @@ func (h webHandler) serves(host string) bool {
 // SetAdminHosts makes mox's web server serve exactly hosts as the admin
 // app's: a handler like the webmail's for each new one, first in the list as
 // the install puts them, and none for a host no longer listed. Handlers
-// Imapio didn't write are left as they are. mox saves the change only if
+// Eigenpost didn't write are left as they are. mox saves the change only if
 // nothing else changed its configuration meanwhile. An IP address gets no
 // handler: mox matches handlers by domain name only, and has no certificate
 // to get for an address. A host mox already serves as another site, by a
-// handler Imapio didn't write or a whole-domain redirect, is refused with
+// handler Eigenpost didn't write or a whole-domain redirect, is refused with
 // ErrHostInUse and nothing is saved, as is a new host when mox has no
 // webmail handler to copy, with ErrNoWebmailSite.
 func (m *Mox) SetAdminHosts(ctx context.Context, hosts []string) error {
@@ -96,7 +97,7 @@ func (m *Mox) SetAdminHosts(ctx context.Context, hosts []string) error {
 		if _, err := netip.ParseAddr(host); err == nil {
 			continue
 		}
-		other := slices.ContainsFunc(parsed, func(h webHandler) bool { return !h.imapios() && h.serves(host) })
+		other := slices.ContainsFunc(parsed, func(h webHandler) bool { return !h.ours() && h.serves(host) })
 		redirected := slices.ContainsFunc(redirects, func(r [2]dnsDomain) bool { return r[0].is(host) })
 		if other || redirected {
 			return &ErrHostInUse{Host: host}

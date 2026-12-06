@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // middlewareTestKey returns a fresh, random 32-byte AES-256 master key --

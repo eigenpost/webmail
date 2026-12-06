@@ -5,7 +5,7 @@
  * Clicking a block opens it in the editor, which is also the keyboard's way to move it.
  */
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { useCalendar } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'

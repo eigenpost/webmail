@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
 )
 
 const filtersPath = "/api/v1/accounts/acct1/filters"
@@ -124,7 +124,7 @@ func TestGetFilters(t *testing.T) {
 		other     string
 	}{
 		{name: "no scripts", setup: func(*testing.T, *filtersEnv) {}, wantRules: []sieve.Rule{}},
-		{name: "Imapio's script active", setup: func(t *testing.T, e *filtersEnv) {
+		{name: "Eigenpost's script active", setup: func(t *testing.T, e *filtersEnv) {
 			e.m.scripts["imapio"], e.m.active = saved(t, newsRule), "imapio"
 		}, wantRules: []sieve.Rule{newsRule}, active: true},
 		{name: "another script active", setup: func(t *testing.T, e *filtersEnv) {
@@ -343,7 +343,7 @@ func TestActivateFilters(t *testing.T) {
 		}
 	})
 
-	t.Run("no script of Imapio's yet: an empty one", func(t *testing.T) {
+	t.Run("no script of Eigenpost's yet: an empty one", func(t *testing.T) {
 		e := newFiltersEnv()
 		e.m.scripts["mine"], e.m.active = "keep;\r\n", "mine"
 		got := decodeFilters(t, e.do(t, http.MethodPost, filtersPath+"/activate", ""))
@@ -375,7 +375,7 @@ func TestActivateFilters(t *testing.T) {
 	})
 }
 
-func TestListScripts_MarksImapio(t *testing.T) {
+func TestListScripts_MarksEigenpost(t *testing.T) {
 	m := newMemSieve()
 	m.scripts["imapio"], m.scripts["mine"], m.active = "", "keep;", "mine"
 	rec := doSieveRequest(t, NewSieveHandlers(m, fixedSieveConfigResolver(testAccountSieveConfig)), http.MethodGet, "/api/v1/accounts/acct1/sieve/scripts", nil)

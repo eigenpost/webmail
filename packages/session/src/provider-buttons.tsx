@@ -4,10 +4,10 @@
  * shows only the usable ones, since why one isn't offered is the administrator's business.
  */
 import type { ComponentProps } from 'react'
-import { Button } from '@imapio/ui/components/button'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { useT } from '@imapio/i18n'
-import type { ProviderIntent, SignInProvider } from '@imapio/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { useT } from '@eigenpost/i18n'
+import type { ProviderIntent, SignInProvider } from '@eigenpost/api/types'
 import { SIGN_IN_PROVIDERS, startProviderFlow } from './provider-sign-in'
 
 // The providers' own marks, in their own colours: both providers' sign-in branding rules ask for them,

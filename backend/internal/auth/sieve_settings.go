@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // SieveRetryInterval is how often, at most, Sieve discovery runs for one

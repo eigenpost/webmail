@@ -7,12 +7,12 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { ArrowLeftIcon, ChevronRightIcon } from 'lucide-react'
 import type { MenuAction } from '@/components/action-menu'
-import { Button } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { Separator } from '@imapio/ui/components/separator'
-import { Sheet, SheetContent, SheetTitle } from '@imapio/ui/components/sheet'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Separator } from '@eigenpost/ui/components/separator'
+import { Sheet, SheetContent, SheetTitle } from '@eigenpost/ui/components/sheet'
 import { useT } from '@/i18n'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 /** Above this many entries a page gets a search field: a long folder list is quicker to filter
  * than to scroll on a phone. */

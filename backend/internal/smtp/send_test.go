@@ -15,7 +15,7 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // TestConnect_HappyPath proves connect() succeeds against a well-behaved
@@ -223,7 +223,7 @@ func TestSend_FullAccept(t *testing.T) {
 }
 
 // TestSend_WithoutUsernameNeverSignsIn proves a config without a username
-// sends without AUTH, whatever Secret holds: how Imapio's own mail goes
+// sends without AUTH, whatever Secret holds: how Eigenpost's own mail goes
 // through a server that takes it from the webmail's address alone.
 func TestSend_WithoutUsernameNeverSignsIn(t *testing.T) {
 	srv := newFakeSMTPServer(t, withoutAuth(), withRejectAuth())

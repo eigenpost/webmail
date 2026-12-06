@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// HistoryKept is how long Imapio has mox keep a record of each account's
+// HistoryKept is how long Eigenpost has mox keep a record of each account's
 // messages once they left the queue. The delivery history shows only those
 // records, and mox keeps none for a new account.
 const HistoryKept = 30 * 24 * time.Hour

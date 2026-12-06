@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // NewAdminHandlers builds an http.Handler serving the administrator-only

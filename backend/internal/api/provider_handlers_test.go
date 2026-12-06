@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/provider"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
 )
 
 // fakeTokenEndpoint is Google's token endpoint in the test process. It
@@ -218,7 +218,7 @@ func TestProviderStart(t *testing.T) {
 		t.Error("the flow cookie isn't sealed")
 	}
 
-	// A sign-in never forces consent, whatever Imapio knows of the address:
+	// A sign-in never forces consent, whatever Eigenpost knows of the address:
 	// the store isn't asked.
 	if q.Has("prompt") {
 		t.Error("a sign-in forced consent")

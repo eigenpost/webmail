@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // memRows keeps rows in memory.

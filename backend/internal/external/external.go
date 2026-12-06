@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/provider"
 )
 
 // The services, by the names the API gives them.

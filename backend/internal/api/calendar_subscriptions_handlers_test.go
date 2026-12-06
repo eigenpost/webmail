@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
 )
 
 // fakeSubscriptions keeps subscriptions in memory, as the Postgres store does.

@@ -20,7 +20,7 @@ func runCmd(t *testing.T, path string, args ...string) (int, string, string) {
 
 func writeConfig(t *testing.T, body string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "imapio.yaml")
+	p := filepath.Join(t.TempDir(), "eigenpost.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestEditRemoveMissingFails(t *testing.T) {
 }
 
 func TestEditCreatesMissingFile(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "imapio.yaml")
+	p := filepath.Join(t.TempDir(), "eigenpost.yaml")
 	code, out, errOut := runCmd(t, p, "domain-add", "example.com")
 	if code != 0 {
 		t.Fatalf("stderr %q", errOut)
@@ -346,10 +346,10 @@ func TestCommandNeedsAFile(t *testing.T) {
 	if code := RunCommand([]string{"show"}, &out, &errOut, ""); code != exitUsage {
 		t.Errorf("code %d, want %d", code, exitUsage)
 	}
-	if !strings.Contains(errOut.String(), "IMAPIO_CONFIG") {
+	if !strings.Contains(errOut.String(), "EIGENPOST_CONFIG") {
 		t.Errorf("stderr %q", errOut.String())
 	}
-	// IMAPIO_CONFIG is used without --file.
+	// EIGENPOST_CONFIG is used without --file.
 	p := writeConfig(t, commented)
 	out.Reset()
 	if code := RunCommand([]string{"show"}, &out, &errOut, p); code != 0 || !strings.Contains(out.String(), "bob@example.com") {
@@ -446,7 +446,7 @@ func TestEditAsRootChownFailureLeavesFile(t *testing.T) {
 
 func TestEditAsRootNewFileNotChowned(t *testing.T) {
 	calls := fakeOwnerSeams(t, 0, nil)
-	p := filepath.Join(t.TempDir(), "imapio.yaml")
+	p := filepath.Join(t.TempDir(), "eigenpost.yaml")
 	if code, _, errOut := runCmd(t, p, "domain-add", "example.com"); code != 0 {
 		t.Fatalf("stderr %q", errOut)
 	}

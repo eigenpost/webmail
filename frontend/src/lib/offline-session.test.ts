@@ -1,4 +1,4 @@
-/** The record that lets the app open signed in with no answer from Imapio. */
+/** The record that lets the app open signed in with no answer from Eigenpost. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearOfflineSession, noteAnswer, readOfflineSession, writeOfflineSession } from './offline-session'
 

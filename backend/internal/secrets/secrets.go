@@ -1,4 +1,4 @@
-// Package secrets seals the secrets Imapio stores (mail passwords, two-factor
+// Package secrets seals the secrets Eigenpost stores (mail passwords, two-factor
 // secrets, the push signing key) with a Tink AEAD keyset, so keys can be added,
 // rotated and retired without hand-written cryptography.
 //
@@ -29,7 +29,7 @@ import (
 )
 
 // KeysetFileEnvVar names the cleartext JSON keyset file the server reads at start.
-const KeysetFileEnvVar = "IMAPIO_KEYSET_FILE"
+const KeysetFileEnvVar = "EIGENPOST_KEYSET_FILE"
 
 // RawKeyID is what KeyIDOf reports for a value sealed by a RAW key: such values
 // carry no key ID.
@@ -304,13 +304,13 @@ func Generate() (*keyset.Handle, error) {
 }
 
 // DataDirEnvVar names the folder the server keeps its own files in.
-const DataDirEnvVar = "IMAPIO_DATA_DIR"
+const DataDirEnvVar = "EIGENPOST_DATA_DIR"
 
 // KeysetName is the keyset's file name in the data folder.
 const KeysetName = "keyset.json"
 
-// Path is where the keyset is: the file IMAPIO_KEYSET_FILE names, else
-// keyset.json in IMAPIO_DATA_DIR; "" when neither is set.
+// Path is where the keyset is: the file EIGENPOST_KEYSET_FILE names, else
+// keyset.json in EIGENPOST_DATA_DIR; "" when neither is set.
 func Path() string {
 	if path := os.Getenv(KeysetFileEnvVar); path != "" {
 		return path

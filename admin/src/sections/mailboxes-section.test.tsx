@@ -17,12 +17,12 @@ import {
   resendInvitation,
   setMailboxDisabled,
   setMailboxPassword,
-} from '@imapio/api'
-import type { AdminMailbox, AdminMailboxDetail } from '@imapio/api/types'
+} from '@eigenpost/api'
+import type { AdminMailbox, AdminMailboxDetail } from '@eigenpost/api/types'
 import { MailboxesSection } from '@/sections/mailboxes-section'
 import { pageLocation, renderPage } from '@/test-render'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 function render() {
   return renderAt('/domains/example.org/mailboxes')

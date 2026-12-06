@@ -26,8 +26,8 @@ const (
 	DefaultProbeInterval  = 30 * time.Second
 )
 
-// ConfigFromEnv reads IMAPIO_LIVE_POLL_INTERVAL and
-// IMAPIO_LIVE_RECOVERY_WINDOW. Unset variables keep their defaults;
+// ConfigFromEnv reads EIGENPOST_LIVE_POLL_INTERVAL and
+// EIGENPOST_LIVE_RECOVERY_WINDOW. Unset variables keep their defaults;
 // unparseable or non-positive values are an error.
 func ConfigFromEnv() (Config, error) {
 	return configFrom(os.Getenv)
@@ -39,8 +39,8 @@ func configFrom(getenv func(string) string) (Config, error) {
 		name string
 		dst  *time.Duration
 	}{
-		{"IMAPIO_LIVE_POLL_INTERVAL", &cfg.PollInterval},
-		{"IMAPIO_LIVE_RECOVERY_WINDOW", &cfg.RecoveryWindow},
+		{"EIGENPOST_LIVE_POLL_INTERVAL", &cfg.PollInterval},
+		{"EIGENPOST_LIVE_RECOVERY_WINDOW", &cfg.RecoveryWindow},
 	} {
 		raw := strings.TrimSpace(getenv(v.name))
 		if raw == "" {

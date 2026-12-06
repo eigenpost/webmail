@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFolders } from '@/hooks/use-folders'
-import type { Folder, FoldersResponse, SpecialFolders } from '@imapio/api/types'
+import type { Folder, FoldersResponse, SpecialFolders } from '@eigenpost/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

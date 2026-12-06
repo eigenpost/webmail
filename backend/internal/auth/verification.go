@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // VerifyAction is what a verification is for. A grant works for one action only.
@@ -40,7 +40,7 @@ const (
 var (
 	// ErrVerificationRequired means an action came without a valid grant.
 	ErrVerificationRequired = errors.New("auth: verification required")
-	// ErrPasswordNeeded means Imapio's copy of the password is out of date, so
+	// ErrPasswordNeeded means Eigenpost's copy of the password is out of date, so
 	// only the password itself can change it.
 	ErrPasswordNeeded = errors.New("auth: verify with the password")
 	// ErrNoRecoveryAddress means there's nowhere safe to send a code.

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/access"
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/access"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // parseLists is the rules read from an operator configuration's lists.

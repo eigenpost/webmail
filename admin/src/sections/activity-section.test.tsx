@@ -2,12 +2,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { listActivity, listDomains, listUsers } from '@imapio/api'
-import type { ActivityEntry } from '@imapio/api/types'
+import { listActivity, listDomains, listUsers } from '@eigenpost/api'
+import type { ActivityEntry } from '@eigenpost/api/types'
 import { domain, renderPage } from '@/test-render'
 import { ActivitySection } from '@/sections/activity-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 function entry(id: number, action: string, target: string): ActivityEntry {
   return { id, at: '2026-11-30T10:00:00Z', user: { id: 'u1', address: 'alice@example.org' }, action, target }

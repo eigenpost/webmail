@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
 )
 
 func splitAddr(t *testing.T, addr string) (string, int) {

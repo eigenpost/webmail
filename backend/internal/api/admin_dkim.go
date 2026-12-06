@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // A domain's DKIM keys. The install publishes two, one signing and one
@@ -19,7 +19,7 @@ import (
 // out, starts signing, a new spare is made to be published at leisure, and
 // the old key stays a week for mail still on its way before it is removed.
 
-// DKIMKeyStore keeps what Imapio remembers of DKIM keys, which mox keeps no
+// DKIMKeyStore keeps what Eigenpost remembers of DKIM keys, which mox keeps no
 // dates for; *mailadmin.PostgresDKIM is one.
 type DKIMKeyStore interface {
 	DKIMKeyDates(ctx context.Context, domain string) (map[string]mailadmin.DKIMKeyDates, error)

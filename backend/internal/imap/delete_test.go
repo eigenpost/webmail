@@ -11,7 +11,7 @@ import (
 	imapv2 "github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
 )
 
 // TestPermanentDelete_UIDExpunge proves Session.PermanentDelete resolves

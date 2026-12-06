@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 const sendWithBccJSON = `{"from":"me@example.com","to":["to@example.com"],"bcc":["hidden@example.com"],"subject":"Hi","textBody":"Hello"}`

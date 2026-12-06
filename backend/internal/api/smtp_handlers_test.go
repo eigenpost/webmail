@@ -10,8 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // The send endpoint from docs/api/compose-and-drafts.md#send is built with:
@@ -135,7 +135,7 @@ func TestSendMessage_OK_FullAccept(t *testing.T) {
 			return smtp.SendResult{
 				Accepted:  []string{"them@example.com"},
 				Rejected:  map[string]string{},
-				MessageID: "<generated-id@imapio>",
+				MessageID: "<generated-id@eigenpost>",
 			}, nil
 		},
 	}
@@ -157,8 +157,8 @@ func TestSendMessage_OK_FullAccept(t *testing.T) {
 	if len(got.Rejected) != 0 {
 		t.Errorf("rejected = %v, want empty", got.Rejected)
 	}
-	if got.MessageID != "<generated-id@imapio>" {
-		t.Errorf("messageId = %q, want %q", got.MessageID, "<generated-id@imapio>")
+	if got.MessageID != "<generated-id@eigenpost>" {
+		t.Errorf("messageId = %q, want %q", got.MessageID, "<generated-id@eigenpost>")
 	}
 
 	if sender.gotMsg.From != "me@example.com" {
@@ -190,7 +190,7 @@ func TestSendMessage_OK_PartialRejection(t *testing.T) {
 			return smtp.SendResult{
 				Accepted:  []string{"good@example.com"},
 				Rejected:  map[string]string{"bad@example.com": "550 no such user"},
-				MessageID: "<generated-id-2@imapio>",
+				MessageID: "<generated-id-2@eigenpost>",
 			}, nil
 		},
 	}

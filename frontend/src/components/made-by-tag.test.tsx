@@ -4,10 +4,10 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ComposeView } from '@/components/compose-view'
 import { MessageRow, type MessageRowProps } from '@/components/message-list/row'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { loadDraft } from '@/lib/draft-loader'
-import type { MadeBy, MessageStructure, MessageSummary } from '@imapio/api/types'
+import type { MadeBy, MessageStructure, MessageSummary } from '@eigenpost/api/types'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
 
 vi.mock('@/hooks/use-send-message', () => ({

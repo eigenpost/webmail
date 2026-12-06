@@ -31,7 +31,7 @@ func (e *ErrTwoFactorRequired) Error() string {
 var ErrProviderAccount = fmt.Errorf("auth: the account signs in through its provider and has no password")
 
 // ErrNoPassword means the User signs in through Google or Microsoft and has
-// no Imapio password to change, reset or recover.
+// no Eigenpost password to change, reset or recover.
 var ErrNoPassword = fmt.Errorf("auth: the user signs in through a provider and has no password")
 
 // ErrAccountExists means the person already has an account for the address

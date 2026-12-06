@@ -2,13 +2,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { listDkimKeys, listDomains, removeDkimKey, rotateDkim } from '@imapio/api'
-import type { DkimKey } from '@imapio/api/types'
+import { listDkimKeys, listDomains, removeDkimKey, rotateDkim } from '@eigenpost/api'
+import type { DkimKey } from '@eigenpost/api/types'
 import { domain, renderPage } from '@/test-render'
 import { formatDay } from '@/format'
 import { DkimSection } from '@/sections/dkim-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 function key(selector: string, rest: Partial<DkimKey> = {}): DkimKey {
   return { selector, signing: false, record: '', published: true, removeAt: null, ...rest }

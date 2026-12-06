@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/pool"
-	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/pool"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // ImapHandlersOption configures NewImapHandlers.

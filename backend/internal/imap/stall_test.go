@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
 )
 
 // stallCounter installs an OnStall handler on s and counts its calls.

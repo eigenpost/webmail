@@ -1,4 +1,4 @@
-import { formatCompactTimestamp, formatLocale, type Clock } from '@imapio/i18n/format-date'
+import { formatCompactTimestamp, formatLocale, type Clock } from '@eigenpost/i18n/format-date'
 import { t } from '@/i18n'
 
 /** One weekday formatter per language: a list builds many rows. */

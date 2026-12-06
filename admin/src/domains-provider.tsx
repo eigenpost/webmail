@@ -4,8 +4,8 @@
  * state fills in when its result arrives; once nothing is being checked it stops.
  */
 import { useEffect, type ReactNode } from 'react'
-import { getSettings, listDomains } from '@imapio/api'
-import type { AdminDomain } from '@imapio/api/types'
+import { getSettings, listDomains } from '@eigenpost/api'
+import type { AdminDomain } from '@eigenpost/api/types'
 import { useAdminLoad } from '@/use-admin'
 import { DomainsContext } from '@/domains-state'
 import { useBundled } from '@/app-info-state'

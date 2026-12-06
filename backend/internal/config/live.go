@@ -313,7 +313,7 @@ func NewAdminHosts(hosts []string) ([]string, error) {
 	return out, nil
 }
 
-// NewSystemMail checks the sender of Imapio's own mail: the From address
+// NewSystemMail checks the sender of Eigenpost's own mail: the From address
 // (a bare address or "Name <address>"), its submission server and the
 // username it signs in with ("" sends without signing in).
 func NewSystemMail(from string, server Endpoint, username string) (SystemMail, error) {

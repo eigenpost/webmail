@@ -9,13 +9,13 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { PlusIcon, XIcon } from 'lucide-react'
 import { ChoiceGroup } from '@/components/preference-choice-group'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { Button } from '@imapio/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
 import { useOfflineReason } from '@/context/connection-context'
 import { useFolders } from '@/hooks/use-folders'
 import { useT, type TranslationKey } from '@/i18n'
@@ -30,7 +30,7 @@ import type {
   FilterExtensions,
   Folder,
   Rule,
-} from '@imapio/api/types'
+} from '@eigenpost/api/types'
 import {
   ACTION_LABELS,
   ACTION_TYPES,

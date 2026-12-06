@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/calendar/caldavtest"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar/caldavtest"
 )
 
 // calendarServer serves the calendar routes over a fake CalDAV server.

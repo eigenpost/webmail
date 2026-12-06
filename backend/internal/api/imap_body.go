@@ -8,14 +8,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // handleFetchBodyPart implements GET .../messages/{uid}/parts/{partPath}:
 // "-" (or nothing) streams the whole message as stored; any other path
 // streams that part with its transfer encoding removed. A part's bytes are
-// the sender's, so they are served so a browser never runs them as Imapio:
+// the sender's, so they are served so a browser never runs them as Eigenpost:
 // nosniff, a sandboxing CSP, and an inline disposition carrying the file
 // name. The optional uidValidity query parameter is checked like
 // structure's (409 uid_validity_changed).

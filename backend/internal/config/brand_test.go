@@ -96,10 +96,10 @@ func TestBrandLogo(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return filepath.Join(dir, "imapio.yaml")
+		return filepath.Join(dir, "eigenpost.yaml")
 	}
 	write("logo.svg", `<svg xmlns="http://www.w3.org/2000/svg"></svg>`)
-	path := write("imapio.yaml", brandConfig(`    brand: {name: "Example Co", logo: "logo.svg"}`))
+	path := write("eigenpost.yaml", brandConfig(`    brand: {name: "Example Co", logo: "logo.svg"}`))
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -111,11 +111,11 @@ func TestBrandLogo(t *testing.T) {
 	}
 
 	write("logo.txt", "not an image")
-	path = write("imapio.yaml", brandConfig(`    brand: {name: "Example Co", logo: "logo.txt"}`))
+	path = write("eigenpost.yaml", brandConfig(`    brand: {name: "Example Co", logo: "logo.txt"}`))
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "example.org") {
 		t.Errorf("not an image: err = %v, want one naming the domain", err)
 	}
-	path = write("imapio.yaml", brandConfig(`    brand: {name: "Example Co", logo: "missing.png"}`))
+	path = write("eigenpost.yaml", brandConfig(`    brand: {name: "Example Co", logo: "missing.png"}`))
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "example.org") {
 		t.Errorf("missing: err = %v, want one naming the domain", err)
 	}
@@ -207,7 +207,7 @@ func TestBrandIcon(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			path := filepath.Join(dir, "imapio.yaml")
+			path := filepath.Join(dir, "eigenpost.yaml")
 			yaml := brandConfig(`    brand: {name: "Example Co", icon: "icon.png"}`)
 			if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 				t.Fatal(err)

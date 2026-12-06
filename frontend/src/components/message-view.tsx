@@ -35,11 +35,11 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
+} from '@eigenpost/ui/components/alert-dialog'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useT } from '@/i18n'
 import type { ComposeInitialValues } from '@/components/compose-view'
-import type { Envelope, Folder, SpecialFolders } from '@imapio/api/types'
+import type { Envelope, Folder, SpecialFolders } from '@eigenpost/api/types'
 import {
   folderDisplayName,
   folderIgnoresReadState,
@@ -59,7 +59,7 @@ import {
   markOneSpam,
 } from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
-import { useNotify, useUndoKey, type NotifyInput } from '@imapio/ui/lib/notify'
+import { useNotify, useUndoKey, type NotifyInput } from '@eigenpost/ui/lib/notify'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 
 /** The reading pane's actions for the mailbox's keyboard shortcuts: its own handlers, doing

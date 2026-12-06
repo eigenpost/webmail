@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { setLanguage } from '@/i18n'
-import { chooseLanguage } from '@imapio/i18n/document-language'
+import { chooseLanguage } from '@eigenpost/i18n/document-language'
 import { getChosenLanguage } from '@/device-prefs'
 import { App } from './App.tsx'
 

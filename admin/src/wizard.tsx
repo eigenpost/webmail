@@ -19,10 +19,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Button } from '@imapio/ui/components/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { cn } from '@imapio/ui/lib/utils'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { StepBar, StepRail, type IndicatorStep, type StepState } from '@/step-indicator'
 import { useT } from '@/i18n'
 

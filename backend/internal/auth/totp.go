@@ -14,9 +14,9 @@ import (
 )
 
 // issuer is the fixed TOTP provisioning-URI issuer name
-// (identifies "Imapio" to the authenticator app, e.g. Google
+// (identifies "Eigenpost" to the authenticator app, e.g. Google
 // Authenticator/Authy).
-const issuer = "Imapio"
+const issuer = "Eigenpost"
 
 // recoveryCodeCount is the number of single-use recovery codes generated on
 // enrollment/regeneration.

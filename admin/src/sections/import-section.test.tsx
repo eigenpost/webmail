@@ -2,12 +2,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, listDomains, listImports, probeImport, startImport, stopImport } from '@imapio/api'
-import type { ImportJob, ImportMailbox } from '@imapio/api/types'
+import { ApiError, listDomains, listImports, probeImport, startImport, stopImport } from '@eigenpost/api'
+import type { ImportJob, ImportMailbox } from '@eigenpost/api/types'
 import { domain, pageLocation, renderPage } from '@/test-render'
 import { ImportSection } from '@/sections/import-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 const PATH = '/domains/example.org/import'
 const ROUTE = { route: '/domains/:domain/import' }

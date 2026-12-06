@@ -1,5 +1,5 @@
-import { ResizeHandle, type ResizeHandleProps } from '@imapio/ui/components/resize-handle'
-import { useSidebar } from '@imapio/ui/components/sidebar'
+import { ResizeHandle, type ResizeHandleProps } from '@eigenpost/ui/components/resize-handle'
+import { useSidebar } from '@eigenpost/ui/components/sidebar'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useT } from '@/i18n'
 

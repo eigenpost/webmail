@@ -26,20 +26,20 @@ import {
   RemoveFormattingIcon,
   UnderlineIcon,
 } from 'lucide-react'
-import { Button } from '@imapio/ui/components/button'
+import { Button } from '@eigenpost/ui/components/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@imapio/ui/components/dropdown-menu'
-import { Toggle } from '@imapio/ui/components/toggle'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
+} from '@eigenpost/ui/components/dropdown-menu'
+import { Toggle } from '@eigenpost/ui/components/toggle'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@eigenpost/ui/components/tooltip'
 import { isAllowedLink } from '@/lib/compose-link'
 import { SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { useT } from '@/i18n'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { LinkDialog } from './link-dialog'
 import { QuotedOriginalNode } from './quoted-original'
 
@@ -72,7 +72,7 @@ function directionDecorations(doc: ProseMirrorNode): DecorationSet {
 }
 
 /** Each paragraph is written in the direction of its own first letter, whatever the
- * interface's: an Arabic line reads right to left in an English Imapio. Only the editor shows
+ * interface's: an Arabic line reads right to left in an English Eigenpost. Only the editor shows
  * it; the HTML sent and saved is unchanged. Tiptap's own text direction option would write
  * `dir` into every element of the sent mail. */
 const AutoDirection = Extension.create({

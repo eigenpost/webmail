@@ -21,10 +21,10 @@ import type { MessageViewHandle, MessageViewProps } from '@/components/message-v
 import type { ConversationViewProps } from '@/components/conversation-view'
 import { useAccountSwitch } from '@/context/account-switch-context'
 import { useConnection, useMailConnection } from '@/context/connection-context'
-import { useNotify } from '@imapio/ui/lib/notify'
-import { useSidebar } from '@imapio/ui/components/sidebar'
+import { useNotify } from '@eigenpost/ui/lib/notify'
+import { useSidebar } from '@eigenpost/ui/components/sidebar'
 import type { SessionContextValue } from '@/context/session-context'
-import type { Folder, MessageSummary, SearchResult, SendMessageResponse } from '@imapio/api/types'
+import type { Folder, MessageSummary, SearchResult, SendMessageResponse } from '@eigenpost/api/types'
 import { ApiError, authorizedFetch } from '@/lib/api'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 import { MESSAGES_DRAG_TYPE } from '@/lib/drag'
@@ -42,15 +42,15 @@ vi.mock('@/context/session-context', async () => {
 })
 vi.mock('@/hooks/use-session', () => ({ useSession: vi.fn() }))
 // The shared sign-in screens and route guard read the same stubbed session.
-vi.mock('@imapio/session/use-session', async () => ({ useSession: (await import('@/hooks/use-session')).useSession }))
+vi.mock('@eigenpost/session/use-session', async () => ({ useSession: (await import('@/hooks/use-session')).useSession }))
 vi.mock('@/hooks/use-accounts', () => ({ useAccounts: vi.fn() }))
 vi.mock('@/hooks/use-folders', () => ({ useFolders: vi.fn() }))
 vi.mock('@/hooks/use-live-folder', () => ({ useLiveFolder: vi.fn() }))
 vi.mock('@/hooks/use-send-message', () => ({ useSendMessage: vi.fn() }))
 vi.mock('@/hooks/use-signatures', () => ({ useSignatures: () => ({ data: [], error: null, refetch: () => {} }) }))
 // The client itself, so the shared sign-in screen's requests are stubbed too.
-vi.mock('@imapio/api', async () => {
-  const actual = await vi.importActual<typeof import('@imapio/api')>('@imapio/api')
+vi.mock('@eigenpost/api', async () => {
+  const actual = await vi.importActual<typeof import('@eigenpost/api')>('@eigenpost/api')
   return {
     ...actual,
     setMessageFlags: vi.fn(),
@@ -87,7 +87,7 @@ function FakeSidebar({ folders, onSelectFolder, onCompose }: AppSidebarProps) {
       </button>
       <SwitchToBob />
       <MarkMailDown />
-      <MarkImapioDown />
+      <MarkEigenpostDown />
       <Link to="/login">Go to login</Link>
       {folders?.map((folder) => (
         <button key={folder.name} type="button" onClick={() => onSelectFolder(folder.name)}>
@@ -384,11 +384,11 @@ function MarkMailDown() {
   )
 }
 
-function MarkImapioDown() {
-  const { setImapioDown } = useConnection()
+function MarkEigenpostDown() {
+  const { setEigenpostDown } = useConnection()
   return (
-    <button type="button" onClick={() => setImapioDown(true)}>
-      Mark Imapio down
+    <button type="button" onClick={() => setEigenpostDown(true)}>
+      Mark Eigenpost down
     </button>
   )
 }
@@ -556,9 +556,9 @@ describe('App connection banner', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/^You're offline$/)
   })
 
-  it('keeps "Server not responding" for Imapio after leaving the mailbox', async () => {
+  it('keeps "Server not responding" for Eigenpost after leaving the mailbox', async () => {
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark Imapio down' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark Eigenpost down' }))
     // Signed out: `/login` while signed in goes back to the mail screen.
     vi.mocked(useSession).mockReturnValue({ ...makeSession(), session: { status: 'unauthenticated' } })
     fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))

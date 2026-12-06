@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/calendar/caldavtest"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar/caldavtest"
 )
 
 // fakeLinks keeps links in memory, as the Postgres store does: per user, unique by server

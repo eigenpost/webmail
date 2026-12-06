@@ -2,12 +2,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { listDomains, listSignIns } from '@imapio/api'
-import type { AdminSignIn } from '@imapio/api/types'
+import { listDomains, listSignIns } from '@eigenpost/api'
+import type { AdminSignIn } from '@eigenpost/api/types'
 import { domain, pageLocation, renderPage } from '@/test-render'
 import { SignInsSection } from '@/sections/sign-ins-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 function signIn(rest: Partial<AdminSignIn>): AdminSignIn {
   return { address: 'bob@example.org', result: 'badcreds', at: '2026-11-30T10:00:00Z', firstAt: '2026-11-30T09:00:00Z', count: 1, remoteIp: '198.51.100.7', protocol: 'imap', mechanism: 'plain', userAgent: '', ...rest }

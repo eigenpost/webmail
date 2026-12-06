@@ -1,15 +1,15 @@
 /**
  * New-mail notifications and the tab total, for the signed-in person.
  *
- * One tab per browser does the work: the one holding the Web Lock `imapio-notifier`, taken
+ * One tab per browser does the work: the one holding the Web Lock `eigenpost-notifier`, taken
  * while notifications are on and the browser allows them. It alone opens the person's
  * new-mail stream, shows the system notifications and plays the sound, so one arrival is one
  * notification however many tabs are open. When it closes, the browser hands the lock to
  * another tab, which opens the stream in turn.
  *
  * Every tab shows the total in its title and icon. The holder shares it with the other tabs
- * over the BroadcastChannel `imapio-notifier`, and a tab that opens asks for the latest. The
- * tabs also tell each other when they have focus: Imapio focused in any tab means the person
+ * over the BroadcastChannel `eigenpost-notifier`, and a tab that opens asks for the latest. The
+ * tabs also tell each other when they have focus: Eigenpost focused in any tab means the person
  * is looking, and no system notification shows.
  *
  * Two switches decide what an arrival shows: a system notification, an in-app banner (the
@@ -20,13 +20,13 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { t } from '@/i18n'
 import { usePreferences } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
-import type { AccountListItem } from '@imapio/api/types'
-import { useBrand } from '@imapio/session/brand'
+import type { AccountListItem } from '@eigenpost/api/types'
+import { useBrand } from '@eigenpost/session/brand'
 import { playChime } from '@/lib/chime'
 import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import { readFolders } from '@/lib/mail-cache/store'
@@ -49,8 +49,8 @@ import {
 } from '@/lib/preferences'
 import { readInboxUnread, setInboxUnread, showTabTotal, subscribeInboxUnread } from '@/lib/tab-badge'
 
-const LOCK_NAME = 'imapio-notifier'
-const CHANNEL_NAME = 'imapio-notifier'
+const LOCK_NAME = 'eigenpost-notifier'
+const CHANNEL_NAME = 'eigenpost-notifier'
 
 /** An in-app banner, as sent between tabs. */
 interface Banner {
@@ -169,7 +169,7 @@ async function notificationFor(
     return {
       title: detail === 'none' ? t('notices.newMail') : sender || t('notices.newMail'),
       body: [subject, where].filter(Boolean).join('\n'),
-      tag: `imapio-new-mail-${first.accountId}-${first.folder}-${first.uid}`,
+      tag: `eigenpost-new-mail-${first.accountId}-${first.folder}-${first.uid}`,
       count,
       target: { accountId: first.accountId, folder: first.folder, uid: first.uid, uidValidity: first.uidValidity },
     }
@@ -177,7 +177,7 @@ async function notificationFor(
   return {
     title: t('notices.newMessages', { count }),
     body: where,
-    tag: first ? `imapio-new-mail-burst-${first.accountId}-${first.folder}-${first.uid}` : 'imapio-new-mail-burst',
+    tag: first ? `eigenpost-new-mail-burst-${first.accountId}-${first.folder}-${first.uid}` : 'eigenpost-new-mail-burst',
     count,
     target: first ? { accountId: first.accountId, folder: first.folder } : null,
   }

@@ -20,7 +20,7 @@ func TestGenerateTOTPSecretProducesProvisioningURI(t *testing.T) {
 	if !strings.HasPrefix(uri, "otpauth://totp/") {
 		t.Fatalf("provisioning URI %q does not look like an otpauth:// TOTP URI", uri)
 	}
-	if !strings.Contains(uri, "Imapio") {
+	if !strings.Contains(uri, "Eigenpost") {
 		t.Fatalf("provisioning URI %q missing issuer", uri)
 	}
 }

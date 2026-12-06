@@ -1,5 +1,5 @@
 /** An activity entry's action in words, as the Activity page and the Overview show it. */
-import type { ActivityEntry } from '@imapio/api/types'
+import type { ActivityEntry } from '@eigenpost/api/types'
 import type { Translate, TranslationKey } from '@/i18n'
 
 const ACTIONS: Record<string, TranslationKey> = {

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/external"
-	"github.com/imapio/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/external"
+	"github.com/eigenpost/webmail/backend/internal/provider"
 )
 
 // Use is what an address is to be used for.

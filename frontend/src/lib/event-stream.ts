@@ -8,7 +8,7 @@
  * (so missed events are replayed), refreshes the token when the server says it
  * expired, reconnects at once when the browser comes back online or `reconnectLiveNow`
  * is called, and pauses while the tab has been hidden for a while. It also reports
- * whether Imapio answers: a failed connect or 40 s without a byte is down,
+ * whether Eigenpost answers: a failed connect or 40 s without a byte is down,
  * any byte is up.
  */
 import {
@@ -16,7 +16,7 @@ import {
   authorizedFetch,
   DEFAULT_BASE_URL,
   refreshAccessToken,
-  reportImapio,
+  reportEigenpost,
   throwApiError,
 } from '@/lib/api'
 
@@ -150,7 +150,7 @@ export interface LiveFolderConnectionOptions {
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 10000]
 /** A tab hidden this long stops streaming until it is shown again. */
 export const HIDDEN_PAUSE_MS = 5 * 60 * 1000
-/** No byte for this long (the server sends a heartbeat every 25 s) means Imapio is
+/** No byte for this long (the server sends a heartbeat every 25 s) means Eigenpost is
  * not answering: the stream is dropped and reopened. */
 export const STREAM_SILENCE_MS = 40_000
 
@@ -166,9 +166,9 @@ export function reconnectLiveNow(): void {
   for (const reconnect of liveConnections) reconnect()
 }
 
-/** A connect that failed because Imapio didn't answer: a network failure while online,
- * or a 5xx that isn't Imapio's JSON error (a proxy's error page). */
-function isImapioDown(error: unknown): boolean {
+/** A connect that failed because Eigenpost didn't answer: a network failure while online,
+ * or a 5xx that isn't Eigenpost's JSON error (a proxy's error page). */
+function isEigenpostDown(error: unknown): boolean {
   if (error instanceof TypeError) return navigator.onLine
   return error instanceof ApiError && error.status >= 500 && error.code === undefined
 }
@@ -210,13 +210,13 @@ export function connectLiveFolder(
     clearSilence()
     silenceTimer = setTimeout(() => {
       silenceTimer = null
-      if (navigator.onLine) reportImapio(true)
+      if (navigator.onLine) reportEigenpost(true)
       connect()
     }, STREAM_SILENCE_MS)
   }
 
   const received = () => {
-    reportImapio(false)
+    reportEigenpost(false)
     watchSilence()
   }
 
@@ -252,7 +252,7 @@ export function connectLiveFolder(
         closeStream = null
         clearSilence()
         if (stopped) return
-        if (!streamOpen && isImapioDown(error)) reportImapio(true)
+        if (!streamOpen && isEigenpostDown(error)) reportEigenpost(true)
         if (
           error instanceof ApiError &&
           (error.code === 'unsupported_extension' || error.code === 'reauth_required' || error.status === 401)

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 // webmailConf is a web server as the install leaves it: a handler of the
@@ -179,7 +179,7 @@ func TestMoxAdminHostsKeepsRedirects(t *testing.T) {
 }
 
 // A host mox already serves as another site isn't taken over, whatever its
-// case; the webmail's own host is Imapio's, so it may be an admin host too.
+// case; the webmail's own host is Eigenpost's, so it may be an admin host too.
 func TestMoxAdminHostsInUse(t *testing.T) {
 	site := strings.Replace(withRedirect, `"WebHandlers":[`,
 		`"WebHandlers":[{"LogName":"site-blog.example.org","Domain":"Blog.example.org","PathRegexp":"^/","DontRedirectPlainHTTP":false,"Compress":false,

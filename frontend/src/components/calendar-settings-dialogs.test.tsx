@@ -2,7 +2,7 @@
  * server's refusals show. */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CalendarLink, CalendarSubscription } from '@imapio/api/types'
+import type { CalendarLink, CalendarSubscription } from '@eigenpost/api/types'
 import { LinkDialog, SubscriptionDialog } from '@/components/calendar-settings-dialogs'
 import { ApiError, createCalendarLink, createCalendarSubscription } from '@/lib/api'
 

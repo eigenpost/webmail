@@ -22,7 +22,7 @@ die() {
 
 # The dev backend, recreated with operator file $1; the rest of the dev stack is left as it is.
 backend_with() {
-	IMAPIO_DEV_CONFIG=$1 $BACKEND up --detach --no-build backend
+	EIGENPOST_DEV_CONFIG=$1 $BACKEND up --detach --no-build backend
 }
 
 # The domains mox serves, from its domains.conf: the keys one tab in under Domains.
@@ -99,7 +99,7 @@ up)
 	keep_roots
 	$COMPOSE up --detach --wait mox
 	write_zones
-	backend_with imapio.local.yaml
+	backend_with eigenpost.local.yaml
 	say "mox is at $HOST; its admin at http://127.0.0.1:1080 inside the network. Check the records with:"
 	say "  docker compose -f local/compose.yaml exec mox mox -config $MOXCONF config dnscheck example.test"
 	;;
@@ -108,7 +108,7 @@ dns)
 	;;
 down)
 	$COMPOSE down
-	backend_with imapio.dev.yaml
+	backend_with eigenpost.dev.yaml
 	;;
 caldav-check)
 	# An independent CalDAV client against mox: on the internal listener, as the webmail reaches it, and
@@ -126,7 +126,7 @@ caldav-check)
 reset)
 	$COMPOSE down --volumes
 	rm -rf "$LOCAL"
-	backend_with imapio.dev.yaml
+	backend_with eigenpost.dev.yaml
 	;;
 *)
 	die "usage: local.sh up|dns|down|reset|caldav-check"

@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// Preferences is one Imapio User's display choices: field name -> JSON
+// Preferences is one Eigenpost User's display choices: field name -> JSON
 // value. Known fields hold valid values
 // in their canonical encoding; any other field is kept as sent, so an older
 // app never erases a newer app's choice. A field is either present or

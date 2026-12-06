@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // DraftAuthors says which drafts of an account an assistant connection

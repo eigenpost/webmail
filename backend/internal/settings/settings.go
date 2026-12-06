@@ -1,6 +1,6 @@
 // Package settings keeps what administrators set in the admin app over the
 // operator file: who may sign in and add mailboxes, assistants, the mail
-// servers, the webmail address, the sender of Imapio's own mail and the admin
+// servers, the webmail address, the sender of Eigenpost's own mail and the admin
 // app's addresses. Each change is put in force at once, through the operator
 // configuration every part of the server already reads.
 package settings
@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // Keys lists every setting, in the order the admin app shows them.
@@ -32,7 +32,7 @@ var SealedColumn = secrets.Column{Table: "operator_settings", Name: "sealed", ID
 
 // SystemMailSecretEnv names the system mailbox's password when the operator
 // file sets the mailbox.
-const SystemMailSecretEnv = "IMAPIO_SYSTEM_MAIL_SECRET"
+const SystemMailSecretEnv = "EIGENPOST_SYSTEM_MAIL_SECRET"
 
 var (
 	// ErrUnknownKey is a setting the admin app doesn't have.

@@ -1,5 +1,5 @@
 /**
- * The webmail's session: the shared one (`@imapio/session`) with what the webmail adds. Signing in
+ * The webmail's session: the shared one (`@eigenpost/session`) with what the webmail adds. Signing in
  * names the local mail cache's owner and keeps an offline record; signing out empties the cache
  * before the sign-in screen shows, so nobody's mail stays on the device; with no answer at all the
  * record opens the app on the cached mail.
@@ -8,17 +8,17 @@
  * (`lib/tab-account.ts`).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { SessionProvider as SharedSessionProvider } from '@imapio/session/session-context'
+import { SessionProvider as SharedSessionProvider } from '@eigenpost/session/session-context'
 import {
   SessionContext as SharedSessionContext,
   type SessionContextValue as SharedSessionContextValue,
   type SessionHooks,
-} from '@imapio/session/session-state'
+} from '@eigenpost/session/session-state'
 import { setCacheUser, wipeCaches } from '@/lib/mail-cache/db'
 import { clearOfflineSession, readOfflineSession, writeOfflineSession } from '@/lib/offline-session'
 import { rememberAccount, resolveAccount, setTabAccount } from '@/lib/tab-account'
 
-export type { SessionState, SignedInUser } from '@imapio/session/session-state'
+export type { SessionState, SignedInUser } from '@eigenpost/session/session-state'
 
 export interface SessionContextValue extends SharedSessionContextValue {
   /** The account this tab shows. `null` until `adoptAccounts` has seen the account list. */

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listAccounts } from '@imapio/api'
+import { listAccounts } from '@eigenpost/api'
 
 /**
  * The administrator's address: the one just typed, or after a reload the signed-in person's primary

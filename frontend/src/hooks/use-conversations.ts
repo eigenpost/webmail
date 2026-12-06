@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { listConversations } from '@/lib/api'
-import type { ConversationRow } from '@imapio/api/types'
+import type { ConversationRow } from '@eigenpost/api/types'
 import type { MessagesRequest } from '@/hooks/use-messages'
 
 export interface ConversationWindow {

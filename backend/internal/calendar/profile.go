@@ -29,7 +29,7 @@ func (c *Client) AppleProfile() ([]byte, error) {
 		}
 	}
 	// The principal is a path on the server; the phone reaches it where it reaches the
-	// calendars, which needn't be where Imapio does.
+	// calendars, which needn't be where Eigenpost does.
 	principal := c.sync.URL
 	if c.principal != "" {
 		principal = server.ResolveReference(&url.URL{Path: c.principal}).String()
@@ -38,6 +38,8 @@ func (c *Client) AppleProfile() ([]byte, error) {
 	if name == "" {
 		name = c.sync.Username
 	}
+	// A stored name kept from before the rename: a phone replaces an installed profile only
+	// when the identifier matches.
 	identifier := "imapio.calendar." + c.accountID
 
 	var b bytes.Buffer
@@ -117,6 +119,7 @@ func plistEntry(b *bytes.Buffer, key string, value any) error {
 }
 
 // stableUUID is a UUID made from the account id and what it names: the same every time.
+// Its seed is a stored name kept from before the rename, so installed profiles keep their UUIDs.
 func stableUUID(accountID, role string) string {
 	sum := sha256.Sum256([]byte("imapio calendar profile\x00" + accountID + "\x00" + role))
 	b := sum[:16]

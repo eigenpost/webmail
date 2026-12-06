@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 import { PersonMenu } from '@/components/person-menu'
-import { NotifyContext } from '@imapio/ui/lib/notify'
+import { NotifyContext } from '@eigenpost/ui/lib/notify'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

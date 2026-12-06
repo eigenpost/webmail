@@ -7,7 +7,7 @@
  */
 import { useCallback, useState } from 'react'
 import { ApiError, sendMessage, type OutgoingComposeMessage } from '@/lib/api'
-import type { SendMessageResponse } from '@imapio/api/types'
+import type { SendMessageResponse } from '@eigenpost/api/types'
 
 export type SendMessageStatus = 'idle' | 'sending' | 'sent' | 'error'
 

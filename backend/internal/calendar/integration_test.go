@@ -3,7 +3,7 @@
 package calendar_test
 
 // Integration tests for the calendar against the real CalDAV servers of
-// backend/compose.test.yaml: Stalwart, and Imapio's mox with CalDAV on. Each
+// backend/compose.test.yaml: Stalwart, and Eigenpost's mox with CalDAV on. Each
 // test makes its own accounts, so every run starts with empty calendars and
 // nothing collides with the other suites. Accounts are found the way a
 // signed-in account is, through the IMAP host's /.well-known/caldav. Each
@@ -23,11 +23,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/stalwarttest"
 	"github.com/emersion/go-ical"
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
-	"github.com/imapio/webmail/backend/internal/mailadmin/stalwarttest"
 )
 
 // davServer is a CalDAV server the tests run against.
@@ -35,7 +35,7 @@ type davServer struct {
 	// base is where its HTTP answers, scheme and host.
 	base string
 	// newAccount makes an account with an empty calendar home and returns how
-	// Imapio would open it.
+	// Eigenpost would open it.
 	newAccount func(t *testing.T) calendar.Account
 }
 
@@ -127,7 +127,7 @@ func openAccount(t *testing.T, svc *calendar.Service, a calendar.Account) (*cale
 	return nil, calendar.Calendar{}
 }
 
-// object is an event as the server stores it, read past Imapio's client to see
+// object is an event as the server stores it, read past Eigenpost's client to see
 // what the server made of what was written.
 type object struct {
 	path string
@@ -135,7 +135,7 @@ type object struct {
 	text string
 }
 
-// objectPath is the server path behind an event id, which Imapio makes from it.
+// objectPath is the server path behind an event id, which Eigenpost makes from it.
 func objectPath(t *testing.T, eventID string) string {
 	t.Helper()
 	p, err := base64.RawURLEncoding.DecodeString(eventID)
@@ -329,7 +329,7 @@ func TestCalendarPlanWeek(t *testing.T) {
 }
 
 // A write that races another client's is only safe because the server refuses
-// a conditional request on a copy it no longer holds: Imapio checks the ETag it
+// a conditional request on a copy it no longer holds: Eigenpost checks the ETag it
 // was given, then writes with If-Match, and another app can change the event in
 // between. The server must answer 412 to both a PUT and a DELETE with a stale
 // If-Match and leave the event as it is.
@@ -439,7 +439,7 @@ func TestCalendarInvitationFromOutside(t *testing.T) {
 	})
 }
 
-// Two accounts on one server, opened by one service as Imapio does: each sees
+// Two accounts on one server, opened by one service as Eigenpost does: each sees
 // only its own calendar, and an event id of one is nothing to the other.
 func TestCalendarTwoAccounts(t *testing.T) {
 	eachServer(t, func(t *testing.T, srv davServer) {
@@ -473,7 +473,7 @@ func TestCalendarTwoAccounts(t *testing.T) {
 }
 
 // storedColor is the calendar-color the server holds for the calendar with id, read past
-// Imapio's client to see what the server made of what was written; "" for none.
+// Eigenpost's client to see what the server made of what was written; "" for none.
 func (srv davServer) storedColor(t *testing.T, a calendar.Account, id string) string {
 	t.Helper()
 	p, err := base64.RawURLEncoding.DecodeString(id)
@@ -543,7 +543,7 @@ func TestCalendarManageCalendars(t *testing.T) {
 		ctx := context.Background()
 		a := srv.newAccount(t)
 		c, given := openAccount(t, srv.service(), a)
-		// Both servers give a new account a calendar of their own. Without it, Imapio makes
+		// Both servers give a new account a calendar of their own. Without it, Eigenpost makes
 		// one named Calendar, through the same events-only MKCALENDAR as any other.
 		t.Logf("the server's own calendar is %q", given.Name)
 		p, err := base64.RawURLEncoding.DecodeString(given.ID)
@@ -606,7 +606,7 @@ func TestCalendarManageCalendars(t *testing.T) {
 		}
 
 		if keepsDefault {
-			// The server refuses, and Imapio says the server keeps it.
+			// The server refuses, and Eigenpost says the server keeps it.
 			if err := c.DeleteCalendar(ctx, home.ID); !errors.Is(err, calendar.ErrCalendarKept) {
 				t.Errorf("delete the server's default calendar: %v", err)
 			}

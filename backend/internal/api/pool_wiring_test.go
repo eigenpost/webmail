@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
-	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap/pool"
 )
 
 // poolResolver is a resolver backed by a real Pool on srv, as main.go
@@ -98,8 +98,8 @@ func TestPoolWiring_ConcurrentDraftReplaces(t *testing.T) {
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
 		{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true},
 		{Name: "Drafts", Delimiter: "/", UIDValidity: 2, RealFetch: true, Attributes: []string{`\Drafts`}, Messages: []imaptest.Message{{
-			UID: 812, Subject: "draft", MessageID: "draft-812@imapio", Flags: []string{`\Draft`, `\Seen`},
-			Body: "Message-Id: <draft-812@imapio>\r\nSubject: draft\r\n\r\nold\r\n",
+			UID: 812, Subject: "draft", MessageID: "draft-812@eigenpost", Flags: []string{`\Draft`, `\Seen`},
+			Body: "Message-Id: <draft-812@eigenpost>\r\nSubject: draft\r\n\r\nold\r\n",
 		}}},
 	}))
 	defer srv.Close()

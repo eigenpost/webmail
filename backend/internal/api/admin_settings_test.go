@@ -17,13 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
-	"github.com/imapio/webmail/backend/internal/publicaddr"
-	"github.com/imapio/webmail/backend/internal/settings"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/publicaddr"
+	"github.com/eigenpost/webmail/backend/internal/settings"
 )
 
 // memSettingRows keeps the settings in memory.
@@ -418,7 +418,7 @@ func TestSettingsAdminHosts(t *testing.T) {
 }
 
 // However the mail server fails to take the admin hosts, the answer has a
-// code and a message of Imapio's, never the server's or Go's own words, and
+// code and a message of Eigenpost's, never the server's or Go's own words, and
 // nothing is kept.
 func TestSettingsAdminHostsFailures(t *testing.T) {
 	const detail = "comparing old/current config: config has changed"

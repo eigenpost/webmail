@@ -1,5 +1,5 @@
 /**
- * Settings → Filters for one account: Imapio's rules, in the order the server applies them,
+ * Settings → Filters for one account: Eigenpost's rules, in the order the server applies them,
  * and below them any filter scripts other apps wrote. The rules are edited in a form; the
  * other scripts can only be read, made active or deleted, because they're another app's.
  *
@@ -18,7 +18,7 @@ import {
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { FilterScriptViewer } from '@/components/filter-editor'
 import { FilterRuleDialog } from '@/components/filter-rule-dialog'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,40 +27,40 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Button } from '@imapio/ui/components/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@imapio/ui/components/dropdown-menu'
-import { Notice } from '@imapio/ui/components/notice'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { Switch } from '@imapio/ui/components/switch'
+} from '@eigenpost/ui/components/dropdown-menu'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { Switch } from '@eigenpost/ui/components/switch'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
-import { NotifyContext } from '@imapio/ui/lib/notify'
+import { NotifyContext } from '@eigenpost/ui/lib/notify'
 import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useFilters } from '@/hooks/use-filters'
 import { useFolders } from '@/hooks/use-folders'
 import { useSieveScripts } from '@/hooks/use-sieve-scripts'
 import { useT } from '@/i18n'
-import type { Folder, Rule, ScriptSummary } from '@imapio/api/types'
+import type { Folder, Rule, ScriptSummary } from '@eigenpost/api/types'
 import { whileDragging } from '@/lib/drag-cancel'
 import { carries, dragsWith } from '@/lib/drag'
 import { actionUnavailable, filterFolderLabel, MAX_RULES, ruleSentence } from '@/lib/filter-rules'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 /** A private type, so other drop zones and apps ignore a rule's drag. */
-const RULE_DRAG_TYPE = 'application/x-imapio-filter-rule'
+export const RULE_DRAG_TYPE = 'application/x-imapio-filter-rule' // Stored name, kept from before the rename.
 
-/** The script Imapio keeps its rules in, for a server answer that doesn't mark it. */
-const IMAPIO_SCRIPT = 'imapio'
+/** The script Eigenpost keeps its rules in, for a server answer that doesn't mark it. */
+export const OWN_SCRIPT = 'imapio' // Stored name, kept from before the rename.
 
-function isImapioScript(script: ScriptSummary): boolean {
-  return script.imapio ?? script.name === IMAPIO_SCRIPT
+function isEigenpostScript(script: ScriptSummary): boolean {
+  return script.imapio ?? script.name === OWN_SCRIPT
 }
 
 /** `rules` with the one at `from` moved to `to`, an index in the list without it. */
@@ -101,7 +101,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
   const [activating, setActivating] = useState(false)
 
   const rules = filters.data?.rules ?? []
-  const otherScripts = scripts.scripts.filter((script) => !isImapioScript(script))
+  const otherScripts = scripts.scripts.filter((script) => !isEigenpostScript(script))
   const folderName = (name: string) => filterFolderLabel(name, folders)
   const atRuleLimit = rules.length >= MAX_RULES
 
@@ -115,7 +115,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
     const wasActive = filters.data?.active ?? true
     try {
       await filters.save(next)
-      // The first save makes Imapio's script active when nothing else is.
+      // The first save makes Eigenpost's script active when nothing else is.
       if (!wasActive) void scripts.refresh()
     } catch (err) {
       reportError(err)
@@ -130,7 +130,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
     if (!wasActive) void scripts.refresh()
   }
 
-  async function runImapioFilters() {
+  async function runEigenpostFilters() {
     setActivating(true)
     try {
       await filters.activate()
@@ -145,7 +145,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
   async function runOnScript(operation: () => Promise<void>) {
     try {
       await operation()
-      // Which script is active decides whether Imapio's rules run.
+      // Which script is active decides whether Eigenpost's rules run.
       filters.refetch()
     } catch (err) {
       reportError(err)
@@ -187,9 +187,9 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
                       variant="outline"
                       disabled={activating}
                       focusableWhenDisabled
-                      onClick={() => void runImapioFilters()}
+                      onClick={() => void runEigenpostFilters()}
                     >
-                      {t('settings.filters.useImapio')}
+                      {t('settings.filters.useEigenpost')}
                     </Button>
                   </UnavailableIf>
                 }

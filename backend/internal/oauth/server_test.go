@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 const (
@@ -301,7 +301,7 @@ func TestMetadata(t *testing.T) {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
 		}
 		want := map[string]any{"resource": site + "/mcp", "authorization_servers": []any{site},
-			"bearer_methods_supported": []any{"header"}, "resource_name": "Imapio"}
+			"bearer_methods_supported": []any{"header"}, "resource_name": "Eigenpost"}
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Errorf("%s = %v, want %v", path, got, want)
 		}

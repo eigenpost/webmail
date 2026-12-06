@@ -9,11 +9,11 @@ import {
   type ComposeInitialValues,
   type ComposeViewProps,
 } from '@/components/compose-view'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
 import type { OutgoingComposeMessage } from '@/lib/api'
-import type { Signature } from '@imapio/api/types'
+import type { Signature } from '@eigenpost/api/types'
 
 vi.mock('@/hooks/use-send-message', () => ({ useSendMessage: vi.fn() }))
 vi.mock('@/lib/api', async () => {
@@ -388,11 +388,11 @@ describe('ComposeView, signatures', () => {
 
     const message = await sendNow()
 
-    const cid = /<img src="cid:(picture-[0-9a-f]{8}@imapio)"/.exec(message.htmlBody ?? '')?.[1]
+    const cid = /<img src="cid:(picture-[0-9a-f]{8}@eigenpost)"/.exec(message.htmlBody ?? '')?.[1]
     expect(cid).toBeDefined()
     expect(message.htmlBody).not.toContain('data:')
     expect(message.attachments).toEqual([
-      { filename: `${cid?.replace('@imapio', '')}.png`, mimeType: 'image/png', content: expect.any(File), contentId: cid },
+      { filename: `${cid?.replace('@eigenpost', '')}.png`, mimeType: 'image/png', content: expect.any(File), contentId: cid },
     ])
     const picture = message.attachments?.[0]?.content
     expect(picture && new Uint8Array(await picture.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]))

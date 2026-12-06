@@ -16,14 +16,14 @@ import {
   putSetting,
   rotateKeys,
   testMailServer,
-} from '@imapio/api'
-import type { MailServer, OperatorSettingKey, OperatorSettings } from '@imapio/api/types'
+} from '@eigenpost/api'
+import type { MailServer, OperatorSettingKey, OperatorSettings } from '@eigenpost/api/types'
 import { access, domain, externalAccounts, openOn, renderPage } from '@/test-render'
 import { AdminAppSettingsSection, AssistantsSettingsSection, MailSettingsSection } from '@/sections/settings-section'
 import { AccessSection } from '@/sections/access-section'
 import { KeysSection } from '@/sections/keys-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 const SERVER: MailServer = {
   imap: { host: 'imap.example.net', port: 993, tls: 'tls' },
@@ -39,7 +39,7 @@ function settings(): OperatorSettings {
     mailServers: { value: { default: null, domains: [{ domain: 'example.net', server: SERVER }] }, source: 'dashboard', fileSet: false },
     webmail: { value: { url: 'https://mail.example.org' }, source: 'file', fileSet: true },
     systemMail: {
-      value: { address: 'imapio@example.org', smtp: { host: 'smtp.example.org', port: 587, tls: 'starttls' }, username: 'imapio@example.org', passwordSet: true },
+      value: { address: 'eigenpost@example.org', smtp: { host: 'smtp.example.org', port: 587, tls: 'starttls' }, username: 'eigenpost@example.org', passwordSet: true },
       source: 'dashboard',
       fileSet: true,
     },
@@ -100,7 +100,7 @@ describe('Settings: the cards', () => {
     for (const [page, title, cards] of [
       ['access', 'Access', ['Who can use this webmail']],
       ['assistants', 'Assistants', ['Assistants']],
-      ['mail', 'Mail', ['Webmail address', 'Emails Imapio sends', 'Mail servers']],
+      ['mail', 'Mail', ['Webmail address', 'Emails Eigenpost sends', 'Mail servers']],
       ['adminApp', 'Admin app', ['Addresses']],
     ] as const) {
       const { unmount } = render({ page })
@@ -117,7 +117,7 @@ describe('Settings: the cards', () => {
     // No "Default" badge for a value; the page's own line saying it holds the defaults is fine.
     expect(within(access).queryByText('Default')).not.toBeInTheDocument()
     expect(within(access).queryByRole('button', { name: 'Actions for Who can use this webmail' })).not.toBeInTheDocument()
-    expect(within(await card('Emails Imapio sends')).queryByRole('button', { name: 'Actions for Emails Imapio sends' })).not.toBeInTheDocument()
+    expect(within(await card('Emails Eigenpost sends')).queryByRole('button', { name: 'Actions for Emails Eigenpost sends' })).not.toBeInTheDocument()
   })
 
   it('enables Save only once the card changed, then saves its value', async () => {
@@ -221,7 +221,7 @@ describe('Settings: the sender and the webmail address', () => {
   it('sends without signing in when the server needs none', async () => {
     const user = setup()
     render({ page: 'mail' })
-    const sender = await card('Emails Imapio sends')
+    const sender = await card('Emails Eigenpost sends')
     expect(within(sender).getByText('Password saved')).toBeInTheDocument()
     await user.click(within(sender).getByRole('radio', { name: 'No sign-in' }))
     expect(within(sender).queryByLabelText('Username')).not.toBeInTheDocument()
@@ -229,7 +229,7 @@ describe('Settings: the sender and the webmail address', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(putSetting).toHaveBeenCalledWith('systemMail', {
-        address: 'imapio@example.org',
+        address: 'eigenpost@example.org',
         smtp: { host: 'smtp.example.org', port: 587, tls: 'starttls' },
         username: '',
         password: '',

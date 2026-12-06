@@ -4,7 +4,7 @@
  * the list, fetched once per session when first used and again after each change.
  */
 import { createContext, useContext, useEffect } from 'react'
-import type { TrustedSender } from '@imapio/api/types'
+import type { TrustedSender } from '@eigenpost/api/types'
 
 export type TrustedSendersState =
   | { status: 'loading' }

@@ -2,7 +2,7 @@
  * occurrences, and a copy changed elsewhere. */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Calendar, CalendarEvent } from '@imapio/api/types'
+import type { Calendar, CalendarEvent } from '@eigenpost/api/types'
 import { EventEditor } from '@/components/calendar/event-editor'
 import { CalendarContext, type CalendarSource, type CalendarValue, type EditorRequest } from '@/context/calendar-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'

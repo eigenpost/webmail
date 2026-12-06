@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/calendar/caldavtest"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar/caldavtest"
 )
 
 // fakeDNS answers the CalDAV SRV and TXT records of one domain.

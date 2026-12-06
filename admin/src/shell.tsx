@@ -15,13 +15,13 @@ import {
   ServerIcon,
   SunIcon,
 } from 'lucide-react'
-import { listAccounts, logout } from '@imapio/api'
-import { AuthShell } from '@imapio/session/auth-shell'
-import { brand, useBrand } from '@imapio/session/brand'
-import { BrandLogo } from '@imapio/session/brand-logo'
-import { useSession } from '@imapio/session/use-session'
-import { Avatar, AvatarFallback } from '@imapio/ui/components/avatar'
-import { Button } from '@imapio/ui/components/button'
+import { listAccounts, logout } from '@eigenpost/api'
+import { AuthShell } from '@eigenpost/session/auth-shell'
+import { brand, useBrand } from '@eigenpost/session/brand'
+import { BrandLogo } from '@eigenpost/session/brand-logo'
+import { useSession } from '@eigenpost/session/use-session'
+import { Avatar, AvatarFallback } from '@eigenpost/ui/components/avatar'
+import { Button } from '@eigenpost/ui/components/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,7 +35,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@imapio/ui/components/dropdown-menu'
+} from '@eigenpost/ui/components/dropdown-menu'
 import {
   Sidebar,
   SidebarContent,
@@ -52,7 +52,7 @@ import {
   SidebarRail,
   SidebarTrigger,
   useSidebar,
-} from '@imapio/ui/components/sidebar'
+} from '@eigenpost/ui/components/sidebar'
 import { getLanguage, languages, setLanguage, subscribeLanguage, useT } from '@/i18n'
 import { keepLanguage, setTheme, useTheme, type ThemeChoice } from '@/device-prefs'
 import { SECTION_GROUPS, sectionAt, trailAt } from '@/section-list'
@@ -61,8 +61,8 @@ import { useTrailTail } from '@/trail'
 import { CommandMenu } from '@/command-menu'
 import { AppInfoProvider } from '@/app-info'
 import { useAppInfo, useBundled } from '@/app-info-state'
-import { Unavailable } from '@imapio/ui/components/unavailable'
-import { cn } from '@imapio/ui/lib/utils'
+import { Unavailable } from '@eigenpost/ui/components/unavailable'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 /** Ends the session here, even when the request fails: the screen must not stay signed in. */
 function useSignOut(): { signOut: () => void; signingOut: boolean } {
@@ -293,7 +293,7 @@ function Navigation() {
   )
 }
 
-/** The tab's title follows the page: "Mailboxes · Imapio admin". */
+/** The tab's title follows the page: "Mailboxes · Eigenpost admin". */
 function useDocumentTitle(section: string) {
   const t = useT()
   useBrand()

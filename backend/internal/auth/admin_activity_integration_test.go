@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/migrations"
+	"github.com/eigenpost/webmail/backend/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -24,9 +24,9 @@ import (
 // sharing the main schema add at any time.
 func freshSchemaPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to run integration tests against a real PostgreSQL")
+		t.Skip("set EIGENPOST_TEST_DATABASE_URL to run integration tests against a real PostgreSQL")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

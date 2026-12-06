@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import QRCode from 'qrcode'
-import { Button } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
 import { VerifyDialog, type VerifiedStep } from '@/components/verify-dialog'
 import { SignInsSection } from '@/components/sign-ins-section'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import {
@@ -21,11 +21,11 @@ import {
   verifyTwoFactor,
   type PasswordStatus,
 } from '@/lib/api'
-import { formatMessageDate } from '@imapio/i18n/format-date'
+import { formatMessageDate } from '@eigenpost/i18n/format-date'
 import { accountProvider } from '@/lib/provider-features'
 import { useClock } from '@/hooks/use-clock'
 import { t as translate, useT } from '@/i18n'
-import { Unavailable, UnavailableIf } from '@imapio/ui/components/unavailable'
+import { Unavailable, UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 
 interface RowProps {
@@ -62,7 +62,7 @@ function needsReverifying(err: unknown, step: VerifiedStep): boolean {
 
 /**
  * Settings → Security: one row per setting, each opening the verification modal. A user who signs in
- * through Google or Microsoft has no Imapio password: the password and recovery-address rows stay,
+ * through Google or Microsoft has no Eigenpost password: the password and recovery-address rows stay,
  * disabled, saying who manages it.
  */
 export function SecuritySettings() {

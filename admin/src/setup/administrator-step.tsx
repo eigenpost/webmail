@@ -1,17 +1,17 @@
 /**
- * The first administrator. On the mail server Imapio installed, a new mailbox with its password (typed
+ * The first administrator. On the mail server Eigenpost installed, a new mailbox with its password (typed
  * twice, as everywhere a password is chosen); on an existing server, signing in with a mailbox there.
  * Either way the person is signed in here once it's done. Where the server's shortest password is known,
  * the field says so and a shorter one is caught before it is sent.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { ApiError, setAccessToken, setupAdministrator } from '@imapio/api'
-import type { LoginResult } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { useSession } from '@imapio/session/use-session'
+import { ApiError, setAccessToken, setupAdministrator } from '@eigenpost/api'
+import type { LoginResult } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { useSession } from '@eigenpost/session/use-session'
 import { SetupActions, SetupShell } from '@/setup/setup-shell'
 import { isSetupOver, needsCode, setupErrorText } from '@/setup/setup-errors'
 import { isPattern } from '@/patterns'
@@ -85,7 +85,7 @@ export function AdministratorStep({
     }
     setBusy(false)
     if (result.status === 'two_factor_required') {
-      // The mailbox already had Imapio's two-factor: the sign-in screen asks for the code.
+      // The mailbox already had Eigenpost's two-factor: the sign-in screen asks for the code.
       setTwoFactorPending(result.pendingLoginToken)
       onDone(typed)
       return

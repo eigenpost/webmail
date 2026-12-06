@@ -3,10 +3,10 @@ import { useEffect, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionBanner } from '@/components/connection-banner'
-import { NoticeSlot, NotifyProvider } from '@imapio/ui/components/notice-host'
+import { NoticeSlot, NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { useConnection } from '@/context/connection-context'
 import { ConnectionProvider } from '@/context/connection-provider'
-import { useNotify, useUndoKey, type Notify, type UndoKey } from '@imapio/ui/lib/notify'
+import { useNotify, useUndoKey, type Notify, type UndoKey } from '@eigenpost/ui/lib/notify'
 
 let notify: Notify
 
@@ -198,9 +198,9 @@ describe('notify()', () => {
 
   it('shows the bottom message beside the connection banner', () => {
     function DownButton() {
-      const { setImapioDown } = useConnection()
+      const { setEigenpostDown } = useConnection()
       return (
-        <button type="button" onClick={() => setImapioDown(true)}>
+        <button type="button" onClick={() => setEigenpostDown(true)}>
           down
         </button>
       )

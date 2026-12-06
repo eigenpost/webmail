@@ -3,7 +3,7 @@
  * could run, submit or navigate; `buildCsp` then stops anything it missed from loading.
  *
  * Remote references (`http:`, `https:`, `//host`) in resource attributes, inline
- * styles, `<style>` blocks and `<link rel=stylesheet>` are moved into `data-imapio-*`
+ * styles, `<style>` blocks and `<link rel=stylesheet>` are moved into `data-eigenpost-*`
  * attributes and counted, unless `allowRemote` is set ("Load images"). `data:` is kept;
  * `cid:` is replaced by the embedded image's `data:` URL from `cidImages`, or left
  * blank. Any other reference (relative, `javascript:`, unknown schemes) is dropped.
@@ -27,10 +27,10 @@ export interface SanitizedMail {
 }
 
 /** Prefix of the attributes holding remote references while they are blocked. */
-const HELD = 'data-imapio-'
+const HELD = 'data-eigenpost-'
 
 /** Marks an embedded image that wasn't fetched: hidden, never a broken-image icon. */
-const MISSING = 'data-imapio-missing'
+const MISSING = 'data-eigenpost-missing'
 
 /** A transparent 1×1 GIF: a blocked remote image keeps its box but shows nothing. */
 const BLANK_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
@@ -205,7 +205,7 @@ function rewriteSrcset(value: string): { value: string | null; remote: boolean }
   return { value: kept.length > 0 ? kept.join(', ') : null, remote }
 }
 
-/** Moves `name` aside into `data-imapio-<name>` (or keeps it when remote is allowed). */
+/** Moves `name` aside into `data-eigenpost-<name>` (or keeps it when remote is allowed). */
 function holdRemote(node: Element, name: string, value: string) {
   active.blocked += 1
   if (active.allowRemote) return
@@ -343,7 +343,7 @@ function capInlineMaxWidth(css: string): string {
 }
 
 /** A blocked remote image becomes an empty box of its own size: no broken-image icon
- * and no alt text. Its `src`, `srcset` and `alt` stay in `data-imapio-*`. */
+ * and no alt text. Its `src`, `srcset` and `alt` stay in `data-eigenpost-*`. */
 function blankBlockedImage(node: Element) {
   if (active.allowRemote) return
   if (!node.hasAttribute(`${HELD}src`) && !node.hasAttribute(`${HELD}srcset`)) return
@@ -358,7 +358,7 @@ function blankBlockedImage(node: Element) {
 const purify = DOMPurify(window)
 
 purify.addHook('uponSanitizeAttribute', (_node, data) => {
-  // The sender's own `data-imapio-*` attributes are never trusted as ours.
+  // The sender's own `data-eigenpost-*` attributes are never trusted as ours.
   if (data.attrName.startsWith(HELD)) data.keepAttr = false
 })
 
@@ -418,7 +418,7 @@ const BASE_STYLE =
   // Mail that sets no font reads in a sans-serif, as in other mail apps, not the
   // browser's Times; the mail's own fonts still win (zero specificity).
   ':where(body){font-family:Arial,Helvetica,sans-serif}' +
-  // A quote from Imapio, Apple Mail and others (`type=cite`) gets the usual bar.
+  // A quote from Eigenpost, Apple Mail and others (`type=cite`) gets the usual bar.
   ':where(blockquote[type=cite]){margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex}' +
   ':where(body:not([bgcolor])){background-color:#fff}' +
   ':where(body:not([text])){color:#000}' +

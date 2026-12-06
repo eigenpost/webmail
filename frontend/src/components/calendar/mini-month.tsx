@@ -4,8 +4,8 @@
  */
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
-import { Button } from '@imapio/ui/components/button'
-import { cn } from '@imapio/ui/lib/utils'
+import { Button } from '@eigenpost/ui/components/button'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { useT } from '@/i18n'
 import { addDays, addMonths, dayKey, monthGrid, sameDay, startOfMonth, type DayKey } from '@/lib/calendar-dates'
 import { formatDayNumber, formatFullDay, formatMonthTitle, formatWeekdayLong, formatWeekdayNarrow } from '@/lib/calendar-format'

@@ -14,15 +14,15 @@ export {
   getAccessToken,
   setSessionRefreshHandlers,
   authorizedFetch,
-  setImapioReporter,
-  reportImapio,
+  setEigenpostReporter,
+  reportEigenpost,
   setConnectionReporter,
   refreshAccessToken,
   throwApiError,
   getSession,
   setRequestHooks,
 } from './core'
-export type { SessionRefreshHandlers, ImapioReporter, ConnectionReport, ConnectionReporter, RequestHooks } from './core'
+export type { SessionRefreshHandlers, EigenpostReporter, ConnectionReport, ConnectionReporter, RequestHooks } from './core'
 export {
   listFolders,
   createFolder,

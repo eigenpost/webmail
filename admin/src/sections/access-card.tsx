@@ -13,9 +13,9 @@
  */
 import { Fragment, useId, useState } from 'react'
 import { Link } from 'react-router'
-import { listProviders } from '@imapio/api'
-import type { AccessRule, AccessSetting, Setting } from '@imapio/api/types'
-import { Notice } from '@imapio/ui/components/notice'
+import { listProviders } from '@eigenpost/api'
+import type { AccessRule, AccessSetting, Setting } from '@eigenpost/api/types'
+import { Notice } from '@eigenpost/ui/components/notice'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { AnswerGroup, EntryField, EntryList, LeaveGuard, ListOption } from '@/sections/access-rows'

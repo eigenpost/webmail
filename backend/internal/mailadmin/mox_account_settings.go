@@ -10,7 +10,7 @@ import (
 
 // Settings of one account that mox otherwise leaves to the account itself:
 // its junk filter, the mail it refused, how long it keeps a record of sent
-// mail, and the addresses its mail is no longer sent to. Imapio's fork of mox
+// mail, and the addresses its mail is no longer sent to. Eigenpost's fork of mox
 // lets the administrator make the same calls for any account.
 
 // moxJunkFilter is mox's junk filter configuration, its word statistics'
@@ -83,7 +83,7 @@ func (m *Mox) SetKeepRejects(ctx context.Context, name string, keep bool) error 
 	return m.call(ctx, "AccountRejectsSave", []any{name, now.RejectsMailbox, keep}, nil)
 }
 
-// RefusedMailbox is the mailbox Imapio has mox keep copies of refused mail
+// RefusedMailbox is the mailbox Eigenpost has mox keep copies of refused mail
 // in, the name mox itself gives it.
 const RefusedMailbox = "Rejects"
 

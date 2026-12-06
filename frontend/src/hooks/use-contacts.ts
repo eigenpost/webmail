@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import { useOffline } from '@/context/connection-context'
 import { listContacts } from '@/lib/api'
-import type { Contact, Correspondent } from '@imapio/api/types'
+import type { Contact, Correspondent } from '@eigenpost/api/types'
 
 let request: Promise<Contact[]> | null = null
 const listeners = new Set<() => void>()

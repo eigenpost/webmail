@@ -2,7 +2,7 @@
  * whether the text reached the clipboard, for a screen that must know it was copied. */
 import { useContext } from 'react'
 import { NotifyContext } from '../lib/notify'
-import { t } from '@imapio/i18n'
+import { t } from '@eigenpost/i18n'
 
 export function useCopyText(): (text: string) => Promise<boolean> {
   const notify = useContext(NotifyContext)

@@ -5,8 +5,8 @@ import { SessionProvider } from '@/context/session-context'
 import { useSession } from '@/hooks/use-session'
 
 // The shared session asks the client directly.
-vi.mock('@imapio/api', async () => {
-  const actual = await vi.importActual<typeof import('@imapio/api')>('@imapio/api')
+vi.mock('@eigenpost/api', async () => {
+  const actual = await vi.importActual<typeof import('@eigenpost/api')>('@eigenpost/api')
   return {
     ...actual,
     getSession: vi.fn(),

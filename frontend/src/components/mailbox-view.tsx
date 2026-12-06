@@ -22,16 +22,16 @@ import type { ComposeMode } from '@/components/message-list/types'
 import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import { ConversationView } from '@/components/conversation-view'
-import { NoticeSlot } from '@imapio/ui/components/notice-host'
-import { Button } from '@imapio/ui/components/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
-import { Unavailable } from '@imapio/ui/components/unavailable'
-import { ResizeHandle } from '@imapio/ui/components/resize-handle'
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '@imapio/ui/components/sidebar'
-import { useTouch } from '@imapio/ui/hooks/use-touch'
+import { NoticeSlot } from '@eigenpost/ui/components/notice-host'
+import { Button } from '@eigenpost/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@eigenpost/ui/components/tooltip'
+import { Unavailable } from '@eigenpost/ui/components/unavailable'
+import { ResizeHandle } from '@eigenpost/ui/components/resize-handle'
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@eigenpost/ui/components/sidebar'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { useConnection, useMailConnection, useOfflineReason } from '@/context/connection-context'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'
@@ -50,7 +50,7 @@ import { loadDraft } from '@/lib/draft-loader'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { accountProvider } from '@/lib/provider-features'
 import { sameOpener } from '@/lib/compose-opener'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { carries, MESSAGES_DRAG_TYPE } from '@/lib/drag'
 import { accountAddress } from '@/lib/account-address'
 import { storeLastFolder } from '@/lib/last-folder'
@@ -62,7 +62,7 @@ import { takeReopenDrafts, useSaveBeforeUpdate } from '@/lib/update-drafts'
 import { rememberUidValidity } from '@/lib/opened-uidvalidity'
 import { openDraftComposeWindow, openMessageWindow, openNewComposeWindow, openPendingComposeWindow } from '@/lib/read-window'
 import { preferenceOf } from '@/lib/preferences'
-import type { AccountListItem } from '@imapio/api/types'
+import type { AccountListItem } from '@eigenpost/api/types'
 import { setInboxUnread } from '@/lib/tab-badge'
 import { useT } from '@/i18n'
 import {
@@ -558,8 +558,8 @@ function MailboxView({
   // Folders still missing are already being retried by `useFolders` (its success is what
   // cleared `mailDown`), so they aren't fetched twice. A list with the server's rows is left
   // to the live stream's own reload.
-  const { offline, imapioDown } = useConnection()
-  const cutOff = offline || imapioDown
+  const { offline, eigenpostDown } = useConnection()
+  const cutOff = offline || eigenpostDown
   const wasDown = useRef(mailDown || cutOff)
   const hadFolders = useRef(folders !== null)
   useEffect(() => {
@@ -1041,7 +1041,7 @@ function MailboxView({
     }
     // The window opens now, while the click still allows one; saving can take longer than that. Its
     // name is new each time, so it never finds a window already in use.
-    const pending = openPendingComposeWindow(`imapio-compose-${encodeURIComponent(accountId)}-moving-${Date.now()}`)
+    const pending = openPendingComposeWindow(`eigenpost-compose-${encodeURIComponent(accountId)}-moving-${Date.now()}`)
     if (pending === null) return
     void handle.flush().then((saved) => {
       const savedUid = handle.draftUid()

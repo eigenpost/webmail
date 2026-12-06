@@ -29,7 +29,7 @@ import type {
   CalendarPhoneLink,
   CalendarSubscription,
   CalendarSync,
-} from '@imapio/api/types'
+} from '@eigenpost/api/types'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,22 +38,22 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Button } from '@imapio/ui/components/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@eigenpost/ui/components/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@imapio/ui/components/dropdown-menu'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { Switch } from '@imapio/ui/components/switch'
-import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@imapio/ui/components/unavailable'
-import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
-import { useTouch } from '@imapio/ui/hooks/use-touch'
-import { useNotify } from '@imapio/ui/lib/notify'
+} from '@eigenpost/ui/components/dropdown-menu'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { Switch } from '@eigenpost/ui/components/switch'
+import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
+import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { ActionSheet } from '@/components/action-sheet'
 import { defaultCalendar } from '@/components/calendar/calendar-hooks'

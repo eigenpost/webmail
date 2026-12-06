@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The sign-in providers Imapio knows, in the order they are offered.
+// The sign-in providers Eigenpost knows, in the order they are offered.
 const (
 	ProviderGoogle    = "google"
 	ProviderMicrosoft = "microsoft"
@@ -16,7 +16,7 @@ const (
 
 var providerNames = []string{ProviderGoogle, ProviderMicrosoft}
 
-// Provider is the operator's registration of Imapio with one sign-in
+// Provider is the operator's registration of Eigenpost with one sign-in
 // provider.
 type Provider struct {
 	// Name is ProviderGoogle or ProviderMicrosoft.

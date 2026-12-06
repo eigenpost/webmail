@@ -12,14 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/provider"
 )
 
 // ProviderFlowCookie holds a provider sign-in in progress between start and
-// callback.
+// callback. A stored name kept from before the rename; the sealed flow is bound
+// to it too.
 const ProviderFlowCookie = "imapio_provider_flow"
 
 // providerFlowTTL is how long a person has at the provider before the
@@ -228,7 +229,7 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 	// An add, reauth or switch always stores a new grant, and Google gives a
 	// refresh token only with consent, so they ask for it. A sign-in doesn't:
 	// whether the consent screen shows then depends only on what the provider
-	// remembers, never on whether Imapio knows the address. A sign-in that
+	// remembers, never on whether Eigenpost knows the address. A sign-in that
 	// turns out to need a grant is asked again, with consent (refused).
 	flow.Consent = flow.Intent != intentSignIn
 	h.redirectToProvider(w, r, p, flow)

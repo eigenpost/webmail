@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/stalwarttest"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/stalwarttest"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // Pins what the client was written from, so a Stalwart upgrade that changes it fails here.
@@ -62,7 +62,7 @@ func TestHasAccountPower_Stalwart(t *testing.T) {
 }
 
 // What the security of invitations rests on, held against the real server: the
-// key Imapio is told to use can create a mailbox and do nothing that would let
+// key Eigenpost is told to use can create a mailbox and do nothing that would let
 // it take over another account, and a key that could is spotted.
 func TestInvitationKey_Stalwart(t *testing.T) {
 	server := stalwarttest.Start(t)

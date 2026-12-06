@@ -8,12 +8,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // LoginRequest is what a person signs in with: an address and a
@@ -219,7 +219,7 @@ type Service interface {
 
 	// ChangeMailPassword stores password for accountID after an IMAP login
 	// with the account's stored servers and username accepts it, for when
-	// the mailbox password was changed outside Imapio. A refused password
+	// the mailbox password was changed outside Eigenpost. A refused password
 	// is ErrInvalidCredentials, a server that can't be reached an
 	// *imap.ErrUnavailable, an account userID doesn't own
 	// ErrMailAccountNotFound, and a sixth refused password for the account
@@ -271,7 +271,7 @@ type Service interface {
 	// error is returned as it is. ErrNotAdministrator unless adminID is one.
 	TestSystemMail(ctx context.Context, adminID string, mailer SystemMailer) error
 
-	// ListUsers returns everyone with an Imapio sign-in, administrators
+	// ListUsers returns everyone with an Eigenpost sign-in, administrators
 	// first, then by address; ErrNotAdministrator unless adminUserID is one.
 	ListUsers(ctx context.Context, adminUserID string) ([]UserSummary, error)
 
@@ -300,10 +300,10 @@ type Service interface {
 	// to change passwords.
 	PasswordChangeSupported(ctx context.Context, userID string) (bool, error)
 
-	// PasswordChangedAt returns when the password last changed through Imapio, nil for no record.
+	// PasswordChangedAt returns when the password last changed through Eigenpost, nil for no record.
 	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
 
-	// HasPassword reports whether the User has an Imapio password: false
+	// HasPassword reports whether the User has an Eigenpost password: false
 	// when their primary account signs in through Google or Microsoft.
 	// Changing, resetting and recovering a password are then ErrNoPassword.
 	HasPassword(ctx context.Context, userID string) (bool, error)
@@ -347,7 +347,7 @@ type Service interface {
 	Verify(ctx context.Context, userID string, req VerifyRequest) (string, error)
 
 	// RecoveryAddress returns the person's recovery address, confirmed and
-	// waiting, masked. ErrSystemMailOff when Imapio can't send mail.
+	// waiting, masked. ErrSystemMailOff when Eigenpost can't send mail.
 	RecoveryAddress(ctx context.Context, userID string) (RecoveryAddressState, error)
 	// ChangeRecoveryAddress mails a confirmation link to address, given a
 	// grant in proof. The old address keeps working until the link is used.
@@ -496,7 +496,7 @@ type service struct {
 	bundledSieve bool
 	signInAt     SignInAtFinder
 	signInAlso   SignInAlsoFinder
-	// mailer sends Imapio's own mail; webmailFor gives its links' address.
+	// mailer sends Eigenpost's own mail; webmailFor gives its links' address.
 	mailer     SystemMailer
 	webmailFor WebmailFinder
 	// brandLanguage gives an address's brand language for system mail; nil means none.
@@ -635,7 +635,7 @@ type ServerResolver interface {
 // DialPolicy returns the dialer for a connection to host: nil to dial
 // directly (a host the operator configured), or a guarded dialer that
 // refuses private addresses (every other host, so a sign-in can't make
-// Imapio dial into its own network).
+// Eigenpost dial into its own network).
 type DialPolicy func(host string) imap.DialFunc
 
 // WithServerResolver sets how Login finds the servers for an address.

@@ -2,12 +2,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, addHoldRule, listDomains, listHoldRules, listMailboxes, listQueue, listQueueHistory, queueAction, removeQueued, retryQueued } from '@imapio/api'
-import type { QueuedMessage } from '@imapio/api/types'
+import { ApiError, addHoldRule, listDomains, listHoldRules, listMailboxes, listQueue, listQueueHistory, queueAction, removeQueued, retryQueued } from '@eigenpost/api'
+import type { QueuedMessage } from '@eigenpost/api/types'
 import { domain, pageLocation, renderPage } from '@/test-render'
 import { OutgoingSection } from '@/sections/outgoing-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 function queued(id: string, to: string, rest: Partial<QueuedMessage> = {}): QueuedMessage {
   return {

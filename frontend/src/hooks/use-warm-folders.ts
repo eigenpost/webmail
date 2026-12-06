@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { Folder } from '@imapio/api/types'
+import type { Folder } from '@eigenpost/api/types'
 import { cancelWarmFolders, warmFolders } from '@/lib/mail-cache/warm-folders'
 
 /** Reads the open account's main folders ahead once its folders are known.

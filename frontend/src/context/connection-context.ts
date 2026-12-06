@@ -4,7 +4,7 @@
  * - `offline`: `navigator.onLine` and the window `online`/`offline` events, or a session
  *   opened from the offline record: `navigator.onLine` can say online on a network that
  *   reaches nothing, and the app is then just as cut off.
- * - `imapioDown`: reported by the api layer and the event stream (`setImapioReporter`).
+ * - `eigenpostDown`: reported by the api layer and the event stream (`setEigenpostReporter`).
  * - `mailDown`: belongs to the shown account. Only the account-keyed
  *   `MailConnectionProvider` sets it (`useMailConnection().setMailDown`); it
  *   resets to false when that provider unmounts (account switch, leaving the mailbox),
@@ -17,20 +17,20 @@ export type BannerText = "You're offline" | 'Server not responding'
 
 export interface ConnectionInputs {
   offline: boolean
-  imapioDown: boolean
+  eigenpostDown: boolean
   mailDown: boolean
 }
 
 /** Offline wins; else either kind of down; else no banner. */
-export function bannerText({ offline, imapioDown, mailDown }: ConnectionInputs): BannerText | null {
+export function bannerText({ offline, eigenpostDown, mailDown }: ConnectionInputs): BannerText | null {
   if (offline) return "You're offline"
-  if (imapioDown || mailDown) return 'Server not responding'
+  if (eigenpostDown || mailDown) return 'Server not responding'
   return null
 }
 
 export interface AppConnectionValue extends ConnectionInputs {
   /** Stable across renders. */
-  setImapioDown: (down: boolean) => void
+  setEigenpostDown: (down: boolean) => void
   /** Stable across renders. Use `useMailConnection` instead, which scopes it. */
   setMailDown: (down: boolean) => void
 }
@@ -46,7 +46,7 @@ export const MailConnectionContext = createContext<MailConnectionValue | null>(n
 
 export interface ConnectionValue extends ConnectionInputs {
   banner: BannerText | null
-  setImapioDown: (down: boolean) => void
+  setEigenpostDown: (down: boolean) => void
 }
 
 export function useAppConnection(): AppConnectionValue {
@@ -59,8 +59,8 @@ export function useAppConnection(): AppConnectionValue {
 
 /** All three inputs and the derived banner. `mailDown` is false with no mailbox mounted. */
 export function useConnection(): ConnectionValue {
-  const { offline, imapioDown, mailDown, setImapioDown } = useAppConnection()
-  return { offline, imapioDown, mailDown, banner: bannerText({ offline, imapioDown, mailDown }), setImapioDown }
+  const { offline, eigenpostDown, mailDown, setEigenpostDown } = useAppConnection()
+  return { offline, eigenpostDown, mailDown, banner: bannerText({ offline, eigenpostDown, mailDown }), setEigenpostDown }
 }
 
 /** The shown account's mail-server state. Only inside `MailConnectionProvider`. */

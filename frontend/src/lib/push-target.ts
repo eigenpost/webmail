@@ -10,13 +10,13 @@ export interface PushTarget {
   uidValidity?: number
 }
 
-const DATABASE = 'imapio-push'
+export const PUSH_DATABASE = 'imapio-push' // Stored name, kept from before the rename.
 const STORE = 'open'
 const KEY = 'open'
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 1)
+    const request = indexedDB.open(PUSH_DATABASE, 1)
     request.onupgradeneeded = () => {
       request.result.createObjectStore(STORE)
     }

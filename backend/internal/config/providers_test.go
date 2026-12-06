@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// writeProviderConfig writes yaml as imapio.yaml in a new directory, with the named
+// writeProviderConfig writes yaml as eigenpost.yaml in a new directory, with the named
 // files beside it, and returns its path.
 func writeProviderConfig(t *testing.T, yaml string, files map[string]string) string {
 	t.Helper()
@@ -18,7 +18,7 @@ func writeProviderConfig(t *testing.T, yaml string, files map[string]string) str
 			t.Fatal(err)
 		}
 	}
-	path := filepath.Join(dir, "imapio.yaml")
+	path := filepath.Join(dir, "eigenpost.yaml")
 	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}

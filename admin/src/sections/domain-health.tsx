@@ -5,13 +5,13 @@
  * how its area's check went.
  */
 import { useCallback, type ReactNode } from 'react'
-import { getDomainRecords } from '@imapio/api'
-import type { DomainCheck } from '@imapio/api/types'
+import { getDomainRecords } from '@eigenpost/api'
+import type { DomainCheck } from '@eigenpost/api/types'
 import { REQUIRED, failing, type CheckState } from '@/sections/domain-checks'
-import { Button } from '@imapio/ui/components/button'
-import { Notice } from '@imapio/ui/components/notice'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { cn } from '@imapio/ui/lib/utils'
+import { Button } from '@eigenpost/ui/components/button'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { CopyButton, Disclosure, SectionHeading, StatusBadge, type StatusTone } from '@/sections/admin-shared'
 import { parseRecordLine, type RecordLine } from '@/dns-record'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
@@ -48,7 +48,7 @@ const RECORD_AREAS = new Set(['mx', 'spf', 'dkim', 'dmarc', 'host_tls_rpt', 'dom
 // The mail server words a missing record this way; anything else is a record that is there but wrong.
 const MISSING = /no such host|no .*record|not found|nxdomain|not configured/i
 
-/** One line in Imapio's words for what is wrong with an area, from the server's own text. */
+/** One line in Eigenpost's words for what is wrong with an area, from the server's own text. */
 function problemLine(check: DomainCheck, t: Translate): string {
   const name = areaName(check.area, t)
   if (!failing(check)) return t('admin.health.warning', { area: name })

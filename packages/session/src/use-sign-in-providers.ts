@@ -7,8 +7,8 @@
  * aborts the older question, so a late answer never lands on a different address.
  */
 import { useEffect, useState } from 'react'
-import { getAuthOptions, matchProvider } from '@imapio/api'
-import type { AuthOptions, SignInProvider } from '@imapio/api/types'
+import { getAuthOptions, matchProvider } from '@eigenpost/api'
+import type { AuthOptions, SignInProvider } from '@eigenpost/api/types'
 import { knownDomainProvider, looksLikeAddress } from './provider-sign-in'
 
 const MATCH_DELAY_MS = 400

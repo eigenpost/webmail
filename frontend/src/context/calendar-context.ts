@@ -4,14 +4,14 @@
  * so the sheet, the expanded page, the reminders and Settings share one copy.
  */
 import { createContext, useContext } from 'react'
-import type { CalendarOwner } from '@imapio/api'
+import type { CalendarOwner } from '@eigenpost/api'
 import type {
   Calendar,
   CalendarLink,
   CalendarSubscription,
   CalendarSync,
   CalendarUnavailableReason,
-} from '@imapio/api/types'
+} from '@eigenpost/api/types'
 import type { SourceEvent, SourceKind } from '@/lib/calendar-dates'
 
 /** Where calendars come from: a mail account, a calendar account linked without mail, or a

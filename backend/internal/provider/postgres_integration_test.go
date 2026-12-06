@@ -11,17 +11,17 @@ import (
 	"os"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // A registration kept in Postgres with its secret sealed, read back by a new
 // store as after a restart.
 func TestPostgresSettings_Integration(t *testing.T) {
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("IMAPIO_TEST_DATABASE_URL not set")
+		t.Skip("EIGENPOST_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, dbURL)

@@ -3,7 +3,7 @@
  * person's clock. Built on the same `formatLocale` and `timeOptions`, so a time reads the same in the
  * calendar as in the message list.
  */
-import { formatLocale, timeOptions, type Clock } from '@imapio/i18n/format-date'
+import { formatLocale, timeOptions, type Clock } from '@eigenpost/i18n/format-date'
 
 const formatters = new Map<string, Intl.DateTimeFormat>()
 

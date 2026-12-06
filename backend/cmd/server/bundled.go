@@ -8,15 +8,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/publicaddr"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/publicaddr"
 )
 
-// bundledServer is the mail server installed beside Imapio, when the operator
+// bundledServer is the mail server installed beside Eigenpost, when the operator
 // file names one.
 type bundledServer struct {
 	config config.Bundled
@@ -74,7 +74,7 @@ func (b *bundledServer) firstRefresh(resolver *discovery.Resolver, logger *slog.
 }
 
 // keepHistory has every mailbox on the bundled server keep its delivery
-// history, for those that keep none, such as mailboxes made before Imapio
+// history, for those that keep none, such as mailboxes made before Eigenpost
 // did this or outside it. A failure is only logged: the history is missing
 // meanwhile, and the next start tries again.
 func (b *bundledServer) keepHistory(ctx context.Context, logger *slog.Logger) {

@@ -25,7 +25,7 @@ func TestEngine_Integration_RecreatedFolderRefusesStaleUIDValidity(t *testing.T)
 	s1 := connectIntegrationSession(ctx, t)
 	s2 := connectIntegrationSession(ctx, t)
 
-	folder := fmt.Sprintf("imapio-uidvalidity-%d", time.Now().UnixNano())
+	folder := fmt.Sprintf("eigenpost-uidvalidity-%d", time.Now().UnixNano())
 	raw := func(s *Session, what string, fn func(c *imapclient.Client) error) {
 		t.Helper()
 		if err := s.runCommand(ctx, fn); err != nil {

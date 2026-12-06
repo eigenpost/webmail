@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/imapio/webmail/backend/internal/conversation"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/conversation"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // MailReader is all of the mail engine this package can reach: reading, and

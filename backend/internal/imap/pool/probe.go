@@ -8,7 +8,7 @@ import (
 
 	goimap "github.com/emersion/go-imap/v2"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // Probes: a NOOP that tells whether an
@@ -34,7 +34,7 @@ import (
 //     unreachable (health.go admitLocked): its prober is its way back.
 
 // ErrProbeSkipped is returned, wrapping the reason, by a Probe that did not
-// check the server for a reason on Imapio's side: the pool is closed
+// check the server for a reason on Eigenpost's side: the pool is closed
 // (wraps ErrClosed), MaxTotal is reached, or another probe of the account
 // is running. A skipped probe leaves the account's health as it was.
 var ErrProbeSkipped = errors.New("imap pool: probe skipped")

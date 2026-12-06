@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // domainVectors are the contract's for a domain's lists: own (serves

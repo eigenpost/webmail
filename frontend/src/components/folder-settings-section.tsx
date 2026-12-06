@@ -52,7 +52,7 @@
  */
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { MoreHorizontalIcon } from 'lucide-react'
-import { Button } from '@imapio/ui/components/button'
+import { Button } from '@eigenpost/ui/components/button'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { ActionSheet } from '@/components/action-sheet'
 import {
@@ -64,13 +64,13 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@imapio/ui/components/dropdown-menu'
+} from '@eigenpost/ui/components/dropdown-menu'
 import { folderLabel, folderMenuGroups, isSystemFolder, useFolderDialogs } from '@/components/folder-dialogs'
-import { Label } from '@imapio/ui/components/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { Switch } from '@imapio/ui/components/switch'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { Label } from '@eigenpost/ui/components/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { Switch } from '@eigenpost/ui/components/switch'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolderActions } from '@/hooks/use-folder-actions'
 import { useFolders } from '@/hooks/use-folders'
@@ -78,8 +78,8 @@ import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
 import { formatMessages } from '@/lib/format-count'
-import type { AccountListItem } from '@imapio/api/types'
-import { useTouch } from '@imapio/ui/hooks/use-touch'
+import type { AccountListItem } from '@eigenpost/api/types'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useT } from '@/i18n'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment

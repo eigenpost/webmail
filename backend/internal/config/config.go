@@ -30,7 +30,7 @@ const (
 	NoTLS    TLSMode = "none"
 )
 
-// UsernameForm is what Imapio logs in to the mail server with: the full
+// UsernameForm is what Eigenpost logs in to the mail server with: the full
 // address ("email") or its local part ("localpart").
 type UsernameForm string
 
@@ -70,7 +70,7 @@ type Server struct {
 	Manage *Manage
 	// Brand is this domain's look, nil for the default.
 	Brand *Brand
-	// Contacts is the mail server's address book, nil when Imapio keeps contacts itself.
+	// Contacts is the mail server's address book, nil when Eigenpost keeps contacts itself.
 	Contacts *Contacts
 	// Calendars is the mail server's CalDAV server, nil when the configuration names none:
 	// the account's calendar server is then looked for.
@@ -82,7 +82,7 @@ type Server struct {
 // AdapterStalwart is the only kind of mail server adapter so far.
 const AdapterStalwart = "stalwart"
 
-// Manage says how Imapio reaches a mail server's account features.
+// Manage says how Eigenpost reaches a mail server's account features.
 type Manage struct {
 	// Type is the kind of server, which picks the adapter.
 	Type string
@@ -92,7 +92,7 @@ type Manage struct {
 	Invitations bool
 }
 
-// SystemMail is the mailbox Imapio's own mail is sent from. Its password is in
+// SystemMail is the mailbox Eigenpost's own mail is sent from. Its password is in
 // the environment, never in this file. An empty Username sends without signing in.
 type SystemMail struct {
 	From     string
@@ -151,7 +151,7 @@ type Config struct {
 	externalAccounts ExternalAccounts
 	// providers holds the configured sign-in providers by name.
 	providers map[string]*Provider
-	// bundled is the mail server installed beside Imapio, nil for none.
+	// bundled is the mail server installed beside Eigenpost, nil for none.
 	bundled *Bundled
 	// adminHosts are the admin app's hosts, none for no admin app.
 	adminHosts []string
@@ -537,7 +537,7 @@ func (c *Config) SignInDomainAllowed(domain string) bool {
 	return c.signInList().domainAllowed(strings.ToLower(strings.TrimSpace(domain)))
 }
 
-// SystemMailbox returns the mailbox Imapio's own mail is sent from, or false.
+// SystemMailbox returns the mailbox Eigenpost's own mail is sent from, or false.
 func (c *Config) SystemMailbox() (SystemMail, bool) {
 	if o := c.overrides(); o.SystemMail != nil {
 		return *o.SystemMail, true
@@ -953,7 +953,7 @@ type rawContacts struct {
 	URL  yString `yaml:"url"`
 }
 
-// ContactsCardDAV is the only kind of address book Imapio reads so far.
+// ContactsCardDAV is the only kind of address book Eigenpost reads so far.
 const ContactsCardDAV = "carddav"
 
 func buildContacts(key string, r *rawContacts) (*Contacts, error) {

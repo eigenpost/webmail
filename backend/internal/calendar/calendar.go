@@ -1,6 +1,6 @@
 // Package calendar is a person's calendars, kept on their mail server and read over CalDAV.
-// Imapio stores nothing about events: every call is a live CalDAV operation. Each event is
-// held as its whole iCalendar object, so properties Imapio doesn't show survive an edit.
+// Eigenpost stores nothing about events: every call is a live CalDAV operation. Each event is
+// held as its whole iCalendar object, so properties Eigenpost doesn't show survive an edit.
 package calendar
 
 import (
@@ -14,7 +14,7 @@ var (
 	// ErrNoServer reports an account without a calendar server.
 	ErrNoServer = errors.New("calendar: no calendar server")
 	// ErrUnavailable reports a calendar server that can't be reached or answered in a way
-	// Imapio can't use.
+	// Eigenpost can't use.
 	ErrUnavailable = errors.New("calendar: the calendar server can't be reached")
 	// ErrNotFound reports a calendar or event that isn't there.
 	ErrNotFound = errors.New("calendar: not found")
@@ -28,7 +28,7 @@ var (
 	ErrManagedElsewhere = errors.New("calendar: the provider manages this account's calendars")
 	// ErrAccessNeeded reports a provider account whose grant doesn't reach its calendars.
 	ErrAccessNeeded = errors.New("calendar: calendar access wasn't allowed")
-	// ErrProviderUnsupported reports a provider whose calendars Imapio can't reach.
+	// ErrProviderUnsupported reports a provider whose calendars Eigenpost can't reach.
 	ErrProviderUnsupported = errors.New("calendar: this provider's calendars aren't supported")
 	// ErrLinkNeedsPassword reports a linked account whose stored password stopped working:
 	// it isn't sent again until a new one is entered.
@@ -103,7 +103,7 @@ type Event struct {
 }
 
 // Repeat is how an event repeats: a frequency and interval with at most one of Until and
-// Count, or Custom for a rule Imapio can't edit.
+// Count, or Custom for a rule Eigenpost can't edit.
 type Repeat struct {
 	Freq     string `json:"freq,omitempty"`
 	Interval int    `json:"interval,omitempty"`

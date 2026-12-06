@@ -16,9 +16,9 @@ import (
 
 func integrationClients(t *testing.T) *PostgresClients {
 	t.Helper()
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to run against a migrated PostgreSQL database")
+		t.Skip("set EIGENPOST_TEST_DATABASE_URL to run against a migrated PostgreSQL database")
 	}
 	pool, err := pgxpool.New(context.Background(), dbURL)
 	if err != nil {

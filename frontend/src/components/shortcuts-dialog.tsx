@@ -4,7 +4,7 @@
  * "Keyboard shortcuts" in the user menu open it.
  */
 import { Fragment, useCallback, useState, type ReactNode } from 'react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
 import { ShortcutsContext } from '@/context/shortcuts-context'
 import { useT, type TranslationKey } from '@/i18n'
 

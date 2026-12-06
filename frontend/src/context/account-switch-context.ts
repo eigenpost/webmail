@@ -4,7 +4,7 @@
  * immediate. Either way the session's `setActiveAccountId` records the tab's account.
  */
 import { createContext, useContext, useEffect } from 'react'
-import type { AccountListItem } from '@imapio/api/types'
+import type { AccountListItem } from '@eigenpost/api/types'
 import { useSession } from '@/hooks/use-session'
 
 /** Render as the provider: `<AccountSwitchContext value={requestAccountSwitch}>`. */

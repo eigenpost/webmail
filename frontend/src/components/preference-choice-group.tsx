@@ -16,11 +16,11 @@
  * into view: a new text size moves everything under the pointer.
  */
 import { useId, type ReactNode } from 'react'
-import { Button } from '@imapio/ui/components/button'
+import { Button } from '@eigenpost/ui/components/button'
 import { usePreferences } from '@/context/preferences-context'
 import type { Choice } from '@/lib/preference-choices'
 import { preferenceOf, type PreferenceField } from '@/lib/preferences'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 /** Container widths (rem) below which a group stacks, each with its literal class so
  * Tailwind generates it. */

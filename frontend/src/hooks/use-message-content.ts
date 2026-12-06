@@ -24,7 +24,7 @@ import {
   viewableType,
 } from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
-import { formatFullDate } from '@imapio/i18n/format-date'
+import { formatFullDate } from '@eigenpost/i18n/format-date'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
@@ -50,9 +50,9 @@ import type {
   MessagePart,
   MessageStructure,
   OriginAction,
-} from '@imapio/api/types'
+} from '@eigenpost/api/types'
 import { rowKey } from '@/components/message-list/list-state'
-import type { NotifyInput } from '@imapio/ui/lib/notify'
+import type { NotifyInput } from '@eigenpost/ui/lib/notify'
 import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
 import { useContacts } from '@/hooks/use-contacts'
 import { senderAddress } from '@/lib/sender-address'
@@ -511,7 +511,7 @@ export function useMessageContent({
     }
   }
 
-  /** Opens one attachment in a new tab when its type can't run as Imapio, else saves
+  /** Opens one attachment in a new tab when its type can't run as Eigenpost, else saves
    * it. The tab opens on the click (no pop-up block) and is pointed at
    * a `blob:` carrying the safe type, never the part's own. */
   async function openAttachment(part: MessagePart) {

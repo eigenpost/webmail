@@ -16,7 +16,7 @@ import (
 	"github.com/emersion/go-webdav/caldav"
 )
 
-// Methods of the calendar messages Imapio acts on (iMIP, RFC 6047), as the API names them.
+// Methods of the calendar messages Eigenpost acts on (iMIP, RFC 6047), as the API names them.
 const (
 	MethodRequest = "request"
 	MethodReply   = "reply"
@@ -80,7 +80,7 @@ type Notice struct {
 }
 
 // ParseIMIP reads a calendar part. It returns nil without an error when the part isn't one
-// Imapio acts on: no METHOD, another method (PUBLISH, COUNTER and so on), or no event.
+// Eigenpost acts on: no METHOD, another method (PUBLISH, COUNTER and so on), or no event.
 // from is the message's sender.
 func ParseIMIP(r io.Reader, from string) (*IMIP, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxIMIPBytes+1))
@@ -1031,9 +1031,9 @@ func one(n Notice, err error) ([]Notice, error) {
 	return []Notice{n}, nil
 }
 
-// Imapio mails invitations and answers itself, so they work on any CalDAV server. A server
+// Eigenpost mails invitations and answers itself, so they work on any CalDAV server. A server
 // that also schedules on its own (RFC 6638) would send each a second time and raise the
-// event's sequence, so the guest's copy of Imapio's mail reads as outdated. SCHEDULE-AGENT=CLIENT
+// event's sequence, so the guest's copy of Eigenpost's mail reads as outdated. SCHEDULE-AGENT=CLIENT
 // on the organiser and every guest tells it the client does the scheduling.
 const scheduleAgent = "SCHEDULE-AGENT"
 

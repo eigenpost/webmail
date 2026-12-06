@@ -18,25 +18,25 @@
  */
 import { useId, useState, type FormEvent } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
-import { ProviderButton, ProviderButtons } from '@imapio/session/provider-buttons'
-import { Button } from '@imapio/ui/components/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
+import { ProviderButton, ProviderButtons } from '@eigenpost/session/provider-buttons'
+import { Button } from '@eigenpost/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@eigenpost/ui/components/collapsible'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@imapio/ui/components/dialog'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
-import { useProviderMatch, useSignInProviders } from '@imapio/session/use-sign-in-providers'
-import { startProviderFlow } from '@imapio/session/provider-sign-in'
+} from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { useProviderMatch, useSignInProviders } from '@eigenpost/session/use-sign-in-providers'
+import { startProviderFlow } from '@eigenpost/session/provider-sign-in'
 import { addAccount, addAccountByEmail, ApiError } from '@/lib/api'
 import { addAccountReason, externalAccountOffText } from '@/lib/external-accounts'
-import type { AccountConfigRequest, AccountListItem } from '@imapio/api/types'
+import type { AccountConfigRequest, AccountListItem } from '@eigenpost/api/types'
 import { t, useT } from '@/i18n'
 
 export interface AddAccountDialogProps {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 func testConfig(t *testing.T) *config.Config {
@@ -20,7 +20,7 @@ func testConfig(t *testing.T) *config.Config {
 	if err := os.WriteFile(filepath.Join(dir, "logo.svg"), []byte(logo), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "imapio.yaml")
+	path := filepath.Join(dir, "eigenpost.yaml")
 	yaml := `
 servers:
   - domains: ["example.org"]
@@ -61,7 +61,7 @@ func TestBrandScript(t *testing.T) {
 		t.Errorf("Cache-Control = %q", got)
 	}
 	other := get(h, "mail.example.net", "/brand.js").Body.String()
-	if !strings.Contains(other, "window.imapioHostBrand=null;") || strings.Contains(other, "Example") {
+	if !strings.Contains(other, "window.eigenpostHostBrand=null;") || strings.Contains(other, "Example") {
 		t.Errorf("other host learned something: %s", other)
 	}
 }
@@ -129,7 +129,7 @@ globalThis.document = {
   querySelector: () => link,
 };
 require('vm').runInThisContext(require('fs').readFileSync(process.argv[2], 'utf8'));
-console.log(JSON.stringify({brand: window.imapioBrand, title: document.title, stored: store.has('imapio-brand') ? store.get('imapio-brand') : null, icon: link.href, css}));
+console.log(JSON.stringify({brand: window.eigenpostBrand, title: document.title, stored: store.has('imapio-brand') ? store.get('imapio-brand') : null, icon: link.href, css}));
 `
 
 // runBrandScript runs the script served at host in Node, with stored as the
@@ -170,7 +170,7 @@ func runBrandScript(t *testing.T, h http.Handler, host, stored string) pageResul
 // reads it first and falls back on the address's brand.
 func TestBrandScriptPrefersStored(t *testing.T) {
 	body := get(Handler(testConfig(t), ""), "mail.example.org", "/brand.js").Body.String()
-	if !strings.Contains(body, "localStorage.getItem('imapio-brand')") || !strings.Contains(body, "if(b==null)b=window.imapioHostBrand;") {
+	if !strings.Contains(body, "localStorage.getItem('imapio-brand')") || !strings.Contains(body, "if(b==null)b=window.eigenpostHostBrand;") {
 		t.Errorf("the stored brand isn't read before the address's:\n%s", body)
 	}
 	if strings.Contains(body, "setItem") || strings.Contains(body, "removeItem") {
@@ -198,7 +198,7 @@ func TestBrandScriptVectors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			res := runBrandScript(t, h, tc.host, tc.stored)
 			switch {
-			case tc.want == "" && (res.Brand != nil || res.Title != "Imapio"):
+			case tc.want == "" && (res.Brand != nil || res.Title != "Eigenpost"):
 				t.Errorf("shown %+v, title %q; want the default look", res.Brand, res.Title)
 			case tc.want != "" && (res.Brand == nil || res.Brand.Name != tc.want || res.Title != tc.want):
 				t.Errorf("shown %+v, title %q; want %q", res.Brand, res.Title, tc.want)
@@ -215,7 +215,7 @@ func TestBrandScriptVectors(t *testing.T) {
 }
 
 // TestBrandScriptTabIcon: the tab shows the brand's favicon, else its app
-// icon, else Imapio's; never the wide logo. Each mode's surfaces go under that
+// icon, else Eigenpost's; never the wide logo. Each mode's surfaces go under that
 // mode's selector.
 func TestBrandScriptTabIcon(t *testing.T) {
 	h := Handler(testConfig(t), "")

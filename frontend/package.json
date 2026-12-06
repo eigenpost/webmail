@@ -8,17 +8,17 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint && pnpm --filter '@imapio/*' lint",
+    "lint": "oxlint && pnpm --filter '@eigenpost/*' lint",
     "preview": "vite preview",
     "test": "vitest run",
     "i18n:check": "node scripts/i18n-check.ts",
-    "typecheck:packages": "pnpm --filter '@imapio/*' typecheck"
+    "typecheck:packages": "pnpm --filter '@eigenpost/*' typecheck"
   },
   "dependencies": {
-    "@imapio/api": "workspace:*",
-    "@imapio/i18n": "workspace:*",
-    "@imapio/session": "workspace:*",
-    "@imapio/ui": "workspace:*",
+    "@eigenpost/api": "workspace:*",
+    "@eigenpost/i18n": "workspace:*",
+    "@eigenpost/session": "workspace:*",
+    "@eigenpost/ui": "workspace:*",
     "@base-ui/react": "^1.6.0",
     "@tailwindcss/vite": "^4.3.3",
     "@tiptap/pm": "3.32.0",

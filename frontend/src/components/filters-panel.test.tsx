@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FiltersPanel } from '@/components/filters-panel'
 import { ApiError } from '@/lib/api'
-import type { FiltersResponse, Folder, Rule } from '@imapio/api/types'
+import type { FiltersResponse, Folder, Rule } from '@eigenpost/api/types'
 import type { UseFiltersResult } from '@/hooks/use-filters'
 import type { UseFoldersResult } from '@/hooks/use-folders'
 import type { UseSieveScriptsResult } from '@/hooks/use-sieve-scripts'
@@ -225,21 +225,21 @@ describe('FiltersPanel', () => {
       await waitFor(() => expect(filters.save).toHaveBeenCalledWith([news]))
     })
 
-    it("says when another script runs instead, and Use Imapio's filters activates Imapio's", async () => {
+    it("says when another script runs instead, and Use Eigenpost's filters activates Eigenpost's", async () => {
       const filters = filtersResult({ rules: [news], active: false, otherActive: 'other' })
       mockedUseFilters.mockReturnValue(filters)
 
       render(<FiltersPanel accountId="test" />)
 
-      expect(screen.getByRole('alert')).toHaveTextContent("Imapio's filters aren't running: other is active")
-      fireEvent.click(screen.getByRole('button', { name: "Use Imapio's filters" }))
+      expect(screen.getByRole('alert')).toHaveTextContent("Eigenpost's filters aren't running: other is active")
+      fireEvent.click(screen.getByRole('button', { name: "Use Eigenpost's filters" }))
 
       await waitFor(() => expect(filters.activate).toHaveBeenCalled())
     })
   })
 
   describe('other filter scripts', () => {
-    it("lists the other scripts, without Imapio's own, with an active badge", () => {
+    it("lists the other scripts, without Eigenpost's own, with an active badge", () => {
       mockedUseSieveScripts.mockReturnValue(
         scriptsResult({
           scripts: [

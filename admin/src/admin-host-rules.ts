@@ -5,16 +5,16 @@
  * that name the address it was about.
  */
 import { useEffect, useState } from 'react'
-import { ApiError, checkAdminHosts } from '@imapio/api'
-import type { AdminHostCheck } from '@imapio/api/types'
+import { ApiError, checkAdminHosts } from '@eigenpost/api'
+import type { AdminHostCheck } from '@eigenpost/api/types'
 import { currentHost, isAdminHost, isHostName, isIPv4, isIPv6, isPrivateName } from '@/patterns'
 import { t as translate } from '@/i18n'
 
 /** What decides which hosts can be admin hosts here. */
 export interface HostRules {
-  /** Imapio runs the mail server: its web server takes names only. */
+  /** Eigenpost runs the mail server: its web server takes names only. */
   bundled: boolean
-  /** Hosts the webmail answers on (its address's, and the mail host setup runs on beside Imapio's own server). */
+  /** Hosts the webmail answers on (its address's, and the mail host setup runs on beside Eigenpost's own server). */
   webmailHosts: readonly string[]
 }
 
@@ -40,7 +40,7 @@ function hereCanBeAdminHost(rules: HostRules): boolean {
 
 /**
  * The hosts to start setup with: those already set, else `admin.<domain>`, and the host in use when it
- * can be one. Beside the mail server Imapio installed, setup runs on the mail host, which is the
+ * can be one. Beside the mail server Eigenpost installed, setup runs on the mail host, which is the
  * webmail's: it is never added there.
  */
 export function startingHosts(existing: readonly string[], domain: string, rules: HostRules): string[] {

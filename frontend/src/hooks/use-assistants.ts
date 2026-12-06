@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, listAssistants } from '@/lib/api'
-import type { AssistantConnection, AssistantList } from '@imapio/api/types'
+import type { AssistantConnection, AssistantList } from '@eigenpost/api/types'
 
 export interface UseAssistantsResult {
   data: AssistantList | null

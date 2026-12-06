@@ -7,8 +7,8 @@
  * so the app falls back to the primary account instead of failing to open.
  */
 
-const TAB_KEY = 'imapio-tab-account'
-const LAST_KEY = 'imapio-last-account'
+const TAB_KEY = 'imapio-tab-account' // Stored name, kept from before the rename.
+const LAST_KEY = 'imapio-last-account' // Stored name, kept from before the rename.
 
 function read(storage: () => Storage, key: string): string | null {
   try {

@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/compose"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/compose"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // NewDraftHandlers builds the http.Handler serving the draft endpoints.

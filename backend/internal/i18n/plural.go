@@ -11,7 +11,7 @@ const (
 )
 
 // pluralRule picks a category for a whole number n >= 0. Only whole numbers
-// are counted in Imapio (messages, people, days), so the rules below are the
+// are counted in Eigenpost (messages, people, days), so the rules below are the
 // CLDR rules with the fraction operands fixed at zero.
 type pluralRule struct {
 	categories []string

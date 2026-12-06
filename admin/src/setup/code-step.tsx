@@ -4,11 +4,11 @@
  * from the setup link is entered before this screen shows; it shows only when that one was refused.
  */
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { enterSetupCode } from '@imapio/api'
-import { Button } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
+import { enterSetupCode } from '@eigenpost/api'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
 import { SetupActions, SetupShell } from '@/setup/setup-shell'
 import { codeErrorText, isSetupOver } from '@/setup/setup-errors'
 import { useT } from '@/i18n'

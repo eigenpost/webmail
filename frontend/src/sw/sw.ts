@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { isPushTarget, putPushTarget, type PushTarget } from '../lib/push-target'
 import { mustAlwaysShow, openPath, parsePushPayload, type PushPayload } from './push-decision'
-import { ruleFor } from './routes'
+import { ruleFor, SHELL_STORE_PREFIX } from './routes'
 
 // Written in by the build: the app's own files and a version taken from their names.
 declare const __SHELL_FILES__: string[]
@@ -9,8 +9,7 @@ declare const __SHELL_VERSION__: string
 
 declare const self: ServiceWorkerGlobalScope
 
-const storePrefix = 'imapio-shell-'
-const storeName = `${storePrefix}${__SHELL_VERSION__}`
+const storeName = `${SHELL_STORE_PREFIX}${__SHELL_VERSION__}`
 
 self.addEventListener('install', (event) => {
   // No skipWaiting: the new version waits until the person chooses to reload, so an open draft is saved
@@ -24,7 +23,7 @@ self.addEventListener('activate', (event) => {
       const names = await caches.keys()
       await Promise.all(
         names
-          .filter((name) => name.startsWith(storePrefix) && name !== storeName)
+          .filter((name) => name.startsWith(SHELL_STORE_PREFIX) && name !== storeName)
           .map((name) => caches.delete(name)),
       )
       await self.clients.claim()

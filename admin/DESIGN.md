@@ -1,14 +1,14 @@
 ---
-name: Imapio admin
-description: The admin app of Imapio, the self-hosted mail solution.
+name: Eigenpost admin
+description: The admin app of Eigenpost, the self-hosted mail solution.
 ---
 
-# Design System: Imapio admin
+# Design System: Eigenpost admin
 
 ## Overview
 
 The admin app uses the webmail's design ([`frontend/DESIGN.md`](../frontend/DESIGN.md)): the shadcn/ui tokens from
-`@imapio/ui`, Geist, light and dark, colours, contrast and brand. This file adds what is particular to the admin
+`@eigenpost/ui`, Geist, light and dark, colours, contrast and brand. This file adds what is particular to the admin
 app. Every page is built from the shared pieces named here; a page that needs a new kind of piece adds it here
 and to the shared code first.
 

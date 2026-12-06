@@ -1,9 +1,9 @@
 /** One setting, and its Save: a heading and what it holds, or a whole page's question with no heading of its own. */
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
-import { Button } from '@imapio/ui/components/button'
-import { Notice } from '@imapio/ui/components/notice'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { Button } from '@eigenpost/ui/components/button'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { StatusBadge } from '@/sections/admin-shared'
 import { useOfflineReason } from '@/offline'
 import { useT } from '@/i18n'

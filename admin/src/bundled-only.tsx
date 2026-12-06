@@ -1,5 +1,5 @@
 /**
- * A page that manages the mail server Imapio runs. Where Imapio doesn't run one, the page is its
+ * A page that manages the mail server Eigenpost runs. Where Eigenpost doesn't run one, the page is its
  * title and one line saying so, rather than a failed load.
  */
 import { CircleSlashIcon } from 'lucide-react'

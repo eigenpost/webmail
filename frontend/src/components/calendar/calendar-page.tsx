@@ -7,7 +7,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from 'lucide-react'
-import type { CalendarEventInput } from '@imapio/api/types'
+import type { CalendarEventInput } from '@eigenpost/api/types'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,12 +16,12 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Button } from '@imapio/ui/components/button'
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '@imapio/ui/components/sidebar'
-import { Unavailable } from '@imapio/ui/components/unavailable'
-import { NoticeSlot } from '@imapio/ui/components/notice-host'
-import { useNotify } from '@imapio/ui/lib/notify'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@eigenpost/ui/components/sidebar'
+import { Unavailable } from '@eigenpost/ui/components/unavailable'
+import { NoticeSlot } from '@eigenpost/ui/components/notice-host'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
 import { ownerOf, useCalendar } from '@/context/calendar-context'
@@ -54,7 +54,7 @@ import { MiniMonth } from './mini-month'
 import { MonthView } from './month-view'
 import { Segmented } from './segmented'
 import { WeekView } from './week-view'
-import { withViewTransition } from '@imapio/ui/lib/view-transition'
+import { withViewTransition } from '@eigenpost/ui/lib/view-transition'
 
 export function CalendarPage({ accountId }: { accountId: string }) {
   return (

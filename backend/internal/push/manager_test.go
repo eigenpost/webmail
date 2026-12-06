@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // fakeStore is the manager's store in memory.

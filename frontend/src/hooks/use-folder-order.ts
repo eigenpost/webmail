@@ -5,7 +5,7 @@
  */
 import { useContext } from 'react'
 import { PreferencesContext } from '@/context/preferences-context'
-import type { Folder } from '@imapio/api/types'
+import type { Folder } from '@eigenpost/api/types'
 import { isOwnFolder } from '@/lib/folder-role'
 import { folderOrderOf } from '@/lib/preferences'
 

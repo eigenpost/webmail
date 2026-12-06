@@ -1,6 +1,6 @@
 /**
  * The webmail's own English files, added to the phrase keys `t` accepts (the shared ones are in
- * `@imapio/i18n`). TypeScript can't glob, so each English file is listed here; a file left off this
+ * `@eigenpost/i18n`). TypeScript can't glob, so each English file is listed here; a file left off this
  * list still translates at runtime but its keys don't type-check.
  */
 import type calendar from './locales/en/calendar.json'
@@ -19,6 +19,6 @@ type WebmailEnglish = typeof calendar &
   typeof settings &
   typeof shell
 
-declare module '@imapio/i18n/keys' {
+declare module '@eigenpost/i18n/keys' {
   interface AppPhrases extends WebmailEnglish {}
 }

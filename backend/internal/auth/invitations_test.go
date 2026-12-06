@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // fakeInviteServer is a mail server holding mailboxes, for invitations.
@@ -64,7 +64,7 @@ type inviteFixture struct {
 	imapDown bool
 }
 
-// newInviteFixture has alice@example.com as an Imapio administrator.
+// newInviteFixture has alice@example.com as an Eigenpost administrator.
 func newInviteFixture(t *testing.T) *inviteFixture {
 	t.Helper()
 	f := &inviteFixture{

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // tableMX answers MX from a table, fails for the names in fail, and counts

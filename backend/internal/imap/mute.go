@@ -10,10 +10,10 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/webmail/backend/internal/conversation"
+	"github.com/eigenpost/webmail/backend/internal/conversation"
 )
 
-// The reads and writes behind muting a conversation: Imapio marks every
+// The reads and writes behind muting a conversation: Eigenpost marks every
 // message of a muted conversation with KeywordMuted, and new mail that
 // replies to one of them gets it too, already read.
 

@@ -163,7 +163,7 @@ func (c *Client) Import(ctx context.Context, id string, cal *ical.Calendar) (Imp
 	return result, nil
 }
 
-// readable reports whether every event of obj has times Imapio can read, and its repeats
+// readable reports whether every event of obj has times Eigenpost can read, and its repeats
 // expand: what a calendar would show.
 func readable(obj *ical.Calendar) bool {
 	s, err := readSeries(obj)

@@ -1,5 +1,5 @@
 /**
- * The admin app's Users page: everyone with an Imapio sign-in, whether they administer and whether
+ * The admin app's Users page: everyone with an Eigenpost sign-in, whether they administer and whether
  * two-factor is on, filterable by role. An administrator makes or stops someone being one (never the
  * last), turns off a person's two-factor when they are locked out, or signs them out everywhere; each
  * asks first. Signing oneself out everywhere ends this session too. A domain filter, all by default,
@@ -7,12 +7,12 @@
  */
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { ApiError, adminDisableTwoFactor, listUsers, setAdministrator, signOutUser } from '@imapio/api'
-import type { AdminUser } from '@imapio/api/types'
-import { useSession } from '@imapio/session/use-session'
-import { DropdownMenuItem, DropdownMenuSeparator } from '@imapio/ui/components/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { ApiError, adminDisableTwoFactor, listUsers, setAdministrator, signOutUser } from '@eigenpost/api'
+import type { AdminUser } from '@eigenpost/api/types'
+import { useSession } from '@eigenpost/session/use-session'
+import { DropdownMenuItem, DropdownMenuSeparator } from '@eigenpost/ui/components/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@eigenpost/ui/components/tooltip'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Page, PageHeader, SearchableSelect, Segmented, StatusBadge } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, Pager, RowMenu, SearchField, UnavailableItem } from '@/data-table'
 import { matches, usePaged } from '@/list-state'

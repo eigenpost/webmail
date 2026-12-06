@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // SecretColumn is where a dashboard registration's client secret is kept,
@@ -436,7 +436,7 @@ func (s *Store) test(ctx context.Context, name, clientID, secret, tenant string)
 
 // googleTestToken is the refresh token a Google test offers. No such token
 // exists, so a client Google accepts gets invalid_grant, never a token.
-const googleTestToken = "imapio-registration-test"
+const googleTestToken = "eigenpost-registration-test"
 
 // readProblem maps a provider's OAuth refusal to the part that's wrong, ""
 // when the refusal shows both parts were accepted.

@@ -1,6 +1,6 @@
 # Integration tests: `make test-integration`. The tests run in the `tests`
 # container and reach every service by name; nothing is published.
-name: imapio-test
+name: eigenpost-test
 
 services:
   greenmail:
@@ -59,7 +59,7 @@ services:
       interval: 2s
       retries: 60
 
-  # mox as installed beside Imapio, in its development mode: one fixed
+  # mox as installed beside Eigenpost, in its development mode: one fixed
   # administrator password (moxadmin), every port the usual one plus 1000 (IMAP
   # 1143, submission 1587, administration on HTTP 1080), and a new server every
   # start. localserve refuses a -dir that already exists, so it gets one inside
@@ -71,8 +71,8 @@ services:
   # install puts it on the internal listener; the calendar tests run against it
   # as against Stalwart.
   mox:
-    # Imapio's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
-    image: ${IMAPIO_MOX_IMAGE:-imapio-mox:sieve}
+    # Eigenpost's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
+    image: ${EIGENPOST_MOX_IMAGE:-eigenpost-mox:sieve}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
@@ -89,9 +89,9 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: imapio
-      POSTGRES_USER: imapio
-      POSTGRES_PASSWORD: imapio
+      POSTGRES_DB: eigenpost
+      POSTGRES_USER: eigenpost
+      POSTGRES_PASSWORD: eigenpost
     volumes:
       - ./migrations/0001_account_management.up.sql:/docker-entrypoint-initdb.d/0001.sql:ro
       - ./migrations/0002_sign_in_address.up.sql:/docker-entrypoint-initdb.d/0002.sql:ro
@@ -124,12 +124,12 @@ services:
       - ./migrations/0029_calendar_subscriptions.up.sql:/docker-entrypoint-initdb.d/0029.sql:ro
       - ./migrations/0030_provider_scopes.up.sql:/docker-entrypoint-initdb.d/0030.sql:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
+      test: ["CMD", "pg_isready", "-U", "eigenpost", "-d", "eigenpost"]
       interval: 2s
       retries: 15
 
   tests:
-    image: imapio-go
+    image: eigenpost-go
     build:
       context: ../docker
       dockerfile: go.Dockerfile
@@ -139,31 +139,31 @@ services:
       - go-build:/root/.cache/go-build
       - stalwart-shared:/stalwart-shared:ro
     environment:
-      IMAPIO_TEST_STALWART_HOST: stalwart
-      IMAPIO_TEST_STALWART_ADMIN_FILE: /stalwart-shared/admin-secret
-      IMAPIO_TEST_MOX_HOST: mox
-      IMAPIO_TEST_MOX_ADMIN_PASSWORD: moxadmin
-      IMAPIO_TEST_MOX_SIEVE_PORT: "4190"
-      IMAPIO_TEST_MOX_SMTP_PORT: "1025"
-      IMAPIO_TEST_MOX_USER: mox@localhost
-      IMAPIO_TEST_MOX_PASS: moxmoxmox
-      IMAPIO_TEST_IMAP_HOST: greenmail
-      IMAPIO_TEST_IMAP_PORT: "3143"
-      IMAPIO_TEST_IMAP_USER: test
-      IMAPIO_TEST_IMAP_PASS: testpass
-      IMAPIO_TEST_SMTP_HOST: mailpit
-      IMAPIO_TEST_SMTP_PORT: "1025"
-      IMAPIO_TEST_SMTP_API_PORT: "8025"
-      IMAPIO_TEST_SIEVE_HOST: dovecot
-      IMAPIO_TEST_DOVECOT_IMAP_PORT: "143"
-      IMAPIO_TEST_DOVECOT_MASTER: mover:mover-test-pass
-      IMAPIO_TEST_SIEVE_PORT: "4190"
-      IMAPIO_TEST_SIEVE_USER: test
-      IMAPIO_TEST_SIEVE_PASS: testpass
-      IMAPIO_TEST_AUTOREPLY_USER: alice
-      IMAPIO_TEST_IMPORT_USER: bob
-      IMAPIO_TEST_LMTP_PORT: "24"
-      IMAPIO_TEST_DATABASE_URL: postgres://imapio:imapio@postgres:5432/imapio?sslmode=disable
+      EIGENPOST_TEST_STALWART_HOST: stalwart
+      EIGENPOST_TEST_STALWART_ADMIN_FILE: /stalwart-shared/admin-secret
+      EIGENPOST_TEST_MOX_HOST: mox
+      EIGENPOST_TEST_MOX_ADMIN_PASSWORD: moxadmin
+      EIGENPOST_TEST_MOX_SIEVE_PORT: "4190"
+      EIGENPOST_TEST_MOX_SMTP_PORT: "1025"
+      EIGENPOST_TEST_MOX_USER: mox@localhost
+      EIGENPOST_TEST_MOX_PASS: moxmoxmox
+      EIGENPOST_TEST_IMAP_HOST: greenmail
+      EIGENPOST_TEST_IMAP_PORT: "3143"
+      EIGENPOST_TEST_IMAP_USER: test
+      EIGENPOST_TEST_IMAP_PASS: testpass
+      EIGENPOST_TEST_SMTP_HOST: mailpit
+      EIGENPOST_TEST_SMTP_PORT: "1025"
+      EIGENPOST_TEST_SMTP_API_PORT: "8025"
+      EIGENPOST_TEST_SIEVE_HOST: dovecot
+      EIGENPOST_TEST_DOVECOT_IMAP_PORT: "143"
+      EIGENPOST_TEST_DOVECOT_MASTER: mover:mover-test-pass
+      EIGENPOST_TEST_SIEVE_PORT: "4190"
+      EIGENPOST_TEST_SIEVE_USER: test
+      EIGENPOST_TEST_SIEVE_PASS: testpass
+      EIGENPOST_TEST_AUTOREPLY_USER: alice
+      EIGENPOST_TEST_IMPORT_USER: bob
+      EIGENPOST_TEST_LMTP_PORT: "24"
+      EIGENPOST_TEST_DATABASE_URL: postgres://eigenpost:eigenpost@postgres:5432/eigenpost?sslmode=disable
     command: ["go", "test", "-race", "-count=1", "-tags", "integration", "./..."]
     depends_on:
       greenmail:

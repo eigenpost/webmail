@@ -1,4 +1,4 @@
-// Package oauth makes Imapio the authorization server for its own /mcp: a web assistant signs
+// Package oauth makes Eigenpost the authorization server for its own /mcp: a web assistant signs
 // the person in, the person picks accounts and a permission on the app's consent page, and the
 // assistant gets a connection secret like one made in Settings. There are no refresh tokens and
 // no other kind of token.
@@ -23,9 +23,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
 )
 
 const (
@@ -246,13 +246,13 @@ func (s *Server) authorizationServer(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// brandName is the brand of the site's own host, else Imapio.
+// brandName is the brand of the site's own host, else Eigenpost.
 func (s *Server) brandName(site string) string {
 	host := strings.TrimPrefix(strings.TrimPrefix(site, "https://"), "http://")
 	if b := s.brandFor(host); b != nil && b.Name != "" {
 		return b.Name
 	}
-	return "Imapio"
+	return "Eigenpost"
 }
 
 // register is dynamic client registration, for clients without a metadata document.
@@ -397,7 +397,7 @@ func withParams(raw string, pairs ...string) string {
 }
 
 // errorPage answers a request that can't be sent back to a client: its client or redirect URI
-// isn't one Imapio knows, so redirecting would send the person somewhere unchecked.
+// isn't one Eigenpost knows, so redirecting would send the person somewhere unchecked.
 func (s *Server) errorPage(w http.ResponseWriter, status int) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")

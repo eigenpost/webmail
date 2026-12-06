@@ -1,6 +1,6 @@
 /** The vectors of the access contract, as the admin app can decide them: services by their known domains only. */
 import { describe, expect, it } from 'vitest'
-import type { AccessRule } from '@imapio/api/types'
+import type { AccessRule } from '@eigenpost/api/types'
 import { decide, serviceOf } from '@/access-rules'
 
 const rule = (match: string, signIn: boolean, addAccount: boolean): AccessRule => ({ match, signIn, addAccount })

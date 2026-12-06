@@ -1,7 +1,7 @@
 /**
  * The phrase keys `t` accepts: the keys of the English files, which are the source every other
  * language follows. The shared files are listed here; each app adds its own English files to
- * `AppPhrases` (`declare module '@imapio/i18n'`). TypeScript can't glob, so each file is listed by
+ * `AppPhrases` (`declare module '@eigenpost/i18n'`). TypeScript can't glob, so each file is listed by
  * hand; a file left off a list still translates at runtime but its keys don't type-check.
  */
 import type auth from '../locales/en/auth.json'

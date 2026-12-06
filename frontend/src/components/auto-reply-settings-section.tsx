@@ -1,29 +1,29 @@
 /**
  * Settings → Auto-reply: one account's out-of-office reply,
- * kept by the mail server in the account's filter script, so it answers while Imapio is
+ * kept by the mail server in the account's filter script, so it answers while Eigenpost is
  * closed. The account is picked as in Folders: the shown mailbox's account, else the primary.
  * On an account whose auto-reply its provider manages (Google, Microsoft), or whose mail server has
  * none, the form shows empty and disabled with that reason, and nothing is asked of its server.
  */
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { Button } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { Switch } from '@imapio/ui/components/switch'
-import { Textarea } from '@imapio/ui/components/textarea'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { Switch } from '@eigenpost/ui/components/switch'
+import { Textarea } from '@eigenpost/ui/components/textarea'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useSession } from '@/hooks/use-session'
 import { accountAddress } from '@/lib/account-address'
 import { featureOffText } from '@/lib/provider-features'
 import { ApiError, saveAutoReply } from '@/lib/api'
-import type { AutoReply, AutoReplyInput } from '@imapio/api/types'
-import { formatCalendarDay } from '@imapio/i18n/format-date'
+import type { AutoReply, AutoReplyInput } from '@eigenpost/api/types'
+import { formatCalendarDay } from '@eigenpost/i18n/format-date'
 import { useT } from '@/i18n'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 
 const SUBJECT_MAX = 200

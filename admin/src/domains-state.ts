@@ -4,7 +4,7 @@
  */
 import { createContext, useContext } from 'react'
 import { useParams } from 'react-router'
-import type { AdminDomain } from '@imapio/api/types'
+import type { AdminDomain } from '@eigenpost/api/types'
 import type { Loaded } from '@/use-admin'
 
 export const DomainsContext = createContext<Loaded<AdminDomain[]> | null>(null)

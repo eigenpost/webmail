@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // Login implements Service.Login.
@@ -354,7 +354,7 @@ func (s *service) recordSignIn(ctx context.Context, addr string, t signIn, passw
 	}
 	if t.exists {
 		// The password just opened the mailbox, so it is the mailbox's
-		// password now, even if it was changed outside Imapio since the
+		// password now, even if it was changed outside Eigenpost since the
 		// last sign-in.
 		if err := s.refreshPassword(ctx, user.ID, t.primary, t.imap.username, password, t.smtp != nil); err != nil {
 			return User{}, fmt.Errorf("refresh password: %w", err)

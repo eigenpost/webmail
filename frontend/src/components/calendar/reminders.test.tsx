@@ -1,9 +1,9 @@
-/** Reminders while Imapio is open: a notice at the reminder time, gone when the person signs out. */
+/** Reminders while Eigenpost is open: a notice at the reminder time, gone when the person signs out. */
 import { act, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AccountListItem, CalendarEvent } from '@imapio/api/types'
-import { NotifyContext, type NotifyInput } from '@imapio/ui/lib/notify'
+import type { AccountListItem, CalendarEvent } from '@eigenpost/api/types'
+import { NotifyContext, type NotifyInput } from '@eigenpost/ui/lib/notify'
 import { CalendarProvider } from '@/components/calendar/calendar-provider'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'

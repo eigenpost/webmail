@@ -1,5 +1,5 @@
 /** Sizes as people read them, in the language showing: "1.2 GB", "340 kB". */
-import { formatLocale, timeOptions } from '@imapio/i18n/format-date'
+import { formatLocale, timeOptions } from '@eigenpost/i18n/format-date'
 
 const UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const
 

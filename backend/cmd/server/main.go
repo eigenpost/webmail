@@ -11,35 +11,35 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/brand"
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/pool"
-	"github.com/imapio/webmail/backend/internal/live"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mcp"
-	"github.com/imapio/webmail/backend/internal/provider"
-	"github.com/imapio/webmail/backend/internal/publicaddr"
-	"github.com/imapio/webmail/backend/internal/push"
-	"github.com/imapio/webmail/backend/internal/schedule"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/settings"
-	"github.com/imapio/webmail/backend/internal/setup"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
-	"github.com/imapio/webmail/backend/internal/web"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/brand"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/pool"
+	"github.com/eigenpost/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mcp"
+	"github.com/eigenpost/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/publicaddr"
+	"github.com/eigenpost/webmail/backend/internal/push"
+	"github.com/eigenpost/webmail/backend/internal/schedule"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/settings"
+	"github.com/eigenpost/webmail/backend/internal/setup"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/web"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
-	// `imapio config ...` edits the operator configuration and exits;
+	// `eigenpost config ...` edits the operator configuration and exits;
 	// anything else starts the server.
 	if len(os.Args) > 1 && os.Args[1] == "config" {
-		os.Exit(config.RunCommand(os.Args[2:], os.Stdout, os.Stderr, os.Getenv("IMAPIO_CONFIG")))
+		os.Exit(config.RunCommand(os.Args[2:], os.Stdout, os.Stderr, os.Getenv("EIGENPOST_CONFIG")))
 	}
 	// `server keys ...` manages the keyset for stored secrets, and exits.
 	if len(os.Args) > 1 && os.Args[1] == "keys" {
@@ -49,11 +49,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		os.Exit(runMigrateCommand(os.Args[2:], os.Stdout, os.Stderr))
 	}
-	// `imapio invite ...` runs on the server, for the operator, and exits.
+	// `eigenpost invite ...` runs on the server, for the operator, and exits.
 	if len(os.Args) > 1 && isInviteCommand(os.Args[1]) {
 		os.Exit(runInviteCommand(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	// `imapio import ...` copies another server's mailboxes into the bundled
+	// `eigenpost import ...` copies another server's mailboxes into the bundled
 	// one, for a maintenance window, and exits.
 	if len(os.Args) > 1 && os.Args[1] == "import" {
 		os.Exit(runImportCommand(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
@@ -66,12 +66,12 @@ func main() {
 	// own on the first start.
 	keysetPath, err := ensureKeyset(logger)
 	if err != nil {
-		logger.Error("could not make the keyset (IMAPIO_KEYSET_FILE, IMAPIO_DATA_DIR)", "error", err)
+		logger.Error("could not make the keyset (EIGENPOST_KEYSET_FILE, EIGENPOST_DATA_DIR)", "error", err)
 		os.Exit(1)
 	}
 	keyring, err := secrets.LoadFile(keysetPath)
 	if err != nil {
-		logger.Error("could not load the keyset (IMAPIO_KEYSET_FILE)", "error", err)
+		logger.Error("could not load the keyset (EIGENPOST_KEYSET_FILE)", "error", err)
 		os.Exit(1)
 	}
 
@@ -80,12 +80,12 @@ func main() {
 	// Read once, before anything else: an invalid file stops start-up.
 	// operatorConfig is immutable; the resolver, the dial policy and the
 	// access checks take it.
-	operatorConfig, err := loadOperatorConfig(logger, os.Getenv("IMAPIO_CONFIG"))
+	operatorConfig, err := loadOperatorConfig(logger, os.Getenv("EIGENPOST_CONFIG"))
 	if err != nil {
-		logger.Error("invalid operator configuration (IMAPIO_CONFIG)", "error", err)
+		logger.Error("invalid operator configuration (EIGENPOST_CONFIG)", "error", err)
 		os.Exit(1)
 	}
-	logger.Info("operator configuration loaded", "path", os.Getenv("IMAPIO_CONFIG"), "signInRestricted", operatorConfig.SignInRestricted())
+	logger.Info("operator configuration loaded", "path", os.Getenv("EIGENPOST_CONFIG"), "signInRestricted", operatorConfig.SignInRestricted())
 
 	// One resolver (configuration, then discovery, cached per domain) for
 	// every sign-in, and one dial policy for every mail-server connection:
@@ -132,7 +132,7 @@ func main() {
 	//
 	// Every IMAP/SMTP/Sieve route below is backed by a per-authenticated-
 	// person, per-account resolver over the auth store; IMAP connections come
-	// from the connection pool unless IMAPIO_IMAP_POOL=off.
+	// from the connection pool unless EIGENPOST_IMAP_POOL=off.
 	//
 	// Failure to set up the database/encryption prerequisites degrades
 	// gracefully: a warning is logged, and only the auth-dependent routes are
@@ -143,7 +143,7 @@ func main() {
 	// logged-in session per request instead of connecting and logging in
 	// every time, and the auth service closes an account's sessions when its
 	// credentials change, it is removed, or its user logs out.
-	// IMAPIO_IMAP_POOL=off keeps the connection-per-request path.
+	// EIGENPOST_IMAP_POOL=off keeps the connection-per-request path.
 	poolCfg, err := pool.ConfigFromEnv()
 	if err != nil {
 		logger.Warn("invalid IMAP pool settings; using the defaults", "error", err)
@@ -183,7 +183,7 @@ func main() {
 	authOpts = append(authOpts, bundled.authOptions(resolver)...)
 	// The bootstrap address becomes an administrator as it signs in, so a
 	// fresh install needs no restart; it is also promoted at start below.
-	if address, err := config.NormalizeAddress(os.Getenv("IMAPIO_BOOTSTRAP_ADMIN_EMAIL")); err == nil {
+	if address, err := config.NormalizeAddress(os.Getenv("EIGENPOST_BOOTSTRAP_ADMIN_EMAIL")); err == nil {
 		authOpts = append(authOpts, auth.WithBootstrapAdmin(address))
 	}
 	// closer ends live watches, then the pool's sessions, on logout,
@@ -207,7 +207,7 @@ func main() {
 		authOpts = append(authOpts, auth.WithConnectionCloser(closer))
 		logger.Info("imap connection pool on", "perAccount", poolCfg.PerAccount, "maxTotal", poolCfg.MaxTotal, "idleTimeout", poolCfg.IdleTimeout.String())
 	} else {
-		logger.Info("imap connection pool off: one connection per request (IMAPIO_IMAP_POOL=off)")
+		logger.Info("imap connection pool off: one connection per request (EIGENPOST_IMAP_POOL=off)")
 	}
 
 	// sieveFinder fills in missing Sieve settings at sign-in, add-account
@@ -221,7 +221,7 @@ func main() {
 			logger.Error("could not read the admin app's settings; the operator file's are used", "error", err)
 		}
 		var setupOpts []setup.Option
-		if _, err := config.NormalizeAddress(os.Getenv("IMAPIO_BOOTSTRAP_ADMIN_EMAIL")); err == nil {
+		if _, err := config.NormalizeAddress(os.Getenv("EIGENPOST_BOOTSTRAP_ADMIN_EMAIL")); err == nil {
 			setupOpts = append(setupOpts, setup.WithBootstrapAdmin())
 		}
 		setupCtx, setupCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -248,7 +248,7 @@ func main() {
 		// administrator changes one.
 		providers, err := buildProviders(operatorConfig)
 		if err != nil {
-			logger.Error("could not set up sign-in through the providers (providers in IMAPIO_CONFIG)", "error", err)
+			logger.Error("could not set up sign-in through the providers (providers in EIGENPOST_CONFIG)", "error", err)
 			os.Exit(1)
 		}
 		providerSet := provider.NewSet(providers)
@@ -320,7 +320,7 @@ func main() {
 		for _, pattern := range api.SignInsRoutes {
 			mux.Handle(pattern, signInsHandler)
 		}
-		// Signed out: forgetting a password, and the links Imapio mails.
+		// Signed out: forgetting a password, and the links Eigenpost mails.
 		// Signing in through Google and Microsoft: the routes are there only
 		// when the operator configured a provider.
 		providerHandlers := mountProviderRoutes(mux, logger, providerSet, operatorConfig, rules, authService, keyring, grants, secureCookies())
@@ -499,19 +499,19 @@ func main() {
 		// startup. Best-effort and non-fatal, matching this function's
 		// existing degrade-gracefully convention -- a failure here must
 		// never prevent the server from starting.
-		if bootstrapAdmin := os.Getenv("IMAPIO_BOOTSTRAP_ADMIN_EMAIL"); bootstrapAdmin != "" {
+		if bootstrapAdmin := os.Getenv("EIGENPOST_BOOTSTRAP_ADMIN_EMAIL"); bootstrapAdmin != "" {
 			if address, err := config.NormalizeAddress(bootstrapAdmin); err != nil {
-				logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL is not an email address")
+				logger.Warn("EIGENPOST_BOOTSTRAP_ADMIN_EMAIL is not an email address")
 			} else {
 				bootstrapCtx, bootstrapCancel := context.WithTimeout(context.Background(), 10*time.Second)
 				promoted, err := store.PromoteAdministratorByAddress(bootstrapCtx, address)
 				bootstrapCancel()
 				if err != nil {
-					logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: failed to promote administrator", "error", err)
+					logger.Warn("EIGENPOST_BOOTSTRAP_ADMIN_EMAIL: failed to promote administrator", "error", err)
 				} else if !promoted {
-					logger.Info("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: nobody has signed in with that address yet; it becomes an administrator when it does")
+					logger.Info("EIGENPOST_BOOTSTRAP_ADMIN_EMAIL: nobody has signed in with that address yet; it becomes an administrator when it does")
 				} else {
-					logger.Info("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: promoted matching User to administrator")
+					logger.Info("EIGENPOST_BOOTSTRAP_ADMIN_EMAIL: promoted matching User to administrator")
 				}
 			}
 		}
@@ -773,13 +773,13 @@ func main() {
 		manager := &sieve.Client{Logger: logger}
 		mux.Handle("/api/v1/accounts/{accountID}/sieve/", requireAuth(api.NewSieveHandlers(manager, resolveSieveConfig)))
 
-		// The auto-reply, a block Imapio owns in the active Sieve
+		// The auto-reply, a block Eigenpost owns in the active Sieve
 		// script, behind the same checks as the script routes.
 		autoReplyHandler := requireAuth(api.NewAutoReplyHandlers(manager, resolveSieveConfig, authService))
 		mux.Handle("GET /api/v1/accounts/{accountID}/auto-reply", autoReplyHandler)
 		mux.Handle("PUT /api/v1/accounts/{accountID}/auto-reply", autoReplyHandler)
 
-		// Filter rules, a block Imapio owns in its own script, behind the
+		// Filter rules, a block Eigenpost owns in its own script, behind the
 		// same checks as the script routes; Trash comes from the IMAP roles.
 		filtersHandler := requireAuth(api.NewFiltersHandlers(manager, resolveSieveConfig, resolveIMAPEngine))
 		mux.Handle("GET /api/v1/accounts/{accountID}/filters", filtersHandler)
@@ -883,17 +883,17 @@ func main() {
 		}
 	}
 
-	addr := os.Getenv("IMAPIO_ADDR")
+	addr := os.Getenv("EIGENPOST_ADDR")
 	if addr == "" {
 		addr = ":8080"
 	}
 
 	// The frontend, registered last as the catch-all so every API route above wins: the built files
-	// when IMAPIO_WEB_DIR names them (the production image), or the Vite dev server when
-	// IMAPIO_DEV_FRONTEND names it (the dev stack).
+	// when EIGENPOST_WEB_DIR names them (the production image), or the Vite dev server when
+	// EIGENPOST_DEV_FRONTEND names it (the dev stack).
 	// The manifest and app icons depend on the address, so they are the brand's and not files of
 	// the frontend; mounted here, neither the built files nor the dev proxy ever answers them.
-	webDir, devFrontend := os.Getenv("IMAPIO_WEB_DIR"), os.Getenv("IMAPIO_DEV_FRONTEND")
+	webDir, devFrontend := os.Getenv("EIGENPOST_WEB_DIR"), os.Getenv("EIGENPOST_DEV_FRONTEND")
 	brandHandler := brand.Handler(brands, webDir)
 	mux.Handle("GET /brand.js", brandHandler)
 	mux.Handle("GET /brand/logo/{hash}", brandHandler)
@@ -901,7 +901,7 @@ func main() {
 	mux.Handle("GET /brand/favicon/{hash}", brandHandler)
 	mux.Handle("GET /manifest.webmanifest", brandHandler)
 	mux.Handle("GET /apple-touch-icon.png", brandHandler)
-	webmail, err := siteHandler(logger, "the frontend", "IMAPIO_WEB_DIR", "IMAPIO_DEV_FRONTEND", webDir, devFrontend)
+	webmail, err := siteHandler(logger, "the frontend", "EIGENPOST_WEB_DIR", "EIGENPOST_DEV_FRONTEND", webDir, devFrontend)
 	if err != nil {
 		logger.Error("cannot serve the frontend", "error", err)
 		os.Exit(1)
@@ -909,14 +909,14 @@ func main() {
 	// The admin app, on its own hosts: a session there is its own, since the
 	// session cookie names no domain. The hosts can change in the admin app,
 	// and setup shows it on every host, so it's served whenever it's built.
-	adminSite, err := siteHandler(logger, "the admin app", "IMAPIO_ADMIN_WEB_DIR", "IMAPIO_DEV_ADMIN_FRONTEND",
-		os.Getenv("IMAPIO_ADMIN_WEB_DIR"), os.Getenv("IMAPIO_DEV_ADMIN_FRONTEND"))
+	adminSite, err := siteHandler(logger, "the admin app", "EIGENPOST_ADMIN_WEB_DIR", "EIGENPOST_DEV_ADMIN_FRONTEND",
+		os.Getenv("EIGENPOST_ADMIN_WEB_DIR"), os.Getenv("EIGENPOST_DEV_ADMIN_FRONTEND"))
 	if err != nil {
 		logger.Error("cannot serve the admin app", "error", err)
 		os.Exit(1)
 	}
 	if adminSite == nil && (len(operatorConfig.AdminHosts()) > 0 || (setupState != nil && setupState.Needed())) {
-		logger.Warn("the admin app has hosts or setup to show, but neither IMAPIO_ADMIN_WEB_DIR nor IMAPIO_DEV_ADMIN_FRONTEND is set: it has no pages", "hosts", operatorConfig.AdminHosts())
+		logger.Warn("the admin app has hosts or setup to show, but neither EIGENPOST_ADMIN_WEB_DIR nor EIGENPOST_DEV_ADMIN_FRONTEND is set: it has no pages", "hosts", operatorConfig.AdminHosts())
 	}
 	if webmail != nil || adminSite != nil {
 		mux.Handle("/", web.ByHost(adminHere(operatorConfig, setupState), adminSite, webmail))

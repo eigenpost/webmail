@@ -32,14 +32,14 @@ import {
   listSignIns,
   listUsers,
   patchPreferences,
-} from '@imapio/api'
-import type { ActivityEntry, AdminDomain, AdminOverview, AdminUser, AttentionItem } from '@imapio/api/types'
-import { brand, useBrand } from '@imapio/session/brand'
-import { useSession } from '@imapio/session/use-session'
-import { Button } from '@imapio/ui/components/button'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { useNotify } from '@imapio/ui/lib/notify'
-import { cn } from '@imapio/ui/lib/utils'
+} from '@eigenpost/api'
+import type { ActivityEntry, AdminDomain, AdminOverview, AdminUser, AttentionItem } from '@eigenpost/api/types'
+import { brand, useBrand } from '@eigenpost/session/brand'
+import { useSession } from '@eigenpost/session/use-session'
+import { Button } from '@eigenpost/ui/components/button'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { useNotify } from '@eigenpost/ui/lib/notify'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { Age, AdminListSkeleton, AdminLoadError, Page, PageHeader, SectionHeading, StatusBadge } from '@/sections/admin-shared'
 import { activityText } from '@/sections/activity-text'
 import { ResultBadge } from '@/sections/sign-ins-section'
@@ -55,7 +55,7 @@ import type { ReactNode } from 'react'
 import { FRAME } from '@/frame'
 
 /**
- * The overview where Imapio runs no mail server: there is no overview to ask for, so the
+ * The overview where Eigenpost runs no mail server: there is no overview to ask for, so the
  * administrators are counted from the people list, and nothing about mail needs attention.
  */
 async function overviewWithoutServer(): Promise<AdminOverview> {
@@ -670,7 +670,7 @@ function useNextSteps({
 
 const SKIPPED_PREFERENCE = 'adminSkippedSteps'
 /** Where skips were kept on one device before they moved to the preferences. */
-const LEGACY_KEY = 'imapio-admin-skipped-steps'
+export const SKIPPED_STEPS_KEY = 'imapio-admin-skipped-steps' // Stored name, kept from before the rename.
 
 function stepIds(value: unknown): StepId[] {
   return Array.isArray(value) ? STEP_IDS.filter((id) => value.includes(id)) : []
@@ -680,25 +680,25 @@ function stepIds(value: unknown): StepId[] {
 function readLegacy(): StepId[] | null {
   let raw: string | null
   try {
-    raw = localStorage.getItem(LEGACY_KEY)
+    raw = localStorage.getItem(SKIPPED_STEPS_KEY)
   } catch (err) {
-    console.warn(`Couldn't read ${LEGACY_KEY} from this device`, err)
+    console.warn(`Couldn't read ${SKIPPED_STEPS_KEY} from this device`, err)
     return null
   }
   if (raw === null) return null
   try {
     return stepIds(JSON.parse(raw))
   } catch (err) {
-    console.warn(`Ignoring an unreadable ${LEGACY_KEY}`, err)
+    console.warn(`Ignoring an unreadable ${SKIPPED_STEPS_KEY}`, err)
     return []
   }
 }
 
 function forgetLegacy(): void {
   try {
-    localStorage.removeItem(LEGACY_KEY)
+    localStorage.removeItem(SKIPPED_STEPS_KEY)
   } catch (err) {
-    console.warn(`Couldn't remove ${LEGACY_KEY} from this device`, err)
+    console.warn(`Couldn't remove ${SKIPPED_STEPS_KEY} from this device`, err)
   }
 }
 

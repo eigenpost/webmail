@@ -2,7 +2,7 @@
  * be made, a new event's times, the days that carry a dot, and the person's calendar preferences
  * (week start, default and hidden calendars, colours). */
 import { useCallback, useContext, useEffect, useState } from 'react'
-import type { Calendar, EventColor } from '@imapio/api/types'
+import type { Calendar, EventColor } from '@eigenpost/api/types'
 import { useCalendar } from '@/context/calendar-context'
 import { PreferencesContext } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'

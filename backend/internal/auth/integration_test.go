@@ -14,7 +14,7 @@ package auth
 // backend/internal/imap/internal/smtp/internal/sieve's own
 // integration_test.go pattern) so it is excluded from the default
 // `go test ./...` loop: running it requires a live, migrated PostgreSQL
-// instance reachable via IMAPIO_TEST_DATABASE_URL, which
+// instance reachable via EIGENPOST_TEST_DATABASE_URL, which
 // is not available in every dev/CI environment. The suite skips cleanly
 // (via integrationStore's t.Skip) rather than failing when that env var is
 // unset, so `go test -tags integration ./...` is still safe to run without
@@ -38,15 +38,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pquerna/otp/totp"
 )
 
-// integrationStore reads IMAPIO_TEST_DATABASE_URL and
+// integrationStore reads EIGENPOST_TEST_DATABASE_URL and
 // returns a *PostgresStore backed by a fresh connection pool, plus a
 // cleanup func. It skips the calling test (rather than failing) when the
 // env var is unset, matching the sibling packages' integration_test.go
@@ -54,9 +54,9 @@ import (
 func integrationStore(t *testing.T) *PostgresStore {
 	t.Helper()
 
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to run integration tests against a real PostgreSQL database (make test-integration sets it, see compose.test.yaml); migrations must already be applied")
+		t.Skip("set EIGENPOST_TEST_DATABASE_URL to run integration tests against a real PostgreSQL database (make test-integration sets it, see compose.test.yaml); migrations must already be applied")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

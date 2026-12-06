@@ -8,7 +8,7 @@ import {
   type MailConnectionValue,
 } from '@/context/connection-context'
 import { SessionContext } from '@/context/session-context'
-import { setImapioReporter } from '@/lib/api'
+import { setEigenpostReporter } from '@/lib/api'
 import { reconnectLiveNow } from '@/lib/event-stream'
 import { setConnectionDown } from '@/lib/mail-cache/request-activity'
 
@@ -31,18 +31,18 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   // Read without the hook, which throws: the provider is also mounted alone in tests.
   const session = useContext(SessionContext)?.session
   const offline = browserOffline || (session?.status === 'authenticated' && session.offline === true)
-  const [imapioDown, setImapioDown] = useState(false)
+  const [eigenpostDown, setEigenpostDown] = useState(false)
   const [mailDown, setMailDown] = useState(false)
 
-  // Requests and the live stream report whether Imapio answers.
+  // Requests and the live stream report whether Eigenpost answers.
   useEffect(() => {
-    setImapioReporter(setImapioDown)
-    return () => setImapioReporter(null)
+    setEigenpostReporter(setEigenpostDown)
+    return () => setEigenpostReporter(null)
   }, [])
 
   // Catch-up: when the banner goes away, the live stream reconnects without waiting
   // out its backoff, so replay or `reload` brings the folder up to date.
-  const showing = bannerText({ offline, imapioDown, mailDown }) !== null
+  const showing = bannerText({ offline, eigenpostDown, mailDown }) !== null
   const wasShowing = useRef(showing)
   useEffect(() => {
     if (wasShowing.current && !showing) reconnectLiveNow()
@@ -51,8 +51,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   }, [showing])
 
   const value = useMemo<AppConnectionValue>(
-    () => ({ offline, imapioDown, mailDown, setImapioDown, setMailDown }),
-    [offline, imapioDown, mailDown],
+    () => ({ offline, eigenpostDown, mailDown, setEigenpostDown, setMailDown }),
+    [offline, eigenpostDown, mailDown],
   )
   return <AppConnectionContext value={value}>{children}</AppConnectionContext>
 }

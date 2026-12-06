@@ -1,5 +1,5 @@
 /**
- * Settings → Notifications. First whether this device gets pushes from the server while Imapio is
+ * Settings → Notifications. First whether this device gets pushes from the server while Eigenpost is
  * closed; then on or off, then, for every account alike, how new mail shows, what it
  * names and the sound; then each account's folders whose new mail notifies. All of it follows the
  * person to every device.
@@ -14,21 +14,21 @@
  * ticked until the person unticks it. A folder renamed or deleted on the server drops out of the
  * choice with the next change.
  */
-import { brand } from '@imapio/session/brand'
+import { brand } from '@eigenpost/session/brand'
 import { useId, useState } from 'react'
 import { ChoiceGroup } from '@/components/preference-choice-group'
-import { Button } from '@imapio/ui/components/button'
-import { Checkbox } from '@imapio/ui/components/checkbox'
-import { Label } from '@imapio/ui/components/label'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { Switch } from '@imapio/ui/components/switch'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { Button } from '@eigenpost/ui/components/button'
+import { Checkbox } from '@eigenpost/ui/components/checkbox'
+import { Label } from '@eigenpost/ui/components/label'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { Switch } from '@eigenpost/ui/components/switch'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { usePreferences } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { ApiError } from '@/lib/api'
-import type { AccountListItem, Folder } from '@imapio/api/types'
+import type { AccountListItem, Folder } from '@eigenpost/api/types'
 import { folderDisplayName, folderRole, sortFolders } from '@/lib/folder-role'
 import { requestNotificationPermission, useNotificationPermission } from '@/lib/notification-permission'
 import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
