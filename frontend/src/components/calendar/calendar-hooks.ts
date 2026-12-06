@@ -32,8 +32,9 @@ export function useMinute(): Date {
 /** Why no event can be made, or undefined when one can. */
 export function useCreateReason(): string | undefined {
   const t = useT()
-  const { accounts } = useCalendar()
-  const writable = accounts.some((account) => account.calendars.some((calendar) => !calendar.readOnly))
+  const { sources } = useCalendar()
+  // Subscriptions are read-only; an event goes to an account's or a link's calendar.
+  const writable = sources.some((source) => source.kind !== 'subscription' && source.calendars.some((calendar) => !calendar.readOnly))
   return writable ? undefined : t('calendar.sheet.unavailable')
 }
 
@@ -64,36 +65,36 @@ function usePreferencesDocument(): Preferences {
   return useContext(PreferencesContext)?.preferences ?? EMPTY
 }
 
-/** Where new events of an account go: the stored default while it exists and takes events, else the
+/** Where new events of a source go: the stored default while it exists and takes events, else the
  * first calendar that does. */
 export function defaultCalendar(calendars: readonly Calendar[], storedId: string | null): Calendar | undefined {
   const writable = calendars.filter((calendar) => !calendar.readOnly)
   return writable.find((calendar) => calendar.id === storedId) ?? writable[0]
 }
 
-/** Each account's default calendar, by the person's choice. */
-export function useDefaultCalendar(): (accountId: string, calendars: readonly Calendar[]) => Calendar | undefined {
+/** Each source's default calendar, by the person's choice. */
+export function useDefaultCalendar(): (sourceId: string, calendars: readonly Calendar[]) => Calendar | undefined {
   const preferences = usePreferencesDocument()
   return useCallback(
-    (accountId, calendars) => defaultCalendar(calendars, calendarDefaultOf(preferences, accountId)),
+    (sourceId, calendars) => defaultCalendar(calendars, calendarDefaultOf(preferences, sourceId)),
     [preferences],
   )
 }
 
 /** Whether a calendar's events are hidden. */
-export function useHiddenCalendar(): (accountId: string, calendarId: string) => boolean {
+export function useHiddenCalendar(): (sourceId: string, calendarId: string) => boolean {
   const preferences = usePreferencesDocument()
   return useCallback(
-    (accountId, calendarId) => calendarHiddenOf(preferences, accountId).includes(calendarId),
+    (sourceId, calendarId) => calendarHiddenOf(preferences, sourceId).includes(calendarId),
     [preferences],
   )
 }
 
 /** The shade an event is drawn in: its own colour, else its calendar's, else blue. */
-export function useEventColour(): (event: { accountId: string; calendarId: string; color: EventColor | null }) => string {
+export function useEventColour(): (event: { sourceId: string; calendarId: string; color: EventColor | null }) => string {
   const { calendarOf } = useCalendar()
   return useCallback(
-    (event) => eventColour(event.color ?? calendarOf(event.accountId, event.calendarId)?.color ?? null),
+    (event) => eventColour(event.color ?? calendarOf(event.sourceId, event.calendarId)?.color ?? null),
     [calendarOf],
   )
 }

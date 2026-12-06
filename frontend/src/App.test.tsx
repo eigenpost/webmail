@@ -64,6 +64,8 @@ vi.mock('@imapio/api', async () => {
     // The calendars load for the signed-in app; these accounts have no calendar server.
     listCalendars: () => Promise.resolve({ available: false, reason: 'no_calendar_server' }),
     listEvents: () => Promise.resolve([]),
+    listCalendarLinks: () => Promise.resolve([]),
+    listCalendarSubscriptions: () => Promise.resolve([]),
     // The sign-in screen asks which providers are on: none here.
     getAuthOptions: () => Promise.resolve({ forgotPassword: false, providers: [], signIn: [], addAccount: [] }),
   }

@@ -8,9 +8,13 @@ import type { CalendarEvent } from '@imapio/api/types'
 /** A local calendar day, `YYYY-MM-DD`. */
 export type DayKey = string
 
-/** One occurrence with the account it came from: events carry their calendar but not their account. */
-export interface AccountEvent extends CalendarEvent {
-  accountId: string
+/** Where calendars come from: a mail account, a linked calendar account or a subscription. */
+export type SourceKind = 'account' | 'link' | 'subscription'
+
+/** One occurrence with the source it came from: events carry their calendar but not their source. */
+export interface SourceEvent extends CalendarEvent {
+  sourceId: string
+  sourceKind: SourceKind
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -100,14 +104,14 @@ export function compareEvents(a: CalendarEvent, b: CalendarEvent): number {
   return a.title.localeCompare(b.title)
 }
 
-/** One occurrence, across accounts. */
-export function occurrenceKey(event: AccountEvent): string {
-  return `${event.accountId}|${event.eventId}|${event.occurrence ?? ''}`
+/** One occurrence, across sources. */
+export function occurrenceKey(event: SourceEvent): string {
+  return `${event.sourceId}|${event.eventId}|${event.occurrence ?? ''}`
 }
 
-/** How the editor names a calendar: `accountId/calendarId`. */
-export function calendarKey(accountId: string, calendarId: string): string {
-  return `${accountId}/${calendarId}`
+/** How the editor names a calendar: `sourceId/calendarId`. */
+export function calendarKey(sourceId: string, calendarId: string): string {
+  return `${sourceId}/${calendarId}`
 }
 
 /** Minutes since local midnight of `day`, clamped to the day. */
@@ -122,7 +126,7 @@ export function atMinutes(day: Date, minutes: number): Date {
 }
 
 export interface PlacedEvent {
-  event: AccountEvent
+  event: SourceEvent
   /** Minutes from the day's start. */
   top: number
   /** Minutes long, at least 15 so a short event can still be grabbed. */
@@ -134,7 +138,7 @@ export interface PlacedEvent {
 
 /** The day's timed events side by side where they overlap: each cluster of overlapping events is
  * split into as many lanes as it needs, and each event takes the first free lane. */
-export function placeDay(events: AccountEvent[], day: Date): PlacedEvent[] {
+export function placeDay(events: SourceEvent[], day: Date): PlacedEvent[] {
   const items = events
     .filter((event) => !event.allDay && occursOn(event, day))
     .map((event) => {

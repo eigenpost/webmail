@@ -2,15 +2,15 @@
  * Reminders while Imapio is open. The next 24 hours of events load at start, when the tab comes
  * back into view and after each change; one timer waits for the next reminder. Each occurrence
  * reminds once per tab session, and never for an event that had already started when it loaded.
- * With Imapio closed nothing reminds: the phone's own calendar does that. Hidden calendars don't
- * remind; with reminders turned off this isn't mounted at all.
+ * With Imapio closed nothing reminds: the phone's own calendar does that. Hidden calendars and
+ * subscriptions don't remind; with reminders turned off this isn't mounted at all.
  */
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { useCalendar } from '@/context/calendar-context'
+import { ownerOf, useCalendar } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
 import { t } from '@/i18n'
 import { listEvents } from '@/lib/api'
-import { eventStart, occurrenceKey, type AccountEvent } from '@/lib/calendar-dates'
+import { eventStart, occurrenceKey, type SourceEvent } from '@/lib/calendar-dates'
 import { formatTime } from '@/lib/calendar-format'
 import { notificationPermission } from '@/lib/notification-permission'
 import { useNotify } from '@imapio/ui/lib/notify'
@@ -43,7 +43,7 @@ function storeShown(shown: Set<string>) {
 }
 
 /** When `event` reminds, or `null` without a reminder. */
-function remindAt(event: AccountEvent): number | null {
+function remindAt(event: SourceEvent): number | null {
   if (event.reminderMinutes === null) return null
   return eventStart(event).getTime() - event.reminderMinutes * 60_000
 }
@@ -79,11 +79,11 @@ async function showDesktop(text: string, tag: string, onClick: () => void) {
 }
 
 export function Reminders() {
-  const { accounts, version, openEditor } = useCalendar()
+  const { sources, version, openEditor } = useCalendar()
   const notify = useNotify()
   const clock = useClock()
   const hidden = useHiddenCalendar()
-  const [upcoming, setUpcoming] = useState<AccountEvent[]>([])
+  const [upcoming, setUpcoming] = useState<SourceEvent[]>([])
   const [visible, setVisible] = useState(0)
   const shown = useRef<Set<string> | null>(null)
   // Reminder notices stay until dismissed; signing out takes them away with the person's calendar.
@@ -94,9 +94,10 @@ export function Reminders() {
       for (const dismiss of list) dismiss()
     }
   }, [])
-  const readyIds = accounts
-    .filter((account) => account.status === 'ready')
-    .map((account) => account.accountId)
+  // Accounts and links; a subscription is someone else's list and never reminds.
+  const readyKeys = sources
+    .filter((source) => source.status === 'ready' && source.kind !== 'subscription')
+    .map((source) => `${source.kind === 'link' ? 'link' : 'account'}:${source.id}`)
     .join(',')
 
   // Coming back to the tab loads again: the phone may have changed the calendar meanwhile.
@@ -109,17 +110,18 @@ export function Reminders() {
   }, [])
 
   useEffect(() => {
-    if (readyIds === '') return
+    if (readyKeys === '') return
     const controller = new AbortController()
     const now = Date.now()
     const from = new Date(now).toISOString()
     const to = new Date(now + WINDOW_MS).toISOString()
     const load = async () => {
       const lists = await Promise.all(
-        readyIds.split(',').map(async (accountId) => {
+        readyKeys.split(',').map(async (key) => {
+          const source = { kind: key.startsWith('link:') ? ('link' as const) : ('account' as const), id: key.slice(key.indexOf(':') + 1) }
           try {
-            const events = await listEvents(accountId, { from, to }, { signal: controller.signal })
-            return events.map((event) => ({ ...event, accountId }))
+            const events = await listEvents(ownerOf(source), { from, to }, { signal: controller.signal })
+            return events.map((event): SourceEvent => ({ ...event, sourceId: source.id, sourceKind: source.kind }))
           } catch (err) {
             // The sheet shows the account's failure; reminders try again on the next load.
             if (!controller.signal.aborted) console.warn('Loading upcoming reminders failed', err)
@@ -132,9 +134,9 @@ export function Reminders() {
     }
     void load()
     return () => controller.abort()
-  }, [readyIds, version, visible])
+  }, [readyKeys, version, visible])
 
-  const remind = useEffectEvent((event: AccountEvent) => {
+  const remind = useEffectEvent((event: SourceEvent) => {
     const text = t('calendar.reminder.text', {
       title: event.title || t('calendar.event.untitled'),
       time: formatTime(eventStart(event), clock),
@@ -151,9 +153,9 @@ export function Reminders() {
     shown.current ??= readShown()
     const done = shown.current
     const due = upcoming
-      .filter((event) => !done.has(occurrenceKey(event)) && !hidden(event.accountId, event.calendarId))
+      .filter((event) => !done.has(occurrenceKey(event)) && !hidden(event.sourceId, event.calendarId))
       .map((event) => ({ event, at: remindAt(event) }))
-      .filter((entry): entry is { event: AccountEvent; at: number } => entry.at !== null)
+      .filter((entry): entry is { event: SourceEvent; at: number } => entry.at !== null)
       .sort((a, b) => a.at - b.at)
     const next = due[0]
     if (next === undefined) return

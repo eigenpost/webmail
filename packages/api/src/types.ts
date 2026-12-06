@@ -275,6 +275,19 @@ export type ApiErrorCode =
   | 'no_calendar_server'
   | 'invitation_outdated'
   | 'invalid_invitation'
+  | 'calendar_managed_elsewhere'
+  | 'not_a_google_account'
+  | 'link_needs_password'
+  | 'link_exists'
+  | 'too_many_links'
+  | 'calendar_server_not_found'
+  | 'sign_in_failed'
+  | 'subscription_exists'
+  | 'too_many_subscriptions'
+  | 'feed_unreachable'
+  | 'not_a_calendar'
+  | 'too_large'
+  | 'too_many_events'
   // Mail, folder, send, draft and Sieve routes
   | 'bad_request'
   | 'invalid_request'
@@ -1757,10 +1770,73 @@ export interface CalendarSync {
   username: string
 }
 
-/** `GET /api/v1/accounts/{id}/calendars`. */
+/** Why an account or link shows no calendars: no server found, a Google account that hasn't
+ * allowed calendar access, or a Microsoft account. */
+export type CalendarUnavailableReason = 'no_calendar_server' | 'calendar_access_needed' | 'provider_unsupported'
+
+/** `GET /api/v1/accounts/{id}/calendars`, and the same under `/api/v1/calendar-links/{id}/`. */
 export type CalendarsResponse =
-  | { available: true; sync: CalendarSync; calendars: Calendar[] }
-  | { available: false; reason: 'no_calendar_server' }
+  | {
+      available: true
+      sync: CalendarSync
+      calendars: Calendar[]
+      /** `google`: the calendars can't be created, renamed, recoloured or deleted here; their events can. */
+      managed?: 'google'
+      /** The Apple profile and the Android link are offered. */
+      phoneSetup?: boolean
+    }
+  | { available: false; reason: CalendarUnavailableReason }
+
+/** A calendar account linked without mail (`GET /api/v1/calendar-links`). */
+export interface CalendarLink {
+  id: string
+  /** The address the person typed. */
+  address: string
+  /** The CalDAV address found or typed. */
+  url: string
+  username: string
+  /** `needs_password`: the stored password stopped working. */
+  status: 'ok' | 'needs_password'
+}
+
+/** The body of `POST /api/v1/calendar-links`. `username` empty means the address; `url` empty means find it. */
+export interface CalendarLinkInput {
+  address: string
+  username: string
+  password: string
+  url: string
+}
+
+/** A read-only calendar link (`GET /api/v1/calendar-subscriptions`). */
+export interface CalendarSubscription {
+  id: string
+  url: string
+  name: string
+  color: EventColor | null
+  /** The last fetch failed; the copy shown is older. */
+  stale: boolean
+  fetchedAt: string
+}
+
+/** `GET /api/v1/calendar-subscriptions/{id}/events`: read-only events, `calendarId` the subscription's id. */
+export interface SubscriptionEvents {
+  events: CalendarEvent[]
+  stale: boolean
+}
+
+/** One event an import couldn't write. */
+export interface CalendarImportFailure {
+  uid: string
+  title: string
+  reason: 'not_an_event' | 'invalid' | 'refused'
+}
+
+/** `POST …/calendars/{id}/import`. */
+export interface CalendarImportResult {
+  added: number
+  updated: number
+  failed: CalendarImportFailure[]
+}
 
 /** The body of calendar create (`name` required) and change (either or both; `color: null` removes it). */
 export interface CalendarInput {

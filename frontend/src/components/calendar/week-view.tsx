@@ -19,7 +19,7 @@ import {
   placeDay,
   sameDay,
   startOfDay,
-  type AccountEvent,
+  type SourceEvent,
 } from '@/lib/calendar-dates'
 import { formatDayNumber, formatFullDay, formatHour, formatTime, formatWeekdayShort } from '@/lib/calendar-format'
 import { tint } from './colours'
@@ -33,8 +33,8 @@ const DAY_MINUTES = 24 * 60
 const DRAG_FROM = 4
 
 type Drag =
-  | { kind: 'move'; event: AccountEvent; grab: number; length: number; day: number; start: number; x: number; y: number; moved: boolean }
-  | { kind: 'resize'; event: AccountEvent; day: number; start: number; end: number; moved: boolean }
+  | { kind: 'move'; event: SourceEvent; grab: number; length: number; day: number; start: number; x: number; y: number; moved: boolean }
+  | { kind: 'resize'; event: SourceEvent; day: number; start: number; end: number; moved: boolean }
   | { kind: 'create'; day: number; from: number; start: number; end: number; x: number; y: number; moved: boolean }
 
 const snap = (minutes: number) => Math.round(minutes / SNAP) * SNAP
@@ -47,9 +47,9 @@ export function WeekView({
   onCreate,
 }: {
   days: Date[]
-  events: AccountEvent[]
+  events: SourceEvent[]
   now: Date
-  onMove: (event: AccountEvent, start: Date, end: Date) => void
+  onMove: (event: SourceEvent, start: Date, end: Date) => void
   onCreate: (start: Date, end: Date) => void
 }) {
   const t = useT()
@@ -72,7 +72,7 @@ export function WeekView({
 
   const colourOf = useEventColour()
   const eventMinutes = Math.min(NEW_EVENT_MINUTES, DAY_MINUTES)
-  const writable = (event: AccountEvent) => !(calendarOf(event.accountId, event.calendarId)?.readOnly ?? true)
+  const writable = (event: SourceEvent) => !(calendarOf(event.sourceId, event.calendarId)?.readOnly ?? true)
 
   /** The day column and the minute of the day under the pointer. */
   function at(clientX: number, clientY: number): { day: number; minutes: number } {
@@ -85,7 +85,7 @@ export function WeekView({
     return { day, minutes }
   }
 
-  function startMove(event: AccountEvent, pointer: ReactPointerEvent, day: number) {
+  function startMove(event: SourceEvent, pointer: ReactPointerEvent, day: number) {
     if (pointer.button !== 0) return
     pointer.stopPropagation()
     if (!writable(event)) return
@@ -96,7 +96,7 @@ export function WeekView({
     setDrag({ kind: 'move', event, grab: here.minutes - start, length, day, start, x: pointer.clientX, y: pointer.clientY, moved: false })
   }
 
-  function startResize(event: AccountEvent, pointer: ReactPointerEvent, day: number) {
+  function startResize(event: SourceEvent, pointer: ReactPointerEvent, day: number) {
     if (pointer.button !== 0) return
     pointer.stopPropagation()
     pointer.preventDefault()
@@ -290,7 +290,7 @@ function EventBlock({
   onResize,
   onOpen,
 }: {
-  event: AccountEvent
+  event: SourceEvent
   colour: string
   top: number
   length: number

@@ -98,7 +98,7 @@ export function InvitationCard({ accountId, folder, uid, uidValidity, invitation
   const [applied, setApplied] = useState(false)
   const [noServer, setNoServer] = useState(false)
 
-  const account = calendar?.accounts.find((entry) => entry.accountId === accountId)
+  const account = calendar?.sources.find((entry) => entry.kind === 'account' && entry.id === accountId)
   const accountStatus = account?.status
   const unavailable = noServer || accountStatus === 'unavailable'
   const copy = useCalendarCopy(
@@ -139,7 +139,7 @@ export function InvitationCard({ accountId, folder, uid, uidValidity, invitation
 
   function openInCalendar() {
     if (copy?.event) {
-      calendar?.openEditor({ kind: 'edit', event: { ...copy.event, accountId } })
+      calendar?.openEditor({ kind: 'edit', event: { ...copy.event, sourceId: accountId, sourceKind: 'account' } })
       return
     }
     void navigate(`${CALENDAR_PATH}?day=${dayKey(occurrenceStart(invitation))}`)
@@ -150,7 +150,7 @@ export function InvitationCard({ accountId, folder, uid, uidValidity, invitation
   const organizer = invitation.organizer
   // The organiser's own copy, in Sent: there is nothing for them to answer.
   const ownInvitation =
-    organizer !== null && account !== undefined && organizer.address.toLowerCase() === account.address.toLowerCase()
+    organizer !== null && account !== undefined && organizer.address.toLowerCase() === account.name.toLowerCase()
   const reason = unavailable
     ? t('calendar.sheet.unavailable')
     : invitation.outdated

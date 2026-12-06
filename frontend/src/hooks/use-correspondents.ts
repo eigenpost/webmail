@@ -9,10 +9,12 @@ import { lowerText } from '@imapio/i18n/locale-text'
 
 const byAccount = new Map<string, Promise<Correspondent[]>>()
 
-/** The account's correspondents; empty until loaded, and when loading fails. */
-export function useCorrespondents(accountId: string): Correspondent[] {
+/** The account's correspondents; empty until loaded, when loading fails, and without an account
+ * (a linked calendar account has no mail). */
+export function useCorrespondents(accountId: string | null): Correspondent[] {
   const [list, setList] = useState<Correspondent[]>([])
   useEffect(() => {
+    if (accountId === null) return
     let request = byAccount.get(accountId)
     if (request === undefined) {
       request = fetchCorrespondents(accountId)

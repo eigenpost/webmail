@@ -97,6 +97,7 @@
   "calendar.reminder.text": "{{title}} at {{time}}",
   "calendar.reminder.open": "Open",
   "calendar.editor.guests": "Guests",
+  "calendar.editor.needsMailAccount": "Needs a mail account",
   "calendar.guest.needs_action": "No answer",
   "calendar.guest.accepted": "Accepted",
   "calendar.guest.tentative": "Maybe",
