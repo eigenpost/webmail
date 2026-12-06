@@ -83,7 +83,7 @@ func TestAnswer(t *testing.T) {
 	body := string(reply.Body)
 	if reply.Method != "REPLY" || len(reply.To) != 1 || reply.To[0].Address != "bob@example.org" || reply.Subject != "Accepted: Planning" ||
 		!strings.Contains(body, "METHOD:REPLY") || !strings.Contains(body, "PARTSTAT=ACCEPTED") || !strings.Contains(body, "mailto:alice@example.com") ||
-		!strings.Contains(body, "UID:planning@example.org") || !strings.Contains(body, "SEQUENCE:0") {
+		!strings.Contains(body, "UID:planning@example.org") || !strings.Contains(body, "SEQUENCE:0") || strings.Contains(body, "SCHEDULE-AGENT") {
 		t.Errorf("reply = %+v\n%s", reply, body)
 	}
 	cal := srv.Calendars()[0].Path
@@ -92,7 +92,9 @@ func TestAnswer(t *testing.T) {
 		t.Fatalf("objects = %v", objects)
 	}
 	stored, _ := srv.Object(objects[0])
-	if strings.Contains(stored, "METHOD") || !strings.Contains(stored, "PARTSTAT=ACCEPTED") || strings.Contains(stored, "RSVP") {
+	// A server that schedules by itself (Stalwart) would mail the answer a second time.
+	if strings.Contains(stored, "METHOD") || !strings.Contains(stored, "PARTSTAT=ACCEPTED") || strings.Contains(stored, "RSVP") ||
+		strings.Count(stored, "SCHEDULE-AGENT=CLIENT") != 2 {
 		t.Errorf("stored = %s", stored)
 	}
 	inv, err := m.Describe(ctx, c)

@@ -603,7 +603,7 @@ func (c *Client) CreateEvent(ctx context.Context, d Draft) (Event, []Notice, err
 		return Event{}, nil, err
 	}
 	p := cal.path + uid + ".ics"
-	if _, err := c.dav.PutCalendarObject(ctx, p, obj, &caldav.PutCalendarObjectOptions{IfNoneMatch: "*"}); err != nil {
+	if _, err := c.write(ctx, p, obj, &caldav.PutCalendarObjectOptions{IfNoneMatch: "*"}); err != nil {
 		return Event{}, nil, c.fail(err, true)
 	}
 	e, err := c.readBack(ctx, cal, p, nil)
@@ -699,7 +699,7 @@ func (c *Client) changeEvent(ctx context.Context, id string, occ *time.Time, sco
 		}
 	}
 	if !moving {
-		if _, err := c.dav.PutCalendarObject(ctx, st.path, s.cal, &caldav.PutCalendarObjectOptions{IfMatch: webdav.ConditionalMatch(st.etag)}); err != nil {
+		if _, err := c.write(ctx, st.path, s.cal, &caldav.PutCalendarObjectOptions{IfMatch: webdav.ConditionalMatch(st.etag)}); err != nil {
 			if statusOf(err) == http.StatusPreconditionFailed {
 				return Event{}, nil, nil, c.changed(ctx, list, id, occ)
 			}
@@ -709,7 +709,7 @@ func (c *Client) changeEvent(ctx context.Context, id string, occ *time.Time, sco
 		return e, before, s.cal, err
 	}
 	p := target.path + path.Base(st.path)
-	if _, err := c.dav.PutCalendarObject(ctx, p, s.cal, &caldav.PutCalendarObjectOptions{IfNoneMatch: "*"}); err != nil {
+	if _, err := c.write(ctx, p, s.cal, &caldav.PutCalendarObjectOptions{IfNoneMatch: "*"}); err != nil {
 		return Event{}, nil, nil, c.fail(err, true)
 	}
 	if err := c.dav.RemoveAll(ctx, st.path, &webdav.RemoveAllOptions{IfMatch: webdav.ConditionalMatch(st.etag)}); err != nil {
@@ -747,7 +747,7 @@ func (c *Client) DeleteEvent(ctx context.Context, id string, occ *time.Time, sco
 		if err := deleteThis(st.series, *occ, now); err != nil {
 			return nil, err
 		}
-		if _, err := c.dav.PutCalendarObject(ctx, st.path, st.series.cal, &caldav.PutCalendarObjectOptions{IfMatch: webdav.ConditionalMatch(st.etag)}); err != nil {
+		if _, err := c.write(ctx, st.path, st.series.cal, &caldav.PutCalendarObjectOptions{IfMatch: webdav.ConditionalMatch(st.etag)}); err != nil {
 			if statusOf(err) == http.StatusPreconditionFailed {
 				return nil, c.changed(ctx, list, id, occ)
 			}

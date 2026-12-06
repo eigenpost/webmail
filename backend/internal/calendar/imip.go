@@ -338,7 +338,7 @@ func (c *Client) put(ctx context.Context, p string, obj *ical.Calendar, etag str
 	if etag != "" {
 		opts = &caldav.PutCalendarObjectOptions{IfMatch: webdav.ConditionalMatch(etag)}
 	}
-	if _, err := c.dav.PutCalendarObject(ctx, p, obj, opts); err != nil {
+	if _, err := c.write(ctx, p, obj, opts); err != nil {
 		if statusOf(err) == http.StatusPreconditionFailed {
 			return errRaced
 		}
@@ -756,7 +756,9 @@ func newMessage(method string) *ical.Calendar {
 	return cal
 }
 
+// encode is a message's body. cal is always the message's own copy, never the stored object.
 func encode(cal *ical.Calendar) ([]byte, error) {
+	withoutScheduleParams(cal)
 	var b bytes.Buffer
 	if err := ical.NewEncoder(&b).Encode(cal); err != nil {
 		return nil, err
@@ -1010,4 +1012,40 @@ func one(n Notice, err error) ([]Notice, error) {
 		return nil, err
 	}
 	return []Notice{n}, nil
+}
+
+// Imapio mails invitations and answers itself, so they work on any CalDAV server. A server
+// that also schedules on its own (RFC 6638) would send each a second time and raise the
+// event's sequence, so the guest's copy of Imapio's mail reads as outdated. SCHEDULE-AGENT=CLIENT
+// on the organiser and every guest tells it the client does the scheduling.
+const scheduleAgent = "SCHEDULE-AGENT"
+
+// write stores obj at p, marked as scheduled by the client.
+func (c *Client) write(ctx context.Context, p string, obj *ical.Calendar, opts *caldav.PutCalendarObjectOptions) (*caldav.CalendarObject, error) {
+	for _, comp := range eventsOf(obj) {
+		for _, name := range []string{ical.PropOrganizer, ical.PropAttendee} {
+			props := comp.Props[name]
+			for i := range props {
+				if props[i].Params == nil {
+					props[i].Params = ical.Params{}
+				}
+				props[i].Params.Set(scheduleAgent, "CLIENT")
+			}
+		}
+	}
+	return c.dav.PutCalendarObject(ctx, p, obj, opts)
+}
+
+// withoutScheduleParams drops what tells a calendar server who schedules: RFC 6638 keeps it
+// out of the messages themselves.
+func withoutScheduleParams(cal *ical.Calendar) {
+	for _, comp := range eventsOf(cal) {
+		for _, name := range []string{ical.PropOrganizer, ical.PropAttendee} {
+			for i := range comp.Props[name] {
+				for _, param := range []string{scheduleAgent, "SCHEDULE-STATUS", "SCHEDULE-FORCE-SEND"} {
+					comp.Props[name][i].Params.Del(param)
+				}
+			}
+		}
+	}
 }
