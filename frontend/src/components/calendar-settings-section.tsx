@@ -22,6 +22,7 @@ import {
   UploadIcon,
 } from 'lucide-react'
 import QRCode from 'qrcode'
+import { useProviderReturn } from '@/components/account-settings-section'
 import type { Calendar, CalendarImportResult, CalendarLink, CalendarSubscription, CalendarSync } from '@imapio/api/types'
 import {
   AlertDialog,
@@ -96,6 +97,8 @@ interface Target {
 
 export function CalendarSettingsSection() {
   const t = useT()
+  // Allowing Google calendar access comes back here; the page loads afresh, so only a failure needs telling.
+  useProviderReturn()
   const { sources, extrasLoaded, updateCalendars, eventsChanged, linkSaved, subscriptionSaved, sourceRemoved } = useCalendar()
   const { preferences, setPreference } = usePreferences()
   const notify = useNotify()
