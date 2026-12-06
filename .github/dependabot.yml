@@ -1,0 +1,42 @@
+# Weekly dependency updates, aimed at development so they ship with the next release like any other
+# change. Minor and patch updates come as one pull request per ecosystem; a major version comes alone,
+# since it is the one likely to need code changes.
+version: 2
+
+updates:
+  - package-ecosystem: gomod
+    directory: /backend
+    target-branch: development
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        update-types: [minor, patch]
+
+  # The pnpm workspace: frontend, admin and packages/*, one lockfile at the root.
+  - package-ecosystem: npm
+    directory: /
+    target-branch: development
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: development
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: [/docker, /docker/dovecot]
+    target-branch: development
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        update-types: [minor, patch]

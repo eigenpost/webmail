@@ -1,0 +1,24 @@
+# Every new issue and pull request lands on the maintainer's list, so none waits unseen.
+# pull_request_target runs with this repository's token even for pull requests from forks; it is
+# safe here because nothing from the pull request is checked out or run.
+name: assign
+
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  assign:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assign to the maintainer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --add-assignee jimmy-yazji
