@@ -4,7 +4,7 @@
 # (`/imapio migrate`), so this one image is all a release publishes.
 # The frontend and the Go binary build on the builder's own platform and the binary is cross-compiled,
 # so an arm64 image needs no emulation; only the last stage is the target's.
-FROM --platform=$BUILDPLATFORM node:22-alpine AS web
+FROM --platform=$BUILDPLATFORM node:25-alpine AS web
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@11.1.2 --activate
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
