@@ -106,6 +106,7 @@
   "calendar.reminder.text": "{{title}} alle {{time}}",
   "calendar.reminder.open": "Apri",
   "calendar.editor.guests": "Invitati",
+  "calendar.editor.needsMailAccount": "Richiede un account di posta",
   "calendar.guest.needs_action": "Nessuna risposta",
   "calendar.guest.accepted": "Accettato",
   "calendar.guest.tentative": "Forse",

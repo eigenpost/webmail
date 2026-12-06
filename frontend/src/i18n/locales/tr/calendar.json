@@ -67,6 +67,7 @@
   "calendar.editor.times_one": "kez",
   "calendar.editor.times_other": "kez",
   "calendar.editor.account": "Hesap",
+  "calendar.editor.needsMailAccount": "Bir posta hesabı gerekir",
   "calendar.editor.colour": "Renk",
   "calendar.editor.calendar": "Takvim",
   "calendar.editor.location": "Konum",
