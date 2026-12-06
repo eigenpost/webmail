@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { SignaturesSettingsSection } from '@/components/signatures-settings-section'
 import type { Signature } from '@imapio/api/types'
@@ -41,6 +41,13 @@ function renderSection() {
   )
 }
 
+// Each signature's editor is a lazy chunk; loading it the first time can take seconds while other
+// suites compete for the CPU. Loaded here, before any test renders, the lazy import finds it ready, and
+// a chunk that fails to load fails this hook instead of looking like a missing textbox.
+beforeAll(async () => {
+  await import('@/components/compose/rich-editor')
+})
+
 beforeEach(() => {
   vi.mocked(listSignatures).mockReset().mockResolvedValue([FULL])
   vi.mocked(createSignature).mockReset()
@@ -52,11 +59,8 @@ describe('SignaturesSettingsSection', () => {
   it('lists each signature in its own editor', async () => {
     renderSection()
 
-    expect(await screen.findByLabelText('Name', undefined, { timeout: 5000 })).toHaveValue('Full')
-    // The editor is a lazy chunk: slow to arrive under a full test run.
-    expect(await screen.findByRole('textbox', { name: 'Signature Full' }, { timeout: 5000 })).toHaveTextContent(
-      'Alice Example',
-    )
+    expect(await screen.findByLabelText('Name')).toHaveValue('Full')
+    expect(await screen.findByRole('textbox', { name: 'Signature Full' })).toHaveTextContent('Alice Example')
     // Nothing changed yet.
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
