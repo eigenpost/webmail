@@ -76,7 +76,7 @@ func (s *PostgresStore) createUser(ctx context.Context, account MailAccount, sig
 		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, imapSecretOrNull(account.IMAPSecretEncrypted),
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
-		credentialStatusOrDefault(account.CredentialStatus), signInKindOrDefault(account.SignInKind), account.ProviderGrantEncrypted,
+		credentialStatusOrDefault(account.CredentialStatus), signInKindOrDefault(account.SignInKind), account.ProviderGrantEncrypted, account.ProviderScopes,
 	).Scan(&accountID); err != nil {
 		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create primary mail account: %w", err)
 	}
@@ -189,7 +189,7 @@ const mailAccountColumns = `
 	smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_secret_encrypted,
 	sieve_host, sieve_port, sieve_tls_mode, sieve_username, sieve_secret_encrypted,
 	credential_status, created_at, updated_at, new_signature_id, reply_signature_id,
-	sign_in_kind, provider_grant_encrypted, provider_grant_renewed_at`
+	sign_in_kind, provider_grant_encrypted, provider_grant_renewed_at, COALESCE(provider_scopes, '')`
 
 func (s *PostgresStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
 	rows, err := s.pool.Query(ctx,
@@ -227,7 +227,7 @@ func scanMailAccountRow(row pgx.Row) (MailAccount, error) {
 		&m.SMTPHost, &m.SMTPPort, &smtpTLS, &m.SMTPUsername, &m.SMTPSecretEncrypted,
 		&m.SieveHost, &m.SievePort, &sieveTLS, &m.SieveUsername, &m.SieveSecretEncrypted,
 		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt, &m.NewSignatureID, &m.ReplySignatureID,
-		&m.SignInKind, &m.ProviderGrantEncrypted, &m.ProviderGrantRenewedAt,
+		&m.SignInKind, &m.ProviderGrantEncrypted, &m.ProviderGrantRenewedAt, &m.ProviderScopes,
 	); err != nil {
 		return MailAccount{}, err
 	}
@@ -264,8 +264,8 @@ const insertMailAccountSQL = `
 		imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 		smtp_tls_mode, smtp_host, smtp_port, smtp_username, smtp_secret_encrypted,
 		sieve_tls_mode, sieve_host, sieve_port, sieve_username, sieve_secret_encrypted,
-		credential_status, sign_in_kind, provider_grant_encrypted
-	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+		credential_status, sign_in_kind, provider_grant_encrypted, provider_scopes
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NULLIF($22, ''))
 	RETURNING id`
 
 // accountRowID is the id a new account row gets: the one its secrets were
@@ -321,7 +321,7 @@ func (s *PostgresStore) InsertMailAccount(ctx context.Context, account MailAccou
 		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, imapSecretOrNull(account.IMAPSecretEncrypted),
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
-		credentialStatusOrDefault(account.CredentialStatus), signInKindOrDefault(account.SignInKind), account.ProviderGrantEncrypted,
+		credentialStatusOrDefault(account.CredentialStatus), signInKindOrDefault(account.SignInKind), account.ProviderGrantEncrypted, account.ProviderScopes,
 	).Scan(&accountID)
 	if err != nil {
 		return MailAccount{}, fmt.Errorf("auth: postgres: insert mail account: %w", err)
@@ -421,18 +421,33 @@ func (s *PostgresStore) SwitchMailAccountToProvider(ctx context.Context, ownerUs
 			imap_host = $4, imap_port = $5, imap_tls_mode = $6, imap_username = $7, imap_secret_encrypted = NULL,
 			smtp_host = $8, smtp_port = $9, smtp_tls_mode = $10, smtp_username = $11, smtp_secret_encrypted = NULL,
 			sieve_host = NULL, sieve_port = NULL, sieve_tls_mode = NULL, sieve_username = NULL, sieve_secret_encrypted = NULL,
-			credential_status = 'ok', updated_at = now()
+			credential_status = 'ok', provider_scopes = NULLIF($14, ''), updated_at = now()
 		 WHERE owner_user_id = $12 AND id = $13 AND sign_in_kind = 'password'`,
 		account.SignInKind, account.ProviderGrantEncrypted, renewedAt,
 		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername,
 		*account.SMTPHost, *account.SMTPPort, string(*account.SMTPTLSMode), *account.SMTPUsername,
-		ownerUserID, accountID,
+		ownerUserID, accountID, account.ProviderScopes,
 	)
 	if err != nil {
 		return fmt.Errorf("auth: postgres: switch to provider: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("auth: postgres: switch to provider: password account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SetProviderScopes(ctx context.Context, ownerUserID string, accountID string, scopes string) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET provider_scopes = NULLIF($1, ''), updated_at = now()
+		 WHERE owner_user_id = $2 AND id = $3 AND sign_in_kind <> 'password'`,
+		scopes, ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set provider scopes: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set provider scopes: provider account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
 	}
 	return nil
 }

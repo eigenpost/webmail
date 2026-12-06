@@ -30,7 +30,9 @@ type ProviderLogin struct {
 	// RefreshToken is the grant to store; empty when the provider gave none.
 	RefreshToken string // never logged
 	AccessToken  string // never logged
-	IMAP, SMTP   ProviderServer
+	// Scopes are the scopes the grant holds, space-separated.
+	Scopes     string
+	IMAP, SMTP ProviderServer
 	// ClientIP and Host are as in LoginRequest.
 	ClientIP netip.Addr
 	Host     string
@@ -84,6 +86,7 @@ func (s *service) providerAccount(id string, p ProviderLogin, addr string) (Mail
 		SMTPHost:     &smtpHost, SMTPPort: &smtpPort, SMTPTLSMode: &smtpTLS, SMTPUsername: &username,
 		SignInKind:             p.Kind,
 		ProviderGrantEncrypted: grant,
+		ProviderScopes:         p.Scopes,
 		CredentialStatus:       CredentialStatusOK,
 	}, nil
 }
@@ -184,7 +187,7 @@ func (s *service) providerSignIn(ctx context.Context, p ProviderLogin, addr stri
 	}
 	switch {
 	case p.RefreshToken != "":
-		if err := s.storeProviderGrant(ctx, user.ID, primary, p.RefreshToken); err != nil {
+		if err := s.storeProviderGrant(ctx, user.ID, primary, p.RefreshToken, p.Scopes); err != nil {
 			return User{}, fmt.Errorf("auth: provider sign-in: %w", err)
 		}
 	case primary.CredentialStatus != CredentialStatusOK || len(primary.ProviderGrantEncrypted) == 0:
@@ -196,12 +199,15 @@ func (s *service) providerSignIn(ctx context.Context, p ProviderLogin, addr stri
 
 // storeProviderGrant replaces account's grant and marks it working again,
 // then closes its connections so the next ones use the new grant.
-func (s *service) storeProviderGrant(ctx context.Context, userID string, account MailAccount, refresh string) error {
+func (s *service) storeProviderGrant(ctx context.Context, userID string, account MailAccount, refresh, scopes string) error {
 	grant, err := s.keys.Seal([]byte(refresh), ProviderGrantColumn.AD(account.ID))
 	if err != nil {
 		return fmt.Errorf("seal provider grant: %w", err)
 	}
 	if err := s.store.SetProviderGrant(ctx, userID, account.ID, grant, s.now()); err != nil {
+		return err
+	}
+	if err := s.store.SetProviderScopes(ctx, userID, account.ID, scopes); err != nil {
 		return err
 	}
 	if account.CredentialStatus != CredentialStatusOK {
@@ -311,7 +317,7 @@ func (s *service) RenewProviderAccount(ctx context.Context, userID, accountID st
 	}
 
 	if !switching {
-		if err := s.storeProviderGrant(ctx, userID, account, p.RefreshToken); err != nil {
+		if err := s.storeProviderGrant(ctx, userID, account, p.RefreshToken, p.Scopes); err != nil {
 			return AccountSummary{}, fmt.Errorf("auth: renew provider account: %w", err)
 		}
 	} else {

@@ -323,7 +323,7 @@ func main() {
 		// Signed out: forgetting a password, and the links Imapio mails.
 		// Signing in through Google and Microsoft: the routes are there only
 		// when the operator configured a provider.
-		mountProviderRoutes(mux, logger, providerSet, operatorConfig, rules, authService, keyring, grants, secureCookies())
+		providerHandlers := mountProviderRoutes(mux, logger, providerSet, operatorConfig, rules, authService, keyring, grants, secureCookies())
 
 		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), providerSet.Names, rules, operatorConfig.IsAdminHost, operatorConfig.TrustedProxies()...)
 		mux.Handle("GET /api/v1/auth/options", accountRecoveryHandler)
@@ -595,6 +595,7 @@ func main() {
 			operator:      operatorConfig,
 			servesBundled: resolver.ServesBundled,
 			user:          store.GetUserByID,
+			token:         grants.Source,
 		})
 		// Deferred previews fetch over several pooled sessions at once.
 		imapOpts := []api.ImapHandlersOption{api.WithInvitations(openCalendars)}
@@ -794,6 +795,31 @@ func main() {
 		}))
 		for _, route := range api.CalendarRoutes {
 			mux.Handle(route, calendarHandler)
+		}
+		// A Google account's person allows calendar access through Google again.
+		mux.Handle("POST /api/v1/accounts/{accountID}/calendar/access", requireAuth(http.HandlerFunc(providerHandlers.CalendarAccess)))
+		// The phone profile is linked from the page, so it signs in by the session cookie.
+		mux.Handle(api.AppleProfileRoute, api.RequireSessionCookie(authService.CurrentUser)(
+			api.RequireAccountOwnership(checkOwnership)(api.NewAppleProfileHandler(openCalendars))))
+		// Calendar accounts linked without mail, each looked up for the signed-in user only.
+		calendarStore := calendar.NewStore(dbPool, keyring, auth.CalendarLinkPasswordColumn)
+		calendarLinkHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewCalendarLinkHandlers(api.CalendarLinks{
+			Store:   calendarStore,
+			Service: calendars,
+			// Plain HTTP only to a calendar server the configuration names, such as a test server.
+			AllowHTTP: func(host string) bool { return operatorConfig.TrustedHost(host) || operatorConfig.CalendarHost(host) },
+		}))
+		for _, route := range api.CalendarLinkRoutes {
+			mux.Handle(route, calendarLinkHandler)
+		}
+		// Calendar links subscribed to, fetched only through the guarded dialer: a link is
+		// typed in by anyone, so it may never reach the private network, even after a redirect.
+		calendarSubscriptionHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewCalendarSubscriptionHandlers(api.CalendarSubscriptions{
+			Store: calendarStore,
+			Feeds: calendar.NewFeeds(discovery.NewSafeDialer(nil).DialContext, calendar.WithFeedLogger(logger)),
+		}))
+		for _, route := range api.CalendarSubscriptionRoutes {
+			mux.Handle(route, calendarSubscriptionHandler)
 		}
 
 		// An assistant's call carries no signed-in request, so its mail session is opened for the

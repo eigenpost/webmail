@@ -123,7 +123,7 @@ func escaped(s string) (string, error) {
 // but refused is unavailable for this change, without forgetting what discovery found.
 func (c *Client) refused(err error) error {
 	if statusOf(err) != 0 {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return unavailable(err)
 	}
 	return c.fail(err, false)
 }
@@ -154,6 +154,9 @@ func (c *Client) makeCalendar(ctx context.Context, name string, color *string) (
 // CreateCalendar makes a calendar for events named name, in color when not nil. A
 // *FieldError reports a name or colour that fails validation.
 func (c *Client) CreateCalendar(ctx context.Context, name string, color *string) (Calendar, error) {
+	if c.managed != "" {
+		return Calendar{}, ErrManagedElsewhere
+	}
 	name, err := checkName(name)
 	if err != nil {
 		return Calendar{}, err
@@ -188,6 +191,9 @@ type CalendarChange struct {
 // *FieldError reports a change that fails validation; ErrReadOnly a calendar the server
 // keeps read-only.
 func (c *Client) UpdateCalendar(ctx context.Context, id string, change CalendarChange) (Calendar, error) {
+	if c.managed != "" {
+		return Calendar{}, ErrManagedElsewhere
+	}
 	if change.Name == nil && !change.ColorSet {
 		return Calendar{}, &FieldError{Field: "name", Reason: "name or color is needed"}
 	}
@@ -298,6 +304,9 @@ func statusCode(line string) int {
 // refuses a read-only calendar (ErrReadOnly) and the account's last writable one
 // (ErrLastCalendar).
 func (c *Client) DeleteCalendar(ctx context.Context, id string) error {
+	if c.managed != "" {
+		return ErrManagedElsewhere
+	}
 	list, err := c.list(ctx)
 	if err != nil {
 		return err
@@ -329,3 +338,11 @@ func (c *Client) DeleteCalendar(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+// CheckName trims a calendar's or subscription's name and checks its length: a *FieldError
+// when it's empty or too long.
+func CheckName(name string) (string, error) { return checkName(name) }
+
+// CheckColor returns color lower-cased when it's one of Colors, nil staying nil: a
+// *FieldError otherwise.
+func CheckColor(color *string) (*string, error) { return checkColor(color) }

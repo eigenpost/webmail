@@ -39,47 +39,127 @@ const (
 	applyRoute      = "POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/invitation/apply"
 )
 
-// CalendarRoutes are the routes NewCalendarHandlers serves, for mounting.
-var CalendarRoutes = []string{
-	"GET /api/v1/accounts/{accountID}/calendars", "POST /api/v1/accounts/{accountID}/calendars",
-	"PATCH /api/v1/accounts/{accountID}/calendars/{calendarID}", "DELETE /api/v1/accounts/{accountID}/calendars/{calendarID}",
-	"GET /api/v1/accounts/{accountID}/calendar/events", "POST /api/v1/accounts/{accountID}/calendar/events",
-	"PUT /api/v1/accounts/{accountID}/calendar/events/{eventID}", "DELETE /api/v1/accounts/{accountID}/calendar/events/{eventID}",
-	invitationRoute, applyRoute,
+// Where each kind of calendar source's routes start.
+const (
+	accountSourcePrefix = "/api/v1/accounts/{accountID}"
+	linkSourcePrefix    = "/api/v1/calendar-links/{linkID}"
+)
+
+// sourceRoutes are the calendar and event routes every kind of source with a CalDAV server
+// answers, after its prefix.
+var sourceRoutes = []string{
+	"GET /calendars", "POST /calendars", "PATCH /calendars/{calendarID}", "DELETE /calendars/{calendarID}",
+	"GET /calendar/events", "POST /calendar/events", "PUT /calendar/events/{eventID}", "DELETE /calendar/events/{eventID}",
+	"POST /calendars/{calendarID}/import", "GET /calendars/{calendarID}/export",
 }
+
+// withPrefix is each route of routes with prefix put before its path.
+func withPrefix(prefix string, routes []string) []string {
+	out := make([]string, 0, len(routes))
+	for _, route := range routes {
+		method, p, _ := strings.Cut(route, " ")
+		out = append(out, method+" "+prefix+p)
+	}
+	return out
+}
+
+// AppleProfileRoute downloads the profile that sets up a phone's calendar. It is signed in
+// by the session cookie (RequireSessionCookie), not the access token: the page links to it,
+// and a phone's browser installs a profile only from a navigation.
+const AppleProfileRoute = "GET " + accountSourcePrefix + "/calendar/apple-profile"
+
+// CalendarRoutes are the routes NewCalendarHandlers serves, for mounting behind the access
+// token. AppleProfileRoute is mounted apart.
+var CalendarRoutes = append(withPrefix(accountSourcePrefix, sourceRoutes), invitationRoute, applyRoute)
 
 // NewCalendarHandlers serves an account's calendars and events, and answering the
 // invitations its mail carries. Invitations and cancellations for the events it organises
 // go out through mail. Mount it behind RequireAccessToken and RequireAccountOwnership.
 func NewCalendarHandlers(open CalendarOpener, mailer CalendarMail) http.Handler {
-	h := calendarHandlers{open: open, mail: mailer}
+	h := calendarHandlers{param: "accountID", open: open, mail: &mailer}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/calendars", h.listCalendars)
-	mux.HandleFunc("POST /api/v1/accounts/{accountID}/calendars", h.createCalendar)
-	mux.HandleFunc("PATCH /api/v1/accounts/{accountID}/calendars/{calendarID}", h.updateCalendar)
-	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}/calendars/{calendarID}", h.deleteCalendar)
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/calendar/events", h.listEvents)
-	mux.HandleFunc("POST /api/v1/accounts/{accountID}/calendar/events", h.createEvent)
-	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/calendar/events/{eventID}", h.changeEvent)
-	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}/calendar/events/{eventID}", h.deleteEvent)
+	h.mount(mux, accountSourcePrefix)
 	mux.HandleFunc(invitationRoute, h.answerInvitation)
 	mux.HandleFunc(applyRoute, h.applyInvitation)
 	return mux
 }
 
-type calendarHandlers struct {
-	open CalendarOpener
-	mail CalendarMail
+// NewAppleProfileHandler serves AppleProfileRoute. Mount it behind RequireSessionCookie and
+// RequireAccountOwnership.
+func NewAppleProfileHandler(open CalendarOpener) http.Handler {
+	h := calendarHandlers{param: "accountID", open: open}
+	mux := http.NewServeMux()
+	mux.HandleFunc(AppleProfileRoute, h.appleProfile)
+	return mux
 }
 
-// client opens the account's calendars, having answered the request itself when it can't.
-func (h calendarHandlers) client(w http.ResponseWriter, r *http.Request) (*calendar.Client, bool) {
-	c, err := h.open(r.Context(), r.PathValue("accountID"))
+// appleProfile implements GET .../calendar/apple-profile: offered only where phoneSetup is.
+func (h calendarHandlers) appleProfile(w http.ResponseWriter, r *http.Request) {
+	c, err := h.open(r.Context(), r.PathValue(h.param))
+	if errors.Is(err, calendar.ErrNoServer) || errors.Is(err, calendar.ErrAccessNeeded) || errors.Is(err, calendar.ErrProviderUnsupported) || err == nil && c.Managed() != "" {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": msgNotFound})
+		return
+	}
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
+		return
+	}
+	profile, err := c.AppleProfile()
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-apple-aspen-config")
+	w.Header().Set("Content-Disposition", `attachment; filename="calendar.mobileconfig"`)
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(profile); err != nil {
+		logMailError(r, "profile_write", err)
+	}
+}
+
+// calendarHandlers serves one kind of calendar source.
+type calendarHandlers struct {
+	// param is the path parameter naming the source.
+	param string
+	open  CalendarOpener
+	// mail sends what an event's guests are owed; nil for a source without mail.
+	mail *CalendarMail
+	// refused, when set, is told that the source's server refused its sign-in, and answers
+	// the request; otherwise that is answered as the server being unavailable.
+	refused func(w http.ResponseWriter, r *http.Request, id string)
+}
+
+// mount serves the calendar and event routes under prefix.
+func (h calendarHandlers) mount(mux *http.ServeMux, prefix string) {
+	handlers := []http.HandlerFunc{
+		h.listCalendars, h.createCalendar, h.updateCalendar, h.deleteCalendar,
+		h.listEvents, h.createEvent, h.changeEvent, h.deleteEvent,
+		h.importCalendar, h.exportCalendar,
+	}
+	for i, route := range withPrefix(prefix, sourceRoutes) {
+		mux.HandleFunc(route, handlers[i])
+	}
+}
+
+// client opens the source's calendars, having answered the request itself when it can't.
+func (h calendarHandlers) client(w http.ResponseWriter, r *http.Request) (*calendar.Client, bool) {
+	c, err := h.open(r.Context(), r.PathValue(h.param))
+	if err != nil {
+		h.fail(w, r, err)
 		return nil, false
 	}
 	return c, true
+}
+
+// fail answers err. A refused sign-in is the source's to answer when it keeps a password
+// of its own.
+func (h calendarHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if h.refused != nil && (errors.Is(err, calendar.ErrSignInRefused) || errors.Is(err, calendar.ErrLinkNeedsPassword)) {
+		logMailError(r, "link_needs_password", err)
+		h.refused(w, r, r.PathValue(h.param))
+		return
+	}
+	writeCalendarError(w, r, err)
 }
 
 func writeCalendarError(w http.ResponseWriter, r *http.Request, err error) {
@@ -98,7 +178,14 @@ func writeCalendarError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "last_calendar", "message": "An account keeps at least one calendar"})
 	case errors.Is(err, calendar.ErrReadOnly):
 		writeMailError(w, r, http.StatusConflict, "calendar_read_only", "This calendar can't be changed", err)
-	case errors.Is(err, calendar.ErrNoServer):
+	case errors.Is(err, calendar.ErrNotACalendar):
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "not_a_calendar", "message": "Not a calendar"})
+	case errors.Is(err, calendar.ErrTooManyEvents):
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "too_many_events", "message": "The file has over 5,000 events"})
+	case errors.Is(err, calendar.ErrManagedElsewhere):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "calendar_managed_elsewhere", "message": "Managed at Google"})
+	case errors.Is(err, calendar.ErrNoServer), errors.Is(err, calendar.ErrAccessNeeded), errors.Is(err, calendar.ErrProviderUnsupported):
+		// The calendars answer says which; any other route only that there's none to use.
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "no_calendar_server", "message": "No calendar server for this account"})
 	case errors.Is(err, calendar.ErrOutdated):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "invitation_outdated", "message": "The calendar holds a newer version"})
@@ -118,21 +205,37 @@ func calendarBadRequest(w http.ResponseWriter, message string) {
 }
 
 func (h calendarHandlers) listCalendars(w http.ResponseWriter, r *http.Request) {
-	c, err := h.open(r.Context(), r.PathValue("accountID"))
-	if errors.Is(err, calendar.ErrNoServer) {
-		writeJSON(w, http.StatusOK, map[string]any{"available": false, "reason": "no_calendar_server"})
-		return
+	c, err := h.open(r.Context(), r.PathValue(h.param))
+	for _, reason := range []struct {
+		err  error
+		name string
+	}{
+		{calendar.ErrNoServer, "no_calendar_server"},
+		{calendar.ErrAccessNeeded, "calendar_access_needed"},
+		{calendar.ErrProviderUnsupported, "provider_unsupported"},
+	} {
+		if errors.Is(err, reason.err) {
+			writeJSON(w, http.StatusOK, map[string]any{"available": false, "reason": reason.name})
+			return
+		}
 	}
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	list, err := c.Calendars(r.Context())
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"available": true, "sync": c.Sync(), "calendars": list})
+	body := map[string]any{"available": true, "sync": c.Sync(), "calendars": list,
+		// A phone is set up only for a mail account's own server: a provider's phone app
+		// reaches its calendars itself, and a linked account was set up elsewhere.
+		"phoneSetup": h.param == "accountID" && c.Managed() == ""}
+	if m := c.Managed(); m != "" {
+		body["managed"] = m
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 // calendarBody is a create or change body. Its fields are read raw so that a value of the
@@ -179,12 +282,12 @@ func (h calendarHandlers) createCalendar(w http.ResponseWriter, r *http.Request)
 		err = &calendar.FieldError{Field: "name", Reason: "is required"}
 	}
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	color, _, err := body.color()
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	c, ok := h.client(w, r)
@@ -193,7 +296,7 @@ func (h calendarHandlers) createCalendar(w http.ResponseWriter, r *http.Request)
 	}
 	cal, err := c.CreateCalendar(r.Context(), *name, color)
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, cal)
@@ -207,11 +310,11 @@ func (h calendarHandlers) updateCalendar(w http.ResponseWriter, r *http.Request)
 	var change calendar.CalendarChange
 	var err error
 	if change.Name, err = body.name(); err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	if change.Color, change.ColorSet, err = body.color(); err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	c, ok := h.client(w, r)
@@ -220,7 +323,7 @@ func (h calendarHandlers) updateCalendar(w http.ResponseWriter, r *http.Request)
 	}
 	cal, err := c.UpdateCalendar(r.Context(), r.PathValue("calendarID"), change)
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, cal)
@@ -232,24 +335,34 @@ func (h calendarHandlers) deleteCalendar(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := c.DeleteCalendar(r.Context(), r.PathValue("calendarID")); err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h calendarHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
+// eventRange reads from and to, answering the request itself when they are wrong.
+func eventRange(w http.ResponseWriter, r *http.Request) (time.Time, time.Time, bool) {
 	q := r.URL.Query()
 	from, errFrom := time.Parse(time.RFC3339, q.Get("from"))
 	to, errTo := time.Parse(time.RFC3339, q.Get("to"))
 	if errFrom != nil || errTo != nil {
 		calendarBadRequest(w, "from and to must be RFC 3339 times")
-		return
+		return time.Time{}, time.Time{}, false
 	}
 	if !from.Before(to) || to.Sub(from) > maxEventRange {
 		calendarBadRequest(w, "from must be before to, at most 62 days apart")
+		return time.Time{}, time.Time{}, false
+	}
+	return from, to, true
+}
+
+func (h calendarHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
+	from, to, ok := eventRange(w, r)
+	if !ok {
 		return
 	}
+	q := r.URL.Query()
 	var ids []string
 	for _, id := range strings.Split(q.Get("calendars"), ",") {
 		if id = strings.TrimSpace(id); id != "" {
@@ -262,7 +375,7 @@ func (h calendarHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	events, err := c.Events(r.Context(), ids, from, to)
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"events": events})
@@ -279,7 +392,7 @@ func (h calendarHandlers) createEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	e, notices, err := c.CreateEvent(r.Context(), d)
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	h.mailSaved(r, c, notices)
@@ -329,7 +442,7 @@ func (h calendarHandlers) changeEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	e, notices, err := c.ChangeEvent(r.Context(), r.PathValue("eventID"), occ, scope, d)
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	h.mailSaved(r, c, notices)
@@ -347,7 +460,7 @@ func (h calendarHandlers) deleteEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	notices, err := c.DeleteEvent(r.Context(), r.PathValue("eventID"), occ, scope, r.URL.Query().Get("etag"))
 	if err != nil {
-		writeCalendarError(w, r, err)
+		h.fail(w, r, err)
 		return
 	}
 	h.mailSaved(r, c, notices)
@@ -357,6 +470,13 @@ func (h calendarHandlers) deleteEvent(w http.ResponseWriter, r *http.Request) {
 // mailSaved mails the guests what a save owes them. The event is saved by then and the
 // contract's answer is the event, so a mail that can't go is logged, not answered.
 func (h calendarHandlers) mailSaved(r *http.Request, c *calendar.Client, notices []calendar.Notice) {
+	if h.mail == nil {
+		if len(notices) > 0 {
+			slog.Default().InfoContext(r.Context(), "api: calendar: the event was saved; its source has no mail to tell the guests",
+				"source", r.PathValue(h.param), "notices", len(notices))
+		}
+		return
+	}
 	for _, n := range notices {
 		if err := h.mail.send(r.Context(), r.PathValue("accountID"), nil, c.Address(), n); err != nil {
 			slog.Default().WarnContext(r.Context(), "api: calendar: the event was saved but its mail wasn't sent",

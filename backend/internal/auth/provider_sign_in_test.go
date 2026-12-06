@@ -361,6 +361,19 @@ func TestRenewProviderAccount(t *testing.T) {
 	if summary.CredentialStatus != CredentialStatusOK || openGrant(t, svc, stored) != "refresh-again" {
 		t.Fatalf("after reauth: %+v", summary)
 	}
+	if stored.ProviderScopes != "" {
+		t.Errorf("scopes = %q, want none from a grant that named none", stored.ProviderScopes)
+	}
+	// Allowing calendar access replaces the grant, and its scopes with it.
+	withCalendar := googleLogin("bob@gmail.com")
+	withCalendar.RefreshToken = "refresh-calendar"
+	withCalendar.Scopes = "openid https://mail.google.com/ https://www.googleapis.com/auth/calendar"
+	if _, err := svc.RenewProviderAccount(ctx, user.ID, google.ID, withCalendar, false); err != nil {
+		t.Fatalf("calendar access: %v", err)
+	}
+	if stored, err = fs.GetMailAccount(ctx, user.ID, google.ID); err != nil || stored.ProviderScopes != withCalendar.Scopes || openGrant(t, svc, stored) != "refresh-calendar" {
+		t.Fatalf("after calendar access: %+v, %v", stored, err)
+	}
 
 	// Switch: a Gmail password account becomes a Google account; its
 	// passwords go.

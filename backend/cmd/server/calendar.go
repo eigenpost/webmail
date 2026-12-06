@@ -9,6 +9,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/calendar"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
@@ -31,13 +32,20 @@ type calendarSources struct {
 	servesBundled func(domain string) bool
 	// user reads the stored User, for a primary account's address.
 	user func(ctx context.Context, userID string) (auth.User, error)
+	// token gives a provider account's access token, renewed from its grant; nil
+	// without providers.
+	token func(kind, userID, accountID string) func(ctx context.Context) (string, error)
 }
+
+// googleCalDAV is Google's CalDAV server, signed in with the grant's access token.
+const googleCalDAV = "https://apidata.googleusercontent.com/caldav/v2/"
 
 // calendarOpener opens the calendars of the account the ownership middleware put in the
 // request context, signing in with its IMAP login and stored password. Its CalDAV server
 // is the `servers` entry's `calendars`, else the bundled server's for a domain it serves,
-// else whatever the IMAP host's well-known address leads to. Google and Microsoft accounts
-// have none here.
+// else whatever the IMAP host's well-known address leads to. A Google account's calendars
+// are Google's, reached with its access token once the grant holds calendar access;
+// Microsoft's aren't supported.
 func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src calendarSources) api.CalendarOpener {
 	return func(ctx context.Context, accountID string) (*calendar.Client, error) {
 		account, ok := requestAccount(ctx, accountID)
@@ -45,7 +53,7 @@ func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src cal
 			return nil, errAccountNotResolved(accountID)
 		}
 		if account.IsProvider() {
-			return nil, calendar.ErrNoServer
+			return openProviderCalendars(ctx, service, src, account)
 		}
 		address, err := sieveSources{user: src.user}.address(ctx, account)
 		if err != nil {
@@ -74,4 +82,26 @@ func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src cal
 			Address:  address,
 		})
 	}
+}
+
+// openProviderCalendars opens a provider account's calendars: Google's CalDAV with the
+// grant's access token, once the grant holds calendar access.
+func openProviderCalendars(ctx context.Context, service *calendar.Service, src calendarSources, account auth.MailAccount) (*calendar.Client, error) {
+	if account.SignInKind != auth.SignInGoogle {
+		return nil, calendar.ErrProviderUnsupported
+	}
+	if !provider.HasScope(account.ProviderScopes, provider.CalendarScope) {
+		return nil, calendar.ErrAccessNeeded
+	}
+	if src.token == nil {
+		return nil, calendar.ErrNoServer
+	}
+	return service.Open(ctx, calendar.Account{
+		ID:       account.ID,
+		URL:      googleCalDAV,
+		Username: account.IMAPUsername,
+		Address:  account.IMAPUsername,
+		Bearer:   src.token(auth.SignInGoogle, account.OwnerUserID, account.ID),
+		Managed:  provider.Google,
+	})
 }

@@ -47,11 +47,13 @@ var (
 	ProviderGrantColumn     = secrets.Column{Table: "mail_accounts", Name: "provider_grant_encrypted", IDColumn: "id"}
 	TOTPSecretColumn        = secrets.Column{Table: "two_factor_credentials", Name: "totp_secret_encrypted", IDColumn: "user_id"}
 	PendingTOTPSecretColumn = secrets.Column{Table: "two_factor_credentials", Name: "pending_secret_encrypted", IDColumn: "user_id"}
+	// CalendarLinkPasswordColumn is the password of a calendar account linked without mail.
+	CalendarLinkPasswordColumn = secrets.Column{Table: "calendar_links", Name: "password_encrypted", IDColumn: "id"}
 )
 
 // SealedColumns lists every sealed column this package stores, for rotation.
 func SealedColumns() []secrets.Column {
-	return []secrets.Column{IMAPSecretColumn, SMTPSecretColumn, SieveSecretColumn, ProviderGrantColumn, TOTPSecretColumn, PendingTOTPSecretColumn}
+	return []secrets.Column{IMAPSecretColumn, SMTPSecretColumn, SieveSecretColumn, ProviderGrantColumn, TOTPSecretColumn, PendingTOTPSecretColumn, CalendarLinkPasswordColumn}
 }
 
 // grantAD binds the password a verification grant holds to its user. The

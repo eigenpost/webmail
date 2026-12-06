@@ -43,6 +43,8 @@ type Server struct {
 	calendars map[string]*calendar
 	down      bool
 	requests  int
+	// bearer, when set, is the access token signed in with instead of the password.
+	bearer string
 }
 
 type calendar struct {
@@ -58,14 +60,20 @@ func New(t testing.TB) *Server {
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.requests++
-		down := s.down
+		down, bearer := s.down, s.bearer
 		s.mu.Unlock()
 		if down {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
 		user, password, ok := r.BasicAuth()
-		if !ok || user != User || password != Password {
+		if bearer != "" {
+			// Signed in as a provider's server does: the access token, no password.
+			ok = r.Header.Get("Authorization") == "Bearer "+bearer
+		} else {
+			ok = ok && user == User && password == Password
+		}
+		if !ok {
 			w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
 			http.Error(w, "sign in", http.StatusUnauthorized)
 			return
@@ -87,6 +95,14 @@ func New(t testing.TB) *Server {
 	}))
 	t.Cleanup(s.Close)
 	return s
+}
+
+// SetBearer makes the fake take only the access token, as a provider's server does, or the
+// password again with "".
+func (s *Server) SetBearer(token string) {
+	s.mu.Lock()
+	s.bearer = token
+	s.mu.Unlock()
 }
 
 // Endpoint is the CalDAV address to configure.

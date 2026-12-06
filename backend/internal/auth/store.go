@@ -97,6 +97,9 @@ type MailAccount struct {
 	// ProviderGrantRenewedAt is when the grant last gave an access token,
 	// nil before the first renewal.
 	ProviderGrantRenewedAt *time.Time
+	// ProviderScopes are the scopes the grant holds, space-separated; "" for
+	// a grant stored before they were kept, which holds mail access only.
+	ProviderScopes string
 
 	// CredentialStatus is "ok" or "needs_update". Use the CredentialStatus* constants
 	// below rather than string literals.
@@ -326,6 +329,12 @@ type Store interface {
 	// already signs in through a provider, or isn't ownerUserID's, is an
 	// error wrapping ErrMailAccountNotFound and nothing changes.
 	SwitchMailAccountToProvider(ctx context.Context, ownerUserID string, accountID string, account MailAccount, renewedAt time.Time) error
+
+	// SetProviderScopes records the scopes accountID's (scoped to
+	// ownerUserID) grant holds, after a sign-in replaced it. Only a provider
+	// account has them; otherwise it is an error wrapping
+	// ErrMailAccountNotFound.
+	SetProviderScopes(ctx context.Context, ownerUserID string, accountID string, scopes string) error
 
 	// SetProviderGrantRenewedAt records when accountID's grant last gave an
 	// access token, when the refresh token itself didn't change.

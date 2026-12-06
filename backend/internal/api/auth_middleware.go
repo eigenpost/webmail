@@ -232,3 +232,28 @@ func accountIDFromRequest(r *http.Request) string {
 	}
 	return ""
 }
+
+// SessionUser reads the User a session token belongs to. auth.Service's CurrentUser is one.
+type SessionUser func(ctx context.Context, sessionToken string) (auth.User, error)
+
+// RequireSessionCookie signs a request in by the session cookie rather than the access
+// token, for the one download a page links to directly. Without a working cookie it answers
+// 404 not_found, as for an account that isn't the caller's, so the route tells nothing.
+func RequireSessionCookie(current SessionUser) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			c, err := r.Cookie(auth.SessionCookieName)
+			if err != nil || c.Value == "" {
+				writeAccountNotFound(w)
+				return
+			}
+			user, err := current(r.Context(), c.Value)
+			if err != nil {
+				slog.Default().InfoContext(r.Context(), "api: a session cookie that doesn't sign in", "route", r.Pattern, "error", err)
+				writeAccountNotFound(w)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(withUserContext(r.Context(), user)))
+		})
+	}
+}

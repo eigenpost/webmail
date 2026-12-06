@@ -120,6 +120,9 @@ services:
       - ./migrations/0025_sign_ins.up.sql:/docker-entrypoint-initdb.d/0025.sql:ro
       - ./migrations/0026_dkim_keys.up.sql:/docker-entrypoint-initdb.d/0026.sql:ro
       - ./migrations/0027_activity_action_dots.up.sql:/docker-entrypoint-initdb.d/0027.sql:ro
+      - ./migrations/0028_calendar_links.up.sql:/docker-entrypoint-initdb.d/0028.sql:ro
+      - ./migrations/0029_calendar_subscriptions.up.sql:/docker-entrypoint-initdb.d/0029.sql:ro
+      - ./migrations/0030_provider_scopes.up.sql:/docker-entrypoint-initdb.d/0030.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
       interval: 2s

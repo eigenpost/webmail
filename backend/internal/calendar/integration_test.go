@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-ical"
 	"github.com/imapio/webmail/backend/internal/calendar"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
@@ -657,4 +658,112 @@ func TestCalendarAnswerIntoChosen(t *testing.T) {
 			t.Errorf("Calendar's events = %v, %v", starts(events), err)
 		}
 	})
+}
+
+// A calendar account linked without mail: Stalwart stands in for another service, found
+// from the address's domain and signed in with its password.
+func TestCalendarLinkStalwart(t *testing.T) {
+	srv := stalwartDAV(t)
+	a := srv.newAccount(t)
+	ctx := context.Background()
+	svc := srv.service()
+	if _, err := svc.FindLink(ctx, a.Address, a.Username, "not-the-password", ""); !errors.Is(err, calendar.ErrSignInRefused) {
+		t.Fatalf("a wrong password: %v, want ErrSignInRefused", err)
+	}
+	found, err := svc.FindLink(ctx, a.Address, a.Username, a.Password, "")
+	if err != nil || found == "" {
+		t.Fatalf("FindLink = %q, %v", found, err)
+	}
+	if again, err := svc.FindLink(ctx, a.Address, a.Username, a.Password, found); err != nil || again != found {
+		t.Fatalf("the found address typed in = %q, %v", again, err)
+	}
+	link := calendar.Account{ID: "link-" + a.Address, URL: found, Username: a.Username, Password: a.Password, Address: a.Address, NoMail: true}
+	c, cal := openAccount(t, svc, link)
+	guests := []calendar.Attendee{{Address: "bob@example.org"}}
+	created, notices, err := c.CreateEvent(ctx, calendar.Draft{CalendarID: cal.ID, Title: "Linked", Start: "2026-05-11T09:00:00Z", End: "2026-05-11T10:00:00Z", Attendees: guests})
+	if err != nil || len(notices) != 0 || len(created.Attendees) != 0 {
+		t.Fatalf("create: %+v, %d notices, %v", created, len(notices), err)
+	}
+	moved, _, err := c.ChangeEvent(ctx, created.EventID, nil, calendar.ScopeAll, calendar.Draft{CalendarID: cal.ID, Title: "Linked", Start: "2026-05-11T11:00:00Z", End: "2026-05-11T12:00:00Z", ETag: created.ETag})
+	if err != nil || moved.Start != "2026-05-11T11:00:00Z" {
+		t.Fatalf("move: %+v, %v", moved, err)
+	}
+	link.Password = "changed-elsewhere"
+	svc.Forget(link.ID)
+	if _, err := svc.Open(ctx, link); !errors.Is(err, calendar.ErrSignInRefused) {
+		t.Errorf("a changed password: %v, want ErrSignInRefused", err)
+	}
+}
+
+// An exported calendar imports into another as the same events, and importing it twice
+// adds nothing twice.
+func TestCalendarImportExport(t *testing.T) {
+	eachServer(t, func(t *testing.T, srv davServer) {
+		ctx := context.Background()
+		svc := srv.service()
+		c, cal := openAccount(t, svc, srv.newAccount(t))
+		one, weekly, task := runUID("one"), runUID("weekly"), runUID("task")
+		file := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Export//EN\r\nMETHOD:REQUEST\r\n" +
+			"BEGIN:VEVENT\r\nUID:" + one + "\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260511T090000Z\r\nDTEND:20260511T100000Z\r\nSUMMARY:One\r\n" +
+			"ORGANIZER:mailto:bob@example.org\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:carol@example.net\r\nEND:VEVENT\r\n" +
+			"BEGIN:VEVENT\r\nUID:" + weekly + "\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260512T090000Z\r\nDTEND:20260512T093000Z\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nSUMMARY:Weekly\r\nEND:VEVENT\r\n" +
+			"BEGIN:VEVENT\r\nUID:" + weekly + "\r\nDTSTAMP:20260101T000000Z\r\nRECURRENCE-ID:20260519T090000Z\r\nDTSTART:20260519T140000Z\r\nDTEND:20260519T143000Z\r\nSUMMARY:Weekly (moved)\r\nEND:VEVENT\r\n" +
+			"BEGIN:VTODO\r\nUID:" + task + "\r\nDTSTAMP:20260101T000000Z\r\nSUMMARY:Task\r\nEND:VTODO\r\n" +
+			"END:VCALENDAR\r\n"
+		parsed, err := calendar.ReadImport([]byte(file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, err := c.Import(ctx, cal.ID, parsed)
+		if err != nil || first.Added != 2 || len(first.Failed) != 1 || first.Failed[0].Reason != calendar.ImportNotAnEvent {
+			t.Fatalf("first import = %+v, %v", first, err)
+		}
+		parsed, err = calendar.ReadImport([]byte(file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := c.Import(ctx, cal.ID, parsed)
+		if err != nil || second.Added != 0 || second.Updated != 2 {
+			t.Fatalf("second import = %+v, %v", second, err)
+		}
+		from, to := utc("2026-05-01T00:00:00Z"), utc("2026-06-01T00:00:00Z")
+		events, err := c.Events(ctx, nil, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"2026-05-11T09:00:00Z One", "2026-05-12T09:00:00Z Weekly", "2026-05-19T14:00:00Z Weekly (moved)", "2026-05-26T09:00:00Z Weekly"}
+		if got := starts(events); !sameList(got, want) {
+			t.Fatalf("events = %v, want %v", got, want)
+		}
+
+		_, exported, err := c.Export(ctx, cal.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		if err := ical.NewEncoder(&b).Encode(exported); err != nil {
+			t.Fatal(err)
+		}
+		c2, cal2 := openAccount(t, svc, srv.newAccount(t))
+		reparsed, err := calendar.ReadImport([]byte(b.String()))
+		if err != nil {
+			t.Fatalf("the export doesn't read: %v\n%s", err, b.String())
+		}
+		again, err := c2.Import(ctx, cal2.ID, reparsed)
+		if err != nil || again.Added != 2 || len(again.Failed) != 0 {
+			t.Fatalf("re-import = %+v, %v", again, err)
+		}
+		events2, err := c2.Events(ctx, nil, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := starts(events2); !sameList(got, want) {
+			t.Errorf("re-imported events = %v, want %v", got, want)
+		}
+	})
+}
+
+// runUID is a UID unique to the run, so servers that keep UIDs across accounts never clash.
+func runUID(name string) string {
+	return name + "-" + strings.ToLower(rand.Text()[:10]) + "@example.org"
 }
