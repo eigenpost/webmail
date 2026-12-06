@@ -114,20 +114,30 @@ kinds; the preferences `calendarDefault:<id>` and `calendarHidden:<id>` take any
 
 ## Phone setup
 
-- `GET /api/v1/accounts/{accountID}/calendar/apple-profile` → `200`, `Content-Type:
-  application/x-apple-aspen-config`, `Content-Disposition: attachment; filename="calendar.mobileconfig"`. One CalDAV
-  account (host, port, TLS, principal address, user name, a description naming the account), no password: the
-  device asks for it. Installing it again replaces it. `404 not_found` when `phoneSetup` is false.
-  This route alone is signed in by the session cookie, not the access token, so the page can link to it and a
-  phone's browser opens the profile itself (a saved download doesn't offer to install). No cookie or someone
-  else's account: `404 not_found`.
-- **Android** opens a sync app (DAVx5) from a link the app builds from `sync`: `davx5://`, the URL-escaped
-  `username`, `@`, then the `url`'s host and path.
+One way in for every phone: a setup link, shown as a QR code to scan and opened directly by "Download" on the
+device itself. The phone needn't be signed in to Imapio, so the link carries its own short-lived proof.
+
+- `POST /api/v1/accounts/{accountID}/calendar/phone-link` → `200 {"url": "https://mail.example.com/calendar-setup/<token>",
+  "expiresAt": "…"}`. The token is the account and the user sealed with an expiry 15 minutes ahead; nothing is
+  stored, and it can be opened any number of times until then. `404 not_found` when `phoneSetup` is false or the
+  account isn't the caller's.
+- `GET /calendar-setup/{token}`, no sign-in, on the webmail's own origin:
+  - an iPhone, iPad or Mac (by `User-Agent`): `200`, `Content-Type: application/x-apple-aspen-config`,
+    `Content-Disposition: attachment; filename="calendar.mobileconfig"`. One CalDAV account (host, port, TLS,
+    principal address, user name, a description naming the account), no password: the device asks for it.
+    Installing it again replaces it.
+  - an Android device: `302` to the DAVx5 link below, which opens its login with the server and user name filled in.
+  - anything else: the profile, as for Apple.
+  - an expired or altered token, or an account that is no longer the user's or no longer offers phone setup:
+    `404` with a plain page.
+- The DAVx5 link is `davx5://`, the URL-escaped `username`, `@`, then the `sync` `url`'s host and path.
 
 | `sync` | Link |
 |---|---|
 | `{"url": "https://mail.example.com/dav/cal/", "username": "alice@example.com"}` | `davx5://alice%40example.com@mail.example.com/dav/cal/` |
 | `{"url": "https://cal.example.org:8443/dav/", "username": "bob"}` | `davx5://bob@cal.example.org:8443/dav/` |
+
+Setting up by hand uses `sync`: the address, the user name, and the mail password.
 
 ## Google calendars
 
