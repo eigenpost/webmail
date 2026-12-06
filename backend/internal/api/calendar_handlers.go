@@ -92,6 +92,8 @@ func writeCalendarError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "event_changed", "message": "The event changed elsewhere", "event": changed.Current})
 	case errors.Is(err, calendar.ErrNotFound):
 		writeMailError(w, r, http.StatusNotFound, "not_found", msgNotFound, err)
+	case errors.Is(err, calendar.ErrCalendarKept):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "calendar_kept", "message": "The mail server keeps this calendar"})
 	case errors.Is(err, calendar.ErrLastCalendar):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "last_calendar", "message": "An account keeps at least one calendar"})
 	case errors.Is(err, calendar.ErrReadOnly):

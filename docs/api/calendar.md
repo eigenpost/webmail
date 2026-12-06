@@ -53,6 +53,7 @@ asks first. Guests of its events are mailed nothing.
 - `404 not_found`: no such calendar.
 - `409 calendar_read_only`: the calendar is read-only.
 - `409 last_calendar`: deleting the account's last writable calendar.
+- `409 calendar_kept`: the server refuses to delete this calendar (`403`); Stalwart keeps each account's own.
 - `502 calendar_unavailable`: the server can't be reached, or refused the change.
 
 ### Calendar colours

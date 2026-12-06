@@ -605,8 +605,8 @@ func TestCalendarManageCalendars(t *testing.T) {
 		}
 
 		if keepsDefault {
-			// The server refuses, so Imapio answers that it can't make the change.
-			if err := c.DeleteCalendar(ctx, home.ID); !errors.Is(err, calendar.ErrUnavailable) {
+			// The server refuses, and Imapio says the server keeps it.
+			if err := c.DeleteCalendar(ctx, home.ID); !errors.Is(err, calendar.ErrCalendarKept) {
 				t.Errorf("delete the server's default calendar: %v", err)
 			}
 		}

@@ -16,6 +16,10 @@ import (
 // events and accepted invitations would have nowhere to go.
 var ErrLastCalendar = errors.New("calendar: the account's last writable calendar")
 
+// ErrCalendarKept reports a calendar the server won't delete. Stalwart keeps each account's
+// default calendar; the person is told that rather than that the server is unavailable.
+var ErrCalendarKept = errors.New("calendar: the server keeps this calendar")
+
 // MaxNameLength is the longest a calendar's name may be, in characters.
 const MaxNameLength = 100
 
@@ -315,8 +319,11 @@ func (c *Client) DeleteCalendar(ctx context.Context, id string) error {
 		return ErrLastCalendar
 	}
 	if err := c.dav.RemoveAll(ctx, cal.path, nil); err != nil {
-		if statusOf(err) == http.StatusNotFound || statusOf(err) == http.StatusGone {
+		switch statusOf(err) {
+		case http.StatusNotFound, http.StatusGone:
 			return fmt.Errorf("%w: %v", ErrNotFound, err)
+		case http.StatusForbidden:
+			return fmt.Errorf("%w: %v", ErrCalendarKept, err)
 		}
 		return c.refused(err)
 	}

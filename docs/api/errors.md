@@ -110,6 +110,7 @@ The sign-in routes outside `/api/v1` answer in OAuth's own `{error, error_descri
 | `event_changed` | 409 | The event changed on the server since it was loaded; carries `event`, the server's copy |
 | `calendar_read_only` | 409 | Writing to a calendar the server keeps read-only |
 | `last_calendar` | 409 | Deleting an account's last writable calendar |
+| `calendar_kept` | 409 | The mail server refuses to delete this calendar |
 | `no_calendar_server` | 409 | Answering an invitation on an account without a calendar server |
 | `invitation_outdated` | 409 | Answering or applying an invitation the calendar already holds a newer version of |
 | `invalid_invitation` | 422 | The message has no invitation, the request doesn't fit its method, or the sender can't change that event |
@@ -148,6 +149,7 @@ The fixed messages, by code:
 | `sieve_not_configured` | `No filter server for this account` |
 | `calendar_read_only` | `This calendar can't be changed` |
 | `last_calendar` | `An account keeps at least one calendar` |
+| `calendar_kept` | `The mail server keeps this calendar` |
 | `event_changed` | `The event changed elsewhere` |
 | `no_calendar_server` | `No calendar server for this account` |
 | `invitation_outdated` | `The calendar holds a newer version` |
