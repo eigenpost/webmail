@@ -2,7 +2,7 @@
 
 ## Behind your own proxy
 
-The backend listens on `IMAPIO_PUBLISH` (default `127.0.0.1:8090`). Your proxy ends HTTPS, adds HSTS
+The backend listens on `EIGENPOST_PUBLISH` (default `127.0.0.1:8090`). Your proxy ends HTTPS, adds HSTS
 and, if you like, compresses API replies; the backend sets the page's other headers itself.
 [Install](install.md#5-reverse-proxy) has a Caddy and an nginx example. What any proxy must do:
 
@@ -11,9 +11,9 @@ and, if you like, compresses API replies; the backend sets the page's other head
 - not buffer `/api/v1/accounts/<id>/events` and `/api/v1/notifications/events`, the live update
   streams, and not cut them off after a short timeout.
 
-Then set `trustProxy` in `config/imapio.yaml` to the address the proxy connects from. Only there is
-`X-Forwarded-For` believed; anyone else could send it. `172.16.0.0/12` covers Imapio's own network
-(`IMAPIO_SUBNET`), where the bundled Caddy and, with Docker, a host proxy through the published port
+Then set `trustProxy` in `config/eigenpost.yaml` to the address the proxy connects from. Only there is
+`X-Forwarded-For` believed; anyone else could send it. `172.16.0.0/12` covers Eigenpost's own network
+(`EIGENPOST_SUBNET`), where the bundled Caddy and, with Docker, a host proxy through the published port
 appear from. Get it wrong and every client shares one sign-in limit: one person guessing passwords
 then slows down everyone.
 
@@ -23,17 +23,17 @@ The machine's own name often maps to `127.0.1.1` in its `/etc/hosts`, and the co
 that on, so the backend dials itself: sign-in fails with "Mail server not responding" and the log says
 `dial tcp 127.0.1.1:993: connection refused`.
 
-Set `IMAPIO_LOCAL_MAIL_HOST=mail.example.com` in `.env.prod` and `imapio up -d`. The backend then
-reaches that name through the host. The mail server must accept connections from Imapio's network
-(`IMAPIO_SUBNET`). It sees every Imapio user coming from that one address, unless you pass on the
+Set `EIGENPOST_LOCAL_MAIL_HOST=mail.example.com` in `.env.prod` and `eigenpost up -d`. The backend then
+reaches that name through the host. The mail server must accept connections from Eigenpost's network
+(`EIGENPOST_SUBNET`). It sees every Eigenpost user coming from that one address, unless you pass on the
 client's address (next section).
 
 ### The mail server's discovery on the webmail's name
 
 If the webmail's name also sends `/.well-known/` to the mail server (common when it used to be the mail server's
 own name, for phones still set to it), keep `/.well-known/oauth-protected-resource*` and
-`/.well-known/oauth-authorization-server` going to Imapio. AI assistants that sign in read those two first; sent to
-the mail server, they find its sign-in instead of Imapio's. For Caddy:
+`/.well-known/oauth-authorization-server` going to Eigenpost. AI assistants that sign in read those two first; sent to
+the mail server, they find its sign-in instead of Eigenpost's. For Caddy:
 
 ```caddyfile
 @mailserver {
@@ -48,24 +48,24 @@ handle @mailserver {
 ## The client's address at the mail server
 
 Every connection to the mail server comes from the backend, so to the server all your users are one
-client, and one automatic ban locks out everyone. If the mail server speaks the PROXY protocol, Imapio
+client, and one automatic ban locks out everyone. If the mail server speaks the PROXY protocol, Eigenpost
 can name the real client on each connection, so only that client is limited or banned.
 
 Both sides switch together: a trusted network that sends no header is refused, and a header the server
-doesn't expect fails sign-in. Expect a short outage for Imapio; other mail apps on other networks are
+doesn't expect fails sign-in. Expect a short outage for Eigenpost; other mail apps on other networks are
 unaffected.
 
-1. Make sure `trustProxy` is right first: the header carries the address Imapio works out from it.
-2. Set `proxyProtocol: true` on the `servers` entry (or `default`) in `config/imapio.yaml`. Every entry
+1. Make sure `trustProxy` is right first: the header carries the address Eigenpost works out from it.
+2. Set `proxyProtocol: true` on the `servers` entry (or `default`) in `config/eigenpost.yaml`. Every entry
    naming the same host must agree.
-3. On the mail server, trust Imapio's network (`IMAPIO_SUBNET`, default `172.30.0.0/24`) and nothing
+3. On the mail server, trust Eigenpost's network (`EIGENPOST_SUBNET`, default `172.30.0.0/24`) and nothing
    wider. In Stalwart that is `SystemSettings.proxyTrustedNetworks`, then a restart.
-4. `imapio up -d`. Adopting a new `IMAPIO_SUBNET` needs `imapio down` first, which keeps the database.
+4. `eigenpost up -d`. Adopting a new `EIGENPOST_SUBNET` needs `eigenpost down` first, which keeps the database.
 5. Check it: a client that keeps failing sign-in shows on the mail server's ban list under its own
    address, and another client still signs in.
 
 If only one side is on, sign-in says "Mail server not responding": after about 15 seconds with a read
-timeout in the log when Imapio sends the header and the server doesn't expect it, and at once with
+timeout in the log when Eigenpost sends the header and the server doesn't expect it, and at once with
 `unexpected EOF` the other way round. A `proxyproto` log line saying the server closed before
 answering means a banned client, or a server that doesn't trust this network. Connections with no
 browser request behind them (live updates, reconnects) send the protocol's LOCAL command instead of an
@@ -73,7 +73,7 @@ address.
 
 ## Behind Cloudflare (optional)
 
-Imapio doesn't need Cloudflare. If you put it in front:
+Eigenpost doesn't need Cloudflare. If you put it in front:
 
 1. Make your proxy trust Cloudflare's current ranges (<https://www.cloudflare.com/ips/>) and take the
    client's address from `CF-Connecting-IP`. With the bundled Caddy, uncomment the `servers` block in
@@ -96,4 +96,4 @@ Imapio doesn't need Cloudflare. If you put it in front:
    injection off: the page's content security policy blocks them. Cloudflare ends HTTPS at its edge, so
    it can read what passes, passwords and mail included.
 4. A rate-limiting rule on `POST` requests to `/api/v1/auth/*`, per IP, such as 20 a minute, stops
-   floods before they reach the machine. Imapio's own `limits` still catch slow guessing.
+   floods before they reach the machine. Eigenpost's own `limits` still catch slow guessing.

@@ -2,11 +2,11 @@
 
 ## Sign in
 
-1. Open your Imapio address.
+1. Open your Eigenpost address.
 2. Enter your **Email** and **Password**.
 3. Select **Sign in**.
 
-Imapio finds your mail servers from your address. If your mailbox signs in somewhere else,
+Eigenpost finds your mail servers from your address. If your mailbox signs in somewhere else,
 the page says so and links there.
 
 ### With Google or Microsoft
@@ -18,7 +18,7 @@ instead of a password field.
 1. Select it, and sign in at Google or Microsoft.
 2. Allow access to your mail.
 
-You're back in Imapio, signed in. There's no Imapio password to remember: your provider handles your password and
+You're back in Eigenpost, signed in. There's no Eigenpost password to remember: your provider handles your password and
 its second step, and filters and auto-reply are managed there too.
 
 ### With two-factor authentication
@@ -84,14 +84,14 @@ If you lose both your authenticator and your recovery codes, ask your provider's
 
 ## Add another account
 
-You can read several mailboxes in one Imapio.
+You can read several mailboxes in one Eigenpost.
 
 1. Open the account menu at the bottom of the sidebar and select **Add another account…**
    (or **Settings** → **Accounts** → **Add account**).
 2. Enter the **Email** and **Password**.
 3. Select **Add**.
 
-If Imapio can't find the servers, open **Advanced** and fill in the **Incoming server** and
+If Eigenpost can't find the servers, open **Advanced** and fill in the **Incoming server** and
 **Outgoing server** (**Host**, **Port**, **Security**, **Username**).
 
 **Continue with Google** and **Continue with Microsoft** add those accounts the same way. A Gmail account added with
@@ -106,7 +106,7 @@ Each browser tab keeps its own account, so two tabs can show two mailboxes.
 
 ## When an account needs updating
 
-If an account's password changed elsewhere, it is marked **needs update** and Imapio asks for
+If an account's password changed elsewhere, it is marked **needs update** and Eigenpost asks for
 the new password. Enter it, or choose **Switch account** or **Sign out**. A Google or Microsoft account that lost
 access shows **Sign in again** with its provider's button instead.
 

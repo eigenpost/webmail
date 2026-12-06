@@ -1,8 +1,8 @@
 # Administration
 
-The dashboard of an Imapio install that runs its own mail server (the `bundled` block in
+The dashboard of an Eigenpost install that runs its own mail server (the `bundled` block in
 [server-config.md](server-config.md)). Domains, mailboxes, addresses and aliases live in that mail server and
-are read and changed through it; Imapio stores only brands and sign-in provider settings.
+are read and changed through it; Eigenpost stores only brands and sign-in provider settings.
 
 Every route is under `/api/v1/admin/`, JSON, for administrators whose session finished two-factor (`403
 administrator_required` otherwise). Without a `bundled` block, the mail routes answer `404 not_found`. Errors as in [errors.md](errors.md).
@@ -42,7 +42,7 @@ Answers in detail:
   entry, the operator file's or the admin app's mail server settings, still sends the domain's mail to a server
   other than the bundled one, which it does before the bundled server's domains
   ([server-config.md](server-config.md#the-bundled-mail-server)). Sign-in then still goes there until the entry
-  is removed: in the admin app, or in the file with `imapio config server-remove <domain>` and a restart.
+  is removed: in the admin app, or in the file with `eigenpost config server-remove <domain>` and a restart.
   `POST mailboxes` with a password → `201` with the mailbox
   object, with `invite` → `201` with the invitation (as `POST /api/v1/admin/invitations` answers);
   `POST mailboxes/{address}/addresses` → `201` with the mailbox; `POST aliases` and `PUT aliases/{address}` →
@@ -67,7 +67,7 @@ Answers in detail:
   unset. The `id` is opaque.
 - `PUT brands/{id}/assignments` replaces the brand's lists. A host, domain or user is given to one brand at a
   time: giving it here takes it from another brand. Hosts and domains are lower-cased names; users are
-  addresses of existing Imapio users (`400 invalid_request`, `field: "users"`, otherwise).
+  addresses of existing Eigenpost users (`400 invalid_request`, `field: "users"`, otherwise).
 - Brands live only here. At start, each `servers[].brand` in the operator file is copied in once, when no brand
   of the same name exists yet (ignoring case): its look, logo, icon and `language`, given to the entry's webmail hosts
   and to its domains that aren't patterns. The file's brand is not read after that; start logs a line naming each
@@ -102,7 +102,7 @@ Answers in detail:
   with it.
 - A body or path that fails validation answers `400 invalid_request` with `field` where one field is at
   fault. A refusal from the mail server answers the same code with a fixed message (`The mail server refused
-  the change.`) and the field when known; the server's own words go to Imapio's log, never to the client. A
+  the change.`) and the field when known; the server's own words go to Eigenpost's log, never to the client. A
   password it refuses is the exception, `422 password_rejected` with its reason; an address already there,
   `409 exists` (invitations too).
 - A domain is two or more dot-separated labels of 1–63 letters (any script), digits or inner hyphens, 253
@@ -157,7 +157,7 @@ attempt is grouped as the mail server groups it, so `count` attempts between `fi
 `id` is the mail server's number, as a string. `lastError` is `null` or one line. A message gone meanwhile:
 `404 not_found`.
 
-History holds what the mail server kept. Imapio has it keep finished messages for 30 days on every mailbox, set
+History holds what the mail server kept. Eigenpost has it keep finished messages for 30 days on every mailbox, set
 at start and when a mailbox is created, so history begins then.
 
 ## Deliverability

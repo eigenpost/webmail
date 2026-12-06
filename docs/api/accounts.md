@@ -1,7 +1,7 @@
 # Accounts and sign-in
 
-A person signs in to Imapio with one mailbox's address and password; that mailbox becomes their primary account and
-their Imapio user is created on the first successful sign-in. They may add more mailboxes. Imapio checks every
+A person signs in to Eigenpost with one mailbox's address and password; that mailbox becomes their primary account and
+their Eigenpost user is created on the first successful sign-in. They may add more mailboxes. Eigenpost checks every
 password live against the mail server and stores the credentials encrypted.
 
 How the two credentials (session cookie, access token) work is in [README.md](README.md#authentication-and-sessions).
@@ -41,7 +41,7 @@ The servers are found from the address ([server-config.md](server-config.md#serv
   ([Sign-in address](#test-vectors-sign-in-address)). Decided before the password is checked.
 - `502 imap_unavailable`: the server was found but didn't answer.
 
-When an existing user signs in with a password that works on their primary account's server, Imapio stores it for that
+When an existing user signs in with a password that works on their primary account's server, Eigenpost stores it for that
 account (IMAP, and SMTP and ManageSieve where they use the same username as IMAP) and sets its `credentialStatus` to
 `ok`. This is how a password changed elsewhere is picked up.
 
@@ -79,9 +79,9 @@ on page load and whenever a request answers `401`.
 `GET /api/v1/auth/sign-ins` → `[{at, result, clientAddress, device, current}]`, newest first, the last 30 days,
 at most 100.
 
-- Written at each sign-in to Imapio of an address that belongs to a user: `result` is `ok`, `wrong_password` or
+- Written at each sign-in to Eigenpost of an address that belongs to a user: `result` is `ok`, `wrong_password` or
   `two_factor_failed`. Attempts for addresses that belong to no one aren't kept.
-- `clientAddress` is the client's address as Imapio sees it; `device` is the user agent cut to its browser and
+- `clientAddress` is the client's address as Eigenpost sees it; `device` is the user agent cut to its browser and
   system (`"Firefox on Linux"`), `""` when unknown; `current` marks the sign-in that started this session.
 - Rows older than 30 days are removed.
 
@@ -106,7 +106,7 @@ address with an XOAUTH2 login before any user or account is stored. Grants and t
 
 `GET /api/v1/auth/providers/match?email=<address>` → `{provider: "google"|"microsoft"|null, configured: bool}`.
 No credentials needed; same sign-in rate limit as login. `provider` is `null` when the address isn't recognised;
-`configured` says whether the operator set that provider up. The answer never says whether an Imapio user exists.
+`configured` says whether the operator set that provider up. The answer never says whether an Eigenpost user exists.
 
 The sign-in screen shows only the providers that may sign in there; the add-account dialog always shows both, a
 provider that can't be added there **disabled** with its reason ("Not set up on this server", or as
@@ -160,7 +160,7 @@ login hint. Unknown or unconfigured provider → `404`.
 | Outcome | Redirect |
 |---|---|
 | Signed in | `/` (session cookie set) |
-| Two-factor needed (user has Imapio two-factor) | `/login?pending=<pendingLoginToken>` |
+| Two-factor needed (user has Eigenpost two-factor) | `/login?pending=<pendingLoginToken>` |
 | Account added, renewed or switched | `/settings/accounts?done=<intent>` |
 | Refused | `/login?error=<code>` or `/settings/accounts?error=<code>` |
 
@@ -239,7 +239,7 @@ On the bundled mail server only, the person's own junk handling there.
 - `keepRejects`: mail the server refused stays in Rejects ([folders-and-search.md](folders-and-search.md#list-folders))
   instead of being removed after a while.
 - `keepRefused`: the server keeps a copy of the mail it refuses, in `Rejects`; other servers keep none. `false` by
-  default: a mailbox Imapio creates on the bundled server starts without copies. While it is `false`,
+  default: a mailbox Eigenpost creates on the bundled server starts without copies. While it is `false`,
   `keepRejects` is ignored and reads `false`.
 - **Errors**: `409 needs_bundled_server` for an account on any other server; `400 invalid_request` with `field`.
 
@@ -294,9 +294,9 @@ When the mail server refuses an account's stored password (a refused login, not 
 account's `credentialStatus` becomes `needs_update` at once. A later successful login with the stored password (the
 person reverted it) sets it back to `ok`.
 
-While an account is `needs_update`, Imapio doesn't try its stored password again: requests for it answer
+While an account is `needs_update`, Eigenpost doesn't try its stored password again: requests for it answer
 `409 reauth_required` at once, without connecting, since a server that bans an address after repeated failures would
-otherwise ban Imapio. Only a new password lets it connect again: signing in again (for the primary account) or the
+otherwise ban Eigenpost. Only a new password lets it connect again: signing in again (for the primary account) or the
 route below.
 
 ### Give an account its new password
@@ -335,8 +335,8 @@ say) leaves the grant usable.
 ### Password status
 
 `GET /api/v1/auth/password` → `200 {"supported": true, "changedAt": "2026-11-08T21:36:00Z" | null}`, or
-`{"supported": false, "reason": "server"}` when this mailbox's server doesn't let Imapio change it. `changedAt` is the
-last change made through Imapio.
+`{"supported": false, "reason": "server"}` when this mailbox's server doesn't let Eigenpost change it. `changedAt` is the
+last change made through Eigenpost.
 
 ### Change the password
 
@@ -344,7 +344,7 @@ last change made through Imapio.
 makes the change ([server-config.md](server-config.md#system-mail-and-the-mail-server-adapter)).
 
 - `204`: changed. The person's other sessions end; this one continues.
-- `422 password_needed`: verified without the password while the copy Imapio keeps is out of date; verify with the
+- `422 password_needed`: verified without the password while the copy Eigenpost keeps is out of date; verify with the
   password.
 - `422 password_rejected`: the server refused the new password; `message` is its reason.
 - `404 unsupported`: this mailbox's server doesn't support it.
@@ -365,7 +365,7 @@ the sign-in limit for the password); `502 imap_unavailable` when the mail server
 
 | Route | Request | Answer |
 |---|---|---|
-| `POST /api/v1/auth/2fa/enroll` | proof | `200 {"provisioningUri": "otpauth://totp/Imapio:alice@example.com?secret=...&issuer=Imapio"}` |
+| `POST /api/v1/auth/2fa/enroll` | proof | `200 {"provisioningUri": "otpauth://totp/Eigenpost:alice@example.com?secret=...&issuer=Eigenpost"}` |
 | `POST /api/v1/auth/2fa/verify` | `{"code": "123456"}` from the app | `200 {"recoveryCodes": ["ABCD-1234", "..."]}`: two-factor is on. The codes are shown once; `422 invalid_code` for a wrong code |
 | `POST /api/v1/auth/2fa/disable` | proof | `204`; not checked when two-factor is already off |
 | `POST /api/v1/auth/2fa/recovery-codes/regenerate` | proof | `200 {"recoveryCodes": [...]}`, replacing the old ones; `404 not_found` when two-factor is off |
@@ -376,7 +376,7 @@ An address outside the person's own mailboxes, for codes and password resets. It
 Both values are masked in answers, so a stolen session can't read them.
 
 - `GET /api/v1/auth/recovery-address` → `200 {"address": "a***@example.org" | null, "pending": "b***@example.net" | null}`.
-  `address` is confirmed; `pending` waits for its link. `404 unsupported` when Imapio can't send mail.
+  `address` is confirmed; `pending` waits for its link. `404 unsupported` when Eigenpost can't send mail.
 - `PUT /api/v1/auth/recovery-address` with `{"grant": "...", "address": "bob@example.net"}` → `204`: a confirmation
   link went to the new address. `422 invalid_address` when it is empty, malformed or one of the person's own mailboxes.
 - `POST /api/v1/auth/recovery-address/confirm` with `{"token": "..."}`, no credentials needed → `204`, or
@@ -406,7 +406,7 @@ first attempt asked for it.
 
 ## Invitations
 
-An administrator invites a new mailbox; Imapio creates it on the mail server and emails a link to the invitee's current
+An administrator invites a new mailbox; Eigenpost creates it on the mail server and emails a link to the invitee's current
 address. Needs the mail server adapter with invitations enabled
 ([server-config.md](server-config.md#system-mail-and-the-mail-server-adapter)).
 

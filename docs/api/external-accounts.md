@@ -1,6 +1,6 @@
 # External accounts
 
-Mail services outside this install whose accounts people may use here: to sign in to Imapio, and to add as
+Mail services outside this install whose accounts people may use here: to sign in to Eigenpost, and to add as
 another account. Google and Microsoft sign in through their own page (set up as in
 [administration.md](administration.md), `providers`); the others sign in with the address and a password (often an
 app password the service gives). Every service is on by default; an administrator can turn one off, or limit

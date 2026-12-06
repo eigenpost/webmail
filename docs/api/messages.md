@@ -374,7 +374,7 @@ UIDs no longer in the folder are skipped.
 
 ## Trusted senders
 
-Senders whose remote images always load. They belong to the signed-in Imapio user, not to one mail account.
+Senders whose remote images always load. They belong to the signed-in Eigenpost user, not to one mail account.
 
 | Route | Request | Answer |
 |---|---|---|

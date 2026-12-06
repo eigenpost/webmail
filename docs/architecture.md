@@ -1,4 +1,4 @@
-# Imapio webmail architecture notes
+# Eigenpost webmail architecture notes
 
 How each area works and the traps in it, one section per area. Read the section for an area before changing
 it. The REST API the backend and frontend share is described in [api/](api/README.md).
@@ -51,13 +51,13 @@ width (`@container`), never the viewport; each action is defined once. On coarse
 
 ## Sign-in and the operator config
 
-People sign in with email and password only. The operator's YAML file (`IMAPIO_CONFIG`;
-`backend/imapio.example.yaml`, dev `backend/imapio.dev.yaml`) is read **once at start**; edits apply on
+People sign in with email and password only. The operator's YAML file (`EIGENPOST_CONFIG`;
+`backend/eigenpost.example.yaml`, dev `backend/eigenpost.dev.yaml`) is read **once at start**; edits apply on
 restart, and an invalid file stops start-up. It holds the sign-in and add-account allow/block lists
 (domains or addresses, `*` wildcards, block wins, empty allow = open), mail servers per domain plus a
 default, `limits` (0 = off, warned) and `trustProxy`. Edit it with
 `make domain-add|domain-remove|allow|block|unlist|access` (`PROD=1` for production), which run
-`imapio config` and restart the backend. Servers come from a matching `servers` entry, then `default`,
+`eigenpost config` and restart the backend. Servers come from a matching `servers` entry, then `default`,
 then discovery (`internal/discovery`); a `servers` entry overrides an account's stored settings, so moving
 a domain to another mail server is a config edit. Lists are checked before any lookup or connection and on
 every authenticated request. Session tokens are stored only as SHA-256 hashes, and changing 2FA needs a
@@ -69,7 +69,7 @@ details go to the log only.
 
 Production runs `compose.prod.yaml` and the images from `docker/`; the [hosting guide](hosting/) covers
 setting it up. The backend image carries the built frontend and serves it itself (`internal/web`,
-`IMAPIO_WEB_DIR`) on one loopback port behind the server's own proxy; the bundled Caddy
+`EIGENPOST_WEB_DIR`) on one loopback port behind the server's own proxy; the bundled Caddy
 (`COMPOSE_PROFILES=caddy`) only adds HTTPS on a bare server. All screens use the dashboard's shadcn look
 ([`frontend/DESIGN.md`](../frontend/DESIGN.md)).
 
@@ -91,7 +91,7 @@ the sanitizer turns a width of 320 px or more on a box into its `max-width`, and
 the frame is scaled down with CSS `zoom` as a last resort.
 
 Attachments open in a tab only for safe types; HTML, SVG and anything unknown are downloaded, never shown
-under Imapio's origin. Text parts decode through `decodePartText` (`lib/mime.ts`), never a bare
+under Eigenpost's origin. Text parts decode through `decodePartText` (`lib/mime.ts`), never a bare
 `TextDecoder` label: browsers read `iso-8859-1` as windows-1252.
 
 ## Reply and forward
@@ -126,13 +126,13 @@ compose tiles' FLIP motion in `hooks/use-tile-motion.ts` follows the same rule.
 
 ## Settings and preferences
 
-Each person's choices live in one JSON document per Imapio user (`user_preferences`,
+Each person's choices live in one JSON document per Eigenpost user (`user_preferences`,
 `GET/PATCH /api/v1/preferences`; PATCH merges, `null` removes, unknown fields are kept, 4 KiB, known fields
 validated on both sides as described in [api/preferences.md](api/preferences.md)). The frontend keeps a
 local copy (`imapio-preferences`: `prefs`, `pending`, `owner`) for the first paint (`index.html` sets
 theme, density, text size, contrast and motion before React) and for changes made offline; a person's own
 pending changes win at sign-in, a signed-out choice only fills gaps, another user's is dropped; saves retry
-after 5/15/60 s even while Imapio is marked down. Read options with `usePreferences()` /
+after 5/15/60 s even while Eigenpost is marked down. Read options with `usePreferences()` /
 `usePreference(field)`; each default is the behaviour from before the option existed.
 
 Every screen and selection is in the URL (`/settings/:section`, `/mail/:folder/:uid`, `?q=`); compose and
@@ -160,7 +160,7 @@ Drafts autosave (`hooks/use-draft-autosave.ts`: 3 s debounce, 30 s cap, one save
 new) and reopen from Drafts through `lib/draft-loader.ts`; kept attachments travel by part path
 (`keepAttachments`) and are never re-uploaded.
 
-Signatures are named per Imapio user (`/api/v1/signatures`); each account has a default for new messages
+Signatures are named per Eigenpost user (`/api/v1/signatures`); each account has a default for new messages
 and one for replies. Compose's Signature menu swaps the `signature` node, and changing From swaps to the
 new account's default unless the person picked or edited one. Recipient suggestions come from the account's
 recent ENVELOPEs (`.../correspondents`, cached 10 min).
@@ -204,7 +204,7 @@ Outlook and Gmail message that sets a single colour.
 
 ## Auto-reply, spam and bulk actions
 
-The auto-reply is a Sieve vacation rule the mail server runs, so it answers while Imapio is closed; Imapio
+The auto-reply is a Sieve vacation rule the mail server runs, so it answers while Eigenpost is closed; Eigenpost
 only writes it. It's one marked block (`# imapio:auto-reply`, `internal/sieve/autoreply.go`) in the
 account's active script: the script routes hide it from the editor, re-insert it on save and move it on
 activate, and off keeps the text under `if false`. Markers count only outside quoted strings. The mail
@@ -228,7 +228,7 @@ Error bodies never name a mail server (`api/public_errors.go`); any 5xx is gener
 ## Local mail cache
 
 Mail seen in the browser stays there, so opening it again asks the server nothing (`lib/mail-cache/`). One
-IndexedDB database per Imapio user, disposable: every access goes through `withCache`/`readCache`
+IndexedDB database per Eigenpost user, disposable: every access goes through `withCache`/`readCache`
 (`db.ts`), so a failure, a browser without IndexedDB or a read over 1 s is a miss and never shows. Structure
 and parts never change for folder + UIDVALIDITY + UID, so a hit needs no check (`read-through.ts`);
 folders, first-page rows and conversations paint from the cache, then the server's answer replaces them.
@@ -243,20 +243,20 @@ time (`warm-folders.ts`); only GETs and Peek, so nothing is marked read. Measure
 dev is 3–4 times slower.
 
 **The page's CSP.** Production's page has a CSP (`internal/web`, set by the backend): scripts and requests
-only to Imapio, so no inline script (the pre-paint script is `public/theme-init.js`). It allows a worker and
-a manifest from Imapio only. The dev server sends none, so check new third-party scripts, workers or
+only to Eigenpost, so no inline script (the pre-paint script is `public/theme-init.js`). It allows a worker and
+a manifest from Eigenpost only. The dev server sends none, so check new third-party scripts, workers or
 request hosts against it. Mail frames inherit it, which is why `img-src`, `style-src` and `font-src` stay
 open for "Load images"; the frame's own CSP blocks them until then. Playwright's `wait_for_function` needs
 `eval` and fails under it; poll with `evaluate`.
 
 ## Client address at the mail server
 
-Without this the mail server sees every Imapio user as the backend, so one ban locks out everyone. A
+Without this the mail server sees every Eigenpost user as the backend, so one ban locks out everyone. A
 `servers[]`/`default` entry with `proxyProtocol: true` makes every connection to its hosts start with a
 PROXY protocol v2 header (`internal/proxyproto`, added in `dialPolicy`, the one place dialers are chosen).
 The address comes from `ClientIP` through the request context (`api.WithClientAddress`); a context with no
 client, such as the pool's background work and live watches, sends LOCAL. A host named both with and
-without it stops start-up. The mail server trusts `IMAPIO_SUBNET` and then refuses connections without the
+without it stops start-up. The mail server trusts `EIGENPOST_SUBNET` and then refuses connections without the
 header, so both sides switch together (see the [hosting guide](hosting/)). On Stalwart, bans show in its
 `BlockedIp` list, since its default log level shows no auth events.
 
@@ -270,14 +270,14 @@ rest:
 - **Adapters** (`internal/mailadmin`, chosen per domain by `manage` in the operator file): what one kind of
   mail server can do. A new kind is a new adapter and one case in `cmd/server/account_access.go`. Stalwart
   is the only one so far.
-- **Triggers**: how an invitation starts. `imapio invite` and Settings today, each a thin caller of the
+- **Triggers**: how an invitation starts. `eigenpost invite` and Settings today, each a thin caller of the
   same service; an operator API for a server dashboard would be a third.
 
 The API is in [api/accounts.md](api/accounts.md).
 
 Traps:
 
-- On Stalwart 0.16 **any credential with `sysAccountUpdate` can take over the administrator**, so Imapio
+- On Stalwart 0.16 **any credential with `sysAccountUpdate` can take over the administrator**, so Eigenpost
   holds none. A reset uses the person's stored password; invitations use a key that can only create. Before
   using either, `HasAccountPower` asks for an update of an account that doesn't exist: nothing changes, and
   only `forbidden` passes.
@@ -295,7 +295,7 @@ Traps:
   emailed code goes only to the confirmed recovery address, never the mailbox, which a stolen session can
   read.
 - Security notices go to the recovery address, else the mailbox, and a changed recovery address tells the
-  old one. Whoever makes a change sends its notice: two-factor is Imapio's own, while password and recovery
+  old one. Whoever makes a change sends its notice: two-factor is Eigenpost's own, while password and recovery
   notices move to the mail server once it can send them.
 - Features that can't be used stay visible with the reason. Administrator-only screens stay hidden from
   others.
@@ -303,7 +303,7 @@ Traps:
 ## Branding
 
 A `servers` entry's `brand` is read at start. `/brand.js`, chosen by the request's host, runs before the
-page paints, and it owns applying a brand: the app calls its `imapioApplyBrand` too. The session response
+page paints, and it owns applying a brand: the app calls its `eigenpostApplyBrand` too. The session response
 carries the primary account's brand, but the host's brand wins wherever it has one: the person's is shown
 and kept under `imapio-brand` (so a reload doesn't flash) only at an address without a brand, and a branded
 address removes it. Storage is per origin, so one address's brand never reaches another. Sign-out removes
@@ -313,7 +313,7 @@ often goes to a recovery address on another domain.
 ## Contacts
 
 An address book per person behind one interface (`internal/contacts`): the mail server's over CardDAV when
-the servers entry names one, else a `contacts` table. Each contact is its whole vCard, so fields Imapio
+the servers entry names one, else a `contacts` table. Each contact is its whole vCard, so fields Eigenpost
 doesn't show survive an edit. Requests carry only the user's id, so the source loads the user before
 choosing. Compose lists contacts before recent correspondents. A contact's remote images load only when
 `senderVerified`: the first `Authentication-Results` with a `Received` above it and the server's own name.
@@ -406,7 +406,7 @@ what notifies (new, unread, not from any of the person's addresses, never Spam, 
 sends `arrived` and `counts`. Preference and account changes reach it through `api.AfterChange`. The stream
 is described in [api/live-and-notifications.md](api/live-and-notifications.md).
 
-In the browser one tab holds the Web Lock `imapio-notifier` and the stream (`hooks/use-notifier.ts`); the
+In the browser one tab holds the Web Lock `eigenpost-notifier` and the stream (`hooks/use-notifier.ts`); the
 others get the total, focus and banners over the BroadcastChannel of the same name. Two switches,
 `notifySystem` and `notifyBanner`, and one `notifyDetail` (full, sender, none) for every account decide
 what shows (with neither switch on, only the tab's count); only the folders are per account. Only
@@ -416,7 +416,7 @@ Traps:
 
 - Headless browsers always report focus, so notifications never show there; tests override
   `Document.prototype.hasFocus`.
-- A banner is held while no Imapio tab has focus and shown in the tab the person returns to, so it doesn't
+- A banner is held while no Eigenpost tab has focus and shown in the tab the person returns to, so it doesn't
   time out unseen. Held banners go if the holder tab closes meanwhile.
 - With notifications off there's no stream: the tab shows the open account's Inbox unread, which the mail
   screen feeds to `lib/tab-badge.ts`.
@@ -492,7 +492,7 @@ The app installs from the browser and opens offline.
   loads its lazy chunks from them.
 - **Per-address manifest and icons.** The manifest, `/brand/icon/{hash}` and `/apple-touch-icon.png` come
   from `internal/brand`, chosen by host like `/brand.js`. A brand's optional `icon` is a square PNG; without
-  one, the icons are Imapio's from `public/icons/`.
+  one, the icons are Eigenpost's from `public/icons/`.
 - **Opening offline.** A successful session check writes `imapio-offline-session` (ids and flags, only
   while "Keep mail on this device" is on). When the check gets no answer, that record opens the app
   `authenticated` with `offline: true`, painting from the mail cache, which also keeps the account list in
@@ -508,7 +508,7 @@ Traps:
 
 ## Web Push
 
-New-mail notifications with Imapio closed. The API is in
+New-mail notifications with Eigenpost closed. The API is in
 [api/live-and-notifications.md](api/live-and-notifications.md).
 
 - **Watching.** The push manager (`internal/push/manager.go`) holds a notification stream of its own from
@@ -519,7 +519,7 @@ New-mail notifications with Imapio closed. The API is in
   at most the newest 200, so a restart loses nothing. The progress hook saves each folder's position
   (`push_folder_state`) at most once a minute, for watched users only.
 - **Delivery.** `webpush-go` encrypts (RFC 8291 `aes128gcm`) and signs (RFC 8292 VAPID), with one key pair
-  per install in `push_keys`, sealed by the keyset. Imapio's own HTTP client sends it, and only to known
+  per install in `push_keys`, sealed by the keyset. Eigenpost's own HTTP client sends it, and only to known
   push services: `CheckEndpoint` runs before every send as well as at subscription. The library appends its
   padding to the slice it's given, so the payload is passed with its capacity capped (one payload goes to
   several devices). A 404 or 410 deletes the device.
@@ -571,7 +571,7 @@ A message can be scheduled to go out later. The API is in
 
 Traps:
 
-- Nothing says ahead of time whether an account can send through Imapio, so "No outgoing server" shows in
+- Nothing says ahead of time whether an account can send through Eigenpost, so "No outgoing server" shows in
   the Schedule menu only after a send has been refused for it.
 - A message moved into Scheduled by another mail app has no schedule and isn't sent. One deleted there ends
   its schedule quietly.
@@ -595,7 +595,7 @@ Settings → Filters edits rules, not Sieve. The API and the generation vectors 
   - `:comparator "i;unicode-casemap"` is used only when the server offers it; otherwise the default case
     folding applies, so a server never rejects the script for it.
 - **Scripts written elsewhere** can be viewed, made active or deleted, never edited. The script list marks
-  Imapio's own with `imapio: true`.
+  Eigenpost's own with `imapio: true`.
 - **Filter mail like this** opens the rule dialog over the mail screen with the sender filled in. It rereads
   the rules when it opens, so it never overwrites changes made in Settings.
 
@@ -679,14 +679,14 @@ Traps:
 
 - Sieve and CardDAV are never tried for provider accounts; their routes answer as for an account without them.
 - Consent is forced for add, reauth and switch, never decided from the typed address at sign-in, so the consent
-  screen can't hint whether Imapio holds a grant for an address.
+  screen can't hint whether Eigenpost holds a grant for an address.
 - A user whose primary account is a provider account has no password: password, reset and recovery routes answer
   `no_password`.
 
 ## Stored secrets
 
 Mailbox passwords (IMAP, SMTP, Sieve), provider grants, two-factor secrets and the push key are sealed by
-`internal/secrets`, a Tink AEAD keyset read from `IMAPIO_KEYSET_FILE`.
+`internal/secrets`, a Tink AEAD keyset read from `EIGENPOST_KEYSET_FILE`.
 
 - **Bound to their place.** Associated data is `<table>.<column>:<row id>`, so a value copied to another
   row or column doesn't open. The password a verification grant holds uses `grant:<user id>`. Account ids
@@ -694,7 +694,7 @@ Mailbox passwords (IMAP, SMTP, Sieve), provider grants, two-factor secrets and t
 - **Old values.** A keyset starts with the old master key imported as a RAW key. A value that doesn't open
   with its associated data is tried once more through the RAW keys alone with none, which is how values
   sealed before keysets still open. Rotation re-seals them, and retiring the RAW key ends the fallback.
-- **Keys change while running.** `server keys add|rotate|retire` (the [hosting guide](hosting/) covers
+- **Keys change while running.** `eigenpost keys add|rotate|retire` (the [hosting guide](hosting/) covers
   keys). Rotation is compare-and-set per value, so a password changed meanwhile is never overwritten.
 - **The master key** only signs access tokens (`auth.TokenSigner`) and seeds `keys init`.
 
@@ -703,3 +703,22 @@ Traps:
 - Each column has its own associated data, so the same password stored for IMAP and SMTP is sealed twice;
   copying the bytes from one column to another makes them unreadable.
 - The running server keeps the keyset it loaded; after `keys add` or `keys retire`, restart it.
+
+## Stored names
+
+Eigenpost was called Imapio. These values still say "imapio" because they are saved in browsers, on mail
+servers, in sent mail or in production, and changing them would sign people out or orphan their data. Each
+keeps a comment in the code saying it is a stored name; don't rename them.
+
+- **On people's mail servers:** the Sieve filter script `imapio`, its `# imapio:` markers, and the JSON
+  field `imapio` on a script summary; the address book kind `imapio`; the calendar profile identifier
+  `imapio.calendar.<id>`; the mox web handler names `imapio` and `imapio-admin-…`.
+- **In mail already sent:** the classes `imapio-quote`, `data-imapio-quote` and `imapio-signature`.
+- **Sign-in:** the cookies `imapio_session`, `imapio_setup` and `imapio_provider_flow`; the assistant secret
+  prefix `imapio_ac_` and the access token key label `imapio-access-token-v1`.
+- **In browsers:** storage keys `imapio-*` and `imapio.*`; the IndexedDB databases `imapio-cache-<user>` and
+  `imapio-push`; the service worker cache prefix `imapio-shell-`; the drag types `application/x-imapio-*`.
+- **In production:** the compose project `imapio-prod`, which names the certificate volumes.
+- **On contributors' machines:** the dev network `imapio`; the compose projects `imapio-backend`,
+  `imapio-frontend`, `imapio-mail`, `imapio-local` and `imapio-database`; the volumes `imapio-go-mod`,
+  `imapio-go-build` and `imapio-postgres`; the dev Postgres user and database `imapio`.

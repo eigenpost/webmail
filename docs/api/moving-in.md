@@ -95,7 +95,7 @@ A job lives in the server's memory; after a restart, start the import again and 
 - **Idempotent**: a message whose Message-ID, internal date and size match one already in the target folder
   is skipped, so a re-run copies nothing twice.
 - Contacts: every address book of the mailbox at `contacts`, signed in as for IMAP (not possible with
-  `form: "authzid"`, whose mailboxes copy no contacts). The cards join the address book Imapio keeps for that
+  `form: "authzid"`, whose mailboxes copy no contacts). The cards join the address book Eigenpost keeps for that
   address the next time its owner opens it; a card whose UID is already there is left alone. A mailbox's
   contacts are copied once; later runs skip them. At most 10,000 cards a mailbox.
 - Filters and auto-reply: every Sieve script of the mailbox at the source's ManageSieve, signed in as for
@@ -137,7 +137,7 @@ it, signing the master in to its own mailbox: use `target%master` there.
 
 For each address, at the start of its copy:
 
-| Imapio holds the mailbox's password (from someone signing in to the webmail with it) | Mailbox on the bundled server | Done | `password` |
+| Eigenpost holds the mailbox's password (from someone signing in to the webmail with it) | Mailbox on the bundled server | Done | `password` |
 |---|---|---|---|
 | yes | missing | created with that password | `kept` |
 | yes | present | that password is set | `kept` |
@@ -145,7 +145,7 @@ For each address, at the start of its copy:
 | no | made by an earlier import | signs in with the password that import set; refused: `error: password_changed`, nothing changed | `reset` |
 | no | present, not made by an import | nothing changed: `error: no_password` | `null` |
 
-A held password is one of a mail account in Imapio whose login is the address, while Imapio last found it
+A held password is one of a mail account in Eigenpost whose login is the address, while Eigenpost last found it
 working; it goes only to that mailbox. Every new password is random and given to one mailbox. Passwords never
 appear in an answer, a log or the activity log.
 
@@ -159,10 +159,10 @@ appear in an answer, a log or the activity log.
 For the maintenance window, the same copy runs on the server and prints its progress:
 
 ```
-imapio import --domain example.com --host mail.example.org --port 993 --tls tls \
+eigenpost import --domain example.com --host mail.example.org --port 993 --tls tls \
   --master-user admin@example.org --form 'target%master' --mailboxes alice@example.com,bob@example.com \
   [--contacts https://mail.example.org/dav/card] [--sieve-host mail.example.org --sieve-port 4190 --sieve-tls starttls]
-imapio import --domain example.com --host mail.example.org --port 993 --tls tls --passwords <file>
+eigenpost import --domain example.com --host mail.example.org --port 993 --tls tls --passwords <file>
 ```
 
 `--sieve-host` is the request's `source.sieve` (`--sieve-port` 4190 and `--sieve-tls` `starttls` when left

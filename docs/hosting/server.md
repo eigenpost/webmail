@@ -1,10 +1,10 @@
-# Imapio with its own mail server
+# Eigenpost with its own mail server
 
 The rest of these pages put the webmail in front of a mail server you already run. This one is for
 starting from nothing: one script installs the mail server too, and the webmail's Administration area
 manages it.
 
-The script lives in its own repository, [imapio/server](https://github.com/imapio/server). It installs:
+The script lives in its own repository, [eigenpost/server](https://github.com/eigenpost/server). It installs:
 
 - [mox](https://github.com/mjl-/mox), the mail server: SMTP, IMAP, DKIM, SPF, DMARC, MTA-STS, and HTTPS
   certificates over ACME;
@@ -53,7 +53,7 @@ Administrators sign in to the admin app at its addresses. More addresses are add
 - **External accounts:** people use their existing Google and Microsoft accounts ([Providers](providers.md)).
 
 A domain added there signs in at once. Filters and auto-reply show as not available: mox has no
-interface for Imapio to manage them.
+interface for Eigenpost to manage them.
 
 ## Web sites already on the server
 

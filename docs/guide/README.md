@@ -1,6 +1,6 @@
-# Using Imapio webmail
+# Using Eigenpost webmail
 
-How to use Imapio webmail in your browser. If you host Imapio for others, see the
+How to use Eigenpost webmail in your browser. If you host Eigenpost for others, see the
 [hosting guide](../hosting/) instead.
 
 - [Accounts and signing in](accounts.md): signing in, two-factor, adding and switching accounts, passwords, signing out.
@@ -13,5 +13,5 @@ How to use Imapio webmail in your browser. If you host Imapio for others, see th
 - [Settings](settings.md): every section of Settings.
 - [Keyboard shortcuts](keyboard-shortcuts.md): every key.
 
-Some features depend on your mail server. When one isn't offered there, Imapio shows it
+Some features depend on your mail server. When one isn't offered there, Eigenpost shows it
 greyed out with the reason.

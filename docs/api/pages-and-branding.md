@@ -11,7 +11,7 @@ sign-in. This file also lists what the app keeps in the browser.
 | `GET /brand/logo/{hash}` | A brand's logo, with its type, and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`. 404 for an unknown hash | `public, max-age=31536000, immutable` |
 | `GET /brand/icon/{hash}` | A brand's app icon (PNG). 404 for an unknown hash | `public, max-age=31536000, immutable` |
 | `GET /manifest.webmanifest` | The [web app manifest](#manifest) for the request's host. `Content-Type: application/manifest+json` | `no-store` |
-| `GET /apple-touch-icon.png` | The host's brand icon, else Imapio's 180×180 icon | `no-store` |
+| `GET /apple-touch-icon.png` | The host's brand icon, else Eigenpost's 180×180 icon | `no-store` |
 | `GET /sw.js` | The service worker built with the frontend | `no-store` |
 | `GET /healthz` | `200` while the server runs and its database answers (within 2 s), else `503`; for container health checks | |
 
@@ -56,9 +56,9 @@ equals or ends with (`mail.example.com` gets `example.com`'s).
 `GET /brand.js` is loaded before the app. It picks the brand by the request's host against each server entry's
 `webmail`, then:
 
-- sets `window.imapioHostLanguage = "<code>" | null` (the brand's language, if set;
+- sets `window.eigenpostHostLanguage = "<code>" | null` (the brand's language, if set;
   [preferences.md](preferences.md#languages));
-- sets `window.imapioBrand` to the [brand object](#brand-object) or `null`;
+- sets `window.eigenpostBrand` to the [brand object](#brand-object) or `null`;
 - adds a `<style>` setting `--brand` and `--brand-foreground` for light (`:root:not(.dark)`) and dark (`.dark.dark`).
 
 With no match, it applies only a brand the app stored earlier under `imapio-brand` in `localStorage`, if any. Which
@@ -95,7 +95,7 @@ brand wins is pinned by the [brand choice vectors](#test-vectors-brand-choice).
   64; the logo keeps its proportions and is never wider than 240. Default 24.
 - In dark mode the app shows `logoDarkUrl`, else `logoUrl`; in light mode always `logoUrl`. Where there is no room
   for a logo (a collapsed sidebar, a phone's top bar) it shows `iconUrl`, else the logo, else the name's first letter.
-- The browser tab's icon is `faviconUrl`, else `iconUrl`, else Imapio's; never the wide logo. `/brand/favicon/{hash}`
+- The browser tab's icon is `faviconUrl`, else `iconUrl`, else Eigenpost's; never the wide logo. `/brand/favicon/{hash}`
   is served like `/brand/logo/{hash}` (its type, the same sandboxing policy, immutable).
 - `dark` comes from the brand's dark accent when it has one, else from its accent, by the same reading rule.
 - `light` or `dark` is `null` where the default applies: an accent pair is used in a mode only when it reads there
@@ -153,8 +153,8 @@ Reset links, codes, confirmations and invitations are sent from `systemMail.from
 ```json
 {
   "id": "/",
-  "name": "<brand name or Imapio>",
-  "short_name": "<brand name or Imapio>",
+  "name": "<brand name or Eigenpost>",
+  "short_name": "<brand name or Eigenpost>",
   "start_url": "/mail",
   "scope": "/",
   "display": "standalone",
@@ -195,7 +195,7 @@ Sent on the page and static files only; API replies keep their own headers.
 |---|---|---|
 | `default-src` | `'none'` | nothing not listed |
 | `script-src` | `'self'` | no inline or remote script; the pre-paint script is `/theme-init.js` |
-| `connect-src` | `'self'` | requests only to Imapio |
+| `connect-src` | `'self'` | requests only to Eigenpost |
 | `style-src` | `'self' 'unsafe-inline' https: http:` | React style attributes; mail frames inherit this for "Load images" |
 | `img-src` | `'self' data: https: http:` | embedded pictures, "Load images" |
 | `font-src` | `'self' data: https: http:` | the same |
@@ -209,6 +209,8 @@ Script could still leak data through an image URL if it ever ran, since `img-src
 that it doesn't run.
 
 ## Browser storage
+
+The `imapio` in these keys is a stored name, kept from before the rename so browsers keep what they hold.
 
 | Key | Where | Holds | Removed |
 |---|---|---|---|

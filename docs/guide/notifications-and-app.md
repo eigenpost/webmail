@@ -7,9 +7,9 @@ New-mail notifications are off until you turn them on.
 1. Go to **Settings** → **Notifications** and turn on **New mail notifications**.
    (Or select **Turn on** when the mail screen offers **Get notified of new mail**.)
 2. Choose how you're told, for all accounts:
-   - **System notifications**: from your device, while Imapio isn't in front. Your browser asks
+   - **System notifications**: from your device, while Eigenpost isn't in front. Your browser asks
      for permission; select **Allow**.
-   - **In-app banner**: a message inside Imapio.
+   - **In-app banner**: a message inside Eigenpost.
    - **Detail**: what a notification names: **Sender and subject**, **Sender only** or
      **Neither**.
    - **Sound**: a short sound with each one.
@@ -21,14 +21,14 @@ notification opens the message. The browser tab shows how many new messages are 
 If the browser blocked notifications, Settings says so. Allow them in the site's settings,
 beside the address bar.
 
-## Notifications with Imapio closed
+## Notifications with Eigenpost closed
 
-To be told about new mail when no Imapio tab is open, for example on your phone:
+To be told about new mail when no Eigenpost tab is open, for example on your phone:
 
 1. On that device, go to **Settings** → **Notifications**.
 2. Turn on **Notify on this device** and allow notifications when asked.
 
-Turn it on separately on each device. On an iPhone or iPad, install Imapio to your home screen
+Turn it on separately on each device. On an iPhone or iPad, install Eigenpost to your home screen
 first (below) and turn it on from the installed app. If your provider hasn't set this up,
 Settings shows **Not offered here**.
 
@@ -36,7 +36,7 @@ Signing out of a device stops its notifications.
 
 ## Install as an app
 
-Installed, Imapio opens in its own window with its own icon, like any other app.
+Installed, Eigenpost opens in its own window with its own icon, like any other app.
 
 ### Desktop (Chrome, Edge)
 
@@ -50,7 +50,7 @@ Select **Install app** in the account menu, or open Chrome's menu and choose **I
 
 ### iPhone and iPad (Safari)
 
-1. Open Imapio in Safari.
+1. Open Eigenpost in Safari.
 2. Tap the Share button.
 3. Tap **Add to Home Screen**, then **Add**.
 
@@ -63,5 +63,5 @@ without a connection and shows the mail you've already opened. **Empty** clears 
 
 ## Updates
 
-When a new version is ready, Imapio shows **Update available**. Select **Reload**: your open
+When a new version is ready, Eigenpost shows **Update available**. Select **Reload**: your open
 drafts are saved first.

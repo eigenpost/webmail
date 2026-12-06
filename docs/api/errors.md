@@ -19,8 +19,8 @@ code where it has one, else `message`.
 | `domain_not_empty` | 409 | Removing a domain that still has mailboxes |
 | `last_administrator` | 409 | Deleting the caller's own mailbox when it is the last administrator's |
 | `confirm_mismatch` | 400 | Deleting a mailbox without its address typed as `confirm` |
-| `host_in_use` | 409 | `PUT admin/settings/adminHosts` names a host the bundled mail server's web server already serves as another site (a handler for that domain that isn't Imapio's, or a whole-domain redirect); carries `field` (`hosts[i]`) and nothing is saved |
-| `webmail_site_missing` | 409 | `PUT admin/settings/adminHosts` adds a host while the bundled mail server's web server has no site for the webmail (the install's `imapio` forward) to copy; carries `field: "hosts"`, the message is "The mail server has no site for the webmail yet, so the admin app can't be added beside it." and nothing is saved |
+| `host_in_use` | 409 | `PUT admin/settings/adminHosts` names a host the bundled mail server's web server already serves as another site (a handler for that domain that isn't Eigenpost's, or a whole-domain redirect); carries `field` (`hosts[i]`) and nothing is saved |
+| `webmail_site_missing` | 409 | `PUT admin/settings/adminHosts` adds a host while the bundled mail server's web server has no site for the webmail (the install's `imapio` forward, a stored name) to copy; carries `field: "hosts"`, the message is "The mail server has no site for the webmail yet, so the admin app can't be added beside it." and nothing is saved |
 | `web_server_refused` | 409 | `PUT admin/settings/adminHosts`: the bundled mail server refused to save its web server's new configuration (it changed meanwhile, or failed its own check); its reason goes to the log only, and nothing is saved |
 | `spare_not_published` | 409 | Rotating a domain's signing key before the spare's DNS record is seen; carries `record` |
 | `signing_key` | 409 | Removing the key that signs a domain's mail |
@@ -32,7 +32,7 @@ code where it has one, else `message`.
 | `draft_gone` | 409 | The draft being replaced, or a draft named by `draftUid` with `keepAttachments`, no longer exists |
 | `conflict` | 409 | The mail server refused a folder name (already exists, naming policy) |
 | `protected_folder` | 409 | Rename or delete of a special-use folder |
-| `reauth_required` | 409 | The mail server refused the stored credentials; the account needs a new password. **Not** an Imapio session problem: clients must not refresh their token on it |
+| `reauth_required` | 409 | The mail server refused the stored credentials; the account needs a new password. **Not** an Eigenpost session problem: clients must not refresh their token on it |
 | `uid_validity_changed` | 409 | The request's `uidValidity` differs from the folder's current one; nothing changed |
 | `smtp_not_configured` | 409 | The account has no outgoing server |
 | `filter_action_unavailable` | 409 | A filter rule uses an action the server can't run |
@@ -73,7 +73,7 @@ Bulk actions answer `200` with one result per target. A failed target's `error` 
 | `discovery_failed` | 422 | No servers found for the address being added |
 | `invalid_code` | 422 | A wrong two-factor, recovery or emailed code |
 | `invalid_password` | 422 | A wrong mail password where the session is otherwise valid |
-| `password_needed` | 422 | A password change verified without the password while Imapio's stored copy is out of date |
+| `password_needed` | 422 | A password change verified without the password while Eigenpost's stored copy is out of date |
 | `password_rejected` | 422 | The mail server refused the new password; `message` is its reason |
 | `two_factor_required` | 422 | A password reset that needs the person's two-factor code |
 | `invalid_address` | 422 | A recovery or invitation address that is empty, malformed or one of the person's own mailboxes |
@@ -213,4 +213,4 @@ The sign-in callback redirects with `error=<code>` (to `/login` or `/settings/ac
 |---|---|---|
 | `provider_account` | 400 | A password or connection-settings change on an account that signs in through Google or Microsoft |
 | `no_password` | 400 | A password change, reset or recovery-address route for a user who signs in through Google or Microsoft |
-| `system_mail_failed` | 422 | A test of Imapio's sender didn't go through; `stage` says where: `connect`, `tls`, `auth` or `send`. |
+| `system_mail_failed` | 422 | A test of Eigenpost's sender didn't go through; `stage` says where: `connect`, `tls`, `auth` or `send`. |

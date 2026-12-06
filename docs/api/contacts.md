@@ -1,12 +1,13 @@
 # Contacts
 
 The signed-in person's address book. It is kept on their mail server when the server offers one (CardDAV), else in
-Imapio's database. Every route needs the access token and acts on the caller's own address book only.
+Eigenpost's database. Every route needs the access token and acts on the caller's own address book only.
 
 ## Where contacts are kept
 
 `GET /api/v1/contacts/source` → `200 {"kind": "server" | "imapio", "available": true}`, or with `"available": false`
-a `reason` naming why (`server_unreachable`).
+a `reason` naming why (`server_unreachable`). `imapio` (Eigenpost's own address book) is a stored name, kept
+from before the rename.
 
 ## List and search
 
@@ -32,7 +33,7 @@ Sorted by name. `q` matches any part of the name or an address, ignoring case.
 
 ## Change
 
-`PUT /api/v1/contacts/{id}` with the same body → `200`. The card's other fields (those Imapio doesn't edit) are kept.
+`PUT /api/v1/contacts/{id}` with the same body → `200`. The card's other fields (those Eigenpost doesn't edit) are kept.
 `404 not_found` when it is gone; `409 contact_exists` when another contact has one of the addresses.
 
 ## Remove
