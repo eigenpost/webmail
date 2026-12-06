@@ -496,5 +496,13 @@
   "settings.calendar.subscribeTitle": "캘린더 구독",
   "settings.calendar.editSubscriptionTitle": "구독 편집",
   "settings.calendar.feedUrl": "링크",
-  "settings.calendar.subscribe": "구독"
+  "settings.calendar.subscribe": "구독",
+  "settings.calendar.phone": "휴대폰",
+  "settings.calendar.phoneScan": "휴대폰 카메라로 스캔",
+  "settings.calendar.phoneDownload": "다운로드",
+  "settings.calendar.setUpManually": "수동으로 설정",
+  "settings.calendar.mailPassword": "메일 비밀번호",
+  "settings.calendar.phoneStepApple": "iPhone 또는 iPad: 설정 → 앱 → 캘린더 → 캘린더 계정 → 계정 추가 → 기타 → CalDAV 계정 추가.",
+  "settings.calendar.phoneStepAndroid": "Android: DAVx5를 설치한 다음 계정 추가 → URL과 사용자 이름으로 로그인.",
+  "settings.calendar.phoneStepEnter": "위의 주소, 사용자 이름, 비밀번호를 입력하세요."
 }

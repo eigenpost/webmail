@@ -521,5 +521,13 @@
   "settings.calendar.subscribeTitle": "الاشتراك في تقويم",
   "settings.calendar.editSubscriptionTitle": "تعديل الاشتراك",
   "settings.calendar.feedUrl": "الرابط",
-  "settings.calendar.subscribe": "اشتراك"
+  "settings.calendar.subscribe": "اشتراك",
+  "settings.calendar.phone": "الهاتف",
+  "settings.calendar.phoneScan": "امسح الرمز بكاميرا هاتفك",
+  "settings.calendar.phoneDownload": "تنزيل",
+  "settings.calendar.setUpManually": "الإعداد يدويًا",
+  "settings.calendar.mailPassword": "كلمة مرور بريدك",
+  "settings.calendar.phoneStepApple": "iPhone أو iPad: الإعدادات → التطبيقات → التقويم → حسابات التقويم → إضافة حساب → أخرى → إضافة حساب CalDAV.",
+  "settings.calendar.phoneStepAndroid": "Android: ثبّت DAVx5، ثم Add account → Login with URL and user name.",
+  "settings.calendar.phoneStepEnter": "أدخل العنوان واسم المستخدم وكلمة المرور أعلاه."
 }

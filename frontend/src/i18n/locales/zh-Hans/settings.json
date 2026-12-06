@@ -496,5 +496,13 @@
   "settings.calendar.subscribeTitle": "订阅日历",
   "settings.calendar.editSubscriptionTitle": "编辑订阅",
   "settings.calendar.feedUrl": "链接",
-  "settings.calendar.subscribe": "订阅"
+  "settings.calendar.subscribe": "订阅",
+  "settings.calendar.phone": "手机",
+  "settings.calendar.phoneScan": "用手机相机扫描",
+  "settings.calendar.phoneDownload": "下载",
+  "settings.calendar.setUpManually": "手动设置",
+  "settings.calendar.mailPassword": "您的邮箱密码",
+  "settings.calendar.phoneStepApple": "iPhone 或 iPad：设置 → 应用 → 日历 → 日历账户 → 添加账户 → 其他 → 添加 CalDAV 账户。",
+  "settings.calendar.phoneStepAndroid": "Android：安装 DAVx5，然后选择 添加账户 → 使用 URL 和用户名登录。",
+  "settings.calendar.phoneStepEnter": "输入上方的地址、用户名和密码。"
 }
