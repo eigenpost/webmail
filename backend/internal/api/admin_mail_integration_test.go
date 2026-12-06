@@ -166,44 +166,51 @@ func TestMailAdminQueueAndLimits_Integration(t *testing.T) {
 		t.Errorf("bob can't choose his own password after the limits changed: %v", err)
 	}
 
-	id := sendThroughMox(t, live, bob, "Bob-password-2", "carol@"+moxtest.Unique("nowhere")+".example.net")
+	// mox tries a message the moment it's queued, and a domain that doesn't
+	// exist fails it for good, so it can leave the queue at any step. A hold
+	// rule for the domain queues the messages held, never tried, until the
+	// test releases one.
+	nowhere := moxtest.Unique("nowhere") + ".example.net"
+	rule := f.expect("POST", "/api/v1/admin/queue/hold-rules", map[string]string{"recipientDomain": nowhere}, 201, "")
+	defer f.expect("DELETE", "/api/v1/admin/queue/hold-rules/"+rule["id"].(string), nil, 204, "")
+
+	// state reports whether a message is queued and whether it's held.
+	state := func(id string) (queued, held bool) {
+		for _, m := range f.list("/api/v1/admin/queue") {
+			if m.(map[string]any)["id"] == id {
+				return true, m.(map[string]any)["held"] == true
+			}
+		}
+		return false, false
+	}
+	id := sendThroughMox(t, live, bob, "Bob-password-2", "carol@"+nowhere)
 	var found map[string]any
 	for _, m := range f.list("/api/v1/admin/queue") {
 		if m.(map[string]any)["id"] == id {
 			found = m.(map[string]any)
 		}
 	}
-	if found == nil || found["from"] != bob || found["subject"] != "Queue test" {
+	if found == nil || found["from"] != bob || found["subject"] != "Queue test" || found["held"] != true {
 		t.Fatalf("queued message %s = %v", id, found)
 	}
-	held := func() bool {
-		for _, m := range f.list("/api/v1/admin/queue") {
-			if m.(map[string]any)["id"] == id {
-				return m.(map[string]any)["held"] == true
-			}
-		}
-		t.Fatalf("message %s left the queue", id)
-		return false
-	}
-	f.expect("POST", "/api/v1/admin/queue/"+id+"/held", map[string]bool{"held": true}, 204, "")
-	if !held() {
-		t.Error("not held")
-	}
-	f.expect("POST", "/api/v1/admin/queue/"+id+"/held", map[string]bool{"held": false}, 204, "")
-	if held() {
-		t.Error("still held")
-	}
-	// A released message to a domain that doesn't exist can fail for good on
-	// its first attempt and leave the queue, so it's held again before the
-	// retry: the retry still answers, and the held message stays for the
-	// delete instead of racing a delivery.
 	f.expect("POST", "/api/v1/admin/queue/"+id+"/held", map[string]bool{"held": true}, 204, "")
 	f.expect("POST", "/api/v1/admin/queue/"+id+"/retry", nil, 204, "")
-	if !held() {
-		t.Error("the retry released the held message")
+	if queued, held := state(id); !queued || !held {
+		t.Errorf("after the retry: queued %v, held %v", queued, held)
 	}
 	f.expect("DELETE", "/api/v1/admin/queue/"+id, nil, 204, "")
 	f.expect("DELETE", "/api/v1/admin/queue/"+id, nil, 404, "not_found")
+
+	// Released, a message is tried and can fail for good straight away, so
+	// either it's queued and no longer held, or it has already gone.
+	second := sendThroughMox(t, live, bob, "Bob-password-2", "dave@"+nowhere)
+	f.expect("POST", "/api/v1/admin/queue/"+second+"/held", map[string]bool{"held": false}, 204, "")
+	if queued, held := state(second); queued && held {
+		t.Error("still held after release")
+	}
+	if status, object, _ := f.do(adminID, http.MethodDelete, "/api/v1/admin/queue/"+second, nil); status != http.StatusNoContent && status != http.StatusNotFound {
+		t.Errorf("DELETE the released message = %d %v", status, object)
+	}
 	f.list("/api/v1/admin/queue/history?days=1")
 	if signIns := f.list("/api/v1/admin/mailboxes/" + bob + "/sign-ins"); len(signIns) == 0 {
 		t.Error("bob's sign-in to send isn't listed")
