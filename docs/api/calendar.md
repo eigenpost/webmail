@@ -21,8 +21,11 @@ Which CalDAV server an account uses is found as described in
 - `color` is one of the eight event colours or `null` (see [Calendar colours](#calendar-colours)).
 - `readOnly` is `true` when the server refuses writes to it (a shared calendar, a subscription); events in it can't
   be created, changed or deleted, and it can't be renamed, recoloured or deleted.
-- `sync` is what a phone's calendar app needs: the CalDAV address discovery found and the account's sign-in name.
-  The password is the mail password.
+- `sync` is what a phone's calendar app needs: the address a phone reaches the calendars at, and the account's
+  sign-in name. The password is the mail password. For the bundled server it is `https://`, the bundled IMAP
+  host, then the path of its CalDAV listener (`http://mox:1080/dav/cal/` gives `https://mail.example.com/dav/cal/`):
+  mox serves CalDAV on its public HTTPS listener too, while Imapio itself uses the private one. Otherwise it is the
+  address discovery found or the operator file names. The Apple profile and the Android link use the same.
 - When the account has no calendar server: `200 {"available": false, "reason": "no_calendar_server"}`. Also:
   - `reason: "calendar_access_needed"`: a Google account that hasn't allowed calendar access
     ([Google calendars](#google-calendars));
@@ -145,7 +148,8 @@ password encrypted.
   `needs_password`.
 - `POST /api/v1/calendar-links` with `{"address", "username", "password", "url"}` → `201` with the link. `username`
   empty means the address; `url` empty means find it: the address's domain's `/.well-known/caldav`, then its
-  `_caldavs._tcp` SRV record. The sign-in is checked before it's saved.
+  `_caldavs._tcp` SRV record. A typed `url` that isn't itself a calendar address (a server's bare address) is
+  tried, then that host's `/.well-known/caldav`. The sign-in is checked before it's saved.
 - `PATCH /api/v1/calendar-links/{linkID}` with `{"password"}` → `200` with the link, after checking the sign-in.
 - `DELETE /api/v1/calendar-links/{linkID}` → `204`. Nothing changes on the calendar server.
 
