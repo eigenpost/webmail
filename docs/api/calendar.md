@@ -63,7 +63,7 @@ own `color` wins over its calendar's.
 
 | Name | Written |
 |---|---|
-| `blue` | `#2563EB` |
+| `blue` | `#3B82F6` |
 | `green` | `#16A34A` |
 | `red` | `#DC2626` |
 | `orange` | `#EA580C` |
@@ -76,6 +76,7 @@ Read back (`#RRGGBB` or `#RRGGBBAA`, alpha ignored), with Apple's own calendar c
 
 | Stored | `color` |
 |---|---|
+| `#3B82F6` | `blue` |
 | `#16A34A` | `green` |
 | `#1E90FFFF` | `blue` |
 | `#5AC8FAFF` | `blue` |
