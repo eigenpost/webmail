@@ -4,7 +4,7 @@
 # (`/imapio migrate`), so this one image is all a release publishes.
 # The frontend and the Go binary build on the builder's own platform and the binary is cross-compiled,
 # so an arm64 image needs no emulation; only the last stage is the target's.
-FROM --platform=$BUILDPLATFORM node:22-alpine AS web
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@11.1.2 --activate
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -27,7 +27,7 @@ RUN pnpm --filter admin build
 RUN find frontend/dist admin/dist -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.json' \) \
       -exec sh -c 'gzip -9 -c "$1" > "$1.gz"' _ {} \;
 
-FROM --platform=$BUILDPLATFORM golang:1.25 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./

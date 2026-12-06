@@ -4,7 +4,7 @@ name: imapio-frontend
 
 services:
   frontend:
-    image: node:22-alpine
+    image: node:24-alpine
     working_dir: /app/frontend
     environment:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
@@ -40,7 +40,7 @@ services:
   # published only for its hot reload socket. The frontend service installs the workspace; this
   # one only starts once that has finished.
   admin:
-    image: node:22-alpine
+    image: node:24-alpine
     working_dir: /app/admin
     environment:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"

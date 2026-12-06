@@ -69,7 +69,7 @@ func TestFetchPreviews(t *testing.T) {
 		t.Fatalf("FetchPreviews() = %v, want UIDs 3 and 5 only (4 does not exist)", got)
 	}
 	if !strings.Contains(got[3], "third message text") || !strings.Contains(got[5], "fifth message text") {
-		t.Fatalf("FetchPreviews() = %q", got)
+		t.Fatalf("FetchPreviews() = %v", got)
 	}
 
 	// Same text as an inline list would have shown.
