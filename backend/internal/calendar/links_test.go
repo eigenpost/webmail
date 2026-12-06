@@ -3,11 +3,15 @@ package calendar_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/imapio/webmail/backend/internal/calendar"
@@ -130,5 +134,95 @@ func TestSignInRefusedMarked(t *testing.T) {
 	_, err = svc.Open(context.Background(), account(srv.Endpoint()))
 	if errors.Is(err, calendar.ErrSignInRefused) || !errors.Is(err, calendar.ErrUnavailable) {
 		t.Errorf("Open on a server that's down = %v, want only ErrUnavailable", err)
+	}
+}
+
+// A server's bare address, whose root answers a PROPFIND as a web page (200, no
+// multistatus), leads through that host's well-known address to its calendars. A wrong
+// password there is a refused sign-in, not a missing server.
+func TestFindLinkTypedBareAddress(t *testing.T) {
+	srv := caldavtest.New(t)
+	target, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			w.Header().Set("Content-Type", "text/html")
+			if _, err := io.WriteString(w, "<html>Welcome</html>"); err != nil {
+				t.Errorf("write: %v", err)
+			}
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+	svc := calendar.NewService(nil, calendar.WithResolver(fakeDNS{}))
+	ctx := context.Background()
+
+	found, err := svc.FindLink(ctx, "alice@example.org", caldavtest.User, caldavtest.Password, front.URL+"/")
+	if err != nil || !strings.HasPrefix(found, front.URL+"/") || found == front.URL+"/" {
+		t.Fatalf("FindLink = %q, %v; want an address on %s past its root", found, err, front.URL)
+	}
+	if again, err := svc.FindLink(ctx, "alice@example.org", caldavtest.User, caldavtest.Password, found); err != nil || again != found {
+		t.Errorf("the found address typed in = %q, %v", again, err)
+	}
+	if _, err := svc.FindLink(ctx, "alice@example.org", caldavtest.User, "wrong", front.URL+"/"); !errors.Is(err, calendar.ErrSignInRefused) {
+		t.Errorf("bare address, wrong password: %v, want ErrSignInRefused", err)
+	}
+	if _, err := svc.FindLink(ctx, "alice@example.org", caldavtest.User, "wrong", front.URL+caldavtest.Prefix+"/"); !errors.Is(err, calendar.ErrSignInRefused) {
+		t.Errorf("calendar address, wrong password: %v, want ErrSignInRefused", err)
+	}
+
+	// A bare address whose host has no well-known address is still not found.
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(web.Close)
+	if _, err := svc.FindLink(ctx, "alice@example.org", caldavtest.User, caldavtest.Password, web.URL+"/"); !errors.Is(err, calendar.ErrNoServer) {
+		t.Errorf("no calendar server: %v, want ErrNoServer", err)
+	}
+}
+
+// A plain-HTTP address redirecting to another plain-HTTP host isn't followed: the password
+// would travel there in the clear. Nothing reaches the other host.
+func TestFindLinkPlainRedirectElsewhere(t *testing.T) {
+	srv := caldavtest.New(t)
+	var mu sync.Mutex
+	reached := 0
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		reached++
+		mu.Unlock()
+		http.Redirect(w, r, srv.Endpoint(), http.StatusPermanentRedirect)
+	}))
+	t.Cleanup(other.Close)
+	otherURL, err := url.Parse(other.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same loopback address under another name, so the hosts differ in name and port.
+	elsewhere := "http://localhost:" + otherURL.Port() + "/.well-known/caldav"
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/.well-known/caldav" {
+			http.Redirect(w, r, elsewhere, http.StatusPermanentRedirect)
+		}
+	}))
+	t.Cleanup(front.Close)
+	svc := calendar.NewService(nil, calendar.WithResolver(fakeDNS{}), calendar.WithWellKnown(func(string) string { return front.URL + "/.well-known/caldav" }))
+	ctx := context.Background()
+	if _, err := svc.FindLink(ctx, "alice@example.org", caldavtest.User, caldavtest.Password, front.URL+"/"); !errors.Is(err, calendar.ErrNoServer) {
+		t.Errorf("typed bare address: %v, want ErrNoServer", err)
+	}
+	if _, err := svc.FindLink(ctx, "alice@example.org", caldavtest.User, caldavtest.Password, ""); !errors.Is(err, calendar.ErrNoServer) {
+		t.Errorf("found from the domain: %v, want ErrNoServer", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if reached != 0 {
+		t.Errorf("the other host had %d requests, want none", reached)
 	}
 }

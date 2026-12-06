@@ -28,9 +28,11 @@ func (c *Client) AppleProfile() ([]byte, error) {
 			return nil, fmt.Errorf("calendar: the server's port doesn't read: %q", p)
 		}
 	}
+	// The principal is a path on the server; the phone reaches it where it reaches the
+	// calendars, which needn't be where Imapio does.
 	principal := c.sync.URL
 	if c.principal != "" {
-		principal = c.base.ResolveReference(&url.URL{Path: c.principal}).String()
+		principal = server.ResolveReference(&url.URL{Path: c.principal}).String()
 	}
 	name := c.me
 	if name == "" {

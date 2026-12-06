@@ -177,3 +177,57 @@ func mustPort(t *testing.T, s string) int {
 	}
 	return n
 }
+
+// A phone can't reach a server's private listener: it is given the same path over HTTPS at
+// the mail host, and the profile names that origin, the principal included.
+func TestPhoneURL(t *testing.T) {
+	for _, tc := range []struct{ private, host, want string }{
+		{"http://mox:1080/dav/cal/", "mail.example.com", "https://mail.example.com/dav/cal/"},
+		{"http://mail.example.test:1080/dav/cal/", "mail.example.test", "https://mail.example.test/dav/cal/"},
+		{"https://mox:8443", "mail.example.com", "https://mail.example.com/"},
+		{"http://mox:1080/dav/cal/", "", ""},
+	} {
+		if got := calendar.PhoneURL(tc.private, tc.host); got != tc.want {
+			t.Errorf("PhoneURL(%q, %q) = %q, want %q", tc.private, tc.host, got, tc.want)
+		}
+	}
+}
+
+func TestAppleProfilePhoneURL(t *testing.T) {
+	srv := caldavtest.New(t)
+	svc := calendar.NewService(nil)
+	a := account(srv.Endpoint())
+	a.PhoneURL = calendar.PhoneURL(srv.Endpoint(), "mail.example.com")
+	c, err := svc.Open(context.Background(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := c.Sync().URL, "https://mail.example.com"+caldavtest.Prefix+"/"; got != want {
+		t.Errorf("sync URL %q, want %q", got, want)
+	}
+	data, err := c.AppleProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := readPlist(t, data)["PayloadContent"].([]plistValue)[0].(map[string]plistValue)
+	want := map[string]plistValue{
+		"CalDAVHostName":     "mail.example.com",
+		"CalDAVPort":         443,
+		"CalDAVUseSSL":       true,
+		"CalDAVPrincipalURL": "https://mail.example.com" + caldavtest.Principal,
+	}
+	for k, v := range want {
+		if p[k] != v {
+			t.Errorf("%s = %#v, want %#v", k, p[k], v)
+		}
+	}
+
+	// Without a phone address, phones get the address Imapio uses.
+	plain, err := svc.Open(context.Background(), account(srv.Endpoint()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := plain.Sync().URL; got != srv.Endpoint() {
+		t.Errorf("sync URL %q, want %q", got, srv.Endpoint())
+	}
+}

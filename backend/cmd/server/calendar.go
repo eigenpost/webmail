@@ -59,13 +59,7 @@ func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src cal
 		if err != nil {
 			return nil, err
 		}
-		domain := domainOf(address)
-		url := ""
-		if s, ok := src.operator.ServerFor(domain); ok && !s.IsDefault && s.Calendars != nil {
-			url = s.Calendars.URL
-		} else if b, ok := src.operator.Bundled(); ok && ((src.servesBundled != nil && domain != "" && src.servesBundled(domain)) || sameMailHost(account.IMAPHost, b.IMAP.Host)) {
-			url = b.CalendarsURL
-		}
+		url, phoneURL := src.calendarURLs(domainOf(address), account.IMAPHost)
 		secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
 		if err != nil {
 			return nil, err
@@ -76,12 +70,28 @@ func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src cal
 		return service.Open(ctx, calendar.Account{
 			ID:       account.ID,
 			URL:      url,
+			PhoneURL: phoneURL,
 			IMAPHost: account.IMAPHost,
 			Username: account.IMAPUsername,
 			Password: string(secret),
 			Address:  address,
 		})
 	}
+}
+
+// calendarURLs picks the CalDAV address of an account at domain on imapHost, "" to look for
+// one: the `servers` entry's `calendars`, else the bundled server's for a domain it serves.
+// phone is where phones reach that address when Imapio's own isn't reachable from outside,
+// "" when it's the same: Imapio reaches the bundled server on its private listener, while
+// phones reach it over HTTPS at its mail host.
+func (src calendarSources) calendarURLs(domain, imapHost string) (url, phone string) {
+	if s, ok := src.operator.ServerFor(domain); ok && !s.IsDefault && s.Calendars != nil {
+		return s.Calendars.URL, ""
+	}
+	if b, ok := src.operator.Bundled(); ok && ((src.servesBundled != nil && domain != "" && src.servesBundled(domain)) || sameMailHost(imapHost, b.IMAP.Host)) {
+		return b.CalendarsURL, calendar.PhoneURL(b.CalendarsURL, b.IMAP.Host)
+	}
+	return "", ""
 }
 
 // openProviderCalendars opens a provider account's calendars: Google's CalDAV with the

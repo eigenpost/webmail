@@ -36,16 +36,17 @@ var knownServers = map[string]string{
 
 // FindLink finds the CalDAV server of a calendar account linked without mail and checks
 // that username and password sign in there. It returns the server's address, to keep.
-// typed, when not "", is the address the person gave, used as it is; otherwise a known
-// service's, the address domain's /.well-known/caldav, then its _caldavs._tcp record are
-// tried in turn. ErrSignInRefused means a server was found but refused the sign-in;
-// ErrNoServer that none was found; ErrUnavailable that one couldn't be reached.
+// typed, when not "", is the address the person gave, tried as it is, then, when it isn't a
+// calendar address, its host's /.well-known/caldav; otherwise a known service's, the address
+// domain's /.well-known/caldav, then its _caldavs._tcp record are tried in turn.
+// ErrSignInRefused means a server was found but refused the sign-in; ErrNoServer that none
+// was found; ErrUnavailable that one couldn't be reached.
 func (s *Service) FindLink(ctx context.Context, address, username, password, typed string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, LinkTimeout)
 	defer cancel()
 	a := Account{Username: username, Password: password}
 	if typed != "" {
-		return typed, s.checkSignIn(ctx, typed, a)
+		return s.findTyped(ctx, typed, a)
 	}
 	_, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(address)), "@")
 	if !ok || domain == "" {
@@ -90,6 +91,39 @@ func (s *Service) FindLink(ctx context.Context, address, username, password, typ
 	return "", ErrNoServer
 }
 
+// findTyped checks the address the person typed. People often give a server's bare address
+// (https://cal.example.org/), whose root answers as a web page, not as a calendar server.
+// That host's well-known address, on the typed scheme, then leads to the calendars; its
+// redirects are followed as a domain's are. A refused sign-in anywhere is said as that.
+func (s *Service) findTyped(ctx context.Context, typed string, a Account) (string, error) {
+	err := s.checkSignIn(ctx, typed, a)
+	if !errors.Is(err, ErrNoServer) || errors.Is(err, ErrSignInRefused) {
+		return typed, err
+	}
+	u, perr := url.Parse(typed)
+	if perr != nil || u.Host == "" {
+		return "", err
+	}
+	wellKnown := (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/.well-known/caldav"}).String()
+	if wellKnown == typed {
+		return "", err
+	}
+	s.log.InfoContext(ctx, "calendar: a typed address isn't a calendar server, trying its well-known address", "endpoint", typed, "error", err)
+	found, ferr := s.followAnywhere(ctx, wellKnown)
+	switch {
+	case ferr != nil && isTransient(ferr):
+		return "", fmt.Errorf("%w: %w", ErrUnavailable, ferr)
+	case ferr != nil:
+		return "", fmt.Errorf("%w: %w", ErrNoServer, ferr)
+	case found == "":
+		return "", err
+	}
+	if err := s.checkSignIn(ctx, found, a); err != nil {
+		return "", err
+	}
+	return found, nil
+}
+
 // checkSignIn signs in at endpoint and finds the calendar home there.
 func (s *Service) checkSignIn(ctx context.Context, endpoint string, a Account) error {
 	dav, _, err := s.dav(endpoint, a)
@@ -126,7 +160,8 @@ func isTransient(err error) bool {
 
 // followAnywhere asks target, a domain's well-known address, without credentials, and
 // follows its redirects to any host over HTTPS: a domain may keep its calendars on another
-// one. The password only goes to where the redirects end. It returns that address when a
+// one. Plain HTTP is followed only on the same host and port. The password only goes to
+// where the redirects end. It returns that address when a
 // DAV server answers there, "" when none does.
 func (s *Service) followAnywhere(ctx context.Context, target string) (string, error) {
 	noFollow := *s.http
@@ -157,8 +192,9 @@ func (s *Service) followAnywhere(ctx context.Context, target string) (string, er
 			if err != nil || resp.Header.Get("Location") == "" {
 				return "", nil
 			}
-			// Never from HTTPS down to plain HTTP, where the password would travel in the clear.
-			if next.Scheme != "https" && (from.Scheme == "https" || next.Scheme != "http") {
+			// Plain HTTP only on the host and port it started from: never down from HTTPS,
+			// and never on to another host, where the password would travel in the clear.
+			if next.Scheme != "https" && (next.Scheme != "http" || from.Scheme != "http" || next.Host != from.Host) {
 				return "", nil
 			}
 			target = next.String()

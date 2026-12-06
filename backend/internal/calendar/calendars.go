@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -80,7 +81,8 @@ func parseHex(s string) ([3]int, bool) {
 }
 
 // Sync is what a phone's calendar app needs to reach the account's calendars: the CalDAV
-// address discovery found and the account's sign-in name. The password is the mail one.
+// address a phone reaches (Account.PhoneURL, else the one Imapio uses) and the account's
+// sign-in name. The password is the mail one.
 type Sync struct {
 	URL      string `json:"url"`
 	Username string `json:"username"`
@@ -88,6 +90,24 @@ type Sync struct {
 
 // Sync returns where a phone finds the account's calendars.
 func (c *Client) Sync() Sync { return c.sync }
+
+// PhoneURL is where a phone reaches the calendars of a server Imapio reaches at private, an
+// address on the private network such as http://mox:1080/dav/cal/ that no phone can reach.
+// The server answers CalDAV on its public HTTPS listener too, at its mail host, so the
+// address is https://, host on the default port, then private's path. "" when private
+// doesn't read or host is empty.
+func PhoneURL(private, host string) string {
+	u, err := url.Parse(private)
+	host = strings.TrimSpace(host)
+	if err != nil || host == "" {
+		return ""
+	}
+	path := u.Path
+	if path == "" {
+		path = "/"
+	}
+	return (&url.URL{Scheme: "https", Host: urlHost(host), Path: path}).String()
+}
 
 // checkName trims a calendar's name and checks its length.
 func checkName(name string) (string, error) {

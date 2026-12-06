@@ -40,7 +40,10 @@ type Account struct {
 	ID string
 	// URL is the CalDAV address the configuration names for the account, "" for none:
 	// then the IMAP host's /.well-known/caldav is tried.
-	URL      string
+	URL string
+	// PhoneURL is where phones reach the calendars when that isn't where Imapio does (a
+	// server Imapio reaches on a private network); "" means the same address.
+	PhoneURL string
 	IMAPHost string
 	// Username and Password are the account's IMAP sign-in.
 	Username string
@@ -195,8 +198,12 @@ func (s *Service) Open(ctx context.Context, a Account) (*Client, error) {
 		s.Forget(a.ID)
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	phone := p.endpoint
+	if a.PhoneURL != "" {
+		phone = a.PhoneURL
+	}
 	return &Client{s: s, accountID: a.ID, me: strings.TrimSpace(a.Address), dav: dav, hc: hc, base: base, home: p.home,
-		principal: p.principal, managed: a.Managed, noMail: a.NoMail, sync: Sync{URL: p.endpoint, Username: a.Username}}, nil
+		principal: p.principal, managed: a.Managed, noMail: a.NoMail, sync: Sync{URL: phone, Username: a.Username}}, nil
 }
 
 func (s *Service) dav(endpoint string, a Account) (*caldav.Client, webdav.HTTPClient, error) {

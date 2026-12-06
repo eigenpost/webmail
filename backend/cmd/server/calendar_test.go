@@ -7,6 +7,7 @@ import (
 
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/calendar"
+	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/provider"
 )
 
@@ -32,5 +33,39 @@ func TestProviderCalendarReasons(t *testing.T) {
 	granted := auth.MailAccount{ID: "g", SignInKind: auth.SignInGoogle, ProviderScopes: "openid https://mail.google.com/ " + provider.CalendarScope}
 	if _, err := openProviderCalendars(context.Background(), svc, src, granted); !errors.Is(err, calendar.ErrUnavailable) {
 		t.Errorf("granted: %v, want ErrUnavailable from the missing token", err)
+	}
+}
+
+// Imapio reaches the bundled server's calendars on its private listener; phones are given
+// the same path over HTTPS at its mail host. Other accounts' phones get Imapio's address.
+func TestCalendarURLs(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+servers:
+  - domains: ["example.org"]
+    imap: {host: "imap.example.org", port: 993, tls: "tls"}
+    smtp: {host: "imap.example.org", port: 465, tls: "tls"}
+    calendars: {type: caldav, url: "https://cal.example.org/dav/"}
+bundled:
+  imap: {host: mail.example.com, port: 1143, tls: none}
+  smtp: {host: mail.example.com, port: 1587, tls: none}
+  admin: "http://mox:1080/admin/"
+  adminPasswordFile: mox-admin
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := calendarSources{operator: cfg, servesBundled: func(domain string) bool { return domain == "example.com" }}
+	for _, tc := range []struct {
+		name, domain, imapHost, url, phone string
+	}{
+		{"bundled domain", "example.com", "", "http://mox:1080/dav/cal/", "https://mail.example.com/dav/cal/"},
+		{"bundled mail host", "example.net", "mail.example.com", "http://mox:1080/dav/cal/", "https://mail.example.com/dav/cal/"},
+		{"servers entry", "example.org", "imap.example.org", "https://cal.example.org/dav/", ""},
+		{"elsewhere", "example.net", "imap.example.net", "", ""},
+	} {
+		url, phone := src.calendarURLs(tc.domain, tc.imapHost)
+		if url != tc.url || phone != tc.phone {
+			t.Errorf("%s: %q, %q; want %q, %q", tc.name, url, phone, tc.url, tc.phone)
+		}
 	}
 }

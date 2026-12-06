@@ -677,6 +677,13 @@ func TestCalendarLinkStalwart(t *testing.T) {
 	if again, err := svc.FindLink(ctx, a.Address, a.Username, a.Password, found); err != nil || again != found {
 		t.Fatalf("the found address typed in = %q, %v", again, err)
 	}
+	// Stalwart's root answers a PROPFIND as a web page; its well-known address leads on.
+	if bare, err := svc.FindLink(ctx, a.Address, a.Username, a.Password, srv.base+"/"); err != nil || bare == "" {
+		t.Fatalf("the server's bare address typed in = %q, %v", bare, err)
+	}
+	if _, err := svc.FindLink(ctx, a.Address, a.Username, "not-the-password", srv.base+"/dav/cal/"); !errors.Is(err, calendar.ErrSignInRefused) {
+		t.Fatalf("the calendar address with a wrong password: %v, want ErrSignInRefused", err)
+	}
 	link := calendar.Account{ID: "link-" + a.Address, URL: found, Username: a.Username, Password: a.Password, Address: a.Address, NoMail: true}
 	c, cal := openAccount(t, svc, link)
 	guests := []calendar.Attendee{{Address: "bob@example.org"}}
