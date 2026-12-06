@@ -231,3 +231,22 @@ func TestAppleProfilePhoneURL(t *testing.T) {
 		t.Errorf("sync URL %q, want %q", got, srv.Endpoint())
 	}
 }
+
+// The contract's vectors for the DAVx5 link.
+func TestDAVx5Link(t *testing.T) {
+	for _, tc := range []struct {
+		sync calendar.Sync
+		want string
+	}{
+		{calendar.Sync{URL: "https://mail.example.com/dav/cal/", Username: "alice@example.com"}, "davx5://alice%40example.com@mail.example.com/dav/cal/"},
+		{calendar.Sync{URL: "https://cal.example.org:8443/dav/", Username: "bob"}, "davx5://bob@cal.example.org:8443/dav/"},
+	} {
+		got, err := tc.sync.DAVx5Link()
+		if err != nil || got != tc.want {
+			t.Errorf("%+v: %q, %v, want %q", tc.sync, got, err, tc.want)
+		}
+	}
+	if _, err := (calendar.Sync{URL: "not an address", Username: "bob"}).DAVx5Link(); err == nil {
+		t.Error("an address without a host made a link")
+	}
+}

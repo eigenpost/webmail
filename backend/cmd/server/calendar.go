@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"strings"
 
 	"github.com/imapio/webmail/backend/internal/api"
@@ -114,4 +115,22 @@ func openProviderCalendars(ctx context.Context, service *calendar.Service, src c
 		Bearer:   src.token(auth.SignInGoogle, account.OwnerUserID, account.ID),
 		Managed:  provider.Google,
 	})
+}
+
+// phoneLinkOrigin is the webmail address a phone setup link is on, without a trailing slash:
+// the configured one, as for an assistant's links. With no webmail configured, a development
+// stack, it is the request's own host, as for a provider's callback; the link only goes back
+// to the person who asked for it.
+func phoneLinkOrigin(operator *config.Config, secure bool) func(r *http.Request) string {
+	configured := webmailForRequest(operator)
+	return func(r *http.Request) string {
+		if address := configured(r); address != "" {
+			return address
+		}
+		scheme := "http"
+		if secure {
+			scheme = "https"
+		}
+		return scheme + "://" + strings.ToLower(r.Host)
+	}
 }

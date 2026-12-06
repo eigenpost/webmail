@@ -798,9 +798,17 @@ func main() {
 		}
 		// A Google account's person allows calendar access through Google again.
 		mux.Handle("POST /api/v1/accounts/{accountID}/calendar/access", requireAuth(http.HandlerFunc(providerHandlers.CalendarAccess)))
-		// The phone profile is linked from the page, so it signs in by the session cookie.
-		mux.Handle(api.AppleProfileRoute, api.RequireSessionCookie(authService.CurrentUser)(
-			api.RequireAccountOwnership(checkOwnership)(api.NewAppleProfileHandler(openCalendars))))
+		// A phone's calendar is set up from a link the phone opens without signing in, so the
+		// link carries its own sealed proof. It is a page of the webmail, outside /api; as a
+		// route of its own it wins over the pages' catch-all below.
+		phoneSetup := api.CalendarPhoneSetup{
+			Sealer: keyring,
+			Open:   openCalendars,
+			Lookup: checkOwnership,
+			Origin: phoneLinkOrigin(operatorConfig, secureCookies()),
+		}
+		mux.Handle(api.PhoneLinkRoute, requireAuth(api.NewPhoneLinkHandler(phoneSetup)))
+		mux.Handle(api.CalendarSetupRoute, api.NewCalendarSetupHandler(phoneSetup))
 		// Calendar accounts linked without mail, each looked up for the signed-in user only.
 		calendarStore := calendar.NewStore(dbPool, keyring, auth.CalendarLinkPasswordColumn)
 		calendarLinkHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewCalendarLinkHandlers(api.CalendarLinks{

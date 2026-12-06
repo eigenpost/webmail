@@ -125,3 +125,17 @@ func stableUUID(accountID, role string) string {
 	b[8] = (b[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%X-%X-%X-%X-%X", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
+
+// DAVx5Link is the link that opens DAVx5, the Android CalDAV app, at its login with the
+// server and user name filled in: davx5://, the escaped user name, @, then the address's
+// host and path. The password is left for the person to type.
+func (s Sync) DAVx5Link() (string, error) {
+	server, err := url.Parse(s.URL)
+	if err != nil || server.Host == "" {
+		return "", fmt.Errorf("calendar: the server address doesn't read: %q", s.URL)
+	}
+	// url.User escapes the @ of an address used as the user name, so it can't be read as
+	// the end of the user name.
+	link := url.URL{Scheme: "davx5", User: url.User(s.Username), Host: server.Host, Path: server.Path, RawPath: server.RawPath}
+	return link.String(), nil
+}

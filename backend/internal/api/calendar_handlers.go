@@ -63,13 +63,8 @@ func withPrefix(prefix string, routes []string) []string {
 	return out
 }
 
-// AppleProfileRoute downloads the profile that sets up a phone's calendar. It is signed in
-// by the session cookie (RequireSessionCookie), not the access token: the page links to it,
-// and a phone's browser installs a profile only from a navigation.
-const AppleProfileRoute = "GET " + accountSourcePrefix + "/calendar/apple-profile"
-
 // CalendarRoutes are the routes NewCalendarHandlers serves, for mounting behind the access
-// token. AppleProfileRoute is mounted apart.
+// token.
 var CalendarRoutes = append(withPrefix(accountSourcePrefix, sourceRoutes), invitationRoute, applyRoute)
 
 // NewCalendarHandlers serves an account's calendars and events, and answering the
@@ -82,39 +77,6 @@ func NewCalendarHandlers(open CalendarOpener, mailer CalendarMail) http.Handler 
 	mux.HandleFunc(invitationRoute, h.answerInvitation)
 	mux.HandleFunc(applyRoute, h.applyInvitation)
 	return mux
-}
-
-// NewAppleProfileHandler serves AppleProfileRoute. Mount it behind RequireSessionCookie and
-// RequireAccountOwnership.
-func NewAppleProfileHandler(open CalendarOpener) http.Handler {
-	h := calendarHandlers{param: "accountID", open: open}
-	mux := http.NewServeMux()
-	mux.HandleFunc(AppleProfileRoute, h.appleProfile)
-	return mux
-}
-
-// appleProfile implements GET .../calendar/apple-profile: offered only where phoneSetup is.
-func (h calendarHandlers) appleProfile(w http.ResponseWriter, r *http.Request) {
-	c, err := h.open(r.Context(), r.PathValue(h.param))
-	if errors.Is(err, calendar.ErrNoServer) || errors.Is(err, calendar.ErrAccessNeeded) || errors.Is(err, calendar.ErrProviderUnsupported) || err == nil && c.Managed() != "" {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": msgNotFound})
-		return
-	}
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	profile, err := c.AppleProfile()
-	if err != nil {
-		writeInternalError(w, r, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/x-apple-aspen-config")
-	w.Header().Set("Content-Disposition", `attachment; filename="calendar.mobileconfig"`)
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(profile); err != nil {
-		logMailError(r, "profile_write", err)
-	}
 }
 
 // calendarHandlers serves one kind of calendar source.
