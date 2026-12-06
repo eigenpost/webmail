@@ -111,6 +111,19 @@ The sign-in routes outside `/api/v1` answer in OAuth's own `{error, error_descri
 | `calendar_read_only` | 409 | Writing to a calendar the server keeps read-only |
 | `last_calendar` | 409 | Deleting an account's last writable calendar |
 | `calendar_kept` | 409 | The mail server refuses to delete this calendar |
+| `calendar_managed_elsewhere` | 409 | Creating, renaming, recolouring or deleting a Google account's calendar |
+| `not_a_google_account` | 409 | Asking for calendar access on an account that isn't Google's |
+| `link_needs_password` | 409 | A linked calendar account's stored password stopped working |
+| `link_exists` | 409 | Linking the same calendar server and user name twice |
+| `too_many_links` | 409 | Linking an eleventh calendar account |
+| `calendar_server_not_found` | 422 | No calendar server found for the address |
+| `sign_in_failed` | 422 | The calendar server refused the address and password |
+| `subscription_exists` | 409 | Subscribing to the same link twice |
+| `too_many_subscriptions` | 409 | Subscribing to a twenty-first link |
+| `feed_unreachable` | 422, 502 | A calendar link couldn't be fetched, or is a private address |
+| `not_a_calendar` | 422, 400 | A calendar link or imported file isn't a calendar |
+| `too_large` | 413 | An imported file over 5 MB |
+| `too_many_events` | 400 | An imported file with over 5,000 events |
 | `no_calendar_server` | 409 | Answering an invitation on an account without a calendar server |
 | `invitation_outdated` | 409 | Answering or applying an invitation the calendar already holds a newer version of |
 | `invalid_invitation` | 422 | The message has no invitation, the request doesn't fit its method, or the sender can't change that event |
@@ -150,6 +163,19 @@ The fixed messages, by code:
 | `calendar_read_only` | `This calendar can't be changed` |
 | `last_calendar` | `An account keeps at least one calendar` |
 | `calendar_kept` | `The mail server keeps this calendar` |
+| `calendar_managed_elsewhere` | `Managed at Google` |
+| `not_a_google_account` | `Not a Google account` |
+| `link_needs_password` | `Enter the password again` |
+| `link_exists` | `Already linked` |
+| `too_many_links` | `At most 10 linked calendars` |
+| `calendar_server_not_found` | `No calendar server found` |
+| `sign_in_failed` | `Wrong address or password` |
+| `subscription_exists` | `Already subscribed` |
+| `too_many_subscriptions` | `At most 20 subscriptions` |
+| `feed_unreachable` | `Couldn't open the link` |
+| `not_a_calendar` | `Not a calendar` |
+| `too_large` | `The file is over 5 MB` |
+| `too_many_events` | `The file has over 5,000 events` |
 | `event_changed` | `The event changed elsewhere` |
 | `no_calendar_server` | `No calendar server for this account` |
 | `invitation_outdated` | `The calendar holds a newer version` |
