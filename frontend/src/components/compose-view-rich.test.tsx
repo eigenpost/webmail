@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render as rtlRender, screen, waitFor } from '@
 import userEvent from '@testing-library/user-event'
 import type { ReactElement, ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ComposeView,
   type ComposeHandle,
@@ -93,9 +93,8 @@ function renderCompose(props: Partial<ComposeViewProps> = {}, format: 'rich' | '
   )
 }
 
-/** The editor, once its lazy chunk has loaded. */
-// The editor loads lazily; under a full parallel run that has taken over five seconds.
-const editor = () => screen.findByRole('textbox', { name: 'Message' }, { timeout: 10000 })
+/** The editor, once its lazy chunk has resolved and rendered. */
+const editor = () => screen.findByRole('textbox', { name: 'Message' })
 
 function lastSent(): OutgoingComposeMessage {
   const call = send.mock.calls.at(-1)
@@ -108,6 +107,13 @@ async function sendNow() {
   await waitFor(() => expect(send).toHaveBeenCalled())
   return lastSent()
 }
+
+// The editor is a lazy chunk; loading it the first time can take seconds while other suites compete
+// for the CPU. Loaded here, before any test renders, the lazy import finds it ready, and a chunk that
+// fails to load fails this hook instead of looking like a missing textbox.
+beforeAll(async () => {
+  await import('@/components/compose/rich-editor')
+})
 
 beforeEach(() => {
   send = vi.fn(() => Promise.resolve())
