@@ -13,26 +13,86 @@ Which CalDAV server an account uses is found as described in
 
 ```json
 {"available": true,
- "calendars": [{"id": "…", "accountId": "…", "name": "Calendar", "readOnly": false}]}
+ "sync": {"url": "https://mail.example.com/dav/cal/", "username": "alice@example.com"},
+ "calendars": [{"id": "…", "accountId": "…", "name": "Calendar", "color": "blue", "readOnly": false}]}
 ```
 
 - `id` is opaque and one path segment; it names the calendar's collection on the server.
+- `color` is one of the eight event colours or `null` (see [Calendar colours](#calendar-colours)).
 - `readOnly` is `true` when the server refuses writes to it (a shared calendar, a subscription); events in it can't
-  be created, changed or deleted.
+  be created, changed or deleted, and it can't be renamed, recoloured or deleted.
+- `sync` is what a phone's calendar app needs: the CalDAV address discovery found and the account's sign-in name.
+  The password is the mail password.
 - When the account has no calendar server: `200 {"available": false, "reason": "no_calendar_server"}`.
-- **One calendar per account.** When the account has a calendar server but no calendar yet, one named `Calendar` is
-  made first. Imapio makes no others and never renames, recolours or deletes one; new events go to the account's
-  first writable calendar. Calendars the server already has (made in another app, shared, subscribed) are listed so
-  their events show. Colour belongs to events, not calendars.
+- When the account has a calendar server but no calendar that holds events, one named `Calendar` is made first.
+  Calendars that hold no events (a phone's task lists) aren't listed.
+- Which calendar new events go to, and which are hidden, are the person's
+  [preferences](preferences.md#fields) (`calendarDefault:<accountId>`, `calendarHidden:<accountId>`), applied by the
+  app. Without a usable default, new events go to the first writable calendar.
 
 **Errors**: `502 calendar_unavailable` when the server can't be reached.
+
+### Create a calendar
+
+`POST /api/v1/accounts/{accountID}/calendars` with `{"name": "Work", "color": "green"}` → `201` with the Calendar.
+It is made for events only (`MKCALENDAR` with `VEVENT` as its one component).
+
+### Rename or recolour
+
+`PATCH /api/v1/accounts/{accountID}/calendars/{calendarID}` with `name`, `color` or both → `200` with the Calendar.
+`color: null` removes it.
+
+### Delete a calendar
+
+`DELETE /api/v1/accounts/{accountID}/calendars/{calendarID}` → `204`. The server deletes its events with it; the app
+asks first. Guests of its events are mailed nothing.
+
+**Errors** (create, rename, delete):
+
+- `400 invalid_request` with `field`: `name` empty or over 100 characters; `color` not `null` or one of the eight.
+- `404 not_found`: no such calendar.
+- `409 calendar_read_only`: the calendar is read-only.
+- `409 last_calendar`: deleting the account's last writable calendar.
+- `502 calendar_unavailable`: the server can't be reached, or refused the change.
+
+### Calendar colours
+
+A calendar's colour is stored as Apple's `calendar-color` property, which phones read, as these values. A colour
+another app set reads as the nearest of the eight by RGB distance; none reads as `null`, drawn in blue. An event's
+own `color` wins over its calendar's.
+
+| Name | Written |
+|---|---|
+| `blue` | `#2563EB` |
+| `green` | `#16A34A` |
+| `red` | `#DC2626` |
+| `orange` | `#EA580C` |
+| `yellow` | `#CA8A04` |
+| `purple` | `#9333EA` |
+| `pink` | `#DB2777` |
+| `teal` | `#0D9488` |
+
+Read back (`#RRGGBB` or `#RRGGBBAA`, alpha ignored), with Apple's own calendar colours as vectors:
+
+| Stored | `color` |
+|---|---|
+| `#16A34A` | `green` |
+| `#1E90FFFF` | `blue` |
+| `#5AC8FAFF` | `blue` |
+| `#FF2968FF` | `pink` |
+| `#F64F59FF` | `pink` |
+| `#FF9500FF` | `yellow` |
+| `#63DA38FF` | `green` |
+| `#CC73E1FF` | `purple` |
+| none, or not a colour | `null` |
 
 ## Events in a range
 
 `GET /api/v1/accounts/{accountID}/calendar/events?from=&to=&calendars=` → `200 {"events": [Event, …]}`
 
 - `from` and `to` are RFC 3339 times, `from` before `to`, at most 62 days apart; otherwise `400 bad_request`.
-- `calendars` is a comma-separated list of calendar ids; without it, every calendar of the account is included. An
+- `calendars` is a comma-separated list of calendar ids; without it, every calendar of the account is included. Hidden
+  calendars are left out by the app, not the server. An
   unknown id is `404 not_found`.
 - Repeating events are expanded: each occurrence that overlaps the range is one Event. Sorted by `start`, then
   `title`.
