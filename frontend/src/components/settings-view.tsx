@@ -7,7 +7,8 @@
  * management (`folder-settings-section.tsx` — moved here from a rejected sidebar
  * hover-menu placement, see that file's doc comment), two-factor authentication
  * (`security-settings.tsx`), new-mail notifications
- * (`notification-settings-section.tsx`), trusted senders
+ * (`notification-settings-section.tsx`), calendars and their preferences
+ * (`calendar-settings-section.tsx`), trusted senders
  * (`trusted-senders-section.tsx`) and assistant connections (`assistants-settings-section.tsx`,
  * absent when the operator turned assistants off). Administration is the admin app's, on its own
  * host. Quick account switching stays in `nav-user.tsx`'s account menu for
@@ -24,6 +25,7 @@ import { AssistantsSettingsSection } from '@/components/assistants-settings-sect
 import { ActionsSettingsSection } from '@/components/actions-settings-section'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { AutoReplySettingsSection } from '@/components/auto-reply-settings-section'
+import { CalendarSettingsSection } from '@/components/calendar-settings-section'
 import { FilterSettingsSection } from '@/components/filter-settings-section'
 import { JunkSettingsSection } from '@/components/junk-settings-section'
 import { AccountSettingsSection } from '@/components/account-settings-section'
@@ -44,7 +46,7 @@ type SettingsTab =
   | 'appearance'
   | 'reading'
   | 'actions'
-  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'junk' | 'folders' | 'notifications' | 'contacts' | 'trusted-senders' | 'security' | 'assistants'
+  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'junk' | 'folders' | 'notifications' | 'calendar' | 'contacts' | 'trusted-senders' | 'security' | 'assistants'
 
 type SettingsGroup = 'mail' | 'people' | 'account' | 'app'
 
@@ -80,6 +82,7 @@ export function SettingsView() {
     { id: 'junk', label: 'settings.section.junk', group: 'mail' },
     { id: 'folders', label: 'settings.section.folders', group: 'mail' },
     { id: 'notifications', label: 'settings.section.notifications', group: 'app' },
+    { id: 'calendar', label: 'settings.section.calendar', group: 'app' },
     { id: 'contacts', label: 'settings.section.contacts', group: 'people' },
     { id: 'trusted-senders', label: 'settings.section.trustedSenders', group: 'people' },
     { id: 'security', label: 'settings.section.security', group: 'account' },
@@ -150,6 +153,7 @@ export function SettingsView() {
       {tab === 'junk' && <JunkSettingsSection />}
       {tab === 'folders' && <FolderSettingsSection />}
       {tab === 'notifications' && <NotificationSettingsSection />}
+      {tab === 'calendar' && <CalendarSettingsSection />}
       {tab === 'contacts' && <ContactsSettingsSection />}
       {tab === 'trusted-senders' && <TrustedSendersSection />}
       {tab === 'security' && <SecuritySettings />}

@@ -77,6 +77,14 @@ export function firstDayOfWeek(locale: string): number {
   return 1
 }
 
+/** The day weeks start on for the person's choice, 0 for Sunday; `locale` asks the language. */
+export function weekStartDay(choice: 'locale' | 'monday' | 'sunday' | 'saturday', locale: string): number {
+  if (choice === 'monday') return 1
+  if (choice === 'sunday') return 0
+  if (choice === 'saturday') return 6
+  return firstDayOfWeek(locale)
+}
+
 /** `Intl.Locale`'s week information, a method in newer browsers and a property in older ones. */
 function weekInfoOf(locale: Intl.Locale): { firstDay: number } | null {
   const holder: object = locale

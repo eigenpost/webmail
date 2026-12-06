@@ -270,6 +270,8 @@ export type ApiErrorCode =
   | 'calendar_unavailable'
   | 'event_changed'
   | 'calendar_read_only'
+  | 'last_calendar'
+  | 'calendar_kept'
   | 'no_calendar_server'
   | 'invitation_outdated'
   | 'invalid_invitation'
@@ -1743,13 +1745,28 @@ export interface Calendar {
   id: string
   accountId: string
   name: string
+  /** One of the eight event colours; `null` is drawn blue. */
+  color: EventColor | null
   readOnly: boolean
+}
+
+/** What a phone's calendar app needs: the CalDAV address and the sign-in name. The password is
+ * the mail password. */
+export interface CalendarSync {
+  url: string
+  username: string
 }
 
 /** `GET /api/v1/accounts/{id}/calendars`. */
 export type CalendarsResponse =
-  | { available: true; calendars: Calendar[] }
+  | { available: true; sync: CalendarSync; calendars: Calendar[] }
   | { available: false; reason: 'no_calendar_server' }
+
+/** The body of calendar create (`name` required) and change (either or both; `color: null` removes it). */
+export interface CalendarInput {
+  name?: string
+  color?: EventColor | null
+}
 
 export type AttendeeStatus = 'needs_action' | 'accepted' | 'tentative' | 'declined'
 

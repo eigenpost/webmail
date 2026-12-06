@@ -1,8 +1,10 @@
 /**
- * The occurrences between two times across every account with calendars, merged and sorted. Each account is asked on its own and shows as it answers; one that fails is
+ * The occurrences between two times across every account with calendars, merged and sorted, less
+ * those in calendars the person hid. Each account is asked on its own and shows as it answers; one that fails is
  * listed in `failed` while the others still show. Loads again when the range or `version` changes.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useHiddenCalendar } from '@/components/calendar/calendar-hooks'
 import { useCalendar } from '@/context/calendar-context'
 import { listEvents } from '@/lib/api'
 import { addDays, compareEvents, type AccountEvent } from '@/lib/calendar-dates'
@@ -41,6 +43,7 @@ function spans(from: Date, to: Date): { from: Date; to: Date }[] {
 
 export function useCalendarEvents(from: Date, to: Date, enabled = true): CalendarEvents {
   const { accounts, version } = useCalendar()
+  const hidden = useHiddenCalendar()
   const [results, setResults] = useState<Record<string, AccountResult>>({})
   const [retries, setRetries] = useState<Record<string, number>>({})
   const range = `${from.toISOString()}|${to.toISOString()}|${version}`
@@ -99,10 +102,11 @@ export function useCalendarEvents(from: Date, to: Date, enabled = true): Calenda
       const result = results[account.accountId]
       // An older range's events stay until the new ones arrive, so paging doesn't flash empty.
       if (result === undefined) continue
-      merged.push(...result.events)
+      // Left out here rather than asked for by id, so showing a calendar again needs no new request.
+      merged.push(...result.events.filter((event) => !hidden(event.accountId, event.calendarId)))
     }
     return merged.sort(compareEvents)
-  }, [results, accounts])
+  }, [results, accounts, hidden])
 
   const failed = ready
     .filter((account) => results[account.accountId]?.failed === true)

@@ -213,6 +213,7 @@ describe('SettingsView routes', () => {
       'Junk',
       'Folders',
       'Notifications',
+      'Calendar',
       'Contacts',
       'Trusted senders',
       'Security',

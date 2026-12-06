@@ -10,11 +10,18 @@ import { useT } from '@/i18n'
 import { withViewTransition } from '@imapio/ui/lib/view-transition'
 import { useCalendar } from '@/context/calendar-context'
 import { useCalendarEvents } from '@/hooks/use-calendar-events'
-import { formatLocale } from '@imapio/i18n/format-date'
-import { addDays, firstDayOfWeek, monthGrid, startOfDay, startOfMonth } from '@/lib/calendar-dates'
+import { addDays, monthGrid, startOfDay, startOfMonth } from '@/lib/calendar-dates'
 import { Agenda } from './agenda'
 import { MiniMonth } from './mini-month'
-import { daysWithEvents, newEventTimes, useCreateReason, useMinute } from './calendar-hooks'
+import {
+  daysWithEvents,
+  newEventTimes,
+  useCreateReason,
+  useEventColour,
+  useEventMinutes,
+  useFirstDay,
+  useMinute,
+} from './calendar-hooks'
 
 /** The calendar page the side panel expands to. */
 export const CALENDAR_PATH = '/calendar'
@@ -26,7 +33,9 @@ export function CalendarPanel() {
   const now = useMinute()
   const [selected, setSelected] = useState(() => startOfDay(new Date()))
   const [month, setMonth] = useState(() => startOfMonth(new Date()))
-  const firstDay = firstDayOfWeek(formatLocale())
+  const firstDay = useFirstDay()
+  const eventMinutes = useEventMinutes()
+  const colourOf = useEventColour()
   const grid = monthGrid(month, firstDay)
   const from = grid[0]
   const to = addDays(grid[grid.length - 1], 1)
@@ -35,7 +44,7 @@ export function CalendarPanel() {
   const toTime = to.getTime()
   const range = useMemo(() => ({ from: new Date(fromTime), to: new Date(toTime) }), [fromTime, toTime])
   const data = useCalendarEvents(range.from, range.to)
-  const eventDays = useMemo(() => daysWithEvents(data.events), [data.events])
+  const eventDays = useMemo(() => daysWithEvents(data.events, colourOf), [data.events, colourOf])
   const createReason = useCreateReason()
 
   return (
@@ -67,7 +76,7 @@ export function CalendarPanel() {
           now={now}
           data={data}
           canCreate={createReason}
-          onNew={() => openEditor({ kind: 'new', ...newEventTimes(selected, now), allDay: false })}
+          onNew={() => openEditor({ kind: 'new', ...newEventTimes(selected, now, eventMinutes), allDay: false })}
         />
       </div>
     </div>

@@ -8,7 +8,7 @@ import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
 import { eventStart, occurrenceKey, occursOn, sameDay, type AccountEvent } from '@/lib/calendar-dates'
 import { formatDayNumber, formatFullDay, formatTime, formatWeekdayLong, formatWeekdayShort } from '@/lib/calendar-format'
-import { eventColour } from './colours'
+import { useEventColour } from './calendar-hooks'
 
 const SHOWN = 3
 
@@ -29,6 +29,7 @@ export function MonthView({
   const t = useT()
   const clock = useClock()
   const { openEditor } = useCalendar()
+  const colourOf = useEventColour()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid shrink-0 grid-cols-7 border-b">
@@ -64,7 +65,7 @@ export function MonthView({
                 {formatDayNumber(day)}
               </button>
               {dayEvents.slice(0, SHOWN).map((event) => {
-                const colour = eventColour(event.color)
+                const colour = colourOf(event)
                 return (
                   <button
                     key={occurrenceKey(event)}

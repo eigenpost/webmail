@@ -4,7 +4,7 @@
  * so the sheet, the expanded page and the reminders share one copy.
  */
 import { createContext, useContext } from 'react'
-import type { Calendar } from '@imapio/api/types'
+import type { Calendar, CalendarSync } from '@imapio/api/types'
 import type { AccountEvent } from '@/lib/calendar-dates'
 
 export interface AccountCalendars {
@@ -14,6 +14,8 @@ export interface AccountCalendars {
   /** `unavailable`: the account has no calendar server. */
   status: 'loading' | 'ready' | 'unavailable' | 'error'
   calendars: Calendar[]
+  /** What a phone's calendar app needs; `null` until the account answers with calendars. */
+  sync: CalendarSync | null
 }
 
 /** What the event editor opens on: an occurrence, or a new event's times. */
@@ -28,6 +30,9 @@ export interface CalendarValue {
   calendarOf: (accountId: string, calendarId: string) => Calendar | undefined
   /** Asks a failed account again. */
   retryAccount: (accountId: string) => void
+  /** Changes an account's list after a calendar was added, renamed, recoloured or deleted here, so
+   * every view shows it without asking the server again. */
+  updateCalendars: (accountId: string, change: (calendars: Calendar[]) => Calendar[]) => void
   /** Grows after every change, so event lists and reminders load again. */
   version: number
   /** Says an event was created, changed or deleted. */

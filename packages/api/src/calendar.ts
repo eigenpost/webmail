@@ -1,7 +1,9 @@
 // Calendars and events on each account's CalDAV server, and answering invitations from mail.
 import type {
+  Calendar,
   CalendarEvent,
   CalendarEventInput,
+  CalendarInput,
   CalendarsResponse,
   EventScope,
   Invitation,
@@ -30,6 +32,48 @@ export async function listCalendars(accountId: string, baseUrl: string = DEFAULT
   const response = await authorizedFetch(`${accountUrl(accountId, baseUrl)}/calendars`, {}, baseUrl)
   if (!response.ok) await throwApiError(response)
   return (await response.json()) as CalendarsResponse
+}
+
+/** POST …/calendars: a new calendar for events. */
+export async function createCalendar(
+  accountId: string,
+  input: { name: string; color: CalendarInput['color'] },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Calendar> {
+  const response = await authorizedFetch(
+    `${accountUrl(accountId, baseUrl)}/calendars`,
+    { method: 'POST', headers: jsonHeaders, body: JSON.stringify(input) },
+    baseUrl,
+  )
+  if (!response.ok) await throwApiError(response)
+  return (await response.json()) as Calendar
+}
+
+/** PATCH …/calendars/{id}: rename, recolour or both. */
+export async function updateCalendar(
+  accountId: string,
+  calendarId: string,
+  input: CalendarInput,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Calendar> {
+  const response = await authorizedFetch(
+    `${accountUrl(accountId, baseUrl)}/calendars/${encodeURIComponent(calendarId)}`,
+    { method: 'PATCH', headers: jsonHeaders, body: JSON.stringify(input) },
+    baseUrl,
+  )
+  if (!response.ok) await throwApiError(response)
+  return (await response.json()) as Calendar
+}
+
+/** DELETE …/calendars/{id}: the calendar and its events; the account's last writable one is
+ * `ApiError` 409 `last_calendar`. */
+export async function deleteCalendar(accountId: string, calendarId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    `${accountUrl(accountId, baseUrl)}/calendars/${encodeURIComponent(calendarId)}`,
+    { method: 'DELETE' },
+    baseUrl,
+  )
+  if (!response.ok) await throwApiError(response)
 }
 
 /** GET …/calendar/events: occurrences overlapping `from`–`to` (at most 62 days), sorted by start. */
@@ -103,12 +147,13 @@ function invitationUrl(accountId: string, folder: string, uid: number, baseUrl: 
   return `${accountUrl(accountId, baseUrl)}/folders/${encodeURIComponent(folder)}/messages/${uid}/invitation`
 }
 
-/** POST …/messages/{uid}/invitation: answer, writing the event and mailing the organiser. */
+/** POST …/messages/{uid}/invitation: answer, writing the event and mailing the organiser. A new
+ * event goes to `calendarId` when given, else the account's first writable calendar. */
 export async function answerInvitation(
   accountId: string,
   folder: string,
   uid: number,
-  input: { answer: 'accepted' | 'tentative' | 'declined' },
+  input: { answer: 'accepted' | 'tentative' | 'declined'; calendarId?: string },
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<Invitation> {
   const response = await authorizedFetch(

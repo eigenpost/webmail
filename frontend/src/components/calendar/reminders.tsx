@@ -2,7 +2,8 @@
  * Reminders while Imapio is open. The next 24 hours of events load at start, when the tab comes
  * back into view and after each change; one timer waits for the next reminder. Each occurrence
  * reminds once per tab session, and never for an event that had already started when it loaded.
- * With Imapio closed nothing reminds: the phone's own calendar does that.
+ * With Imapio closed nothing reminds: the phone's own calendar does that. Hidden calendars don't
+ * remind; with reminders turned off this isn't mounted at all.
  */
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useCalendar } from '@/context/calendar-context'
@@ -13,6 +14,7 @@ import { eventStart, occurrenceKey, type AccountEvent } from '@/lib/calendar-dat
 import { formatTime } from '@/lib/calendar-format'
 import { notificationPermission } from '@/lib/notification-permission'
 import { useNotify } from '@imapio/ui/lib/notify'
+import { useHiddenCalendar } from './calendar-hooks'
 
 const WINDOW_MS = 24 * 60 * 60 * 1000
 const SHOWN_KEY = 'imapio-reminded'
@@ -80,6 +82,7 @@ export function Reminders() {
   const { accounts, version, openEditor } = useCalendar()
   const notify = useNotify()
   const clock = useClock()
+  const hidden = useHiddenCalendar()
   const [upcoming, setUpcoming] = useState<AccountEvent[]>([])
   const [visible, setVisible] = useState(0)
   const shown = useRef<Set<string> | null>(null)
@@ -148,7 +151,7 @@ export function Reminders() {
     shown.current ??= readShown()
     const done = shown.current
     const due = upcoming
-      .filter((event) => !done.has(occurrenceKey(event)))
+      .filter((event) => !done.has(occurrenceKey(event)) && !hidden(event.accountId, event.calendarId))
       .map((event) => ({ event, at: remindAt(event) }))
       .filter((entry): entry is { event: AccountEvent; at: number } => entry.at !== null)
       .sort((a, b) => a.at - b.at)
@@ -177,7 +180,7 @@ export function Reminders() {
     }
     fire()
     return () => window.clearTimeout(timer)
-  }, [upcoming])
+  }, [upcoming, hidden])
 
   return null
 }

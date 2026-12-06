@@ -7,6 +7,7 @@
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import type {
   AttendeeStatus,
+  Calendar,
   CalendarEvent,
   CalendarEventInput,
   CalendarPerson,
@@ -64,13 +65,13 @@ import {
 } from '@/lib/calendar-dates'
 import { formatDayMonth, formatTime, formatWeekdayLong } from '@/lib/calendar-format'
 import { formatAddressList, parseAddressList } from '@/lib/reply'
-import { SWATCHES } from './colours'
+import { useDefaultCalendar, useNewReminder } from './calendar-hooks'
+import { eventColour, SWATCHES } from './colours'
 import { GuestList, GuestStatusIcon } from './guest-status'
 import { useGuestTitle } from './guest-title'
 
 const LAST_CALENDAR_KEY = 'imapio-last-calendar'
 const REMINDERS = [null, 0, 5, 10, 30, 60, 1440] as const
-const DEFAULT_REMINDER = 10
 
 type RepeatChoice = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom' | 'kept'
 type Freq = 'daily' | 'weekly' | 'monthly' | 'yearly'
@@ -93,7 +94,7 @@ interface Draft {
   ends: Ends
   until: string
   count: number
-  /** `accountId/calendarId`: the account's own calendar, where a new event goes. */
+  /** `accountId/calendarId`: where the event is, or goes. */
   calendar: string
   color: EventColor | null
   location: string
@@ -169,7 +170,7 @@ function draftOf(event: AccountEvent): Draft {
   }
 }
 
-function newDraft(start: Date, end: Date, allDay: boolean, calendar: string): Draft {
+function newDraft(start: Date, end: Date, allDay: boolean, calendar: string, reminder: number | null): Draft {
   return {
     title: '',
     allDay,
@@ -183,7 +184,7 @@ function newDraft(start: Date, end: Date, allDay: boolean, calendar: string): Dr
     color: null,
     location: '',
     notes: '',
-    reminder: allDay ? null : DEFAULT_REMINDER,
+    reminder: allDay ? null : reminder,
     guests: [],
   }
 }
@@ -264,19 +265,26 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
   const t = useT()
   const phone = useLayoutMode() === 'phone'
   const { accounts, calendarOf, eventsChanged } = useCalendar()
+  const defaultOf = useDefaultCalendar()
+  const newReminder = useNewReminder()
   const existing = request.kind === 'edit' ? request.event : null
-  // One calendar per account: a new event goes to its account's first writable calendar, so the
-  // only choice is the account, and only when there are several.
+  // The accounts that take new events, each with the calendar its new events go to (the person's
+  // default). The account is a choice only when there are several.
   const targets = accounts.flatMap((account) => {
-    const own = account.status === 'ready' ? account.calendars.find((calendar) => !calendar.readOnly) : undefined
-    return own === undefined ? [] : [{ key: calendarKey(account.accountId, own.id), address: account.address }]
+    const target = account.status === 'ready' ? defaultOf(account.accountId, account.calendars) : undefined
+    return target === undefined ? [] : [{ accountId: account.accountId, address: account.address, key: calendarKey(account.accountId, target.id) }]
   })
   const showAccount = existing === null && targets.length > 1
   const [draft, setDraft] = useState<Draft>(() => {
     if (existing !== null) return draftOf(existing)
+    // The last account used, in its default calendar: the last calendar itself may since have
+    // stopped being the default.
     const last = readLastCalendar()
-    const calendar = targets.find((entry) => entry.key === last)?.key ?? targets[0]?.key ?? ''
-    return request.kind === 'new' ? newDraft(request.start, request.end, request.allDay, calendar) : newDraft(new Date(), new Date(), false, calendar)
+    const lastAccount = last === null ? null : last.slice(0, last.indexOf('/'))
+    const calendar = targets.find((entry) => entry.accountId === lastAccount)?.key ?? targets[0]?.key ?? ''
+    return request.kind === 'new'
+      ? newDraft(request.start, request.end, request.allDay, calendar, newReminder)
+      : newDraft(new Date(), new Date(), false, calendar, newReminder)
   })
   const [etag, setEtag] = useState(existing?.etag ?? '')
   const [pending, setPending] = useState(false)
@@ -300,6 +308,17 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
   const readOnly =
     existing !== null && (calendarOf(existing.accountId, existing.calendarId)?.readOnly ?? false)
   const repeating = existing !== null && existing.occurrence !== null
+  const draftCalendarId = draft.calendar.slice(draft.calendar.indexOf('/') + 1)
+  // The account's calendars to pick from when it has several. Not on a repeating occurrence: moving
+  // to another calendar takes the whole series, which "This event" can't.
+  const writableCalendars = (accounts.find((account) => account.accountId === accountId)?.calendars ?? []).filter(
+    (calendar) => !calendar.readOnly,
+  )
+  const calendarChoices =
+    !readOnly && !repeating && writableCalendars.length > 1 && writableCalendars.some((calendar) => calendar.id === draftCalendarId)
+      ? writableCalendars
+      : null
+  const calendarColor = calendarOf(accountId, draftCalendarId)?.color ?? null
   const saveReason = readOnly
     ? t('calendar.editor.readOnly')
     : existing === null && targets.length === 0
@@ -417,6 +436,8 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
         errors={fieldErrors}
         targets={targets}
         showAccount={showAccount}
+        calendars={calendarChoices}
+        calendarColor={calendarColor}
         accountId={accountId}
         attendees={existing?.attendees ?? []}
         guestsReadOnly={guestsReadOnly}
@@ -555,6 +576,8 @@ function EditorFields({
   errors,
   targets,
   showAccount,
+  calendars,
+  calendarColor,
   accountId,
   attendees,
   guestsReadOnly,
@@ -566,8 +589,12 @@ function EditorFields({
   setDraft: (change: (prev: Draft) => Draft) => void
   disabled: boolean
   errors: Record<string, string>
-  targets: { key: string; address: string }[]
+  targets: { accountId: string; address: string; key: string }[]
   showAccount: boolean
+  /** The account's calendars to choose from, or `null` when there is no choice. */
+  calendars: Calendar[] | null
+  /** The colour of the event's calendar, which an event without its own is drawn in. */
+  calendarColor: EventColor | null
   accountId: string
   /** The event's guests as the server holds them, with their answers. */
   attendees: CalendarEvent['attendees']
@@ -604,7 +631,8 @@ function EditorFields({
     { value: 'until', label: t('calendar.editor.onDate') },
     { value: 'count', label: t('calendar.editor.after') },
   ]
-  const accountItems = targets.map((entry) => ({ value: entry.key, label: entry.address }))
+  const accountItems = targets.map((entry) => ({ value: entry.accountId, label: entry.address }))
+  const calendarItems = (calendars ?? []).map((calendar) => ({ value: calendarKey(accountId, calendar.id), label: calendar.name }))
 
   return (
     <form id={formId} className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
@@ -828,19 +856,49 @@ function EditorFields({
       {showAccount && (
         <Field label={t('calendar.editor.account')} htmlFor={id('account')}>
           <Select
-            value={draft.calendar}
+            value={accountId}
             disabled={disabled}
             items={accountItems}
-            onValueChange={(value: string | null) => value !== null && set('calendar', value)}
+            onValueChange={(value: string | null) => {
+              // Another account's new event goes to that account's default calendar.
+              const target = targets.find((entry) => entry.accountId === value)
+              if (target !== undefined) set('calendar', target.key)
+            }}
           >
             <SelectTrigger id={id('account')} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {targets.map((entry) => (
-                <SelectItem key={entry.key} value={entry.key}>
+                <SelectItem key={entry.accountId} value={entry.accountId}>
                   <span dir="auto" className="truncate">
                     {entry.address}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {calendars === null && <FieldError id={id('calendarId-error')} text={errors.calendarId} />}
+        </Field>
+      )}
+
+      {calendars !== null && (
+        <Field label={t('calendar.editor.calendar')} htmlFor={id('calendar')}>
+          <Select
+            value={draft.calendar}
+            disabled={disabled}
+            items={calendarItems}
+            onValueChange={(value: string | null) => value !== null && set('calendar', value)}
+          >
+            <SelectTrigger id={id('calendar')} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {calendars.map((calendar) => (
+                <SelectItem key={calendar.id} value={calendarKey(accountId, calendar.id)}>
+                  <span aria-hidden="true" className="size-2.5 shrink-0 self-center rounded-full" style={{ backgroundColor: eventColour(calendar.color) }} />
+                  <span dir="auto" className="truncate">
+                    {calendar.name}
                   </span>
                 </SelectItem>
               ))}
@@ -862,8 +920,8 @@ function EditorFields({
                 type="radio"
                 name={id('color')}
                 value={swatch.name}
-                // No colour draws as blue, so blue reads as chosen.
-                checked={(draft.color ?? 'blue') === swatch.name}
+                // No colour draws in the calendar's (blue without one), so that reads as chosen.
+                checked={(draft.color ?? calendarColor ?? 'blue') === swatch.name}
                 onChange={() => set('color', swatch.name)}
                 className="sr-only"
               />

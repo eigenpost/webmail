@@ -22,7 +22,6 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@imapio/ui/compon
 import { Unavailable } from '@imapio/ui/components/unavailable'
 import { NoticeSlot } from '@imapio/ui/components/notice-host'
 import { useNotify } from '@imapio/ui/lib/notify'
-import { formatLocale } from '@imapio/i18n/format-date'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
 import { useCalendar } from '@/context/calendar-context'
@@ -37,7 +36,6 @@ import { ApiError, updateEvent } from '@/lib/api'
 import {
   addDays,
   addMonths,
-  firstDayOfWeek,
   monthGrid,
   parseDayKey,
   startOfDay,
@@ -51,7 +49,7 @@ import { mailPath } from '@/lib/mail-route'
 import { preferenceOf, type CalendarView } from '@/lib/preferences'
 import { openNewComposeWindow } from '@/lib/read-window'
 import { CalendarPanel } from './calendar-panel'
-import { daysWithEvents, useCreateReason, useMinute } from './calendar-hooks'
+import { daysWithEvents, useCreateReason, useEventColour, useEventMinutes, useFirstDay, useMinute } from './calendar-hooks'
 import { MiniMonth } from './mini-month'
 import { MonthView } from './month-view'
 import { Segmented } from './segmented'
@@ -124,7 +122,9 @@ function CalendarScreen() {
   const [anchor, setAnchor] = useState(() => startOfDay(firstShown))
   const [miniMonth, setMiniMonth] = useState(() => startOfMonth(firstShown))
   const [moving, setMoving] = useState<{ event: AccountEvent; start: Date; end: Date } | null>(null)
-  const firstDay = firstDayOfWeek(formatLocale())
+  const firstDay = useFirstDay()
+  const eventMinutes = useEventMinutes()
+  const colourOf = useEventColour()
   const createReason = useCreateReason()
 
   const days = view === 'week' ? weekDays(anchor, firstDay) : monthGrid(anchor, firstDay)
@@ -137,7 +137,7 @@ function CalendarScreen() {
   const miniTo = addDays(miniDays[41], 1).getTime()
   const miniRange = useMemo(() => ({ from: new Date(miniFrom), to: new Date(miniTo) }), [miniFrom, miniTo])
   const miniData = useCalendarEvents(miniRange.from, miniRange.to, !phone)
-  const eventDays = useMemo(() => daysWithEvents(miniData.events), [miniData.events])
+  const eventDays = useMemo(() => daysWithEvents(miniData.events, colourOf), [miniData.events, colourOf])
 
   const userId = session.status === 'authenticated' ? session.userId : null
   const backTo = (userId !== null ? readLastMailUrl(userId) : null) ?? '/'
@@ -222,7 +222,7 @@ function CalendarScreen() {
               className="ms-1"
               onClick={() => {
                 const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate(), 9)
-                openEditor({ kind: 'new', start, end: new Date(start.getTime() + 60 * 60_000), allDay: false })
+                openEditor({ kind: 'new', start, end: new Date(start.getTime() + eventMinutes * 60_000), allDay: false })
               }}
             >
               <PlusIcon />

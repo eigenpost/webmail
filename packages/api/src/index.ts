@@ -154,6 +154,9 @@ export {
 } from './contacts'
 export {
   listCalendars,
+  createCalendar,
+  updateCalendar,
+  deleteCalendar,
   listEvents,
   createEvent,
   updateEvent,

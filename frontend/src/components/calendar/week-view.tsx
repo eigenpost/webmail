@@ -22,7 +22,8 @@ import {
   type AccountEvent,
 } from '@/lib/calendar-dates'
 import { formatDayNumber, formatFullDay, formatHour, formatTime, formatWeekdayShort } from '@/lib/calendar-format'
-import { eventColour, tint } from './colours'
+import { tint } from './colours'
+import { useEventColour, useEventMinutes } from './calendar-hooks'
 
 /** One hour's height, px. */
 const HOUR = 48
@@ -69,7 +70,8 @@ export function WeekView({
     // Only when the week changes, not as the clock moves on.
   }, [firstDay, todayIndex])
 
-  const colourOf = (event: AccountEvent) => eventColour(event.color)
+  const colourOf = useEventColour()
+  const eventMinutes = Math.min(useEventMinutes(), DAY_MINUTES)
   const writable = (event: AccountEvent) => !(calendarOf(event.accountId, event.calendarId)?.readOnly ?? true)
 
   /** The day column and the minute of the day under the pointer. */
@@ -109,7 +111,7 @@ export function WeekView({
     pointer.currentTarget.setPointerCapture(pointer.pointerId)
     const here = at(pointer.clientX, pointer.clientY)
     const from = Math.min(DAY_MINUTES - SNAP, Math.floor(here.minutes / SNAP) * SNAP)
-    setDrag({ kind: 'create', day: here.day, from, start: from, end: from + 60, x: pointer.clientX, y: pointer.clientY, moved: false })
+    setDrag({ kind: 'create', day: here.day, from, start: from, end: Math.min(from + eventMinutes, DAY_MINUTES), x: pointer.clientX, y: pointer.clientY, moved: false })
   }
 
   function onPointerMove(pointer: ReactPointerEvent<HTMLDivElement>) {
@@ -126,7 +128,7 @@ export function WeekView({
       const point = snap(here.minutes)
       const start = Math.min(drag.from, point)
       const end = Math.max(drag.from + SNAP, point)
-      setDrag({ ...drag, start, end: moved ? end : drag.from + 60, moved })
+      setDrag({ ...drag, start, end: moved ? end : Math.min(drag.from + eventMinutes, DAY_MINUTES), moved })
     }
   }
 

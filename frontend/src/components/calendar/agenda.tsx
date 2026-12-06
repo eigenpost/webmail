@@ -14,7 +14,7 @@ import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
 import { eventEnd, eventStart, occurrenceKey, occursOn, type AccountEvent } from '@/lib/calendar-dates'
 import { formatDayHeading, formatTime } from '@/lib/calendar-format'
-import { eventColour } from './colours'
+import { useEventColour } from './calendar-hooks'
 import type { CalendarEvents } from '@/hooks/use-calendar-events'
 
 export function Agenda({
@@ -34,6 +34,7 @@ export function Agenda({
   const t = useT()
   const { openEditor } = useCalendar()
   const clock = useClock()
+  const colourOf = useEventColour()
   const events = data.events.filter((event) => occursOn(event, day))
 
   return (
@@ -73,7 +74,7 @@ export function Agenda({
               key={occurrenceKey(event)}
               event={event}
               now={now}
-              colour={eventColour(event.color)}
+              colour={colourOf(event)}
               time={event.allDay ? null : formatTime(eventStart(event), clock)}
               onOpen={() => openEditor({ kind: 'edit', event })}
             />

@@ -29,6 +29,7 @@ import { useContext, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
   ArrowLeftRightIcon,
+  CalendarCogIcon,
   CalendarIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -76,6 +77,8 @@ import { cn } from '@imapio/ui/lib/utils'
 import { logout } from '@/lib/api'
 import { signOutDevice } from '@/lib/push'
 import type { AccountListItem } from '@imapio/api/types'
+
+const CALENDAR_SETTINGS_PATH = '/settings/calendar'
 
 export function NavUser() {
   const t = useT()
@@ -195,6 +198,12 @@ export function NavUser() {
                       <span>{t('calendar.sheet.calendar')}</span>
                     </SidebarMenuButton>
                   ))}
+                {calendar !== null && (
+                  <SidebarMenuButton className="h-11" onClick={leave(() => navigate(CALENDAR_SETTINGS_PATH))}>
+                    <CalendarCogIcon />
+                    <span>{t('shell.navUser.calendarSettings')}</span>
+                  </SidebarMenuButton>
+                )}
                 <SidebarMenuButton className="h-11" onClick={leave(() => navigate('/settings'))}>
                   <SettingsIcon />
                   <span>{t('shell.navUser.settings')}</span>
@@ -348,6 +357,12 @@ export function NavUser() {
                   {t('calendar.sheet.calendar')}
                 </DropdownMenuItem>
               ))}
+            {calendar !== null && (
+              <DropdownMenuItem onClick={() => navigate(CALENDAR_SETTINGS_PATH)}>
+                <CalendarCogIcon />
+                {t('shell.navUser.calendarSettings')}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onClick={() => navigate('/settings')}>
               <SettingsIcon />
               {t('shell.navUser.settings')}

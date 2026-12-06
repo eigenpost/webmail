@@ -5,7 +5,7 @@
  * expanded page and a reminder's Open all reach the same editor.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { AccountListItem } from '@imapio/api/types'
+import type { AccountListItem, Calendar } from '@imapio/api/types'
 import {
   CalendarContext,
   SheetContext,
@@ -15,6 +15,7 @@ import {
   type SheetValue,
 } from '@/context/calendar-context'
 import { useAccounts } from '@/hooks/use-accounts'
+import { usePreference } from '@/hooks/use-preference'
 import { useSession } from '@/hooks/use-session'
 import { accountAddress } from '@/lib/account-address'
 import { listCalendars } from '@/lib/api'
@@ -74,28 +75,43 @@ export function CalendarProvider({ remind, children }: { remind: boolean; childr
 
   const [accountList, setAccountList] = useState<AccountListItem[] | null>(null)
   const [loaded, setLoaded] = useState<Record<string, Omit<AccountCalendars, 'accountId' | 'address'>>>({})
+  const reminders = usePreference('calendarReminders')
   const asked = useRef(new Set<string>())
   const [version, setVersion] = useState(0)
   const [editor, setEditor] = useState<EditorRequest | null>(null)
 
   const load = useCallback((accountId: string) => {
     asked.current.add(accountId)
-    setLoaded((prev) => ({ ...prev, [accountId]: { status: 'loading', calendars: prev[accountId]?.calendars ?? [] } }))
+    setLoaded((prev) => ({
+      ...prev,
+      [accountId]: { status: 'loading', calendars: prev[accountId]?.calendars ?? [], sync: prev[accountId]?.sync ?? null },
+    }))
     const ask = async () => {
       try {
         const response = await listCalendars(accountId)
         setLoaded((prev) => ({
           ...prev,
           [accountId]: response.available
-            ? { status: 'ready', calendars: response.calendars }
-            : { status: 'unavailable', calendars: [] },
+            ? { status: 'ready', calendars: response.calendars, sync: response.sync }
+            : { status: 'unavailable', calendars: [], sync: null },
         }))
       } catch (err) {
         console.warn('Loading the calendars failed', err)
-        setLoaded((prev) => ({ ...prev, [accountId]: { status: 'error', calendars: prev[accountId]?.calendars ?? [] } }))
+        setLoaded((prev) => ({
+          ...prev,
+          [accountId]: { status: 'error', calendars: prev[accountId]?.calendars ?? [], sync: prev[accountId]?.sync ?? null },
+        }))
       }
     }
     void ask()
+  }, [])
+
+  const updateCalendars = useCallback((accountId: string, change: (calendars: Calendar[]) => Calendar[]) => {
+    setLoaded((prev) => {
+      const current = prev[accountId]
+      if (current === undefined) return prev
+      return { ...prev, [accountId]: { ...current, calendars: change(current.calendars) } }
+    })
   }, [])
 
   // Declared before the loading effect, so a new user's accounts are asked for afresh.
@@ -127,6 +143,7 @@ export function CalendarProvider({ remind, children }: { remind: boolean; childr
         address: accountAddress(account),
         status: loaded[account.id]?.status ?? 'loading',
         calendars: loaded[account.id]?.calendars ?? [],
+        sync: loaded[account.id]?.sync ?? null,
       })),
     [accountList, loaded],
   )
@@ -138,18 +155,19 @@ export function CalendarProvider({ remind, children }: { remind: boolean; childr
       calendarOf: (accountId, calendarId) =>
         loaded[accountId]?.calendars.find((calendar) => calendar.id === calendarId),
       retryAccount: load,
+      updateCalendars,
       version,
       eventsChanged: () => setVersion((v) => v + 1),
       openEditor: setEditor,
     }),
-    [accounts, loaded, load, version],
+    [accounts, loaded, load, updateCalendars, version],
   )
 
   return (
     <SheetContext value={sheet}>
       <CalendarContext value={value}>
         {userId !== null && <AccountsWatcher key={`accounts-${userId}`} onAccounts={setAccountList} />}
-        {userId !== null && remind && <Reminders key={`reminders-${userId}`} />}
+        {userId !== null && remind && reminders && <Reminders key={`reminders-${userId}`} />}
         {children}
         {editor !== null && <EventEditor request={editor} onClose={() => setEditor(null)} />}
       </CalendarContext>

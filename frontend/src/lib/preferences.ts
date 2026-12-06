@@ -29,6 +29,8 @@ export type NotifyDetail = 'full' | 'sender' | 'none'
 export type ComposeFormat = 'rich' | 'plain'
 /** The expanded calendar's view. */
 export type CalendarView = 'week' | 'month'
+/** The day calendars start their weeks on; `locale` is the language's. */
+export type CalendarWeekStart = 'locale' | 'monday' | 'sunday' | 'saturday'
 
 export interface KnownPreferences {
   theme?: Theme
@@ -75,6 +77,13 @@ export interface KnownPreferences {
   /** A shipped language code. Absent: the brand's language, else the browser's. */
   language?: string
   calendarView?: CalendarView
+  calendarWeekStart?: CalendarWeekStart
+  /** A new event's reminder, minutes before it starts, 0–40,320; `-1` for none. */
+  calendarReminder?: number
+  /** A new event's length in minutes, 5–1,440. */
+  calendarEventMinutes?: number
+  /** Reminders show while Imapio is open. */
+  calendarReminders?: boolean
 }
 
 export type PreferenceField = keyof KnownPreferences
@@ -132,11 +141,21 @@ export const DEFAULT_PREFERENCES = {
   notifyDetail: 'full',
   language: '',
   calendarView: 'week',
+  calendarWeekStart: 'locale',
+  calendarReminder: 10,
+  calendarEventMinutes: 60,
+  calendarReminders: true,
 } as const satisfies Required<KnownPreferences>
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
 
-type Rule = 'boolean' | 'width' | 'seconds' | 'language' | readonly (string | number)[]
+/** Whole-number fields and their bounds (the contract's). */
+const RANGES = {
+  calendarReminder: { min: -1, max: 40_320 },
+  calendarEventMinutes: { min: 5, max: 1_440 },
+} as const
+
+type Rule = 'boolean' | 'width' | 'seconds' | 'language' | 'range' | readonly (string | number)[]
 
 /** Each known field's rule (the contract's, same as the backend's). */
 const RULES: { [K in PreferenceField]-?: Rule } = {
@@ -174,9 +193,13 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   notifyDetail: ['full', 'sender', 'none'],
   language: 'language',
   calendarView: ['week', 'month'],
+  calendarWeekStart: ['locale', 'monday', 'sunday', 'saturday'],
+  calendarReminder: 'range',
+  calendarEventMinutes: 'range',
+  calendarReminders: 'boolean',
 }
 
-function isKnownField(key: string): key is PreferenceField {
+export function isKnownField(key: string): key is PreferenceField {
   return Object.hasOwn(RULES, key)
 }
 
@@ -191,12 +214,21 @@ function isWidth(value: unknown, field: WidthField): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
 }
 
+function isRangeField(field: PreferenceField): field is keyof typeof RANGES {
+  return Object.hasOwn(RANGES, field)
+}
+
 /** Whether `value` is valid for the known `field` (the contract's rules). */
 export function isValidPreference(field: PreferenceField, value: unknown): boolean {
   const rule = RULES[field]
   if (rule === 'boolean') return typeof value === 'boolean'
   if (rule === 'width') return isWidthField(field) && isWidth(value, field)
   if (rule === 'language') return typeof value === 'string' && isShipped(value)
+  if (rule === 'range') {
+    if (!isRangeField(field)) return false
+    const { min, max } = RANGES[field]
+    return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+  }
   if (rule === 'seconds') {
     return typeof value === 'number' && Number.isInteger(value) && value >= MARK_READ_SECONDS.min && value <= MARK_READ_SECONDS.max
   }
@@ -249,6 +281,54 @@ export function notifyFoldersOf(prefs: Preferences, accountId: string): readonly
   return isValidNotifyFolders(value) ? value : DEFAULT_NOTIFY_FOLDERS
 }
 
+/** One field per account: the calendar new events go to. */
+export const CALENDAR_DEFAULT_PREFIX = 'calendarDefault:'
+/** One field per account: the calendars whose events don't show. */
+export const CALENDAR_HIDDEN_PREFIX = 'calendarHidden:'
+
+/** A per-account calendar field's name. */
+export type CalendarAccountField = `${typeof CALENDAR_DEFAULT_PREFIX}${string}` | `${typeof CALENDAR_HIDDEN_PREFIX}${string}`
+
+export function calendarDefaultKey(accountId: string): `${typeof CALENDAR_DEFAULT_PREFIX}${string}` {
+  return `${CALENDAR_DEFAULT_PREFIX}${accountId}`
+}
+
+export function calendarHiddenKey(accountId: string): `${typeof CALENDAR_HIDDEN_PREFIX}${string}` {
+  return `${CALENDAR_HIDDEN_PREFIX}${accountId}`
+}
+
+/** The contract's rule for a calendar id kept in preferences: up to 200 characters. */
+function isCalendarId(value: unknown): value is string {
+  return typeof value === 'string' && [...value].length <= 200
+}
+
+/** The contract's rule: a calendar id. */
+export function isValidCalendarDefault(value: unknown): value is string {
+  return isCalendarId(value)
+}
+
+/** The contract's rule: up to 100 calendar ids. */
+export function isValidCalendarHidden(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= 100 && value.every(isCalendarId)
+}
+
+/** Whether `value` is valid for a per-account calendar field. */
+export function isValidCalendarAccountField(field: CalendarAccountField, value: unknown): boolean {
+  return field.startsWith(CALENDAR_DEFAULT_PREFIX) ? isValidCalendarDefault(value) : isValidCalendarHidden(value)
+}
+
+/** The calendar id stored as `accountId`'s default, or `null`. Whether it still exists is the caller's to check. */
+export function calendarDefaultOf(prefs: Preferences, accountId: string): string | null {
+  const value = prefs[calendarDefaultKey(accountId)]
+  return isValidCalendarDefault(value) ? value : null
+}
+
+/** The calendar ids `accountId` hides; none when nothing is stored. */
+export function calendarHiddenOf(prefs: Preferences, accountId: string): readonly string[] {
+  const value = prefs[calendarHiddenKey(accountId)]
+  return isValidCalendarHidden(value) ? value : []
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -270,6 +350,8 @@ export function parsePreferences(doc: unknown): Preferences {
     if (isKnownField(key) && !isValidPreference(key, value) && !isKeptAsSent(key, value)) continue
     if (key.startsWith(FOLDER_ORDER_PREFIX) && !isValidFolderOrder(value)) continue
     if (key.startsWith(NOTIFY_FOLDERS_PREFIX) && !isValidNotifyFolders(value)) continue
+    if (key.startsWith(CALENDAR_DEFAULT_PREFIX) && !isValidCalendarDefault(value)) continue
+    if (key.startsWith(CALENDAR_HIDDEN_PREFIX) && !isValidCalendarHidden(value)) continue
     if (value === null || value === undefined) continue
     result[key] = value
   }

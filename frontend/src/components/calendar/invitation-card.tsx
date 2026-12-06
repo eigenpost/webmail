@@ -15,6 +15,7 @@ import { cn } from '@imapio/ui/lib/utils'
 import { CalendarContext } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT, type TranslationKey } from '@/i18n'
+import { useDefaultCalendar } from './calendar-hooks'
 import { ApiError, answerInvitation, applyInvitation, listEvents } from '@/lib/api'
 import { addDays, dayKey, eventEnd, eventStart, startOfDay } from '@/lib/calendar-dates'
 import { formatEventWhen } from '@/lib/calendar-format'
@@ -91,6 +92,7 @@ export function InvitationCard({ accountId, folder, uid, uidValidity, invitation
   const navigate = useNavigate()
   // Read without the throwing hook: a message can render outside the signed-in app (its own window).
   const calendar = useContext(CalendarContext)
+  const defaultOf = useDefaultCalendar()
   const [invitation, setInvitation] = useState(received)
   const [busy, setBusy] = useState<Answer | 'apply' | null>(null)
   const [applied, setApplied] = useState(false)
@@ -126,7 +128,13 @@ export function InvitationCard({ accountId, folder, uid, uidValidity, invitation
     }
   }
 
-  const answer = (value: Answer) => void act(() => answerInvitation(accountId, folder, uid, { answer: value }), value)
+  // A new event goes to the person's default calendar; without a known one the server picks the first writable.
+  const target = account?.status === 'ready' ? defaultOf(accountId, account.calendars) : undefined
+  const answer = (value: Answer) =>
+    void act(
+      () => answerInvitation(accountId, folder, uid, { answer: value, ...(target !== undefined ? { calendarId: target.id } : {}) }),
+      value,
+    )
   const apply = () => void act(() => applyInvitation(accountId, folder, uid), 'apply')
 
   function openInCalendar() {
