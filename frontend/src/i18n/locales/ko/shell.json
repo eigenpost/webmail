@@ -161,6 +161,5 @@
   "shell.mailbox.messageNotFound": "메시지를 찾을 수 없음",
   "shell.mailbox.draftNotSaved": "임시 저장본이 저장되지 않았습니다",
   "shell.mailbox.serverUnreachable": "서버에 연결할 수 없음",
-  "shell.mailbox.messageNotLoaded": "메시지를 불러오지 못했습니다",
-  "shell.navUser.calendarSettings": "캘린더 설정"
+  "shell.mailbox.messageNotLoaded": "메시지를 불러오지 못했습니다"
 }
