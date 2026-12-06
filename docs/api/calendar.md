@@ -104,7 +104,9 @@ kinds; the preferences `calendarDefault:<id>` and `calendarHidden:<id>` take any
 - **Linked calendar accounts** ([below](#linked-calendar-accounts)): every calendar and event route of this page
   also answers under `/api/v1/calendar-links/{linkID}/`, with the same bodies and errors, plus
   `409 link_needs_password` once the stored password stops working. Invitations from mail don't apply to them.
-  Their `sync` is the link's own address and user name.
+  Their `sync` is the link's own address and user name. A linked account has no mail to send invitations from,
+  so its events' guests are read-only: the server keeps the attendees the object already holds, ignores
+  `attendees` in a create or change, and mails nothing.
 - **Subscriptions** ([below](#subscriptions)): read-only calendar links.
 
 ## Phone setup
@@ -113,6 +115,9 @@ kinds; the preferences `calendarDefault:<id>` and `calendarHidden:<id>` take any
   application/x-apple-aspen-config`, `Content-Disposition: attachment; filename="calendar.mobileconfig"`. One CalDAV
   account (host, port, TLS, principal address, user name, a description naming the account), no password: the
   device asks for it. Installing it again replaces it. `404 not_found` when `phoneSetup` is false.
+  This route alone is signed in by the session cookie, not the access token, so the page can link to it and a
+  phone's browser opens the profile itself (a saved download doesn't offer to install). No cookie or someone
+  else's account: `404 not_found`.
 - **Android** opens a sync app (DAVx5) from a link the app builds from `sync`: `davx5://`, the URL-escaped
   `username`, `@`, then the `url`'s host and path.
 
