@@ -79,12 +79,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The test mail server is Imapio's mox build (Sieve, ManageSieve, SORT), at the commit the tests were
+      # The test mail server is Imapio's mox build (Sieve, ManageSieve, SORT, CalDAV), at the commit the tests were
       # written against.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: imapio/mox
-          ref: 771e1b4f0576e0c151db169fbac1a15bf1d23e60
+          ref: ea1f872bd8eabbece9aca557c0f24d82650e4fb0
           path: mox-src
       - name: Build Imapio's mox
         run: make mox-image MOX_SRC=mox-src
