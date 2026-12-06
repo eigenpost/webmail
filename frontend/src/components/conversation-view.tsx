@@ -309,8 +309,9 @@ export function ConversationView({
   // The open messages' Reply, Reply all and Forward.
   const messageHandles = useRef(new Map<string, MessageHandle>())
   // The open conversation as last rendered, for handlers that resume after an `await`.
+  // Synced at commit, as the handle is: a key pressed the moment the members show must see them.
   const latest = useRef<OpenConversation | null>(open)
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = open
   })
   // The pane's lines by key (a member's, or a fold's), the pane's scroller, the line that takes
@@ -920,8 +921,10 @@ export function ConversationView({
 
   // A line just toggled, revealed or stepped to takes the focus: its toggle, or the line itself.
   // Kept until the line is there: a render can come before a revealed one mounts, and focus
-  // would land nowhere.
-  useEffect(() => {
+  // would land nowhere. At commit, never later: a run left over from the previous render would
+  // otherwise take the request before the toggle is swapped, focus the old one, and lose focus
+  // when it goes.
+  useLayoutEffect(() => {
     const key = focusMessage.current
     if (key === null) return
     const item = messageItems.current.get(key)
