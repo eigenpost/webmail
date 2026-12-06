@@ -194,6 +194,14 @@ type Engine interface {
 	// MarkAllRead. uidValidity is checked like SetFlags'.
 	SetFlagsUIDs(ctx context.Context, folder string, uidValidity uint32, uids []UIDRange, add, remove []string) error
 
+	// FolderKeywords, UnseenUIDs, ReplyIDs, ConversationFolders and
+	// MutedIDs are the reads behind muting a conversation; see mute.go.
+	FolderKeywords(ctx context.Context, folder string) (bool, error)
+	UnseenUIDs(ctx context.Context, folder string, uidValidity, fromUID uint32) ([]uint32, uint32, error)
+	ReplyIDs(ctx context.Context, folder string, uidValidity uint32, uids []uint32) (map[uint32][]string, error)
+	ConversationFolders(ctx context.Context) ([]string, error)
+	MutedIDs(ctx context.Context, folder string, ids []string) ([]string, error)
+
 	// BulkSetFlags applies the same add/remove flag change as SetFlags to
 	// every target, grouped by folder to minimize SELECT round trips.
 	// One BulkResult per target, in the same order as
@@ -618,6 +626,9 @@ type Folder struct {
 	// UIDNext is the folder's UIDNEXT from STATUS; 0 when the server
 	// didn't answer it.
 	UIDNext uint32
+	// Keywords is whether the folder keeps keywords (its PERMANENTFLAGS
+	// list `\*`), which muting a conversation needs.
+	Keywords bool
 }
 
 // Address is a single parsed address from an envelope From/To/Cc field,

@@ -1,5 +1,5 @@
 /**
- * One message's content, for the reading pane and a conversation card: reads `GET .../structure`, then only the part to show (the HTML body,
+ * One message's content, for each open message of the reading pane: reads `GET .../structure`, then only the part to show (the HTML body,
  * else the text body) and the embedded images that HTML references, each through the
  * local cache, and holds the per-message actions (reply, forward, download, print, raw source, attachments).
  * `components/message-content.tsx` renders it.
@@ -24,7 +24,7 @@ import {
   viewableType,
 } from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
-import { formatFullDate } from '@/lib/format-date'
+import { formatFullDate } from '@imapio/i18n/format-date'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
@@ -50,9 +50,9 @@ import type {
   MessagePart,
   MessageStructure,
   OriginAction,
-} from '@/lib/api-types'
+} from '@imapio/api/types'
 import { rowKey } from '@/components/message-list/list-state'
-import type { NotifyInput } from '@/context/notify-context'
+import type { NotifyInput } from '@imapio/ui/lib/notify'
 import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
 import { useContacts } from '@/hooks/use-contacts'
 import { senderAddress } from '@/lib/sender-address'

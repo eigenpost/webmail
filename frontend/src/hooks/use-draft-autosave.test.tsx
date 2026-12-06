@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftAutosaveOptions } from '@/hooks/use-draft-autosave'
-import type { SavedDraftResponse } from '@/lib/api-types'
+import type { SavedDraftResponse } from '@imapio/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

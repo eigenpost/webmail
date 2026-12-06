@@ -4,7 +4,7 @@
  * UIDVALIDITY there is no key to keep it under, and the server is asked as before.
  */
 import { fetchMessagePart, fetchStructure, type FetchedPart } from '@/lib/api'
-import type { MessagePart, MessageStructure } from '@/lib/api-types'
+import type { Invitation, MessagePart, MessageStructure } from '@imapio/api/types'
 import { readPart, readStructure, savePart, saveStructure, type CachedMessage } from './store'
 
 export interface MessageIdentity {
@@ -35,6 +35,17 @@ export async function cachedStructure(message: MessageIdentity, options: ReadOpt
   const structure = await fetchStructure(accountId, folder, uid, uidValidity, options)
   if (key !== null) void saveStructure(key, structure)
   return structure
+}
+
+/** Keeps an answered invitation's new state in the cached structure. The rest of a structure never
+ * changes, but the invitation follows the calendar, so reopening the message would otherwise show the
+ * answer from before. */
+export async function rememberInvitation(message: MessageIdentity, invitation: Invitation): Promise<void> {
+  const key = cacheKey(message)
+  if (key === null) return
+  const hit = await readStructure(key, { touch: false })
+  if (hit === null) return
+  await saveStructure(key, { ...hit, invitation })
 }
 
 /** One part to show: `part` is its entry in the structure (absent: a body the structure

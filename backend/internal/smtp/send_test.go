@@ -222,6 +222,29 @@ func TestSend_FullAccept(t *testing.T) {
 	}
 }
 
+// TestSend_WithoutUsernameNeverSignsIn proves a config without a username
+// sends without AUTH, whatever Secret holds: how Imapio's own mail goes
+// through a server that takes it from the webmail's address alone.
+func TestSend_WithoutUsernameNeverSignsIn(t *testing.T) {
+	srv := newFakeSMTPServer(t, withoutAuth(), withRejectAuth())
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cfg := testSMTPConfig(srv.Addr())
+	cfg.Username = ""
+	cfg.Secret = "left-over-secret"
+	msg := OutgoingMessage{From: "no-reply@example.com", To: []string{"alice@example.com"}, Subject: "No sign-in", TextBody: "hello"}
+	result, err := (&Client{}).Send(ctx, cfg, msg)
+	if err != nil {
+		t.Fatalf("Send() error = %v, want nil", err)
+	}
+	if len(result.Accepted) != 1 || srv.authCount() != 0 || srv.completedMessages() != 1 {
+		t.Errorf("accepted %v, AUTH %d times, %d messages", result.Accepted, srv.authCount(), srv.completedMessages())
+	}
+}
+
 // TestSend_PartialRejection proves that when some (but not all) recipients
 // are rejected by the server (via withRecipientOutcome), Client.Send returns
 // a non-error SendResult with both a non-empty Accepted and a non-empty

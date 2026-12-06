@@ -132,5 +132,15 @@
   "list.errors.searchUnsupported": "Bu posta sunucusu aramayı desteklemiyor.",
   "list.errors.searchFailed": "İletileriniz aranırken bir sorun oluştu.",
   "list.errors.folderNotFound": "Klasör bulunamadı.",
-  "list.errors.loadFailed": "İletiler yüklenirken bir sorun oluştu."
+  "list.errors.loadFailed": "İletiler yüklenirken bir sorun oluştu.",
+  "list.row.yesterday": "Dün",
+  "list.actions.mute": "Sessize al",
+  "list.actions.unmute": "Sessizden çıkar",
+  "list.row.muted": "Sessize alındı",
+  "list.notices.muted": "Sessize alındı",
+  "list.notices.unmuted": "Sessizden çıkarıldı",
+  "list.notices.notMuted_one": "{{count}} ileti sessize alınamadı",
+  "list.notices.notMuted_other": "{{count}} ileti sessize alınamadı",
+  "list.notices.notUnmuted_one": "{{count}} ileti sessizden çıkarılamadı",
+  "list.notices.notUnmuted_other": "{{count}} ileti sessizden çıkarılamadı"
 }

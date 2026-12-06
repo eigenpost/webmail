@@ -24,6 +24,8 @@ export interface GlobalShortcutHandlers {
   onToggleSelect?: () => void
   /** `!`: Spam (Not spam in Spam) for the open message, else the focused row */
   onSpam?: () => void
+  /** `m`: Mute or Unmute the ticked conversations, else the open one, else the focused row */
+  onToggleMute?: () => void
   /** `z`: the bottom message's Undo */
   onUndo?: () => void
   /** `/` (Shift allowed where the layout needs it) */
@@ -36,6 +38,14 @@ export interface GlobalShortcutHandlers {
   onNextMessage?: (held: boolean) => void
   /** `k`: the previous message. `held` while the key repeats. */
   onPreviousMessage?: (held: boolean) => void
+  /** `n`: the next message of the open conversation */
+  onNextInConversation?: () => void
+  /** `p`: the previous message of the open conversation */
+  onPreviousInConversation?: () => void
+  /** `o`: opens or folds that message */
+  onToggleMessage?: () => void
+  /** `]`: shows or hides the right sheet */
+  onToggleSheet?: () => void
   /** Escape: close the topmost thing (compose, then the open message). Works with the
    * shortcuts preference off, and inside compose's fields. */
   onEscape?: () => void
@@ -150,10 +160,20 @@ function letterAction(handlers: GlobalShortcutHandlers, key: string, shift: bool
       return handlers.onToggleSelect
     case '!':
       return handlers.onSpam
+    case 'm':
+      return handlers.onToggleMute
     case 'z':
       return handlers.onUndo
+    case 'n':
+      return handlers.onNextInConversation
+    case 'p':
+      return handlers.onPreviousInConversation
+    case 'o':
+      return handlers.onToggleMessage
     case '/':
       return handlers.onFocusSearch
+    case ']':
+      return handlers.onToggleSheet
     default:
       return undefined
   }

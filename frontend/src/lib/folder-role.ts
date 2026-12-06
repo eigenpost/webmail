@@ -1,8 +1,10 @@
 /** A folder's role: its special-use attribute (RFC 6154), else a guess from its name
  * (many servers, Greenmail included, report no attributes). `null` is a folder of the
- * person's own. */
+ * person's own. Rejects has no attribute or telling name: only the server's
+ * `specialFolders.rejects` names it, so `useFolders` marks it in the list it returns
+ * (`REJECTS_MARK`), and callers holding a list from elsewhere pass that name. */
 import { t, type TranslationKey } from '@/i18n'
-import type { Folder, SpecialFolders } from '@/lib/api-types'
+import type { Folder, SpecialFolders } from '@imapio/api/types'
 
 export type FolderRole =
   | 'inbox'
@@ -14,6 +16,8 @@ export type FolderRole =
   | 'archive'
   | 'all'
   | 'flagged'
+  | 'rejects'
+  | 'reports'
 
 const SPECIAL_USE: Record<string, FolderRole> = {
   '\\Sent': 'sent',
@@ -25,7 +29,35 @@ const SPECIAL_USE: Record<string, FolderRole> = {
   '\\Flagged': 'flagged',
 }
 
-export function folderRole(name: string, attributes: string[]): FolderRole | null {
+/** Not IMAP attributes: the marks `markServerFolders` puts on the bundled server's Rejects folder
+ * and its DMARC/TLS report folders, so every lookup through a folder's attributes finds their
+ * roles. Never sent to the server. */
+export const REJECTS_MARK = 'imapio:rejects'
+export const REPORTS_MARK = 'imapio:reports'
+
+/** `folders` with the server's Rejects folder (`specialFolders.rejects`) and report folders
+ * (`specialFolders.reports`) marked. */
+export function markServerFolders(folders: Folder[], specialFolders: SpecialFolders | null): Folder[] {
+  const rejects = specialFolders?.rejects ?? null
+  const reports = specialFolders?.reports ?? []
+  if (rejects === null && reports.length === 0) return folders
+  return folders.map((folder) => {
+    const mark = folder.name === rejects ? REJECTS_MARK : reports.includes(folder.name) ? REPORTS_MARK : null
+    return mark === null || folder.attributes.includes(mark) ? folder : { ...folder, attributes: [...folder.attributes, mark] }
+  })
+}
+
+/** The Rejects folder in `folders` that Spam shows as its Refused row: named by the server and
+ * listed. `null` when the account has none. */
+export function rejectsFolder(folders: Folder[] | null | undefined, specialFolders: SpecialFolders | null | undefined): Folder | null {
+  const rejects = specialFolders?.rejects ?? null
+  if (rejects === null) return null
+  return folders?.find((folder) => folder.name === rejects) ?? null
+}
+
+export function folderRole(name: string, attributes: string[], rejects: string | null = null): FolderRole | null {
+  if ((rejects !== null && name === rejects) || attributes.includes(REJECTS_MARK)) return 'rejects'
+  if (attributes.includes(REPORTS_MARK)) return 'reports'
   for (const attribute of attributes) {
     const role = SPECIAL_USE[attribute]
     if (role) return role
@@ -45,15 +77,18 @@ export function folderRole(name: string, attributes: string[]): FolderRole | nul
   return null
 }
 
-const ROLE_ORDER: FolderRole[] = ['inbox', 'drafts', 'scheduled', 'sent', 'archive', 'all', 'flagged', 'junk', 'trash']
+const ROLE_ORDER: FolderRole[] = ['inbox', 'drafts', 'scheduled', 'sent', 'archive', 'all', 'flagged', 'junk', 'rejects', 'trash']
 
 /** The order people expect, which the server's own (often alphabetical) one isn't:
  * special folders first, by role; then the person's own, in `order` (theirs, from a drag
- * or Move up/down), and any `order` doesn't name last, as the server lists them. */
-export function sortFolders(folders: Folder[], order: readonly string[] | null = null): Folder[] {
+ * or Move up/down), and any `order` doesn't name last, as the server lists them; then the
+ * server's report folders. */
+export function sortFolders(folders: Folder[], order: readonly string[] | null = null, rejects: string | null = null): Folder[] {
   const own = ROLE_ORDER.length
   const rank = (folder: Folder) => {
-    const role = folderRole(folder.name, folder.attributes)
+    const role = folderRole(folder.name, folder.attributes, rejects)
+    // The server's report folders come after the person's own, in the server's order.
+    if (role === 'reports') return own + 1
     return role === null ? own : ROLE_ORDER.indexOf(role)
   }
   const place = new Map(order?.map((name, index) => [name, index]))
@@ -66,11 +101,12 @@ export function sortFolders(folders: Folder[], order: readonly string[] | null =
 }
 
 /** Whether `folder` is one the person made: no role, so its place is theirs to choose. */
-export function isOwnFolder(folder: Folder): boolean {
-  return folderRole(folder.name, folder.attributes) === null
+export function isOwnFolder(folder: Folder, rejects: string | null = null): boolean {
+  return folderRole(folder.name, folder.attributes, rejects) === null
 }
 
-const DISPLAY_NAMES: Record<FolderRole, TranslationKey> = {
+// Report folders keep the name the server gave them.
+const DISPLAY_NAMES: Record<Exclude<FolderRole, 'reports'>, TranslationKey> = {
   inbox: 'reading.folder.inbox',
   sent: 'reading.folder.sent',
   drafts: 'reading.folder.drafts',
@@ -81,12 +117,13 @@ const DISPLAY_NAMES: Record<FolderRole, TranslationKey> = {
   archive: 'reading.folder.archive',
   all: 'reading.folder.all',
   flagged: 'reading.folder.flagged',
+  rejects: 'reading.folder.rejects',
 }
 
 /** The name shown for a folder: a special folder's name in the active language, else the
  * last segment of its path ("Projects/2026" → "2026"). The server name stays the key. */
 export function folderDisplayName(name: string, role: FolderRole | null): string {
-  if (role) return t(DISPLAY_NAMES[role])
+  if (role && role !== 'reports') return t(DISPLAY_NAMES[role])
   return name.split(/[/.]/).pop() || name
 }
 
@@ -109,12 +146,16 @@ export function folderListsRecipients(name: string, folders: Folder[] | null | u
   return folderRole(name, folder?.attributes ?? []) === 'scheduled'
 }
 
-/** Drafts, Scheduled, Trash and Spam always list one row per message (Scheduled's rows go by
+/** Drafts, Scheduled, Trash, Spam and Rejects always list one row per message (Scheduled's rows go by
  * send time, which a conversation has no one of); every other folder can list conversations. */
-export function folderGroupsConversations(name: string, folders: Folder[] | null | undefined): boolean {
+export function folderGroupsConversations(
+  name: string,
+  folders: Folder[] | null | undefined,
+  rejects: string | null = null,
+): boolean {
   const folder = folders?.find((candidate) => candidate.name === name)
-  const role = folderRole(name, folder?.attributes ?? [])
-  return role !== 'drafts' && role !== 'scheduled' && role !== 'trash' && role !== 'junk'
+  const role = folderRole(name, folder?.attributes ?? [], rejects)
+  return role !== 'drafts' && role !== 'scheduled' && role !== 'trash' && role !== 'junk' && role !== 'rejects'
 }
 
 /** The account's junk-role folder, shown as Spam: one marked `\Junk`, else
@@ -126,13 +167,26 @@ export function junkFolderName(folders: Folder[] | null | undefined): string | n
   return folders.find((folder) => folderRole(folder.name, folder.attributes) === 'junk')?.name ?? null
 }
 
+/** Whether mail in the folder named `name` is held as spam, so it offers Not spam: the
+ * junk-role folder, or the bundled server's Rejects. */
+export function holdsSpam(name: string, spamFolder: string | null, specialFolders: SpecialFolders | null | undefined): boolean {
+  if (spamFolder !== null && name === spamFolder) return true
+  const rejects = specialFolders?.rejects ?? null
+  return rejects !== null && name === rejects
+}
+
 /** The folder Not spam moves to, when the account lists it. */
 export function inboxFolderName(folders: Folder[] | null | undefined): string | null {
   return folders?.find((folder) => folder.name.toUpperCase() === 'INBOX')?.name ?? null
 }
 
-/** Trash and Spam are emptied by Delete all (permanently), never moved to Trash. */
+/** Trash, Spam and Rejects are emptied by Delete all (permanently), never moved to Trash. */
 export function folderEmpties(folder: Folder, specialFolders: SpecialFolders | null | undefined): boolean {
   const role = folderRole(folder.name, folder.attributes)
-  return role === 'trash' || role === 'junk' || folder.name === specialFolders?.trash
+  return (
+    role === 'trash' ||
+    role === 'junk' ||
+    folder.name === specialFolders?.trash ||
+    (specialFolders?.rejects != null && folder.name === specialFolders.rejects)
+  )
 }

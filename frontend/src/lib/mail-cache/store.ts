@@ -7,7 +7,7 @@
  * conversations are what the server last said, for painting until it answers again.
  */
 import type { FetchedPart } from '@/lib/api'
-import type { AccountListItem, ConversationResponse, FoldersResponse, MessageStructure } from '@/lib/api-types'
+import type { AccountListItem, ConversationResponse, FoldersResponse, MessageStructure } from '@imapio/api/types'
 import type { ListRow } from '@/components/message-list/list-state'
 import { inTransaction, nextCacheEpoch, readCache, withCache, type CacheDatabase, type RowsEntry, type RowsView } from './db'
 

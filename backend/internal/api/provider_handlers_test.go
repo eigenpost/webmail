@@ -103,7 +103,7 @@ func newProviderTest(t *testing.T) *providerTest {
 	}
 	pt.h = &ProviderHandlers{
 		Service:   pt.svc,
-		Providers: map[string]*provider.Provider{provider.Google: p},
+		Providers: provider.NewSet(map[string]*provider.Provider{provider.Google: p}),
 		Matcher:   provider.Matcher{Config: cfg, Resolver: apiFakeMX{}},
 		Sealer:    secretstest.Keyring(t),
 		Webmail: func(host string) (string, bool) {
@@ -515,7 +515,7 @@ func TestProviderMatch(t *testing.T) {
 
 func TestOptionsListProviders(t *testing.T) {
 	for _, providers := range [][]string{nil, {"google", "microsoft"}} {
-		handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, providers)
+		handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return providers }, nil, nil)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/options", nil))
 		var body struct {

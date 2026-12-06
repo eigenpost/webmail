@@ -12,13 +12,18 @@ import (
 
 func TestHandleAdminDisableTwoFactor_NoContent(t *testing.T) {
 	var gotAdminID, gotTargetID string
+	bob := "bob@example.org"
 	svc := &fakeAuthService{
 		AdminDisableTwoFactorFunc: func(adminUserID, targetUserID string) error {
 			gotAdminID, gotTargetID = adminUserID, targetUserID
 			return nil
 		},
+		GetUserFunc: func(userID string) (auth.User, error) {
+			return auth.User{ID: userID, SignInAddress: &bob}, nil
+		},
 	}
-	handler := withUser(auth.User{ID: "admin-1"}, NewAdminHandlers(svc))
+	activity := &memActivity{}
+	handler := withUser(auth.User{ID: "admin-1"}, NewAdminHandlers(svc, activity))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/user-2/2fa/disable", nil)
 	rec := httptest.NewRecorder()
@@ -30,6 +35,7 @@ func TestHandleAdminDisableTwoFactor_NoContent(t *testing.T) {
 	if gotAdminID != "admin-1" || gotTargetID != "user-2" {
 		t.Errorf("AdminDisableTwoFactor got (%q, %q), want (%q, %q)", gotAdminID, gotTargetID, "admin-1", "user-2")
 	}
+	activity.expect(t, "admin-1 user.disable_2fa bob@example.org")
 }
 
 func TestHandleAdminDisableTwoFactor_NotAdministrator_403(t *testing.T) {
@@ -38,7 +44,7 @@ func TestHandleAdminDisableTwoFactor_NotAdministrator_403(t *testing.T) {
 			return auth.ErrNotAdministrator
 		},
 	}
-	handler := withUser(auth.User{ID: "not-admin"}, NewAdminHandlers(svc))
+	handler := withUser(auth.User{ID: "not-admin"}, NewAdminHandlers(svc, nil))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/user-2/2fa/disable", nil)
 	rec := httptest.NewRecorder()
@@ -63,7 +69,7 @@ func TestHandleAdminDisableTwoFactor_TargetNotFound_404(t *testing.T) {
 			return errNotOwned
 		},
 	}
-	handler := withUser(auth.User{ID: "admin-1"}, NewAdminHandlers(svc))
+	handler := withUser(auth.User{ID: "admin-1"}, NewAdminHandlers(svc, nil))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/no-such-user/2fa/disable", nil)
 	rec := httptest.NewRecorder()
@@ -84,7 +90,7 @@ func TestHandleAdminDisableTwoFactor_TargetNotFound_404(t *testing.T) {
 
 func TestHandleAdminDisableTwoFactor_Unauthenticated(t *testing.T) {
 	svc := &fakeAuthService{}
-	handler := NewAdminHandlers(svc) // no withUser wrapper -- no User in context
+	handler := NewAdminHandlers(svc, nil) // no withUser wrapper -- no User in context
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/user-2/2fa/disable", nil)
 	rec := httptest.NewRecorder()
@@ -113,7 +119,7 @@ func TestHandleListRecoveryActions_OK(t *testing.T) {
 			}, nil
 		},
 	}
-	handler := withUser(auth.User{ID: "admin-1"}, NewAdminHandlers(svc))
+	handler := withUser(auth.User{ID: "admin-1"}, NewAdminHandlers(svc, nil))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/recovery-actions", nil)
 	rec := httptest.NewRecorder()
@@ -147,7 +153,7 @@ func TestHandleListRecoveryActions_NotAdministrator_403(t *testing.T) {
 			return nil, auth.ErrNotAdministrator
 		},
 	}
-	handler := withUser(auth.User{ID: "not-admin"}, NewAdminHandlers(svc))
+	handler := withUser(auth.User{ID: "not-admin"}, NewAdminHandlers(svc, nil))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/recovery-actions", nil)
 	rec := httptest.NewRecorder()
@@ -168,7 +174,7 @@ func TestHandleListRecoveryActions_NotAdministrator_403(t *testing.T) {
 
 func TestHandleListRecoveryActions_Unauthenticated(t *testing.T) {
 	svc := &fakeAuthService{}
-	handler := NewAdminHandlers(svc)
+	handler := NewAdminHandlers(svc, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/recovery-actions", nil)
 	rec := httptest.NewRecorder()

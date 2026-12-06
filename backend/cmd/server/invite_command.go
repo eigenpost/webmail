@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/brand"
 	"github.com/imapio/webmail/backend/internal/discovery"
 	"github.com/imapio/webmail/backend/internal/mailadmin"
 	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/imapio/webmail/backend/internal/settings"
 )
 
 const inviteUsage = `usage:
@@ -46,14 +48,25 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "invalid operator configuration: %v\n", err)
 		return 1
 	}
-	resolver := discovery.New(cfg, discovery.WithLogger(logger))
+	bundled, err := newBundled(cfg)
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
+	resolver := discovery.New(cfg, append([]discovery.Option{discovery.WithLogger(logger)}, bundled.resolverOptions()...)...)
+	bundled.firstRefresh(resolver, logger)
 	dialFor := dialPolicy(cfg, discovery.NewSafeDialer(nil).DialContext)
 	keyring, err := secrets.FromEnv()
 	if err != nil {
 		fmt.Fprintf(stderr, "could not load the keyset: %v\n", err)
 		return 1
 	}
-	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, accountAccessOptions(cfg, dialFor, logger)...)
+	// The admin app's settings, the sender of the invitation among them, apply
+	// here as in the server.
+	operatorSettings := settings.NewStore(cfg, keyring)
+	// The invitation is sent in the invited person's brand, read once the database is open.
+	brands := brand.NewStore(cfg)
+	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, brands.BrandForPerson, operatorSettings), bundled.authOptions(resolver)...)...)
 	if !ok {
 		fmt.Fprintln(stderr, "could not reach the database (IMAPIO_DATABASE_URL, IMAPIO_MASTER_KEY)")
 		return 1
@@ -61,6 +74,14 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 	defer pool.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	if err := operatorSettings.Open(ctx, &settings.PostgresRows{Pool: pool}); err != nil {
+		fmt.Fprintf(stderr, "could not read the admin app's settings: %v\n", err)
+		return 1
+	}
+	if err := brands.Open(ctx, &brand.PostgresRows{Pool: pool}); err != nil {
+		fmt.Fprintf(stderr, "could not read the brands: %v\n", err)
+		return 1
+	}
 	return inviteCommand(ctx, service, args, stdout, stderr)
 }
 

@@ -103,5 +103,9 @@
   "compose.schedule.confirm": "Programar",
   "compose.schedule.scheduling": "Programando…",
   "compose.schedule.scheduled": "Programado para {{time}}",
-  "compose.schedule.scheduledDraftKept": "Programado para {{time}}, pero el borrador sigue en Borradores"
+  "compose.schedule.scheduledDraftKept": "Programado para {{time}}, pero el borrador sigue en Borradores",
+  "compose.sendAndArchive": "Enviar y archivar",
+  "compose.sendOptions": "Opciones de envío",
+  "compose.status.sentAndArchived": "Enviado y archivado",
+  "compose.status.sentNotArchived": "Enviado, pero no archivado: {{reason}}"
 }

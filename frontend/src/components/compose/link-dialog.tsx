@@ -1,8 +1,8 @@
 import { useId, useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Button } from '@imapio/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
 import { normalizeLink } from '@/lib/compose-link'
 import { useT } from '@/i18n'
 

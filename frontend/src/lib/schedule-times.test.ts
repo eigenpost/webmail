@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { ScheduledState } from '@/lib/api-types'
+import type { ScheduledState } from '@imapio/api/types'
 import { isSchedulable, mondayMorning, readsAsSending, tomorrowMorning } from '@/lib/schedule-times'
 
 /** A local date and time. */

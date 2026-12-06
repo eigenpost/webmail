@@ -68,7 +68,7 @@ import type {
   SendMessageResponse,
   SessionResponse,
   SieveScript,
-} from '@/lib/api-types'
+} from '@imapio/api/types'
 
 const BASE_URL = 'http://localhost:8080'
 

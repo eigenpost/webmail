@@ -3,6 +3,7 @@ import type React from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArchiveIcon,
+  BellOffIcon,
   CheckIcon,
   FlagIcon,
   FlagOffIcon,
@@ -14,19 +15,20 @@ import {
   Trash2Icon,
 } from 'lucide-react'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
-import { Button } from '@/components/ui/button'
-import { Unavailable } from '@/components/unavailable'
+import { Button } from '@imapio/ui/components/button'
+import { Unavailable } from '@imapio/ui/components/unavailable'
 import { MadeByTag } from '@/components/made-by-tag'
-import { Checkbox } from '@/components/ui/checkbox'
+import { Checkbox } from '@imapio/ui/components/checkbox'
 import { useClock } from '@/hooks/use-clock'
 import { useTimePassed } from '@/hooks/use-time-passed'
 import { usePreference } from '@/hooks/use-preference'
-import { formatCompactTimestamp, formatSendTime } from '@/lib/format-date'
+import { formatSendTime } from '@imapio/i18n/format-date'
+import { formatRowDate } from '@/lib/row-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
-import type { EnvelopeAddress, MessageSummary, ScheduledItem } from '@/lib/api-types'
+import type { EnvelopeAddress, MessageSummary, ScheduledItem } from '@imapio/api/types'
 import { decodeEncodedWords } from '@/lib/mime'
 import type { SwipeAction } from '@/lib/preferences'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { dragsWith } from '@/lib/drag'
 import { useT, type Translate } from '@/i18n'
 import { formatMessages } from '@/lib/format-count'
@@ -34,6 +36,7 @@ import { readsAsSending } from '@/lib/schedule-times'
 import type { ConversationInfo } from './list-state'
 import type { RowMotion } from './row-motion'
 import type { RowMenuAction } from './types'
+import { MUTED, hasKeyword } from '@/lib/keywords'
 
 /** A touch held this long ticks the row. */
 const LONG_PRESS_MS = 500
@@ -154,6 +157,7 @@ export function MessageRow({
   const isAnswered = flags.includes('\\answered')
   // Imapio sets `$Forwarded`; other clients use either keyword.
   const isForwarded = flags.includes('$forwarded') || flags.includes('forwarded')
+  const isMuted = conversation ? conversation.muted : hasKeyword(flags, MUTED)
   const recipients = showsRecipients && !conversation ? recipientsOf(message) : null
   // Who the row is about, for its initials: the sender, or the first recipient.
   const person = recipients ? recipients[0] : message.envelope.from[0]
@@ -172,7 +176,7 @@ export function MessageRow({
         ? t('list.row.sending')
         : formatSendTime(schedule.sendAt, new Date(), undefined, clock)
       : message.envelope.date
-        ? formatCompactTimestamp(message.envelope.date, clock)
+        ? formatRowDate(message.envelope.date, clock)
         : ''
   const subjectLabel = message.envelope.subject || t('list.row.noSubject')
   // The unread dot pops when it changes, not when the row first shows.
@@ -639,6 +643,9 @@ export function MessageRow({
               )}
               {isForwarded && (
                 <ForwardIcon role="img" aria-label={t('list.row.forwarded')} className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+              )}
+              {isMuted && (
+                <BellOffIcon role="img" aria-label={t('list.row.muted')} className="size-3.5 shrink-0 text-muted-foreground" />
               )}
               {dateLabel && (
                 // Under the hover buttons: hidden, so it never shows through them.

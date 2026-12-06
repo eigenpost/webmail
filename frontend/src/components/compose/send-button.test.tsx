@@ -170,4 +170,37 @@ describe('SendButton', () => {
       expect(onSchedule.mock.calls[0][0]).toEqual(new Date(2026, 11, 24, 7, 45))
     })
   })
+
+  describe('Send and archive', () => {
+    it('is not offered outside a conversation', async () => {
+      const { user } = renderButton(WEDNESDAY)
+      const menu = await openMenu(user)
+      expect(within(menu).queryByRole('menuitem', { name: 'Send and archive' })).not.toBeInTheDocument()
+    })
+
+    it('comes first in the menu, now named Send options, and runs once chosen', async () => {
+      const onSendAndArchive = vi.fn()
+      const { user, onSchedule } = renderButton(WEDNESDAY, { onSendAndArchive })
+      expect(screen.queryByRole('button', { name: 'Schedule' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Send options' }))
+      const menu = await screen.findByRole('menu')
+
+      const items = within(menu).getAllByRole('menuitem')
+      expect(items[0]).toHaveTextContent('Send and archive')
+      await user.click(items[0])
+      expect(onSendAndArchive).toHaveBeenCalledTimes(1)
+      expect(onSchedule).not.toHaveBeenCalled()
+    })
+
+    it('is unavailable for the same reason as a later time', async () => {
+      const onSendAndArchive = vi.fn()
+      const { user } = renderButton(WEDNESDAY, { onSendAndArchive, scheduleUnavailable: 'Offline' })
+      await user.click(screen.getByRole('button', { name: 'Send options' }))
+      const item = await screen.findByRole('menuitem', { name: /Send and archive/ })
+      expect(item).toHaveAttribute('aria-disabled', 'true')
+      expect(item).toHaveAttribute('aria-description', 'Offline')
+      await user.click(item)
+      expect(onSendAndArchive).not.toHaveBeenCalled()
+    })
+  })
 })

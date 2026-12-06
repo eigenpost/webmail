@@ -1,12 +1,8 @@
-/** The mailbox addresses: no account in the path, old addresses with one rewritten. */
+/** The mailbox addresses: no account in the path. */
 import { describe, expect, it } from 'vitest'
 import { filterCount, filterText, mailPath, NO_SEARCH, parseMailRoute, searchOf, withSearch } from '@/lib/mail-route'
-import { safeReturnTo } from '@/lib/mail-route'
 
-const A = '6f1c2a9e-0d4b-4a57-9c1e-2b7f3d8a1c01'
-const B = '0b9e4d72-5c3a-4f18-8e6d-9a2c1f7b3e02'
-const ACCOUNTS = [A, B]
-const NOT_AN_ACCOUNT = 'c3d8e1f4-7a2b-4c69-b05e-4f1a9d2c6e03'
+const UUID = 'c3d8e1f4-7a2b-4c69-b05e-4f1a9d2c6e03'
 
 /** `mailPath`'s result split for `parseMailRoute`. */
 function split(url: string): [string, string] {
@@ -39,7 +35,7 @@ describe('mailPath', () => {
 
 describe('parseMailRoute', () => {
   it('reads a folder address', () => {
-    expect(parseMailRoute('/mail/INBOX', '', ACCOUNTS)).toEqual({
+    expect(parseMailRoute('/mail/INBOX', '')).toEqual({
       folder: 'INBOX',
       uid: null,
       query: '',
@@ -49,7 +45,7 @@ describe('parseMailRoute', () => {
 
   it.each(['Work/2026', '100% done', 'a%2Fb', 'Ünïcode/ünd %20'])('round-trips the folder %j', (folder) => {
     const url = mailPath(folder, 5, { query: 'a & b', scope: 'all_folders' })
-    expect(parseMailRoute(...split(url), ACCOUNTS)).toEqual({
+    expect(parseMailRoute(...split(url))).toEqual({
       folder,
       uid: 5,
       query: 'a & b',
@@ -60,27 +56,16 @@ describe('parseMailRoute', () => {
   // These cases pin how an old or odd mail address reads.
   describe('address vectors', () => {
     it('/mail/INBOX/12 stays', () => {
-      expect(parseMailRoute('/mail/INBOX/12', '', ACCOUNTS)).toEqual({
+      expect(parseMailRoute('/mail/INBOX/12', '')).toEqual({
         folder: 'INBOX',
         uid: 12,
         query: '',
         scope: 'folder',
-      })
-    })
-
-    it('an old address with an account id names it and is rewritten without v', () => {
-      expect(parseMailRoute(`/mail/${B}/INBOX/12`, '?v=9', ACCOUNTS)).toEqual({
-        accountId: B,
-        folder: 'INBOX',
-        uid: 12,
-        query: '',
-        scope: 'folder',
-        rewriteTo: '/mail/INBOX/12',
       })
     })
 
     it('/mail/Work%2F2026 is the folder Work/2026', () => {
-      expect(parseMailRoute('/mail/Work%2F2026', '', ACCOUNTS)).toEqual({
+      expect(parseMailRoute('/mail/Work%2F2026', '')).toEqual({
         folder: 'Work/2026',
         uid: null,
         query: '',
@@ -88,9 +73,9 @@ describe('parseMailRoute', () => {
       })
     })
 
-    it('a UUID that is not an account is a folder name', () => {
-      expect(parseMailRoute(`/mail/${NOT_AN_ACCOUNT}/5`, '', ACCOUNTS)).toEqual({
-        folder: NOT_AN_ACCOUNT,
+    it('a UUID is a folder name', () => {
+      expect(parseMailRoute(`/mail/${UUID}/5`, '')).toEqual({
+        folder: UUID,
         uid: 5,
         query: '',
         scope: 'folder',
@@ -98,7 +83,7 @@ describe('parseMailRoute', () => {
     })
 
     it('/mail/INBOX/abc shows the folder and is rewritten', () => {
-      expect(parseMailRoute('/mail/INBOX/abc', '', ACCOUNTS)).toEqual({
+      expect(parseMailRoute('/mail/INBOX/abc', '')).toEqual({
         folder: 'INBOX',
         uid: null,
         query: '',
@@ -107,26 +92,19 @@ describe('parseMailRoute', () => {
       })
     })
 
-    it.each(['/mail', '/mail/', '/'])('%s is not an address, so the caller opens INBOX', (pathname) => {
-      expect(parseMailRoute(pathname, '', ACCOUNTS)).toBeNull()
+    it.each(['/mail', '/mail/', '/', `/mail/${UUID}/INBOX/12`])('%s is not an address', (pathname) => {
+      expect(parseMailRoute(pathname, '')).toBeNull()
     })
   })
 
-  it('keeps the search when rewriting an old address', () => {
-    expect(parseMailRoute(`/mail/${A}/Work%2F2026`, '?v=3&q=bob&scope=all', ACCOUNTS)?.rewriteTo).toBe(
+  it('keeps the search when rewriting a uid that is not one, without v', () => {
+    expect(parseMailRoute('/mail/Work%2F2026/abc', '?v=3&q=bob&scope=all')?.rewriteTo).toBe(
       '/mail/Work%2F2026?q=bob&scope=all',
     )
   })
 
-  it('reads an old account-only address as its INBOX', () => {
-    const route = parseMailRoute(`/mail/${A}`, '', ACCOUNTS)
-    expect(route?.accountId).toBe(A)
-    expect(route?.folder).toBe('INBOX')
-    expect(route?.rewriteTo).toBe('/mail/INBOX')
-  })
-
   it('ignores v', () => {
-    expect(parseMailRoute('/mail/INBOX/4', '?v=7', ACCOUNTS)).toEqual({
+    expect(parseMailRoute('/mail/INBOX/4', '?v=7')).toEqual({
       folder: 'INBOX',
       uid: 4,
       query: '',
@@ -135,24 +113,24 @@ describe('parseMailRoute', () => {
   })
 
   it.each(['0', '-1', '1.5'])('reads the uid %j as the folder alone', (uid) => {
-    const route = parseMailRoute(`/mail/INBOX/${uid}`, '', ACCOUNTS)
+    const route = parseMailRoute(`/mail/INBOX/${uid}`, '')
     expect(route?.uid).toBeNull()
     expect(route?.rewriteTo).toBe('/mail/INBOX')
   })
 
   it('accepts a trailing slash', () => {
-    expect(parseMailRoute('/mail/INBOX/', '', ACCOUNTS)?.uid).toBeNull()
-    expect(parseMailRoute('/mail/INBOX/4/', '', ACCOUNTS)?.uid).toBe(4)
+    expect(parseMailRoute('/mail/INBOX/', '')?.uid).toBeNull()
+    expect(parseMailRoute('/mail/INBOX/4/', '')?.uid).toBe(4)
   })
 
   it('reads an unknown scope as the folder', () => {
-    expect(parseMailRoute('/mail/INBOX', '?q=x&scope=everything', ACCOUNTS)?.scope).toBe('folder')
+    expect(parseMailRoute('/mail/INBOX', '?q=x&scope=everything')?.scope).toBe('folder')
   })
 
   it.each([['/settings/appearance'], ['/mail//INBOX'], ['/mail/INBOX/4/extra'], ['/mail/%E0%A4%A']])(
     'is null for %s',
     (pathname) => {
-      expect(parseMailRoute(pathname, '', ACCOUNTS)).toBeNull()
+      expect(parseMailRoute(pathname, '')).toBeNull()
     },
   )
 })
@@ -232,8 +210,8 @@ describe('filters in the address', () => {
     expect(mailPath('INBOX', null, { query: '', scope: 'folder', filters: { unread: true } })).toBe('/mail/INBOX?unread=1')
   })
 
-  it('keeps filters when an old address is rewritten', () => {
-    expect(parseMailRoute(`/mail/${A}/INBOX`, '?unread=1&from=alice', ACCOUNTS)?.rewriteTo).toBe(
+  it('keeps filters when a uid that is not one is rewritten', () => {
+    expect(parseMailRoute('/mail/INBOX/abc', '?unread=1&from=alice')?.rewriteTo).toBe(
       '/mail/INBOX?unread=1&from=alice',
     )
   })
@@ -268,17 +246,4 @@ describe('filterText', () => {
     expect(filterText('a'.repeat(250))).toBe('a'.repeat(200))
     expect(filterText('\u{1F600}'.repeat(201))).toBe('\u{1F600}'.repeat(200))
   })
-})
-
-describe('safeReturnTo', () => {
-  it.each(['/', '/mail/INBOX', '/settings/security?x=1'])('keeps the path %s', (path) => {
-    expect(safeReturnTo(path)).toBe(path)
-  })
-
-  it.each([null, '', 'mail/INBOX', 'https://example.com/', '//example.com/', '/\\example.com/'])(
-    'refuses %s',
-    (value) => {
-      expect(safeReturnTo(value)).toBe('/')
-    },
-  )
 })

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { ApiError } from '@/lib/api'
-import type { AccountListItem, Folder } from '@/lib/api-types'
+import type { AccountListItem, Folder } from '@imapio/api/types'
 import { notifyFoldersKey, type Preferences } from '@/lib/preferences'
 
 const accountsState = vi.hoisted(() => ({
@@ -29,8 +29,8 @@ const push = vi.hoisted(() => ({
   turnOff: vi.fn<() => Promise<void>>(),
 }))
 
-vi.mock('@/context/notify-context', async () => ({
-  ...(await vi.importActual<typeof import('@/context/notify-context')>('@/context/notify-context')),
+vi.mock('@imapio/ui/lib/notify', async () => ({
+  ...(await vi.importActual<typeof import('@imapio/ui/lib/notify')>('@imapio/ui/lib/notify')),
   useNotify: () => notify,
 }))
 vi.mock('@/lib/push', () => ({

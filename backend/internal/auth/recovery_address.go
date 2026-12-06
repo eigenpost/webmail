@@ -35,7 +35,7 @@ func MaskAddress(address string) string {
 
 // RecoveryAddress implements Service.RecoveryAddress.
 func (s *service) RecoveryAddress(ctx context.Context, userID string) (RecoveryAddressState, error) {
-	if s.mailer == nil {
+	if !s.mailOn() {
 		return RecoveryAddressState{}, ErrSystemMailOff
 	}
 	if err := s.requireHasPassword(ctx, userID); err != nil {
@@ -61,7 +61,7 @@ func (s *service) RecoveryAddress(ctx context.Context, userID string) (RecoveryA
 
 // ChangeRecoveryAddress implements Service.ChangeRecoveryAddress.
 func (s *service) ChangeRecoveryAddress(ctx context.Context, userID string, proof TwoFactorProof, address string) error {
-	if s.mailer == nil {
+	if !s.mailOn() {
 		return ErrSystemMailOff
 	}
 	address, err := config.NormalizeAddress(address)
@@ -152,7 +152,7 @@ func (s *service) ConfirmRecoveryAddress(ctx context.Context, token string, proo
 	// an account would lock its owner out.
 	changed := map[string]any{"address": MaskAddress(link.Address)}
 	switch {
-	case s.mailer == nil, hadPrevious && previous == link.Address:
+	case !s.mailOn(), hadPrevious && previous == link.Address:
 	case hadPrevious:
 		notice := securityNotice(s.noticeLanguage(ctx, link.UserID), "recoveryAddressChanged", changed)
 		s.sendNoticeTo(ctx, link.UserID, previous, notice)

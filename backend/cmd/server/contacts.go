@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -33,7 +34,7 @@ func contactsSource(cfg *config.Config, accounts accountReader, keyring *secrets
 		domain := domainOf(user.SignInSubject())
 		server, ok := cfg.ServerFor(domain)
 		if !ok || server.Contacts == nil || user.PrimaryAccountID == "" {
-			return contacts.NewPostgresBook(pool, user.ID), api.ContactsInImapio, nil
+			return imapioBook(ctx, pool, user), api.ContactsInImapio, nil
 		}
 		account, err := accounts.GetMailAccount(ctx, user.ID, user.PrimaryAccountID)
 		if err != nil {
@@ -42,7 +43,7 @@ func contactsSource(cfg *config.Config, accounts accountReader, keyring *secrets
 		// An account signed in through Google or Microsoft has no password
 		// for the server's address book, so Imapio keeps it.
 		if account.IsProvider() {
-			return contacts.NewPostgresBook(pool, user.ID), api.ContactsInImapio, nil
+			return imapioBook(ctx, pool, user), api.ContactsInImapio, nil
 		}
 		secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
 		if err != nil {
@@ -54,6 +55,20 @@ func contactsSource(cfg *config.Config, accounts accountReader, keyring *secrets
 		}
 		return book, api.ContactsOnServer, nil
 	}
+}
+
+// imapioBook is the address book Imapio keeps for user, with any contacts an
+// import copied for their address moved in first. Contacts that can't be
+// moved now stay waiting for the next time, so the book still opens. Without
+// a database (some tests) there is nothing to move.
+func imapioBook(ctx context.Context, pool *pgxpool.Pool, user auth.User) contacts.Book {
+	if pool == nil {
+		return contacts.NewPostgresBook(pool, user.ID)
+	}
+	if _, err := contacts.ClaimImported(ctx, pool, user.ID, user.SignInSubject()); err != nil {
+		slog.Default().ErrorContext(ctx, "contacts: moving in imported contacts failed", "userID", user.ID, "error", err)
+	}
+	return contacts.NewPostgresBook(pool, user.ID)
 }
 
 func domainOf(address string) string {

@@ -1,9 +1,14 @@
 # Imapio operator configuration: docs/hosting/configuration.md#operator-file-configimapioyaml
 #
-# Point IMAPIO_CONFIG at a copy of this file. It is read once at start-up:
-# edits apply on restart, and an invalid file stops the server with the error.
-# Unknown keys are an error. Without IMAPIO_CONFIG sign-in is open to anyone
-# who can log in to a mail server (a warning is logged).
+# Point IMAPIO_CONFIG at a copy of this file. It is optional, and read once at
+# start-up: edits apply on restart, and an invalid file stops the server with
+# the error. Unknown keys are an error. Without IMAPIO_CONFIG sign-in is open
+# to anyone who can log in to a mail server (a warning is logged).
+#
+# The admin app's Settings page holds signin, addAccount, assistants (on or
+# off, allow and block), servers and default, webmail, systemMail and
+# admin.hosts too. A value set there wins over this file's and applies at
+# once; removing it there brings this file's back.
 #
 # List entries are a domain or local@domain. "*" matches any run of
 # characters within its part; matching ignores case.
@@ -90,14 +95,11 @@ trustProxy: ["172.16.0.0/12"]
 #   username: "no-reply@example.com"
 #   auth: token     # the secret is an API key, not a password. Default: password
 
-# Assistants (MCP): people connect an AI assistant to their mail in Settings. On unless enabled: false.
-# allow and block match the person's sign-in address, as the signin lists do; an empty allow list means
-# everyone who may sign in. callsPerMinute is per connection; keepActivity is how long each connection's
-# activity log is kept, a duration such as 720h (30 days). These are the defaults.
+# Assistants (MCP): people connect an AI assistant to their mail in Settings. On for everyone who can
+# sign in unless enabled: false. callsPerMinute is per connection; keepActivity is how long each
+# connection's activity log is kept, a duration such as 720h (30 days). These are the defaults.
 assistants:
   enabled: true
-  allow: []
-  block: []
   callsPerMinute: 60
   keepActivity: 720h
 
@@ -116,3 +118,22 @@ assistants:
 #     clientId: "00000000-0000-0000-0000-000000000000"
 #     clientSecretFile: /run/secrets/microsoft-client-secret
 #     tenant: common
+
+# The mail server installed beside Imapio (mox), reached only on the private network. Every domain it
+# serves is routed to it without a servers entry, after any servers entry for that domain. admin is its
+# administration interface, which must never face the internet; mox answers it only when it is addressed
+# by mox's own host name or an IP address. Its password is read from the file at start (a relative path
+# is beside this file). All four keys are required once the block is here. sieve is optional: its
+# ManageSieve listener, which gives its mailboxes filters and auto-reply; without it they have neither.
+# bundled:
+#   imap: {host: "mox", port: 143, tls: "none"}
+#   smtp: {host: "mox", port: 587, tls: "none"}
+#   sieve: {host: "mox", port: 4190, tls: "none"}
+#   admin: "http://mox:1080/admin/"
+#   adminPasswordFile: /run/secrets/mox-admin-password
+
+# The admin app: the dashboard for domains, mailboxes, brands and sign-in providers, at its own addresses,
+# on any domain. Only administrators sign in there, and its session is separate from the webmail's. Each
+# host needs a DNS record and a certificate. Empty or absent: no admin app.
+# admin:
+#   hosts: ["admin.example.com", "manage.example.org"]

@@ -25,21 +25,64 @@ func (s *service) fillSieve(ctx context.Context, userID, accountID, address stri
 		slog.Default().WarnContext(ctx, "auth: reading the account for its sieve settings failed", "accountID", accountID, "error", err)
 		return
 	}
-	if account.IsProvider() {
+	if account.IsProvider() || s.bundledWithoutSieve(account) {
 		return
 	}
 	s.sieve.Fill(ctx, account, address)
 }
 
+// sieveRefreshTimeout bounds one sign-in's background look for its
+// accounts' Sieve servers; each look has discovery's own limit too.
+const sieveRefreshTimeout = time.Minute
+
+// refreshSieve looks again, in the background, for the Sieve servers of the
+// User's accounts that have none, so a server that gained ManageSieve, or
+// one a lookup missed, gets filters and auto-reply back. The finder looks
+// for each account at most once an hour; the sign-in doesn't wait.
+func (s *service) refreshSieve(ctx context.Context, user User) {
+	if s.sieve == nil {
+		return
+	}
+	// The work keeps the request's values but not its end, and stops with
+	// the server.
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), sieveRefreshTimeout)
+	stop := func() bool { return false }
+	if s.background != nil {
+		stop = context.AfterFunc(s.background, cancel)
+	}
+	go func() {
+		defer cancel()
+		defer stop()
+		accounts, err := s.store.ListMailAccounts(work, user.ID)
+		if err != nil {
+			slog.Default().WarnContext(work, "auth: reading the accounts to look for their sieve servers failed", "userID", user.ID, "error", err)
+			return
+		}
+		for _, a := range accounts {
+			if a.IsProvider() || s.bundledWithoutSieve(a) || HasSieve(a) {
+				continue
+			}
+			// A primary account's address is the User's sign-in address;
+			// another's is its IMAP username, which may not be an address.
+			address := a.IMAPUsername
+			if a.IsPrimary && user.SignInAddress != nil {
+				address = *user.SignInAddress
+			}
+			s.sieve.Fill(work, a, address)
+		}
+	}()
+}
+
 // toAccountSummary maps a Store-level MailAccount to the caller-facing
 // AccountSummary -- never carries a Secret field.
-func toAccountSummary(a MailAccount) AccountSummary {
+func (s *service) toAccountSummary(a MailAccount) AccountSummary {
 	return AccountSummary{
 		ID:               a.ID,
 		IMAPUsername:     a.IMAPUsername,
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
 		SignIn:           signInKindOrDefault(a.SignInKind),
+		NoServerSieve:    s.noServerSieve(a),
 		NewSignatureID:   a.NewSignatureID,
 		ReplySignatureID: a.ReplySignatureID,
 	}
@@ -74,7 +117,7 @@ func (s *service) SetAccountSignatureDefaults(ctx context.Context, userID string
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: set signature defaults: %w", err)
 	}
-	return toAccountSummary(account), nil
+	return s.toAccountSummary(account), nil
 }
 
 // ListAccounts implements Service.ListAccounts: scoped to
@@ -91,7 +134,7 @@ func (s *service) ListAccounts(ctx context.Context, userID string) ([]AccountSum
 
 	out := make([]AccountSummary, 0, len(accounts))
 	for _, a := range accounts {
-		out = append(out, toAccountSummary(a))
+		out = append(out, s.toAccountSummary(a))
 	}
 	return out, nil
 }
@@ -113,9 +156,8 @@ func (s *service) AddAccount(ctx context.Context, userID string, cfg AccountConf
 	if addr, err := config.NormalizeAddress(mailbox); err == nil {
 		mailbox = addr
 	}
-	if !s.addAccountAllowed(mailbox) {
-		slog.Default().InfoContext(ctx, "auth: add account refused: the add-account lists do not allow the mailbox", "domain", domainOf(mailbox))
-		return AccountSummary{}, ErrAccountNotAllowed
+	if err := s.addRefused(ctx, userID, mailbox, ""); err != nil {
+		return AccountSummary{}, err
 	}
 	return s.addAccount(ctx, userID, cfg, true, mailbox)
 }
@@ -131,10 +173,9 @@ func (s *service) AddAccountByAddress(ctx context.Context, userID string, email,
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
 	}
-	// The lists come before any lookup, resolve or connection.
-	if !s.addAccountAllowed(addr) {
-		slog.Default().InfoContext(ctx, "auth: add account refused: the add-account lists do not allow the address", "domain", domainOf(addr))
-		return AccountSummary{}, ErrAccountNotAllowed
+	// The rules come before any resolve or connection.
+	if err := s.addRefused(ctx, userID, addr, ""); err != nil {
+		return AccountSummary{}, err
 	}
 
 	res, err := s.resolve(ctx, addr)
@@ -257,11 +298,15 @@ func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConf
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
 	}
-	if s.sieve != nil {
-		s.sieve.Fill(ctx, created, address)
+	// The summary says whether the account has filters, so it reflects
+	// what was found.
+	if s.sieve != nil && !s.bundledWithoutSieve(created) {
+		if found, ok := s.sieve.Fill(ctx, created, address); ok {
+			created = found
+		}
 	}
 
-	return toAccountSummary(created), nil
+	return s.toAccountSummary(created), nil
 }
 
 // RemoveAccount implements Service.RemoveAccount: the

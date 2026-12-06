@@ -28,12 +28,15 @@ import type React from 'react'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { loadFailureCode } from '@/lib/load-failure'
 import { getLanguage, t as translate, useT } from '@/i18n'
-import { formatMessages } from '@/lib/format-count'
-import type { MessageSummary, ScheduledItem, SearchScope, SpecialFolders } from '@/lib/api-types'
+import { formatCount, formatMessages } from '@/lib/format-count'
+import type { MessageSummary, ScheduledItem, SearchScope, SpecialFolders } from '@imapio/api/types'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowUpIcon,
+  BellIcon,
+  BellOffIcon,
+  ChevronRightIcon,
   CloudOffIcon,
   ExternalLinkIcon,
   FlagIcon,
@@ -48,13 +51,14 @@ import {
   ReplyIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
+  ShieldXIcon,
   SquareCheckIcon,
   Trash2Icon,
   Undo2Icon,
 } from 'lucide-react'
 import { useFilterLikeThis } from '@/context/filter-like-this-context'
 import { LOCAL_MESSAGE_ACTIONS } from '@/components/pane-action'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,16 +68,16 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { ActionSheet } from '@/components/ui/action-sheet'
-import { Skeleton } from '@/components/ui/skeleton'
+} from '@imapio/ui/components/dropdown-menu'
+import { ActionSheet } from '@/components/action-sheet'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
-import { useTouch } from '@/hooks/use-touch'
+import { useTouch } from '@imapio/ui/hooks/use-touch'
 import { usePreference } from '@/hooks/use-preference'
 import type { SwipeAction } from '@/lib/preferences'
-import { cn } from '@/lib/utils'
-import { UnavailableMenuItem } from '@/components/unavailable'
+import { cn } from '@imapio/ui/lib/utils'
+import { UnavailableMenuItem } from '@imapio/ui/components/unavailable'
 import { describeSearchError } from './helpers'
 import { rowKey, type ConversationInfo, type ListRow } from './list-state'
 import { MessageRow, type RowSwipe } from './row'
@@ -91,6 +95,11 @@ export interface MessageListBodyProps {
 
   /** The folder's loaded rows, each with the folder it belongs to. */
   listRows: ListRow[]
+  /** In Spam, the row that opens Refused (the server's Rejects) and its total; absent when it
+   * holds nothing. */
+  refused?: FolderLink & { count: number }
+  /** The name an all-folders result shows for its folder. */
+  folderLabelOf?: (folder: string) => string
   /** Every connected mailbox's address, lower-cased: `me` among a conversation's people. */
   ownAddresses?: string[]
   hasMore: boolean
@@ -147,6 +156,10 @@ export interface MessageListBodyProps {
   /** A right-click on a ticked row: the selection's actions. */
   selectionMenu: RowMenuAction[]
   onToggleFlag: (message: MessageSummary, messageFolder: string, isSearchRow: boolean) => Promise<void>
+  /** Mutes or unmutes a conversation row. */
+  onToggleMute: (message: MessageSummary, rowFolder: string) => void
+  /** Why Mute can't be used in the folder shown (it holds no keywords); `undefined` when it can. */
+  muteUnavailableReason?: string
   onMove: (
     message: MessageSummary,
     messageFolder: string,
@@ -159,6 +172,13 @@ export interface MessageListBodyProps {
   scheduleOf?: (rowFolder: string, uid: number) => ScheduledItem | undefined
 }
 
+/** A folder opened from inside the list: a real link, so it can open in a new tab too. */
+export interface FolderLink {
+  label: string
+  href: string
+  onOpen: () => void
+}
+
 export function MessageListBody({
   folder,
   selectedKey,
@@ -166,6 +186,8 @@ export function MessageListBody({
   specialFolders,
   onSelectMessage,
   listRows,
+  refused,
+  folderLabelOf = (name) => name,
   ownAddresses,
   hasMore,
   loading,
@@ -191,6 +213,8 @@ export function MessageListBody({
   onRowAction,
   onToggleRead,
   onToggleFlag,
+  onToggleMute,
+  muteUnavailableReason,
   spamKind,
   onRowDragStart,
   onRowDragEnd,
@@ -509,6 +533,16 @@ export function MessageListBody({
       icon: flagged ? <FlagOffIcon /> : <FlagIcon />,
       run: () => void onToggleFlag(message, rowFolder, isSearchRow),
     })
+    if (conversation && !isSearchRow) {
+      actions.push({
+        id: 'mute',
+        group: 2,
+        label: conversation.muted ? t('list.actions.unmute') : t('list.actions.mute'),
+        icon: conversation.muted ? <BellIcon /> : <BellOffIcon />,
+        run: () => onToggleMute(message, rowFolder),
+        unavailableReason: muteUnavailableReason,
+      })
+    }
     if (destinations.length > 0) {
       actions.push({
         id: 'move',
@@ -685,7 +719,7 @@ export function MessageListBody({
                 row.message,
                 row.folder,
                 true,
-                searchScope === 'all_folders' ? row.folder : undefined,
+                searchScope === 'all_folders' ? folderLabelOf(row.folder) : undefined,
                 undefined,
                 motion,
               ),
@@ -805,7 +839,10 @@ export function MessageListBody({
       {/* The same nesting the old scroll area had (scroller, content, rows), which the list's
           tests rely on. */}
       <div className="min-w-0">
-        <div className={cn(layoutMode === 'phone' && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>{body}</div>
+        <div className={cn(layoutMode === 'phone' && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>
+          {refused && folder !== null && !hasActiveSearch && <RefusedRow {...refused} />}
+          {body}
+        </div>
       </div>
     </div>
       {touch ? (
@@ -876,6 +913,30 @@ export function MessageListBody({
         </DropdownMenu>
       )}
     </>
+  )
+}
+
+/** Spam's way into Refused: a quiet row above the messages, not one of them. A plain click opens
+ * it in place; a modified or middle click is the browser's. */
+function RefusedRow({ label, href, onOpen, count }: FolderLink & { count: number }) {
+  return (
+    <a
+      href={href}
+      onClick={(event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        onOpen()
+      }}
+      className="flex min-h-10 items-center gap-2 px-3 text-sm text-muted-foreground outline-ring transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-1 focus-visible:-outline-offset-1 compact:min-h-9 pointer-coarse:min-h-11"
+    >
+      <ShieldXIcon className="size-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span aria-hidden="true" className="shrink-0 text-xs tabular-nums">
+        {formatCount(count)}
+      </span>
+      <span className="sr-only">{formatMessages(count)}</span>
+      <ChevronRightIcon className="size-4 shrink-0 rtl:-scale-x-100" aria-hidden="true" />
+    </a>
   )
 }
 

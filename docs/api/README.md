@@ -19,12 +19,18 @@ the app manifest, icons) are in [pages-and-branding.md](pages-and-branding.md).
 | [compose-and-drafts.md](compose-and-drafts.md) | Sending, drafts, replies and forwards, inline pictures, kept attachments, signatures, address suggestions |
 | [scheduled-send.md](scheduled-send.md) | Messages sent later |
 | [contacts.md](contacts.md) | The address book |
+| [calendar.md](calendar.md) | Calendars and events on the account's CalDAV server, and the invitations mail carries |
 | [filters-and-auto-reply.md](filters-and-auto-reply.md) | Sieve scripts, filter rules, auto-reply |
 | [live-and-notifications.md](live-and-notifications.md) | The folder event stream, server state, the new-mail stream, Web Push |
 | [preferences.md](preferences.md) | The preferences document, its fields, languages |
 | [pages-and-branding.md](pages-and-branding.md) | Brand script and object, the installable app, the page security policy, browser storage, the local mail cache |
 | [assistants.md](assistants.md) | Assistant connections in Settings, and signing in from a web assistant |
 | [mcp.md](mcp.md) | The MCP endpoint assistants call: its tools, results, refusals and limits |
+| [administration.md](administration.md) | The administrators' dashboard: domains, mailboxes, addresses, aliases, brands and Google and Microsoft set-up on the bundled mail server |
+| [access.md](access.md) | Who may sign in and who may be added: one set of rules over own domains, outside services, addresses and everything else |
+| [external-accounts.md](external-accounts.md) | Mail services outside the install (Google, Microsoft, Yahoo and others): which may sign in where, and which may be added |
+| [setup-and-settings.md](setup-and-settings.md) | Setup in the browser on first start, the settings that replace the operator file, and keys |
+| [moving-in.md](moving-in.md) | Copying another IMAP server's mailboxes, contacts and passwords into the bundled mail server |
 | [server-config.md](server-config.md) | The operator settings that change what the API answers, with their test vectors |
 | [errors.md](errors.md) | Every error code, its status and its fixed message |
 

@@ -15,11 +15,52 @@ services:
       - ..:/app
       - node-modules:/app/node_modules
       - frontend-node-modules:/app/frontend/node_modules
+      # The shared packages' links point into the container's store, so they stay off the host too.
+      - ui-node-modules:/app/packages/ui/node_modules
+      - api-node-modules:/app/packages/api/node_modules
+      - i18n-node-modules:/app/packages/i18n/node_modules
+      - session-node-modules:/app/packages/session/node_modules
+      - admin-node-modules:/app/admin/node_modules
       - pnpm-store:/pnpm-store
     # Installing on start keeps node_modules in step with the lockfile.
     command: ["sh", "-c", "corepack enable && pnpm install --frozen-lockfile --store-dir /pnpm-store && exec pnpm exec vite --host 0.0.0.0"]
     ports:
       - "5173:5173"
+    # Healthy once Vite answers, so after the install: the admin service waits for it.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5173/"]
+      interval: 3s
+      timeout: 3s
+      retries: 100
+      start_period: 300s
+    networks: [imapio]
+
+  # The admin app's Vite dev server. The backend proxies the admin hosts to it
+  # (IMAPIO_DEV_ADMIN_FRONTEND, http://admin:5174): open http://admin.localhost:8080. :5174 is
+  # published only for its hot reload socket. The frontend service installs the workspace; this
+  # one only starts once that has finished.
+  admin:
+    image: node:22-alpine
+    working_dir: /app/admin
+    environment:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      VITE_API_BASE_URL: ""
+    volumes:
+      - ..:/app
+      - node-modules:/app/node_modules
+      - frontend-node-modules:/app/frontend/node_modules
+      - admin-node-modules:/app/admin/node_modules
+      - ui-node-modules:/app/packages/ui/node_modules
+      - api-node-modules:/app/packages/api/node_modules
+      - i18n-node-modules:/app/packages/i18n/node_modules
+      - session-node-modules:/app/packages/session/node_modules
+      - pnpm-store:/pnpm-store
+    depends_on:
+      frontend:
+        condition: service_healthy
+    command: ["sh", "-c", "corepack enable && exec pnpm exec vite --host 0.0.0.0"]
+    ports:
+      - "5174:5174"
     networks: [imapio]
 
 networks:
@@ -30,4 +71,9 @@ networks:
 volumes:
   node-modules:
   frontend-node-modules:
+  ui-node-modules:
+  api-node-modules:
+  i18n-node-modules:
+  session-node-modules:
+  admin-node-modules:
   pnpm-store:

@@ -26,19 +26,19 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
+} from '@imapio/ui/components/alert-dialog'
+import { Button } from '@imapio/ui/components/button'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
 import type { MenuAction } from '@/components/action-menu'
-import { NotifyContext } from '@/context/notify-context'
+import { NotifyContext } from '@imapio/ui/lib/notify'
 import { ApiError } from '@/lib/api'
 import type { UseFolderActionsResult } from '@/hooks/use-folder-actions'
 import { folderDisplayName, folderEmpties, folderRole, ignoresReadState, isOwnFolder, type FolderRole } from '@/lib/folder-role'
 import { useFolderOrder, type FolderOrder } from '@/hooks/use-folder-order'
-import type { Folder, SpecialFolders } from '@/lib/api-types'
+import type { Folder, SpecialFolders } from '@imapio/api/types'
 import { t, useT } from '@/i18n'
 
 const SYSTEM_ROLES: ReadonlySet<FolderRole> = new Set(['inbox', 'sent', 'drafts', 'scheduled', 'trash', 'junk', 'archive'])
@@ -48,7 +48,7 @@ export function isSystemFolder(folder: Folder, specialFolders: SpecialFolders | 
   const role = folderRole(folder.name, folder.attributes)
   if (role !== null && SYSTEM_ROLES.has(role)) return true
   if (!specialFolders) return false
-  return folder.name === specialFolders.trash || folder.name === specialFolders.archive
+  return folder.name === specialFolders.trash || folder.name === specialFolders.archive || folder.name === specialFolders.rejects
 }
 
 export function folderLabel(folder: Folder): string {
@@ -112,7 +112,7 @@ export function folderMenuGroups(
   const { order } = dialogs
   const moveTargets = own ? dialogs.moveTargets(folder) : []
   const subscribed = folder.attributes.includes(SUBSCRIBED_ATTRIBUTE)
-  const place = isOwnFolder(folder) ? order.own.indexOf(folder.name) : -1
+  const place = isOwnFolder(folder, specialFolders?.rejects ?? null) ? order.own.indexOf(folder.name) : -1
   // Sent and Drafts hold the person's own mail: read or unread means nothing there.
   const readable = markAllRead !== undefined && !ignoresReadState(folderRole(folder.name, folder.attributes))
   return [
@@ -235,7 +235,7 @@ export function useFolderDialogs({
 }): FolderDialogs {
   const t = useT()
   const formId = useId()
-  const order = useFolderOrder(accountId, folders)
+  const order = useFolderOrder(accountId, folders, specialFolders?.rejects ?? null)
   const notify = useContext(NotifyContext)
   const [createOpen, setCreateOpen] = useState(false)
   // Where New folder puts it: null is the top level.
@@ -282,7 +282,9 @@ export function useFolderDialogs({
           candidate.name !== current &&
           !candidate.name.startsWith(inside) &&
           candidate.delimiter === folder.delimiter &&
-          holdsSubfolders(candidate),
+          holdsSubfolders(candidate) &&
+          // Rejects shows only as Refused inside Spam, never as a place to file.
+          folderRole(candidate.name, candidate.attributes) !== 'rejects',
       )
       .map((candidate) => ({ name: candidate.name, label: pathLabel(candidate) }))
     return current === '' ? targets : [{ name: '', label: t('shell.folderDialogs.topLevel') }, ...targets]

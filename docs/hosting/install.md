@@ -33,6 +33,7 @@ curl -fsSLO "$base/compose.prod.yaml"
 curl -fsSLO "$base/.env.prod.example"
 curl -fsSLO "$base/backend/imapio.example.yaml"
 mkdir -p docker && curl -fsSL -o docker/Caddyfile "$base/docker/Caddyfile"   # only for the bundled Caddy
+curl -fsSL -o docker/register-microsoft.sh "$base/docker/register-microsoft.sh"   # only for Microsoft sign-in
 ```
 
 Run everything below from this folder. `compose.prod.yaml` mounts these from it:
@@ -43,6 +44,7 @@ Run everything below from this folder. `compose.prod.yaml` mounts these from it:
 | `config/` | `backend` (read-only), `config`, `invite` | `imapio.yaml`, and any brand images it names; step 2. A folder, not a file, so the `config` tool can replace the file. |
 | `keys/` | `backend` (read-only), `invite` (read-only), `keys` | `keyset.json`, made in step 3. Owned by user 65532. |
 | `docker/Caddyfile` | `caddy` | Only with `COMPOSE_PROFILES=caddy`. Unchanged, unless you put Cloudflare in front ([Network](network.md#behind-cloudflare-optional)). |
+| `docker/register-microsoft.sh` | `microsoft` | Only to register Microsoft sign-in ([Providers](providers.md#microsoft)). |
 
 The database and Caddy's certificates live in named volumes (`pgdata`, `caddy-data`, `caddy-config`).
 

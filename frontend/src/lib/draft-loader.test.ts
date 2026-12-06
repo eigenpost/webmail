@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadDraft } from '@/lib/draft-loader'
-import type { MessageStructure } from '@/lib/api-types'
+import type { MessageStructure } from '@imapio/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

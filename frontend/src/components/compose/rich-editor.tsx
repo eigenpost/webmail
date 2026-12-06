@@ -26,20 +26,20 @@ import {
   RemoveFormattingIcon,
   UnderlineIcon,
 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Toggle } from '@/components/ui/toggle'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+} from '@imapio/ui/components/dropdown-menu'
+import { Toggle } from '@imapio/ui/components/toggle'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
 import { isAllowedLink } from '@/lib/compose-link'
 import { SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { useT } from '@/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { LinkDialog } from './link-dialog'
 import { QuotedOriginalNode } from './quoted-original'
 

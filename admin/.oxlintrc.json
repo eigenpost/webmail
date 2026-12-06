@@ -1,0 +1,5 @@
+{
+  "$schema": "../frontend/node_modules/oxlint/configuration_schema.json",
+  // The webmail's rules, so both apps are held to the same ones.
+  "extends": ["../frontend/.oxlintrc.json"]
+}

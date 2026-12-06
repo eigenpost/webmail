@@ -2,11 +2,12 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ProtectedRoute } from '@/components/protected-route'
+import { ProtectedRoute } from '@imapio/session/protected-route'
 import { SessionProvider } from '@/context/session-context'
 
-vi.mock('@/lib/api', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+// The shared session asks the client directly.
+vi.mock('@imapio/api', async () => {
+  const actual = await vi.importActual<typeof import('@imapio/api')>('@imapio/api')
   return {
     ...actual,
     getSession: vi.fn(),

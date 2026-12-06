@@ -21,10 +21,10 @@ import type { MessageViewHandle, MessageViewProps } from '@/components/message-v
 import type { ConversationViewProps } from '@/components/conversation-view'
 import { useAccountSwitch } from '@/context/account-switch-context'
 import { useConnection, useMailConnection } from '@/context/connection-context'
-import { useNotify } from '@/context/notify-context'
-import { useSidebar } from '@/components/ui/sidebar'
+import { useNotify } from '@imapio/ui/lib/notify'
+import { useSidebar } from '@imapio/ui/components/sidebar'
 import type { SessionContextValue } from '@/context/session-context'
-import type { Folder, MessageSummary, SearchResult, SendMessageResponse } from '@/lib/api-types'
+import type { Folder, MessageSummary, SearchResult, SendMessageResponse } from '@imapio/api/types'
 import { ApiError, authorizedFetch } from '@/lib/api'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 import { MESSAGES_DRAG_TYPE } from '@/lib/drag'
@@ -41,13 +41,16 @@ vi.mock('@/context/session-context', async () => {
   return { ...actual, SessionProvider: ({ children }: { children: ReactNode }) => children }
 })
 vi.mock('@/hooks/use-session', () => ({ useSession: vi.fn() }))
+// The shared sign-in screens and route guard read the same stubbed session.
+vi.mock('@imapio/session/use-session', async () => ({ useSession: (await import('@/hooks/use-session')).useSession }))
 vi.mock('@/hooks/use-accounts', () => ({ useAccounts: vi.fn() }))
 vi.mock('@/hooks/use-folders', () => ({ useFolders: vi.fn() }))
 vi.mock('@/hooks/use-live-folder', () => ({ useLiveFolder: vi.fn() }))
 vi.mock('@/hooks/use-send-message', () => ({ useSendMessage: vi.fn() }))
 vi.mock('@/hooks/use-signatures', () => ({ useSignatures: () => ({ data: [], error: null, refetch: () => {} }) }))
-vi.mock('@/lib/api', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+// The client itself, so the shared sign-in screen's requests are stubbed too.
+vi.mock('@imapio/api', async () => {
+  const actual = await vi.importActual<typeof import('@imapio/api')>('@imapio/api')
   return {
     ...actual,
     setMessageFlags: vi.fn(),
@@ -58,8 +61,11 @@ vi.mock('@/lib/api', async () => {
     getPreferences: () => Promise.resolve({ preferences: prefs.saved, updatedAt: null }),
     // The mail screen's auto-reply line reads the account's auto-reply.
     getAutoReply: () => Promise.resolve(prefs.autoReply),
+    // The calendars load for the signed-in app; these accounts have no calendar server.
+    listCalendars: () => Promise.resolve({ available: false, reason: 'no_calendar_server' }),
+    listEvents: () => Promise.resolve([]),
     // The sign-in screen asks which providers are on: none here.
-    getAuthOptions: () => Promise.resolve({ forgotPassword: false, providers: [] }),
+    getAuthOptions: () => Promise.resolve({ forgotPassword: false, providers: [], signIn: [], addAccount: [] }),
   }
 })
 
@@ -164,6 +170,7 @@ vi.mock('@/components/message-list', () => ({
       focusAfterRemoval: () => listFocusSearch(),
       focusList: () => false,
       rowAction: (action, target) => listRowAction(action, target),
+      muteSelection: () => false,
       applyLive: {
         insert: () => {},
         previews: () => {},
@@ -415,6 +422,10 @@ function makeViewHandle(): { [K in keyof MessageViewHandle]: Mock<MessageViewHan
     delete: vi.fn(),
     markUnread: vi.fn(),
     spam: vi.fn(),
+    toggleMute: vi.fn(),
+    nextMessage: vi.fn(),
+    previousMessage: vi.fn(),
+    toggleMessage: vi.fn(),
   }
 }
 
@@ -1271,7 +1282,7 @@ describe('App one pane below 1024', () => {
   /** The router's state in the current history entry. */
   const paneState = () => (window.history.state as { usr?: unknown } | null)?.usr ?? null
   const listPane = (folder = 'INBOX') => screen.getByRole('list', { name: `List ${folder}` }).closest('section')
-  const readingPane = () => screen.getByRole('article').closest('main')
+  const readingPane = () => screen.getByRole('article').closest('[data-reading-area]')
 
   it("desktop shows the list and the pane side by side; the message's URL is pushed", async () => {
     render(<App />)
@@ -1462,7 +1473,7 @@ describe('App one pane below 1024', () => {
 
 describe('App tablet, 768 to 1023', () => {
   const listPane = () => screen.getByRole('list', { name: 'List INBOX' }).closest('section')
-  const mainPane = () => document.querySelector('main main')
+  const mainPane = () => document.querySelector('[data-reading-area]')
 
   beforeEach(() => media.setWidth(820))
 
@@ -2036,7 +2047,7 @@ describe('App URLs', () => {
     expect(currentUrl()).toBe('/mail/INBOX')
   })
 
-  it('an old address whose first segment is not an account is read as a folder name', async () => {
+  it('a folder named like an account is read as a folder', async () => {
     vi.mocked(listMessagesByUid).mockReset().mockResolvedValue({ messages: [makeMessage(5)], uidValidity: 7 })
     window.history.pushState({}, '', '/mail/acct-9/5')
     render(<App />)
@@ -2129,19 +2140,6 @@ describe('App tab account', () => {
     expect(currentUrl()).toBe('/mail/INBOX/12')
   })
 
-  it('an old address naming an account switches the tab to it and is rewritten', async () => {
-    setTabAccount('acct-1')
-    window.history.pushState({}, '', '/mail/acct-2/INBOX/12?v=9')
-    render(<App />)
-
-    expect(await screen.findByRole('article', { name: 'Message 12' })).toBeInTheDocument()
-    expect(setActiveAccountId).toHaveBeenCalledWith('acct-2')
-    expect(listMessagesByUid).toHaveBeenCalledWith('acct-2', 'INBOX', [12])
-    expect(listMessagesByUid).not.toHaveBeenCalledWith('acct-1', expect.anything(), expect.anything())
-    expect(currentUrl()).toBe('/mail/INBOX/12')
-    expect(window.sessionStorage.getItem('imapio-tab-account')).toBe('acct-2')
-  })
-
   it('a folder name with a slash is one segment', async () => {
     setTabAccount('acct-1')
     window.history.pushState({}, '', '/mail/Work%2F2026')
@@ -2152,9 +2150,9 @@ describe('App tab account', () => {
     expect(currentUrl()).toBe('/mail/Work%2F2026')
   })
 
-  it('/mail opens the tab account INBOX', async () => {
+  it('/ opens the tab account INBOX', async () => {
     setTabAccount('acct-2')
-    window.history.pushState({}, '', '/mail')
+    window.history.pushState({}, '', '/')
     render(<App />)
 
     expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
@@ -2562,23 +2560,6 @@ describe('App review follow-up', () => {
       expect(currentUrl()).toBe('/mail/INBOX')
     })
 
-    it('/ opens a URL remembered in the old form, in the new form', async () => {
-      vi.mocked(listMessagesByUid).mockReset().mockResolvedValue({ messages: [makeMessage(3)], uidValidity: 7 })
-      remember('user-1', '/mail/acct-1/Work/3?v=7')
-      render(<App />)
-
-      expect(await screen.findByRole('article', { name: 'Message 3' })).toHaveAttribute('data-folder', 'Work')
-      await waitFor(() => expect(currentUrl()).toBe('/mail/Work/3'))
-    })
-
-    it("/ ignores an old-form URL whose account is gone", async () => {
-      remember('user-1', '/mail/acct-9/Work/3')
-      render(<App />)
-
-      expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
-      expect(currentUrl()).toBe('/mail/INBOX')
-    })
-
     it('/ ignores a stored path that is not a mail URL', async () => {
       remember('user-1', '/settings/reading')
       render(<App />)
@@ -2629,14 +2610,6 @@ describe('App review follow-up', () => {
 
       expect(await screen.findByLabelText(/password/i)).toBeInTheDocument()
       expect(window.location.pathname).toBe('/login')
-    })
-
-    it('/mail goes to /, the mail screen', async () => {
-      window.history.pushState({}, '', '/mail')
-      render(<App />)
-
-      expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
-      expect(currentUrl()).toBe('/mail/INBOX')
     })
   })
 })
@@ -2843,11 +2816,11 @@ describe('App conversations', () => {
 
 describe('App message tiles', () => {
   // jsdom lays nothing out; the reading area measures once (there's no ResizeObserver), so
-  // giving <main> a size is enough for the tiles to be laid out in it.
+  // giving it a size is enough for the tiles to be laid out in it.
   const AREA = { width: 1000, height: 800 }
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return this.tagName === 'MAIN' ? new DOMRect(0, 0, AREA.width, AREA.height) : new DOMRect()
+      return this.hasAttribute('data-reading-area') ? new DOMRect(0, 0, AREA.width, AREA.height) : new DOMRect()
     })
   })
   afterEach(() => {
@@ -2872,7 +2845,7 @@ describe('App message tiles', () => {
     fireEvent.dragStart(row(subject), { dataTransfer })
     // It has no role or name (it's only a drag target, hidden from screen readers), so it's
     // found by what sets it apart: the layer above every tile.
-    const layer = document.querySelector<HTMLElement>('main > [style*="z-index: 2100"]')
+    const layer = document.querySelector<HTMLElement>('[data-reading-area] > [style*="z-index: 2100"]')
     if (layer === null) throw new Error('no drop layer while dragging a row')
     fireEvent(layer, dragEventAt('dragOver', layer, dataTransfer))
     fireEvent(layer, dragEventAt('drop', layer, dataTransfer))

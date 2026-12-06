@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@imapio/api/types'
 import {
   folderDisplayName,
   folderGroupsConversations,
@@ -7,6 +7,8 @@ import {
   folderListsRecipients,
   folderRole,
   ignoresReadState,
+  markServerFolders,
+  rejectsFolder,
   sortFolders,
   type FolderRole,
 } from './folder-role'
@@ -163,5 +165,42 @@ describe('sortFolders (contract vectors)', () => {
     [['INBOX', 'Work'], ['INBOX', 'Work'], ['INBOX', 'Work']],
   ])('%j with %j shows %j', (list, order, want) => {
     expect(names(list, order)).toEqual(want)
+  })
+})
+
+describe("the bundled server's Rejects and report folders", () => {
+  const special = { trash: 'Trash', archive: null, rejects: 'Rejects', reports: ['DMARC', 'TLS'] }
+  const listed = ['INBOX', 'DMARC', 'Rejects', 'Work', 'Trash', 'TLS', 'Bills'].map((name) =>
+    folder(name, name === 'Trash' ? ['\\Trash'] : []),
+  )
+
+  it('marks them by the names the server gives, so their roles hold anywhere', () => {
+    const marked = markServerFolders(listed, special)
+    const roleOf = (name: string) => {
+      const found = marked.find((f) => f.name === name)
+      if (found === undefined) throw new Error(`no ${name}`)
+      return folderRole(found.name, found.attributes)
+    }
+    expect(roleOf('Rejects')).toBe('rejects')
+    expect(roleOf('DMARC')).toBe('reports')
+    expect(roleOf('TLS')).toBe('reports')
+    expect(roleOf('Work')).toBeNull()
+    expect(markServerFolders(listed, null)).toBe(listed)
+  })
+
+  it('names Rejects Refused, and report folders by their own name', () => {
+    expect(folderDisplayName('Rejects', 'rejects')).toBe('Refused')
+    expect(folderDisplayName('DMARC', 'reports')).toBe('DMARC')
+  })
+
+  it('sorts report folders after the person\'s own, in the server\'s order', () => {
+    const sorted = sortFolders(markServerFolders(listed, special), ['Bills', 'Work'], 'Rejects').map((f) => f.name)
+    expect(sorted).toEqual(['INBOX', 'Rejects', 'Trash', 'Bills', 'Work', 'DMARC', 'TLS'])
+  })
+
+  it('finds Rejects only when the server names it and it is listed', () => {
+    expect(rejectsFolder(listed, special)?.name).toBe('Rejects')
+    expect(rejectsFolder(listed, { trash: 'Trash', archive: null })).toBeNull()
+    expect(rejectsFolder(listed.filter((f) => f.name !== 'Rejects'), special)).toBeNull()
   })
 })

@@ -1,12 +1,11 @@
-// The conversation pane's pieces that need no React: member keys, threading ids and the card fold.
-import type { ConversationMember, Envelope, MessageRef } from '@/lib/api-types'
+// The conversation pane's pieces that need no React: member keys, threading ids and the fold of
+// earlier messages.
+import type { ConversationMember, Envelope, MessageRef } from '@imapio/api/types'
 import { rowKey } from '@/components/message-list/list-state'
 
-/** Cards shown at first, and how many more "Show N earlier" adds. */
-export const CARDS_SHOWN = 20
-/** More collapsed cards than this in a row, between the first card and the last two,
- * fold into one "N more". */
-export const MIDDLE_FOLD_AFTER = 4
+/** Past this many messages, the folded ones between the second and the last fold into one
+ * "N earlier messages" line. */
+export const FOLD_PAST = 4
 
 /** A member's key: `rowKey(folder, uid)`. */
 export function memberKey(member: { folder: string; uid: number }): string {
@@ -27,18 +26,20 @@ export function lastReference(references: string | undefined): string {
   return normalizeId(words[words.length - 1])
 }
 
-/** The open conversation: its members, which cards are expanded, which members it has
- * shown before (a refetch expands only new ones by the opening rule), how many of the
- * newest show, and the collapsed cards "N more" revealed. `key` is the message it was
- * opened for; `source` is where the members came from (`row`: only the anchor, from the
- * list's row). */
+/** A message the pane shows: a conversation's member, or a message read alone, whose
+ * folder's UIDVALIDITY and envelope may not be known yet. */
+export type ShownMember = Omit<ConversationMember, 'uidValidity' | 'envelope'> & { uidValidity?: number; envelope?: Envelope }
+
+/** The open conversation: its members (oldest first, as the server sends them), which are
+ * open, which members it has shown before (a refetch opens only new ones by the opening rule),
+ * and the folded ones "N earlier messages" revealed. `key` is the message it was opened for;
+ * `source` is where the members came from (`row`: only the anchor, from the list's row). */
 export interface OpenConversation {
   key: string
   source: 'row' | 'cache' | 'server'
   members: ConversationMember[]
   expanded: ReadonlySet<string>
   known: ReadonlySet<string>
-  shown: number
   revealed: ReadonlySet<string>
 }
 
@@ -55,35 +56,36 @@ export function rowConversation(key: string, anchor: MessageRef, envelope: Envel
     inReplyTo: '',
   }
   const only = new Set([memberKey(member)])
-  return { key, source: 'row', members: [member], expanded: only, known: only, shown: CARDS_SHOWN, revealed: new Set<string>() }
+  return { key, source: 'row', members: [member], expanded: only, known: only, revealed: new Set<string>() }
 }
 
-/** One entry of the card list: a card, or a run of collapsed cards folded into "N more". */
-export type CardSlot = { kind: 'card'; member: ConversationMember } | { kind: 'fold'; members: ConversationMember[] }
+/** One line of the pane: a message, or a run of folded messages as "N earlier messages". */
+export type MessageSlot = { kind: 'message'; member: ShownMember } | { kind: 'fold'; members: ShownMember[] }
 
-/** The shown cards with each run of more than 4 collapsed (and not revealed) cards between
- * the first card and the last two folded into one slot. */
-export function foldMiddle(
-  visible: ConversationMember[],
+/** The messages newest first, with each run of two or more folded (and not revealed) messages
+ * between the second and the last folded into one slot, once there are more than four. */
+export function foldEarlier(
+  newestFirst: ShownMember[],
   expanded: ReadonlySet<string>,
   revealed: ReadonlySet<string>,
-): CardSlot[] {
-  const slots: CardSlot[] = []
-  let run: ConversationMember[] = []
+): MessageSlot[] {
+  const slots: MessageSlot[] = []
+  let run: ShownMember[] = []
   const flush = () => {
-    if (run.length > MIDDLE_FOLD_AFTER) slots.push({ kind: 'fold', members: run })
-    else for (const member of run) slots.push({ kind: 'card', member })
+    if (run.length > 1) slots.push({ kind: 'fold', members: run })
+    else for (const member of run) slots.push({ kind: 'message', member })
     run = []
   }
-  visible.forEach((member, index) => {
+  const folds = newestFirst.length > FOLD_PAST
+  newestFirst.forEach((member, index) => {
     const key = memberKey(member)
-    const middle = index > 0 && index < visible.length - 2
+    const middle = folds && index > 1 && index < newestFirst.length - 1
     if (middle && !expanded.has(key) && !revealed.has(key)) {
       run.push(member)
       return
     }
     flush()
-    slots.push({ kind: 'card', member })
+    slots.push({ kind: 'message', member })
   })
   flush()
   return slots
@@ -91,6 +93,8 @@ export function foldMiddle(
 
 /** A conversation move from the pane, kept only in its bottom message's Undo. */
 export interface ConversationMove {
+  /** One message of the conversation moved alone: Undo brings it back into the conversation. */
+  single: boolean
   sourceFolder: string
   destFolder: string
   /** A Spam: Undo also removes `$Junk` from what it moves back. */

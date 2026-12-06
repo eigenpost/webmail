@@ -46,8 +46,9 @@ type Sealer interface {
 // ProviderHandlers serves signing in through Google and Microsoft.
 type ProviderHandlers struct {
 	Service auth.Service
-	// Providers are the configured providers by name.
-	Providers map[string]*provider.Provider
+	// Providers are the configured providers, swapped when an administrator
+	// changes them.
+	Providers *provider.Set
 	// Matcher tells from an address which provider its mail is at.
 	Matcher provider.Matcher
 	Sealer  Sealer
@@ -61,7 +62,25 @@ type ProviderHandlers struct {
 	Webmail func(host string) (string, bool)
 	// MatchLimit counts address lookups that need DNS, per client.
 	MatchLimit *auth.Limiter
-	Now        func() time.Time
+	// IsAdminHost reports whether a host is one of the admin app's, which
+	// takes only password sign-in: no provider sign-in, and no account is
+	// added or renewed. Nil means there is no admin app.
+	IsAdminHost func(host string) bool
+	// External limits whether anyone at each provider may sign in, and be
+	// added, through its page; nil limits nothing. The address the provider
+	// answers with is decided by the rules again when it signs in or is
+	// added.
+	External ProviderRules
+	Now      func() time.Time
+}
+
+// ProviderRules says whether anyone at an outside mail service may use it
+// here through its sign-in page. *access.Evaluator implements it.
+type ProviderRules interface {
+	// ProviderUses reports whether some address at service may sign in,
+	// and whether some may be added by person, the address of who is signed
+	// in ("" for nobody), whose domain may have an add list of its own.
+	ProviderUses(ctx context.Context, person, service string) (signIn, add bool)
 }
 
 // providerFlow is what the flow cookie carries, sealed: the state, PKCE
@@ -76,7 +95,10 @@ type providerFlow struct {
 	Account  string `json:"a,omitempty"`
 	// User is who started an add, reauth or switch. The session cookie is
 	// SameSite=Strict, so it doesn't come back from the provider.
-	User     string    `json:"u,omitempty"`
+	User string `json:"u,omitempty"`
+	// Person is the address User signed in with: their domain's own add
+	// list, when it has one, decides what they may add.
+	Person   string    `json:"w,omitempty"`
 	Email    string    `json:"e,omitempty"`
 	Host     string    `json:"h"`
 	Redirect string    `json:"r"`
@@ -115,7 +137,7 @@ func (h *ProviderHandlers) match(w http.ResponseWriter, r *http.Request) {
 	}
 	_, domain, _ := strings.Cut(addr, "@")
 	matcher := h.Matcher
-	if len(h.Providers) == 0 {
+	if h.Providers.Empty() {
 		matcher.Resolver = nil
 	} else if provider.KnownDomain(domain) == "" {
 		if _, wait, ok := h.MatchLimit.Acquire(clientKey(ClientIP(r, h.TrustProxy))); !ok {
@@ -133,7 +155,7 @@ func (h *ProviderHandlers) match(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"provider": nil, "configured": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"provider": name, "configured": h.Providers[name] != nil})
+	writeJSON(w, http.StatusOK, map[string]any{"provider": name, "configured": h.Providers.Get(name) != nil})
 }
 
 func clientKey(ip netip.Addr) string {
@@ -145,13 +167,24 @@ func clientKey(ip netip.Addr) string {
 
 func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("provider")
-	p := h.Providers[name]
+	p := h.Providers.Get(name)
 	if p == nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no such provider"})
 		return
 	}
 	q := r.URL.Query()
 	flow := providerFlow{Provider: name, Intent: q.Get("intent"), Email: strings.TrimSpace(q.Get("email")), Account: q.Get("account"), Host: r.Host}
+	if h.onAdminHost(r) {
+		// The admin app takes only password sign-in; adding accounts is a
+		// webmail action. A sign-in is refused as a wrong password would be.
+		if flow.Intent == intentSignIn {
+			slog.Default().InfoContext(r.Context(), "api: provider sign-in refused on the admin app", "provider", name)
+			h.fail(w, r, flow, "invalid_credentials")
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "the admin app only signs in with a password"})
+		return
+	}
 	switch flow.Intent {
 	case intentSignIn:
 	case intentAdd, intentReauth, intentSwitch:
@@ -160,7 +193,7 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/login?error=expired", http.StatusFound)
 			return
 		}
-		flow.User = user.ID
+		flow.User, flow.Person = user.ID, user.SignInSubject()
 		if flow.Intent != intentAdd {
 			account, ok, err := h.ownAccount(r.Context(), user.ID, flow.Account)
 			if err != nil {
@@ -182,6 +215,13 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// An administrator may have limited the provider: answered as the
+	// callback would, so the provider is never asked.
+	if code := h.externalRefusal(r.Context(), flow); code != "" {
+		h.fail(w, r, flow, code)
+		return
+	}
+
 	// An add, reauth or switch always stores a new grant, and Google gives a
 	// refresh token only with consent, so they ask for it. A sign-in doesn't:
 	// whether the consent screen shows then depends only on what the provider
@@ -189,6 +229,35 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 	// turns out to need a grant is asked again, with consent (refused).
 	flow.Consent = flow.Intent != intentSignIn
 	h.redirectToProvider(w, r, p, flow)
+}
+
+// externalRefusal is the error code for a flow the rules refuse for every
+// address at the provider, "" when they don't: a sign-in answers as a refused
+// password sign-in does; an add or switch says the provider is turned off for
+// adding. Renewing an account already added is never refused.
+func (h *ProviderHandlers) externalRefusal(ctx context.Context, flow providerFlow) string {
+	if h.External == nil || flow.Intent != intentSignIn && flow.Intent != intentAdd && flow.Intent != intentSwitch {
+		return ""
+	}
+	signIn, add := h.External.ProviderUses(ctx, flow.Person, flow.Provider)
+	switch flow.Intent {
+	case intentSignIn:
+		if !signIn {
+			slog.Default().InfoContext(ctx, "api: provider sign-in refused: the provider may not sign in", "provider", flow.Provider)
+			return "invalid_credentials"
+		}
+	case intentAdd, intentSwitch:
+		if !add {
+			slog.Default().InfoContext(ctx, "api: provider add refused: the provider is turned off for adding", "provider", flow.Provider, "intent", flow.Intent)
+			return "external_account_off"
+		}
+	}
+	return ""
+}
+
+// onAdminHost reports whether the request came to one of the admin app's hosts.
+func (h *ProviderHandlers) onAdminHost(r *http.Request) bool {
+	return h.IsAdminHost != nil && h.IsAdminHost(r.Host)
 }
 
 // redirectToProvider sets the flow cookie for flow, with new secrets, and
@@ -316,7 +385,7 @@ func (h *ProviderHandlers) ownAccount(ctx context.Context, userID, accountID str
 func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, h.flowCookie("", -1))
 	name := r.PathValue("provider")
-	p := h.Providers[name]
+	p := h.Providers.Get(name)
 	if p == nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no such provider"})
 		return
@@ -339,6 +408,22 @@ func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 	code := q.Get("code")
 	if code == "" {
 		h.fail(w, r, flow, "expired")
+		return
+	}
+	// The admin hosts may have changed since start: a flow returning to one
+	// is refused before the provider is asked for a grant.
+	if h.IsAdminHost != nil && h.IsAdminHost(flow.Host) {
+		code := "expired"
+		if flow.Intent == intentSignIn {
+			code = "invalid_credentials"
+		}
+		slog.Default().InfoContext(r.Context(), "api: provider flow refused on the admin app", "provider", name, "intent", flow.Intent)
+		h.fail(w, r, flow, code)
+		return
+	}
+	// The rules may have changed since start.
+	if refusal := h.externalRefusal(r.Context(), flow); refusal != "" {
+		h.fail(w, r, flow, refusal)
 		return
 	}
 
@@ -414,6 +499,8 @@ func (h *ProviderHandlers) refused(w http.ResponseWriter, r *http.Request, p *pr
 	var wrong *auth.ErrWrongAddress
 	var unavailable *imap.ErrUnavailable
 	switch {
+	case errors.Is(err, auth.ErrNotAdministrator):
+		h.fail(w, r, flow, "administrator_required")
 	case errors.Is(err, auth.ErrProviderGrantNeeded) && !flow.Consent:
 		flow.Consent = true
 		h.redirectToProvider(w, r, p, flow)
@@ -426,6 +513,8 @@ func (h *ProviderHandlers) refused(w http.ResponseWriter, r *http.Request, p *pr
 		h.failWith(w, r, flow, "wrong_address", url.Values{"signInAt": {wrong.SignInAt}})
 	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrAccountNotAllowed):
 		h.fail(w, r, flow, "invalid_credentials")
+	case errors.As(err, new(*auth.ErrExternalAccountOff)):
+		h.fail(w, r, flow, "external_account_off")
 	case errors.As(err, &unavailable):
 		h.fail(w, r, flow, "imap_unavailable")
 	case errors.Is(err, auth.ErrAccountExists):

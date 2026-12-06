@@ -25,19 +25,64 @@ func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) 
 
 // NewAccountRecoveryHandlers serves the signed-out side: forgetting a password and
 // following the links Imapio mails. A link's token travels in the body, never the URL.
-// providers are the sign-in providers the operator configured, listed by
-// GET /api/v1/auth/options.
-func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers []string, trustProxy ...netip.Prefix) http.Handler {
+// providers returns the sign-in providers set up now, listed by
+// GET /api/v1/auth/options; nil for none. An administrator can change them
+// at any time, so they are read on every request. rules narrows them to
+// those through which someone may sign in and those through which someone
+// may be added; nil narrows nothing. isAdminHost tells the admin app's hosts, which take only
+// password sign-in, so no provider signs in there; nil means there is no
+// admin app.
+func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers func() []string, rules ProviderRules, isAdminHost func(host string) bool, trustProxy ...netip.Prefix) http.Handler {
 	mux := http.NewServeMux()
-	listed := append([]string{}, providers...)
 	mux.HandleFunc("GET /api/v1/auth/options", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"forgotPassword": service.PasswordResetAvailable(), "providers": listed})
+		listed := []string{}
+		if providers != nil {
+			listed = append(listed, providers()...)
+		}
+		signIn, addAccount := []string{}, []string{}
+		onAdminHost := isAdminHost != nil && isAdminHost(r.Host)
+		person := ""
+		if rules != nil && len(listed) > 0 {
+			person = signedInPerson(r, service)
+		}
+		for _, name := range listed {
+			maySignIn, mayAdd := true, true
+			if rules != nil {
+				maySignIn, mayAdd = rules.ProviderUses(r.Context(), person, name)
+			}
+			if maySignIn && !onAdminHost {
+				signIn = append(signIn, name)
+			}
+			if mayAdd {
+				addAccount = append(addAccount, name)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"forgotPassword": service.PasswordResetAvailable(), "providers": listed, "signIn": signIn, "addAccount": addAccount,
+		})
 	})
 	mux.HandleFunc("POST /api/v1/auth/password/forgot", handleForgotPassword(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/password/reset", handleResetPassword(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/recovery-address/confirm", handleConfirmRecoveryAddress(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/invitations/accept", handleAcceptInvitation(service, secureCookies, trustProxy))
 	return mux
+}
+
+// signedInPerson is the address the session's person signed in with, "" when
+// the request carries no session that is still good. It only chooses whose
+// add list the options follow; nothing is allowed by it.
+func signedInPerson(r *http.Request, service auth.Service) string {
+	c, err := r.Cookie(auth.SessionCookieName)
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	user, err := service.CurrentUser(r.Context(), c.Value)
+	if err != nil {
+		// Answered as to someone signed out, which is what they are to
+		// every other route.
+		return ""
+	}
+	return user.SignInSubject()
 }
 
 func handleGetRecoveryAddress(service auth.Service) http.HandlerFunc {

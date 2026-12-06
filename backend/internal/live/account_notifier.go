@@ -201,6 +201,18 @@ func (w *accountNotifier) round(ctx context.Context, cfg imap.SessionConfig, cho
 		return res
 	}
 
+	// The quiet folders come from outside the mail server, so they are
+	// read before a session is held.
+	needRoles := *roles == nil && slices.ContainsFunc(chosen, func(f string) bool { return f != "INBOX" })
+	var quiet []string
+	var quietErr error
+	if needRoles && h.quietFolders != nil {
+		quiet, quietErr = h.quietFolders(ctx, n.userID, w.accountID)
+		if quietErr != nil && ctx.Err() == nil {
+			h.logger.Debug("live: notifier: reading quiet folders failed", "accountID", w.accountID, "error", quietErr)
+		}
+	}
+
 	lease, err := h.pool.Lease(ctx, n.userID, cfg)
 	if err != nil {
 		var reauth *imap.ErrReauthRequired
@@ -220,15 +232,15 @@ func (w *accountNotifier) round(ctx context.Context, cfg imap.SessionConfig, cho
 		}
 	}()
 
-	if *roles == nil && slices.ContainsFunc(chosen, func(f string) bool { return f != "INBOX" }) {
+	if needRoles && quietErr == nil {
 		silent, err := lease.SilentFolders(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
 				h.logger.Debug("live: notifier: reading folder roles failed", "accountID", w.accountID, "error", err)
 			}
 		} else {
-			found := make(map[string]bool, len(silent))
-			for _, name := range silent {
+			found := make(map[string]bool, len(silent)+len(quiet))
+			for _, name := range slices.Concat(silent, quiet) {
 				found[name] = true
 			}
 			*roles = found
@@ -277,7 +289,8 @@ func (w *accountNotifier) reportProgress(ctx context.Context, state map[string]*
 }
 
 // watchedFolders is chosen without the folders that never notify (Spam,
-// Trash, Sent, Drafts, and All mail, Starred and Important; all but the Inbox
+// Trash, Sent, Drafts, All mail, Starred and Important, and the quiet
+// folders such as the bundled server's Rejects; all but the Inbox
 // while the roles are unknown) and
 // those that are gone.
 func watchedFolders(chosen []string, roles, gone map[string]bool) []string {
@@ -338,9 +351,16 @@ func (w *accountNotifier) check(ctx context.Context, lease *pool.Lease, folder s
 		s.uidNext = from
 	}
 	if c.UIDNext > s.uidNext {
+		// A reply to a muted conversation is marked read before it is
+		// read here, so it never notifies. When the check fails the mail
+		// notifies as usual: better a muted reply heard than new mail lost.
+		muted, err := h.muter.Check(ctx, lease, w.accountID, folder, c.UIDValidity, s.uidNext)
+		if err != nil && ctx.Err() == nil {
+			h.logger.Debug("live: notifier: mute check failed", "accountID", w.accountID, "folder", folder, "error", err)
+		}
 		// What the person moved in from here (an Undo, Not spam) is no news.
 		counts := func(a imap.Arrival) bool {
-			return notifies(a) && !h.wasMovedIn(w.accountID, folder, c.UIDValidity, a.UID)
+			return notifies(a) && !slices.Contains(muted, a.UID) && !h.wasMovedIn(w.accountID, folder, c.UIDValidity, a.UID)
 		}
 		found, err := lease.NewArrivals(ctx, folder, c.UIDValidity, s.uidNext, counts, maxArrivedListed)
 		var stale *imap.ErrUIDValidityChanged

@@ -87,10 +87,11 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
-              // A language loads as one chunk when chosen, not one request per area file. Its
-              // `common` file stays in the main bundle: the language picker needs every name.
+              // A language loads as one chunk when chosen, not one request per area file: the
+              // webmail's files and the shared ones in @imapio/i18n together. Its `common` file
+              // stays in the main bundle: the language picker needs every name.
               name: (id) => {
-                const match = /\/src\/i18n\/locales\/([^/]+)\/(?!common\.json)[^/]+\.json$/.exec(id)
+                const match = /\/i18n\/locales\/([^/]+)\/(?!common\.json)[^/]+\.json$/.exec(id)
                 return match && match[1] !== 'en' ? `locale-${match[1]}` : null
               },
             },
@@ -106,7 +107,10 @@ export default defineConfig({
     // The page comes through the backend on :8080, but the hot reload socket connects straight
     // here. Through the backend, every Go restart would drop it, and Vite reloads the page then.
     ws: { clientPort: 5173 },
-    // Vite would otherwise serve any file in the workspace, backend/ included.
-    fs: { allow: ['.', '../node_modules'] },
+    // The local mail server's hosts (local/compose.yaml), which reach this server through the backend.
+    allowedHosts: ['.example.test'],
+    // Vite would otherwise serve any file in the workspace, backend/ included. The shared packages
+    // are served from their sources.
+    fs: { allow: ['.', '../node_modules', '../packages'] },
   },
 })

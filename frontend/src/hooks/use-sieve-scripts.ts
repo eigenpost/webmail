@@ -18,7 +18,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { activateScript, ApiError, deleteScript, listScripts, putScript } from '@/lib/api'
-import type { ScriptSummary } from '@/lib/api-types'
+import type { ScriptSummary } from '@imapio/api/types'
 
 export type SieveScriptsStatus = 'idle' | 'loading' | 'ready' | 'not-configured' | 'unsupported' | 'error'
 

@@ -1,5 +1,5 @@
 import { useT } from '@/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 
 /**
  * The quiet tag on a draft an assistant connection wrote, naming the connection. A long name is cut

@@ -92,6 +92,12 @@ type convSetup struct {
 // the indexes on a settable clock. Users and accounts are ownedAccounts'.
 func newConvSetup(t *testing.T, servers map[string]*imaptest.Server) *convSetup {
 	t.Helper()
+	return newConvSetupWith(t, servers)
+}
+
+// newConvSetupWith is newConvSetup with handler options.
+func newConvSetupWith(t *testing.T, servers map[string]*imaptest.Server, opts ...ImapHandlersOption) *convSetup {
+	t.Helper()
 	p := pool.New(pool.Config{LivenessAfter: time.Hour})
 	t.Cleanup(func() {
 		if err := p.Close(context.Background()); err != nil {
@@ -117,7 +123,7 @@ func newConvSetup(t *testing.T, servers map[string]*imaptest.Server) *convSetup 
 	indexes := NewConversationIndexes()
 	indexes.now = clock.Now
 	svc := &fakeAuthService{ListAccountsFunc: ownedAccounts}
-	return &convSetup{h: NewConversationHandlers(svc, resolve, indexes), indexes: indexes, clock: clock}
+	return &convSetup{h: NewConversationHandlers(svc, resolve, indexes, opts...), indexes: indexes, clock: clock}
 }
 
 // get requests path as userID ("" for no user); user-1 signs in as
@@ -161,6 +167,7 @@ type convRowJSON struct {
 	Participants   []conversation.Participant `json:"participants"`
 	Unread         bool                       `json:"unread"`
 	Flagged        bool                       `json:"flagged"`
+	Muted          bool                       `json:"muted"`
 	HasAttachments bool                       `json:"hasAttachments"`
 	Members        []memberRef                `json:"members"`
 }

@@ -176,6 +176,18 @@ var preferenceVectors = []struct {
 	{name: "language as list", body: `{"language":["de"]}`, field: "language"},
 	{name: "language null removes", stored: `{"language":"de","theme":"dark"}`, body: `{"language":null}`, want: `{"theme":"dark"}`},
 
+	// Calendar.
+	{name: "calendar week start", body: `{"calendarWeekStart":"saturday"}`, want: `{"calendarWeekStart":"saturday"}`},
+	{name: "bad calendar week start", body: `{"calendarWeekStart":"friday"}`, field: "calendarWeekStart"},
+	{name: "calendar week start by language is gone", body: `{"calendarWeekStart":"locale"}`, field: "calendarWeekStart"},
+	{name: "calendar default", body: `{"calendarDefault:a1":"x"}`, want: `{"calendarDefault:a1":"x"}`},
+	{name: "calendar default 201 characters", body: `{"calendarDefault:a1":"` + strings.Repeat("x", 201) + `"}`, field: "calendarDefault:a1"},
+	{name: "calendar hidden", body: `{"calendarHidden:a1":["x","y"]}`, want: `{"calendarHidden:a1":["x","y"]}`},
+	{name: "calendar hidden not a list", body: `{"calendarHidden:a1":"x"}`, field: "calendarHidden:a1"},
+	{name: "calendar hidden 101", body: `{"calendarHidden:a1":` + nameList(101, 1) + `}`, field: "calendarHidden:a1"},
+	{name: "calendar hidden 201 characters", body: `{"calendarHidden:a1":["` + strings.Repeat("x", 201) + `"]}`, field: "calendarHidden:a1"},
+	{name: "calendar hidden null in the list", body: `{"calendarHidden:a1":["x",null]}`, field: "calendarHidden:a1"},
+
 	// notifyStyle was replaced by notifySystem and notifyBanner: it is an
 	// unknown field now, kept as sent like any other, and null removes it.
 	{name: "old notify style kept as sent", body: `{"notifyStyle":"badge"}`, want: `{"notifyStyle":"badge"}`},

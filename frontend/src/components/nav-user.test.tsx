@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { NavUser } from '@/components/nav-user'
 import { AccountSwitchContext } from '@/context/account-switch-context'
-import { SidebarProvider } from '@/components/ui/sidebar'
+import { SidebarProvider } from '@imapio/ui/components/sidebar'
 import type { UseAccountsResult } from '@/hooks/use-accounts'
 import type { SessionContextValue } from '@/context/session-context'
 

@@ -112,6 +112,8 @@
   "shell.addAccount.securityNone": "Yok",
   "shell.addAccount.discoveryFailed": "Bu posta kutusunun sunucuları bulunamadı.",
   "shell.addAccount.notAllowed": "Bu posta kutusu eklenemez.",
+  "shell.addAccount.turnedOff": "Yöneticiniz tarafından kapatıldı",
+  "shell.addAccount.externalOff": "Yöneticiniz {{service}} hesabı eklemeyi kapattı.",
   "shell.addAccount.invalid": "Bu bağlantı bilgileri doğrulanamadı.",
   "shell.addAccount.serverUnreachable": "Sunucuya ulaşılamıyor",
   "shell.addAccount.failed": "Bu hesap eklenemedi.",
@@ -134,8 +136,6 @@
   "shell.copyTo.failed": "Bu ileti kopyalanamadı",
   "shell.copyTo.copied": "Kopyalandığı klasör: {{folder}}",
   "shell.copyTo.label": "Kopyala",
-  "shell.copyText.copied": "Kopyalandı",
-  "shell.copyText.failed": "Kopyalanamadı",
   "shell.addContact.added": "Kişilere eklendi",
   "shell.addContact.exists": "Zaten kişilerde",
   "shell.addContact.failed": "Bir sorun oluştu",
@@ -163,5 +163,10 @@
   "shell.folderDialogs.newSubfolderMenu": "Yeni alt klasör…",
   "shell.folderDialogs.topLevel": "En üst düzey",
   "shell.tiles.full": "Önce bir kutucuğu kapatın",
-  "shell.shortcuts.newMessageInWindow": "Yeni pencerede yeni ileti"
+  "shell.shortcuts.newMessageInWindow": "Yeni pencerede yeni ileti",
+  "shell.shortcuts.nextPreviousInConversation": "Konuşmada sonraki, önceki",
+  "shell.shortcuts.openFold": "İletiyi aç veya daralt",
+  "shell.shortcuts.sendAndArchive": "Gönder ve arşivle",
+  "shell.shortcuts.mute": "Sessize al veya sessizden çıkar",
+  "shell.shortcuts.toggleSheet": "Yan paneli göster veya gizle"
 }

@@ -30,12 +30,10 @@ func buildProviders(cfg *config.Config) (map[string]*provider.Provider, error) {
 	return providers, nil
 }
 
-// providerTokens is the access token cache over providers, or nil when
-// there are none.
-func providerTokens(logger *slog.Logger, providers map[string]*provider.Provider, store auth.Store, keyring *secrets.Keyring) *provider.Tokens {
-	if len(providers) == 0 {
-		return nil
-	}
+// providerTokens is the access token cache over the live providers. It
+// exists even with none set up, since an administrator can set one up at
+// any time.
+func providerTokens(logger *slog.Logger, providers *provider.Set, store auth.Store, keyring *secrets.Keyring) *provider.Tokens {
 	return provider.NewTokens(providers, sealedGrants{store: store, keyring: keyring}, logger)
 }
 

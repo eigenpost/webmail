@@ -2,12 +2,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { NavUser } from '@/components/nav-user'
-import { SidebarProvider } from '@/components/ui/sidebar'
+import { SidebarProvider } from '@imapio/ui/components/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { ShortcutsContext } from '@/context/shortcuts-context'
 import type { SessionContextValue } from '@/context/session-context'
 
-vi.mock('@/hooks/use-touch', () => ({ useTouch: () => true }))
+vi.mock('@imapio/ui/hooks/use-touch', () => ({ useTouch: () => true }))
 vi.mock('@/hooks/use-accounts', () => ({ useAccounts: vi.fn() }))
 vi.mock('@/hooks/use-session', () => ({ useSession: vi.fn() }))
 vi.mock('@/lib/push', () => ({ signOutDevice: vi.fn(() => Promise.resolve()) }))

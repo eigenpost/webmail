@@ -103,5 +103,9 @@
   "compose.schedule.confirm": "Programma",
   "compose.schedule.scheduling": "Programmazione…",
   "compose.schedule.scheduled": "Programmato per {{time}}",
-  "compose.schedule.scheduledDraftKept": "Programmato per {{time}}, ma la bozza è ancora in Bozze"
+  "compose.schedule.scheduledDraftKept": "Programmato per {{time}}, ma la bozza è ancora in Bozze",
+  "compose.sendAndArchive": "Invia e archivia",
+  "compose.sendOptions": "Opzioni di invio",
+  "compose.status.sentAndArchived": "Inviato e archiviato",
+  "compose.status.sentNotArchived": "Inviato, ma non archiviato: {{reason}}"
 }

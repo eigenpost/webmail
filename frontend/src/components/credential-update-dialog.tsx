@@ -18,7 +18,7 @@
  * `updateAccountCredentials` request body — never persisted beyond submission.
  */
 import { useId, useState, type FormEvent } from 'react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import {
   Dialog,
   DialogContent,
@@ -26,14 +26,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { useNotify } from '@/context/notify-context'
+} from '@imapio/ui/components/dialog'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { useT } from '@/i18n'
 import { ApiError, updateAccountCredentials } from '@/lib/api'
-import type { AccountConfigRequest } from '@/lib/api-types'
+import type { AccountConfigRequest } from '@imapio/api/types'
 
 export interface CredentialUpdateDialogProps {
   open: boolean

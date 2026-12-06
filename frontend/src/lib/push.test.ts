@@ -4,7 +4,7 @@
  */
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PushKey } from '@/lib/api-types'
+import type { PushKey } from '@imapio/api/types'
 
 const api = vi.hoisted(() => ({
   getPushKey: vi.fn<() => Promise<PushKey>>(),

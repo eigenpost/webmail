@@ -1,8 +1,8 @@
 GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume create imapio-go-build >/dev/null
 
-.PHONY: hooks up down db-down logs seed new-mail dev-backend dev-frontend build build-backend build-frontend \
-        test test-backend test-frontend test-integration test-image test-providers check-refs scan-history keys-init keys-add keys-rotate keys-retire lint lint-backend lint-frontend \
-        access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
+.PHONY: hooks up down db-down local-up local-dns local-down local-reset local-caldav-check logs seed new-mail dev-backend dev-frontend build build-backend build-frontend \
+        mox-image test test-backend test-frontend test-integration test-image test-providers check-refs scan-history keys-init keys-add keys-rotate keys-retire lint lint-backend lint-frontend \
+        walk-setup walk-setup-down access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
 
 DB       = docker compose -f database/compose.yaml
 MAIL     = docker compose -f mail/compose.yaml
@@ -26,6 +26,26 @@ up:
 	$(BACKEND) up --detach --build
 	$(FRONTEND) up --detach
 
+# A fresh, never-set-up Imapio for walking first-run setup at http://localhost:8081, on its own empty
+# database; needs `make up`. Prints the setup link, code included, once it's ready. Run again to start over. Like an
+# install, the dev mox gets a site for the webmail (webmail.walk.localhost, forwarding to the walk),
+# which setup's admin app addresses are copied from; walk-setup-down removes it, the walk's admin
+# hosts and its walk.example.org mailboxes (backend/walk-mox.sh).
+WALK_MOX = $(MAIL) exec -T mox sh -s
+
+walk-setup: walk-setup-down
+	$(DB) exec -T postgres psql -U imapio -d imapio -qc 'CREATE DATABASE imapio_walk'
+	$(WALK_MOX) add <backend/walk-mox.sh
+	docker compose -f backend/compose.walk.yaml up --detach
+	@echo "Waiting for the setup code…"
+	@until docker compose -f backend/compose.walk.yaml exec -T walk test -s /data/setup-code 2>/dev/null; do sleep 2; done
+	@printf 'Set up: http://localhost:8081/setup?code=%s\n' "$$(docker compose -f backend/compose.walk.yaml exec -T walk cat /data/setup-code)"
+
+walk-setup-down:
+	docker compose -f backend/compose.walk.yaml down --remove-orphans
+	$(WALK_MOX) remove <backend/walk-mox.sh
+	$(DB) exec -T postgres psql -U imapio -d imapio -qc 'DROP DATABASE IF EXISTS imapio_walk'
+
 # Leaves the database running (its data persists either way); `make db-down` stops it.
 down:
 	$(FRONTEND) down
@@ -34,6 +54,14 @@ down:
 
 db-down:
 	$(DB) down
+
+# A pretend internet beside the dev stack (local/compose.yaml): mox in real mode at mail.example.test,
+# its DNS and a test CA, so the dashboard's domain checks pass. Needs `make up`; points the dev backend at
+# that mox until local-down (or the next `make up`). local-dns writes the zones again after a domain is
+# added or a key rotated; local-reset also forgets mox's mail and configuration. local-caldav-check runs
+# an independent CalDAV client against its calendars.
+local-up local-dns local-down local-reset local-caldav-check:
+	local/local.sh $(subst local-,,$@)
 
 # make logs STACK=frontend (default: backend)
 logs:
@@ -171,11 +199,18 @@ test-backend:
 test-frontend:
 	cd frontend && node scripts/i18n-check.ts --complete
 	cd frontend && timeout 600 pnpm exec vitest run
+	cd admin && timeout 600 pnpm exec vitest run
 
 # Runs in backend/compose.test.yaml's own network and always tears it down.
 test-integration:
 	$(GO_CACHES)
 	$(TESTS) run --rm --build tests; status=$$?; $(TESTS) down --remove-orphans; exit $$status
+
+# The dev and test stacks' mox (IMAPIO_MOX_IMAGE, default imapio-mox:sieve), built from a checkout of
+# Imapio's mox fork until its published image is pinned.
+MOX_SRC ?= ../imapio-mox
+mox-image:
+	docker build -t imapio-mox:sieve $(MOX_SRC)
 
 # Builds the production image and starts it as the stack does, on an empty Postgres.
 test-image:

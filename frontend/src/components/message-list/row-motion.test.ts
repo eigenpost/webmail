@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { MessageSummary } from '@/lib/api-types'
+import type { MessageSummary } from '@imapio/api/types'
 import { keyOf, type ListRow } from './list-state'
 import { useRowMotion } from './row-motion'
 

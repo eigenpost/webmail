@@ -2,11 +2,11 @@ import { render as rtlRender, renderHook, screen, fireEvent, waitFor, within, ty
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AssistantsSettingsSection } from '@/components/assistants-settings-section'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { AppConnectionContext } from '@/context/connection-context'
 import { useAssistants } from '@/hooks/use-assistants'
 import { ApiError } from '@/lib/api'
-import type { AccountListItem, AssistantActivityEntry, AssistantConnection } from '@/lib/api-types'
+import type { AccountListItem, AssistantActivityEntry, AssistantConnection } from '@imapio/api/types'
 import type { UseAccountsResult } from '@/hooks/use-accounts'
 
 vi.mock('@/hooks/use-accounts', () => ({

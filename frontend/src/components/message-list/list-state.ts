@@ -24,9 +24,10 @@
  * own cursor comes first. A different UIDVALIDITY in that page drops the cached rows and
  * whatever was selected among them.
  */
-import type { BulkTarget, ConversationRow, MessageRef, MessageSummary } from '@/lib/api-types'
+import type { BulkTarget, ConversationRow, MessageRef, MessageSummary } from '@imapio/api/types'
 import type { AfterMove } from '@/lib/preferences'
 import type { MessageSelection } from './types'
+import { MUTED, hasKeyword, withoutKeywords } from '@/lib/keywords'
 
 export interface ListRow {
   folder: string
@@ -44,6 +45,8 @@ export interface ConversationInfo {
   participants: { name: string; address: string }[]
   unread: boolean
   flagged: boolean
+  /** A member carries `$Muted`: new mail in it arrives read and unannounced. */
+  muted: boolean
   hasAttachments: boolean
   /** Oldest first, Sent included. */
   members: MessageRef[]
@@ -108,7 +111,7 @@ export type ListEvent =
   | { type: 'flagsSet'; keys: string[]; add: string[]; remove: string[] }
   /** A confirmed change to conversations: every row with a member among `keys` takes
    * these states (and its latest message the matching flags). */
-  | { type: 'conversationFlags'; keys: string[]; unread?: boolean; flagged?: boolean }
+  | { type: 'conversationFlags'; keys: string[]; unread?: boolean; flagged?: boolean; muted?: boolean }
   /** Check (or uncheck) targets; targets not in `rows` are ignored. */
   | { type: 'selected'; targets: BulkTarget[]; checked: boolean }
   | { type: 'selectionCleared' }
@@ -163,6 +166,7 @@ export function conversationListRow(folder: string, row: ConversationRow, uidVal
       participants: row.participants,
       unread: row.unread,
       flagged: row.flagged,
+      muted: row.muted === true,
       hasAttachments: row.hasAttachments,
       members: row.members,
     },
@@ -241,17 +245,17 @@ function normalize(state: ListState): ListState {
 
 /** A live flag change to members of the conversations shown, as `conversationFlags`
  * events the list can apply itself: a member unread makes its conversation unread, one
- * flagged flags it, and a one-message conversation simply takes its member's state.
- * `null` when only the server knows the answer: a member read or unflagged in a
- * conversation of several that still shows unread or flagged, where the others decide.
+ * flagged or muted flags or mutes it, and a one-message conversation simply takes its member's
+ * state. `null` when only the server knows the answer: a member read, unflagged or unmuted in a
+ * conversation of several that still shows otherwise, where the others decide.
  * Changes that agree with what a row shows (the echo of the person's own action) ask for
  * nothing, so they never reload the list. */
 export function liveConversationFlags(
   rows: ListRow[],
   folder: string,
   changes: { uid: number; flags: string[] }[],
-): { keys: string[]; unread?: boolean; flagged?: boolean }[] | null {
-  const updates: { keys: string[]; unread?: boolean; flagged?: boolean }[] = []
+): { keys: string[]; unread?: boolean; flagged?: boolean; muted?: boolean }[] | null {
+  const updates: { keys: string[]; unread?: boolean; flagged?: boolean; muted?: boolean }[] = []
   for (const change of changes) {
     const key = rowKey(folder, change.uid)
     const conversation = rows.find((row) =>
@@ -269,6 +273,11 @@ export function liveConversationFlags(
     if (flagged !== conversation.flagged) {
       if (!flagged && !single) return null
       updates.push({ keys: [key], flagged })
+    }
+    const muted = hasKeyword(change.flags, MUTED)
+    if (muted !== conversation.muted) {
+      if (!muted && !single) return null
+      updates.push({ keys: [key], muted })
     }
   }
   return updates
@@ -470,6 +479,9 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
         if (event.flagged !== undefined) {
           flags = event.flagged ? withFlag(flags, '\\Flagged') : flags.filter((flag) => flag !== '\\Flagged')
         }
+        if (event.muted !== undefined) {
+          flags = event.muted ? (hasKeyword(flags, MUTED) ? flags : [...flags, MUTED]) : withoutKeywords(flags, [MUTED])
+        }
         return {
           ...row,
           message: { ...row.message, flags },
@@ -477,6 +489,7 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
             ...conversation,
             unread: event.unread ?? conversation.unread,
             flagged: event.flagged ?? conversation.flagged,
+            muted: event.muted ?? conversation.muted,
           },
         }
       })

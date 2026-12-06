@@ -6,10 +6,10 @@
  */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Button } from '@/components/ui/button'
+import { Button } from '@imapio/ui/components/button'
 import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useT } from '@/i18n'
-import { formatCalendarDay } from '@/lib/format-date'
+import { formatCalendarDay } from '@imapio/i18n/format-date'
 
 /** Accounts whose line was dismissed. Outside the component so it stays hidden when the mailbox
  * remounts (Settings and back, switching account); a page refresh brings it back. */

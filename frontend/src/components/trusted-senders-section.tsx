@@ -5,9 +5,9 @@
 import { useState } from 'react'
 import { CopyIcon, XIcon } from 'lucide-react'
 import { ActionMenu } from '@/components/action-menu'
-import { Button } from '@/components/ui/button'
-import { useCopyText } from '@/hooks/use-copy-text'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@imapio/ui/components/button'
+import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
+import { Skeleton } from '@imapio/ui/components/skeleton'
 import { useTrustedSenders } from '@/context/trusted-senders-context'
 import { useT } from '@/i18n'
 

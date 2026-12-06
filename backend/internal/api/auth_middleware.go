@@ -50,19 +50,24 @@ func writeUnauthenticated(w http.ResponseWriter, err error, secureCookies bool) 
 	writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
 }
 
-// AccessCheck is what RequireAccessToken needs to refuse a User the sign-in
-// lists no longer allow. Access tokens are stateless and
-// outlive a restart, so each request is checked against the lists in
-// memory, by the sign-in subject the token carries (no database query).
+// AccessCheck is what RequireAccessToken needs to refuse a User the rules no
+// longer let sign in. Access tokens are stateless and outlive a restart, so
+// each request is checked against the rules in force, by the sign-in subject
+// the token carries (no database query).
 type AccessCheck struct {
-	// Lists are the sign-in lists as loaded at start; nil lets every User
-	// through.
-	Lists auth.SignInLists
-	// Service ends a refused User's sessions. Required when Lists is set.
+	// Access is the rules; nil lets every User through.
+	Access StillSignedIn
+	// Service ends a refused User's sessions. Required when Access is set.
 	Service auth.Service
 	// SecureCookies must match the session cookie's Secure attribute, so
 	// the expired cookie replaces it.
 	SecureCookies bool
+}
+
+// StillSignedIn decides whether someone already signed in may stay.
+// *access.Evaluator implements it; a failed lookup never signs anyone out.
+type StillSignedIn interface {
+	StillSignedIn(ctx context.Context, address string) bool
 }
 
 // bearerPrefix is the required Authorization header prefix RequireAccessToken
@@ -84,12 +89,12 @@ const bearerPrefix = "Bearer "
 // generic 401 shape -- deliberately not distinguishing
 // "expired" from "invalid" to the client.
 //
-// A valid token whose User the sign-in lists refuse (check.Lists) is also
+// A valid token whose User the rules refuse (check.Access) is also
 // 401 unauthenticated: every session of that User is deleted and the
 // session cookie expired, so the client can't refresh it either.
 func RequireAccessToken(tokens *auth.TokenSigner, check AccessCheck) func(http.Handler) http.Handler {
-	if check.Lists != nil && check.Service == nil {
-		panic("api: RequireAccessToken: AccessCheck.Lists is set without a Service to end refused sessions")
+	if check.Access != nil && check.Service == nil {
+		panic("api: RequireAccessToken: AccessCheck.Access is set without a Service to end refused sessions")
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +111,7 @@ func RequireAccessToken(tokens *auth.TokenSigner, check AccessCheck) func(http.H
 				return
 			}
 
-			if check.Lists != nil && !check.Lists.SignInAllowed(claims.SignIn) {
+			if check.Access != nil && !check.Access.StillSignedIn(r.Context(), claims.SignIn) {
 				refuseUser(w, r, check, claims.UserID)
 				return
 			}
@@ -119,12 +124,12 @@ func RequireAccessToken(tokens *auth.TokenSigner, check AccessCheck) func(http.H
 	}
 }
 
-// refuseUser ends the sessions of a User the sign-in lists refuse and
+// refuseUser ends the sessions of a User the rules refuse and
 // answers 401 unauthenticated with the session cookie expired. A failure to
 // end the sessions is logged; the request is refused either way, and so is
 // every later one.
 func refuseUser(w http.ResponseWriter, r *http.Request, check AccessCheck, userID string) {
-	slog.Default().InfoContext(r.Context(), "api: request refused: the sign-in lists do not allow the user", "userID", userID)
+	slog.Default().InfoContext(r.Context(), "api: request refused: the rules do not let the user sign in", "userID", userID)
 	if err := check.Service.EndSessions(r.Context(), userID); err != nil {
 		slog.Default().WarnContext(r.Context(), "api: ending a refused user's sessions failed", "userID", userID, "error", err)
 	}

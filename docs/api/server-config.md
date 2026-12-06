@@ -24,6 +24,9 @@ addAccount:
 refused sign-in is `401 invalid_credentials`, a refused add `403 account_not_allowed`, and a user the lists refuse
 later is signed out on their next request ([accounts.md](accounts.md#refused-users)).
 
+With a `bundled` block, every domain the bundled server serves is allowed for `signin` and `addAccount` as if
+listed in `allow`; a `block` entry still refuses it.
+
 ### Test vectors: address patterns
 
 Backend tests run these (one matcher for both lists). Address is trimmed and lower-cased first.
@@ -75,10 +78,92 @@ default:                       # optional; used when no servers entry matches
   form ([accounts.md](accounts.md#list-accounts)).
 - An entry may also name its address book (`contacts`) and the authserv-id its server writes in
   `Authentication-Results` (`authservId`), which decides [`senderVerified`](messages.md#test-vectors-sender-verification).
+  It may name its calendar server too (`calendars: {type: caldav, url: "https://mail.example.com/dav/cal/"}`), see
+  [Calendar discovery](#calendar-discovery).
+
+### The bundled mail server
+
+An install that runs its own mail server (mox) names it once, and every domain that server serves is reached
+through it with no `servers` entry:
+
+```yaml
+bundled:
+  imap:  {host: "mail.example.com", port: 993, tls: "tls"}
+  smtp:  {host: "mail.example.com", port: 465, tls: "tls"}
+  sieve: {host: "mail.example.com", port: 4190, tls: "starttls"}  # optional: its ManageSieve
+  admin: "http://mail.example.com:1080/admin/"   # mox's admin interface, on the private network only
+  adminPasswordFile: mox-admin-password          # beside the operator file, or an absolute path
+  calendars: "http://mail.example.com:1080/dav/cal/"  # optional: its CalDAV listener; default: admin's origin + /dav/cal/
+```
+
+`imap`, `smtp`, `admin` and `adminPasswordFile` are required once the block is there; `sieve` is optional and
+checked like the others when given (host, port, `tls`, `starttls` or `none`). An address is served by, in
+order: its `servers` entry, the bundled server if it serves the domain, `default`, then discovery. The domain
+list is read at start, after each dashboard change, and every 5 minutes. With `sieve`, accounts on it get
+their filters and auto-reply from that ManageSieve server, and its host is trusted like `imap`'s and
+`smtp`'s; without it they report filters and auto-reply off with `reason: "server"`, and no ManageSieve
+server is looked for. Invitations on its domains need no administrator key; password changes and resets
+go through the mail server's own account interface. The [administration](administration.md) routes need it.
+
+A domain added in the dashboard signs in at once: routing and the sign-in lists both read the bundled server's
+domain list. `IMAPIO_BOOTSTRAP_ADMIN_EMAIL` is made an administrator at its first sign-in, so a fresh install
+needs no restart.
+
+### Test vectors: bundled domains in the sign-in lists
+
+`signin.allow` is `example.com`; the bundled server serves `example.org`. `addAccount` follows the same rules with
+its own lists.
+
+| Address | Block entry | Sign-in |
+|---|---|---|
+| alice@example.org | none | allowed |
+| Alice@Example.ORG | none | allowed |
+| alice@sub.example.org | none | refused |
+| alice@example.net | none | refused |
+| bob@example.org | `bob@example.org` | refused |
+| alice@example.org | `bob@example.org` | allowed |
+| alice@example.org | `example.org` | refused |
+| alice@example.org | no `bundled` block | refused |
+
+### The admin app
+
+```yaml
+admin:
+  hosts: ["admin.example.com", "manage.example.org"]   # the admin app's addresses; empty or absent = no admin app
+```
+
+The dashboard is its own app at these hosts, with its own sign-in ([pages-and-branding.md](pages-and-branding.md#the-admin-app)).
+Any host names work, on any domain: a subdomain of the mail domain or a client's own domain. Each needs a DNS
+record pointing at the server and a certificate; with the bundled server, the install adds them to mox. The
+install suggests `admin.<domain>`; the dev config uses `admin.localhost`. The admin app's Open webmail goes to the top-level
+`webmail` address; without it, Open webmail shows disabled.
+
+### Test vectors: bundled routing
+
+| `servers` | Bundled domains | Address | Served by |
+|---|---|---|---|
+| `example.com` → mail.example.com | `example.com` | alice@example.com | the `servers` entry |
+| none | `example.org` | bob@example.org | bundled |
+| none | `example.org` | bob@sub.example.org | discovery |
+| none | `example.org` | BOB@Example.ORG | bundled |
+
+### Removing a carried `servers` entry
+
+A `servers` entry for a domain the bundled server now serves keeps routing it to the old server.
+`imapio config server-remove <domain>`, run as the other `imapio config` commands, removes the domain from
+every `servers` entry that lists it exactly (case aside) and drops an entry left with no domains, keeping the
+rest of the file's text and comments. It prints each change, `Removed example.com from servers[0] (imap
+old.example.net).` or `Removed servers[1] (imap old.example.net): example.com was its only domain.`, and
+`example.com still matches *.example.com in servers[2].` when a wildcard entry still takes it. A domain no
+entry lists changes nothing, prints `example.com is not in any servers entry.` and exits 1; an address
+exits 1, a missing or extra argument 2. It edits the file only (applied on restart); the admin app's mail
+server settings are changed there. `POST domains` says when an entry still routes a domain away
+([administration.md](administration.md)).
 
 ### Sieve discovery
 
-`sieve` is optional in `servers` and `default`. When the config names no Sieve server:
+`sieve` is optional in `servers`, `default` and `bundled`. A domain on the bundled server uses `bundled.sieve`, or
+has no Sieve without it; it is never discovered. For other domains, when the config names no Sieve server:
 
 1. try the `_sieve._tcp.<domain>` SRV record;
 2. then the IMAP host on 4190 (STARTTLS);
@@ -88,6 +173,30 @@ Credentials are the IMAP login: discovered settings store no username or secret 
 update covers Sieve too. Discovery has a 3 s limit and runs whenever an account without Sieve settings is used: at
 sign-in, add-account and its first Sieve request (before answering `sieve_not_configured`). It runs at most once an hour
 per account and never fails a sign-in.
+
+### Calendar discovery
+
+An account's CalDAV server is, in order:
+
+1. its `servers` entry's `calendars.url`;
+2. for a domain on the bundled server, `bundled.calendars` (by default the `admin` URL's scheme and host with
+   `/dav/cal/`);
+3. `https://<IMAP host>/.well-known/caldav`, following redirects on the same host only;
+4. otherwise none: `GET .../calendars` answers `available: false, reason: no_calendar_server`.
+
+Sign-in is the IMAP login and stored password. Discovery has a 3 s limit, and its result (a server and the calendar
+home, or none) is kept in memory per account for an hour; a `calendar_unavailable` answer drops it. Discovery connects
+only to public addresses, except the hosts the config names.
+
+### Test vectors: calendar discovery
+
+| Config | Account | CalDAV server |
+|---|---|---|
+| `servers` entry for `example.com` with `calendars.url: https://cal.example.com/dav/` | `alice@example.com` | `https://cal.example.com/dav/` |
+| `bundled.admin: http://mail.example.com:1080/admin/`, no `bundled.calendars`; the bundled server serves `example.org` | `bob@example.org` | `http://mail.example.com:1080/dav/cal/` |
+| `bundled.calendars: http://mox:1080/dav/cal/`; serves `example.org` | `bob@example.org` | `http://mox:1080/dav/cal/` |
+| No entry; IMAP host `imap.example.net` answers `/.well-known/caldav` with 308 to `/dav/` | `carol@example.net` | `https://imap.example.net/dav/` |
+| No entry; the well-known address answers 404 | `dave@example.net` | none |
 
 ## Limits
 
@@ -227,9 +336,10 @@ is `409 push_disabled`. Left out, push is on.
 
 ## Brands
 
-A `servers[].brand` sets the brand for that entry's domains: `name`, `logo`, `icon`, `accent`, `radius`, `surfaces` and
-`language` ([pages-and-branding.md](pages-and-branding.md#branding)). `logo` and `icon` are paths relative to the
-operator file, read at start. The `icon` must be a PNG, square, at least 512×512 and at most 512 KB; otherwise the server
+Brands are made and given in the admin app ([administration.md](administration.md)). A `servers[].brand` (`name`,
+`logo`, `icon`, `accent`, `radius`, `surfaces`, `language`; `logo` and `icon` paths relative to the operator file) is
+only read to copy it into the admin app once, at the first start that finds no brand of that name; after that it can be
+removed from the file. The `icon` must be a PNG, square, at least 512×512 and at most 512 KB; otherwise the server
 refuses to start and names the field and line, as it does for `logo`.
 
 ## Keys for stored secrets
@@ -238,7 +348,8 @@ Stored secrets (mail passwords, two-factor secrets, the push key) are sealed wit
 
 | Setting | Meaning |
 |---|---|
-| `IMAPIO_KEYSET_FILE` | Path to the cleartext Tink keyset (JSON). Required. The server refuses to start without it. |
+| `IMAPIO_KEYSET_FILE` | Path to the cleartext Tink keyset (JSON). Required. When the file doesn't exist, the server creates it (mode 0600) on first start; its folder must be writable for that and for rotating from the admin app. |
+| `IMAPIO_DATA_DIR` | Where the server keeps files of its own, such as the one-time setup code. Default: the keyset's folder. |
 | `IMAPIO_MASTER_KEY` | Still required. It signs access tokens, and `keys init` reads it. It no longer encrypts anything new. |
 
 ### Commands

@@ -14,21 +14,21 @@
  * ticked until the person unticks it. A folder renamed or deleted on the server drops out of the
  * choice with the next change.
  */
-import { brand } from '@/lib/brand'
+import { brand } from '@imapio/session/brand'
 import { useId, useState } from 'react'
 import { ChoiceGroup } from '@/components/preference-choice-group'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
-import { UnavailableIf } from '@/components/unavailable'
-import { useNotify } from '@/context/notify-context'
+import { Button } from '@imapio/ui/components/button'
+import { Checkbox } from '@imapio/ui/components/checkbox'
+import { Label } from '@imapio/ui/components/label'
+import { Skeleton } from '@imapio/ui/components/skeleton'
+import { Switch } from '@imapio/ui/components/switch'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { usePreferences } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { ApiError } from '@/lib/api'
-import type { AccountListItem, Folder } from '@/lib/api-types'
+import type { AccountListItem, Folder } from '@imapio/api/types'
 import { folderDisplayName, folderRole, sortFolders } from '@/lib/folder-role'
 import { requestNotificationPermission, useNotificationPermission } from '@/lib/notification-permission'
 import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
@@ -42,12 +42,13 @@ const MAX_NOTIFY_FOLDERS = 100
 /** Folders that only show mail kept in other folders. */
 const COLLECTIONS = new Set(['\\all', '\\flagged', '\\important'])
 
-/** Folders whose mail never notifies, and folders that can't hold mail. */
-function offered(folder: Folder): boolean {
+/** Folders whose mail never notifies, and folders that can't hold mail. `rejects` is the
+ * server's Rejects folder, which never notifies, as Spam; its report folders never notify either. */
+function offered(folder: Folder, rejects: string | null): boolean {
   const attributes = folder.attributes.map((a) => a.toLowerCase())
   if (attributes.some((a) => a === '\\noselect' || a === '\\nonexistent' || COLLECTIONS.has(a))) return false
-  const role = folderRole(folder.name, folder.attributes)
-  return role !== 'junk' && role !== 'trash' && role !== 'sent' && role !== 'drafts' && role !== 'scheduled'
+  const role = folderRole(folder.name, folder.attributes, rejects)
+  return role !== 'junk' && role !== 'rejects' && role !== 'reports' && role !== 'trash' && role !== 'sent' && role !== 'drafts' && role !== 'scheduled'
 }
 
 function sameFolder(a: string, b: string): boolean {
@@ -232,9 +233,15 @@ function AccountNotifications({ account }: { account: AccountListItem }) {
   const t = useT()
   const { preferences, setNotifyFolders } = usePreferences()
   const labelId = useId()
-  const { data: folders, error, refetch } = useFolders(account.id)
+  const { data: folders, specialFolders, error, refetch } = useFolders(account.id)
   const notified = notifyFoldersOf(preferences, account.id)
-  const choices = folders ? sortFolders(folders.filter(offered), folderOrderOf(preferences, account.id)) : null
+  const rejects = specialFolders?.rejects ?? null
+  const choices = folders
+    ? sortFolders(
+        folders.filter((folder) => offered(folder, rejects)),
+        folderOrderOf(preferences, account.id),
+      )
+    : null
   const isNotified = (name: string) => notified.some((n) => sameFolder(n, name))
   const atLimit = choices !== null && choices.filter((f) => isNotified(f.name)).length >= MAX_NOTIFY_FOLDERS
   const address = account.address ?? account.imapUsername

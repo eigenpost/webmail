@@ -7,34 +7,36 @@
  * values are kept and sent whether it is open or not.
  *
  * Errors stay inline (an open dialog, docs/architecture.md "Telling the user something"):
- * 422 `discovery_failed` opens Advanced; 403 `account_not_allowed`; 422 `invalid_account`
- * keeps the server's message. The dialog never closes on an error.
+ * 422 `discovery_failed` opens Advanced; 403 `account_not_allowed`; 403 `external_account_off`
+ * names the service; 422 `invalid_account` keeps the server's message. The dialog never closes on an error.
  *
  * The password lives only in this component's state and the outgoing request body.
  *
- * Both provider buttons sit under the fields (`intent=add`), one not set up here disabled; an
- * address that belongs to a provider set up here swaps the password field and Advanced for its button.
+ * Both provider buttons sit under the fields (`intent=add`), one not set up here or turned off for
+ * adding disabled with the reason; an address that belongs to a provider that may be added swaps the
+ * password field and Advanced for its button.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
-import { ProviderButton, ProviderButtons } from '@/components/provider-buttons'
-import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { ProviderButton, ProviderButtons } from '@imapio/session/provider-buttons'
+import { Button } from '@imapio/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { useProviderMatch, useSignInProviders } from '@/hooks/use-sign-in-providers'
-import { startProviderFlow } from '@/lib/provider-sign-in'
+} from '@imapio/ui/components/dialog'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import { useProviderMatch, useSignInProviders } from '@imapio/session/use-sign-in-providers'
+import { startProviderFlow } from '@imapio/session/provider-sign-in'
 import { addAccount, addAccountByEmail, ApiError } from '@/lib/api'
-import type { AccountConfigRequest, AccountListItem } from '@/lib/api-types'
+import { addAccountReason, externalAccountOffText } from '@/lib/external-accounts'
+import type { AccountConfigRequest, AccountListItem } from '@imapio/api/types'
 import { t, useT } from '@/i18n'
 
 export interface AddAccountDialogProps {
@@ -114,6 +116,8 @@ function addErrorText(err: unknown): string {
         return t('shell.addAccount.discoveryFailed')
       case 'account_not_allowed':
         return t('shell.addAccount.notAllowed')
+      case 'external_account_off':
+        return externalAccountOffText(err.service)
       case 'invalid_account':
         return err.message || t('shell.addAccount.invalid')
       case 'imap_unavailable':
@@ -204,10 +208,10 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const formId = useId()
-  const providers = useSignInProviders(open)
-  // Only a provider set up here takes over; one that isn't leaves the password, its button disabled.
-  const match = useProviderMatch(form.email, providers)
-  const matched = match?.configured === true ? match.provider : null
+  const options = useSignInProviders(open)
+  // Only a provider that may be added takes over; one that can't leaves the password, its button disabled.
+  const match = useProviderMatch(form.email, options?.providers ?? null)
+  const matched = match !== null && options !== null && addAccountReason(match.provider, options) === undefined ? match.provider : null
 
   // Any advanced field filled means the incoming host is needed to send the full shape.
   const advancedTouched =
@@ -353,7 +357,12 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
                   </div>
                 </CollapsibleContent>
               </Collapsible>
-              <ProviderButtons configured={providers} intent="add" email={form.email} disabled={submitting} />
+              <ProviderButtons
+                reasonFor={options === null ? null : (provider) => addAccountReason(provider, options)}
+                intent="add"
+                email={form.email}
+                disabled={submitting}
+              />
             </>
           )}
         </form>

@@ -119,6 +119,8 @@
   "shell.addAccount.securityNone": "Nessuna",
   "shell.addAccount.discoveryFailed": "Impossibile trovare i server di questa casella.",
   "shell.addAccount.notAllowed": "Questa casella non può essere aggiunta.",
+  "shell.addAccount.turnedOff": "Disattivato dall’amministratore",
+  "shell.addAccount.externalOff": "L’amministratore ha disattivato l’aggiunta di account {{service}}.",
   "shell.addAccount.invalid": "Impossibile verificare questi dettagli di connessione.",
   "shell.addAccount.serverUnreachable": "Server non raggiungibile",
   "shell.addAccount.failed": "Impossibile aggiungere questo account.",
@@ -141,8 +143,6 @@
   "shell.copyTo.failed": "Impossibile copiare questo messaggio",
   "shell.copyTo.copied": "Copiato in {{folder}}",
   "shell.copyTo.label": "Copia in",
-  "shell.copyText.copied": "Copiato",
-  "shell.copyText.failed": "Impossibile copiare",
   "shell.addContact.added": "Aggiunto ai contatti",
   "shell.addContact.exists": "Già nei contatti",
   "shell.addContact.failed": "Qualcosa è andato storto",
@@ -170,5 +170,10 @@
   "shell.folderDialogs.newSubfolderMenu": "Nuova sottocartella…",
   "shell.folderDialogs.topLevel": "Livello principale",
   "shell.tiles.full": "Chiudi prima un riquadro",
-  "shell.shortcuts.newMessageInWindow": "Nuovo messaggio in una nuova finestra"
+  "shell.shortcuts.newMessageInWindow": "Nuovo messaggio in una nuova finestra",
+  "shell.shortcuts.nextPreviousInConversation": "Successivo, precedente nella conversazione",
+  "shell.shortcuts.openFold": "Apri o comprimi il messaggio",
+  "shell.shortcuts.sendAndArchive": "Invia e archivia",
+  "shell.shortcuts.mute": "Silenzia o riattiva",
+  "shell.shortcuts.toggleSheet": "Mostra o nascondi il pannello laterale"
 }

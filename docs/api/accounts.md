@@ -74,11 +74,27 @@ on page load and whenever a request answers `401`.
 
 `POST /api/v1/auth/logout`. Ends the session and clears the cookie. **204 No Content**, also when already signed out.
 
+### My sign-ins
+
+`GET /api/v1/auth/sign-ins` → `[{at, result, clientAddress, device, current}]`, newest first, the last 30 days,
+at most 100.
+
+- Written at each sign-in to Imapio of an address that belongs to a user: `result` is `ok`, `wrong_password` or
+  `two_factor_failed`. Attempts for addresses that belong to no one aren't kept.
+- `clientAddress` is the client's address as Imapio sees it; `device` is the user agent cut to its browser and
+  system (`"Firefox on Linux"`), `""` when unknown; `current` marks the sign-in that started this session.
+- Rows older than 30 days are removed.
+
+`POST /api/v1/auth/sessions/end-others` → **200** `{"ended": 2}`: every other session of this user is signed out;
+this one stays.
+
 ### Sign-in options
 
-`GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true, "providers": ["google", "microsoft"]}`.
+`GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true, "providers": ["google", "microsoft"],
+"signIn": ["google"], "addAccount": ["google", "microsoft"]}`.
 `forgotPassword: false` means password reset isn't set up on this server. `providers` lists the sign-in providers the
-operator configured ([Google and Microsoft sign-in](#google-and-microsoft-sign-in)); `[]` when none.
+operator configured ([Google and Microsoft sign-in](#google-and-microsoft-sign-in)); `[]` when none. `signIn` and
+`addAccount` narrow it for this host as [external-accounts.md](external-accounts.md#where-it-applies) says.
 
 ### Google and Microsoft sign-in
 
@@ -92,9 +108,10 @@ address with an XOAUTH2 login before any user or account is stored. Grants and t
 No credentials needed; same sign-in rate limit as login. `provider` is `null` when the address isn't recognised;
 `configured` says whether the operator set that provider up. The answer never says whether an Imapio user exists.
 
-The sign-in screen and the add-account dialog always show both buttons. A provider the operator didn't set up is
-shown **disabled**, with the reason "Not set up on this server". An address recognised for an unconfigured
-provider keeps the password field and shows that provider's disabled button with the reason.
+The sign-in screen shows only the providers that may sign in there; the add-account dialog always shows both, a
+provider that can't be added there **disabled** with its reason ("Not set up on this server", or as
+[external-accounts.md](external-accounts.md#where-it-applies) says). An address recognised for a provider that
+can't be used keeps the password field.
 
 When no provider is configured, only known domains are recognised and DNS isn't asked.
 
@@ -151,7 +168,8 @@ Error codes: `cancelled` (the person cancelled, or `access_denied`), `scope_miss
 `invalid_credentials` (lists refuse the address, or the mail server refused the token: one answer for both),
 `wrong_address` (with `&signInAt=<url-encoded webmail address>`, as at login), `account_exists`, `account_mismatch` (reauth or switch signed in
 as a different address), `imap_unavailable`, `provider_unavailable`, `expired` (state missing or over 10
-minutes), `too_many_attempts`.
+minutes), `too_many_attempts`, `external_account_off` (adding a service an administrator turned off,
+[external-accounts.md](external-accounts.md)).
 
 ### Refused users
 
@@ -166,7 +184,8 @@ session.
 | Mailbox's domain | Host | Mailbox is an administrator | Answer |
 |---|---|---|---|
 | has own address A | A | either | proceeds to the password |
-| has own address A | B | no | `403 wrong_address`, `signInAt: A`, before the password |
+| has own address A | B, in its `signInAt` ([access.md](access.md#each-domains-own-lists)) | either | proceeds to the password |
+| has own address A | B, not in its `signInAt` | no | `403 wrong_address`, `signInAt: A`, before the password |
 | has own address A | B | yes | proceeds to the password |
 | no own address | any | either | proceeds to the password |
 | no own address | any, request without `Host` | either | proceeds (not a browser) |
@@ -191,7 +210,11 @@ mailbox in without a `Host` check.
 
 - `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password, or the provider withdrew
   its grant).
-- `signIn` is `password`, `google` or `microsoft`. `features` is `{"filters": bool, "autoReply": bool}`; both are
+- `signIn` is `password`, `google` or `microsoft`. `features` is `{"filters": bool, "autoReply": bool, "reason"?:
+  "server"}`. Accounts on a bundled mail server whose `bundled` block names no `sieve`
+  ([server-config.md](server-config.md#the-bundled-mail-server)) answer `{"filters": false, "autoReply": false,
+  "reason": "server"}` (shown disabled as "Not available on this server"); with `sieve` they answer like any
+  password account. `reason` is absent otherwise. Both are
   `false` for Google and Microsoft accounts, whose Sieve routes answer as an account with no Sieve server
   (`GET .../auto-reply` → `{"available": false}`, the filter routes → `404 sieve_not_configured`).
 - A Google or Microsoft account answers `400 provider_account` on `PUT .../password` and `PUT .../credentials`; a
@@ -201,6 +224,24 @@ mailbox in without a `Host` check.
   `alice@example.com`, so clients use `address` for the person's own addresses (Reply all, From).
 - `newSignatureId`, `replySignatureId`: the account's default signatures
   ([compose-and-drafts.md](compose-and-drafts.md#signatures)).
+
+### Junk settings
+
+On the bundled mail server only, the person's own junk handling there.
+
+| Method and path | Body / answer |
+|---|---|
+| `GET /api/v1/accounts/{accountID}/junk` | `{"filter": "off"\|"normal"\|"strict", "keepRefused": bool, "keepRejects": bool}` |
+| `PUT /api/v1/accounts/{accountID}/junk` | the same body → **204** |
+
+- `normal` is the server's filter at threshold 0.95, as the install sets it; `strict` at 0.8; `off` turns it off. A
+  threshold set some other way reads as the nearest of the two.
+- `keepRejects`: mail the server refused stays in Rejects ([folders-and-search.md](folders-and-search.md#list-folders))
+  instead of being removed after a while.
+- `keepRefused`: the server keeps a copy of the mail it refuses, in `Rejects`; other servers keep none. `false` by
+  default: a mailbox Imapio creates on the bundled server starts without copies. While it is `false`,
+  `keepRejects` is ignored and reads `false`.
+- **Errors**: `409 needs_bundled_server` for an account on any other server; `400 invalid_request` with `field`.
 
 ### Add an account
 
@@ -228,6 +269,8 @@ with the servers found as at sign-in (under the add-account lists), or the full 
 
 - `403 account_not_allowed`: the add-account lists refuse the address (checked before any connection). Mailboxes
   already added are not re-checked.
+- `403 external_account_off` with `service`: the address belongs to an external service an administrator turned
+  off for adding ([external-accounts.md](external-accounts.md)). Checked before any connection.
 - `422 discovery_failed`: no servers were found; the client asks for the server settings and sends the full shape.
 - `422 invalid_account`: the connection details failed the live check.
 
@@ -412,3 +455,8 @@ The page reads the token from the fragment, removes it from the address bar, and
 
 System mail's sender name, look and language are in [pages-and-branding.md](pages-and-branding.md#system-mail) and
 [preferences.md](preferences.md#system-mail).
+
+**Features on servers without Sieve.** An account whose server offers no ManageSieve (none configured and none
+found) reports `features: {"filters": false, "autoReply": false, "reason": "server"}`, whatever server it is,
+so the Filters and Auto-reply pages show disabled with the reason rather than failing.
+

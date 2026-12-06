@@ -20,13 +20,13 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router'
-import { useNotify } from '@/context/notify-context'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { t } from '@/i18n'
 import { usePreferences } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
-import type { AccountListItem } from '@/lib/api-types'
-import { useBrand } from '@/lib/brand'
+import type { AccountListItem } from '@imapio/api/types'
+import { useBrand } from '@imapio/session/brand'
 import { playChime } from '@/lib/chime'
 import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import { readFolders } from '@/lib/mail-cache/store'
@@ -47,7 +47,7 @@ import {
   preferenceOf,
   type NotifyDetail,
 } from '@/lib/preferences'
-import { readInboxUnread, showTabTotal, subscribeInboxUnread } from '@/lib/tab-badge'
+import { readInboxUnread, setInboxUnread, showTabTotal, subscribeInboxUnread } from '@/lib/tab-badge'
 
 const LOCK_NAME = 'imapio-notifier'
 const CHANNEL_NAME = 'imapio-notifier'
@@ -516,5 +516,11 @@ export function useNotifier(userId: string): void {
   useEffect(() => {
     showTabTotal(shown)
   }, [shown, shownBrand])
-  useEffect(() => () => showTabTotal(0), [])
+  useEffect(
+    () => () => {
+      setInboxUnread(0)
+      showTabTotal(0)
+    },
+    [],
+  )
 }

@@ -1,12 +1,12 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { ScheduledBar, type ScheduledBarProps } from '@/components/scheduled-bar'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
-import type { ScheduledFailure, ScheduledItem } from '@/lib/api-types'
+import type { ScheduledFailure, ScheduledItem } from '@imapio/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

@@ -6,8 +6,8 @@
 import { useSyncExternalStore } from 'react'
 import { t } from '@/i18n'
 import { deletePushDevice, getPushKey, putPushDevice } from '@/lib/api'
-import type { PushDevice } from '@/lib/api-types'
-import { brand } from '@/lib/brand'
+import type { PushDevice } from '@imapio/api/types'
+import { brand } from '@imapio/session/brand'
 import { requestNotificationPermission } from '@/lib/notification-permission'
 
 export type PushDeviceState = 'on' | 'off' | 'unavailable'

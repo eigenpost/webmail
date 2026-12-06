@@ -37,6 +37,16 @@ type User struct {
 	TwoFactorEnabled bool
 }
 
+// UserSummary is one person in the administrators' list.
+type UserSummary struct {
+	ID string
+	// Address is the sign-in address, else the primary account's login.
+	Address         string
+	IsAdministrator bool
+	TwoFactor       bool
+	CreatedAt       time.Time
+}
+
 // SignInSubject is what the sign-in lists are checked against for this
 // User: the sign-in address, or for a User without
 // one the primary IMAP username, which may not be an address.
@@ -362,8 +372,30 @@ type Store interface {
 	// (used by AdminDisableTwoFactor's session-invalidation step).
 	DeleteSessionsForUser(ctx context.Context, userID string) error
 
-	// DeleteOtherSessions deletes all of a user's sessions except the one with token keep.
-	DeleteOtherSessions(ctx context.Context, userID, keep string) error
+	// DeleteOtherSessions deletes all of a user's sessions except the one with
+	// token keep and returns how many it deleted.
+	DeleteOtherSessions(ctx context.Context, userID, keep string) (int, error)
+
+	// RecordSignIn keeps one sign-in of a User. A raw session token in it is
+	// kept only as its hash.
+	RecordSignIn(ctx context.Context, signIn SignIn) error
+
+	// ListSignIns returns userID's sign-ins since since, newest first, at most
+	// limit. The one whose session is currentSession has Current set; an
+	// empty currentSession marks none.
+	ListSignIns(ctx context.Context, userID, currentSession string, since time.Time, limit int) ([]SignIn, error)
+
+	// PruneSignIns deletes every User's sign-ins from before cutoff and
+	// returns how many.
+	PruneSignIns(ctx context.Context, cutoff time.Time) (int64, error)
+
+	// CreateHandoff keeps a handoff link under tokenHash, the token itself
+	// never reaching the store, and deletes those expired before now.
+	CreateHandoff(ctx context.Context, tokenHash string, handoff Handoff, now time.Time) error
+	// UseHandoff deletes the handoff kept under tokenHash and returns it, so
+	// it works once; ErrLinkInvalid when there is none. Whether it expired is
+	// the caller's to check.
+	UseHandoff(ctx context.Context, tokenHash string) (Handoff, error)
 
 	// RevokeAllAssistantConnections revokes every assistant connection of
 	// userID not already revoked, as a password change ends every session.
@@ -417,6 +449,20 @@ type Store interface {
 	// grant the role. Idempotent. Returns promoted=false (no error) if nobody
 	// has signed in with this address yet.
 	PromoteAdministratorByAddress(ctx context.Context, address string) (promoted bool, err error)
+
+	// CountAdministrators returns how many Users have the administrator role.
+	CountAdministrators(ctx context.Context) (int, error)
+
+	// ListUsers returns every User for the administrators' list, with
+	// whether two-factor is on; Service lets only administrators call it.
+	ListUsers(ctx context.Context) ([]UserSummary, error)
+
+	// SetAdministrator gives userID the administrator role or takes it away.
+	// Taking it from the last administrator is refused with
+	// ErrLastAdministrator, decided in the same write, so two administrators
+	// removing each other at once can't leave none. An unknown userID is an
+	// error wrapping ErrUserNotFound.
+	SetAdministrator(ctx context.Context, userID string, administrator bool) error
 
 	// ListTrustedSenders returns userID's trusted senders,
 	// sorted by address. A User with none gets an empty list, not an error.

@@ -13,6 +13,8 @@ import {
   followSystemTheme,
   isValidFolderOrder,
   isValidNotifyFolders,
+  isKnownField,
+  isValidCalendarAccountField,
   isValidPreference,
   LOCAL_KEY,
   mergedPreferences,
@@ -21,7 +23,9 @@ import {
   preferenceOf,
   readLocalCopy,
   writeLocalCopy,
+  type CalendarAccountField,
   type LocalCopy,
+  type PreferenceField,
   type PreferencesPatch,
   withChange,
 } from '@/lib/preferences'
@@ -77,8 +81,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   )
 
   const setPreference = useCallback<PreferencesValue['setPreference']>(
-    (field, value) => {
-      if (value !== null && !isValidPreference(field, value)) {
+    (field: PreferenceField | CalendarAccountField, value: unknown) => {
+      const valid = isKnownField(field) ? isValidPreference(field, value) : isValidCalendarAccountField(field, value)
+      if (value !== null && !valid) {
         console.warn(`Ignoring an invalid ${field} preference`, value)
         return
       }
@@ -87,7 +92,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [change],
   )
 
-  const resetLayout = useCallback(() => change({ sidebarWidth: null, listWidth: null }), [change])
+  const resetLayout = useCallback(() => change({ sidebarWidth: null, listWidth: null, sheetWidth: null }), [change])
   const setFolderOrder = useCallback<PreferencesValue['setFolderOrder']>(
     (accountId, names) => {
       if (names !== null && !isValidFolderOrder(names)) {

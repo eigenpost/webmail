@@ -1,8 +1,12 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
 )
 
 // requireAdministrator resolves adminUserID and confirms it currently has
@@ -82,4 +86,103 @@ func (s *service) ListRecoveryActions(ctx context.Context, adminUserID string) (
 		return nil, fmt.Errorf("auth: list recovery actions: %w", err)
 	}
 	return records, nil
+}
+
+// WithBootstrapAdmin makes address an administrator when it signs in, so a
+// fresh install's first person gets the role without a restart. The server
+// also promotes it at start, for an address that signed in before.
+func WithBootstrapAdmin(address string) ServiceOption {
+	return func(s *service) { s.bootstrapAdmin = strings.ToLower(strings.TrimSpace(address)) }
+}
+
+// promoteBootstrapAdmin gives the bootstrap address its role as it signs in.
+func (s *service) promoteBootstrapAdmin(ctx context.Context, user User) (User, error) {
+	if s.bootstrapAdmin == "" || user.IsAdministrator || user.SignInAddress == nil || *user.SignInAddress != s.bootstrapAdmin {
+		return user, nil
+	}
+	promoted, err := s.store.PromoteAdministratorByAddress(ctx, s.bootstrapAdmin)
+	if err != nil {
+		return User{}, fmt.Errorf("auth: promote the bootstrap administrator: %w", err)
+	}
+	if promoted {
+		user.IsAdministrator = true
+		slog.Default().InfoContext(ctx, "auth: the bootstrap address signed in and is an administrator now", "event", "bootstrap_admin_promoted", "userID", user.ID)
+	}
+	return user, nil
+}
+
+// administratorsOnlyKey marks a sign-in that only administrators may finish.
+type administratorsOnlyKey struct{}
+
+// AdministratorsOnly marks ctx's sign-in as one only administrators may
+// finish: the admin app's. Login and CompleteTwoFactorLogin then answer
+// anyone else ErrNotAdministrator before any session or pending sign-in
+// exists. A request-scoped mark rather than a parameter, since it is the
+// request's host that decides.
+func AdministratorsOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, administratorsOnlyKey{}, true)
+}
+
+// IsAdministratorsOnly reports whether ctx carries AdministratorsOnly's mark.
+func IsAdministratorsOnly(ctx context.Context) bool {
+	only, _ := ctx.Value(administratorsOnlyKey{}).(bool)
+	return only
+}
+
+// RequireAdministrator implements Service.RequireAdministrator.
+func (s *service) RequireAdministrator(ctx context.Context, userID string) error {
+	_, err := s.requireAdministrator(ctx, userID)
+	return err
+}
+
+// LastAdministratorMailbox implements Service.LastAdministratorMailbox.
+func (s *service) LastAdministratorMailbox(ctx context.Context, adminUserID, address string) (bool, error) {
+	admin, err := s.requireAdministrator(ctx, adminUserID)
+	if err != nil {
+		return false, err
+	}
+	if admin.SignInAddress == nil || !strings.EqualFold(*admin.SignInAddress, strings.TrimSpace(address)) {
+		return false, nil
+	}
+	n, err := s.store.CountAdministrators(ctx)
+	if err != nil {
+		return false, fmt.Errorf("auth: last administrator: %w", err)
+	}
+	return n <= 1, nil
+}
+
+// ListUsers implements Service.ListUsers.
+func (s *service) ListUsers(ctx context.Context, adminUserID string) ([]UserSummary, error) {
+	if _, err := s.requireAdministrator(ctx, adminUserID); err != nil {
+		return nil, err
+	}
+	users, err := s.store.ListUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("auth: list users: %w", err)
+	}
+	slices.SortFunc(users, func(a, b UserSummary) int {
+		if a.IsAdministrator != b.IsAdministrator {
+			if a.IsAdministrator {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(strings.Compare(a.Address, b.Address), strings.Compare(a.ID, b.ID))
+	})
+	return users, nil
+}
+
+// SetAdministrator implements Service.SetAdministrator.
+func (s *service) SetAdministrator(ctx context.Context, adminUserID, targetUserID string, administrator bool) (User, error) {
+	if _, err := s.requireAdministrator(ctx, adminUserID); err != nil {
+		return User{}, err
+	}
+	if err := s.store.SetAdministrator(ctx, targetUserID, administrator); err != nil {
+		return User{}, fmt.Errorf("auth: set administrator: %w", err)
+	}
+	target, err := s.store.GetUserByID(ctx, targetUserID)
+	if err != nil {
+		return User{}, fmt.Errorf("auth: set administrator: %w", err)
+	}
+	return target, nil
 }

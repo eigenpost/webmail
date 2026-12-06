@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { MessageSummary } from '@/lib/api-types'
+import type { MessageSummary } from '@imapio/api/types'
 import type { LiveFolderConnectionOptions } from '@/lib/event-stream'
 
 vi.mock('@/lib/event-stream', async () => {

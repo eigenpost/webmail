@@ -2,28 +2,28 @@
  * Settings → Auto-reply: one account's out-of-office reply,
  * kept by the mail server in the account's filter script, so it answers while Imapio is
  * closed. The account is picked as in Folders: the shown mailbox's account, else the primary.
- * On an account whose auto-reply its provider manages (Google, Microsoft) the form shows empty and
- * disabled with that reason, and nothing is asked of its server.
+ * On an account whose auto-reply its provider manages (Google, Microsoft), or whose mail server has
+ * none, the form shows empty and disabled with that reason, and nothing is asked of its server.
  */
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
-import { Textarea } from '@/components/ui/textarea'
-import { useNotify } from '@/context/notify-context'
+import { Button } from '@imapio/ui/components/button'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import { Skeleton } from '@imapio/ui/components/skeleton'
+import { Switch } from '@imapio/ui/components/switch'
+import { Textarea } from '@imapio/ui/components/textarea'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useSession } from '@/hooks/use-session'
 import { accountAddress } from '@/lib/account-address'
-import { accountProvider, managedAtText } from '@/lib/provider-sign-in'
+import { featureOffText } from '@/lib/provider-features'
 import { ApiError, saveAutoReply } from '@/lib/api'
-import type { AutoReply, AutoReplyInput } from '@/lib/api-types'
-import { formatCalendarDay } from '@/lib/format-date'
+import type { AutoReply, AutoReplyInput } from '@imapio/api/types'
+import { formatCalendarDay } from '@imapio/i18n/format-date'
 import { useT } from '@/i18n'
-import { UnavailableIf } from '@/components/unavailable'
+import { UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 
 const SUBJECT_MAX = 200
@@ -43,8 +43,8 @@ export function AutoReplySettingsSection() {
     accounts?.[0]?.id ??
     ''
   const account = accounts?.find((a) => a.id === accountId)
-  const managedAt = account !== undefined && account.features?.autoReply === false ? accountProvider(account) : null
-  const { data, error, setData } = useAutoReply(managedAt === null ? accountId : '')
+  const offReason = account === undefined ? null : featureOffText(account, 'autoReply', t)
+  const { data, error, setData } = useAutoReply(offReason === null ? accountId : '')
   const formId = useId()
 
   return (
@@ -84,17 +84,17 @@ export function AutoReplySettingsSection() {
         </div>
       )}
 
-      {managedAt !== null && (
+      {offReason !== null && (
         <AutoReplyForm
           key={accountId}
           accountId={accountId}
           initial={MANAGED_INITIAL}
           onSaved={setData}
-          managedReason={managedAtText(managedAt, t)}
+          managedReason={offReason}
         />
       )}
 
-      {accountId && managedAt === null && data === null && error === null && (
+      {accountId && offReason === null && data === null && error === null && (
         <div className="flex max-w-lg flex-col gap-2" role="status">
           <span className="sr-only">{t('settings.autoReply.loading')}</span>
           <Skeleton className="h-64 rounded-lg" />
@@ -126,7 +126,7 @@ interface AutoReplyFormProps {
   accountId: string
   initial: Extract<AutoReply, { available: true }>
   onSaved: (value: AutoReply) => void
-  /** Set when the account's provider manages its auto-reply: every control is off, for this reason. */
+  /** Set when auto-reply can't be set here (managed at the provider, or not on the server): every control is off, for this reason. */
   managedReason?: string
 }
 

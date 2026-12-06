@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // handleStore responds to STORE/UID STORE, mutating the matching messages'
@@ -205,10 +207,18 @@ func (s *Server) handleCreate(w *bufio.Writer, tag, rest string) {
 		w.Flush()
 		return
 	}
+	attrs := []string{`\HasNoChildren`}
+	// RFC 6154 CREATE-SPECIAL-USE: CREATE name (USE (\Sent)).
+	if i := strings.Index(strings.ToUpper(rest), "(USE ("); i >= 0 {
+		uses := rest[i+len("(USE ("):]
+		if end := strings.Index(uses, ")"); end >= 0 {
+			attrs = append(attrs, strings.Fields(uses[:end])...)
+		}
+	}
 	s.folders = append(s.folders, Folder{
 		Name:        name,
 		Delimiter:   "/",
-		Attributes:  []string{`\HasNoChildren`},
+		Attributes:  attrs,
 		UIDValidity: 1,
 		RealFetch:   true,
 	})
@@ -388,11 +398,12 @@ func (s *Server) handleAppend(cs *connState, r *bufio.Reader, w *bufio.Writer, t
 	uid := s.nextUIDLocked(idx)
 	headers := headerBlock(string(raw))
 	s.folders[idx].Messages = append(s.folders[idx].Messages, Message{
-		UID:       uid,
-		Subject:   rawHeaderValue(headers, "Subject"),
-		MessageID: strings.Trim(rawHeaderValue(headers, "Message-Id"), "<>"),
-		Flags:     flags,
-		Body:      string(raw),
+		UID:          uid,
+		Subject:      rawHeaderValue(headers, "Subject"),
+		MessageID:    strings.Trim(rawHeaderValue(headers, "Message-Id"), "<>"),
+		Flags:        flags,
+		Body:         string(raw),
+		InternalDate: appendDate(afterMailbox),
 	})
 	s.folders[idx].Exists = uint32(len(s.folders[idx].Messages))
 	s.folders[idx].RealFetch = true
@@ -411,6 +422,23 @@ func (s *Server) handleAppend(cs *connState, r *bufio.Reader, w *bufio.Writer, t
 	}
 	w.Flush()
 	return true
+}
+
+// appendDateRe matches APPEND's optional date-time argument.
+var appendDateRe = regexp.MustCompile(`"([ \d]\d-[A-Za-z]{3}-\d{4} \d{2}:\d{2}:\d{2} [+-]\d{4})"`)
+
+// appendDate is the date-time an APPEND names, zero without one (or one the
+// fake can't read, which a real server would refuse).
+func appendDate(args string) time.Time {
+	m := appendDateRe.FindStringSubmatch(args)
+	if m == nil {
+		return time.Time{}
+	}
+	t, err := time.Parse(DateTimeLayout, m[1])
+	if err != nil {
+		return time.Time{}
+	}
+	return t
 }
 
 // rawHeaderValue returns the first value of header name (case-insensitive)

@@ -2,8 +2,11 @@ import { useRef } from 'react'
 import { useTileMotion } from '@/hooks/use-tile-motion'
 import { whileDragging } from '@/lib/drag-cancel'
 import type { Rect } from '@/lib/tiling'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import type { TileCarry, TileOwner } from './tiles'
+
+/** A tile this close to the reading area's top is along it: its bar lines up with the list's. */
+const TOP_TILE = 16
 
 /** How far the pointer moves before a press on a tile's bar is a drag, not a click. */
 const DRAG_THRESHOLD = 4
@@ -74,7 +77,18 @@ export function MessageSlot({
   return (
     <div
       ref={ref}
-      style={tiled && rect !== null ? { position: 'absolute', ...rect, zIndex: ghost ? 2000 : undefined } : undefined}
+      style={
+        tiled && rect !== null
+          ? {
+              position: 'absolute',
+              ...rect,
+              zIndex: ghost ? 2000 : undefined,
+              // A tile along the reading area's top trims its bar by its gap and border, so the
+              // bar's line stays level with the list's. A tile lower down keeps the full bar.
+              ...(rect.top <= TOP_TILE && !ghost ? { '--tile-bar-trim': `${rect.top + 1}px` } : {}),
+            }
+          : undefined
+      }
       onPointerDownCapture={(event) => {
         // A press on the bar's empty space may be a move, which leaves the address alone;
         // it makes the tile the one in use only if it ends as a click.

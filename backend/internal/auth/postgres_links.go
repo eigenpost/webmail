@@ -194,6 +194,75 @@ func (s *PostgresStore) ListRecoveryActionRecords(ctx context.Context) ([]Recove
 	return records, nil
 }
 
+func (s *PostgresStore) CountAdministrators(ctx context.Context) (int, error) {
+	var n int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE is_administrator`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("auth: postgres: count administrators: %w", err)
+	}
+	return n, nil
+}
+
+func (s *PostgresStore) ListUsers(ctx context.Context) ([]UserSummary, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT u.id, COALESCE(u.sign_in_address, p.imap_username, ''), u.is_administrator,
+		       EXISTS (SELECT 1 FROM two_factor_credentials t WHERE t.user_id = u.id AND t.totp_secret_encrypted IS NOT NULL),
+		       u.created_at
+		FROM `+usersWithPrimary)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list users: %w", err)
+	}
+	defer rows.Close()
+	var out []UserSummary
+	for rows.Next() {
+		var u UserSummary
+		if err := rows.Scan(&u.ID, &u.Address, &u.IsAdministrator, &u.TwoFactor, &u.CreatedAt); err != nil {
+			return nil, fmt.Errorf("auth: postgres: list users: scan: %w", err)
+		}
+		out = append(out, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list users: %w", err)
+	}
+	return out, nil
+}
+
+// setAdministratorSQL changes the role in one statement. It first locks every
+// administrator's row, always in id order so two of these never deadlock, and
+// counts the others among them; count reads them all, so all are locked. A
+// concurrent removal waits for the lock and, once it has it, sees the other's
+// change and is refused if it would leave none.
+const setAdministratorSQL = `
+	WITH admins AS MATERIALIZED (
+		SELECT id FROM users WHERE is_administrator ORDER BY id FOR UPDATE
+	)
+	UPDATE users SET is_administrator = $2
+	WHERE id = $1 AND ($2 OR (SELECT count(*) FROM admins WHERE admins.id <> $1) > 0)
+	RETURNING id`
+
+func (s *PostgresStore) SetAdministrator(ctx context.Context, userID string, administrator bool) error {
+	if !isRowID(userID) {
+		return fmt.Errorf("auth: postgres: set administrator: %w", ErrUserNotFound)
+	}
+	var id string
+	err := s.pool.QueryRow(ctx, setAdministratorSQL, userID, administrator).Scan(&id)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("auth: postgres: set administrator: %w", err)
+	}
+	// Nothing changed: either there is no such user or it was the last
+	// administrator. Which one is only told apart here, after the fact.
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&exists); err != nil {
+		return fmt.Errorf("auth: postgres: set administrator: %w", err)
+	}
+	if !exists {
+		return fmt.Errorf("auth: postgres: set administrator: %w", ErrUserNotFound)
+	}
+	return ErrLastAdministrator
+}
+
 func (s *PostgresStore) PromoteAdministratorByAddress(ctx context.Context, address string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE users SET is_administrator = true WHERE sign_in_address = $1`, address)
 	if err != nil {

@@ -16,9 +16,11 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     passWithNoTests: true,
-    // Tests stub CSS imports to empty; index.css is let through so theme-contrast.test.ts
-    // can read the theme tokens (`?raw`) and compute their contrast.
-    css: { include: [/\/src\/index\.css/] },
+    // The shared packages' tests run with the webmail's, in the same setup.
+    include: ['src/**/*.test.{ts,tsx}', '../packages/*/src/**/*.test.{ts,tsx}'],
+    // Tests stub CSS imports to empty; the shared theme is let through so theme-contrast.test.ts
+    // can read its tokens (`?raw`) and compute their contrast.
+    css: { include: [/\/packages\/ui\/src\/styles\.css/] },
     setupFiles: ['./src/test-setup.ts'],
     // Node's own experimental `localStorage` global (on by default since Node 25) shadows
     // jsdom's and is undefined without a storage file. Older Nodes reject an unknown flag.

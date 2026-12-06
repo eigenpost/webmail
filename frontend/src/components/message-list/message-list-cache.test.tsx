@@ -6,10 +6,10 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import type { UseMessagesResult } from '@/hooks/use-messages'
-import type { Folder, MessageSummary } from '@/lib/api-types'
+import type { Folder, MessageSummary } from '@imapio/api/types'
 
 const mockedUseMessages = vi.hoisted(() => vi.fn<() => UseMessagesResult>())
 

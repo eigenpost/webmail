@@ -127,7 +127,7 @@ func TestProviderSignIn_Refusals(t *testing.T) {
 	t.Run("lists", func(t *testing.T) {
 		n := 0
 		svc, _ := newTestService(t, tokenConnect("access-token", &n))
-		svc.lists = signInLists(t, `signin: {block: ["alice@gmail.com"]}`)
+		svc.access = signInLists(t, `signin: {block: ["alice@gmail.com"]}`)
 		if _, err := svc.ProviderSignIn(ctx, googleLogin("alice@gmail.com")); !errors.Is(err, ErrInvalidCredentials) {
 			t.Fatalf("err = %v, want ErrInvalidCredentials", err)
 		}
@@ -153,6 +153,23 @@ func TestProviderSignIn_Refusals(t *testing.T) {
 		}
 		if n != 0 {
 			t.Fatal("the mail server was asked before the address was checked")
+		}
+	})
+
+	t.Run("in the domain's signInAt", func(t *testing.T) {
+		n := 0
+		svc, _ := newTestService(t, tokenConnect("access-token", &n))
+		WithSignInAddresses(func(string) string { return "https://mail.example.com" })(svc)
+		WithSignInAlsoAt(func(domain string) []string {
+			if domain == "gmail.com" {
+				return []string{"https://mail.example.net"}
+			}
+			return nil
+		})(svc)
+		p := googleLogin("alice@gmail.com")
+		p.Host = "mail.example.net"
+		if _, err := svc.ProviderSignIn(ctx, p); err != nil {
+			t.Fatalf("err = %v, want it to sign in", err)
 		}
 	})
 
@@ -293,7 +310,7 @@ func TestAddProviderAccount(t *testing.T) {
 	if _, err := svc.AddProviderAccount(ctx, user.ID, noGrant); !errors.Is(err, ErrProviderGrantNeeded) {
 		t.Fatalf("no grant: %v", err)
 	}
-	svc.addAccountLists = signInLists(t, `addAccount: {block: ["dave@gmail.com"]}`)
+	svc.access = signInLists(t, `addAccount: {block: ["dave@gmail.com"]}`)
 	if _, err := svc.AddProviderAccount(ctx, user.ID, googleLogin("dave@gmail.com")); !errors.Is(err, ErrAccountNotAllowed) {
 		t.Fatalf("lists: %v", err)
 	}

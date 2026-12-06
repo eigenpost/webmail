@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/imapio/webmail/backend/internal/access"
 	"github.com/imapio/webmail/backend/internal/api"
 	"github.com/imapio/webmail/backend/internal/auth"
 	"github.com/imapio/webmail/backend/internal/config"
@@ -23,6 +24,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/imap/imaptest"
 	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/imapio/webmail/backend/internal/sieve"
 	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
@@ -132,7 +134,7 @@ func TestProviderAccountSessions(t *testing.T) {
 
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	tokens := provider.NewTokens(map[string]*provider.Provider{provider.Microsoft: p}, sealedGrants{store: store, keyring: keyring}, logger)
+	tokens := provider.NewTokens(provider.NewSet(map[string]*provider.Provider{provider.Microsoft: p}), sealedGrants{store: store, keyring: keyring}, logger)
 	creds := mailCredentials{keyring: keyring, tokens: tokens}
 	statuses := newCredentialStatuses(logger)
 	statuses.store, statuses.keyring = store, keyring
@@ -231,8 +233,9 @@ func TestProviderTokensSetup(t *testing.T) {
 	if err != nil || len(providers) != 0 {
 		t.Fatalf("without providers: %v, %v; want none", providers, err)
 	}
-	if tokens := providerTokens(slog.Default(), providers, nil, secretstest.Keyring(t)); tokens != nil {
-		t.Fatal("a token cache without providers")
+	// The cache is there anyway: an administrator can set a provider up later.
+	if tokens := providerTokens(slog.Default(), provider.NewSet(providers), nil, secretstest.Keyring(t)); tokens == nil {
+		t.Fatal("no token cache without providers")
 	}
 	// Parse reads no secret files, so the secret is missing and set-up fails.
 	parsed, err := config.Parse([]byte("providers:\n  google: {clientId: g, clientSecretFile: g}\n"))
@@ -338,7 +341,7 @@ func TestMountProviderRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	none := http.NewServeMux()
-	mountProviderRoutes(none, slog.Default(), nil, cfg, nil, secretstest.Keyring(t), nil, true)
+	mountProviderRoutes(none, slog.Default(), nil, cfg, access.Evaluator{Config: cfg}, nil, secretstest.Keyring(t), nil, true)
 	rec := httptest.NewRecorder()
 	none.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/providers/google/start?intent=signin", nil))
 	if rec.Code != http.StatusNotFound {
@@ -355,11 +358,56 @@ func TestMountProviderRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mountProviderRoutes(mux, slog.Default(), map[string]*provider.Provider{provider.Google: p}, cfg, nil, secretstest.Keyring(t), nil, true)
+	mountProviderRoutes(mux, slog.Default(), provider.NewSet(map[string]*provider.Provider{provider.Google: p}), cfg, access.Evaluator{Config: cfg}, nil, secretstest.Keyring(t), nil, true)
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://mail.example.com/api/v1/auth/providers/google/start?intent=signin", nil))
 	if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), "https://accounts.google.com/") ||
 		!strings.Contains(rec.Header().Get("Location"), url.QueryEscape("https://mail.example.com/api/v1/auth/providers/google/callback")) {
 		t.Fatalf("start: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// An account on the bundled server gets the bundled block's ManageSieve, with
+// its IMAP login, and none when the block names no sieve.
+func TestBundledAccountSieveConfig(t *testing.T) {
+	enc := testTokens(t)
+	keyring := secretstest.Keyring(t)
+	sealed, err := keyring.Seal([]byte("mailbox-password-1"), auth.IMAPSecretColumn.AD("acct-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := auth.MailAccount{ID: "acct-1", OwnerUserID: "user-a", IMAPHost: "MOX.", IMAPUsername: "alice@example.org", IMAPSecretEncrypted: sealed}
+	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-a", ExpiresAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolveWith := func(sieveEndpoint *config.Endpoint) (sieve.SieveConfig, error) {
+		t.Helper()
+		resolve := sieveConfigResolver(keyring, func(string) imap.DialFunc { return nil },
+			sieveSources{bundledIMAPHost: "mox", bundledSieve: sieveEndpoint})
+		var got sieve.SieveConfig
+		var gotErr error
+		handler := api.RequireAccessToken(enc, api.AccessCheck{})(api.RequireAccountOwnership(func(context.Context, string, string) (auth.MailAccount, error) {
+			return account, nil
+		})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got, gotErr = resolve(r.Context(), r.PathValue("accountID"))
+		})))
+		mux := http.NewServeMux()
+		mux.Handle("GET /api/v1/accounts/{accountID}/filters", handler)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct-1/filters", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		mux.ServeHTTP(httptest.NewRecorder(), req)
+		return got, gotErr
+	}
+
+	if _, err := resolveWith(nil); !errors.Is(err, config.ErrSieveNotConfigured) {
+		t.Errorf("without sieve: %v, want ErrSieveNotConfigured", err)
+	}
+	got, err := resolveWith(&config.Endpoint{Host: "mox", Port: 4190, TLS: config.NoTLS})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Host != "mox" || got.Port != 4190 || got.TLSMode != imap.TLSModeNone || got.Username != "alice@example.org" || got.Secret != "mailbox-password-1" {
+		t.Errorf("config = %+v", got)
 	}
 }

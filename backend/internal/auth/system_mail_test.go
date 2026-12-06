@@ -35,14 +35,20 @@ func TestSystemMessage_Renders(t *testing.T) {
 }
 
 func TestSystemMailBrand(t *testing.T) {
-	m := &SMTPSystemMailer{BrandLook: func(domain string) MailLook {
-		if domain == "example.org" {
+	// The look is chosen by the whole address, so a person's own brand can
+	// win over their domain's.
+	m := &SMTPSystemMailer{BrandLook: func(address string) MailLook {
+		switch {
+		case address == "bob@example.org":
+			return MailLook{Name: "Bob Co"}
+		case strings.HasSuffix(address, "@example.org"):
 			return MailLook{Name: "Example Co"}
 		}
 		return MailLook{}
 	}}
 	tests := []struct{ account, sender, want string }{
 		{"alice@example.org", "Mail Service", "Example Co"},
+		{"bob@example.org", "Mail Service", "Bob Co"},
 		{"alice@example.net", "Mail Service", "Mail Service"},
 		{"alice@example.net", "", "Mail"},
 		{"", "Mail Service", "Mail Service"},

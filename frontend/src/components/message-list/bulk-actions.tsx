@@ -10,9 +10,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import type { Folder } from '@/lib/api-types'
+} from '@imapio/ui/components/alert-dialog'
+import { Button } from '@imapio/ui/components/button'
+import type { Folder } from '@imapio/api/types'
 import { useT } from '@/i18n'
 import { displayFolderName } from './helpers'
 

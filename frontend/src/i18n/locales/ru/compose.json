@@ -104,5 +104,9 @@
   "compose.schedule.confirm": "Запланировать",
   "compose.schedule.scheduling": "Планирование…",
   "compose.schedule.scheduled": "Запланировано на {{time}}",
-  "compose.schedule.scheduledDraftKept": "Запланировано на {{time}}, но черновик остался в Черновиках"
+  "compose.schedule.scheduledDraftKept": "Запланировано на {{time}}, но черновик остался в Черновиках",
+  "compose.sendAndArchive": "Отправить и в архив",
+  "compose.sendOptions": "Параметры отправки",
+  "compose.status.sentAndArchived": "Отправлено и перемещено в архив",
+  "compose.status.sentNotArchived": "Отправлено, но не архивировано: {{reason}}"
 }

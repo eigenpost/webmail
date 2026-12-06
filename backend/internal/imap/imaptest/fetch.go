@@ -58,6 +58,7 @@ func (s *Server) handleFetch(cs *connState, w *bufio.Writer, tag, verb, rest str
 	wantModSeq := strings.Contains(itemsUpper, "MODSEQ") || changedSince >= 0
 	extras := fetchExtras{
 		bodyStructure: strings.Contains(itemsUpper, "BODYSTRUCTURE"),
+		internalDate:  strings.Contains(itemsUpper, "INTERNALDATE"),
 		header:        strings.Contains(itemsUpper, "[HEADER]"),
 		sections:      requestedSections(itemsUpper),
 		headerFields:  requestedHeaderFields(items),
@@ -144,6 +145,9 @@ func (s *Server) writeFetchResponse(
 	}
 	if wantModSeq {
 		fmt.Fprintf(&b, " MODSEQ (%d)", max(m.ModSeq, 1))
+	}
+	if extras.internalDate {
+		fmt.Fprintf(&b, " INTERNALDATE %q", m.internalDate().Format(DateTimeLayout))
 	}
 
 	if extras.bodyStructure {
@@ -246,6 +250,7 @@ func (s *Server) writeFetchResponse(
 // BODY[HEADER] section and BODY[<part>] sections.
 type fetchExtras struct {
 	bodyStructure bool
+	internalDate  bool
 	header        bool
 	// sections are the part paths of requested BODY[<part>] /
 	// BODY.PEEK[<part>] items, e.g. "1.2".

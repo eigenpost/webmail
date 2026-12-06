@@ -1,6 +1,6 @@
 /**
  * When background fetching may run: not while something the person asked for
- * is loading, and not while the connection is down. `lib/api.ts` counts every mail request
+ * is loading, and not while the connection is down. `lib/api.ts` (through the client's request hooks) counts every mail request
  * except the event stream and background ones; a message being opened also counts until its
  * body has arrived. `ConnectionProvider` reports the connection.
  */

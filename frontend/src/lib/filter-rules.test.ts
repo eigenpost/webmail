@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { t } from '@/i18n'
-import type { Action, Condition, Folder, Rule } from '@/lib/api-types'
+import type { Action, Condition, Folder, Rule } from '@imapio/api/types'
 import {
   emptyAction,
   filterFolderLabel,

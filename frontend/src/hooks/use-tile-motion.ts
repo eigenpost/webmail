@@ -4,7 +4,7 @@
  * property, so motion never costs a layout. The tile takes its new place and size at once, laid out at
  * that size, so its content is never stretched or squished; a translate carries it from
  * where it was, and a tile that grew opens from its old size with a clip (FLIP without
- * scale). Less-motion settings stop it with every other transition (`index.css`).
+ * scale). Less-motion settings stop it with every other transition (the shared theme).
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import type { Rect } from '@/lib/tiling'

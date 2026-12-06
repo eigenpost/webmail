@@ -19,12 +19,17 @@ function handlers(): Handlers {
     onToggleRead: vi.fn(),
     onToggleSelect: vi.fn(),
     onSpam: vi.fn(),
+    onToggleMute: vi.fn(),
     onUndo: vi.fn(),
     onFocusSearch: vi.fn(),
     onOpenFilters: vi.fn(),
     onShowShortcuts: vi.fn(),
     onNextMessage: vi.fn(),
     onPreviousMessage: vi.fn(),
+    onNextInConversation: vi.fn(),
+    onPreviousInConversation: vi.fn(),
+    onToggleMessage: vi.fn(),
+    onToggleSheet: vi.fn(),
     onEscape: vi.fn(),
   }
 }
@@ -87,6 +92,7 @@ describe('useGlobalShortcuts', () => {
     ['u', 'onToggleRead'],
     ['x', 'onToggleSelect'],
     ['!', 'onSpam'],
+    ['m', 'onToggleMute'],
     ['z', 'onUndo'],
     ['/', 'onFocusSearch'],
   ])('%s runs %s once and nothing else', (key, name) => {

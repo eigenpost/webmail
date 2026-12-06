@@ -133,6 +133,7 @@ type userKey struct{}
 type harness struct {
 	t       *testing.T
 	s       *Server
+	cfg     *config.Config
 	clock   *clock
 	conns   *fakeConnections
 	clients *memClients
@@ -165,7 +166,7 @@ func newHarness(t *testing.T, yaml string) *harness {
 	}
 	s.requests.now, s.codes.now, s.docs.now = h.clock.now, h.clock.now, h.clock.now
 	s.limiter = auth.NewLimiter(config.Limit{Attempts: registrationsPerMinute, Window: time.Minute}, auth.WithLimiterClock(h.clock.now))
-	h.s, h.public, h.consent = s, s.Handler(), s.ConsentHandler()
+	h.s, h.cfg, h.public, h.consent = s, cfg, s.Handler(), s.ConsentHandler()
 	h.clients.m["client-1"] = Client{ID: "client-1", Name: "Example Assistant", RedirectURIs: []string{clientRedir}}
 	return h
 }
@@ -748,9 +749,14 @@ func TestApproveValidation(t *testing.T) {
 	h.code(id)
 }
 
-func TestConsentRefusesAnExcludedPerson(t *testing.T) {
-	h := newHarness(t, "assistants:\n  block: [\"alice@example.com\"]\n")
+// A request started while assistants were on is refused at consent once
+// they're turned off.
+func TestConsentRefusedOnceAssistantsAreOff(t *testing.T) {
+	h := newHarness(t, "")
 	id := h.requestID(authorizeQuery("client-1", clientRedir))
+	if err := h.cfg.Apply(config.Overrides{Assistants: &config.AssistantAccess{Enabled: false}}); err != nil {
+		t.Fatal(err)
+	}
 	for _, r := range []*http.Request{
 		httptest.NewRequest(http.MethodGet, "/api/v1/oauth/requests/"+id, nil),
 		httptest.NewRequest(http.MethodPost, "/api/v1/oauth/requests/"+id+"/approve", strings.NewReader(`{"accountIds":["`+aliceAccount+`"],"permission":"read"}`)),
@@ -930,5 +936,26 @@ func TestCodeRefusedAtAnotherOrigin(t *testing.T) {
 	}
 	if !h.conns.wasRevoked("conn-1") {
 		t.Error("the connection of a code spent at the wrong origin wasn't revoked")
+	}
+}
+
+// The metadata names the brand of the site's host from the store every page uses, so a
+// brand set in the dashboard shows here too.
+func TestMetadataNamesTheDashboardBrand(t *testing.T) {
+	h := newHarness(t, "")
+	dashboard, err := config.DashboardBrand("example.com", config.DashboardFields{Name: "Dashboard Co"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.s.brandFor = func(host string) *config.Brand {
+		if host == "mail.example.com" {
+			return dashboard
+		}
+		return nil
+	}
+	w := h.do(h.public, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource", nil))
+	var got map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got["resource_name"] != "Dashboard Co" {
+		t.Errorf("resource_name = %v (%v): %s", got["resource_name"], err, w.Body)
 	}
 }

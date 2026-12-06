@@ -3,7 +3,7 @@ import type { usePreferences } from '@/context/preferences-context'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS } from '@/lib/preferences'
 
 /** The message pane's floor next to the list. */
-const MESSAGE_PANE_MIN = 384
+export const MESSAGE_PANE_MIN = 384
 /** From this width the list's default is `WIDE_LIST_DEFAULT` instead of 384 px. */
 const WIDE_LIST_FROM = 1440
 const WIDE_LIST_DEFAULT = 448
@@ -37,7 +37,7 @@ interface WidthOverride {
   base: number | undefined
 }
 /**
- * The folder sidebar's and the list's widths: the saved preference, or the live value while a
+ * The folder sidebar's, the list's and the right sheet's widths: the saved preference, or the live value while a
  * handle is moved. What shows is clamped so the message pane keeps MESSAGE_PANE_MIN; the clamped
  * value is never saved, only a handle's commit writes the preference.
  */
@@ -54,6 +54,7 @@ export function usePaneWidths({
   const [mailRef, mailWidth] = useElementWidth<HTMLDivElement>()
   const [sidebarOverride, setSidebarOverride] = useState<WidthOverride | null>(null)
   const [listOverride, setListOverride] = useState<WidthOverride | null>(null)
+  const [sheetOverride, setSheetOverride] = useState<WidthOverride | null>(null)
   const viewportWidth = appWidth > 0 ? appWidth : window.innerWidth
   const sidebarBounds = WIDTH_BOUNDS.sidebarWidth
   const listBounds = WIDTH_BOUNDS.listWidth
@@ -78,6 +79,11 @@ export function usePaneWidths({
   const listMax =
     mailWidth > 0 ? clampWidth(mailWidth - MESSAGE_PANE_MIN, listBounds.min, listBounds.max) : listBounds.max
   const listWidth = clampWidth(listWanted, listBounds.min, listMax)
+  const sheetBounds = WIDTH_BOUNDS.sheetWidth
+  const sheetWidth =
+    sheetOverride && sheetOverride.base === preferences.sheetWidth
+      ? sheetOverride.px
+      : preferenceOf(preferences, 'sheetWidth')
 
   return {
     appRef,
@@ -102,6 +108,19 @@ export function usePaneWidths({
       onCommit: (px: number) => {
         setListOverride(null)
         setPreference('listWidth', px)
+      },
+    },
+    // The right sheet takes its own width; when the mail can't spare it, it lies over the reading
+    // area instead of squeezing it, so it needs no clamp here.
+    sheet: {
+      value: sheetWidth,
+      min: sheetBounds.min,
+      max: sheetBounds.max,
+      defaultValue: DEFAULT_PREFERENCES.sheetWidth,
+      onChange: (px: number) => setSheetOverride({ px, base: preferences.sheetWidth }),
+      onCommit: (px: number) => {
+        setSheetOverride(null)
+        setPreference('sheetWidth', px)
       },
     },
   }

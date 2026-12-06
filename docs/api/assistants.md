@@ -6,7 +6,7 @@ accounts and to `read` or `draft`. Its secret, `imapio_ac_` followed by 43 base6
 once; Imapio keeps only its SHA-256.
 
 The Settings routes below are session-authenticated like every Settings route. A connection secret is never
-accepted on them. All answer `404 assistants_off` when the operator turned assistants off for the person
+accepted on them. All answer `404 assistants_off` when the operator turned assistants off
 (`assistants` in the [operator file](../hosting/configuration.md#assistants)).
 
 ## Settings routes

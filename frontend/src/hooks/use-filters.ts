@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useOffline } from '@/context/connection-context'
 import { activateFilters, ApiError, getFilters, putFilters } from '@/lib/api'
 import { t } from '@/i18n'
-import type { FiltersResponse, Rule } from '@/lib/api-types'
+import type { FiltersResponse, Rule } from '@imapio/api/types'
 
 export type FiltersStatus = 'loading' | 'ready' | 'not-configured' | 'unsupported' | 'error'
 

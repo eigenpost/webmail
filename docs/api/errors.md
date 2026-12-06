@@ -2,7 +2,7 @@
 
 Every error body is `{"error": "<code>", "message": "<text>"}`. Some add fields: `field` (the request field a
 validation error is about), `rejected` (`send_rejected`), `signInAt` (`wrong_address`), `id`
-(`contact_exists`). `Retry-After` accompanies every `429`.
+(`contact_exists`), `event` (`event_changed`). `Retry-After` accompanies every `429`.
 
 `message` is for logs and display. Clients branch on `error`; the frontend shows its own translation of the
 code where it has one, else `message`.
@@ -14,6 +14,19 @@ code where it has one, else `message`.
 | `bad_request` | 400 | Malformed path or query parameter (UID, `limit`, cursor, flags, previews, events, search filters), or a malformed body on the message and folder routes |
 | `invalid_request` | 400 | A send, draft, schedule, signature, preference, filter, auto-reply, contact or push body fails validation; usually with `field` |
 | `not_found` | 404 | Folder, message UID, part, Sieve script, schedule, signature or contact does not exist, or the account isn't the caller's. **Only** for these |
+| `mail_server_unavailable` | 503 | The bundled mail server didn't answer an administration call; nothing is known to have changed |
+| `exists` | 409 | A domain, mailbox, address or alias being added is already there |
+| `domain_not_empty` | 409 | Removing a domain that still has mailboxes |
+| `last_administrator` | 409 | Deleting the caller's own mailbox when it is the last administrator's |
+| `confirm_mismatch` | 400 | Deleting a mailbox without its address typed as `confirm` |
+| `host_in_use` | 409 | `PUT admin/settings/adminHosts` names a host the bundled mail server's web server already serves as another site (a handler for that domain that isn't Imapio's, or a whole-domain redirect); carries `field` (`hosts[i]`) and nothing is saved |
+| `webmail_site_missing` | 409 | `PUT admin/settings/adminHosts` adds a host while the bundled mail server's web server has no site for the webmail (the install's `imapio` forward) to copy; carries `field: "hosts"`, the message is "The mail server has no site for the webmail yet, so the admin app can't be added beside it." and nothing is saved |
+| `web_server_refused` | 409 | `PUT admin/settings/adminHosts`: the bundled mail server refused to save its web server's new configuration (it changed meanwhile, or failed its own check); its reason goes to the log only, and nothing is saved |
+| `spare_not_published` | 409 | Rotating a domain's signing key before the spare's DNS record is seen; carries `record` |
+| `signing_key` | 409 | Removing the key that signs a domain's mail |
+| `needs_bundled_server` | 409 | Junk settings for an account on a server other than the bundled one |
+| `import_running` | 409 | Starting an import while another runs ([moving-in.md](moving-in.md)) |
+| `provider_test_failed` | 422 | Saving sign-in provider settings that the provider refuses; `problem` is `client_id`, `secret` or `unreachable` |
 | `unsupported_extension` | 404 | The server lacks a capability the action needs (for example no UIDPLUS for a safe single-message delete, no ManageSieve, live updates turned off). `422` on `PUT .../auto-reply` |
 | `sieve_not_configured` | 404 | The account has no Sieve server |
 | `draft_gone` | 409 | The draft being replaced, or a draft named by `draftUid` with `keepAttachments`, no longer exists |
@@ -51,7 +64,9 @@ Bulk actions answer `200` with one result per target. A failed target's `error` 
 | `too_many_attempts` | 429 | A sign-in, two-factor, forgotten-password or password-check limit is reached; with `Retry-After` |
 | `wrong_address` | 403 | The mailbox's domain signs in at its own address; carries `signInAt` |
 | `administrator_required` | 403 | An administrator route called by someone else |
-| `account_not_allowed` | 403 | Adding a mailbox the add-account lists refuse |
+| `account_not_allowed` | 403 | Adding a mailbox the add-account lists, or the [access rules](access.md), refuse |
+| `external_account_off` | 403 | Adding an account of an external service an administrator turned off for adding; carries `service` |
+| `signin_locks_you_out` | 422 | Saving sign-in lists or [access rules](access.md) that would refuse the administrator saving them; carries `field` |
 | `verification_required` | 403 | An action that needs a `grant` got none or an invalid one |
 | `primary_account_immutable` | 400 | Removing the primary account |
 | `invalid_account` | 422 | Connection details failed the live check, or a secret was sent for a protocol the account has no settings for |
@@ -76,7 +91,7 @@ is an error code there.
 
 | Code | Status | When |
 |---|---|---|
-| `assistants_off` | 404 | The operator turned assistant connections off for this person |
+| `assistants_off` | 404 | The operator turned assistant connections off |
 | `invalid_name` | 400 | A connection name that is empty or over 80 characters after trimming; with `field` |
 | `invalid_permission` | 400 | A permission other than `read` or `draft`; with `field` |
 | `invalid_accounts` | 400 | No account, or one that isn't the person's; with `field` |
@@ -86,6 +101,19 @@ is an error code there.
 The sign-in routes outside `/api/v1` answer in OAuth's own `{error, error_description}` form; see
 [assistants.md](assistants.md#signing-in-from-a-web-assistant). Tool refusals on `/mcp` are listed in
 [mcp.md](mcp.md#refusal-reasons).
+
+## Calendar
+
+| Code | Status | When |
+|---|---|---|
+| `calendar_unavailable` | 502 | The calendar server can't be reached |
+| `event_changed` | 409 | The event changed on the server since it was loaded; carries `event`, the server's copy |
+| `calendar_read_only` | 409 | Writing to a calendar the server keeps read-only |
+| `last_calendar` | 409 | Deleting an account's last writable calendar |
+| `calendar_kept` | 409 | The mail server refuses to delete this calendar |
+| `no_calendar_server` | 409 | Answering an invitation on an account without a calendar server |
+| `invitation_outdated` | 409 | Answering or applying an invitation the calendar already holds a newer version of |
+| `invalid_invitation` | 422 | The message has no invitation, the request doesn't fit its method, or the sender can't change that event |
 
 ## Contacts and push
 
@@ -119,6 +147,13 @@ The fixed messages, by code:
 | `invalid_account` | by its cause: did not respond / sign-in failed / not supported / `Refused by the mail server` |
 | `send_rejected` | `Refused by the mail server`; `rejected` keeps the addresses, each reason `Refused by the mail server` (also in a partly delivered send's `rejected`) |
 | `sieve_not_configured` | `No filter server for this account` |
+| `calendar_read_only` | `This calendar can't be changed` |
+| `last_calendar` | `An account keeps at least one calendar` |
+| `calendar_kept` | `The mail server keeps this calendar` |
+| `event_changed` | `The event changed elsewhere` |
+| `no_calendar_server` | `No calendar server for this account` |
+| `invitation_outdated` | `The calendar holds a newer version` |
+| `invalid_invitation` | `This invitation can't be answered that way` |
 | bulk per-target `error` | `uid_validity_changed: …`, `already_there`, else one of the messages above |
 | `sentCopyError` | `Sent, but not saved to Sent` |
 | any 5xx | generic, as before (`writeJSON`) |
@@ -152,3 +187,4 @@ The sign-in callback redirects with `error=<code>` (to `/login` or `/settings/ac
 |---|---|---|
 | `provider_account` | 400 | A password or connection-settings change on an account that signs in through Google or Microsoft |
 | `no_password` | 400 | A password change, reset or recovery-address route for a user who signs in through Google or Microsoft |
+| `system_mail_failed` | 422 | A test of Imapio's sender didn't go through; `stage` says where: `connect`, `tls`, `auth` or `send`. |

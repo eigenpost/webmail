@@ -173,16 +173,22 @@ destroys the first), so keep editor commands on that ref.
 ## Conversation view
 
 With Settings → Reading → Conversations on (the default), the list shows one row per conversation and the
-pane a stack of message cards; Drafts, Trash and Spam always stay per message, and off is the plain list.
+pane its messages, newest first; Drafts, Trash and Spam always stay per message, and off is the plain list.
 The backend links messages by `Message-ID`, `In-Reply-To` and `References` only (never subjects) in
 `internal/conversation/`, over an in-memory index per account and folder (`api/conversations_handlers.go`:
 the newest 2,000 of the folder and of Sent, grown by 500 as the list pages, updated incrementally, dropped
 after 10 minutes). Servers whose `HEADER.FIELDS` fetch returns nothing (Greenmail) are detected once per
 server with a one-message probe (`imap.ServerQuirks`, shared by the pool's sessions) and read whole
 headers instead, still never bodies. A row's actions expand to its members: moves take the members in the
-folder being read (Sent copies stay), read and flag take all. Cards reuse the message view's pieces
-(`message-content.tsx`, `pane-toolbar.tsx`); a reply's trailing quote hides when its parent is a member
-(`lib/quoted-history.ts`).
+folder being read (Sent copies stay), read and flag take all.
+
+**One layout.** A message read alone is a conversation of one, drawn by the same view
+(`conversation-view.tsx`): every open message is the single message's header, a hairline and its body, with
+no cards or boxes. The newest and the unread start open; the rest are the same header line with a preview
+where the recipients sit, and open in place. Past four messages, those between the second and the last fold
+into one "N earlier messages" line. Each open message has its own Reply, Reply all and Forward, the newest
+at the top; the pane bar acts on the whole conversation. A reply's trailing quote hides when its parent is
+a member (`lib/quoted-history.ts`).
 
 **Dark mode.** HTML whose only colours are a mail app's defaults (`setsColours`: black or grey text, white
 backgrounds, link colours) loses them and draws in the theme; mail with its own
@@ -203,8 +209,12 @@ only writes it. It's one marked block (`# imapio:auto-reply`, `internal/sieve/au
 account's active script: the script routes hide it from the editor, re-insert it on save and move it on
 activate, and off keeps the text under `if false`. Markers count only outside quoted strings. The mail
 screen's line (`auto-reply-notice.tsx`) only reminds: Settings opens the section, Dismiss hides it until a
-refresh. Dev mail arrives in Greenmail, so a dev auto-reply never fires; `make test-integration` delivers
-over Dovecot's LMTP and counts replies in Mailpit. The API is in
+refresh. Dev mail for Greenmail's test user never runs Sieve; the dev mox mailbox (mox@localhost) does: its
+ManageSieve is on mox:4190 and mail sent to mox:1025 is filtered and answered, the reply landing back in its
+own inbox (mox's local mode delivers everything locally). `make test-integration` runs the same cases on
+Dovecot (LMTP in, replies counted in Mailpit) and on mox (SMTP in, replies read over IMAP). The bundled
+server offers filters and auto-reply only when the operator file's `bundled.sieve` names its ManageSieve;
+the install's mox enables it. The API is in
 [api/filters-and-auto-reply.md](api/filters-and-auto-reply.md).
 
 Spam and Not spam are bulk actions (keywords where allowed, then a move); the junk-role folder shows as
@@ -446,9 +456,8 @@ Traps:
 - **Mail addresses carry no account.** `/mail/<folder>[/<uid>]` (`lib/mail-route.ts`). The account is the
   tab's: `lib/tab-account.ts` keeps it in `sessionStorage` (inherited by tabs opened from this one) and the
   device's last-used in `localStorage`. `MailEntry` in `App.tsx` is the one place that fetches the account
-  list, rewrites old-style addresses (`/mail/<accountId>/…`, recognised only when the segment is one of the
-  person's account ids) and settles the tab's account before `Mailbox` renders; `Mailbox` only ever sees
-  the new form. UIDVALIDITY isn't in the address: the open message's is remembered per tab, so a reload of
+  list; it replaces a uid that isn't a number with the folder's address and settles the tab's account
+  before `Mailbox` renders. UIDVALIDITY isn't in the address: the open message's is remembered per tab, so a reload of
   a live tab still catches a rebuilt folder.
 - **Switching accounts** goes through the session's `setActiveAccountId`, which also remembers it.
   Notifications for another account switch the tab first.

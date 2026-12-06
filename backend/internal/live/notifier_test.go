@@ -39,24 +39,37 @@ func (s *choicesSource) set(c NotifyChoices) {
 }
 
 // notifyServerFolders is alice's mailbox: an Inbox with two unread
-// messages, a Spam folder, Gmail's All mail, and an ordinary folder.
+// messages, the first <a@example.com> in a conversation she muted, a Spam
+// folder, Gmail's All mail, the bundled server's Rejects and DMARC report
+// folder, and an ordinary folder.
 func notifyServerFolders() []imaptest.Folder {
 	return []imaptest.Folder{
 		folder("INBOX", 7,
-			imaptest.Message{UID: 1, From: []string{"Bob <bob@example.net>"}, Subject: "one", Body: "a"},
+			imaptest.Message{UID: 1, From: []string{"Bob <bob@example.net>"}, Subject: "one", MessageID: "a@example.com", Flags: []string{"$Muted"}, Body: "a"},
 			imaptest.Message{UID: 2, From: []string{"Bob <bob@example.net>"}, Subject: "two", Body: "b"}),
 		{Name: "Spam", Delimiter: "/", Attributes: []string{`\Junk`}, UIDValidity: 8, RealFetch: true},
 		{Name: "All Mail", Delimiter: "/", Attributes: []string{`\All`}, UIDValidity: 9, RealFetch: true},
 		folder("Work", 10),
+		folder("Rejects", 11),
+		folder("DMARC", 12),
 	}
+}
+
+// quietRejects names acct-1's Rejects and DMARC report folder as quiet, as
+// the bundled server's lookup does.
+func quietRejects(_ context.Context, _, accountID string) ([]string, error) {
+	if accountID == "acct-1" {
+		return []string{"DMARC", "Rejects"}, nil
+	}
+	return nil, nil
 }
 
 // newNotifyEnv is a hub serving notification streams from src, on a fake
 // server whose STATUS reports the live UIDNEXT, with rounds every 30 ms and
-// testBurst as the burst window.
+// testBurst as the burst window. acct-1's Rejects and DMARC are quiet.
 func newNotifyEnv(t *testing.T, src *choicesSource) *env {
 	t.Helper()
-	e := newEnvWith(t, pool.Config{}, []HubOption{WithNotifySource(src.get)},
+	e := newEnvWith(t, pool.Config{}, []HubOption{WithNotifySource(src.get), WithQuietFolders(quietRejects)},
 		imaptest.WithFolders(notifyServerFolders()), imaptest.WithLiveStatusUIDNext())
 	e.hub.notifyEvery = 30 * time.Millisecond
 	e.hub.notifyBurst = testBurst
@@ -140,10 +153,27 @@ func TestNotifier_Vectors(t *testing.T) {
 			wantCounts: map[folderKey]uint32{{"acct-1", "INBOX"}: 2},
 		},
 		{
+			name: "a reply to a muted conversation", chosen: []string{"INBOX"}, to: "INBOX",
+			msgs:       []imaptest.Message{{From: []string{"Bob <bob@example.net>"}, Subject: "Re: one", Body: "In-Reply-To: <a@example.com>\r\nSubject: Re: one\r\n\r\nx"}},
+			wantCounts: map[folderKey]uint32{{"acct-1", "INBOX"}: 2},
+		},
+		{
 			name: "spam", chosen: []string{"INBOX", "Work", "Spam"}, to: "Spam",
 			msgs:       []imaptest.Message{bob("offer")},
 			wantCounts: map[folderKey]uint32{{"acct-1", "INBOX"}: 2, {"acct-1", "Work"}: 0},
 			neverRead:  "Spam",
+		},
+		{
+			name: "rejects on the bundled server", chosen: []string{"INBOX", "Work", "Rejects"}, to: "Rejects",
+			msgs:       []imaptest.Message{bob("refused")},
+			wantCounts: map[folderKey]uint32{{"acct-1", "INBOX"}: 2, {"acct-1", "Work"}: 0},
+			neverRead:  "Rejects",
+		},
+		{
+			name: "reports on the bundled server", chosen: []string{"INBOX", "Work", "DMARC"}, to: "DMARC",
+			msgs:       []imaptest.Message{bob("report")},
+			wantCounts: map[folderKey]uint32{{"acct-1", "INBOX"}: 2, {"acct-1", "Work"}: 0},
+			neverRead:  "DMARC",
 		},
 		{
 			name: "all mail chosen", chosen: []string{"INBOX", "Work", "All Mail"}, to: "All Mail",

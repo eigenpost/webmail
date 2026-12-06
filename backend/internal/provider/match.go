@@ -71,6 +71,12 @@ func (m Matcher) Match(ctx context.Context, email string) (string, error) {
 		return "", nil
 	}
 	_, domain, _ := strings.Cut(addr, "@")
+	return m.MatchDomain(ctx, domain)
+}
+
+// MatchDomain is Match for a whole domain (lower case): the provider its
+// mail is at, "" when unrecognised or named by a `servers` entry.
+func (m Matcher) MatchDomain(ctx context.Context, domain string) (string, error) {
 	if m.Config != nil {
 		if s, ok := m.Config.ServerFor(domain); ok && !s.IsDefault {
 			return "", nil
@@ -78,6 +84,7 @@ func (m Matcher) Match(ctx context.Context, email string) (string, error) {
 	}
 	name := KnownDomain(domain)
 	if name == "" && m.Resolver != nil {
+		var err error
 		name, err = m.byMX(ctx, domain)
 		if err != nil {
 			return "", err

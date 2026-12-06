@@ -99,6 +99,10 @@ func (s *Session) ListFolders(ctx context.Context) (folders []Folder, subscripti
 		folders = append(folders, f)
 	}
 
+	if err := s.fillKeywords(ctx, folders); err != nil {
+		return nil, false, fmt.Errorf("imap: list folders: %w", err)
+	}
+
 	s.logger().Debug("imap: listed folders", "accountID", s.AccountID, "count", len(folders), "subscriptionKnown", subscriptionKnown)
 
 	return folders, subscriptionKnown, nil

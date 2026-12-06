@@ -24,6 +24,9 @@ Commands:
   show                          print the access lists and server domains
   domain-add <domain>           add a domain to signin.allow
   domain-remove <domain>        remove a domain from signin.allow
+  server-remove <domain>        remove a domain from the servers entries, and an
+                                entry left with no domain, so the domain goes to
+                                the bundled mail server
   allow <signin|addAccount> <entry>
   block <signin|addAccount> <entry>
   unlist <signin|addAccount> <entry>
@@ -117,6 +120,8 @@ type editOp struct {
 	add    string // "allow" or "block"; empty for a removal
 	remove []string
 	entry  string // lower-cased, validated
+	// server is a domain to remove from the servers entries instead.
+	server string
 }
 
 // parseOp validates the command and its operands. It returns nil for show.
@@ -145,6 +150,18 @@ func parseOp(cmd string, operands []string) (*editOp, error) {
 			op.remove = []string{"allow"}
 		}
 		return op, nil
+	case "server-remove":
+		if len(operands) != 1 {
+			return nil, usagef("%s takes one domain", cmd)
+		}
+		p, err := ParsePattern(operands[0])
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(p.String(), "@") {
+			return nil, fmt.Errorf("%q is an address, not a domain", operands[0])
+		}
+		return &editOp{server: p.String()}, nil
 	case "allow", "block", "unlist":
 		if len(operands) != 2 {
 			return nil, usagef("%s takes a list (signin or addAccount) and an entry", cmd)
@@ -282,6 +299,16 @@ func runEdit(path string, op *editOp, w, warn io.Writer) error {
 	case before.SignInRestricted() && !after.SignInRestricted():
 		fmt.Fprintln(w, "Sign-in is now open to any address.")
 	}
+	if op.server != "" {
+		// A wildcard entry can still take the domain.
+		for i, e := range after.servers {
+			for _, p := range e.domains {
+				if p.matchDomain(op.server) {
+					fmt.Fprintf(w, "%s still matches %s in servers[%d].\n", op.server, p, i)
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -308,6 +335,14 @@ func edit(data []byte, op *editOp) (out []byte, msg string, changed bool, err er
 	}
 
 	where := op.list + "." + op.add
+	if op.server != "" {
+		msg, changed, err := removeServerDomain(root, op.server)
+		if err != nil || !changed {
+			return nil, msg, false, err
+		}
+		out, err := encode(data, prefix, &doc)
+		return out, msg, true, err
+	}
 	if op.add != "" {
 		listNode, err := mappingValue(root, op.list, true)
 		if err != nil {
@@ -360,18 +395,83 @@ func edit(data []byte, op *editOp) (out []byte, msg string, changed bool, err er
 		}
 		msg = fmt.Sprintf("Removed %s from %s.", op.entry, strings.Join(from, " and "))
 	}
+	out, err = encode(data, prefix, &doc)
+	return out, msg, err == nil, err
+}
 
+// encode writes doc back as the file's text: prefix, then the document with
+// the original's blank lines between top-level keys.
+func encode(data, prefix []byte, doc *yaml.Node) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return nil, "", false, err
+	if err := enc.Encode(doc); err != nil {
+		return nil, err
 	}
 	if err := enc.Close(); err != nil {
-		return nil, "", false, err
+		return nil, err
 	}
-	encoded := restoreBlankLines(data, root, buf.Bytes())
-	return append(prefix, encoded...), msg, true, nil
+	encoded := restoreBlankLines(data, doc.Content[0], buf.Bytes())
+	return append(prefix, encoded...), nil
+}
+
+// removeServerDomain takes domain out of every servers entry's domains and
+// drops an entry left with none. The message names each entry by its
+// position in the file and its IMAP host.
+func removeServerDomain(root *yaml.Node, domain string) (msg string, changed bool, err error) {
+	notThere := fmt.Sprintf("%s is not in any servers entry.", domain)
+	servers, err := sequenceValue(root, "servers", "servers", false)
+	if err != nil || servers == nil {
+		return notThere, false, err
+	}
+	var lines []string
+	kept := servers.Content[:0:0]
+	for i, entry := range servers.Content {
+		if entry.Kind != yaml.MappingNode {
+			return "", false, fmt.Errorf("servers[%d] (line %d) is not a mapping (key: value)", i, entry.Line)
+		}
+		domains, err := sequenceValue(entry, fmt.Sprintf("servers[%d].domains", i), "domains", false)
+		if err != nil {
+			return "", false, err
+		}
+		if domains == nil || indexOf(domains, domain) < 0 {
+			kept = append(kept, entry)
+			continue
+		}
+		left := domains.Content[:0:0]
+		for _, n := range domains.Content {
+			if !sameEntry(n, domain) {
+				left = append(left, n)
+			}
+		}
+		name := fmt.Sprintf("servers[%d]%s", i, imapHostOf(entry))
+		if len(left) == 0 {
+			lines = append(lines, fmt.Sprintf("Removed %s: %s was its only domain.", name, domain))
+			continue
+		}
+		domains.Content = left
+		kept = append(kept, entry)
+		lines = append(lines, fmt.Sprintf("Removed %s from %s.", domain, name))
+	}
+	if len(lines) == 0 {
+		return notThere, false, nil
+	}
+	servers.Content = kept
+	return strings.Join(lines, "\n"), true, nil
+}
+
+// imapHostOf is " (imap <host>)" for an entry that names its IMAP host.
+func imapHostOf(entry *yaml.Node) string {
+	imap, err := mappingValue(entry, "imap", false)
+	if err != nil || imap == nil {
+		return ""
+	}
+	for i := 0; i+1 < len(imap.Content); i += 2 {
+		if imap.Content[i].Value == "host" && imap.Content[i+1].Kind == yaml.ScalarNode {
+			return " (imap " + imap.Content[i+1].Value + ")"
+		}
+	}
+	return ""
 }
 
 // mappingValue returns the mapping under key in m. A missing or null value is

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import QRCode from 'qrcode'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
+import { Button } from '@imapio/ui/components/button'
+import { Input } from '@imapio/ui/components/input'
+import { Label } from '@imapio/ui/components/label'
+import { Notice } from '@imapio/ui/components/notice'
 import { VerifyDialog, type VerifiedStep } from '@/components/verify-dialog'
-import { useNotify } from '@/context/notify-context'
+import { SignInsSection } from '@/components/sign-ins-section'
+import { useNotify } from '@imapio/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import {
@@ -20,11 +21,11 @@ import {
   verifyTwoFactor,
   type PasswordStatus,
 } from '@/lib/api'
-import { formatMessageDate } from '@/lib/format-date'
-import { accountProvider } from '@/lib/provider-sign-in'
+import { formatMessageDate } from '@imapio/i18n/format-date'
+import { accountProvider } from '@/lib/provider-features'
 import { useClock } from '@/hooks/use-clock'
 import { t as translate, useT } from '@/i18n'
-import { Unavailable, UnavailableIf } from '@/components/unavailable'
+import { Unavailable, UnavailableIf } from '@imapio/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 
 interface RowProps {
@@ -95,6 +96,7 @@ export function SecuritySettings() {
         )}
         <TwoFactorRow />
       </ul>
+      <SignInsSection />
     </div>
   )
 }

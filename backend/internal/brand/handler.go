@@ -16,31 +16,34 @@ import (
 	"github.com/imapio/webmail/backend/internal/i18n"
 )
 
-// apply is shared with the app, which calls it again once it knows who signed in. Nulls fall back
-// to the default look. A file rather than inline because the page's policy allows only scripts
+// apply is shared with the app, which calls it again once it knows who signed in. It writes each
+// mode's colours under that mode's selector, and the tab shows the brand's favicon, else its app
+// icon, never the wide logo. Nulls fall back to the default look. A file rather than inline because the page's policy allows only scripts
 // from Imapio.
 const apply = `window.imapioApplyBrand=function(b){
 var id='imapio-brand-style',s=document.getElementById(id);
 if(s)s.remove();
 var block=function(sel,o){var v='';for(var k in o)if(o[k])v+='--'+k+':'+o[k]+';';return v?sel+'{'+v+'}':''};
-var l=b&&b.light||{},d=b&&b.dark||{},t=b&&b.surfaces||{},h=t.highlight,tint=h&&'color-mix(in oklch,'+h+' 12%,transparent)';
-var css=b?block(':root:not(.dark)',{brand:l.brand,'brand-foreground':l.foreground,'brand-text':l.text})
-+block('.dark.dark',{brand:d.brand,'brand-foreground':d.foreground,'brand-text':d.text,background:t.background,card:t.card,popover:t.card,sidebar:t.sidebar,
+var mode=function(p,t,f){t=t||{};var h=t.highlight,tint=h&&'color-mix(in oklch,'+h+' 12%,transparent)';p=p||{};
+return{brand:p.brand,'brand-foreground':p.foreground,'brand-text':p.text,background:t.background,card:t.card,popover:t.card,sidebar:t.sidebar,
 secondary:t.muted,muted:t.muted,accent:t.muted,ring:h,'sidebar-accent':tint,'sidebar-accent-foreground':t.foreground,selection:tint,'selection-bar':h,
 foreground:t.foreground,'card-foreground':t.foreground,'popover-foreground':t.foreground,'secondary-foreground':t.foreground,'accent-foreground':t.foreground,
-'muted-foreground':t.mutedForeground,'sidebar-foreground':t.sidebarForeground,border:t.border,'sidebar-border':t.border,input:t.input})
+'muted-foreground':t.mutedForeground,'sidebar-foreground':t.sidebarForeground,border:t.border,'sidebar-border':t.border,input:t.input,'logo-background':t.logoBackground||f}};
+var css=b?block(':root:not(.dark)',mode(b.light,b.surfacesLight))+block('.dark.dark',mode(b.dark,b.surfaces,(b.surfacesLight||{}).logoBackground))
 +block(':root:root',{radius:b.radius}):'';
 if(css){s=document.createElement('style');s.id=id;s.textContent=css;document.head.appendChild(s)}
 var icon=document.querySelector('link[rel="icon"]');
-if(icon){var logo=b&&b.logoUrl;icon.type=logo?'':'image/svg+xml';icon.href=logo||'/favicon.svg'}
+if(icon){var mark=b&&(b.faviconUrl||b.iconUrl);icon.type=mark?'':'image/svg+xml';icon.href=mark||'/favicon.svg'}
 document.title=b?b.name:'Imapio';
 window.imapioBrand=b};
 `
 
-// load shows the address's own brand whenever it has one, whoever signed in. Only an address
-// without one shows the brand its last sign-in stored, which the browser keeps per address.
-const load = `(function(){var b=window.imapioHostBrand;
-if(b==null)try{var k=localStorage.getItem('imapio-brand');if(k)b=JSON.parse(k)}catch(e){b=null}
+// load shows the brand the last sign-in at this address stored, which is the person's own or
+// their domain's and so more specific than the address's; without one, the address's brand. The
+// browser keeps the stored brand per address, and the app changes it, never this script.
+const load = `(function(){var b=null;
+try{var k=localStorage.getItem('imapio-brand');if(k)b=JSON.parse(k)}catch(e){b=null}
+if(b==null)b=window.imapioHostBrand;
 window.imapioApplyBrand(b)})();
 `
 
@@ -117,10 +120,20 @@ func manifestFor(b *config.Brand) manifest {
 	return m
 }
 
+// Source is where the served brands come from: the operator file
+// (*config.Config, in tests), or the Store, which the server uses. Before
+// sign-in only the host is known, so these pages follow the host's brand.
+type Source interface {
+	BrandForHost(host string) *config.Brand
+	BrandLogo(hash string) (data []byte, contentType string, ok bool)
+	BrandIcon(hash string) ([]byte, bool)
+	BrandFavicon(hash string) (data []byte, contentType string, ok bool)
+}
+
 // Handler serves GET /brand.js, GET /brand/logo/{hash}, GET /manifest.webmanifest, GET
 // /brand/icon/{hash} and GET /apple-touch-icon.png. webDir is the built frontend, whose
 // icons/apple-touch-icon.png an address without a brand icon gets; "" when there is none.
-func Handler(cfg *config.Config, webDir string) http.Handler {
+func Handler(cfg Source, webDir string) http.Handler {
 	mux := http.NewServeMux()
 	shipped := i18n.Shipped()
 	rtl := []string{}
@@ -157,12 +170,11 @@ func Handler(cfg *config.Config, webDir string) http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		// Not no-cache: a proxy that caches by file extension turns that into hours in the
-		// browser, and a brand must change on restart.
+		// browser, and a brand must change as soon as it is saved.
 		w.Header().Set("Cache-Control", "no-store")
 		fmt.Fprintf(w, "window.imapioHostLanguage=%s;\n%swindow.imapioHostBrand=%s;\n%s%s", hostLanguage, setLanguage, host, apply, load)
 	})
-	mux.HandleFunc("GET /brand/logo/{hash}", func(w http.ResponseWriter, r *http.Request) {
-		data, contentType, ok := cfg.BrandLogo(r.PathValue("hash"))
+	serveImage := func(w http.ResponseWriter, r *http.Request, data []byte, contentType string, ok bool) {
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -175,6 +187,14 @@ func Handler(cfg *config.Config, webDir string) http.Handler {
 		if _, err := w.Write(data); err != nil {
 			return
 		}
+	}
+	mux.HandleFunc("GET /brand/logo/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		data, contentType, ok := cfg.BrandLogo(r.PathValue("hash"))
+		serveImage(w, r, data, contentType, ok)
+	})
+	mux.HandleFunc("GET /brand/favicon/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		data, contentType, ok := cfg.BrandFavicon(r.PathValue("hash"))
+		serveImage(w, r, data, contentType, ok)
 	})
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 		body, err := json.Marshal(manifestFor(cfg.BrandForHost(r.Host)))

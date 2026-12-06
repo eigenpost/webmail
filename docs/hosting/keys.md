@@ -2,14 +2,16 @@
 
 Mailbox passwords, two-factor secrets and the Web Push key are stored sealed by the keys in
 `keys/keyset.json`. Each value is bound to its own database row, so a value copied elsewhere doesn't
-open. The newest key, the primary, seals; older keys still open what they sealed. The backend refuses
-to start without the file.
+open. The newest key, the primary, seals; older keys still open what they sealed. When the file
+doesn't exist, the backend makes it on its first start, as `init` below does, and logs that it did.
 
 **Back the keyset up with the database.** A database without its keyset can't open any stored
 password or two-factor secret: everyone would have to enter their passwords again.
 
-The `keys` tool is the only service that may write the file; the backend mounts it read-only. Its
-output carries key ids and counts, never a key or a value.
+The admin app shows the keys under Settings and rotates them there: a new primary that seals from
+then on, with no restart, and every stored value re-sealed in the background. That writes the file, so
+the backend needs the `keys` folder writable. The `keys` tool below does the same from the command
+line. Its output carries key ids and counts, never a key or a value.
 
 | Task | Command |
 |---|---|

@@ -31,7 +31,6 @@
   "reading.header.from": "Kimden",
   "reading.header.to": "Kime",
   "reading.header.cc": "Bilgi",
-  "reading.header.collapse": "Daralt",
   "reading.content.frameTitle": "İleti içeriği",
   "reading.content.remoteHidden": "Uzak görseller gizlendi.",
   "reading.content.loadImages": "Görselleri yükle",
@@ -90,10 +89,6 @@
   "reading.messageView.deleteForever": "Kalıcı olarak sil",
   "reading.conversationView.expandAll": "Tümünü genişlet",
   "reading.conversationView.collapseAll": "Tümünü daralt",
-  "reading.conversationView.showEarlier_one": "Önceki {{count}} iletiyi göster",
-  "reading.conversationView.showEarlier_other": "Önceki {{count}} iletiyi göster",
-  "reading.conversationView.more_one": "{{count}} tane daha",
-  "reading.conversationView.more_other": "{{count}} tane daha",
   "reading.conversationView.notRestored_one": "{{count}} ileti geri yüklenmedi",
   "reading.conversationView.notRestored_other": "{{count}} ileti geri yüklenmedi",
   "reading.conversationView.unread": "Okunmadı",
@@ -112,5 +107,13 @@
   "reading.scheduled.edit": "Düzenle",
   "reading.scheduled.cancel": "Zamanlamayı iptal et",
   "reading.scheduled.movedToDrafts": "Taslaklar’a taşındı",
-  "reading.actions.filterLike": "Buna benzer postaları filtrele"
+  "reading.actions.filterLike": "Buna benzer postaları filtrele",
+  "reading.conversationView.earlierMessages_one": "{{count}} önceki ileti",
+  "reading.conversationView.earlierMessages_other": "{{count}} önceki ileti",
+  "reading.conversationView.earlier_one": "önceki ileti",
+  "reading.conversationView.earlier_other": "önceki iletiler",
+  "reading.folder.rejects": "Reddedilenler",
+  "reading.actions.mute": "Sessize al",
+  "reading.actions.unmute": "Sessizden çıkar",
+  "reading.conversationView.muted": "Sessize alındı"
 }

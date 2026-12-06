@@ -25,14 +25,8 @@ vi.mock('@/components/notification-settings-section', () => ({
 vi.mock('@/components/security-settings', () => ({
   SecuritySettings: () => <div>Security section content</div>,
 }))
-vi.mock('@/components/invitations-section', () => ({
-  InvitationsSection: () => <div>Invitations section content</div>,
-}))
 vi.mock('@/components/trusted-senders-section', () => ({
   TrustedSendersSection: () => <div>Trusted senders section content</div>,
-}))
-vi.mock('@/components/account-recovery-section', () => ({
-  AccountRecoverySection: () => <div>Recovery section content</div>,
 }))
 vi.mock('@/hooks/use-session', () => ({
   useSession: vi.fn(),
@@ -122,7 +116,8 @@ describe('SettingsView', () => {
     expect(screen.queryByRole('link', { name: 'Recovery' })).not.toBeInTheDocument()
   })
 
-  it('shows and switches to the Recovery tab for an administrator', () => {
+  // Administration is the admin app's, on its own host.
+  it('has no Recovery tab for an administrator either', () => {
     mockedUseSession.mockReturnValue(
       makeSessionResult({
         session: { status: 'authenticated', userId: 'user-1', isAdministrator: true, twoFactorEnabled: false },
@@ -130,9 +125,8 @@ describe('SettingsView', () => {
     )
 
     renderSettingsView()
-    fireEvent.click(screen.getByRole('link', { name: 'Recovery' }))
 
-    expect(screen.getByText('Recovery section content')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Recovery' })).not.toBeInTheDocument()
   })
 
   it('links back to the mailbox root', () => {
@@ -216,8 +210,10 @@ describe('SettingsView routes', () => {
       'Signatures',
       'Auto-reply',
       'Filters',
+      'Junk',
       'Folders',
       'Notifications',
+      'Calendar',
       'Contacts',
       'Trusted senders',
       'Security',
@@ -254,25 +250,6 @@ describe('SettingsView routes', () => {
 
     expect(screen.getByTestId('location')).toHaveTextContent('/settings/appearance')
     expect(screen.getByText('Appearance section content')).toBeInTheDocument()
-  })
-
-  it('redirects Recovery to Appearance for a non-administrator', () => {
-    renderAt('/settings/recovery')
-
-    expect(screen.getByTestId('location')).toHaveTextContent('/settings/appearance')
-    expect(screen.queryByText('Recovery section content')).not.toBeInTheDocument()
-  })
-
-  it('shows Recovery at its URL for an administrator', () => {
-    mockedUseSession.mockReturnValue(
-      makeSessionResult({
-        session: { status: 'authenticated', userId: 'user-1', isAdministrator: true, twoFactorEnabled: false },
-      }),
-    )
-    renderAt('/settings/recovery')
-
-    expect(screen.getByTestId('location')).toHaveTextContent('/settings/recovery')
-    expect(screen.getByText('Recovery section content')).toBeInTheDocument()
   })
 
   it('shows Accounts for /settings/accounts/:accountId', () => {

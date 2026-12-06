@@ -5,15 +5,7 @@
  * and search but not the account: that is the tab's (see `tab-account.ts`), so a shared or bookmarked
  * address carries no account identifier.
  */
-import type { SearchFilters, SearchScope } from '@/lib/api-types'
-
-/**
- * Where to go after signing in: `returnTo` when it is a path on this site, else `/`.
- * `//host` and `/\\host` start with a slash, but browsers read them as another site.
- */
-export function safeReturnTo(returnTo: string | null): string {
-  return returnTo !== null && /^\/(?![/\\])/.test(returnTo) ? returnTo : '/'
-}
+import type { SearchFilters, SearchScope } from '@imapio/api/types'
 
 export interface MailSearch {
   query: string
@@ -26,9 +18,7 @@ export interface MailRoute extends MailSearch {
   folder: string
   /** The open message, or `null` for the folder alone. */
   uid: number | null
-  /** Set only by an old address that named the account: the account it named. */
-  accountId?: string
-  /** The address to replace this one with: set for an old address and for a uid that isn't one. */
+  /** The address to replace this one with: set for a uid that isn't one. */
   rewriteTo?: string
 }
 
@@ -186,27 +176,15 @@ export function mailPath(folder: string, uid: number | null = null, search: Mail
 }
 
 /**
- * The mailbox route in `pathname` + `search`, or `null` when it isn't one (`/mail` alone included, which
- * the caller sends to INBOX). `accountIds` are the person's accounts: a first segment that is one of them is
- * an old address that named the account, `/mail/<accountId>[/<folder>[/<uid>]]`. Matching only real ids
- * keeps a folder whose name happens to look like an id readable. `v` is ignored: the message is found by
- * its UID within the folder.
+ * The mailbox route in `pathname` + `search`, or `null` when it isn't one (`/mail` alone included). `v`
+ * is ignored: the message is found by its UID within the folder.
  */
-export function parseMailRoute(pathname: string, search: string, accountIds: string[]): MailRoute | null {
+export function parseMailRoute(pathname: string, search: string): MailRoute | null {
   const segments = pathname.split('/')
   if (segments[0] !== '' || segments[1] !== 'mail') return null
   // A trailing slash ends the address; it isn't an empty last segment.
   const rest = segments.slice(2)
   if (rest.length > 0 && rest[rest.length - 1] === '') rest.pop()
-
-  let accountId: string | undefined
-  const first = rest[0] === undefined ? null : decodeSegment(rest[0])
-  if (first !== null && accountIds.includes(first)) {
-    accountId = first
-    rest.shift()
-    // The old `/mail/<accountId>` opened that account's INBOX.
-    if (rest.length === 0) rest.push('INBOX')
-  }
   if (rest.length === 0 || rest.length > 2) return null
 
   const folder = decodeSegment(rest[0])
@@ -215,9 +193,6 @@ export function parseMailRoute(pathname: string, search: string, accountIds: str
   const uid = uidSegment === undefined ? null : positiveInt(uidSegment)
   const route: MailRoute = { folder, uid, ...searchOf(search) }
   // A uid that isn't one shows the folder, and the address says so.
-  if (accountId !== undefined || (uidSegment !== undefined && uid === null)) {
-    route.rewriteTo = mailPath(folder, uid, route)
-  }
-  if (accountId !== undefined) route.accountId = accountId
+  if (uidSegment !== undefined && uid === null) route.rewriteTo = mailPath(folder, null, route)
   return route
 }

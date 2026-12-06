@@ -2,12 +2,13 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { Fragment, type ComponentType, type ReactNode } from 'react'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
-import { SidebarProvider } from '@/components/ui/sidebar'
+import { SidebarProvider } from '@imapio/ui/components/sidebar'
 import { ApiError } from '@/lib/api'
 import { PreferencesContext } from '@/context/preferences-context'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@imapio/api/types'
+import { markServerFolders } from '@/lib/folder-role'
 
 // FolderList's rows are SidebarMenuButtons, which require the sidebar context they
 // get from app-sidebar.tsx in the real app.
@@ -320,5 +321,37 @@ describe('FolderList right-click menu', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Rename folder' })
     expect(within(dialog).getByRole('textbox')).toHaveValue('Projects')
+  })
+
+  describe("the bundled server's folders", () => {
+    const f = (name: string, unseen: number, attributes: string[] = []): Folder => ({
+      name,
+      delimiter: '/',
+      attributes,
+      unseen,
+      exists: 10,
+      uidValidity: 1,
+      uidNext: 1,
+    })
+    const special = { trash: 'Trash', archive: null, rejects: 'Rejects', reports: ['DMARC'] }
+    const serverFolders = markServerFolders(
+      [f('INBOX', 1), f('Bulk', 0, ['\\Junk']), f('Rejects', 4), f('Projects', 3), f('DMARC', 6)],
+      special,
+    )
+
+    it('never lists Rejects, and shows report folders without a count', () => {
+      renderFolderList({ folders: serverFolders })
+
+      expect(screen.queryByRole('button', { name: /Rejects|Refused/ })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'DMARC' })).toBeInTheDocument()
+      expect(screen.queryByText('6')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Projects, 3 unread' })).toBeInTheDocument()
+    })
+
+    it('marks Spam as current while Refused is open', () => {
+      renderFolderList({ folders: serverFolders, selectedFolder: 'Rejects' })
+
+      expect(screen.getByRole('button', { name: 'Spam' })).toHaveAttribute('aria-current', 'true')
+    })
   })
 })

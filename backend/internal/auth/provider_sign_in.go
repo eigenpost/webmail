@@ -102,7 +102,7 @@ func (s *service) ProviderSignIn(ctx context.Context, p ProviderLogin) (LoginRes
 		return LoginResult{}, ErrInvalidCredentials
 	}
 	// As at a password sign-in: the limit, then where the address may sign
-	// in, then the lists, all before the mail server is asked. The attempt
+	// in, then the rules, all before the mail server is asked. The attempt
 	// counts as a failure unless handed back.
 	attempt, wait, ok := s.signInLimit.Acquire(addressKey(addr), ip)
 	if !ok {
@@ -128,11 +128,11 @@ func (s *service) ProviderSignIn(ctx context.Context, p ProviderLogin) (LoginRes
 	return s.finishSignIn(ctx, user)
 }
 
-// providerSignIn is ProviderSignIn after the limit: the lists, the proof,
+// providerSignIn is ProviderSignIn after the limit: the rules, the proof,
 // then the User, created the first time.
 func (s *service) providerSignIn(ctx context.Context, p ProviderLogin, addr string) (User, error) {
-	if !s.signInAllowed(addr) {
-		slog.Default().InfoContext(ctx, "auth: provider sign-in refused: the sign-in lists do not allow the address", "domain", domainOf(addr))
+	if !s.signInAllowed(ctx, addr, p.Kind) {
+		slog.Default().InfoContext(ctx, "auth: provider sign-in refused: the rules do not let the address sign in", "domain", domainOf(addr))
 		return User{}, ErrInvalidCredentials
 	}
 	user, err := s.store.FindUserBySignInAddress(ctx, addr)
@@ -224,9 +224,8 @@ func (s *service) AddProviderAccount(ctx context.Context, userID string, p Provi
 	if err != nil {
 		return AccountSummary{}, ErrInvalidCredentials
 	}
-	if !s.addAccountAllowed(addr) {
-		slog.Default().InfoContext(ctx, "auth: add account refused: the add-account lists do not allow the address", "domain", domainOf(addr))
-		return AccountSummary{}, ErrAccountNotAllowed
+	if err := s.addRefused(ctx, userID, addr, p.Kind); err != nil {
+		return AccountSummary{}, err
 	}
 	user, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
@@ -260,7 +259,7 @@ func (s *service) AddProviderAccount(ctx context.Context, userID string, p Provi
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: add provider account: %w", err)
 	}
-	return toAccountSummary(created), nil
+	return s.toAccountSummary(created), nil
 }
 
 // accountAddress is the address an account is for: the User's sign-in
@@ -333,7 +332,7 @@ func (s *service) RenewProviderAccount(ctx context.Context, userID, accountID st
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: renew provider account: %w", err)
 	}
-	return toAccountSummary(updated), nil
+	return s.toAccountSummary(updated), nil
 }
 
 func hostEqual(a, b string) bool {

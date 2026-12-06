@@ -40,7 +40,7 @@ type PasswordReset struct {
 
 // PasswordResetAvailable implements Service.PasswordResetAvailable.
 func (s *service) PasswordResetAvailable() bool {
-	return s.mailer != nil && s.findMailAdmin != nil
+	return s.mailOn() && (s.findMailAdmin != nil || s.findBundled != nil)
 }
 
 // RequestPasswordReset implements Service.RequestPasswordReset.
@@ -135,8 +135,8 @@ func (s *service) resetTarget(ctx context.Context, user User) (MailAccount, stri
 	switch {
 	case user.IsAdministrator:
 		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("an Imapio administrator"))
-	case !s.signInAllowed(subject):
-		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the sign-in lists refuse the address"))
+	case !s.signInAllowed(ctx, subject, ""):
+		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the rules refuse the address sign-in"))
 	case admin == nil:
 		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("no way to change passwords on this mail server"))
 	}

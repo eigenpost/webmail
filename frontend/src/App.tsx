@@ -6,19 +6,18 @@ import {
   Routes,
   useLocation,
   useNavigate,
-  useParams,
   useSearchParams,
 } from 'react-router'
 import { ConnectionBanner } from '@/components/connection-banner'
-import { LoginScreen } from '@/components/login-screen'
-import { NotifyProvider } from '@/components/notice-host'
+import { LoginScreen } from '@imapio/session/login-screen'
+import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { Notifier } from '@/components/notifier'
 import { AcceptInvitationScreen } from '@/components/accept-invitation-screen'
 import { AssistantConsentScreen } from '@/components/assistant-consent-screen'
 import { ConfirmRecoveryScreen } from '@/components/confirm-recovery-screen'
 import { ForgotPasswordScreen } from '@/components/forgot-password-screen'
 import { ResetPasswordScreen } from '@/components/reset-password-screen'
-import { ProtectedRoute } from '@/components/protected-route'
+import { ProtectedRoute } from '@imapio/session/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { ShortcutsProvider } from '@/components/shortcuts-dialog'
 import { UpdateNotice } from '@/components/update-notice'
@@ -36,12 +35,15 @@ import { usePushOpen } from '@/hooks/use-push-open'
 import { useSession } from '@/hooks/use-session'
 import { readLastFolder } from '@/lib/last-folder'
 import { readLastMailUrl } from '@/lib/last-mail-url'
-import { mailPath, parseMailRoute, safeReturnTo } from '@/lib/mail-route'
+import { mailPath, parseMailRoute } from '@/lib/mail-route'
+import { safeReturnTo } from '@imapio/session/return-to'
 import { parseComposePath, parseReadPath } from '@/lib/read-window'
-import type { AccountListItem } from '@/lib/api-types'
+import type { AccountListItem } from '@imapio/api/types'
 
 import { Mailbox } from '@/components/mailbox-view'
 import { MessageWindow } from '@/components/message-window'
+import { CalendarProvider } from '@/components/calendar/calendar-provider'
+import { CalendarPage } from '@/components/calendar/calendar-page'
 import { ComposeOnlyWindow } from '@/components/compose-only-window'
 
 function Loading() {
@@ -86,17 +88,8 @@ function MailRedirect() {
   const accountId = useTabAccount(accounts)
   const lastUrl = session.status === 'authenticated' ? readLastMailUrl(session.userId) : null
   const [lastPath, lastSearch = ''] = lastUrl?.split('?') ?? []
-  // Only an address that still reads as a mailbox for this person's accounts.
-  const returnTo =
-    lastUrl !== null &&
-    accounts !== null &&
-    parseMailRoute(
-      lastPath,
-      lastSearch,
-      accounts.map((account) => account.id),
-    ) !== null
-      ? lastUrl
-      : null
+  // Only an address that still reads as a mailbox.
+  const returnTo = lastUrl !== null && parseMailRoute(lastPath, lastSearch) !== null ? lastUrl : null
   const startFolder = usePreference('startFolder')
   const lastFolder = startFolder === 'last' && accountId !== null ? readLastFolder(accountId) : null
   const remembered = lastFolder !== null && lastFolder.toUpperCase() !== 'INBOX' ? lastFolder : null
@@ -127,40 +120,27 @@ function useEntryAccounts() {
 }
 
 /**
- * A mailbox address. It is read against the account list, which only this entry fetches
- * for the mail screen: the mailbox below gets the list from here. The mailbox renders
- * once the address is in the current form and the tab has an account: an old address
- * that named an account switches the tab to it and is replaced, and so is one with a uid
- * that isn't a number.
+ * A mailbox address. Only this entry fetches the account list for the mail screen: the mailbox
+ * below gets it from here. A uid that isn't a number is replaced by the folder's address first.
  */
 function MailEntry() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { setActiveAccountId } = useSession()
   const { accounts, error } = useEntryAccounts()
-  const route =
-    accounts === null
-      ? null
-      : parseMailRoute(
-          location.pathname,
-          location.search,
-          accounts.map((account) => account.id),
-        )
-  const named = route?.accountId
+  const accountId = useTabAccount(accounts)
+  const route = parseMailRoute(location.pathname, location.search)
   const rewriteTo = route?.rewriteTo
-  // An address that names the account decides it; the tab's saved account would only flicker first.
-  const accountId = useTabAccount(named === undefined ? accounts : null)
   const state: unknown = location.state
 
   useEffect(() => {
-    if (named !== undefined) setActiveAccountId(named)
     if (rewriteTo !== undefined) void navigate(rewriteTo, { replace: true, state })
-  }, [named, rewriteTo, state, navigate, setActiveAccountId])
+  }, [rewriteTo, state, navigate])
 
+  if (route === null) return <Navigate to="/" replace />
+  if (rewriteTo !== undefined) return <Loading />
   if (accounts === null) return error ? <AccountsError error={error} /> : <Loading />
   if (accounts.length === 0) return <NoAccounts />
-  if (route === null) return <Navigate to="/" replace />
-  if (named !== undefined || rewriteTo !== undefined || accountId === null) return <Loading />
+  if (accountId === null) return <Loading />
   return <Mailbox accounts={accounts} accountId={accountId} route={route} />
 }
 
@@ -202,6 +182,24 @@ function ComposeEntry() {
   return <ComposeOnlyWindow accounts={accounts} accountId={accountId} draftUid={route.draftUid} />
 }
 
+/** `/calendar`: the calendar filling the mail area, on the tab's account's folder rail. */
+function CalendarEntry() {
+  const { accounts, error } = useEntryAccounts()
+  const accountId = useTabAccount(accounts)
+  if (accounts === null) return error ? <AccountsError error={error} /> : <Loading />
+  if (accounts.length === 0) return <NoAccounts />
+  if (accountId === null) return <Loading />
+  return <CalendarPage accountId={accountId} />
+}
+
+/** Calendars for the signed-in app; a message's or compose's own window doesn't remind, as the tab
+ * it came from already does. */
+function Calendars({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  const remind = parseReadPath(pathname) === null && parseComposePath(pathname) === null
+  return <CalendarProvider remind={remind}>{children}</CalendarProvider>
+}
+
 /** New-mail notifications and the tab total, except in a message's or compose's own window: its
  * tab shows the subject, and the tab it came from already notifies. */
 function TabNotifier() {
@@ -234,10 +232,10 @@ function LoginRoute() {
   return <LoginScreen />
 }
 
-/** `/accounts/:accountId`, the old address: the account's row in Settings. */
-function AccountRedirect() {
-  const { accountId = '' } = useParams()
-  return <Navigate to={`/settings/accounts/${encodeURIComponent(accountId)}`} replace />
+/** Notices, with the Z keycap on Undo while keyboard shortcuts are on. */
+function Notices({ children }: { children: ReactNode }) {
+  const shortcuts = usePreference('shortcuts')
+  return <NotifyProvider shortcuts={shortcuts}>{children}</NotifyProvider>
 }
 
 /** The trusted senders of whoever is signed in, started afresh per user. */
@@ -258,12 +256,13 @@ function App() {
                 by the URL (`q`), and a transition dropped keys typed faster than it settled;
                 keys pressed right after a folder click acted on the old folder (R14). */}
             <BrowserRouter useTransitions={false}>
-              <NotifyProvider>
+              <Notices>
                 <TabNotifier />
                 <PushOpen />
                 <UpdateNotice />
                 <UserTrustedSenders>
                   <ShortcutsProvider>
+                    <Calendars>
                     <Routes>
                       <Route path="/login" element={<LoginRoute />} />
                       <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
@@ -279,7 +278,6 @@ function App() {
                           </ProtectedRoute>
                         }
                       />
-                      <Route path="/mail" element={<Navigate to="/" replace />} />
                       <Route
                         path="/settings"
                         element={
@@ -304,7 +302,6 @@ function App() {
                           </ProtectedRoute>
                         }
                       />
-                      <Route path="/accounts/:accountId" element={<AccountRedirect />} />
                       <Route
                         path="/"
                         element={
@@ -318,6 +315,14 @@ function App() {
                         element={
                           <ProtectedRoute>
                             <MailEntry />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/calendar"
+                        element={
+                          <ProtectedRoute>
+                            <CalendarEntry />
                           </ProtectedRoute>
                         }
                       />
@@ -345,21 +350,13 @@ function App() {
                           </ProtectedRoute>
                         }
                       />
-                      {/* The old form, which named the account first; it is rewritten. */}
-                      <Route
-                        path="/mail/:accountId/:folder/:uid"
-                        element={
-                          <ProtectedRoute>
-                            <MailEntry />
-                          </ProtectedRoute>
-                        }
-                      />
                       {/* Any other address goes to the mail, through its sign-in check, rather than a blank page. */}
                       <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
+                    </Calendars>
                   </ShortcutsProvider>
                 </UserTrustedSenders>
-              </NotifyProvider>
+              </Notices>
             </BrowserRouter>
           </LanguageRoot>
         </PreferencesProvider>

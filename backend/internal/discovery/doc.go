@@ -1,5 +1,6 @@
 // Package discovery finds the IMAP and SMTP servers for an email address:
-// the operator's configured servers first, then
+// the operator's configured servers first (a `servers` entry, then the
+// bundled mail server for a domain it serves, then `default`), then
 // Mozilla autoconfig on the domain itself, RFC 6186 SRV records and
 // conventional host names, each discovered server checked by reading its
 // greeting.

@@ -2,13 +2,13 @@
  * The reading pane's toolbar: navigation on the left (Back, Previous,
  * "N of M", Next), action groups on the right, More and Close at the end. Actions are
  * defined once and fold into More from the right end as the pane narrows (container
- * queries on the pane's own width, never the viewport's). Shared by the single message
- * (`message-view.tsx`) and the conversation (`conversation-view.tsx`).
+ * queries on the pane's own width, never the viewport's). The reading pane's
+ * (`conversation-view.tsx`), for a conversation and for a message read alone.
  */
-import { Fragment, useRef, useState, type ReactElement, type Ref } from 'react'
+import { Fragment, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react'
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon, MoreVerticalIcon, XIcon } from 'lucide-react'
-import { ActionSheet } from '@/components/ui/action-sheet'
-import { Button } from '@/components/ui/button'
+import { ActionSheet } from '@/components/action-sheet'
+import { Button } from '@imapio/ui/components/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,12 +18,12 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { Unavailable, UnavailableMenuItem } from '@/components/unavailable'
-import { useTouch } from '@/hooks/use-touch'
+} from '@imapio/ui/components/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
+import { Unavailable, UnavailableMenuItem } from '@imapio/ui/components/unavailable'
+import { useTouch } from '@imapio/ui/hooks/use-touch'
 import { useT } from '@/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@imapio/ui/lib/utils'
 import { FOLDS, paneCommand, paneMenuGroups, type LabelRoom, type PaneAction } from './pane-action'
 
 const LABELLED: Record<LabelRoom, { button: string; text: string }> = {
@@ -342,6 +342,8 @@ export interface PaneToolbarProps {
   /** The line before More, shown with this class (folding with an action). */
   moreDivider?: string
   onClose?: () => void
+  /** Something that belongs at the far end of the bar, after the actions (the side panel's toggle). */
+  end?: ReactNode
 }
 
 export function PaneToolbar({
@@ -360,6 +362,7 @@ export function PaneToolbar({
   menuGroups,
   moreDivider,
   onClose,
+  end,
 }: PaneToolbarProps) {
   const t = useT()
   // The folding buttons, and which of them the container query hid when More last
@@ -539,6 +542,9 @@ export function PaneToolbar({
             </>
           )}
         </div>
+      )}
+      {end !== undefined && (
+        <div className={cn('flex shrink-0 items-center', !(groups.some((group) => group.length > 0) || menuGroups !== null || onClose) && 'ms-auto')}>{end}</div>
       )}
     </div>
   )

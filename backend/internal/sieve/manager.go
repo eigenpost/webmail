@@ -56,6 +56,9 @@ type SieveConfig struct {
 	TLSMode   imap.TLSMode // reused enum, so one account config shape serves every protocol
 	Username  string
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
+	// AuthzID, when set, goes as SASL PLAIN's authorization identity: a
+	// master user (Username) signing in as another mailbox.
+	AuthzID string
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
 	// host the operator's configuration doesn't name. TLS

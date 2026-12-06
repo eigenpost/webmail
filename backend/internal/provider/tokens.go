@@ -37,7 +37,7 @@ const (
 // watch, the sender and the assistants all share it, and Microsoft rotates
 // the grant on every renewal, so two at once would race to store theirs.
 type Tokens struct {
-	providers map[string]*Provider
+	providers *Set
 	grants    GrantStore
 	logger    *slog.Logger
 	now       func() time.Time
@@ -64,9 +64,9 @@ type renewal struct {
 	err   error
 }
 
-// NewTokens returns an empty token cache over the configured providers,
-// keyed by name.
-func NewTokens(providers map[string]*Provider, grants GrantStore, logger *slog.Logger) *Tokens {
+// NewTokens returns an empty token cache over the configured providers. A
+// renewal uses the registration current when it starts.
+func NewTokens(providers *Set, grants GrantStore, logger *slog.Logger) *Tokens {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -91,7 +91,7 @@ func (t *Tokens) Token(ctx context.Context, provider, userID, accountID string) 
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	p := t.providers[provider]
+	p := t.providers.Get(provider)
 	if p == nil {
 		return "", fmt.Errorf("provider: %s is not configured: %w", provider, ErrUnavailable)
 	}

@@ -145,6 +145,25 @@ func WithNotifyProgress(fn NotifyProgress) HubOption {
 	return func(h *Hub) { h.notifyProgress = fn }
 }
 
+// QuietFolders names an account's folders that never notify beyond those
+// its server's folder roles name, such as the folder the bundled mail server
+// sets refused mail aside in. An error leaves the account's roles unknown,
+// so only its Inbox notifies until a later round reads them.
+type QuietFolders func(ctx context.Context, userID, accountID string) ([]string, error)
+
+// WithQuietFolders has the notifiers leave quiet's folders out, of
+// notifications and of the unseen counts alike, as they do Spam.
+func WithQuietFolders(quiet QuietFolders) HubOption {
+	return func(h *Hub) { h.quietFolders = quiet }
+}
+
+// WithMuter has the hub's watches and notifiers mute replies to muted
+// conversations with m, shared with the list loads so none of them reads
+// the same new mail twice. Without it the hub keeps a Muter of its own.
+func WithMuter(m *Muter) HubOption {
+	return func(h *Hub) { h.muter = m }
+}
+
 // WithResolver makes restarted watches use resolve's current settings
 // instead of the ones their first stream brought.
 func WithResolver(resolve Resolver) HubOption {
@@ -165,6 +184,10 @@ type Hub struct {
 	notifySource NotifySource
 	// notifyProgress is nil when nobody wants the notifiers' positions.
 	notifyProgress NotifyProgress
+	// muter mutes replies to muted conversations as they arrive.
+	muter *Muter
+	// quietFolders is nil when the folder roles alone decide.
+	quietFolders QuietFolders
 
 	// Tunables, replaced by tests.
 	idleRefresh time.Duration // re-issue IDLE this often (Gmail ends idles at ~10 min)
@@ -242,6 +265,9 @@ func NewHub(cfg Config, p Pool, logger *slog.Logger, opts ...HubOption) *Hub {
 	}
 	for _, opt := range opts {
 		opt(h)
+	}
+	if h.muter == nil {
+		h.muter = NewMuter()
 	}
 	// Ids start from the clock, so they keep increasing across restarts of
 	// the server and a stale Last-Event-ID is never mistaken for a new one.

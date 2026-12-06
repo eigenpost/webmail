@@ -35,6 +35,8 @@ type fakeSMTPServer struct {
 
 	mu              sync.Mutex
 	rejectAuth      bool
+	open            bool   // takes mail without AUTH (withoutAuth)
+	authAttempts    int    // AUTH commands received
 	xoauth2Token    string // the one token XOAUTH2 accepts (withXOAuth2Token)
 	hangCmds        map[string]bool
 	recipientReject map[string]string // address -> rejection reason
@@ -62,6 +64,21 @@ func withRejectAuth() fakeServerOption {
 	return func(s *fakeSMTPServer) {
 		s.rejectAuth = true
 	}
+}
+
+// withoutAuth makes the server take mail from a client that never signed in,
+// as a relay for its own network does.
+func withoutAuth() fakeServerOption {
+	return func(s *fakeSMTPServer) {
+		s.open = true
+	}
+}
+
+// authCount reports how many AUTH commands the server has received.
+func (s *fakeSMTPServer) authCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.authAttempts
 }
 
 // withXOAuth2Token offers XOAUTH2 besides PLAIN, accepting only token.
@@ -179,7 +196,10 @@ type fakeSMTPBackend struct {
 }
 
 func (b *fakeSMTPBackend) NewSession(c *gosmtp.Conn) (gosmtp.Session, error) {
-	return &fakeSMTPSession{srv: b.srv}, nil
+	b.srv.mu.Lock()
+	open := b.srv.open
+	b.srv.mu.Unlock()
+	return &fakeSMTPSession{srv: b.srv, authed: open}, nil
 }
 
 // fakeSMTPSession implements gosmtp.Session and gosmtp.AuthSession.
@@ -196,6 +216,9 @@ func (sess *fakeSMTPSession) AuthMechanisms() []string {
 }
 
 func (sess *fakeSMTPSession) Auth(mech string) (sasl.Server, error) {
+	sess.srv.mu.Lock()
+	sess.srv.authAttempts++
+	sess.srv.mu.Unlock()
 	if mech == "XOAUTH2" {
 		return &fakeXOAuth2Server{sess: sess}, nil
 	}

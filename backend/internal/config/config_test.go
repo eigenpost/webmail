@@ -114,6 +114,9 @@ func TestLoadDevFile(t *testing.T) {
 	if _, ok := c.ServerFor("example.net"); ok {
 		t.Error("dev: no default, but example.net got a server")
 	}
+	if b, ok := c.Bundled(); !ok || b.AdminURL != "http://mox:1080/admin/" || b.AdminPassword != "moxadmin" {
+		t.Errorf("dev: bundled = %+v, %v", b, ok)
+	}
 }
 
 func TestServerForOrder(t *testing.T) {
@@ -320,41 +323,43 @@ func TestAssistantsDefaults(t *testing.T) {
 	}
 }
 
-func TestAssistantsAllowed(t *testing.T) {
-	c := mustParse(t, `assistants:
-  allow: ["example.com", "*.example.net"]
-  block: ["bob@example.com", "sales.example.net"]
-  callsPerMinute: 10
-  keepActivity: 48h
-`)
-	for addr, want := range map[string]bool{
-		"alice@example.com":       true,
-		"ALICE@Example.com":       true,
-		"bob@example.com":         false,
-		"alice@eu.example.net":    true,
-		"alice@sales.example.net": false,
-		"alice@example.org":       false,
-	} {
-		if got := c.AssistantsAllowed(addr); got != want {
-			t.Errorf("AssistantsAllowed(%q) = %v, want %v", addr, got, want)
-		}
-	}
+func TestAssistantsRateAndActivity(t *testing.T) {
+	c := mustParse(t, "assistants:\n  callsPerMinute: 10\n  keepActivity: 48h\n")
 	if got := c.Assistants(); got.CallsPerMinute != 10 || got.KeepActivity != 48*time.Hour {
 		t.Errorf("Assistants() = %+v, want 10 a minute, 48h", got)
 	}
-	// The assistants lists are their own: the sign-in lists are not consulted.
-	if !c.SignInAllowed("alice@example.org") {
-		t.Error("the assistants lists changed who may sign in")
+}
+
+// Empty lists, as the example file had them, keep no one out and still load.
+func TestAssistantsEmptyListsLoad(t *testing.T) {
+	c := mustParse(t, "assistants: {enabled: true, allow: [], block: []}\n")
+	if !c.AssistantsAllowed("alice@example.com") {
+		t.Error("assistants refused with empty lists")
 	}
 }
 
 func TestAssistantsOffRefusesEveryone(t *testing.T) {
-	c := mustParse(t, "assistants: {enabled: false, allow: [\"example.com\"]}\n")
+	c := mustParse(t, "assistants: {enabled: false}\n")
 	if c.AssistantsAllowed("alice@example.com") {
 		t.Error("assistants allowed with enabled: false")
 	}
 	if c.Assistants().Enabled {
 		t.Error("Assistants().Enabled = true with enabled: false")
+	}
+}
+
+// The lists of earlier releases are refused with what to do once they name
+// anyone, never ignored: ignoring one would let in everyone it kept out.
+func TestAssistantsListsRefused(t *testing.T) {
+	for _, tc := range []struct{ yaml, want string }{
+		{"assistants:\n  allow:\n    - example.com\n", "assistants.allow (line 3): is no longer read"},
+		{"assistants: {block: [\"example.org\"]}\n", "assistants.block (line 1): is no longer read"},
+		{"assistants: {allow: [a], block: [b]}\n", "assistants.allow (line 1)"},
+	} {
+		_, err := Parse([]byte(tc.yaml))
+		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "assistants.enabled") {
+			t.Errorf("Parse(%q) error = %v, want one containing %q and naming assistants.enabled", tc.yaml, err, tc.want)
+		}
 	}
 }
 
@@ -365,7 +370,6 @@ func TestAssistantsInvalid(t *testing.T) {
 		{"assistants: {callsPerMinute: many}\n", "whole number"},
 		{"assistants: {keepActivity: 30d}\n", "assistants.keepActivity (line 1): \"30d\" is not a duration"},
 		{"assistants: {keepActivity: -1h}\n", "must be longer than zero"},
-		{"assistants: {allow: [\"a@b@c\"]}\n", "assistants.allow[0]"},
 		{"assistants: {deny: []}\n", "field deny not found"},
 	} {
 		_, err := Parse([]byte(tc.yaml))

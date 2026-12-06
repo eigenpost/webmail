@@ -63,11 +63,11 @@ var systemMailLayout = template.Must(template.New("mail").Parse(`<!doctype html>
 .m-button{background:{{.DarkButton}}!important;color:{{.DarkButtonText}}!important}
 }
 </style></head>
-<body class="m-page" style="margin:0;padding:0;background:#f4f4f5">
-<table role="presentation" class="m-page" dir="{{.Dir}}" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5"><tr><td align="center" style="padding:32px 16px">
+<body class="m-page" style="margin:0;padding:0;background:{{.LightPage}}">
+<table role="presentation" class="m-page" dir="{{.Dir}}" width="100%" cellpadding="0" cellspacing="0" style="background:{{.LightPage}}"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" dir="{{.Dir}}" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b">
 <tr><td class="m-text" style="text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b">{{.Brand}}</td></tr>
-<tr><td class="m-card" style="text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:{{.CardRadius}};padding:32px">
+<tr><td class="m-card" style="text-align:start;background:{{.LightCard}};border:1px solid {{.LightBorder}};border-radius:{{.CardRadius}};padding:32px">
 <h1 class="m-text" style="margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b">{{.Subject}}</h1>
 <p class="m-lead" style="margin:0;font-size:15px;line-height:24px;color:#3f3f46">{{.Lead}}</p>
 {{if .Code}}<p class="m-code" dir="ltr" style="margin:24px 0 0;padding:16px;background:#f4f4f5;color:#18181b;border-radius:{{.Radius}};text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;line-height:40px;font-weight:600;letter-spacing:8px">{{.Code}}</p>{{end}}
@@ -85,6 +85,9 @@ type MailLook struct {
 	ButtonText     string
 	Radius         string
 	CardRadius     string
+	LightPage      string
+	LightCard      string
+	LightBorder    string
 	DarkPage       string
 	DarkCard       string
 	DarkBorder     string
@@ -103,6 +106,7 @@ func (l MailLook) withDefaults() MailLook {
 	}{
 		{&l.ButtonColour, "#18181b"}, {&l.ButtonText, "#ffffff"},
 		{&l.Radius, "8px"}, {&l.CardRadius, "12px"},
+		{&l.LightPage, "#f4f4f5"}, {&l.LightCard, "#ffffff"}, {&l.LightBorder, "#e4e4e7"},
 		{&l.DarkPage, "#09090b"}, {&l.DarkCard, "#18181b"}, {&l.DarkBorder, "#27272a"},
 		{&l.DarkText, "#fafafa"}, {&l.DarkLead, "#d4d4d8"}, {&l.DarkMuted, "#a1a1aa"},
 		{&l.DarkCode, "#27272a"}, {&l.DarkButton, "#fafafa"}, {&l.DarkButtonText, "#18181b"},
@@ -148,14 +152,34 @@ type SystemMailer interface {
 	SendSystemMail(ctx context.Context, to string, msg SystemMessage) error
 }
 
+// SwitchableMailer is a SystemMailer that may be set up or taken away while
+// the server runs, as the admin app changes the sender.
+type SwitchableMailer interface {
+	SystemMailer
+	// MailOn reports whether there is a sender now.
+	MailOn() bool
+}
+
+// mailOn reports whether Imapio can send its own mail now.
+func (s *service) mailOn() bool {
+	if s.mailer == nil {
+		return false
+	}
+	if m, ok := s.mailer.(SwitchableMailer); ok {
+		return m.MailOn()
+	}
+	return true
+}
+
 // SMTPSystemMailer sends through the operator's system mailbox.
 type SMTPSystemMailer struct {
 	Client *smtp.Client
 	Config smtp.SMTPConfig
 	// From is the operator's sender, such as "Mail <no-reply@example.com>".
 	From string
-	// BrandLook returns how a domain's brand changes the mail, its name "" for none.
-	BrandLook func(domain string) MailLook
+	// BrandLook returns how the brand of the person signing in with an
+	// address (theirs, else their domain's) changes the mail, its name "" for none.
+	BrandLook func(address string) MailLook
 }
 
 // SendSystemMail implements SystemMailer.
@@ -184,7 +208,7 @@ func (m *SMTPSystemMailer) SendSystemMail(ctx context.Context, to string, msg Sy
 func (m *SMTPSystemMailer) lookOf(msg SystemMessage, senderName string) MailLook {
 	var look MailLook
 	if m.BrandLook != nil {
-		look = m.BrandLook(domainOf(msg.Account))
+		look = m.BrandLook(msg.Account)
 	}
 	if look.Name == "" {
 		look = MailLook{Name: senderName}
@@ -207,8 +231,9 @@ func WithSystemMail(m SystemMailer, webmail WebmailFinder) ServiceOption {
 	}
 }
 
-// BrandLanguageFinder returns the language a domain's brand sets, "" for none.
-type BrandLanguageFinder func(domain string) string
+// BrandLanguageFinder returns the language the brand of the person signing
+// in with an address sets (theirs, else their domain's), "" for none.
+type BrandLanguageFinder func(address string) string
 
 // WithBrandLanguage lets system mail fall back on the language of the brand
 // its address belongs to, for people who haven't chosen one.
@@ -216,12 +241,12 @@ func WithBrandLanguage(f BrandLanguageFinder) ServiceOption {
 	return func(s *service) { s.brandLanguage = f }
 }
 
-// brandLanguageOf is the brand language of address's domain, "" for none.
+// brandLanguageOf is the brand language of address's person, "" for none.
 func (s *service) brandLanguageOf(address string) string {
 	if s.brandLanguage == nil || address == "" {
 		return ""
 	}
-	return s.brandLanguage(domainOf(address))
+	return s.brandLanguage(address)
 }
 
 // preferredLanguage is the language userID chose in their preferences, ""
@@ -269,7 +294,7 @@ func (s *service) invitationLanguage(ctx context.Context, adminID, address strin
 // A failed read is logged and the notice goes out in the fallback language,
 // since the person must hear of the change either way.
 func (s *service) noticeLanguage(ctx context.Context, userID string) string {
-	if s.mailer == nil {
+	if !s.mailOn() {
 		return ""
 	}
 	user, err := s.store.GetUserByID(ctx, userID)
@@ -291,7 +316,7 @@ func WithBackground(ctx context.Context) ServiceOption {
 // delete a notice sent there. The change has already happened, so a failure is
 // logged and nothing more.
 func (s *service) sendSecurityNotice(ctx context.Context, userID string, msg SystemMessage) {
-	if s.mailer == nil {
+	if !s.mailOn() {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -385,6 +410,31 @@ func verificationCodeMessage(lang, code string) SystemMessage {
 		Foot:    mailText(lang, "verificationCode", "foot", nil),
 		Lang:    lang,
 	}
+}
+
+// testMessage is the message an administrator sends themself to try a sender.
+func testMessage(lang string) SystemMessage {
+	return SystemMessage{
+		Subject: mailText(lang, "test", "subject", nil),
+		Lead:    mailText(lang, "test", "lead", nil),
+		Foot:    mailText(lang, "test", "foot", nil),
+		Lang:    lang,
+	}
+}
+
+// TestSystemMail implements Service.TestSystemMail.
+func (s *service) TestSystemMail(ctx context.Context, adminID string, mailer SystemMailer) error {
+	admin, err := s.requireAdministrator(ctx, adminID)
+	if err != nil {
+		return err
+	}
+	to := admin.SignInSubject()
+	if _, err := mail.ParseAddress(to); err != nil {
+		return fmt.Errorf("auth: system mail test: the administrator has no mail address: %w", err)
+	}
+	msg := testMessage(s.personLanguage(ctx, adminID, to))
+	msg.Account = to
+	return mailer.SendSystemMail(ctx, to, msg)
 }
 
 // securityNotice is a short "this just happened" mail about kind, in lang.
