@@ -4,10 +4,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Calendar, CalendarEvent } from '@imapio/api/types'
 import { EventEditor } from '@/components/calendar/event-editor'
-import { CalendarContext, type AccountCalendars, type CalendarValue, type EditorRequest } from '@/context/calendar-context'
+import { CalendarContext, type CalendarSource, type CalendarValue, type EditorRequest } from '@/context/calendar-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { ApiError, createEvent, deleteEvent, updateEvent } from '@/lib/api'
-import { localTimeZone, type AccountEvent } from '@/lib/calendar-dates'
+import { localTimeZone, type SourceEvent } from '@/lib/calendar-dates'
 import type { Preferences } from '@/lib/preferences'
 
 vi.mock('@/lib/api', async () => {
@@ -26,17 +26,24 @@ vi.mock('@/hooks/use-correspondents', async () => {
 const HOME: Calendar = { id: 'cal-home', accountId: 'acct-1', name: 'Home', color: null, readOnly: false }
 const WORK: Calendar = { id: 'cal-work', accountId: 'acct-1', name: 'Work', color: 'green', readOnly: false }
 
-const ALICE: AccountCalendars = {
-  accountId: 'acct-1',
-  address: 'alice@example.com',
+const ALICE: CalendarSource = {
+  kind: 'account',
+  id: 'acct-1',
+  name: 'alice@example.com',
   status: 'ready',
+  reason: null,
   calendars: [HOME, WORK],
   sync: { url: 'https://mail.example.com/dav/cal/', username: 'alice@example.com' },
+  phoneSetup: false,
+  managed: null,
+  link: null,
+  subscription: null,
 }
 
-function event(overrides: Partial<AccountEvent> = {}): AccountEvent {
+function event(overrides: Partial<SourceEvent> = {}): SourceEvent {
   return {
-    accountId: 'acct-1',
+    sourceId: 'acct-1',
+    sourceKind: 'account',
     calendarId: 'cal-work',
     eventId: 'ev-1',
     etag: '"a1"',
@@ -60,12 +67,16 @@ function event(overrides: Partial<AccountEvent> = {}): AccountEvent {
 
 function renderEditor(request: EditorRequest, preferences: Preferences = { 'calendarDefault:acct-1': 'cal-work' }) {
   const calendar: CalendarValue = {
-    accounts: [ALICE],
+    sources: [ALICE],
+    extrasLoaded: true,
     unavailable: false,
-    calendarOf: (accountId, calendarId) =>
-      accountId === 'acct-1' ? ALICE.calendars.find((entry) => entry.id === calendarId) : undefined,
-    retryAccount: vi.fn(),
+    calendarOf: (sourceId, calendarId) =>
+      sourceId === 'acct-1' ? ALICE.calendars.find((entry) => entry.id === calendarId) : undefined,
+    retrySource: vi.fn(),
     updateCalendars: vi.fn(),
+    linkSaved: vi.fn(),
+    subscriptionSaved: vi.fn(),
+    sourceRemoved: vi.fn(),
     version: 0,
     eventsChanged: vi.fn(),
     openEditor: vi.fn(),

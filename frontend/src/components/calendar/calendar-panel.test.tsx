@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Calendar, CalendarEvent } from '@imapio/api/types'
 import { CalendarPanel } from '@/components/calendar/calendar-panel'
-import { CalendarContext, type AccountCalendars, type CalendarValue } from '@/context/calendar-context'
+import { CalendarContext, type CalendarSource, type CalendarValue } from '@/context/calendar-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { listEvents } from '@/lib/api'
 import type { Preferences } from '@/lib/preferences'
@@ -19,12 +19,18 @@ const HOME: Calendar = { id: 'cal-home', accountId: 'acct-1', name: 'Home', colo
 const WORK: Calendar = { id: 'cal-work', accountId: 'acct-1', name: 'Work', color: 'green', readOnly: false }
 const PRIVATE: Calendar = { id: 'cal-private', accountId: 'acct-1', name: 'Private', color: 'purple', readOnly: false }
 
-const ALICE: AccountCalendars = {
-  accountId: 'acct-1',
-  address: 'alice@example.com',
+const ALICE: CalendarSource = {
+  kind: 'account',
+  id: 'acct-1',
+  name: 'alice@example.com',
   status: 'ready',
+  reason: null,
   calendars: [HOME, WORK, PRIVATE],
   sync: { url: 'https://mail.example.com/dav/cal/', username: 'alice@example.com' },
+  phoneSetup: false,
+  managed: null,
+  link: null,
+  subscription: null,
 }
 
 const GREEN = 'rgb(22, 163, 74)'
@@ -83,12 +89,16 @@ const EVENTS: CalendarEvent[] = [
 
 function renderPanel(preferences: Preferences = { 'calendarHidden:acct-1': ['cal-private'] }) {
   const calendar: CalendarValue = {
-    accounts: [ALICE],
+    sources: [ALICE],
+    extrasLoaded: true,
     unavailable: false,
-    calendarOf: (accountId, calendarId) =>
-      accountId === 'acct-1' ? ALICE.calendars.find((entry) => entry.id === calendarId) : undefined,
-    retryAccount: vi.fn(),
+    calendarOf: (sourceId, calendarId) =>
+      sourceId === 'acct-1' ? ALICE.calendars.find((entry) => entry.id === calendarId) : undefined,
+    retrySource: vi.fn(),
     updateCalendars: vi.fn(),
+    linkSaved: vi.fn(),
+    subscriptionSaved: vi.fn(),
+    sourceRemoved: vi.fn(),
     version: 0,
     eventsChanged: vi.fn(),
     openEditor: vi.fn(),
@@ -193,7 +203,7 @@ describe('CalendarPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Team sync/ }))
     expect(calendar.openEditor).toHaveBeenCalledWith({
       kind: 'edit',
-      event: expect.objectContaining({ eventId: 'ev-sync', accountId: 'acct-1' }),
+      event: expect.objectContaining({ eventId: 'ev-sync', sourceId: 'acct-1', sourceKind: 'account' }),
     })
   })
 

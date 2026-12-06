@@ -1,10 +1,11 @@
 /** Settings → Calendar: each account's calendars, their actions, and phone sync. */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Calendar } from '@imapio/api/types'
 import { NotifyProvider } from '@imapio/ui/components/notice-host'
 import { CalendarSettingsSection } from '@/components/calendar-settings-section'
-import { CalendarContext, type AccountCalendars, type CalendarValue } from '@/context/calendar-context'
+import { CalendarContext, type CalendarSource, type CalendarValue } from '@/context/calendar-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { ApiError, createCalendar, deleteCalendar, updateCalendar } from '@/lib/api'
 import type { Preferences } from '@/lib/preferences'
@@ -19,30 +20,39 @@ const WORK: Calendar = { id: 'cal-work', accountId: 'acct-1', name: 'Work', colo
 const HOLIDAYS: Calendar = { id: 'cal-hol', accountId: 'acct-1', name: 'Holidays', color: 'red', readOnly: true }
 const ONLY: Calendar = { id: 'cal-only', accountId: 'acct-3', name: 'Calendar', color: null, readOnly: false }
 
-const ALICE: AccountCalendars = {
-  accountId: 'acct-1',
-  address: 'alice@example.com',
+/** A mail account as the calendar provider lists it. */
+function mailAccount(fields: Pick<CalendarSource, 'id' | 'name' | 'status' | 'calendars' | 'sync'> & Partial<CalendarSource>): CalendarSource {
+  return { kind: 'account', reason: null, phoneSetup: false, managed: null, link: null, subscription: null, ...fields }
+}
+
+const ALICE = mailAccount({
+  id: 'acct-1',
+  name: 'alice@example.com',
   status: 'ready',
   calendars: [HOME, WORK, HOLIDAYS],
   sync: { url: 'https://mail.example.com/dav/cal/', username: 'alice@example.com' },
-}
-const BOB: AccountCalendars = { accountId: 'acct-2', address: 'bob@example.org', status: 'unavailable', calendars: [], sync: null }
-const CAROL: AccountCalendars = {
-  accountId: 'acct-3',
-  address: 'carol@example.net',
+})
+const BOB = mailAccount({ id: 'acct-2', name: 'bob@example.org', status: 'unavailable', reason: 'no_calendar_server', calendars: [], sync: null })
+const CAROL = mailAccount({
+  id: 'acct-3',
+  name: 'carol@example.net',
   status: 'ready',
   calendars: [ONLY],
   sync: { url: 'https://dav.example.net/', username: 'carol' },
-}
+})
 
-function renderSection(accounts: AccountCalendars[], preferences: Preferences = {}) {
+function renderSection(sources: CalendarSource[], preferences: Preferences = {}) {
   const calendar: CalendarValue = {
-    accounts,
+    sources,
+    extrasLoaded: true,
     unavailable: false,
-    calendarOf: (accountId, calendarId) =>
-      accounts.find((account) => account.accountId === accountId)?.calendars.find((entry) => entry.id === calendarId),
-    retryAccount: vi.fn(),
+    calendarOf: (sourceId, calendarId) =>
+      sources.find((source) => source.id === sourceId)?.calendars.find((entry) => entry.id === calendarId),
+    retrySource: vi.fn(),
     updateCalendars: vi.fn(),
+    linkSaved: vi.fn(),
+    subscriptionSaved: vi.fn(),
+    sourceRemoved: vi.fn(),
     version: 0,
     eventsChanged: vi.fn(),
     openEditor: vi.fn(),
@@ -54,14 +64,17 @@ function renderSection(accounts: AccountCalendars[], preferences: Preferences = 
     setFolderOrder: vi.fn(),
     setNotifyFolders: vi.fn(),
   }
+  // The section reads the query Google's consent comes back with.
   render(
-    <NotifyProvider>
-      <PreferencesContext value={prefs}>
-        <CalendarContext value={calendar}>
-          <CalendarSettingsSection />
-        </CalendarContext>
-      </PreferencesContext>
-    </NotifyProvider>,
+    <MemoryRouter>
+      <NotifyProvider>
+        <PreferencesContext value={prefs}>
+          <CalendarContext value={calendar}>
+            <CalendarSettingsSection />
+          </CalendarContext>
+        </PreferencesContext>
+      </NotifyProvider>
+    </MemoryRouter>,
   )
   return { calendar, prefs }
 }
@@ -135,15 +148,16 @@ describe('CalendarSettingsSection', () => {
     expect(prefs.setPreference).toHaveBeenLastCalledWith('calendarHidden:acct-1', null)
   })
 
-  it('disables a read-only calendar’s actions with the reason, but not its switch', async () => {
+  it('disables a read-only calendar’s actions with the reason, but not its switch or Export', async () => {
     renderSection([ALICE])
 
     const menu = await openMenu('Holidays')
-    for (const label of ['Rename…', 'Colour…', 'Make default', 'Delete…']) {
+    for (const label of ['Rename…', 'Colour…', 'Make default', 'Import…', 'Delete…']) {
       const item = menuItem(menu, label)
       expect(isOff(item)).toBe(true)
       expect(item).toHaveAttribute('aria-description', 'Read-only')
     }
+    expect(isOff(menuItem(menu, 'Export'))).toBe(false)
     expect(screen.getByRole('switch', { name: 'Show Holidays' })).not.toBeDisabled()
   })
 
