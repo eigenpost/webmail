@@ -878,3 +878,72 @@ describe('ConversationView Send and archive', () => {
     expect(onReply.mock.calls[0][0].conversation).toBeUndefined()
   })
 })
+
+describe('ConversationView the moment it paints', () => {
+  // A key or click can land right after a render commits, before React runs that render's
+  // effects. Each test acts from a MutationObserver, which runs in exactly that gap.
+
+  /** Calls `run` once, the first time `ready` holds after a change to the page. */
+  function onceShown(ready: () => boolean, run: () => void) {
+    const observer = new MutationObserver(() => {
+      if (!ready()) return
+      observer.disconnect()
+      run()
+    })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true })
+    return observer
+  }
+
+  let observers: MutationObserver[] = []
+  afterEach(() => {
+    // An observer that never fired would act in the next test.
+    observers.forEach((observer) => observer.disconnect())
+    observers = []
+  })
+
+  it('M as the members show mutes them on screen too', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue({
+      results: [
+        { folder: 'INBOX', uid: 1, error: null },
+        { folder: 'Sent', uid: 4, error: null },
+        { folder: 'INBOX', uid: 3, error: null },
+      ],
+    })
+    const ref = createRef<MessageViewHandle>()
+    const onStateChanged = vi.fn()
+    observers.push(onceShown(() => cards().length === 3, () => ref.current?.toggleMute()))
+    renderView({ ref, onStateChanged })
+
+    expect(await screen.findByRole('img', { name: 'Muted' })).toBeInTheDocument()
+    expect(onStateChanged).toHaveBeenCalledWith(['INBOX:1', 'Sent:4', 'INBOX:3'], { muted: true })
+  })
+
+  it('R as the body shows answers it', async () => {
+    serve(thread())
+    const onReply = vi.fn()
+    const ref = createRef<MessageViewHandle>()
+    let answered: boolean | undefined
+    observers.push(
+      onceShown(
+        () => screen.queryByText('Body 3') !== null,
+        () => {
+          answered = ref.current?.reply()
+        },
+      ),
+    )
+    renderView({ ref, onReply })
+
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+    expect(answered).toBe(true)
+  })
+
+  it('a folded line clicked as the members show opens with focus on its header', async () => {
+    serve(thread())
+    observers.push(onceShown(() => cards().length === 3, () => fireEvent.click(collapsed('Snippet 1'))))
+    renderView()
+
+    await waitFor(() => expect(cards()).toEqual(['open', 'open', 'open']))
+    await waitFor(() => expect(openToggle(3)).toHaveFocus())
+  })
+})

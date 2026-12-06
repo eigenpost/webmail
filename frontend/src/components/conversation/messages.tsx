@@ -263,8 +263,9 @@ export function OpenMessage({
     reportSubject(subject)
   }, [subject])
 
-  // R, A and F reach the open message they answer through the pane.
-  useEffect(() => {
+  // R, A and F reach the open message they answer through the pane. Registered at commit, so
+  // a key pressed the moment the body shows finds it answerable.
+  useLayoutEffect(() => {
     register(key, {
       reply: () => {
         if (answerable) void content.reply('reply')
@@ -280,7 +281,7 @@ export function OpenMessage({
       },
     })
   })
-  useEffect(() => () => register(key, null), [key, register])
+  useLayoutEffect(() => () => register(key, null), [key, register])
   const startCompose = useEffectEvent((mode: ComposeMode) => {
     onComposeStarted?.()
     if (mode === 'forward') void content.forward()
