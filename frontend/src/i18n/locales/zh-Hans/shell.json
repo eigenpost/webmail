@@ -25,6 +25,7 @@
   "shell.navUser.needsUpdate": "需要更新",
   "shell.navUser.addAccount": "添加其他账户…",
   "shell.navUser.settings": "设置",
+  "shell.navUser.calendarSettings": "日历设置",
   "shell.navUser.shortcuts": "键盘快捷键",
   "shell.navUser.installApp": "安装应用",
   "shell.navUser.signingOut": "正在退出…",

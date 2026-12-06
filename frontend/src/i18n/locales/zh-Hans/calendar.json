@@ -87,6 +87,7 @@
   "calendar.reminder.text": "{{title}}，{{time}}",
   "calendar.reminder.open": "打开",
   "calendar.editor.guests": "参与者",
+  "calendar.editor.calendar": "日历",
   "calendar.guest.needs_action": "未回复",
   "calendar.guest.accepted": "已接受",
   "calendar.guest.tentative": "待定",

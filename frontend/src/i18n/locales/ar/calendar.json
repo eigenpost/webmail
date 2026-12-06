@@ -151,5 +151,6 @@
   "calendar.invitation.update": "تحديث التقويم",
   "calendar.invitation.cancelled": "أُلغي",
   "calendar.invitation.remove": "إزالة من التقويم",
-  "calendar.invitation.outdated": "توجد نسخة أحدث في تقويمك"
+  "calendar.invitation.outdated": "توجد نسخة أحدث في تقويمك",
+  "calendar.editor.calendar": "التقويم"
 }

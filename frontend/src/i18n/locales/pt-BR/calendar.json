@@ -124,5 +124,6 @@
   "calendar.invitation.update": "Atualizar agenda",
   "calendar.invitation.cancelled": "Cancelado",
   "calendar.invitation.remove": "Remover da agenda",
-  "calendar.invitation.outdated": "Uma versão mais recente está na sua agenda"
+  "calendar.invitation.outdated": "Uma versão mais recente está na sua agenda",
+  "calendar.editor.calendar": "Agenda"
 }

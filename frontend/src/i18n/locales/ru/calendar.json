@@ -133,5 +133,6 @@
   "calendar.editor.reminderDays_one": "За {{count}} день",
   "calendar.editor.reminderDays_few": "За {{count}} дня",
   "calendar.editor.reminderDays_many": "За {{count}} дней",
-  "calendar.editor.reminderDays_other": "За {{count}} дня"
+  "calendar.editor.reminderDays_other": "За {{count}} дня",
+  "calendar.editor.calendar": "Календарь"
 }

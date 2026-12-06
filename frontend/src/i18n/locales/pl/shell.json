@@ -28,6 +28,7 @@
   "shell.navUser.needsUpdate": "wymaga aktualizacji",
   "shell.navUser.addAccount": "Dodaj kolejne konto…",
   "shell.navUser.settings": "Ustawienia",
+  "shell.navUser.calendarSettings": "Ustawienia kalendarza",
   "shell.navUser.shortcuts": "Skróty klawiszowe",
   "shell.navUser.installApp": "Zainstaluj aplikację",
   "shell.navUser.signingOut": "Wylogowywanie…",

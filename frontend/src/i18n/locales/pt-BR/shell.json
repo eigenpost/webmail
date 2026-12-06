@@ -175,5 +175,6 @@
   "shell.mailbox.messageNotFound": "Mensagem não encontrada",
   "shell.mailbox.draftNotSaved": "Rascunho não salvo",
   "shell.mailbox.serverUnreachable": "Servidor inacessível",
-  "shell.mailbox.messageNotLoaded": "Mensagem não carregada"
+  "shell.mailbox.messageNotLoaded": "Mensagem não carregada",
+  "shell.navUser.calendarSettings": "Configurações da agenda"
 }

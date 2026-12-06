@@ -182,5 +182,6 @@
   "shell.shortcuts.openFold": "Развернуть или свернуть сообщение",
   "shell.shortcuts.sendAndArchive": "Отправить и в архив",
   "shell.shortcuts.mute": "Заглушить или включить звук",
-  "shell.shortcuts.toggleSheet": "Показать или скрыть боковую панель"
+  "shell.shortcuts.toggleSheet": "Показать или скрыть боковую панель",
+  "shell.navUser.calendarSettings": "Настройки календаря"
 }

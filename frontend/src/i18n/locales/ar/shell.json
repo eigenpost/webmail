@@ -196,5 +196,6 @@
   "shell.mailbox.messageNotFound": "الرسالة غير موجودة",
   "shell.mailbox.draftNotSaved": "لم تُحفظ المسودة",
   "shell.mailbox.serverUnreachable": "تعذّر الوصول إلى الخادم",
-  "shell.mailbox.messageNotLoaded": "لم يتم تحميل الرسالة"
+  "shell.mailbox.messageNotLoaded": "لم يتم تحميل الرسالة",
+  "shell.navUser.calendarSettings": "إعدادات التقويم"
 }

@@ -106,5 +106,6 @@
   "calendar.invitation.update": "캘린더 업데이트",
   "calendar.invitation.cancelled": "취소됨",
   "calendar.invitation.remove": "캘린더에서 삭제",
-  "calendar.invitation.outdated": "캘린더에 더 최신 버전이 있습니다"
+  "calendar.invitation.outdated": "캘린더에 더 최신 버전이 있습니다",
+  "calendar.editor.calendar": "캘린더"
 }
