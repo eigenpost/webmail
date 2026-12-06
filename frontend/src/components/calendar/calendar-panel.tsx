@@ -18,7 +18,7 @@ import {
   newEventTimes,
   useCreateReason,
   useEventColour,
-  useEventMinutes,
+  NEW_EVENT_MINUTES,
   useFirstDay,
   useMinute,
 } from './calendar-hooks'
@@ -34,7 +34,6 @@ export function CalendarPanel() {
   const [selected, setSelected] = useState(() => startOfDay(new Date()))
   const [month, setMonth] = useState(() => startOfMonth(new Date()))
   const firstDay = useFirstDay()
-  const eventMinutes = useEventMinutes()
   const colourOf = useEventColour()
   const grid = monthGrid(month, firstDay)
   const from = grid[0]
@@ -76,7 +75,7 @@ export function CalendarPanel() {
           now={now}
           data={data}
           canCreate={createReason}
-          onNew={() => openEditor({ kind: 'new', ...newEventTimes(selected, now, eventMinutes), allDay: false })}
+          onNew={() => openEditor({ kind: 'new', ...newEventTimes(selected, now, NEW_EVENT_MINUTES), allDay: false })}
         />
       </div>
     </div>

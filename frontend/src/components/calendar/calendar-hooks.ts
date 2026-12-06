@@ -1,6 +1,6 @@
 /** What the sheet's calendar and the expanded page share: the moving clock, whether an event can
  * be made, a new event's times, the days that carry a dot, and the person's calendar preferences
- * (week start, a new event's length and reminder, default and hidden calendars, colours). */
+ * (week start, default and hidden calendars, colours). */
 import { useCallback, useContext, useEffect, useState } from 'react'
 import type { Calendar, EventColor } from '@imapio/api/types'
 import { useCalendar } from '@/context/calendar-context'
@@ -9,7 +9,6 @@ import { usePreference } from '@/hooks/use-preference'
 import { useT } from '@/i18n'
 import { addDays, dayKey, eventEnd, eventStart, startOfDay, weekStartDay, type DayKey } from '@/lib/calendar-dates'
 import { calendarDefaultOf, calendarHiddenOf, type Preferences } from '@/lib/preferences'
-import { formatLocale } from '@imapio/i18n/format-date'
 import { eventColour } from './colours'
 
 /** The time now, moved on each minute while shown: "Now" and the week's line follow it. */
@@ -49,19 +48,14 @@ export function newEventTimes(day: Date, now: Date, minutes: number): { start: D
 
 /** The day weeks start on, 0 for Sunday, from the person's choice. */
 export function useFirstDay(): number {
-  return weekStartDay(usePreference('calendarWeekStart'), formatLocale())
+  return weekStartDay(usePreference('calendarWeekStart'))
 }
 
-/** A new event's length in minutes. */
-export function useEventMinutes(): number {
-  return usePreference('calendarEventMinutes')
-}
+/** A new event lasts an hour; it is changed in the editor, not in Settings. */
+export const NEW_EVENT_MINUTES = 60
 
-/** A new timed event's reminder in minutes, `null` for none. */
-export function useNewReminder(): number | null {
-  const minutes = usePreference('calendarReminder')
-  return minutes < 0 ? null : minutes
-}
+/** A new timed event reminds 10 minutes before. */
+export const NEW_EVENT_REMINDER = 10
 
 const EMPTY: Preferences = {}
 

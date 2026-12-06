@@ -54,10 +54,7 @@ A field that is absent takes the default the app uses.
 | `notifyFolders:<accountId>` | see [Notifications](#notifications) |
 | `folderOrder:<accountId>` | see [Folder order](#folder-order) |
 | `calendarView` | `week` (default), `month`: the calendar page's view |
-| `calendarWeekStart` | `locale` (default), `monday`, `sunday`, `saturday` |
-| `calendarReminder` | minutes before a new event, whole number 0–40,320, default `10`; `null` removes the field, the default applies; `-1` for none |
-| `calendarEventMinutes` | a new event's length, whole number 5–1,440, default `60` |
-| `calendarReminders` | boolean, default `true`: reminders show while Imapio is open |
+| `calendarWeekStart` | `monday` (default), `sunday`, `saturday` |
 | `calendarDefault:<accountId>` | the calendar id new events go to, a string of up to 200 characters |
 | `calendarHidden:<accountId>` | calendar ids whose events don't show: a list of up to 100 strings of up to 200 characters |
 | `language` | a language code, a string of up to 35 characters; see [Languages](#languages) |
@@ -80,10 +77,7 @@ counts as `400`; `400.5` and `"400"` are refused).
 | `{"listWidth":400.5}` | 400, field `listWidth` |
 | `{"sheetWidth":280}` / `{"sheetWidth":481}` | 200 / 400, field `sheetWidth` |
 | `{"calendarView":"day"}` | 400, field `calendarView` |
-| `{"calendarWeekStart":"friday"}` | 400, field `calendarWeekStart` |
-| `{"calendarReminder":-1}` / `{"calendarReminder":40320}` | 200 |
-| `{"calendarReminder":-2}` / `{"calendarReminder":40321}` | 400, field `calendarReminder` |
-| `{"calendarEventMinutes":4}` / `{"calendarEventMinutes":1441}` | 400, field `calendarEventMinutes` |
+| `{"calendarWeekStart":"friday"}` / `{"calendarWeekStart":"locale"}` | 400, field `calendarWeekStart` |
 | `{"calendarHidden:a1":["x","y"]}` | 200 |
 | `{"calendarHidden:a1":"x"}` | 400, field `calendarHidden:a1` |
 | `{"future":{"x":1}}` (`{"theme":"dark"}`) | 200 `{"theme":"dark","future":{"x":1}}` |

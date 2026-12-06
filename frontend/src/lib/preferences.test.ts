@@ -203,10 +203,7 @@ describe('defaults (data-model.md)', () => {
       notifyBanner: false,
       notifyDetail: 'full',
       calendarView: 'week',
-      calendarWeekStart: 'locale',
-      calendarReminder: 10,
-      calendarEventMinutes: 60,
-      calendarReminders: true,
+      calendarWeekStart: 'monday',
     })
   })
 

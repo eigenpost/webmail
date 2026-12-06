@@ -23,7 +23,7 @@ import {
 } from '@/lib/calendar-dates'
 import { formatDayNumber, formatFullDay, formatHour, formatTime, formatWeekdayShort } from '@/lib/calendar-format'
 import { tint } from './colours'
-import { useEventColour, useEventMinutes } from './calendar-hooks'
+import { NEW_EVENT_MINUTES, useEventColour } from './calendar-hooks'
 
 /** One hour's height, px. */
 const HOUR = 48
@@ -71,7 +71,7 @@ export function WeekView({
   }, [firstDay, todayIndex])
 
   const colourOf = useEventColour()
-  const eventMinutes = Math.min(useEventMinutes(), DAY_MINUTES)
+  const eventMinutes = Math.min(NEW_EVENT_MINUTES, DAY_MINUTES)
   const writable = (event: AccountEvent) => !(calendarOf(event.accountId, event.calendarId)?.readOnly ?? true)
 
   /** The day column and the minute of the day under the pointer. */

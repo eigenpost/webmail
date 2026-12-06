@@ -49,7 +49,7 @@ import { mailPath } from '@/lib/mail-route'
 import { preferenceOf, type CalendarView } from '@/lib/preferences'
 import { openNewComposeWindow } from '@/lib/read-window'
 import { CalendarPanel } from './calendar-panel'
-import { daysWithEvents, useCreateReason, useEventColour, useEventMinutes, useFirstDay, useMinute } from './calendar-hooks'
+import { daysWithEvents, useCreateReason, useEventColour, useFirstDay, NEW_EVENT_MINUTES, useMinute } from './calendar-hooks'
 import { MiniMonth } from './mini-month'
 import { MonthView } from './month-view'
 import { Segmented } from './segmented'
@@ -123,7 +123,6 @@ function CalendarScreen() {
   const [miniMonth, setMiniMonth] = useState(() => startOfMonth(firstShown))
   const [moving, setMoving] = useState<{ event: AccountEvent; start: Date; end: Date } | null>(null)
   const firstDay = useFirstDay()
-  const eventMinutes = useEventMinutes()
   const colourOf = useEventColour()
   const createReason = useCreateReason()
 
@@ -222,7 +221,7 @@ function CalendarScreen() {
               className="ms-1"
               onClick={() => {
                 const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate(), 9)
-                openEditor({ kind: 'new', start, end: new Date(start.getTime() + eventMinutes * 60_000), allDay: false })
+                openEditor({ kind: 'new', start, end: new Date(start.getTime() + NEW_EVENT_MINUTES * 60_000), allDay: false })
               }}
             >
               <PlusIcon />

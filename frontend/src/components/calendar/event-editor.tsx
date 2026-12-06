@@ -65,7 +65,7 @@ import {
 } from '@/lib/calendar-dates'
 import { formatDayMonth, formatTime, formatWeekdayLong } from '@/lib/calendar-format'
 import { formatAddressList, parseAddressList } from '@/lib/reply'
-import { useDefaultCalendar, useNewReminder } from './calendar-hooks'
+import { NEW_EVENT_REMINDER, useDefaultCalendar } from './calendar-hooks'
 import { eventColour, SWATCHES } from './colours'
 import { GuestList, GuestStatusIcon } from './guest-status'
 import { useGuestTitle } from './guest-title'
@@ -266,7 +266,6 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
   const phone = useLayoutMode() === 'phone'
   const { accounts, calendarOf, eventsChanged } = useCalendar()
   const defaultOf = useDefaultCalendar()
-  const newReminder = useNewReminder()
   const existing = request.kind === 'edit' ? request.event : null
   // The accounts that take new events, each with the calendar its new events go to (the person's
   // default). The account is a choice only when there are several.
@@ -283,8 +282,8 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
     const lastAccount = last === null ? null : last.slice(0, last.indexOf('/'))
     const calendar = targets.find((entry) => entry.accountId === lastAccount)?.key ?? targets[0]?.key ?? ''
     return request.kind === 'new'
-      ? newDraft(request.start, request.end, request.allDay, calendar, newReminder)
-      : newDraft(new Date(), new Date(), false, calendar, newReminder)
+      ? newDraft(request.start, request.end, request.allDay, calendar, NEW_EVENT_REMINDER)
+      : newDraft(new Date(), new Date(), false, calendar, NEW_EVENT_REMINDER)
   })
   const [etag, setEtag] = useState(existing?.etag ?? '')
   const [pending, setPending] = useState(false)

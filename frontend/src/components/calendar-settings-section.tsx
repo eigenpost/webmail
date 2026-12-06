@@ -1,6 +1,5 @@
 /**
- * Settings → Calendar: how new events start and whether reminders show, for every account alike;
- * then each account's calendars (show or hide, the default new events go to, add, rename,
+ * Settings → Calendar: the day weeks start on, for every account alike; then each account's calendars (show or hide, the default new events go to, add, rename,
  * recolour, delete) and what a phone's calendar app needs to sync with it.
  *
  * The calendars are the ones the calendar provider already loaded; a change made here goes into
@@ -46,33 +45,16 @@ import { useOfflineReason } from '@/context/connection-context'
 import { usePreferences } from '@/context/preferences-context'
 import { t as translate, useT } from '@/i18n'
 import { ApiError, createCalendar, deleteCalendar, updateCalendar } from '@/lib/api'
-import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
+import { choice, type Choice } from '@/lib/preference-choices'
 import { calendarDefaultKey, calendarDefaultOf, calendarHiddenKey, calendarHiddenOf } from '@/lib/preferences'
 
 /** The contract's longest calendar name. */
 const NAME_MAX = 100
 
 const WEEK_STARTS: Array<Choice<'calendarWeekStart'>> = [
-  choice('locale', 'settings.calendar.weekStart.locale'),
   choice('monday', 'settings.calendar.weekStart.monday'),
   choice('sunday', 'settings.calendar.weekStart.sunday'),
   choice('saturday', 'settings.calendar.weekStart.saturday'),
-]
-
-const EVENT_LENGTHS: Array<Choice<'calendarEventMinutes'>> = [
-  choice(15, 'settings.calendar.eventMinutes.minutes', { count: 15 }),
-  choice(30, 'settings.calendar.eventMinutes.minutes', { count: 30 }),
-  choice(60, 'settings.calendar.eventMinutes.hours', { count: 1 }),
-  choice(120, 'settings.calendar.eventMinutes.hours', { count: 2 }),
-]
-
-// The event editor's own labels, so the default reads the way the editor shows it.
-const REMINDERS: Array<Choice<'calendarReminder'>> = [
-  choice(-1, 'calendar.editor.reminderNone'),
-  choice(5, 'calendar.editor.reminderMinutes', { count: 5 }),
-  choice(10, 'calendar.editor.reminderMinutes', { count: 10 }),
-  choice(30, 'calendar.editor.reminderMinutes', { count: 30 }),
-  choice(60, 'calendar.editor.reminderHours', { count: 1 }),
 ]
 
 /** What the calendar dialog edits: a new calendar of an account, or one of its calendars. */
@@ -117,9 +99,6 @@ export function CalendarSettingsSection() {
     <div className="flex max-w-2xl flex-col gap-6">
       <h2 className="text-lg font-semibold">{t('settings.section.calendar')}</h2>
       <PreferenceChoiceGroup field="calendarWeekStart" label={t('settings.calendar.weekStart.label')} choices={WEEK_STARTS} />
-      <PreferenceChoiceGroup field="calendarEventMinutes" label={t('settings.calendar.eventMinutes.label')} choices={EVENT_LENGTHS} />
-      <PreferenceChoiceGroup field="calendarReminder" label={t('calendar.editor.reminder')} choices={REMINDERS} />
-      <PreferenceChoiceGroup field="calendarReminders" label={t('settings.calendar.reminders.label')} choices={ON_OFF} />
 
       {accounts.length === 0 && (
         <div className="flex flex-col gap-1 border-t pt-6" aria-busy="true">
@@ -397,15 +376,15 @@ function PhoneSync({ sync }: { sync: CalendarSync }) {
 }
 
 function CopyRow({ label, copyLabel, value }: { label: string; copyLabel: string; value: string }) {
-  const id = useId()
   const copy = useCopyText()
+  // Shown as text, not a field: the address comes from the mail server and isn't the person's to change.
   return (
-    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-      <Label htmlFor={id} className="font-normal text-muted-foreground sm:w-24 sm:shrink-0">
-        {label}
-      </Label>
+    <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+      <span className="text-sm text-muted-foreground sm:w-24 sm:shrink-0">{label}</span>
       <div className="flex min-w-0 flex-1 items-center gap-1">
-        <Input id={id} readOnly dir="ltr" value={value} className="min-w-0 flex-1" onFocus={(event) => event.target.select()} />
+        <span dir="ltr" className="min-w-0 flex-1 text-sm break-all select-all">
+          {value}
+        </span>
         <Button type="button" variant="ghost" size="icon" aria-label={copyLabel} className="shrink-0" onClick={() => void copy(value)}>
           <CopyIcon />
         </Button>

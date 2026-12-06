@@ -29,8 +29,8 @@ export type NotifyDetail = 'full' | 'sender' | 'none'
 export type ComposeFormat = 'rich' | 'plain'
 /** The expanded calendar's view. */
 export type CalendarView = 'week' | 'month'
-/** The day calendars start their weeks on; `locale` is the language's. */
-export type CalendarWeekStart = 'locale' | 'monday' | 'sunday' | 'saturday'
+/** The day calendars start their weeks on. */
+export type CalendarWeekStart = 'monday' | 'sunday' | 'saturday'
 
 export interface KnownPreferences {
   theme?: Theme
@@ -78,12 +78,6 @@ export interface KnownPreferences {
   language?: string
   calendarView?: CalendarView
   calendarWeekStart?: CalendarWeekStart
-  /** A new event's reminder, minutes before it starts, 0–40,320; `-1` for none. */
-  calendarReminder?: number
-  /** A new event's length in minutes, 5–1,440. */
-  calendarEventMinutes?: number
-  /** Reminders show while Imapio is open. */
-  calendarReminders?: boolean
 }
 
 export type PreferenceField = keyof KnownPreferences
@@ -141,18 +135,13 @@ export const DEFAULT_PREFERENCES = {
   notifyDetail: 'full',
   language: '',
   calendarView: 'week',
-  calendarWeekStart: 'locale',
-  calendarReminder: 10,
-  calendarEventMinutes: 60,
-  calendarReminders: true,
+  calendarWeekStart: 'monday',
 } as const satisfies Required<KnownPreferences>
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
 
 /** Whole-number fields and their bounds (the contract's). */
 const RANGES = {
-  calendarReminder: { min: -1, max: 40_320 },
-  calendarEventMinutes: { min: 5, max: 1_440 },
 } as const
 
 type Rule = 'boolean' | 'width' | 'seconds' | 'language' | 'range' | readonly (string | number)[]
@@ -193,10 +182,7 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   notifyDetail: ['full', 'sender', 'none'],
   language: 'language',
   calendarView: ['week', 'month'],
-  calendarWeekStart: ['locale', 'monday', 'sunday', 'saturday'],
-  calendarReminder: 'range',
-  calendarEventMinutes: 'range',
-  calendarReminders: 'boolean',
+  calendarWeekStart: ['monday', 'sunday', 'saturday'],
 }
 
 export function isKnownField(key: string): key is PreferenceField {

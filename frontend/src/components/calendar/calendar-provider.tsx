@@ -15,7 +15,6 @@ import {
   type SheetValue,
 } from '@/context/calendar-context'
 import { useAccounts } from '@/hooks/use-accounts'
-import { usePreference } from '@/hooks/use-preference'
 import { useSession } from '@/hooks/use-session'
 import { accountAddress } from '@/lib/account-address'
 import { listCalendars } from '@/lib/api'
@@ -75,7 +74,6 @@ export function CalendarProvider({ remind, children }: { remind: boolean; childr
 
   const [accountList, setAccountList] = useState<AccountListItem[] | null>(null)
   const [loaded, setLoaded] = useState<Record<string, Omit<AccountCalendars, 'accountId' | 'address'>>>({})
-  const reminders = usePreference('calendarReminders')
   const asked = useRef(new Set<string>())
   const [version, setVersion] = useState(0)
   const [editor, setEditor] = useState<EditorRequest | null>(null)
@@ -167,7 +165,7 @@ export function CalendarProvider({ remind, children }: { remind: boolean; childr
     <SheetContext value={sheet}>
       <CalendarContext value={value}>
         {userId !== null && <AccountsWatcher key={`accounts-${userId}`} onAccounts={setAccountList} />}
-        {userId !== null && remind && reminders && <Reminders key={`reminders-${userId}`} />}
+        {userId !== null && remind && <Reminders key={`reminders-${userId}`} />}
         {children}
         {editor !== null && <EventEditor request={editor} onClose={() => setEditor(null)} />}
       </CalendarContext>

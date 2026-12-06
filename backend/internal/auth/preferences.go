@@ -61,12 +61,9 @@ var preferenceRules = map[string]preferenceRule{
 	// The expanded calendar page's view.
 	"calendarView": oneOf("week", "month"),
 	// The day the calendar's week starts; locale takes it from the language.
-	"calendarWeekStart": oneOf("locale", "monday", "sunday", "saturday"),
+	"calendarWeekStart": oneOf("monday", "sunday", "saturday"),
 	// A new event's reminder in minutes before it; -1 is none, so that a person who wants
 	// none isn't given the default again.
-	"calendarReminder":     wholeNumberIn(-1, 40320),
-	"calendarEventMinutes": wholeNumberIn(5, 1440),
-	"calendarReminders":    jsonBoolean(),
 
 	"textSize":           oneOf("small", "default", "large"),
 	"senderPictures":     jsonBoolean(),

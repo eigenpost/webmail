@@ -65,39 +65,11 @@ export function monthGrid(month: Date, firstDay: number): Date[] {
   return Array.from({ length: 42 }, (_, i) => addDays(start, i))
 }
 
-/** Where the week starts in the locale, 0 for Sunday; Monday where the browser can't say. */
-export function firstDayOfWeek(locale: string): number {
-  try {
-    const info = weekInfoOf(new Intl.Locale(locale))
-    // Intl numbers Monday 1 to Sunday 7.
-    if (info !== null) return info.firstDay % 7
-  } catch (err) {
-    console.warn('Reading the week start failed', err)
-  }
-  return 1
-}
-
-/** The day weeks start on for the person's choice, 0 for Sunday; `locale` asks the language. */
-export function weekStartDay(choice: 'locale' | 'monday' | 'sunday' | 'saturday', locale: string): number {
-  if (choice === 'monday') return 1
+/** The day weeks start on for the person's choice, 0 for Sunday. */
+export function weekStartDay(choice: 'monday' | 'sunday' | 'saturday'): number {
   if (choice === 'sunday') return 0
   if (choice === 'saturday') return 6
-  return firstDayOfWeek(locale)
-}
-
-/** `Intl.Locale`'s week information, a method in newer browsers and a property in older ones. */
-function weekInfoOf(locale: Intl.Locale): { firstDay: number } | null {
-  const holder: object = locale
-  const read: unknown =
-    'getWeekInfo' in holder && typeof holder.getWeekInfo === 'function'
-      ? (holder.getWeekInfo as () => unknown).call(locale)
-      : 'weekInfo' in holder
-        ? holder.weekInfo
-        : null
-  if (typeof read === 'object' && read !== null && 'firstDay' in read && typeof read.firstDay === 'number') {
-    return { firstDay: read.firstDay }
-  }
-  return null
+  return 1
 }
 
 /** When the occurrence starts: an all-day one at its first day's local midnight. */
