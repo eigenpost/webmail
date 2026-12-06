@@ -193,7 +193,15 @@ func TestMailAdminQueueAndLimits_Integration(t *testing.T) {
 	if held() {
 		t.Error("still held")
 	}
+	// A released message to a domain that doesn't exist can fail for good on
+	// its first attempt and leave the queue, so it's held again before the
+	// retry: the retry still answers, and the held message stays for the
+	// delete instead of racing a delivery.
+	f.expect("POST", "/api/v1/admin/queue/"+id+"/held", map[string]bool{"held": true}, 204, "")
 	f.expect("POST", "/api/v1/admin/queue/"+id+"/retry", nil, 204, "")
+	if !held() {
+		t.Error("the retry released the held message")
+	}
 	f.expect("DELETE", "/api/v1/admin/queue/"+id, nil, 204, "")
 	f.expect("DELETE", "/api/v1/admin/queue/"+id, nil, 404, "not_found")
 	f.list("/api/v1/admin/queue/history?days=1")
