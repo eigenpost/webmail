@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/xml"
 	"errors"
 	"io"
 	"net"
@@ -466,6 +467,194 @@ func TestCalendarTwoAccounts(t *testing.T) {
 		// Straight at the server too: bob's sign-in can't read alice's event.
 		if code, _, _ := srv.raw(t, bob, http.MethodGet, objectPath(t, e.EventID), "", ""); code == http.StatusOK {
 			t.Errorf("bob read alice's event over CalDAV")
+		}
+	})
+}
+
+// storedColor is the calendar-color the server holds for the calendar with id, read past
+// Imapio's client to see what the server made of what was written; "" for none.
+func (srv davServer) storedColor(t *testing.T, a calendar.Account, id string) string {
+	t.Helper()
+	p, err := base64.RawURLEncoding.DecodeString(id)
+	if err != nil {
+		t.Fatalf("calendar id %q: %v", id, err)
+	}
+	u, err := url.Parse(srv.base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u = u.ResolveReference(&url.URL{Path: string(p)})
+	body := `<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:" xmlns:A="http://apple.com/ns/ical/"><D:prop><A:calendar-color/></D:prop></D:propfind>`
+	req, err := http.NewRequest("PROPFIND", u.String(), strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SetBasicAuth(a.Username, a.Password)
+	req.Header.Set("Depth", "0")
+	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("PROPFIND %s: %v", p, err)
+	}
+	defer res.Body.Close()
+	var ms struct {
+		Responses []struct {
+			Propstats []struct {
+				Color  string `xml:"prop>calendar-color"`
+				Status string `xml:"status"`
+			} `xml:"propstat"`
+		} `xml:"response"`
+	}
+	if err := xml.NewDecoder(res.Body).Decode(&ms); err != nil {
+		t.Fatalf("PROPFIND %s: %d: %v", p, res.StatusCode, err)
+	}
+	for _, r := range ms.Responses {
+		for _, ps := range r.Propstats {
+			if strings.Contains(ps.Status, " 200 ") {
+				return strings.TrimSpace(ps.Color)
+			}
+		}
+	}
+	return ""
+}
+
+func findCalendar(list []calendar.Calendar, id string) (calendar.Calendar, bool) {
+	for _, cal := range list {
+		if cal.ID == id {
+			return cal, true
+		}
+	}
+	return calendar.Calendar{}, false
+}
+
+func colorOf(c *string) string {
+	if c == nil {
+		return "<none>"
+	}
+	return *c
+}
+
+// Alice keeps work apart: an account without a calendar gets one named Calendar, she adds Work in green,
+// renames and recolours it, puts an event in it, and deletes it with its event. Her last
+// calendar can't be deleted.
+func TestCalendarManageCalendars(t *testing.T) {
+	eachServer(t, func(t *testing.T, srv davServer) {
+		ctx := context.Background()
+		a := srv.newAccount(t)
+		c, given := openAccount(t, srv.service(), a)
+		// Both servers give a new account a calendar of their own. Without it, Imapio makes
+		// one named Calendar, through the same events-only MKCALENDAR as any other.
+		t.Logf("the server's own calendar is %q", given.Name)
+		p, err := base64.RawURLEncoding.DecodeString(given.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		home := given
+		// Stalwart keeps an account's default calendar: deleting it is refused.
+		code, _, body := srv.raw(t, a, http.MethodDelete, string(p), "", "")
+		keepsDefault := code == http.StatusForbidden && strings.Contains(body, "default-calendar-needed")
+		switch {
+		case keepsDefault:
+			t.Logf("the server keeps its default calendar")
+		case code < 200 || code > 299:
+			t.Fatalf("delete the server's calendar: %d %s", code, body)
+		default:
+			made, err := c.Calendars(ctx)
+			if err != nil || len(made) != 1 || made[0].Name != calendar.DefaultName || made[0].ReadOnly {
+				t.Fatalf("calendars after the server's was deleted = %+v, %v", made, err)
+			}
+			home = made[0]
+		}
+		if sync := c.Sync(); sync.URL == "" || sync.Username != a.Username {
+			t.Errorf("sync = %+v", sync)
+		}
+
+		work, err := c.CreateCalendar(ctx, "Work", ptr("green"))
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		if work.Name != "Work" || colorOf(work.Color) != "green" || work.ReadOnly {
+			t.Errorf("created = %+v", work)
+		}
+		t.Logf("green is stored as %q", srv.storedColor(t, a, work.ID))
+
+		renamed, err := c.UpdateCalendar(ctx, work.ID, calendar.CalendarChange{Name: ptr("Office"), Color: ptr("purple"), ColorSet: true})
+		if err != nil {
+			t.Fatalf("rename and recolour: %v", err)
+		}
+		if renamed.Name != "Office" || colorOf(renamed.Color) != "purple" {
+			t.Errorf("renamed = %+v", renamed)
+		}
+		t.Logf("purple is stored as %q", srv.storedColor(t, a, work.ID))
+		cleared, err := c.UpdateCalendar(ctx, work.ID, calendar.CalendarChange{ColorSet: true})
+		if err != nil {
+			t.Fatalf("remove the colour: %v", err)
+		}
+		if cleared.Name != "Office" || cleared.Color != nil {
+			t.Errorf("without a colour = %+v (stored %q)", cleared, srv.storedColor(t, a, work.ID))
+		}
+
+		e, _, err := c.CreateEvent(ctx, calendar.Draft{CalendarID: work.ID, Title: "Review", Start: "2026-05-14T09:00:00Z", End: "2026-05-14T10:00:00Z"})
+		if err != nil {
+			t.Fatalf("create the event: %v", err)
+		}
+		from, to := utc("2026-05-14T00:00:00Z"), utc("2026-05-15T00:00:00Z")
+		events, err := c.Events(ctx, []string{work.ID}, from, to)
+		if err != nil || len(events) != 1 || events[0].Title != "Review" || events[0].CalendarID != work.ID {
+			t.Fatalf("Office's events = %v, %v", starts(events), err)
+		}
+
+		if keepsDefault {
+			// The server refuses, so Imapio answers that it can't make the change.
+			if err := c.DeleteCalendar(ctx, home.ID); !errors.Is(err, calendar.ErrUnavailable) {
+				t.Errorf("delete the server's default calendar: %v", err)
+			}
+		}
+
+		if err := c.DeleteCalendar(ctx, work.ID); err != nil {
+			t.Fatalf("delete: %v", err)
+		}
+		list, err := c.Calendars(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := findCalendar(list, work.ID); ok || len(list) != 1 {
+			t.Errorf("after the delete: %+v", list)
+		}
+		if events, err := c.Events(ctx, nil, from, to); err != nil || len(events) != 0 {
+			t.Errorf("events after the delete = %v, %v", starts(events), err)
+		}
+		if code, _, _ := srv.raw(t, a, http.MethodGet, objectPath(t, e.EventID), "", ""); code != http.StatusNotFound {
+			t.Errorf("the deleted calendar's event answers %d", code)
+		}
+		if err := c.DeleteCalendar(ctx, home.ID); !errors.Is(err, calendar.ErrLastCalendar) {
+			t.Errorf("delete the last calendar: %v", err)
+		}
+	})
+}
+
+// An accepted invitation goes into the calendar the person chose.
+func TestCalendarAnswerIntoChosen(t *testing.T) {
+	eachServer(t, func(t *testing.T, srv davServer) {
+		ctx := context.Background()
+		a := srv.newAccount(t)
+		c, home := openAccount(t, srv.service(), a)
+		work, err := c.CreateCalendar(ctx, "Work", nil)
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		uid := strings.ToLower(rand.Text()) + "@example.org"
+		request := parseIMIP(t, invitation("REQUEST", uid, a.Address), "bob@example.org")
+		if _, err := c.Answer(ctx, request, calendar.StatusAccepted, work.ID); err != nil {
+			t.Fatalf("answer: %v", err)
+		}
+		inv, err := request.Describe(ctx, c)
+		if err != nil || !inv.InCalendar || inv.CalendarID == nil || *inv.CalendarID != work.ID {
+			t.Fatalf("after answering: %+v, %v", inv, err)
+		}
+		from, to := utc("2026-05-12T00:00:00Z"), utc("2026-05-13T00:00:00Z")
+		if events, err := c.Events(ctx, []string{home.ID}, from, to); err != nil || len(events) != 0 {
+			t.Errorf("Calendar's events = %v, %v", starts(events), err)
 		}
 	})
 }
