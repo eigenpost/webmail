@@ -26,6 +26,20 @@ const (
 	Microsoft = config.ProviderMicrosoft
 )
 
+// CalendarScope is Google's scope for the person's calendars. It is asked for with mail,
+// but mail never needs it: a person may decline it and still sign in.
+const CalendarScope = "https://www.googleapis.com/auth/calendar"
+
+// HasScope reports whether scopes, space-separated as a grant keeps them, include want.
+func HasScope(scopes, want string) bool {
+	for _, s := range strings.Fields(scopes) {
+		if strings.EqualFold(s, want) {
+			return true
+		}
+	}
+	return false
+}
+
 // Endpoint is one of a provider's mail servers.
 type Endpoint struct {
 	Host string
@@ -99,7 +113,7 @@ func New(cfg config.Provider, opts ...Option) (*Provider, error) {
 			TokenURL:  "https://oauth2.googleapis.com/token",
 			AuthStyle: oauth2.AuthStyleInParams,
 		}
-		p.oauth.Scopes = []string{"openid", "email", "https://mail.google.com/"}
+		p.oauth.Scopes = []string{"openid", "email", "https://mail.google.com/", CalendarScope}
 		p.mailScopes = []string{"https://mail.google.com/"}
 		p.mail = Mail{
 			IMAP: Endpoint{Host: "imap.gmail.com", Port: 993, TLS: imap.TLSModeTLS},
@@ -165,6 +179,17 @@ func ForceConsent() AuthOption {
 	}
 }
 
+// IncludeGrantedScopes asks Google to add what this flow asks for to what the person granted
+// before, so a grant that gains calendar access keeps mail access. Microsoft ignores it.
+func IncludeGrantedScopes() AuthOption {
+	return func(p *Provider, opts []oauth2.AuthCodeOption) []oauth2.AuthCodeOption {
+		if p.name != Google {
+			return opts
+		}
+		return append(opts, oauth2.SetAuthURLParam("include_granted_scopes", "true"))
+	}
+}
+
 // AuthCodeURL is the provider's sign-in address for one flow: state and
 // nonce tie the answer to it, verifier is its PKCE secret (only its hash
 // goes in the address), loginHint is the address the person typed, if any,
@@ -200,6 +225,9 @@ type Grant struct {
 	// Address is the signed-in address from the ID token, lower-cased. It is
 	// only a claim until the mail server accepts the access token for it.
 	Address string
+	// Scopes are the scopes the grant holds, space-separated: what the answer
+	// named, else what was asked for, which a provider that names none granted.
+	Scopes string
 }
 
 // Exchange trades the callback's code for a grant. verifier and nonce are
@@ -231,7 +259,11 @@ func (p *Provider) Exchange(ctx context.Context, code, verifier, nonce, redirect
 	if err != nil {
 		return Grant{}, fmt.Errorf("provider: %s: exchange: %w: %w", p.name, ErrIdentity, err)
 	}
-	return Grant{RefreshToken: tok.RefreshToken, AccessToken: tok.AccessToken, Expiry: tok.Expiry, Address: address}, nil
+	scopes, _ := tok.Extra("scope").(string)
+	if strings.TrimSpace(scopes) == "" {
+		scopes = strings.Join(p.oauth.Scopes, " ")
+	}
+	return Grant{RefreshToken: tok.RefreshToken, AccessToken: tok.AccessToken, Expiry: tok.Expiry, Address: address, Scopes: strings.Join(strings.Fields(scopes), " ")}, nil
 }
 
 // checkScopes refuses a token without mail access. A provider that leaves

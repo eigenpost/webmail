@@ -24,7 +24,14 @@ vi.mock('@/hooks/use-correspondents', async () => {
 })
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
-  return { ...actual, listCalendars: vi.fn(), listEvents: vi.fn() }
+  // The provider also lists the linked accounts and subscriptions: none here.
+  return {
+    ...actual,
+    listCalendars: vi.fn(),
+    listEvents: vi.fn(),
+    listCalendarLinks: vi.fn().mockResolvedValue([]),
+    listCalendarSubscriptions: vi.fn().mockResolvedValue([]),
+  }
 })
 
 const ALICE: AccountListItem = { id: 'acct-1', imapUsername: 'alice', address: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }

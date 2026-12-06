@@ -6,7 +6,7 @@ import { cn } from '@imapio/ui/lib/utils'
 import { useCalendar } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
-import { eventStart, occurrenceKey, occursOn, sameDay, type AccountEvent } from '@/lib/calendar-dates'
+import { eventStart, occurrenceKey, occursOn, sameDay, type SourceEvent } from '@/lib/calendar-dates'
 import { formatDayNumber, formatFullDay, formatTime, formatWeekdayLong, formatWeekdayShort } from '@/lib/calendar-format'
 import { useEventColour } from './calendar-hooks'
 
@@ -22,7 +22,7 @@ export function MonthView({
   month: Date
   /** 42 days, from the first week's start. */
   days: Date[]
-  events: AccountEvent[]
+  events: SourceEvent[]
   now: Date
   onOpenDay: (day: Date) => void
 }) {

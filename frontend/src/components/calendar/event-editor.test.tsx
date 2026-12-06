@@ -4,10 +4,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Calendar, CalendarEvent } from '@imapio/api/types'
 import { EventEditor } from '@/components/calendar/event-editor'
-import { CalendarContext, type AccountCalendars, type CalendarValue, type EditorRequest } from '@/context/calendar-context'
+import { CalendarContext, type CalendarSource, type CalendarValue, type EditorRequest } from '@/context/calendar-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { ApiError, createEvent, deleteEvent, updateEvent } from '@/lib/api'
-import { localTimeZone, type AccountEvent } from '@/lib/calendar-dates'
+import { localTimeZone, type SourceEvent } from '@/lib/calendar-dates'
 import type { Preferences } from '@/lib/preferences'
 
 vi.mock('@/lib/api', async () => {
@@ -26,17 +26,24 @@ vi.mock('@/hooks/use-correspondents', async () => {
 const HOME: Calendar = { id: 'cal-home', accountId: 'acct-1', name: 'Home', color: null, readOnly: false }
 const WORK: Calendar = { id: 'cal-work', accountId: 'acct-1', name: 'Work', color: 'green', readOnly: false }
 
-const ALICE: AccountCalendars = {
-  accountId: 'acct-1',
-  address: 'alice@example.com',
+const ALICE: CalendarSource = {
+  kind: 'account',
+  id: 'acct-1',
+  name: 'alice@example.com',
   status: 'ready',
+  reason: null,
   calendars: [HOME, WORK],
   sync: { url: 'https://mail.example.com/dav/cal/', username: 'alice@example.com' },
+  phoneSetup: false,
+  managed: null,
+  link: null,
+  subscription: null,
 }
 
-function event(overrides: Partial<AccountEvent> = {}): AccountEvent {
+function event(overrides: Partial<SourceEvent> = {}): SourceEvent {
   return {
-    accountId: 'acct-1',
+    sourceId: 'acct-1',
+    sourceKind: 'account',
     calendarId: 'cal-work',
     eventId: 'ev-1',
     etag: '"a1"',
@@ -58,14 +65,22 @@ function event(overrides: Partial<AccountEvent> = {}): AccountEvent {
   }
 }
 
-function renderEditor(request: EditorRequest, preferences: Preferences = { 'calendarDefault:acct-1': 'cal-work' }) {
+function renderEditor(
+  request: EditorRequest,
+  preferences: Preferences = { 'calendarDefault:acct-1': 'cal-work' },
+  sources: CalendarSource[] = [ALICE],
+) {
   const calendar: CalendarValue = {
-    accounts: [ALICE],
+    sources,
+    extrasLoaded: true,
     unavailable: false,
-    calendarOf: (accountId, calendarId) =>
-      accountId === 'acct-1' ? ALICE.calendars.find((entry) => entry.id === calendarId) : undefined,
-    retryAccount: vi.fn(),
+    calendarOf: (sourceId, calendarId) =>
+      sources.find((source) => source.id === sourceId)?.calendars.find((entry) => entry.id === calendarId),
+    retrySource: vi.fn(),
     updateCalendars: vi.fn(),
+    linkSaved: vi.fn(),
+    subscriptionSaved: vi.fn(),
+    sourceRemoved: vi.fn(),
     version: 0,
     eventsChanged: vi.fn(),
     openEditor: vi.fn(),
@@ -287,5 +302,31 @@ describe('EventEditor', () => {
       expect(vi.mocked(updateEvent).mock.calls[1][2]).toMatchObject({ etag: '"b2"', title: 'Mine' })
       await waitFor(() => expect(onClose).toHaveBeenCalled())
     })
+  })
+  it('shows a subscription’s event read-only, with its calendar named and only Close', () => {
+    const holidays: CalendarSource = {
+      ...ALICE,
+      kind: 'subscription',
+      id: 'sub-1',
+      name: 'Holidays',
+      calendars: [{ id: 'sub-1', accountId: 'sub-1', name: 'Holidays', color: 'red', readOnly: true }],
+      sync: null,
+    }
+    const { onClose } = renderEditor(
+      { kind: 'edit', event: event({ sourceId: 'sub-1', sourceKind: 'subscription', calendarId: 'sub-1', etag: '', title: 'Town fair' }) },
+      {},
+      [ALICE, holidays],
+    )
+
+    expect(title()).toHaveValue('Town fair')
+    expect(title()).toBeDisabled()
+    expect(screen.getByText('Holidays')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    // The footer's Close, not the corner button whose hidden label is also Close.
+    const close = screen.getAllByRole('button', { name: 'Close' }).find((button) => button.querySelector('.sr-only') === null)
+    if (close === undefined) throw new Error('no Close in the footer')
+    fireEvent.click(close)
+    expect(onClose).toHaveBeenCalled()
   })
 })

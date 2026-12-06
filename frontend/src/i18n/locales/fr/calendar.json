@@ -125,5 +125,6 @@
   "calendar.invitation.update": "Mettre à jour l’agenda",
   "calendar.invitation.cancelled": "Annulé",
   "calendar.invitation.remove": "Retirer de l’agenda",
-  "calendar.invitation.outdated": "Une version plus récente est dans votre agenda"
+  "calendar.invitation.outdated": "Une version plus récente est dans votre agenda",
+  "calendar.editor.needsMailAccount": "Nécessite un compte de messagerie"
 }

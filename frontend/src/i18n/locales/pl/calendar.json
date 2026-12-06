@@ -134,5 +134,6 @@
   "calendar.invitation.update": "Zaktualizuj kalendarz",
   "calendar.invitation.cancelled": "Anulowano",
   "calendar.invitation.remove": "Usuń z kalendarza",
-  "calendar.invitation.outdated": "Nowsza wersja jest w Twoim kalendarzu"
+  "calendar.invitation.outdated": "Nowsza wersja jest w Twoim kalendarzu",
+  "calendar.editor.needsMailAccount": "Wymaga konta pocztowego"
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"strings"
 
 	"github.com/imapio/webmail/backend/internal/api"
@@ -9,6 +10,7 @@ import (
 	"github.com/imapio/webmail/backend/internal/calendar"
 	"github.com/imapio/webmail/backend/internal/config"
 	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/provider"
 	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
@@ -31,13 +33,20 @@ type calendarSources struct {
 	servesBundled func(domain string) bool
 	// user reads the stored User, for a primary account's address.
 	user func(ctx context.Context, userID string) (auth.User, error)
+	// token gives a provider account's access token, renewed from its grant; nil
+	// without providers.
+	token func(kind, userID, accountID string) func(ctx context.Context) (string, error)
 }
+
+// googleCalDAV is Google's CalDAV server, signed in with the grant's access token.
+const googleCalDAV = "https://apidata.googleusercontent.com/caldav/v2/"
 
 // calendarOpener opens the calendars of the account the ownership middleware put in the
 // request context, signing in with its IMAP login and stored password. Its CalDAV server
 // is the `servers` entry's `calendars`, else the bundled server's for a domain it serves,
-// else whatever the IMAP host's well-known address leads to. Google and Microsoft accounts
-// have none here.
+// else whatever the IMAP host's well-known address leads to. A Google account's calendars
+// are Google's, reached with its access token once the grant holds calendar access;
+// Microsoft's aren't supported.
 func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src calendarSources) api.CalendarOpener {
 	return func(ctx context.Context, accountID string) (*calendar.Client, error) {
 		account, ok := requestAccount(ctx, accountID)
@@ -45,19 +54,13 @@ func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src cal
 			return nil, errAccountNotResolved(accountID)
 		}
 		if account.IsProvider() {
-			return nil, calendar.ErrNoServer
+			return openProviderCalendars(ctx, service, src, account)
 		}
 		address, err := sieveSources{user: src.user}.address(ctx, account)
 		if err != nil {
 			return nil, err
 		}
-		domain := domainOf(address)
-		url := ""
-		if s, ok := src.operator.ServerFor(domain); ok && !s.IsDefault && s.Calendars != nil {
-			url = s.Calendars.URL
-		} else if b, ok := src.operator.Bundled(); ok && ((src.servesBundled != nil && domain != "" && src.servesBundled(domain)) || sameMailHost(account.IMAPHost, b.IMAP.Host)) {
-			url = b.CalendarsURL
-		}
+		url, phoneURL := src.calendarURLs(domainOf(address), account.IMAPHost)
 		secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
 		if err != nil {
 			return nil, err
@@ -68,10 +71,66 @@ func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src cal
 		return service.Open(ctx, calendar.Account{
 			ID:       account.ID,
 			URL:      url,
+			PhoneURL: phoneURL,
 			IMAPHost: account.IMAPHost,
 			Username: account.IMAPUsername,
 			Password: string(secret),
 			Address:  address,
 		})
+	}
+}
+
+// calendarURLs picks the CalDAV address of an account at domain on imapHost, "" to look for
+// one: the `servers` entry's `calendars`, else the bundled server's for a domain it serves.
+// phone is where phones reach that address when Imapio's own isn't reachable from outside,
+// "" when it's the same: Imapio reaches the bundled server on its private listener, while
+// phones reach it over HTTPS at its mail host.
+func (src calendarSources) calendarURLs(domain, imapHost string) (url, phone string) {
+	if s, ok := src.operator.ServerFor(domain); ok && !s.IsDefault && s.Calendars != nil {
+		return s.Calendars.URL, ""
+	}
+	if b, ok := src.operator.Bundled(); ok && ((src.servesBundled != nil && domain != "" && src.servesBundled(domain)) || sameMailHost(imapHost, b.IMAP.Host)) {
+		return b.CalendarsURL, calendar.PhoneURL(b.CalendarsURL, b.IMAP.Host)
+	}
+	return "", ""
+}
+
+// openProviderCalendars opens a provider account's calendars: Google's CalDAV with the
+// grant's access token, once the grant holds calendar access.
+func openProviderCalendars(ctx context.Context, service *calendar.Service, src calendarSources, account auth.MailAccount) (*calendar.Client, error) {
+	if account.SignInKind != auth.SignInGoogle {
+		return nil, calendar.ErrProviderUnsupported
+	}
+	if !provider.HasScope(account.ProviderScopes, provider.CalendarScope) {
+		return nil, calendar.ErrAccessNeeded
+	}
+	if src.token == nil {
+		return nil, calendar.ErrNoServer
+	}
+	return service.Open(ctx, calendar.Account{
+		ID:       account.ID,
+		URL:      googleCalDAV,
+		Username: account.IMAPUsername,
+		Address:  account.IMAPUsername,
+		Bearer:   src.token(auth.SignInGoogle, account.OwnerUserID, account.ID),
+		Managed:  provider.Google,
+	})
+}
+
+// phoneLinkOrigin is the webmail address a phone setup link is on, without a trailing slash:
+// the configured one, as for an assistant's links. With no webmail configured, a development
+// stack, it is the request's own host, as for a provider's callback; the link only goes back
+// to the person who asked for it.
+func phoneLinkOrigin(operator *config.Config, secure bool) func(r *http.Request) string {
+	configured := webmailForRequest(operator)
+	return func(r *http.Request) string {
+		if address := configured(r); address != "" {
+			return address
+		}
+		scheme := "http"
+		if secure {
+			scheme = "https"
+		}
+		return scheme + "://" + strings.ToLower(r.Host)
 	}
 }

@@ -87,6 +87,7 @@
   "calendar.reminder.text": "{{time}} {{title}}",
   "calendar.reminder.open": "열기",
   "calendar.editor.guests": "참석자",
+  "calendar.editor.needsMailAccount": "메일 계정이 필요합니다",
   "calendar.guest.needs_action": "응답 없음",
   "calendar.guest.accepted": "수락함",
   "calendar.guest.tentative": "미정",

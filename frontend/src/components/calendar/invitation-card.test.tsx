@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Calendar, Invitation } from '@imapio/api/types'
 import { NotifyContext } from '@imapio/ui/lib/notify'
 import { InvitationCard } from '@/components/calendar/invitation-card'
-import { CalendarContext, type AccountCalendars, type CalendarValue } from '@/context/calendar-context'
+import { CalendarContext, type CalendarSource, type CalendarValue } from '@/context/calendar-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { answerInvitation, listEvents } from '@/lib/api'
 import type { Preferences } from '@/lib/preferences'
@@ -19,12 +19,18 @@ vi.mock('@/lib/mail-cache/read-through', () => ({ rememberInvitation: vi.fn().mo
 const HOME: Calendar = { id: 'cal-home', accountId: 'acct-1', name: 'Home', color: null, readOnly: false }
 const WORK: Calendar = { id: 'cal-work', accountId: 'acct-1', name: 'Work', color: 'green', readOnly: false }
 
-const READY: AccountCalendars = {
-  accountId: 'acct-1',
-  address: 'alice@example.com',
+const READY: CalendarSource = {
+  kind: 'account',
+  id: 'acct-1',
+  name: 'alice@example.com',
   status: 'ready',
+  reason: null,
   calendars: [HOME, WORK],
   sync: { url: 'https://mail.example.com/dav/cal/', username: 'alice@example.com' },
+  phoneSetup: false,
+  managed: null,
+  link: null,
+  subscription: null,
 }
 
 function invitation(overrides: Partial<Invitation> = {}): Invitation {
@@ -47,13 +53,17 @@ function invitation(overrides: Partial<Invitation> = {}): Invitation {
   }
 }
 
-function renderCard(received: Invitation, account: AccountCalendars = READY, preferences: Preferences = {}) {
+function renderCard(received: Invitation, account: CalendarSource = READY, preferences: Preferences = {}) {
   const calendar: CalendarValue = {
-    accounts: [account],
+    sources: [account],
+    extrasLoaded: true,
     unavailable: false,
     calendarOf: () => undefined,
-    retryAccount: vi.fn(),
+    retrySource: vi.fn(),
     updateCalendars: vi.fn(),
+    linkSaved: vi.fn(),
+    subscriptionSaved: vi.fn(),
+    sourceRemoved: vi.fn(),
     version: 0,
     eventsChanged: vi.fn(),
     openEditor: vi.fn(),
@@ -141,7 +151,7 @@ describe('InvitationCard', () => {
   })
 
   it('disables the answers without a calendar server', () => {
-    renderCard(invitation(), { ...READY, status: 'unavailable', calendars: [], sync: null })
+    renderCard(invitation(), { ...READY, status: 'unavailable', reason: 'no_calendar_server', calendars: [], sync: null })
 
     const accept = answers().getByRole('button', { name: 'Accept' })
     expect(accept).toHaveAttribute('aria-description', 'Needs a mail server with calendars')

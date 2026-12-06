@@ -1,13 +1,35 @@
 /**
- * Settings → Calendar: the day weeks start on, for every account alike; then each account's calendars (show or hide, the default new events go to, add, rename,
- * recolour, delete) and what a phone's calendar app needs to sync with it.
+ * Settings → Calendar: the day weeks start on, for every account alike; then each mail account's and
+ * each linked calendar account's calendars (show or hide, the default new events go to, add, rename,
+ * recolour, delete, import, export), what a phone needs to sync with a mail account, and the
+ * subscriptions to calendar links.
  *
  * The calendars are the ones the calendar provider already loaded; a change made here goes into
  * that list at once, so the sheet and the page draw it without asking the server again.
  */
-import { Fragment, useId, useState, type FormEvent } from 'react'
-import { CopyIcon, MoreHorizontalIcon, PaletteIcon, PencilIcon, StarIcon, Trash2Icon } from 'lucide-react'
-import type { Calendar, CalendarSync, EventColor } from '@imapio/api/types'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  ChevronRightIcon,
+  CopyIcon,
+  DownloadIcon,
+  KeyRoundIcon,
+  MoreHorizontalIcon,
+  PaletteIcon,
+  PencilIcon,
+  StarIcon,
+  Trash2Icon,
+  UploadIcon,
+} from 'lucide-react'
+import QRCode from 'qrcode'
+import { useProviderReturn } from '@/components/account-settings-section'
+import type {
+  Calendar,
+  CalendarImportResult,
+  CalendarLink,
+  CalendarPhoneLink,
+  CalendarSubscription,
+  CalendarSync,
+} from '@imapio/api/types'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,7 +40,7 @@ import {
   AlertDialogTitle,
 } from '@imapio/ui/components/alert-dialog'
 import { Button } from '@imapio/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,9 +48,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@imapio/ui/components/dropdown-menu'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
 import { Skeleton } from '@imapio/ui/components/skeleton'
 import { Switch } from '@imapio/ui/components/switch'
 import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@imapio/ui/components/unavailable'
@@ -38,18 +57,32 @@ import { useNotify } from '@imapio/ui/lib/notify'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { ActionSheet } from '@/components/action-sheet'
 import { defaultCalendar } from '@/components/calendar/calendar-hooks'
-import { eventColour, SWATCHES } from '@/components/calendar/colours'
+import { eventColour } from '@/components/calendar/colours'
+import {
+  CalendarDialog,
+  ImportResultDialog,
+  LinkDialog,
+  PasswordDialog,
+  SubscriptionDialog,
+  type CalendarEditing,
+} from '@/components/calendar-settings-dialogs'
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
-import { useCalendar, type AccountCalendars } from '@/context/calendar-context'
-import { useOfflineReason } from '@/context/connection-context'
+import { ownerOf, useCalendar, type CalendarSource } from '@/context/calendar-context'
 import { usePreferences } from '@/context/preferences-context'
-import { t as translate, useT } from '@/i18n'
-import { ApiError, createCalendar, deleteCalendar, updateCalendar } from '@/lib/api'
+import { useT } from '@/i18n'
+import {
+  calendarExportUrl,
+  deleteCalendar,
+  deleteCalendarLink,
+  deleteCalendarSubscription,
+  downloadAuthorizedFile,
+  importCalendar,
+  requestCalendarAccess,
+  requestPhoneLink,
+} from '@/lib/api'
+import { calendarErrorMessage } from '@/lib/calendar-errors'
 import { choice, type Choice } from '@/lib/preference-choices'
 import { calendarDefaultKey, calendarDefaultOf, calendarHiddenKey, calendarHiddenOf } from '@/lib/preferences'
-
-/** The contract's longest calendar name. */
-const NAME_MAX = 100
 
 const WEEK_STARTS: Array<Choice<'calendarWeekStart'>> = [
   choice('monday', 'settings.calendar.weekStart.monday'),
@@ -57,43 +90,119 @@ const WEEK_STARTS: Array<Choice<'calendarWeekStart'>> = [
   choice('saturday', 'settings.calendar.weekStart.saturday'),
 ]
 
-/** What the calendar dialog edits: a new calendar of an account, or one of its calendars. */
-type Editing = { accountId: string; calendar: Calendar | null; focus: 'name' | 'color' } | null
+/** The contract's limits: linked calendar accounts and subscriptions per person. */
+const MOST_LINKS = 10
+const MOST_SUBSCRIPTIONS = 20
 
-function message(err: unknown): string {
-  if (err instanceof ApiError && err.code === 'calendar_kept') return translate('settings.calendar.kept')
-  return err instanceof ApiError && err.message ? err.message : translate('settings.shared.somethingWrong')
+/** What a calendar's row acts on: the calendar and the source it is in. */
+interface Target {
+  source: CalendarSource
+  calendar: Calendar
 }
 
 export function CalendarSettingsSection() {
   const t = useT()
-  const { accounts, updateCalendars, eventsChanged } = useCalendar()
+  // Allowing Google calendar access comes back here; the page loads afresh, so only a failure needs telling.
+  useProviderReturn()
+  const { sources, extrasLoaded, updateCalendars, eventsChanged, linkSaved, subscriptionSaved, sourceRemoved } = useCalendar()
   const { preferences, setPreference } = usePreferences()
   const notify = useNotify()
-  const [editing, setEditing] = useState<Editing>(null)
-  const [deleting, setDeleting] = useState<{ accountId: string; calendar: Calendar } | null>(null)
+  const [editing, setEditing] = useState<CalendarEditing | null>(null)
+  const [deleting, setDeleting] = useState<Target | null>(null)
+  const [linking, setLinking] = useState(false)
+  const [passwordFor, setPasswordFor] = useState<CalendarLink | null>(null)
+  const [removing, setRemoving] = useState<CalendarSource | null>(null)
+  const [subscribing, setSubscribing] = useState<{ subscription: CalendarSubscription | null } | null>(null)
+  const [importResult, setImportResult] = useState<CalendarImportResult | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const importTarget = useRef<Target | null>(null)
+
+  const accounts = sources.filter((source) => source.kind === 'account')
+  const links = sources.filter((source) => source.kind === 'link')
+  const subscriptions = sources.filter((source) => source.kind === 'subscription')
 
   async function confirmDelete() {
     const target = deleting
     setDeleting(null)
     if (target === null) return
-    const { accountId, calendar } = target
+    const { source, calendar } = target
     try {
-      await deleteCalendar(accountId, calendar.id)
+      await deleteCalendar(ownerOf(source), calendar.id)
     } catch (err) {
-      notify({ tone: 'danger', text: message(err) })
+      notify({ tone: 'danger', text: calendarErrorMessage(err) })
       return
     }
-    updateCalendars(accountId, (calendars) => calendars.filter((entry) => entry.id !== calendar.id))
+    updateCalendars(source.id, (calendars) => calendars.filter((entry) => entry.id !== calendar.id))
     // The first writable calendar left becomes the default by itself once the choice is gone.
-    if (calendarDefaultOf(preferences, accountId) === calendar.id) setPreference(calendarDefaultKey(accountId), null)
-    const hidden = calendarHiddenOf(preferences, accountId)
+    if (calendarDefaultOf(preferences, source.id) === calendar.id) setPreference(calendarDefaultKey(source.id), null)
+    const hidden = calendarHiddenOf(preferences, source.id)
     if (hidden.includes(calendar.id)) {
       const rest = hidden.filter((id) => id !== calendar.id)
-      setPreference(calendarHiddenKey(accountId), rest.length === 0 ? null : rest)
+      setPreference(calendarHiddenKey(source.id), rest.length === 0 ? null : rest)
     }
     eventsChanged()
   }
+
+  async function confirmRemove() {
+    const source = removing
+    setRemoving(null)
+    if (source === null) return
+    try {
+      if (source.kind === 'link') await deleteCalendarLink(source.id)
+      else await deleteCalendarSubscription(source.id)
+    } catch (err) {
+      notify({ tone: 'danger', text: calendarErrorMessage(err) })
+      return
+    }
+    sourceRemoved(source.id)
+    // Its choices go with it, so the preferences don't keep ids nothing uses.
+    if (calendarDefaultOf(preferences, source.id) !== null) setPreference(calendarDefaultKey(source.id), null)
+    if (calendarHiddenOf(preferences, source.id).length > 0) setPreference(calendarHiddenKey(source.id), null)
+    eventsChanged()
+  }
+
+  function chooseImport(target: Target) {
+    importTarget.current = target
+    fileRef.current?.click()
+  }
+
+  async function runImport(file: File) {
+    const target = importTarget.current
+    if (target === null) return
+    const dismiss = notify({ tone: 'neutral', text: t('settings.calendar.importing'), persistent: true })
+    try {
+      const result = await importCalendar(ownerOf(target.source), target.calendar.id, file)
+      dismiss()
+      if (result.failed.length === 0) {
+        notify({ tone: 'success', text: t('settings.calendar.imported', { count: result.added + result.updated }) })
+      } else {
+        setImportResult(result)
+      }
+      eventsChanged()
+    } catch (err) {
+      dismiss()
+      notify({ tone: 'danger', text: calendarErrorMessage(err) })
+    }
+  }
+
+  async function runExport({ source, calendar }: Target) {
+    try {
+      await downloadAuthorizedFile(calendarExportUrl(ownerOf(source), calendar.id), `${calendar.name}.ics`)
+    } catch (err) {
+      notify({ tone: 'danger', text: calendarErrorMessage(err) })
+    }
+  }
+
+  const rowActions = (source: CalendarSource): CalendarRowActions => ({
+    onEdit: (calendar, focus) => setEditing({ sourceId: source.id, owner: ownerOf(source), calendar, focus }),
+    onDelete: (calendar) => setDeleting({ source, calendar }),
+    onImport: (calendar) => chooseImport({ source, calendar }),
+    onExport: (calendar) => void runExport({ source, calendar }),
+  })
+  const onAdd = (source: CalendarSource) => setEditing({ sourceId: source.id, owner: ownerOf(source), calendar: null, focus: 'name' })
+
+  const linkLimit = links.length >= MOST_LINKS ? t('settings.calendar.tooManyLinks') : undefined
+  const subscriptionLimit = subscriptions.length >= MOST_SUBSCRIPTIONS ? t('settings.calendar.tooManySubscriptions') : undefined
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
@@ -106,29 +215,97 @@ export function CalendarSettingsSection() {
           <Skeleton className="h-11 rounded-lg" />
         </div>
       )}
-      {accounts.map((account) => (
-        <AccountBlock
-          key={account.accountId}
-          account={account}
-          onAdd={() => setEditing({ accountId: account.accountId, calendar: null, focus: 'name' })}
-          onEdit={(calendar, focus) => setEditing({ accountId: account.accountId, calendar, focus })}
-          onDelete={(calendar) => setDeleting({ accountId: account.accountId, calendar })}
+      {accounts.map((source) => (
+        <AccountBlock key={source.id} source={source} onAdd={() => onAdd(source)} actions={rowActions(source)} />
+      ))}
+      {links.map((source) => (
+        <LinkBlock
+          key={source.id}
+          source={source}
+          onAdd={() => onAdd(source)}
+          actions={rowActions(source)}
+          onEnterPassword={() => setPasswordFor(source.link)}
+          onRemove={() => setRemoving(source)}
         />
       ))}
+      {subscriptions.length > 0 && (
+        <SubscriptionsBlock
+          subscriptions={subscriptions}
+          onEdit={(subscription) => setSubscribing({ subscription })}
+          onRemove={(source) => setRemoving(source)}
+        />
+      )}
+
+      <div className="flex flex-wrap gap-2 border-t pt-6">
+        <UnavailableIf reason={linkLimit}>
+          <Button type="button" variant="ghost" disabled={!extrasLoaded} onClick={() => setLinking(true)}>
+            {t('settings.calendar.linkEllipsis')}
+          </Button>
+        </UnavailableIf>
+        <UnavailableIf reason={subscriptionLimit}>
+          <Button type="button" variant="ghost" disabled={!extrasLoaded} onClick={() => setSubscribing({ subscription: null })}>
+            {t('settings.calendar.subscribeEllipsis')}
+          </Button>
+        </UnavailableIf>
+      </div>
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".ics,text/calendar"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          // Cleared, so choosing the same file again imports it again.
+          event.target.value = ''
+          if (file !== undefined) void runImport(file)
+        }}
+      />
 
       {editing !== null && (
         <CalendarDialog
           editing={editing}
           onClose={() => setEditing(null)}
           onSaved={(saved) => {
-            const { accountId, calendar } = editing
+            const { sourceId, calendar } = editing
             setEditing(null)
-            updateCalendars(accountId, (calendars) =>
+            updateCalendars(sourceId, (calendars) =>
               calendar === null ? [...calendars, saved] : calendars.map((entry) => (entry.id === saved.id ? saved : entry)),
             )
           }}
         />
       )}
+      {linking && (
+        <LinkDialog
+          onClose={() => setLinking(false)}
+          onLinked={(link) => {
+            setLinking(false)
+            linkSaved(link)
+          }}
+        />
+      )}
+      {passwordFor !== null && (
+        <PasswordDialog
+          link={passwordFor}
+          onClose={() => setPasswordFor(null)}
+          onSaved={(link) => {
+            setPasswordFor(null)
+            linkSaved(link)
+          }}
+        />
+      )}
+      {subscribing !== null && (
+        <SubscriptionDialog
+          subscription={subscribing.subscription}
+          onClose={() => setSubscribing(null)}
+          onSaved={(subscription) => {
+            setSubscribing(null)
+            subscriptionSaved(subscription)
+            eventsChanged()
+          }}
+        />
+      )}
+      {importResult !== null && <ImportResultDialog result={importResult} onClose={() => setImportResult(null)} />}
 
       <AlertDialog
         open={deleting !== null}
@@ -150,96 +327,297 @@ export function CalendarSettingsSection() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AlertDialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoving(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="wrap-break-word">
+              {t('settings.calendar.removeConfirm', { name: removing?.name ?? '' })}
+            </AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => void confirmRemove()}>
+              {t('settings.calendar.remove')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
 
-/** One account: its calendars, Add calendar… and phone sync. */
-function AccountBlock({
-  account,
-  onAdd,
-  onEdit,
-  onDelete,
-}: {
-  account: AccountCalendars
-  onAdd: () => void
+interface CalendarRowActions {
   onEdit: (calendar: Calendar, focus: 'name' | 'color') => void
   onDelete: (calendar: Calendar) => void
-}) {
+  onImport: (calendar: Calendar) => void
+  onExport: (calendar: Calendar) => void
+}
+
+/** A source's calendars, with Add calendar… under them; mail accounts and linked accounts alike. */
+function CalendarList({ source, onAdd, actions }: { source: CalendarSource; onAdd: () => void; actions: CalendarRowActions }) {
   const t = useT()
-  const headingId = useId()
-  const { retryAccount } = useCalendar()
   const { preferences, setPreference } = usePreferences()
-  const { accountId, address, status, calendars } = account
-  const target = defaultCalendar(calendars, calendarDefaultOf(preferences, accountId))
-  const hidden = calendarHiddenOf(preferences, accountId)
+  const { id, calendars } = source
+  const target = defaultCalendar(calendars, calendarDefaultOf(preferences, id))
+  const hidden = calendarHiddenOf(preferences, id)
   const writableCount = calendars.filter((calendar) => !calendar.readOnly).length
+  const managed = source.managed === 'google' ? t('settings.calendar.managedAtGoogle') : undefined
 
   function setShown(calendar: Calendar, shown: boolean) {
-    const next = shown ? hidden.filter((id) => id !== calendar.id) : [...hidden, calendar.id]
-    setPreference(calendarHiddenKey(accountId), next.length === 0 ? null : next)
+    const next = shown ? hidden.filter((entry) => entry !== calendar.id) : [...hidden, calendar.id]
+    setPreference(calendarHiddenKey(id), next.length === 0 ? null : next)
   }
 
-  let body
-  if (status === 'unavailable') {
-    body = (
-      <>
-        <p className="text-sm text-muted-foreground">{t('calendar.sheet.unavailable')}</p>
-        <Unavailable reason={t('calendar.sheet.unavailable')}>
-          <Button type="button" variant="ghost" className="self-start">
-            {t('settings.calendar.add')}
-          </Button>
-        </Unavailable>
-      </>
-    )
-  } else if (calendars.length === 0 && status === 'error') {
-    body = (
+  return (
+    <>
+      <ul className="flex flex-col">
+        {calendars.map((calendar) => (
+          <CalendarRow
+            key={calendar.id}
+            calendar={calendar}
+            isDefault={calendar.id === target?.id}
+            last={!calendar.readOnly && writableCount === 1}
+            managed={managed}
+            shown={!hidden.includes(calendar.id)}
+            onShownChange={(shown) => setShown(calendar, shown)}
+            onEdit={(focus) => actions.onEdit(calendar, focus)}
+            onMakeDefault={() => setPreference(calendarDefaultKey(id), calendar.id)}
+            onDelete={() => actions.onDelete(calendar)}
+            onImport={() => actions.onImport(calendar)}
+            onExport={() => actions.onExport(calendar)}
+          />
+        ))}
+      </ul>
+      <UnavailableIf reason={managed}>
+        <Button type="button" variant="ghost" className="self-start" onClick={onAdd}>
+          {t('settings.calendar.add')}
+        </Button>
+      </UnavailableIf>
+    </>
+  )
+}
+
+/** Loading rows, or a failure with Try again, for a source that has no calendars to draw yet. */
+function SourcePending({ source }: { source: CalendarSource }) {
+  const t = useT()
+  const { retrySource } = useCalendar()
+  if (source.status === 'error') {
+    return (
       <p role="alert" className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
         <span>{t('settings.calendar.loadFailed')}</span>
-        <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => retryAccount(accountId)}>
+        <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => retrySource(source.id)}>
           {t('calendar.agenda.tryAgain')}
         </Button>
       </p>
     )
-  } else if (calendars.length === 0) {
-    body = (
-      <div className="flex flex-col gap-1" aria-busy="true">
-        <Skeleton className="h-11 rounded-lg" />
-        <Skeleton className="h-11 rounded-lg" />
-      </div>
-    )
+  }
+  return (
+    <div className="flex flex-col gap-1" aria-busy="true">
+      <Skeleton className="h-11 rounded-lg" />
+      <Skeleton className="h-11 rounded-lg" />
+    </div>
+  )
+}
+
+/** A source with nothing to list: a muted line, and Add calendar… disabled for the same reason. */
+function NoCalendars({ reason }: { reason: string }) {
+  const t = useT()
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">{reason}</p>
+      <Unavailable reason={reason}>
+        <Button type="button" variant="ghost" className="self-start">
+          {t('settings.calendar.add')}
+        </Button>
+      </Unavailable>
+    </>
+  )
+}
+
+/** One mail account: its calendars, Add calendar… and phone sync, or why there are none. */
+function AccountBlock({ source, onAdd, actions }: { source: CalendarSource; onAdd: () => void; actions: CalendarRowActions }) {
+  const t = useT()
+  const headingId = useId()
+
+  let body
+  if (source.status === 'unavailable' && source.reason === 'calendar_access_needed') {
+    body = <AllowAccess accountId={source.id} />
+  } else if (source.status === 'unavailable' && source.reason === 'provider_unsupported') {
+    body = <NoCalendars reason={t('settings.calendar.microsoftUnsupported')} />
+  } else if (source.status === 'unavailable') {
+    body = <NoCalendars reason={t('calendar.sheet.unavailable')} />
+  } else if (source.calendars.length === 0 && source.status !== 'ready') {
+    body = <SourcePending source={source} />
   } else {
     body = (
       <>
-        <ul className="flex flex-col">
-          {calendars.map((calendar) => (
-            <CalendarRow
-              key={calendar.id}
-              calendar={calendar}
-              isDefault={calendar.id === target?.id}
-              last={!calendar.readOnly && writableCount === 1}
-              shown={!hidden.includes(calendar.id)}
-              onShownChange={(shown) => setShown(calendar, shown)}
-              onEdit={(focus) => onEdit(calendar, focus)}
-              onMakeDefault={() => setPreference(calendarDefaultKey(accountId), calendar.id)}
-              onDelete={() => onDelete(calendar)}
-            />
-          ))}
-        </ul>
-        <Button type="button" variant="ghost" className="self-start" onClick={onAdd}>
-          {t('settings.calendar.add')}
-        </Button>
-        {account.sync !== null && <PhoneSync sync={account.sync} />}
+        <CalendarList source={source} onAdd={onAdd} actions={actions} />
+        {/* Google's calendars reach a phone through Google itself, and phoneSetup is false for them. */}
+        {source.sync !== null && source.phoneSetup && <PhoneSync accountId={source.id} sync={source.sync} />}
       </>
     )
   }
 
   return (
     <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 border-t pt-6">
-      <h3 id={headingId} className="truncate text-sm font-semibold" title={address}>
-        {address}
+      <h3 id={headingId} className="truncate text-sm font-semibold" title={source.name}>
+        {source.name}
       </h3>
       {body}
+    </section>
+  )
+}
+
+/** "Allow calendar access" for a Google account signed in before calendars were asked for: off to
+ * Google, and back to this page. */
+function AllowAccess({ accountId }: { accountId: string }) {
+  const t = useT()
+  const notify = useNotify()
+  const [pending, setPending] = useState(false)
+
+  async function allow() {
+    setPending(true)
+    try {
+      window.location.assign(await requestCalendarAccess(accountId))
+    } catch (err) {
+      notify({ tone: 'danger', text: calendarErrorMessage(err) })
+      setPending(false)
+    }
+  }
+
+  return (
+    <Button type="button" className="self-start" disabled={pending} onClick={() => void allow()}>
+      {t('settings.calendar.allowAccess')}
+    </Button>
+  )
+}
+
+/** The host of a link's calendar address, shown under its heading. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host
+  } catch (err) {
+    console.warn('A linked calendar address is not a URL', err)
+    return url
+  }
+}
+
+/** One linked calendar account: its calendars as a mail account's, or the way to enter its password
+ * again; Remove… in its menu. No phone sync: the phone links the same service itself. */
+function LinkBlock({
+  source,
+  onAdd,
+  actions,
+  onEnterPassword,
+  onRemove,
+}: {
+  source: CalendarSource
+  onAdd: () => void
+  actions: CalendarRowActions
+  onEnterPassword: () => void
+  onRemove: () => void
+}) {
+  const t = useT()
+  const headingId = useId()
+  const groups: MenuAction[][] = [
+    [{ id: 'remove', label: t('settings.calendar.removeEllipsis'), icon: <Trash2Icon />, destructive: true, run: onRemove }],
+  ]
+
+  let body
+  if (source.reason === 'needs_password') {
+    body = (
+      <>
+        <p className="text-sm text-destructive">{t('settings.calendar.needsPassword')}</p>
+        <Button type="button" variant="outline" className="self-start" onClick={onEnterPassword}>
+          <KeyRoundIcon />
+          {t('settings.calendar.enterPassword')}
+        </Button>
+      </>
+    )
+  } else if (source.status === 'unavailable') {
+    body = <NoCalendars reason={t('calendar.sheet.unavailable')} />
+  } else if (source.calendars.length === 0 && source.status !== 'ready') {
+    body = <SourcePending source={source} />
+  } else {
+    body = <CalendarList source={source} onAdd={onAdd} actions={actions} />
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 border-t pt-6">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h3 id={headingId} className="truncate text-sm font-semibold" title={source.name}>
+            {source.name}
+          </h3>
+          {source.link !== null && (
+            <span dir="ltr" className="truncate text-xs text-muted-foreground">
+              {hostOf(source.link.url)}
+            </span>
+          )}
+        </div>
+        <RowMenu label={source.name} groups={groups} />
+      </div>
+      {body}
+    </section>
+  )
+}
+
+/** The subscriptions: each a read-only calendar to show or hide, edit or remove. */
+function SubscriptionsBlock({
+  subscriptions,
+  onEdit,
+  onRemove,
+}: {
+  subscriptions: CalendarSource[]
+  onEdit: (subscription: CalendarSubscription) => void
+  onRemove: (source: CalendarSource) => void
+}) {
+  const t = useT()
+  const headingId = useId()
+  const { preferences, setPreference } = usePreferences()
+
+  return (
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 border-t pt-6">
+      <h3 id={headingId} className="text-sm font-semibold">
+        {t('settings.calendar.subscriptions')}
+      </h3>
+      <ul className="flex flex-col">
+        {subscriptions.map((source) => {
+          const subscription = source.subscription
+          if (subscription === null) return null
+          // A subscription's one calendar is itself, so its own id is what hides it.
+          const shown = !calendarHiddenOf(preferences, source.id).includes(source.id)
+          const groups: MenuAction[][] = [
+            [{ id: 'edit', label: t('settings.calendar.editEllipsis'), icon: <PencilIcon />, run: () => onEdit(subscription) }],
+            [{ id: 'remove', label: t('settings.calendar.removeEllipsis'), icon: <Trash2Icon />, destructive: true, run: () => onRemove(source) }],
+          ]
+          return (
+            <ActionMenu key={source.id} groups={groups}>
+              <li className="flex min-h-11 min-w-0 items-center gap-3">
+                <span aria-hidden="true" className="size-3 shrink-0 rounded-full" style={{ backgroundColor: eventColour(subscription.color) }} />
+                <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                  <span dir="auto" className="truncate text-sm" title={subscription.name}>
+                    {subscription.name}
+                  </span>
+                  {subscription.stale && <span className="shrink-0 text-xs text-muted-foreground">{t('settings.calendar.outOfDate')}</span>}
+                </span>
+                <Switch
+                  aria-label={t('settings.calendar.show', { name: subscription.name })}
+                  checked={shown}
+                  onCheckedChange={(checked) => setPreference(calendarHiddenKey(source.id), checked ? null : [source.id])}
+                />
+                <RowMenu label={subscription.name} groups={groups} />
+              </li>
+            </ActionMenu>
+          )
+        })}
+      </ul>
     </section>
   )
 }
@@ -248,31 +626,43 @@ function CalendarRow({
   calendar,
   isDefault,
   last,
+  managed,
   shown,
   onShownChange,
   onEdit,
   onMakeDefault,
   onDelete,
+  onImport,
+  onExport,
 }: {
   calendar: Calendar
   isDefault: boolean
-  /** The account's only writable calendar, which can't be deleted. */
+  /** The source's only writable calendar, which can't be deleted. */
   last: boolean
+  /** Why the calendar itself can't be changed here (Google keeps it), or undefined. */
+  managed: string | undefined
   shown: boolean
   onShownChange: (shown: boolean) => void
   onEdit: (focus: 'name' | 'color') => void
   onMakeDefault: () => void
   onDelete: () => void
+  onImport: () => void
+  onExport: () => void
 }) {
   const t = useT()
   const readOnly = calendar.readOnly ? t('settings.calendar.readOnly') : undefined
+  const unchangeable = readOnly ?? managed
   const groups: MenuAction[][] = [
     [
-      { id: 'rename', label: t('settings.calendar.rename'), icon: <PencilIcon />, run: () => onEdit('name'), unavailableReason: readOnly },
-      { id: 'colour', label: t('settings.calendar.colour'), icon: <PaletteIcon />, run: () => onEdit('color'), unavailableReason: readOnly },
+      { id: 'rename', label: t('settings.calendar.rename'), icon: <PencilIcon />, run: () => onEdit('name'), unavailableReason: unchangeable },
+      { id: 'colour', label: t('settings.calendar.colour'), icon: <PaletteIcon />, run: () => onEdit('color'), unavailableReason: unchangeable },
       ...(isDefault
         ? []
         : [{ id: 'default', label: t('settings.calendar.makeDefault'), icon: <StarIcon />, run: onMakeDefault, unavailableReason: readOnly }]),
+    ],
+    [
+      { id: 'import', label: t('settings.calendar.import'), icon: <UploadIcon />, run: onImport, unavailableReason: readOnly },
+      { id: 'export', label: t('settings.calendar.export'), icon: <DownloadIcon />, run: onExport },
     ],
     [
       {
@@ -281,7 +671,7 @@ function CalendarRow({
         icon: <Trash2Icon />,
         destructive: true,
         run: onDelete,
-        unavailableReason: readOnly ?? (last ? t('settings.calendar.lastCalendar') : undefined),
+        unavailableReason: unchangeable ?? (last ? t('settings.calendar.lastCalendar') : undefined),
       },
     ],
   ]
@@ -363,15 +753,151 @@ function RowMenu({ label, groups }: { label: string; groups: MenuAction[][] }) {
   )
 }
 
-/** The address and user name a phone's calendar app asks for, each with a copy button. */
-function PhoneSync({ sync }: { sync: CalendarSync }) {
+/** How long before a setup link lapses that a fresh one is asked for, so the code on screen still
+ * works when it is scanned. */
+const RENEW_BEFORE = 60_000
+/** The shortest wait before asking again, so a server clock that disagrees with this one can't make
+ * the page ask over and over. */
+const SHORTEST_RENEWAL = 10_000
+
+/** What a phone needs to sync with a mail account: the setup link as a QR code to scan, Download for
+ * the device the page is on, and the address and user name to set it up by hand. */
+function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync }) {
   const t = useT()
+  const notify = useNotify()
+  const captionId = useId()
+  const [link, setLink] = useState<CalendarPhoneLink | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  // Bumped to ask for a link again: before the one shown lapses, or on Try again.
+  const [round, setRound] = useState(0)
+  const [downloading, setDownloading] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    let renew: ReturnType<typeof setTimeout> | undefined
+    requestPhoneLink(accountId).then(
+      (next) => {
+        if (!live) return
+        setLink(next)
+        setFailure(null)
+        const wait = Math.max(Date.parse(next.expiresAt) - Date.now() - RENEW_BEFORE, SHORTEST_RENEWAL)
+        renew = setTimeout(() => setRound((value) => value + 1), wait)
+      },
+      (err: unknown) => {
+        if (!live) return
+        // The code shown would lapse soon, so it goes rather than staying up to fail on the phone.
+        setLink(null)
+        setFailure(calendarErrorMessage(err))
+      },
+    )
+    return () => {
+      live = false
+      clearTimeout(renew)
+    }
+  }, [accountId, round])
+
+  function retry() {
+    setFailure(null)
+    setRound((value) => value + 1)
+  }
+
+  // A fresh link each time, so one that lapsed while the page stood open never fails. The server
+  // answers each device with what it installs, so the browser just goes there.
+  async function download() {
+    setDownloading(true)
+    try {
+      const fresh = await requestPhoneLink(accountId)
+      window.location.assign(fresh.url)
+    } catch (err) {
+      notify({ tone: 'danger', text: calendarErrorMessage(err) })
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  let code
+  if (failure !== null) {
+    code = (
+      <p role="alert" className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+        <span>{failure}</span>
+        <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={retry}>
+          {t('calendar.agenda.tryAgain')}
+        </Button>
+      </p>
+    )
+  } else if (link === null) {
+    code = <Skeleton aria-busy="true" className="size-40 shrink-0 rounded-md" />
+  } else {
+    code = <QrCode text={link.url} labelledBy={captionId} />
+  }
+
   return (
-    <div className="flex flex-col gap-2 pt-2">
-      <span className="text-sm font-medium">{t('settings.calendar.phoneSync')}</span>
-      <CopyRow label={t('settings.calendar.address')} copyLabel={t('settings.shared.copyAddress')} value={sync.url} />
-      <CopyRow label={t('settings.calendar.username')} copyLabel={t('settings.calendar.copyUsername')} value={sync.username} />
+    <div className="flex flex-col gap-3 pt-2">
+      <span className="text-sm font-medium">{t('settings.calendar.phone')}</span>
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+        {code}
+        <div className="flex flex-col items-start gap-3">
+          <p id={captionId} className="text-sm text-muted-foreground">
+            {t('settings.calendar.phoneScan')}
+          </p>
+          <Button type="button" variant="outline" disabled={downloading} onClick={() => void download()}>
+            <DownloadIcon />
+            {t('settings.calendar.phoneDownload')}
+          </Button>
+        </div>
+      </div>
+      <Collapsible>
+        <CollapsibleTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-ms-2 text-muted-foreground [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
+            />
+          }
+        >
+          <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+          {t('settings.calendar.setUpManually')}
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex flex-col gap-2 pt-2">
+          <CopyRow label={t('settings.calendar.address')} copyLabel={t('settings.shared.copyAddress')} value={sync.url} />
+          <CopyRow label={t('settings.calendar.username')} copyLabel={t('settings.calendar.copyUsername')} value={sync.username} />
+          <div className="flex min-h-9 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+            <span className="text-sm text-muted-foreground sm:w-24 sm:shrink-0">{t('settings.calendar.password')}</span>
+            <span className="text-sm text-muted-foreground">{t('settings.calendar.mailPassword')}</span>
+          </div>
+          <ol className="flex list-decimal flex-col gap-1 ps-5 pt-2 text-sm">
+            <li>{t('settings.calendar.phoneStepApple')}</li>
+            <li>{t('settings.calendar.phoneStepAndroid')}</li>
+            <li>{t('settings.calendar.phoneStepEnter')}</li>
+          </ol>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
+  )
+}
+
+const QUIET = 2
+
+/** A QR code drawn in the text colour on the page's own background, so it scans in both themes. */
+function QrCode({ text, labelledBy }: { text: string; labelledBy: string }) {
+  const code = useMemo(() => {
+    const { size, data } = QRCode.create(text).modules
+    let path = ''
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (data[y * size + x]) path += `M${x} ${y}h1v1h-1z`
+      }
+    }
+    return { path, size }
+  }, [text])
+  // Two modules of quiet zone around it, which scanners need to find the code.
+  const view = `-${QUIET} -${QUIET} ${code.size + 2 * QUIET} ${code.size + 2 * QUIET}`
+  return (
+    <svg role="img" aria-labelledby={labelledBy} viewBox={view} shapeRendering="crispEdges" className="size-40 shrink-0">
+      <path d={code.path} fill="currentColor" />
+    </svg>
   )
 }
 
@@ -390,132 +916,5 @@ function CopyRow({ label, copyLabel, value }: { label: string; copyLabel: string
         </Button>
       </div>
     </div>
-  )
-}
-
-/** Add, rename or recolour one calendar: its name and one of the eight colours. */
-function CalendarDialog({
-  editing,
-  onClose,
-  onSaved,
-}: {
-  editing: NonNullable<Editing>
-  onClose: () => void
-  onSaved: (calendar: Calendar) => void
-}) {
-  const t = useT()
-  const formId = useId()
-  const offlineReason = useOfflineReason()
-  const { accountId, calendar, focus } = editing
-  const [name, setName] = useState(calendar?.name ?? '')
-  // A new calendar starts blue; one without a colour shows as blue, which it is drawn in.
-  const [color, setColor] = useState<EventColor>(calendar?.color ?? 'blue')
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [fieldErrors, setFieldErrors] = useState<{ name?: string; color?: string }>({})
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (pending) return
-    const trimmed = name.trim()
-    if (trimmed === '') {
-      setFieldErrors({ name: t('calendar.error.required') })
-      return
-    }
-    setPending(true)
-    setError(null)
-    setFieldErrors({})
-    try {
-      if (calendar === null) {
-        onSaved(await createCalendar(accountId, { name: trimmed, color }))
-        return
-      }
-      // Only what changed, so a calendar with no colour keeps none when only renamed.
-      const changes = {
-        ...(trimmed !== calendar.name ? { name: trimmed } : {}),
-        ...(color !== (calendar.color ?? 'blue') ? { color } : {}),
-      }
-      onSaved(Object.keys(changes).length === 0 ? calendar : await updateCalendar(accountId, calendar.id, changes))
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'invalid_request' && (err.field === 'name' || err.field === 'color')) {
-        setFieldErrors({ [err.field]: err.message })
-      } else {
-        setError(message(err))
-      }
-    } finally {
-      setPending(false)
-    }
-  }
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !pending) onClose()
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{calendar === null ? t('settings.calendar.addTitle') : t('settings.calendar.editTitle')}</DialogTitle>
-        </DialogHeader>
-        <form id={formId} className="flex flex-col gap-4" noValidate onSubmit={(event) => void submit(event)}>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${formId}-name`}>{t('settings.calendar.name')}</Label>
-            <Input
-              id={`${formId}-name`}
-              dir="auto"
-              required
-              maxLength={NAME_MAX}
-              autoFocus={focus === 'name'}
-              value={name}
-              disabled={pending}
-              aria-invalid={fieldErrors.name !== undefined || undefined}
-              aria-describedby={fieldErrors.name !== undefined ? `${formId}-name-error` : undefined}
-              onChange={(event) => setName(event.target.value)}
-            />
-            {fieldErrors.name !== undefined && (
-              <p id={`${formId}-name-error`} className="text-sm text-destructive">
-                {fieldErrors.name}
-              </p>
-            )}
-          </div>
-          <fieldset disabled={pending} className="flex flex-col gap-1.5">
-            <legend className="mb-1.5 text-sm font-medium">{t('calendar.editor.colour')}</legend>
-            <div className="flex flex-wrap gap-2">
-              {SWATCHES.map((swatch) => (
-                <label
-                  key={swatch.name}
-                  className="relative flex size-7 cursor-pointer items-center justify-center rounded-full ring-offset-2 ring-offset-popover has-checked:ring-2 has-checked:ring-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-default pointer-coarse:size-11"
-                >
-                  <input
-                    type="radio"
-                    name={`${formId}-color`}
-                    value={swatch.name}
-                    checked={color === swatch.name}
-                    autoFocus={focus === 'color' && color === swatch.name}
-                    onChange={() => setColor(swatch.name)}
-                    className="sr-only"
-                  />
-                  <span aria-hidden="true" className="size-6 rounded-full" style={{ backgroundColor: swatch.colour }} />
-                  <span className="sr-only">{t(swatch.label)}</span>
-                </label>
-              ))}
-            </div>
-            {fieldErrors.color !== undefined && <p className="text-sm text-destructive">{fieldErrors.color}</p>}
-          </fieldset>
-        </form>
-        {error !== null && <Notice tone="danger">{error}</Notice>}
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <UnavailableIf reason={offlineReason}>
-            <Button type="submit" form={formId} disabled={pending}>
-              {pending ? t('settings.shared.saving') : t('common.save')}
-            </Button>
-          </UnavailableIf>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }

@@ -158,8 +158,8 @@ export function AccountSettingsSection() {
   )
 }
 
-/** Tells, once, how a provider flow started here came back (`?done=` / `?error=`), then drops it from the address. */
-function useProviderReturn() {
+/** Tells, once, how a provider flow came back (`?done=` / `?error=`), then drops it from the address. */
+export function useProviderReturn() {
   const t = useT()
   const notify = useNotify()
   const [searchParams, setSearchParams] = useSearchParams()

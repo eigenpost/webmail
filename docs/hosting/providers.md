@@ -19,7 +19,7 @@ For a test on your own machine, `http://localhost:8080/...` works with both prov
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (or pick one).
 2. **APIs & Services → Library**: enable the **Gmail API**. Imapio reads mail over IMAP, not the API, but
-   Google only lists the mail scope for projects with it enabled.
+   Google only lists the mail scope for projects with it enabled. For calendars, enable the **CalDAV API** too.
 3. **Google Auth Platform → Branding**: the app name and support address people see when they agree.
 4. **Audience**: choose the user type.
    - **Internal**: only people in your own Google Workspace organisation can sign in. No review by Google.
@@ -28,7 +28,8 @@ For a test on your own machine, `http://localhost:8080/...` works with both prov
      you publish the app, and Google reviews it (below).
 5. **Data access → Add or remove scopes**: add `openid`, `.../auth/userinfo.email` and
    `https://mail.google.com/`. The last is a *restricted* scope: it's the only one that allows reading and
-   sending over IMAP and SMTP.
+   sending over IMAP and SMTP. For calendars add `https://www.googleapis.com/auth/calendar` (sensitive, also
+   covered by verification). People who signed in before it was added are asked once, from Settings → Calendar.
 6. **Clients → Create client → Web application**. Add each redirect URI above. Copy the **client ID** and the
    **client secret**.
 

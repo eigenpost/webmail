@@ -24,7 +24,7 @@ import { NoticeSlot } from '@imapio/ui/components/notice-host'
 import { useNotify } from '@imapio/ui/lib/notify'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
-import { useCalendar } from '@/context/calendar-context'
+import { ownerOf, useCalendar } from '@/context/calendar-context'
 import { usePreferences } from '@/context/preferences-context'
 import { useCalendarEvents } from '@/hooks/use-calendar-events'
 import { useFolders } from '@/hooks/use-folders'
@@ -41,7 +41,7 @@ import {
   startOfDay,
   startOfMonth,
   weekDays,
-  type AccountEvent,
+  type SourceEvent,
 } from '@/lib/calendar-dates'
 import { formatMonthTitle, formatWeekTitle } from '@/lib/calendar-format'
 import { readLastMailUrl } from '@/lib/last-mail-url'
@@ -87,7 +87,7 @@ function CalendarSidebar({ accountId }: { accountId: string }) {
 }
 
 /** The body of a change that moves an occurrence to `start`–`end`, all else kept. */
-function movedInput(event: AccountEvent, start: Date, end: Date): CalendarEventInput & { etag: string } {
+function movedInput(event: SourceEvent, start: Date, end: Date): CalendarEventInput & { etag: string } {
   return {
     calendarId: event.calendarId,
     title: event.title,
@@ -121,7 +121,7 @@ function CalendarScreen() {
   const [firstShown] = useState(() => parseDayKey(searchParams.get('day') ?? '') ?? new Date())
   const [anchor, setAnchor] = useState(() => startOfDay(firstShown))
   const [miniMonth, setMiniMonth] = useState(() => startOfMonth(firstShown))
-  const [moving, setMoving] = useState<{ event: AccountEvent; start: Date; end: Date } | null>(null)
+  const [moving, setMoving] = useState<{ event: SourceEvent; start: Date; end: Date } | null>(null)
   const firstDay = useFirstDay()
   const colourOf = useEventColour()
   const createReason = useCreateReason()
@@ -151,10 +151,10 @@ function CalendarScreen() {
     setAnchor(startOfDay(day))
   }
 
-  async function move(event: AccountEvent, start: Date, end: Date, scope: 'this' | 'all') {
+  async function move(event: SourceEvent, start: Date, end: Date, scope: 'this' | 'all') {
     try {
       await updateEvent(
-        event.accountId,
+        ownerOf({ kind: event.sourceKind, id: event.sourceId }),
         event.eventId,
         movedInput(event, start, end),
         scope === 'this' && event.occurrence !== null ? { scope: 'this', occurrence: event.occurrence } : { scope: 'all' },
@@ -249,9 +249,9 @@ function CalendarScreen() {
           </div>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {data.failed.map((failure) => (
-              <p key={failure.accountId} className="flex flex-wrap items-center gap-x-2 border-b px-3 py-1.5 text-sm text-muted-foreground">
-                <span>{t('calendar.agenda.unavailableFor', { address: failure.address })}</span>
-                <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => data.retry(failure.accountId)}>
+              <p key={failure.sourceId} className="flex flex-wrap items-center gap-x-2 border-b px-3 py-1.5 text-sm text-muted-foreground">
+                <span>{t('calendar.agenda.unavailableFor', { address: failure.name })}</span>
+                <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => data.retry(failure.sourceId)}>
                   {t('calendar.agenda.tryAgain')}
                 </Button>
               </p>

@@ -20,6 +20,19 @@ var (
 	ErrNotFound = errors.New("calendar: not found")
 	// ErrReadOnly reports a write to a calendar the server keeps read-only.
 	ErrReadOnly = errors.New("calendar: read-only calendar")
+	// ErrSignInRefused reports a server that refused the sign-in. It comes wrapped with
+	// ErrUnavailable, which is what it means for a mail account.
+	ErrSignInRefused = errors.New("calendar: the server refused the sign-in")
+	// ErrManagedElsewhere reports creating, renaming, recolouring or deleting a calendar its
+	// provider keeps.
+	ErrManagedElsewhere = errors.New("calendar: the provider manages this account's calendars")
+	// ErrAccessNeeded reports a provider account whose grant doesn't reach its calendars.
+	ErrAccessNeeded = errors.New("calendar: calendar access wasn't allowed")
+	// ErrProviderUnsupported reports a provider whose calendars Imapio can't reach.
+	ErrProviderUnsupported = errors.New("calendar: this provider's calendars aren't supported")
+	// ErrLinkNeedsPassword reports a linked account whose stored password stopped working:
+	// it isn't sent again until a new one is entered.
+	ErrLinkNeedsPassword = errors.New("calendar: the linked account needs its password again")
 )
 
 // ChangedError reports a write refused because the server holds a newer copy of the event

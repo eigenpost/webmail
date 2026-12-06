@@ -12,7 +12,7 @@ import { cn } from '@imapio/ui/lib/utils'
 import { useCalendar } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
-import { eventEnd, eventStart, occurrenceKey, occursOn, type AccountEvent } from '@/lib/calendar-dates'
+import { eventEnd, eventStart, occurrenceKey, occursOn, type SourceEvent } from '@/lib/calendar-dates'
 import { formatDayHeading, formatTime } from '@/lib/calendar-format'
 import { useEventColour } from './calendar-hooks'
 import type { CalendarEvents } from '@/hooks/use-calendar-events'
@@ -52,9 +52,9 @@ export function Agenda({
         )}
       </div>
       {data.failed.map((failure) => (
-        <p key={failure.accountId} className="flex flex-wrap items-center gap-x-2 px-1 py-1 text-sm text-muted-foreground">
-          <span className="min-w-0 wrap-break-word">{t('calendar.agenda.unavailableFor', { address: failure.address })}</span>
-          <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => data.retry(failure.accountId)}>
+        <p key={failure.sourceId} className="flex flex-wrap items-center gap-x-2 px-1 py-1 text-sm text-muted-foreground">
+          <span className="min-w-0 wrap-break-word">{t('calendar.agenda.unavailableFor', { address: failure.name })}</span>
+          <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => data.retry(failure.sourceId)}>
             {t('calendar.agenda.tryAgain')}
           </Button>
         </p>
@@ -112,7 +112,7 @@ function AgendaRow({
   time,
   onOpen,
 }: {
-  event: AccountEvent
+  event: SourceEvent
   now: Date
   colour: string
   time: string | null

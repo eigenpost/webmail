@@ -43,7 +43,7 @@ import { Switch } from '@imapio/ui/components/switch'
 import { Textarea } from '@imapio/ui/components/textarea'
 import { Unavailable } from '@imapio/ui/components/unavailable'
 import { AddressField } from '@/components/compose/address-field'
-import { useCalendar, type EditorRequest } from '@/context/calendar-context'
+import { ownerOf, useCalendar, type EditorRequest } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
 import { useContacts, withContactsFirst } from '@/hooks/use-contacts'
 import { useCorrespondents } from '@/hooks/use-correspondents'
@@ -61,7 +61,7 @@ import {
   localTimeZone,
   parseDayKey,
   zonedParts,
-  type AccountEvent,
+  type SourceEvent,
 } from '@/lib/calendar-dates'
 import { formatDayMonth, formatTime, formatWeekdayLong } from '@/lib/calendar-format'
 import { formatAddressList, parseAddressList } from '@/lib/reply'
@@ -94,7 +94,7 @@ interface Draft {
   ends: Ends
   until: string
   count: number
-  /** `accountId/calendarId`: where the event is, or goes. */
+  /** `sourceId/calendarId`: where the event is, or goes. */
   calendar: string
   color: EventColor | null
   location: string
@@ -146,7 +146,7 @@ function repeatFields(repeat: Repeat | null): Pick<Draft, 'repeat' | 'freq' | 'i
   }
 }
 
-function draftOf(event: AccountEvent): Draft {
+function draftOf(event: SourceEvent): Draft {
   const zone = event.timeZone ?? localTimeZone()
   const start = eventStart(event)
   const end = eventEnd(event)
@@ -161,7 +161,7 @@ function draftOf(event: AccountEvent): Draft {
     endMinutes: to.minutes,
     timeZone: zone,
     ...repeatFields(event.repeat),
-    calendar: calendarKey(event.accountId, event.calendarId),
+    calendar: calendarKey(event.sourceId, event.calendarId),
     color: event.color,
     location: event.location,
     notes: event.notes,
@@ -264,14 +264,16 @@ type Pending = { op: 'save' | 'delete'; scope: EventScope }
 export function EventEditor({ request, onClose }: { request: EditorRequest; onClose: () => void }) {
   const t = useT()
   const phone = useLayoutMode() === 'phone'
-  const { accounts, calendarOf, eventsChanged } = useCalendar()
+  const { sources, calendarOf, eventsChanged } = useCalendar()
   const defaultOf = useDefaultCalendar()
   const existing = request.kind === 'edit' ? request.event : null
-  // The accounts that take new events, each with the calendar its new events go to (the person's
-  // default). The account is a choice only when there are several.
-  const targets = accounts.flatMap((account) => {
-    const target = account.status === 'ready' ? defaultOf(account.accountId, account.calendars) : undefined
-    return target === undefined ? [] : [{ accountId: account.accountId, address: account.address, key: calendarKey(account.accountId, target.id) }]
+  // The accounts and linked accounts that take new events, each with the calendar its new events go
+  // to (the person's default); never a subscription, which is read-only. The account is a choice
+  // only when there are several.
+  const targets = sources.flatMap((source) => {
+    if (source.kind === 'subscription' || source.status !== 'ready') return []
+    const target = defaultOf(source.id, source.calendars)
+    return target === undefined ? [] : [{ sourceId: source.id, address: source.name, key: calendarKey(source.id, target.id) }]
   })
   const showAccount = existing === null && targets.length > 1
   const [draft, setDraft] = useState<Draft>(() => {
@@ -280,7 +282,7 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
     // stopped being the default.
     const last = readLastCalendar()
     const lastAccount = last === null ? null : last.slice(0, last.indexOf('/'))
-    const calendar = targets.find((entry) => entry.accountId === lastAccount)?.key ?? targets[0]?.key ?? ''
+    const calendar = targets.find((entry) => entry.sourceId === lastAccount)?.key ?? targets[0]?.key ?? ''
     return request.kind === 'new'
       ? newDraft(request.start, request.end, request.allDay, calendar, NEW_EVENT_REMINDER)
       : newDraft(new Date(), new Date(), false, calendar, NEW_EVENT_REMINDER)
@@ -295,29 +297,35 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
   // Grows when the fields take the server's copy, so the guest field starts again from it.
   const [fieldsKey, setFieldsKey] = useState(0)
   const formId = useId()
-  const accountId = existing?.accountId ?? draft.calendar.slice(0, draft.calendar.indexOf('/'))
-  const accountAddress = accounts.find((account) => account.accountId === accountId)?.address.toLowerCase()
+  const sourceId = existing?.sourceId ?? draft.calendar.slice(0, draft.calendar.indexOf('/'))
+  const source = sources.find((entry) => entry.id === sourceId)
+  const sourceKind = existing?.sourceKind ?? source?.kind ?? 'account'
+  // A subscription's event is only shown: no Save, no Delete, its calendar named.
+  const subscribed = sourceKind === 'subscription'
+  const sourceAddress = source?.name.toLowerCase()
   // Someone else's event: its guests are theirs to change, not this account's.
   const guestsReadOnly =
-    existing !== null &&
-    existing.myStatus !== null &&
-    existing.organizer !== null &&
-    existing.organizer.address.toLowerCase() !== accountAddress
+    subscribed ||
+    (existing !== null &&
+      existing.myStatus !== null &&
+      existing.organizer !== null &&
+      existing.organizer.address.toLowerCase() !== sourceAddress)
 
   const readOnly =
-    existing !== null && (calendarOf(existing.accountId, existing.calendarId)?.readOnly ?? false)
+    existing !== null && (subscribed || (calendarOf(existing.sourceId, existing.calendarId)?.readOnly ?? false))
   const repeating = existing !== null && existing.occurrence !== null
   const draftCalendarId = draft.calendar.slice(draft.calendar.indexOf('/') + 1)
   // The account's calendars to pick from when it has several. Not on a repeating occurrence: moving
   // to another calendar takes the whole series, which "This event" can't.
-  const writableCalendars = (accounts.find((account) => account.accountId === accountId)?.calendars ?? []).filter(
+  const writableCalendars = (subscribed ? [] : (source?.calendars ?? [])).filter(
     (calendar) => !calendar.readOnly,
   )
   const calendarChoices =
     !readOnly && !repeating && writableCalendars.length > 1 && writableCalendars.some((calendar) => calendar.id === draftCalendarId)
       ? writableCalendars
       : null
-  const calendarColor = calendarOf(accountId, draftCalendarId)?.color ?? null
+  const calendarColor = calendarOf(sourceId, draftCalendarId)?.color ?? null
+  const owner = ownerOf({ kind: sourceKind, id: sourceId })
   const saveReason = readOnly
     ? t('calendar.editor.readOnly')
     : existing === null && targets.length === 0
@@ -340,12 +348,12 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
     setError(null)
     try {
       if (op === 'delete' && existing !== null) {
-        await deleteEvent(accountId, existing.eventId, useEtag, scope)
+        await deleteEvent(owner, existing.eventId, useEtag, scope)
       } else {
         const input = inputOf(draft)
         if (input === null) return
-        if (existing === null) await createEvent(accountId, input)
-        else await updateEvent(accountId, existing.eventId, { ...input, etag: useEtag }, scope)
+        if (existing === null) await createEvent(owner, input)
+        else await updateEvent(owner, existing.eventId, { ...input, etag: useEtag }, scope)
         storeLastCalendar(draft.calendar)
       }
       eventsChanged()
@@ -397,7 +405,7 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  setDraft(draftOf({ ...conflict.newer, accountId: existing?.accountId ?? '' }))
+                  setDraft(draftOf({ ...conflict.newer, sourceId, sourceKind }))
                   setEtag(conflict.newer.etag)
                   setConflict(null)
                   setFieldErrors({})
@@ -437,7 +445,9 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
         showAccount={showAccount}
         calendars={calendarChoices}
         calendarColor={calendarColor}
-        accountId={accountId}
+        sourceId={sourceId}
+        mailAccountId={sourceKind === 'account' ? sourceId : null}
+        subscriptionName={subscribed ? (source?.name ?? null) : null}
         attendees={existing?.attendees ?? []}
         guestsReadOnly={guestsReadOnly}
         onSubmit={submit}
@@ -450,7 +460,11 @@ export function EventEditor({ request, onClose }: { request: EditorRequest; onCl
     </>
   )
 
-  const footer = (
+  const footer = subscribed ? (
+    <Button type="button" variant="outline" onClick={onClose}>
+      {t('common.close')}
+    </Button>
+  ) : (
     <>
       {existing !== null && !readOnly && (
         <Button type="button" variant="destructive" className="sm:me-auto" disabled={pending} onClick={requestDelete}>
@@ -577,7 +591,9 @@ function EditorFields({
   showAccount,
   calendars,
   calendarColor,
-  accountId,
+  sourceId,
+  mailAccountId,
+  subscriptionName,
   attendees,
   guestsReadOnly,
   onSubmit,
@@ -588,13 +604,17 @@ function EditorFields({
   setDraft: (change: (prev: Draft) => Draft) => void
   disabled: boolean
   errors: Record<string, string>
-  targets: { accountId: string; address: string; key: string }[]
+  targets: { sourceId: string; address: string; key: string }[]
   showAccount: boolean
   /** The account's calendars to choose from, or `null` when there is no choice. */
   calendars: Calendar[] | null
   /** The colour of the event's calendar, which an event without its own is drawn in. */
   calendarColor: EventColor | null
-  accountId: string
+  sourceId: string
+  /** The mail account whose correspondents are suggested as guests; `null` for a linked account. */
+  mailAccountId: string | null
+  /** A subscription's event names its calendar, the subscription; `null` otherwise. */
+  subscriptionName: string | null
   /** The event's guests as the server holds them, with their answers. */
   attendees: CalendarEvent['attendees']
   guestsReadOnly: boolean
@@ -630,8 +650,8 @@ function EditorFields({
     { value: 'until', label: t('calendar.editor.onDate') },
     { value: 'count', label: t('calendar.editor.after') },
   ]
-  const accountItems = targets.map((entry) => ({ value: entry.accountId, label: entry.address }))
-  const calendarItems = (calendars ?? []).map((calendar) => ({ value: calendarKey(accountId, calendar.id), label: calendar.name }))
+  const accountItems = targets.map((entry) => ({ value: entry.sourceId, label: entry.address }))
+  const calendarItems = (calendars ?? []).map((calendar) => ({ value: calendarKey(sourceId, calendar.id), label: calendar.name }))
 
   return (
     <form id={formId} className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
@@ -862,12 +882,12 @@ function EditorFields({
       {showAccount && (
         <Field label={t('calendar.editor.account')} htmlFor={id('account')}>
           <Select
-            value={accountId}
+            value={sourceId}
             disabled={disabled}
             items={accountItems}
             onValueChange={(value: string | null) => {
               // Another account's new event goes to that account's default calendar.
-              const target = targets.find((entry) => entry.accountId === value)
+              const target = targets.find((entry) => entry.sourceId === value)
               if (target !== undefined) set('calendar', target.key)
             }}
           >
@@ -876,7 +896,7 @@ function EditorFields({
             </SelectTrigger>
             <SelectContent>
               {targets.map((entry) => (
-                <SelectItem key={entry.accountId} value={entry.accountId}>
+                <SelectItem key={entry.sourceId} value={entry.sourceId}>
                   <span dir="auto" className="truncate">
                     {entry.address}
                   </span>
@@ -885,6 +905,14 @@ function EditorFields({
             </SelectContent>
           </Select>
           {calendars === null && <FieldError id={id('calendarId-error')} text={errors.calendarId} />}
+        </Field>
+      )}
+
+      {subscriptionName !== null && (
+        <Field label={t('calendar.editor.calendar')}>
+          <p dir="auto" className="truncate text-sm">
+            {subscriptionName}
+          </p>
         </Field>
       )}
 
@@ -901,7 +929,7 @@ function EditorFields({
             </SelectTrigger>
             <SelectContent>
               {calendars.map((calendar) => (
-                <SelectItem key={calendar.id} value={calendarKey(accountId, calendar.id)}>
+                <SelectItem key={calendar.id} value={calendarKey(sourceId, calendar.id)}>
                   <span aria-hidden="true" className="size-2.5 shrink-0 self-center rounded-full" style={{ backgroundColor: eventColour(calendar.color) }} />
                   <span dir="auto" className="truncate">
                     {calendar.name}
@@ -991,14 +1019,22 @@ function EditorFields({
         <Field label={t('calendar.editor.guests')}>
           <GuestList guests={attendees} />
         </Field>
+      ) : mailAccountId === null && sourceId !== '' ? (
+        // A linked account has no mail to invite with: its server keeps the guests it holds.
+        <Field label={t('calendar.editor.guests')} htmlFor={id('guests')}>
+          {attendees.length > 0 && <GuestList guests={attendees} />}
+          <Unavailable reason={t('calendar.editor.needsMailAccount')}>
+            <Input id={id('guests')} readOnly />
+          </Unavailable>
+        </Field>
       ) : (
-        accountId !== '' && (
+        sourceId !== '' && (
           <Field label={t('calendar.editor.guests')} htmlFor={id('guests')}>
             <GuestsField
               // The suggestions are the account's; another account starts the field again.
-              key={accountId}
+              key={sourceId}
               id={id('guests')}
-              accountId={accountId}
+              accountId={mailAccountId}
               guests={draft.guests}
               attendees={attendees}
               disabled={disabled}
@@ -1023,7 +1059,8 @@ function GuestsField({
   onChange,
 }: {
   id: string
-  accountId: string
+  /** Whose mail suggests guests; a linked account has none, so only contacts are suggested. */
+  accountId: string | null
   guests: CalendarPerson[]
   attendees: CalendarEvent['attendees']
   disabled: boolean

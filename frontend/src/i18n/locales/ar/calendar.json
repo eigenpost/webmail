@@ -152,5 +152,6 @@
   "calendar.invitation.cancelled": "أُلغي",
   "calendar.invitation.remove": "إزالة من التقويم",
   "calendar.invitation.outdated": "توجد نسخة أحدث في تقويمك",
-  "calendar.editor.calendar": "التقويم"
+  "calendar.editor.calendar": "التقويم",
+  "calendar.editor.needsMailAccount": "يحتاج إلى حساب بريد"
 }

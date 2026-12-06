@@ -16,9 +16,10 @@ import (
 // mountProviderRoutes serves signing in through the configured providers.
 // match is always there, so the app can show a recognised provider's
 // button disabled; start and callback answer 404 for a provider that isn't
-// configured.
+// configured. It returns the handlers, whose calendar access route is
+// mounted with the account routes.
 func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers *provider.Set, cfg *config.Config,
-	rules access.Evaluator, service auth.Service, keyring *secrets.Keyring, tokens *provider.Tokens, secureCookies bool) {
+	rules access.Evaluator, service auth.Service, keyring *secrets.Keyring, tokens *provider.Tokens, secureCookies bool) *api.ProviderHandlers {
 	h := &api.ProviderHandlers{
 		Service:   service,
 		Providers: providers,
@@ -39,6 +40,7 @@ func mountProviderRoutes(mux *http.ServeMux, logger *slog.Logger, providers *pro
 	if !providers.Empty() {
 		logger.Info("sign-in through providers on", "providers", providers.Names())
 	}
+	return h
 }
 
 // accessRules decides who may sign in and be added by the rules in force in

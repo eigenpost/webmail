@@ -35,6 +35,9 @@ const (
 	intentAdd    = "add"
 	intentReauth = "reauth"
 	intentSwitch = "switch"
+	// intentCalendar asks a Google account's person for calendar access as
+	// well, replacing the stored grant.
+	intentCalendar = "calendar"
 )
 
 // Sealer seals and opens the flow cookie. *secrets.Keyring implements it.
@@ -263,28 +266,73 @@ func (h *ProviderHandlers) onAdminHost(r *http.Request) bool {
 // redirectToProvider sets the flow cookie for flow, with new secrets, and
 // sends the browser to the provider.
 func (h *ProviderHandlers) redirectToProvider(w http.ResponseWriter, r *http.Request, p *provider.Provider, flow providerFlow) {
+	target, err := h.beginFlow(w, r, p, flow)
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
+// beginFlow sets the flow cookie for flow, with new secrets, and returns the
+// provider's address to send the browser to.
+func (h *ProviderHandlers) beginFlow(w http.ResponseWriter, r *http.Request, p *provider.Provider, flow providerFlow) (string, error) {
 	var err error
 	if flow.State, err = provider.NewState(); err == nil {
 		flow.Nonce, err = provider.NewState()
 	}
 	if err != nil {
-		writeInternalError(w, r, err)
-		return
+		return "", err
 	}
 	flow.Verifier = provider.NewVerifier()
 	flow.Redirect = h.redirectURI(r, flow.Provider)
 	flow.Expires = h.now().Add(providerFlowTTL)
 	value, err := h.sealFlow(flow)
 	if err != nil {
-		writeInternalError(w, r, err)
-		return
+		return "", err
 	}
 	http.SetCookie(w, h.flowCookie(value, int(providerFlowTTL/time.Second)))
 	var opts []provider.AuthOption
 	if flow.Consent {
 		opts = append(opts, provider.ForceConsent())
 	}
-	http.Redirect(w, r, p.AuthCodeURL(flow.State, flow.Verifier, flow.Nonce, flow.Email, flow.Redirect, opts...), http.StatusFound)
+	if flow.Intent == intentCalendar {
+		// Calendar access is added to the mail access already granted.
+		opts = append(opts, provider.IncludeGrantedScopes())
+	}
+	return p.AuthCodeURL(flow.State, flow.Verifier, flow.Nonce, flow.Email, flow.Redirect, opts...), nil
+}
+
+// CalendarAccess implements POST /api/v1/accounts/{accountID}/calendar/access:
+// the Google address that asks the person for calendar access, beside the mail
+// access their account has. The flow returns through the usual callback to the
+// calendar settings. Mount it behind RequireAccessToken and
+// RequireAccountOwnership.
+func (h *ProviderHandlers) CalendarAccess(w http.ResponseWriter, r *http.Request) {
+	user, ok := UserFromContext(r.Context())
+	account, owned := AccountFromContext(r.Context())
+	if !ok || !owned {
+		writeAccountNotFound(w)
+		return
+	}
+	if account.SignInKind != auth.SignInGoogle {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "not_a_google_account", "message": "Not a Google account"})
+		return
+	}
+	p := h.Providers.Get(provider.Google)
+	if p == nil || h.onAdminHost(r) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "no such provider"})
+		return
+	}
+	// Google gives a refresh token only with consent, and the grant is replaced.
+	flow := providerFlow{Provider: provider.Google, Intent: intentCalendar, Account: account.ID, User: user.ID, Person: user.SignInSubject(),
+		Email: account.IMAPUsername, Host: r.Host, Consent: true}
+	target, err := h.beginFlow(w, r, p, flow)
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"url": target})
 }
 
 // redirectURI is the callback registered with the provider for the webmail
@@ -449,6 +497,7 @@ func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 		Address:      grant.Address,
 		RefreshToken: grant.RefreshToken,
 		AccessToken:  grant.AccessToken,
+		Scopes:       grant.Scopes,
 		IMAP:         auth.ProviderServer{Host: mail.IMAP.Host, Port: mail.IMAP.Port, TLSMode: mail.IMAP.TLS},
 		SMTP:         auth.ProviderServer{Host: mail.SMTP.Host, Port: mail.SMTP.Port, TLSMode: mail.SMTP.TLS},
 		ClientIP:     ClientIP(r, h.TrustProxy),
@@ -468,7 +517,7 @@ func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 			http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt, h.SecureCookies))
 			http.Redirect(w, r, "/", http.StatusFound)
 		}
-	case intentAdd, intentReauth, intentSwitch:
+	case intentAdd, intentReauth, intentSwitch, intentCalendar:
 		if flow.User == "" {
 			h.fail(w, r, flow, "expired")
 			return
@@ -485,6 +534,10 @@ func (h *ProviderHandlers) callback(w http.ResponseWriter, r *http.Request) {
 		}
 		if h.Tokens != nil {
 			h.Tokens.Put(summary.ID, grant.AccessToken, grant.Expiry)
+		}
+		if flow.Intent == intentCalendar {
+			http.Redirect(w, r, "/settings/calendar?done="+flow.Intent, http.StatusFound)
+			return
 		}
 		http.Redirect(w, r, "/settings/accounts?done="+flow.Intent, http.StatusFound)
 	default:
@@ -536,7 +589,11 @@ func (h *ProviderHandlers) fail(w http.ResponseWriter, r *http.Request, flow pro
 // accounts settings for an add, reauth or switch.
 func (h *ProviderHandlers) failWith(w http.ResponseWriter, r *http.Request, flow providerFlow, code string, extra url.Values) {
 	page := "/login"
-	if flow.Intent != "" && flow.Intent != intentSignIn {
+	switch flow.Intent {
+	case "", intentSignIn:
+	case intentCalendar:
+		page = "/settings/calendar"
+	default:
 		page = "/settings/accounts"
 	}
 	v := url.Values{"error": {code}}

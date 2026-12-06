@@ -21,9 +21,19 @@ Which CalDAV server an account uses is found as described in
 - `color` is one of the eight event colours or `null` (see [Calendar colours](#calendar-colours)).
 - `readOnly` is `true` when the server refuses writes to it (a shared calendar, a subscription); events in it can't
   be created, changed or deleted, and it can't be renamed, recoloured or deleted.
-- `sync` is what a phone's calendar app needs: the CalDAV address discovery found and the account's sign-in name.
-  The password is the mail password.
-- When the account has no calendar server: `200 {"available": false, "reason": "no_calendar_server"}`.
+- `sync` is what a phone's calendar app needs: the address a phone reaches the calendars at, and the account's
+  sign-in name. The password is the mail password. For the bundled server it is `https://`, the bundled IMAP
+  host, then the path of its CalDAV listener (`http://mox:1080/dav/cal/` gives `https://mail.example.com/dav/cal/`):
+  mox serves CalDAV on its public HTTPS listener too, while Imapio itself uses the private one. Otherwise it is the
+  address discovery found or the operator file names. The Apple profile and the Android link use the same.
+- When the account has no calendar server: `200 {"available": false, "reason": "no_calendar_server"}`. Also:
+  - `reason: "calendar_access_needed"`: a Google account that hasn't allowed calendar access
+    ([Google calendars](#google-calendars));
+  - `reason: "provider_unsupported"`: a Microsoft account.
+- `managed` is `"google"` for a Google account's calendars, else absent: their calendars can't be created,
+  renamed, recoloured or deleted (`409 calendar_managed_elsewhere`); their events can.
+- `phoneSetup` is `true` when [phone setup](#phone-setup) is offered: the server was found and isn't Google's or
+  Microsoft's. `false` for linked accounts.
 - When the account has a calendar server but no calendar that holds events, one named `Calendar` is made first.
   Calendars that hold no events (a phone's task lists) aren't listed.
 - Which calendar new events go to, and which are hidden, are the person's
@@ -87,6 +97,127 @@ Read back (`#RRGGBB` or `#RRGGBBAA`, alpha ignored), with Apple's own calendar c
 | `#63DA38FF` | `green` |
 | `#CC73E1FF` | `purple` |
 | none, or not a colour | `null` |
+
+## Calendar sources
+
+The sheet and the page show calendars from three kinds of source. Each source has an id (a UUID), distinct across
+kinds; the preferences `calendarDefault:<id>` and `calendarHidden:<id>` take any of them.
+
+- **Mail accounts**, under `/api/v1/accounts/{accountID}/` as above.
+- **Linked calendar accounts** ([below](#linked-calendar-accounts)): every calendar and event route of this page
+  also answers under `/api/v1/calendar-links/{linkID}/`, with the same bodies and errors, plus
+  `409 link_needs_password` once the stored password stops working. Invitations from mail don't apply to them.
+  Their `sync` is the link's own address and user name. A linked account has no mail to send invitations from,
+  so its events' guests are read-only: the server keeps the attendees the object already holds, ignores
+  `attendees` in a create or change, and mails nothing.
+- **Subscriptions** ([below](#subscriptions)): read-only calendar links.
+
+## Phone setup
+
+One way in for every phone: a setup link, shown as a QR code to scan and opened directly by "Download" on the
+device itself. The phone needn't be signed in to Imapio, so the link carries its own short-lived proof.
+
+- `POST /api/v1/accounts/{accountID}/calendar/phone-link` → `200 {"url": "https://mail.example.com/calendar-setup/<token>",
+  "expiresAt": "…"}`. The token is the account and the user sealed with an expiry 15 minutes ahead; nothing is
+  stored, and it can be opened any number of times until then. `404 not_found` when `phoneSetup` is false or the
+  account isn't the caller's.
+- `GET /calendar-setup/{token}`, no sign-in, on the webmail's own origin:
+  - an iPhone, iPad or Mac (by `User-Agent`): `200`, `Content-Type: application/x-apple-aspen-config`,
+    `Content-Disposition: attachment; filename="calendar.mobileconfig"`. One CalDAV account (host, port, TLS,
+    principal address, user name, a description naming the account), no password: the device asks for it.
+    Installing it again replaces it.
+  - an Android device: `302` to the DAVx5 link below, which opens its login with the server and user name filled in.
+  - anything else: the profile, as for Apple.
+  - an expired or altered token, or an account that is no longer the user's or no longer offers phone setup:
+    `404` with a plain page.
+- The DAVx5 link is `davx5://`, the URL-escaped `username`, `@`, then the `sync` `url`'s host and path.
+
+| `sync` | Link |
+|---|---|
+| `{"url": "https://mail.example.com/dav/cal/", "username": "alice@example.com"}` | `davx5://alice%40example.com@mail.example.com/dav/cal/` |
+| `{"url": "https://cal.example.org:8443/dav/", "username": "bob"}` | `davx5://bob@cal.example.org:8443/dav/` |
+
+Setting up by hand uses `sync`: the address, the user name, and the mail password.
+
+## Google calendars
+
+- `POST /api/v1/accounts/{accountID}/calendar/access` → `200 {"url": "https://accounts.google.com/…"}`: where to
+  send the browser to allow calendar access. It returns through the usual provider callback to
+  `/settings/calendar`. `409 not_a_google_account` for any other account.
+- Declining at Google changes nothing; mail keeps working.
+- Google keeps its calendars itself: creating, renaming, recolouring and deleting answer
+  `409 calendar_managed_elsewhere`.
+
+## Linked calendar accounts
+
+A calendar account without mail (iCloud with an app password, Fastmail, Nextcloud…), kept per Imapio user with its
+password encrypted.
+
+- `GET /api/v1/calendar-links` → `200 {"links": [{"id": "…", "address": "alice@example.org", "url":
+  "https://cal.example.org/dav/", "username": "alice@example.org", "status": "ok"}]}`. `status` is `ok` or
+  `needs_password`.
+- `POST /api/v1/calendar-links` with `{"address", "username", "password", "url"}` → `201` with the link. `username`
+  empty means the address; `url` empty means find it: the address's domain's `/.well-known/caldav`, then its
+  `_caldavs._tcp` SRV record. A typed `url` that isn't itself a calendar address (a server's bare address) is
+  tried, then that host's `/.well-known/caldav`. The sign-in is checked before it's saved.
+- `PATCH /api/v1/calendar-links/{linkID}` with `{"password"}` → `200` with the link, after checking the sign-in.
+- `DELETE /api/v1/calendar-links/{linkID}` → `204`. Nothing changes on the calendar server.
+
+**Errors**:
+- `400 invalid_request` with `field`: `address` not an address or over 320 characters; `username` over 320;
+  `password` empty; `url` not `https` (or `http` to a local test host) or over 2,048.
+- `422 calendar_server_not_found` with `field: "url"`: nothing found; the form asks for the address.
+- `422 sign_in_failed`: the server refused the sign-in.
+- `409 link_exists`: the same server and user name is already linked.
+- `409 too_many_links`: 10 already.
+
+## Subscriptions
+
+Calendar links to `.ics` feeds (holidays, a published team calendar), read-only, kept per Imapio user. Phones don't
+see them.
+
+- `GET /api/v1/calendar-subscriptions` → `200 {"subscriptions": [{"id": "…", "url": "https://example.org/h.ics",
+  "name": "Holidays", "color": "red", "stale": false, "fetchedAt": "2026-12-06T10:00:00Z"}]}`.
+- `POST /api/v1/calendar-subscriptions` with `{"url", "name", "color"}` → `201` with the subscription, fetched once
+  first. `webcal://` and `webcals://` become `https://`.
+- `PATCH /api/v1/calendar-subscriptions/{subscriptionID}` with `name`, `color` or both → `200`.
+- `DELETE /api/v1/calendar-subscriptions/{subscriptionID}` → `204`.
+- `GET /api/v1/calendar-subscriptions/{subscriptionID}/events?from=&to=` → `200 {"events": [Event, …], "stale":
+  false}`: Events as [below](#event), `calendarId` the subscription's id, `etag` `""`, read-only. `from` and `to`
+  as for calendars.
+- **Fetching:** at most once an hour per link for the whole install; 10 s, 5 MB and 10 redirects at most; private,
+  loopback and link-local addresses are refused, after every redirect too. A failed refresh keeps the last copy for
+  24 hours with `stale: true`.
+
+**Errors**:
+- `400 invalid_request` with `field`: `url` not `http`, `https`, `webcal` or `webcals`, or over 2,048 characters;
+  `name` empty or over 100; `color` not `null` or one of the eight.
+- `422 feed_unreachable`: it couldn't be fetched (or is a private address); `422 not_a_calendar`: it isn't one.
+- `409 subscription_exists`; `409 too_many_subscriptions` (20).
+- `502 feed_unreachable` on events, when there's no copy at all.
+
+## Import and export
+
+- `POST …/calendars/{calendarID}/import` (under an account or a link), `multipart/form-data` with `file` →
+  `200 {"added": 2, "updated": 1, "failed": [{"uid": "…", "title": "…", "reason": "not_an_event"}]}`. Each event
+  (its UID, with its exceptions) is one object written like any change: the same UID already there is replaced,
+  others are added. `METHOD` is dropped and no invitation is mailed. `reason` is `not_an_event`, `invalid` or
+  `refused` (the server refused it).
+- `GET …/calendars/{calendarID}/export` → `200`, `text/calendar`, `Content-Disposition: attachment;
+  filename="<calendar name>.ics"`: every object, with its time zones.
+
+**Errors**: `413 too_large` over 5 MB; `400 too_many_events` over 5,000; `400 not_a_calendar`; `409
+calendar_read_only`; and the calendar errors above.
+
+### Test vectors: import
+
+| Calendar before | File | Result |
+|---|---|---|
+| empty | 3 events, distinct UIDs | `added: 3` |
+| the same 3 | the same file | `updated: 3`, still 3 events |
+| empty | one UID with a master and one exception | `added: 1`, one object holding both |
+| empty | an event with `METHOD:REQUEST` and attendees | `added: 1`, stored without `METHOD`, no mail sent |
+| empty | a `VTODO` and an event | `added: 1`, `failed: [{"reason": "not_an_event"}]` |
 
 ## Events in a range
 

@@ -88,6 +88,7 @@
   "calendar.reminder.text": "{{time}} {{title}}",
   "calendar.reminder.open": "開く",
   "calendar.editor.guests": "ゲスト",
+  "calendar.editor.needsMailAccount": "メールアカウントが必要です",
   "calendar.guest.needs_action": "未回答",
   "calendar.guest.accepted": "出席",
   "calendar.guest.tentative": "未定",

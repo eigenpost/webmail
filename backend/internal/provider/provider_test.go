@@ -61,7 +61,7 @@ func TestAuthCodeURL(t *testing.T) {
 		"client_id": "id", "response_type": "code", "state": "state-1", "nonce": "nonce-1",
 		"login_hint": "alice@example.com", "redirect_uri": "https://mail.example.com/cb",
 		"code_challenge": oauth2.S256ChallengeFromVerifier(verifier), "code_challenge_method": "S256",
-		"access_type": "offline", "scope": "openid email https://mail.google.com/",
+		"access_type": "offline", "scope": "openid email https://mail.google.com/ https://www.googleapis.com/auth/calendar",
 	} {
 		if got := q.Get(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)

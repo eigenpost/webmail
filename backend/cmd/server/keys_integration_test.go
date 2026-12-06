@@ -171,6 +171,11 @@ func storeLegacyData(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring,
 		seal("system-mail-secret")); err != nil {
 		t.Fatalf("operator settings: %v", err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO calendar_links (id, user_id, address, url, username, password_encrypted)
+		VALUES ($1, $2, 'alice@example.net', 'https://dav.example.net/', 'alice@example.net', $3)`,
+		calendarLinkID, d.userID, seal("calendar-link-password")); err != nil {
+		t.Fatalf("calendar link: %v", err)
+	}
 	// Through the importer's own store, so the value is sealed the way an
 	// import seals it.
 	d.importAddress = "carol@example.org"
@@ -179,6 +184,9 @@ func storeLegacyData(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring,
 	}
 	return d
 }
+
+// calendarLinkID is the one linked calendar account the legacy data holds.
+const calendarLinkID = "7f2a3c1e-5b6d-4e8f-9a0b-1c2d3e4f5a6b"
 
 // initKeyset runs `keys init` for master into a temporary file and points
 // IMAPIO_KEYSET_FILE at it.
@@ -283,6 +291,11 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 		t.Fatal(err)
 	}
 	check("system mail password", systemMail, settings.SealedColumn.AD("systemMail"), "system-mail-secret")
+	var linkPassword []byte
+	if err := pool.QueryRow(ctx, `SELECT password_encrypted FROM calendar_links WHERE id = $1`, calendarLinkID).Scan(&linkPassword); err != nil {
+		t.Fatal(err)
+	}
+	check("calendar link password", linkPassword, auth.CalendarLinkPasswordColumn.AD(calendarLinkID), "calendar-link-password")
 	var imported []byte
 	if err := pool.QueryRow(ctx, `SELECT password_sealed FROM import_mailboxes WHERE address = $1`, d.importAddress).Scan(&imported); err != nil {
 		t.Fatal(err)

@@ -125,5 +125,6 @@
   "calendar.invitation.cancelled": "Cancelado",
   "calendar.invitation.remove": "Remover da agenda",
   "calendar.invitation.outdated": "Uma versão mais recente está na sua agenda",
-  "calendar.editor.calendar": "Agenda"
+  "calendar.editor.calendar": "Agenda",
+  "calendar.editor.needsMailAccount": "Requer uma conta de e-mail"
 }

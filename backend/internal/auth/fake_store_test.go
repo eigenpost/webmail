@@ -604,7 +604,24 @@ func (f *fakeStore) SwitchMailAccountToProvider(ctx context.Context, ownerUserID
 	existing.SMTPHost, existing.SMTPPort, existing.SMTPTLSMode, existing.SMTPUsername = account.SMTPHost, account.SMTPPort, account.SMTPTLSMode, account.SMTPUsername
 	existing.SMTPSecretEncrypted = nil
 	existing.SieveHost, existing.SievePort, existing.SieveTLSMode, existing.SieveUsername, existing.SieveSecretEncrypted = nil, nil, nil, nil, nil
+	existing.ProviderScopes = account.ProviderScopes
 	existing.CredentialStatus = CredentialStatusOK
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SetProviderScopes(ctx context.Context, ownerUserID string, accountID string, scopes string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || !existing.IsProvider() {
+		return fmt.Errorf("auth: fakeStore: provider account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.ProviderScopes = scopes
 	f.mailAccounts[accountID] = existing
 	return nil
 }

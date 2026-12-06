@@ -163,7 +163,21 @@ export {
   deleteEvent,
   answerInvitation,
   applyInvitation,
+  importCalendar,
+  calendarExportUrl,
+  requestPhoneLink,
+  requestCalendarAccess,
+  listCalendarLinks,
+  createCalendarLink,
+  updateCalendarLinkPassword,
+  deleteCalendarLink,
+  listCalendarSubscriptions,
+  createCalendarSubscription,
+  updateCalendarSubscription,
+  deleteCalendarSubscription,
+  listSubscriptionEvents,
 } from './calendar'
+export type { CalendarOwner } from './calendar'
 export {
   getPushKey,
   putPushDevice,

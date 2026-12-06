@@ -1,31 +1,47 @@
 /**
- * The occurrences between two times across every account with calendars, merged and sorted, less
- * those in calendars the person hid. Each account is asked on its own and shows as it answers; one that fails is
- * listed in `failed` while the others still show. Loads again when the range or `version` changes.
+ * The occurrences between two times across every source with calendars (mail accounts, linked
+ * calendar accounts, subscriptions), merged and sorted, less those in calendars the person hid. Each
+ * source is asked on its own and shows as it answers; one that fails is listed in `failed` while the
+ * others still show. Loads again when the range or `version` changes.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useHiddenCalendar } from '@/components/calendar/calendar-hooks'
-import { useCalendar } from '@/context/calendar-context'
-import { listEvents } from '@/lib/api'
-import { addDays, compareEvents, type AccountEvent } from '@/lib/calendar-dates'
+import { ownerOf, useCalendar } from '@/context/calendar-context'
+import { listEvents, listSubscriptionEvents } from '@/lib/api'
+import { addDays, compareEvents, type SourceEvent, type SourceKind } from '@/lib/calendar-dates'
 
 /** The server answers at most 62 days at a time. */
 const MAX_DAYS = 62
 
-interface AccountResult {
+interface SourceResult {
   /** What the range was when these were asked for. */
   range: string
-  events: AccountEvent[]
+  events: SourceEvent[]
   failed: boolean
 }
 
 export interface CalendarEvents {
-  events: AccountEvent[]
-  /** No account has answered for this range yet. */
+  events: SourceEvent[]
+  /** No source has answered for this range yet. */
   loading: boolean
-  /** Accounts whose calendar server didn't answer. */
-  failed: { accountId: string; address: string }[]
-  retry: (accountId: string) => void
+  /** Sources whose calendar server or link didn't answer, each by its address or name. */
+  failed: { sourceId: string; name: string }[]
+  retry: (sourceId: string) => void
+}
+
+/** One span of a source's occurrences, from the route its kind answers on. */
+async function eventsOf(
+  source: { kind: SourceKind; id: string },
+  span: { from: Date; to: Date },
+  signal: AbortSignal,
+) {
+  const range = { from: span.from.toISOString(), to: span.to.toISOString() }
+  if (source.kind === 'subscription') return (await listSubscriptionEvents(source.id, range, { signal })).events
+  return listEvents(ownerOf(source), range, { signal })
+}
+
+function kindOf(text: string): SourceKind {
+  return text === 'link' || text === 'subscription' ? text : 'account'
 }
 
 /** `from`–`to` cut into spans the server accepts. */
@@ -42,76 +58,74 @@ function spans(from: Date, to: Date): { from: Date; to: Date }[] {
 }
 
 export function useCalendarEvents(from: Date, to: Date, enabled = true): CalendarEvents {
-  const { accounts, version } = useCalendar()
+  const { sources, version } = useCalendar()
   const hidden = useHiddenCalendar()
-  const [results, setResults] = useState<Record<string, AccountResult>>({})
+  const [results, setResults] = useState<Record<string, SourceResult>>({})
   const [retries, setRetries] = useState<Record<string, number>>({})
   const range = `${from.toISOString()}|${to.toISOString()}|${version}`
-  const ready = accounts.filter((account) => account.status === 'ready')
-  const readyIds = ready.map((account) => account.accountId).join(',')
+  const ready = sources.filter((source) => source.status === 'ready')
+  // Kind and id, so the effect asks each by its own route and runs again only when the set changes.
+  const readyKeys = ready.map((source) => `${source.kind}:${source.id}`).join(',')
 
   useEffect(() => {
-    if (!enabled || readyIds === '') return
+    if (!enabled || readyKeys === '') return
     const controller = new AbortController()
     const [fromText, toText] = range.split('|')
     const start = new Date(fromText)
     const end = new Date(toText)
-    for (const accountId of readyIds.split(',')) {
+    for (const key of readyKeys.split(',')) {
+      const source = { kind: kindOf(key.slice(0, key.indexOf(':'))), id: key.slice(key.indexOf(':') + 1) }
       const ask = async () => {
         try {
-          const parts = await Promise.all(
-            spans(start, end).map((span) =>
-              listEvents(accountId, { from: span.from.toISOString(), to: span.to.toISOString() }, { signal: controller.signal }),
-            ),
-          )
+          const parts = await Promise.all(spans(start, end).map((span) => eventsOf(source, span, controller.signal)))
           // An occurrence across two spans comes back twice.
           const seen = new Set<string>()
-          const events: AccountEvent[] = []
+          const events: SourceEvent[] = []
           for (const event of parts.flat()) {
-            const key = `${event.eventId}|${event.occurrence ?? ''}`
-            if (seen.has(key)) continue
-            seen.add(key)
-            events.push({ ...event, accountId })
+            const seenKey = `${event.eventId}|${event.occurrence ?? ''}`
+            if (seen.has(seenKey)) continue
+            seen.add(seenKey)
+            events.push({ ...event, sourceId: source.id, sourceKind: source.kind })
           }
-          setResults((prev) => ({ ...prev, [accountId]: { range, events, failed: false } }))
+          setResults((prev) => ({ ...prev, [source.id]: { range, events, failed: false } }))
         } catch (err) {
           if (controller.signal.aborted) return
           console.warn('Loading the events failed', err)
-          setResults((prev) => ({ ...prev, [accountId]: { range, events: [], failed: true } }))
+          setResults((prev) => ({ ...prev, [source.id]: { range, events: [], failed: true } }))
         }
       }
       void ask()
     }
     return () => controller.abort()
-    // `retries` asks again when a failed account is retried.
-  }, [enabled, range, readyIds, retries])
+    // `retries` asks again when a failed source is retried.
+  }, [enabled, range, readyKeys, retries])
 
-  const retry = useCallback((accountId: string) => {
+  const retry = useCallback((sourceId: string) => {
     setResults((prev) => {
       const next = { ...prev }
-      delete next[accountId]
+      delete next[sourceId]
       return next
     })
-    setRetries((prev) => ({ ...prev, [accountId]: (prev[accountId] ?? 0) + 1 }))
+    setRetries((prev) => ({ ...prev, [sourceId]: (prev[sourceId] ?? 0) + 1 }))
   }, [])
 
   const events = useMemo(() => {
-    const merged: AccountEvent[] = []
-    for (const account of accounts) {
-      if (account.status !== 'ready') continue
-      const result = results[account.accountId]
+    const merged: SourceEvent[] = []
+    for (const source of sources) {
+      if (source.status !== 'ready') continue
+      const result = results[source.id]
       // An older range's events stay until the new ones arrive, so paging doesn't flash empty.
       if (result === undefined) continue
       // Left out here rather than asked for by id, so showing a calendar again needs no new request.
-      merged.push(...result.events.filter((event) => !hidden(event.accountId, event.calendarId)))
+      merged.push(...result.events.filter((event) => !hidden(event.sourceId, event.calendarId)))
     }
     return merged.sort(compareEvents)
-  }, [results, accounts, hidden])
+  }, [results, sources, hidden])
 
   const failed = ready
-    .filter((account) => results[account.accountId]?.failed === true)
-    .map((account) => ({ accountId: account.accountId, address: account.address }))
-  const loading = ready.length > 0 && ready.every((account) => results[account.accountId] === undefined)
+    .filter((source) => results[source.id]?.failed === true)
+    .map((source) => ({ sourceId: source.id, name: source.name }))
+  const loading = ready.length > 0 && ready.every((source) => results[source.id] === undefined)
 
   return { events, loading, failed, retry }
 }
