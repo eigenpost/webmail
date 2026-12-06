@@ -1,6 +1,6 @@
 /**
- * The sheet's calendar: the small month, the chosen day's agenda below it (which scrolls while the
- * month stays), and the calendars at the foot. The phone's calendar page shows the same.
+ * The sheet's calendar: the small month and the chosen day's agenda below it, which scrolls while the
+ * month stays. The phone's calendar page shows the same.
  */
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'

@@ -655,7 +655,14 @@ function EditorFields({
           id={id('all-day')}
           checked={draft.allDay}
           disabled={disabled}
-          onCheckedChange={(checked) => set('allDay', checked)}
+          onCheckedChange={(checked) =>
+            // All-day events carry no reminder; an event turned back to timed gets the usual one.
+            setDraft((prev) => ({
+              ...prev,
+              allDay: checked,
+              reminder: checked ? null : (prev.reminder ?? NEW_EVENT_REMINDER),
+            }))
+          }
         />
         <Label htmlFor={id('all-day')} className="font-normal">
           {t('calendar.allDay')}
