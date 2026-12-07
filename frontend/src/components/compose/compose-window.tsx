@@ -20,9 +20,15 @@ import { cn } from '@eigenpost/ui/lib/utils'
 import { whileDragging } from '@/lib/drag-cancel'
 import { useTileMotion } from '@/hooks/use-tile-motion'
 import type { Rect } from '@/lib/tiling'
-import { ChevronUpIcon, ExternalLinkIcon, Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
+import { ChevronUpIcon, ExternalLinkIcon, Maximize2Icon, Minimize2Icon, MinusIcon, MoreVerticalIcon, XIcon } from 'lucide-react'
 import { Button } from '@eigenpost/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@eigenpost/ui/components/tooltip'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@eigenpost/ui/components/dropdown-menu'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { useT } from '@/i18n'
 
@@ -85,6 +91,12 @@ const ARROWS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
   ArrowUp: 'up',
   ArrowDown: 'down',
 }
+
+/** Below this header width the window buttons fold into More (Close stays out). The header is
+ * the `compose-bar` container (compose-view). Matched on the header, not the viewport,
+ * because three tiles side by side make a narrow header on a wide screen. */
+const FOLDED = '@max-xs/compose-bar:hidden'
+const FOLDED_MORE = 'hidden @max-xs/compose-bar:inline-flex'
 
 /** A minimised compose's bar: its width and height in the pane. 44 px tall, so its
  * restore button's 44 px touch target fits inside it. */
@@ -244,6 +256,16 @@ export function ComposeWindow({
   }
 
   const openInWindowLabel = t('reading.actions.openInWindow')
+  const moreLabel = t('reading.actions.more')
+  const foldedActions: MenuAction[] = [
+    ...(onOpenInWindow
+      ? [{ id: 'openInWindow', label: openInWindowLabel, icon: <ExternalLinkIcon className="rtl:-scale-x-100" />, run: onOpenInWindow }]
+      : []),
+    { id: 'minimise', label: t('compose.window.minimise'), icon: <MinusIcon />, run: onMinimise },
+    maximised
+      ? { id: 'exitFullSize', label: t('compose.window.exitFullSize'), icon: <Minimize2Icon />, run: onToggleMaximise }
+      : { id: 'fullSize', label: t('compose.window.fullSize'), icon: <Maximize2Icon />, run: onToggleMaximise },
+  ]
   const controls = (
     <>
       {onOpenInWindow && (
@@ -256,7 +278,7 @@ export function ComposeWindow({
                 size="icon-sm"
                 aria-label={openInWindowLabel}
                 onClick={onOpenInWindow}
-                className="text-muted-foreground hover:text-foreground"
+                className={cn('text-muted-foreground hover:text-foreground', FOLDED)}
               />
             }
           >
@@ -271,7 +293,7 @@ export function ComposeWindow({
         size="icon-sm"
         aria-label={t('compose.window.minimise')}
         onClick={onMinimise}
-        className="text-muted-foreground hover:text-foreground"
+        className={cn('text-muted-foreground hover:text-foreground', FOLDED)}
       >
         <MinusIcon />
       </Button>
@@ -281,10 +303,40 @@ export function ComposeWindow({
         size="icon-sm"
         aria-label={maximised ? t('compose.window.exitFullSize') : t('compose.window.fullSize')}
         onClick={onToggleMaximise}
-        className="text-muted-foreground hover:text-foreground"
+        className={cn('text-muted-foreground hover:text-foreground', FOLDED)}
       >
         {maximised ? <Minimize2Icon /> : <Maximize2Icon />}
       </Button>
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={moreLabel}
+                    className={cn('text-muted-foreground hover:text-foreground', FOLDED_MORE)}
+                  />
+                }
+              />
+            }
+          >
+            <MoreVerticalIcon />
+          </TooltipTrigger>
+          <TooltipContent>{moreLabel}</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-auto">
+          {foldedActions.map((action) => (
+            <DropdownMenuItem key={action.id} onClick={action.run}>
+              {action.icon}
+              {action.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Button
         type="button"
         variant="ghost"
@@ -299,13 +351,7 @@ export function ComposeWindow({
   )
 
   const windowActions: MenuAction[] = [
-    ...(onOpenInWindow
-      ? [{ id: 'openInWindow', label: openInWindowLabel, icon: <ExternalLinkIcon className="rtl:-scale-x-100" />, run: onOpenInWindow }]
-      : []),
-    { id: 'minimise', label: t('compose.window.minimise'), icon: <MinusIcon />, run: onMinimise },
-    maximised
-      ? { id: 'exitFullSize', label: t('compose.window.exitFullSize'), icon: <Minimize2Icon />, run: onToggleMaximise }
-      : { id: 'fullSize', label: t('compose.window.fullSize'), icon: <Maximize2Icon />, run: onToggleMaximise },
+    ...foldedActions,
     { id: 'close', label: t('common.close'), icon: <XIcon />, run: onClose },
   ]
 
