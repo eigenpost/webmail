@@ -1,13 +1,16 @@
 /**
  * The tab's title and icon carry the unread total of the notified folders: "(N) Name", and
  * the tab's icon as `/brand.js` chose it (the brand's favicon, else its icon, else Eigenpost's) with a
- * small count drawn over it. At 0 both go back to what `/brand.js` sets.
+ * dot drawn over it. The number stays in the title: drawn on a 16-pixel icon it covered the logo.
+ * At 0 both go back to what `/brand.js` sets.
  */
 import { brand } from '@eigenpost/session/brand'
 
 const SIZE = 64
 const BADGE_FILL = '#e5484d'
-const BADGE_TEXT = '#ffffff'
+const DOT_RADIUS = 10
+// A clear ring cut around the dot, so it reads against any icon colour.
+const DOT_GAP = 4
 
 export function tabTitle(total: number): string {
   return total > 0 ? `(${total}) ${brand.name}` : brand.name
@@ -41,29 +44,25 @@ function loadImage(href: string): Promise<HTMLImageElement> {
   return image
 }
 
-function drawBadge(image: HTMLImageElement, total: number): string | null {
+function drawDot(image: HTMLImageElement): string | null {
   const canvas = document.createElement('canvas')
   canvas.width = SIZE
   canvas.height = SIZE
   const context = canvas.getContext('2d')
   if (!context) return null
   context.drawImage(image, 0, 0, SIZE, SIZE)
-  const text = total > 99 ? '99+' : String(total)
-  const height = 36
-  context.font = `bold ${text.length > 1 ? 26 : 30}px system-ui, sans-serif`
-  const width = Math.max(height, context.measureText(text).width + 14)
-  const x = SIZE - width
-  // Top right, where app icons carry their unread count.
-  const y = 0
-  const radius = height / 2
+  // Top right, where app icons carry their unread mark.
+  const x = SIZE - DOT_RADIUS
+  const y = DOT_RADIUS
+  context.globalCompositeOperation = 'destination-out'
+  context.beginPath()
+  context.arc(x, y, DOT_RADIUS + DOT_GAP, 0, 2 * Math.PI)
+  context.fill()
+  context.globalCompositeOperation = 'source-over'
   context.fillStyle = BADGE_FILL
   context.beginPath()
-  context.roundRect(x, y, width, height, radius)
+  context.arc(x, y, DOT_RADIUS, 0, 2 * Math.PI)
   context.fill()
-  context.fillStyle = BADGE_TEXT
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  context.fillText(text, x + width / 2, y + height / 2 + 1)
   return canvas.toDataURL('image/png')
 }
 
@@ -94,7 +93,7 @@ export function showTabTotal(total: number): void {
       if (current !== generation) return
       let badged: string | null
       try {
-        badged = drawBadge(image, total)
+        badged = drawDot(image)
       } catch (err) {
         // A logo from another origin can't be read back from a canvas; the title still counts.
         console.warn('Drawing the tab badge failed', err)

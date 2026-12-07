@@ -9,25 +9,28 @@ import {
 } from '@/lib/tab-badge'
 
 interface Drawn {
-  roundRect: [number, number, number, number]
-  text: string
+  x: number
+  y: number
+  radius: number
+  mode: string
 }
 
 let drawn: Drawn[] = []
 
-/** A 2D context that records the badge it draws; text is 10 px per character. */
+/** A 2D context that records each circle it fills and how it was composited. */
 function fakeContext(): CanvasRenderingContext2D {
-  let rect: [number, number, number, number] = [0, 0, 0, 0]
-  return {
+  let circle = { x: 0, y: 0, radius: 0 }
+  const context = {
+    globalCompositeOperation: 'source-over',
+    fillStyle: '',
     drawImage: () => {},
-    measureText: (text: string) => ({ width: text.length * 10 }),
     beginPath: () => {},
-    roundRect: (x: number, y: number, w: number, h: number) => {
-      rect = [x, y, w, h]
+    arc: (x: number, y: number, radius: number) => {
+      circle = { x, y, radius }
     },
-    fill: () => {},
-    fillText: (text: string) => drawn.push({ roundRect: rect, text }),
-  } as unknown as CanvasRenderingContext2D
+    fill: () => drawn.push({ ...circle, mode: context.globalCompositeOperation }),
+  }
+  return context as unknown as CanvasRenderingContext2D
 }
 
 /** An image that loads as soon as its source is set. */
@@ -70,23 +73,17 @@ describe('tab badge', () => {
     expect(tabTitle(120)).toBe('(120) Example Co')
   })
 
-  it('draws the count top right and sets the badged icon', async () => {
-    showTabTotal(5)
-    expect(document.title).toBe('(5) Eigenpost')
+  it('draws a dot top right, cut clear of the icon, and keeps the number in the title', async () => {
+    showTabTotal(150)
+    expect(document.title).toBe('(150) Eigenpost')
     await vi.waitFor(() => expect(icon().getAttribute('href')).toBe('data:image/png;base64,badge'))
     expect(icon().type).toBe('image/png')
-    const [{ roundRect, text }] = drawn
-    expect(text).toBe('5')
-    const [x, y, width] = roundRect
-    expect(y).toBe(0)
-    expect(x + width).toBe(64)
-  })
-
-  it('draws 99+ above 99', async () => {
-    showTabTotal(150)
-    await vi.waitFor(() => expect(drawn).toHaveLength(1))
-    expect(drawn[0].text).toBe('99+')
-    expect(document.title).toBe('(150) Eigenpost')
+    const [gap, dot] = drawn
+    expect(gap.mode).toBe('destination-out')
+    expect(dot.mode).toBe('source-over')
+    expect(gap.radius).toBeGreaterThan(dot.radius)
+    expect(dot.x + dot.radius).toBe(64)
+    expect(dot.y - dot.radius).toBe(0)
   })
 
   it('restores the brand icon at 0', async () => {
