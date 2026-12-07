@@ -157,11 +157,19 @@ describe('useMessageSearch', () => {
     await waitFor(() => expect(result.current.results).toEqual(results))
     expect(searchMessages).toHaveBeenCalledTimes(1)
 
-    // The list switches folder, then clears its search input.
-    rerender({ query: 'invoice', folder: 'Archive' })
-    expect(result.current.hasActiveSearch).toBe(false)
-    rerender({ query: '', folder: 'Archive' })
-    await new Promise((resolve) => setTimeout(resolve, 150))
+    // The list switches folder, then clears its search input. Fake time runs every debounce out
+    // without waiting it out.
+    vi.useFakeTimers()
+    try {
+      rerender({ query: 'invoice', folder: 'Archive' })
+      expect(result.current.hasActiveSearch).toBe(false)
+      rerender({ query: '', folder: 'Archive' })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
 
     expect(searchMessages).toHaveBeenCalledTimes(1)
     expect(result.current.hasActiveSearch).toBe(false)

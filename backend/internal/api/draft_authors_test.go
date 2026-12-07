@@ -33,6 +33,7 @@ func draftRaw(subject, messageID string) string {
 }
 
 func TestMadeBy_OnTheAssistantsDraftOnly(t *testing.T) {
+	t.Parallel()
 	date := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
 		{Name: "INBOX", Delimiter: "/", UIDValidity: 7, RealFetch: true, Messages: []imaptest.Message{
@@ -123,6 +124,7 @@ func TestMadeBy_OnTheAssistantsDraftOnly(t *testing.T) {
 }
 
 func TestMadeByMessage_NeedsTheMessageIDWithoutUIDValidity(t *testing.T) {
+	t.Parallel()
 	marks := draftMarks{{"Drafts", 9, 4}: {ConnectionID: "c", ConnectionName: "Claude", MessageID: "a@example.com"}}
 	if marks.madeByMessage("Drafts", 0, 4, "<a@example.com>") == nil {
 		t.Error("same Message-ID: not marked")

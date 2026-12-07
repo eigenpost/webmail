@@ -13,6 +13,7 @@ import (
 // from here (an Undo) comes under a new UID like new mail, but isn't
 // announced; real mail arriving with it still is.
 func TestNotifier_MovedInIsNoNews(t *testing.T) {
+	t.Parallel()
 	src := &choicesSource{}
 	log := &progressLog{got: make(map[folderKey]FolderPosition)}
 	e := newResumeEnv(t, src, log)
@@ -36,6 +37,7 @@ func TestNotifier_MovedInIsNoNews(t *testing.T) {
 }
 
 func TestMovedIn_Expires(t *testing.T) {
+	t.Parallel()
 	h := &Hub{}
 	now := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	h.now = func() time.Time { return now }
@@ -77,6 +79,7 @@ func (f fakeMover) BulkSpam(context.Context, []imap.BulkTarget, bool, string) []
 }
 
 func TestRecordMoves(t *testing.T) {
+	t.Parallel()
 	h := &Hub{now: time.Now}
 	engine := RecordMoves(fakeMover{results: []imap.BulkResult{
 		{NewUID: 31, NewUIDKnown: true, NewUIDValidity: 7},

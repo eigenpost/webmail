@@ -21,6 +21,7 @@ import (
 // fake server: Connect succeeds, Capabilities reports what the server
 // advertised via CAPABILITY, and Close is idempotent (safe to call twice).
 func TestSession_ConnectCloseCapabilities_HappyPath(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t)
 	defer srv.Close()
 
@@ -70,6 +71,7 @@ func TestSession_ConnectCloseCapabilities_HappyPath(t *testing.T) {
 // TestSession_Connect_ErrorPaths covers the ErrUnavailable (server
 // unreachable) and ErrReauthRequired (bad credentials) branches of Connect.
 func TestSession_Connect_ErrorPaths(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		addr    func(t *testing.T) string
@@ -136,6 +138,7 @@ func TestSession_Connect_ErrorPaths(t *testing.T) {
 // promptly with a context error, rather than hanging or misclassifying the
 // timeout as ErrReauthRequired.
 func TestSession_Connect_CancellationDuringLogin(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withHangCommand("LOGIN"))
 	defer srv.Close()
 
@@ -171,6 +174,7 @@ func TestSession_Connect_CancellationDuringLogin(t *testing.T) {
 // reachable) against a server that hangs on NOOP, proving an in-flight
 // command unblocks promptly on ctx cancellation/timeout.
 func TestSession_RunCommand_CancellationInFlight(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withHangCommand("NOOP"))
 	defer srv.Close()
 
@@ -306,6 +310,7 @@ func testSessionConfig(addr string) SessionConfig {
 }
 
 func TestGreetingRecorder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		writes []string
@@ -336,6 +341,7 @@ func TestGreetingRecorder(t *testing.T) {
 // fetch only snippetByteBudget bytes of each body, except on Greenmail,
 // whose malformed partial-fetch response would fail the whole FETCH.
 func TestListMessages_PreviewFetchIsByteLimitedExceptOnGreenmail(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name        string
 		opts        []fakeServerOption
@@ -497,6 +503,7 @@ func TestSession_Connect_SilentServerTimesOut(t *testing.T) {
 // handshake deadline, cancelling ctx while the server sits on STARTTLS ends
 // Connect at once with the context's error.
 func TestSession_Connect_CtxEndsSilentStartTLS(t *testing.T) {
+	t.Parallel()
 	cfg := testSessionConfig(silentServer(t, "* OK [CAPABILITY IMAP4rev1 STARTTLS] ready"))
 	cfg.TLSMode = TLSModeStartTLS
 

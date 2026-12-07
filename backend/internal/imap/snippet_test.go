@@ -129,6 +129,7 @@ func cutAtBudget(tail string, firstLen int) string {
 // HTML body) chosen from BODYSTRUCTURE, fetch only that part, and decode
 // its transfer encoding and charset.
 func TestFetchPreviews_Parts(t *testing.T) {
+	t.Parallel()
 	type tc struct {
 		name string
 		body string
@@ -289,6 +290,7 @@ func TestFetchPreviews_Parts(t *testing.T) {
 // TestListMessages_PreviewsFromParts: inline previews (not deferred) and
 // search results go through the same part fetch.
 func TestListMessages_PreviewsFromParts(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 1, Subject: "screenshot", Body: screenshotMessage()},
 		fakeMessage{UID: 2, Subject: "koi8", Body: singlePart("text/plain; charset=koi8-r", "8bit", encodeIn(t, charmap.KOI8R, "Привет, мир"))},
@@ -310,6 +312,7 @@ func TestListMessages_PreviewsFromParts(t *testing.T) {
 
 // TestDecodeCharset covers decodeCharset's fallbacks.
 func TestDecodeCharset(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		label     string
@@ -339,6 +342,7 @@ func TestDecodeCharset(t *testing.T) {
 
 // TestDecodeTransfer covers cut and malformed transfer encodings.
 func TestDecodeTransfer(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		encoding  string
@@ -366,6 +370,7 @@ func TestDecodeTransfer(t *testing.T) {
 
 // TestBuildSnippet covers the text shaping of a decoded part.
 func TestBuildSnippet(t *testing.T) {
+	t.Parallel()
 	plain := &imap.BodyStructureSinglePart{Type: "text", Subtype: "plain", Params: map[string]string{"charset": "utf-8"}, Encoding: "7bit"}
 	html := &imap.BodyStructureSinglePart{Type: "text", Subtype: "html", Params: map[string]string{"charset": "utf-8"}, Encoding: "7bit"}
 	tests := []struct {
@@ -401,6 +406,7 @@ func TestBuildSnippet(t *testing.T) {
 
 // TestSnippet_QuotedHistory: a preview stops where the quoted history starts.
 func TestSnippet_QuotedHistory(t *testing.T) {
+	t.Parallel()
 	plain := func(text string) string {
 		return cutAttribution(collapseWhitespace(cutPlainQuote(text)))
 	}
@@ -429,6 +435,7 @@ func TestSnippet_QuotedHistory(t *testing.T) {
 // TestTruncateSnippetLongWord: a long link early in the text is cut, not dropped,
 // so the preview isn't just the word before it.
 func TestTruncateSnippetLongWord(t *testing.T) {
+	t.Parallel()
 	link := "https://example.com/" + strings.Repeat("path/", 40)
 	got := truncateSnippet("See " + link + " for the details.")
 	if !strings.HasPrefix(got, "See https://example.com/path/") || !strings.HasSuffix(got, "…") {

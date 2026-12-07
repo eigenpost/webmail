@@ -5,6 +5,7 @@ import "testing"
 // The vectors in docs/api/messages.md#test-vectors-sender-verification, for an
 // account on mail.example.org.
 func TestSenderVerified(t *testing.T) {
+	t.Parallel()
 	const from = "Bob <bob@example.net>"
 	tests := []struct {
 		verdict string

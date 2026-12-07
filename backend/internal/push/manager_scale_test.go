@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 // its own, so each account holds exactly one watching connection, the
 // notifier's Inbox watch.
 func TestManager_ScaleOneWatchPerAccount(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("opens 100 notifiers")
 	}
@@ -68,7 +70,22 @@ func TestManager_ScaleOneWatchPerAccount(t *testing.T) {
 			Resume:   m.ResumeFor(userID),
 		}, nil
 	}
-	hub := live.NewHub(live.Config{}, p, quietLogger(), live.WithNotifySource(source), live.WithNotifyProgress(m.Progress))
+	// rounds records whose notifier finished a STATUS round: after its first
+	// one a notifier opens nothing more until the next, 30 s later.
+	var roundsMu sync.Mutex
+	rounds := make(map[string]bool)
+	progress := func(userID, accountID, folder string, uidValidity, uidNext uint32) {
+		roundsMu.Lock()
+		rounds[userID] = true
+		roundsMu.Unlock()
+		m.Progress(userID, accountID, folder, uidValidity, uidNext)
+	}
+	roundsDone := func() int {
+		roundsMu.Lock()
+		defer roundsMu.Unlock()
+		return len(rounds)
+	}
+	hub := live.NewHub(live.Config{}, p, quietLogger(), live.WithNotifySource(source), live.WithNotifyProgress(progress))
 	t.Cleanup(func() {
 		m.Close()
 		hub.Close()
@@ -92,16 +109,17 @@ func TestManager_ScaleOneWatchPerAccount(t *testing.T) {
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		accounts, _, _ := watching()
-		if accounts == users && srv.IdlingConnections() >= users {
+		if accounts == users && srv.IdlingConnections() >= users && roundsDone() == users {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after 30 s, %d of %d accounts watched, %d connections idling", accounts, users, srv.IdlingConnections())
+			t.Fatalf("after 30 s, %d of %d accounts watched, %d connections idling, %d first rounds done",
+				accounts, users, srv.IdlingConnections(), roundsDone())
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	// Let it settle: nothing more may open.
-	time.Sleep(2 * time.Second)
+	// Every notifier is set up; a short wait catches a stray late opening.
+	time.Sleep(200 * time.Millisecond)
 	accounts, total, most := watching()
 	idling, open := srv.IdlingConnections(), srv.OpenConnections()
 	t.Logf("%d users, %d accounts: %d accounts watched, %d watching connections (at most %d per account), %d idling at the server, %d open in all",

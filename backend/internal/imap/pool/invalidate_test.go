@@ -5,6 +5,7 @@ import (
 )
 
 func TestCloseAccount_IdleNowLeasedOnReturn(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -41,6 +42,7 @@ func TestCloseAccount_IdleNowLeasedOnReturn(t *testing.T) {
 }
 
 func TestCloseUser_OnlyThatUsersAccounts(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -67,6 +69,7 @@ func TestCloseUser_OnlyThatUsersAccounts(t *testing.T) {
 }
 
 func TestLease_ChangedCredentialsNeverReuseOldSession(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -85,6 +88,7 @@ func TestLease_ChangedCredentialsNeverReuseOldSession(t *testing.T) {
 }
 
 func TestCloseAccount_WakesWaiters(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{PerAccount: 2})
 	ctx := testCtx(t)

@@ -108,6 +108,7 @@ func rulesJSON(t *testing.T, rules ...sieve.Rule) string {
 }
 
 func TestGetFilters(t *testing.T) {
+	t.Parallel()
 	saved := func(t *testing.T, rules ...sieve.Rule) string {
 		t.Helper()
 		block, err := sieve.RulesBlock(rules, sieve.Extensions{"fileinto", "imap4flags"}, "")
@@ -163,6 +164,7 @@ func rulesEqual(a, b sieve.Rule) bool {
 }
 
 func TestPutFilters_Saves(t *testing.T) {
+	t.Parallel()
 	autoReply, err := sieve.AutoReplyBlock(sieve.AutoReply{On: true, Subject: "Away", Body: "Back.", Days: 7}, "alice@example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -248,6 +250,7 @@ func TestPutFilters_Saves(t *testing.T) {
 }
 
 func TestPutFilters_Errors(t *testing.T) {
+	t.Parallel()
 	deleteRule := newsRule
 	deleteRule.Actions = []sieve.Action{{Type: sieve.ActionDelete}}
 	badRule := newsRule
@@ -312,6 +315,7 @@ func TestPutFilters_Errors(t *testing.T) {
 }
 
 func TestActivateFilters(t *testing.T) {
+	t.Parallel()
 	autoReply, err := sieve.AutoReplyBlock(sieve.AutoReply{On: true, Subject: "Away", Body: "Back.", Days: 7}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -376,6 +380,7 @@ func TestActivateFilters(t *testing.T) {
 }
 
 func TestListScripts_MarksEigenpost(t *testing.T) {
+	t.Parallel()
 	m := newMemSieve()
 	m.scripts["imapio"], m.scripts["mine"], m.active = "", "keep;", "mine"
 	rec := doSieveRequest(t, NewSieveHandlers(m, fixedSieveConfigResolver(testAccountSieveConfig)), http.MethodGet, "/api/v1/accounts/acct1/sieve/scripts", nil)

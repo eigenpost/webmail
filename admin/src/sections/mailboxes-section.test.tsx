@@ -149,8 +149,10 @@ describe('Mailboxes: the list', () => {
     const list = await table()
     expect(within(list).getAllByRole('checkbox', { name: /^Select user/ })).toHaveLength(50)
     expect(screen.getByText('1–50 of 120')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    // Scoped to the pager: a role query over the whole page weighs up every row's buttons.
+    const pages = within(screen.getByRole('navigation', { name: 'Pages' }))
+    expect(pages.getByRole('button', { name: 'Previous page' })).toBeDisabled()
+    await user.click(pages.getByRole('button', { name: 'Next page' }))
     expect(screen.getByText('51–100 of 120')).toBeInTheDocument()
     expect(within(list).getByRole('button', { name: 'user050@example.org' })).toBeInTheDocument()
   })

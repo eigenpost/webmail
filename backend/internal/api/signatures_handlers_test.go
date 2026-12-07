@@ -159,6 +159,7 @@ func wantFieldError(t *testing.T, rec *httptest.ResponseRecorder, status int, co
 // TestSignatures_Validation covers the POST /signatures vectors of the
 // compose contract, and the same rules on PUT.
 func TestSignatures_Validation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		body   string
@@ -233,6 +234,7 @@ func TestSignatures_Validation(t *testing.T) {
 
 // TestSignatures_TooMany: the 21st signature is 409 too_many_signatures.
 func TestSignatures_TooMany(t *testing.T) {
+	t.Parallel()
 	store := newMemSignatures()
 	h := NewSignaturesHandlers(store)
 	for i := range auth.MaxSignatures {
@@ -249,6 +251,7 @@ func TestSignatures_TooMany(t *testing.T) {
 // TestSignatures_ListUpdateDelete: oldest first, scoped per user; another
 // user's or a malformed id is 404; delete is 204, then 404.
 func TestSignatures_ListUpdateDelete(t *testing.T) {
+	t.Parallel()
 	store := newMemSignatures()
 	h := NewSignaturesHandlers(store)
 
@@ -315,6 +318,7 @@ func TestSignatures_ListUpdateDelete(t *testing.T) {
 
 // TestSignatures_Unauthenticated: every route is 401 without a user.
 func TestSignatures_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	h := NewSignaturesHandlers(newMemSignatures())
 	for _, tt := range []struct{ method, path, body string }{
 		{http.MethodGet, "/api/v1/signatures", ""},
@@ -336,6 +340,7 @@ func TestSignatures_Unauthenticated(t *testing.T) {
 // TestSignatures_StoreFailureIsGeneric: a store failure is 500 without
 // the database's text.
 func TestSignatures_StoreFailureIsGeneric(t *testing.T) {
+	t.Parallel()
 	h := NewSignaturesHandlers(failingSignatures{})
 	for _, tt := range []struct{ method, path, body string }{
 		{http.MethodGet, "/api/v1/signatures", ""},
@@ -357,6 +362,7 @@ func TestSignatures_StoreFailureIsGeneric(t *testing.T) {
 // through to the service, its field error is 400 naming the field, a
 // malformed id never reaches it, another user's account is 404.
 func TestSetSignatureDefaults(t *testing.T) {
+	t.Parallel()
 	const s1 = "00000000-0000-4000-8000-000000000001"
 	const bobs = "00000000-0000-4000-8000-000000000002"
 	const path = "/api/v1/accounts/a1/signature-defaults"

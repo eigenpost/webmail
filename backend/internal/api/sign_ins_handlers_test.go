@@ -13,6 +13,7 @@ import (
 )
 
 func TestListSignIns(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 12, 3, 9, 30, 0, 0, time.FixedZone("x", 3600))
 	var gotUser, gotSession string
 	service := &fakeAuthService{ListSignInsFunc: func(userID, currentSession string) ([]auth.SignIn, error) {
@@ -58,6 +59,7 @@ func TestListSignIns(t *testing.T) {
 
 // No sign-ins is an empty list, not null.
 func TestListSignIns_Empty(t *testing.T) {
+	t.Parallel()
 	service := &fakeAuthService{ListSignInsFunc: func(string, string) ([]auth.SignIn, error) { return nil, nil }}
 	rec := httptest.NewRecorder()
 	withUser(auth.User{ID: "u1"}, NewSignInsHandlers(service)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/sign-ins", nil))
@@ -67,6 +69,7 @@ func TestListSignIns_Empty(t *testing.T) {
 }
 
 func TestListSignIns_Failure(t *testing.T) {
+	t.Parallel()
 	service := &fakeAuthService{ListSignInsFunc: func(string, string) ([]auth.SignIn, error) { return nil, errors.New("database away") }}
 	rec := httptest.NewRecorder()
 	withUser(auth.User{ID: "u1"}, NewSignInsHandlers(service)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/sign-ins", nil))
@@ -76,6 +79,7 @@ func TestListSignIns_Failure(t *testing.T) {
 }
 
 func TestEndOtherSessions(t *testing.T) {
+	t.Parallel()
 	var gotUser, gotKeep string
 	service := &fakeAuthService{EndOtherSessionsFunc: func(userID, keepSession string) (int, error) {
 		gotUser, gotKeep = userID, keepSession
@@ -94,6 +98,7 @@ func TestEndOtherSessions(t *testing.T) {
 }
 
 func TestSignInsHandlers_NeedUser(t *testing.T) {
+	t.Parallel()
 	h := NewSignInsHandlers(&fakeAuthService{})
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/auth/sign-ins"},
@@ -109,6 +114,7 @@ func TestSignInsHandlers_NeedUser(t *testing.T) {
 
 // Every request carries its client and user agent to the sign-in history.
 func TestWithClientAddress_CarriesSignInClient(t *testing.T) {
+	t.Parallel()
 	var got auth.SignInClient
 	probe := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = auth.SignInClientFrom(r.Context())
@@ -123,6 +129,7 @@ func TestWithClientAddress_CarriesSignInClient(t *testing.T) {
 }
 
 func TestDeviceOf(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ ua, want string }{
 		{"Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", "Firefox on Linux"},
 		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "Chrome on Windows"},

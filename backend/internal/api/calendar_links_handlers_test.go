@@ -142,6 +142,7 @@ func linkCall(t *testing.T, h http.Handler, userID, method, target string, body 
 }
 
 func TestCalendarLinkLifecycle(t *testing.T) {
+	t.Parallel()
 	srv, store, h := linkServer(t)
 	body := map[string]any{"address": caldavtest.User, "password": caldavtest.Password, "url": srv.Endpoint()}
 
@@ -214,6 +215,7 @@ func TestCalendarLinkLifecycle(t *testing.T) {
 }
 
 func TestCalendarLinkRefused(t *testing.T) {
+	t.Parallel()
 	srv, store, h := linkServer(t)
 	for _, tc := range []struct {
 		body  map[string]any

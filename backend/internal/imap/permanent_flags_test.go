@@ -12,6 +12,7 @@ import (
 // fresh SELECT, so a change on the server shows
 // on the next call even with the folder still selected.
 func TestPermanentFlags(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 	}
@@ -51,6 +52,7 @@ func TestPermanentFlags(t *testing.T) {
 }
 
 func TestFlagPermitted(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		permanent []string

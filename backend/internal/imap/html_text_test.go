@@ -5,6 +5,7 @@ import "testing"
 // The HTML-to-text vectors of the compose contract, which a signature's
 // HTML goes through for a plain-text draft, plus what a whole body needs.
 func TestHTMLToText(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ html, want string }{
 		{`<p>Hi</p><p>Bye</p>`, "Hi\n\nBye"},
 		{`<p>a<br>b</p>`, "a\nb"},

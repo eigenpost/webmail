@@ -25,6 +25,7 @@ func middlewareTestKey(t *testing.T) []byte {
 }
 
 func TestRequireAccountOwnership_NotOwned_404(t *testing.T) {
+	t.Parallel()
 	checkOwnership := func(ctx context.Context, ownerUserID, accountID string) (auth.MailAccount, error) {
 		return auth.MailAccount{}, errNotOwned
 	}
@@ -43,6 +44,7 @@ func TestRequireAccountOwnership_NotOwned_404(t *testing.T) {
 }
 
 func TestRequireAccountOwnership_Owned_PassesThrough(t *testing.T) {
+	t.Parallel()
 	var gotOwner, gotAccount string
 	checkOwnership := func(ctx context.Context, ownerUserID, accountID string) (auth.MailAccount, error) {
 		gotOwner, gotAccount = ownerUserID, accountID
@@ -74,6 +76,7 @@ func TestRequireAccountOwnership_Owned_PassesThrough(t *testing.T) {
 }
 
 func TestRequireAccountOwnership_NoUserInContext_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	handler := RequireAccountOwnership(func(ctx context.Context, ownerUserID, accountID string) (auth.MailAccount, error) {
 		t.Fatalf("checkOwnership must not be called without an authenticated User in context")
 		return auth.MailAccount{}, nil
@@ -91,6 +94,7 @@ func TestRequireAccountOwnership_NoUserInContext_Unauthenticated(t *testing.T) {
 }
 
 func TestRequireAccessToken_MissingHeader(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatalf("NewTokenSigner: %v", err)
@@ -109,6 +113,7 @@ func TestRequireAccessToken_MissingHeader(t *testing.T) {
 }
 
 func TestRequireAccessToken_MalformedHeader(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatalf("NewTokenSigner: %v", err)
@@ -128,6 +133,7 @@ func TestRequireAccessToken_MalformedHeader(t *testing.T) {
 }
 
 func TestRequireAccessToken_ExpiredToken(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatalf("NewTokenSigner: %v", err)
@@ -155,6 +161,7 @@ func TestRequireAccessToken_ExpiredToken(t *testing.T) {
 }
 
 func TestRequireAccessToken_ValidTokenAttachesUser(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatalf("NewTokenSigner: %v", err)
@@ -194,6 +201,7 @@ func TestRequireAccessToken_ValidTokenAttachesUser(t *testing.T) {
 // RequireAccessToken-wrapped route -- proving the session cookie alone no
 // longer authorizes resource endpoints under the new two-tier auth design.
 func TestRequireAccessToken_SessionCookieAloneIsNotEnough(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatalf("NewTokenSigner: %v", err)
@@ -221,6 +229,7 @@ func TestRequireAccessToken_SessionCookieAloneIsNotEnough(t *testing.T) {
 // regression test above: a request with a valid Authorization: Bearer
 // header but no cookie at all must succeed.
 func TestRequireAccessToken_BearerTokenAloneIsSufficient(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatalf("NewTokenSigner: %v", err)

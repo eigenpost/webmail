@@ -9,6 +9,7 @@ import (
 )
 
 func TestValidDomain(t *testing.T) {
+	t.Parallel()
 	for d, want := range map[string]bool{
 		"example.com":                            true,
 		"mail.example.org":                       true,
@@ -35,6 +36,7 @@ func TestValidDomain(t *testing.T) {
 }
 
 func TestValidAddress(t *testing.T) {
+	t.Parallel()
 	for a, want := range map[string]bool{
 		"alice@example.com":         true,
 		" Bob@Example.org ":         true,
@@ -60,6 +62,7 @@ func TestValidAddress(t *testing.T) {
 // A hold rule is checked in Eigenpost, each mistake on its own field, and none
 // reaches the mail server.
 func TestHoldRuleFieldErrors(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	const path = "/api/v1/admin/queue/hold-rules"
@@ -92,6 +95,7 @@ func TestHoldRuleFieldErrors(t *testing.T) {
 }
 
 func TestSuppressedAddressChecked(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "bob@example.org", "password": "Bob-password-1"}, 201, "")
@@ -107,6 +111,7 @@ func TestSuppressedAddressChecked(t *testing.T) {
 }
 
 func TestReportAddressChecked(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "bob@example.org", "password": "Bob-password-1"}, 201, "")
@@ -127,6 +132,7 @@ func TestReportAddressChecked(t *testing.T) {
 // What the mail server still refuses is answered in Eigenpost's words, on the
 // field when there is one, never in the server's.
 func TestMailServerRefusalHidden(t *testing.T) {
+	t.Parallel()
 	const moxWords = "parsing domain: idna: disallowed rune U+0020"
 	f, year := newDKIMFixture(t)
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "bob@example.org", "password": "Bob-password-1"}, 201, "")

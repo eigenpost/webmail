@@ -55,6 +55,7 @@ func assertUIDValidityChanged(t *testing.T, err error, folder string, want, got 
 // uidValidity that differs from the folder's fails with
 // ErrUIDValidityChanged before any STORE/MOVE/COPY/EXPUNGE.
 func TestActions_StaleUIDValiditySendsNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		folder string
@@ -113,6 +114,7 @@ func firstBulkErr(results []BulkResult) error {
 // TestActions_MatchingUIDValidityProceeds: the folder's own value, or none
 // at all, behaves as before.
 func TestActions_MatchingUIDValidityProceeds(t *testing.T) {
+	t.Parallel()
 	for _, uidValidity := range []uint32{8, 0} {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		srv, s := connectFakeSession(t, ctx, withFolders(actionFolders()))
@@ -132,6 +134,7 @@ func TestActions_MatchingUIDValidityProceeds(t *testing.T) {
 // folder may have been deleted and recreated since. An action carrying
 // uidValidity reselects first.
 func TestActions_StaleSelectionIsRechecked(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders(actionFolders()))
@@ -161,6 +164,7 @@ func TestActions_StaleSelectionIsRechecked(t *testing.T) {
 // TestBulk_StaleGroupFailsAlone: a stale folder group fails all its targets
 // and sends nothing for them; other groups proceed.
 func TestBulk_StaleGroupFailsAlone(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders(actionFolders()))
@@ -188,6 +192,7 @@ func TestBulk_StaleGroupFailsAlone(t *testing.T) {
 // TestMoveCopy_ReturnDestUIDValidity: Move, Copy and BulkMove report the
 // destination's UIDVALIDITY from COPYUID next to the new UID.
 func TestMoveCopy_ReturnDestUIDValidity(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, s := connectFakeSession(t, ctx, withFolders(actionFolders()))
@@ -217,6 +222,7 @@ func TestMoveCopy_ReturnDestUIDValidity(t *testing.T) {
 // TestSearch_ResultsCarryUIDValidity: each result carries its folder's
 // UIDVALIDITY, in both scopes.
 func TestSearch_ResultsCarryUIDValidity(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	folders := actionFolders()

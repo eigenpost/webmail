@@ -14,6 +14,7 @@ import (
 // opens it, any other is a refused sign-in, and a token source that fails
 // opens no connection at all.
 func TestSession_Connect_XOAuth2(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t)
 	t.Cleanup(srv.Close)
 	srv.SetToken("good-token")

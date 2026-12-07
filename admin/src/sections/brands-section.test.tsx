@@ -28,11 +28,12 @@ describe('Brand', () => {
     vi.mocked(updateBrand).mockResolvedValue(brand())
     renderPage(<BrandEditor />, '/brands/b1', { route: '/brands/:id' })
     const name = await screen.findByLabelText('Name')
+    // Cleared, then pasted in one go: each keystroke would redraw the whole preview.
     await user.clear(name)
-    await user.type(name, 'Acme')
+    await user.paste('Acme')
     const accent = screen.getByLabelText('Accent colour')
     await user.clear(accent)
-    await user.type(accent, '#112233')
+    await user.paste('#112233')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(updateBrand).toHaveBeenCalledWith(
         'b1',

@@ -99,6 +99,7 @@ func (rig *invitationRig) structure(t *testing.T, uid string) map[string]any {
 }
 
 func TestStructureInvitation(t *testing.T) {
+	t.Parallel()
 	rig := newInvitationRig(t, false)
 	body := rig.structure(t, "1")
 	inv, ok := body["invitation"].(map[string]any)
@@ -121,6 +122,7 @@ func TestStructureInvitation(t *testing.T) {
 // Answering writes the event with the answer and mails bob a REPLY through the normal send,
 // with the copy in Sent; the cancellation then removes the event.
 func TestAnswerAndApplyInvitation(t *testing.T) {
+	t.Parallel()
 	rig := newInvitationRig(t, false)
 	code, body := calendarCall(t, rig.calendar, http.MethodPost, inboxURL+"1/invitation", map[string]any{"answer": "accepted"})
 	inv, _ := body["invitation"].(map[string]any)
@@ -182,6 +184,7 @@ func TestAnswerAndApplyInvitation(t *testing.T) {
 
 // The answer goes to the calendar the body names when the event isn't stored yet.
 func TestAnswerInvitationIntoCalendar(t *testing.T) {
+	t.Parallel()
 	rig := newInvitationRig(t, false)
 	rig.dav.AddCalendar("home", "Home", "", false)
 	work := rig.dav.AddCalendar("work", "Work", "", false)
@@ -210,6 +213,7 @@ func TestAnswerInvitationIntoCalendar(t *testing.T) {
 }
 
 func TestInvitationNoCalendarServer(t *testing.T) {
+	t.Parallel()
 	rig := newInvitationRig(t, true)
 	if code, body := calendarCall(t, rig.calendar, http.MethodPost, inboxURL+"1/invitation", map[string]any{"answer": "accepted"}); code != http.StatusConflict || body["error"] != "no_calendar_server" {
 		t.Errorf("answer: %d %v", code, body)
@@ -222,6 +226,7 @@ func TestInvitationNoCalendarServer(t *testing.T) {
 // Saving an event with a guest invites them, and deleting it cancels, each through the normal
 // send with a copy in Sent.
 func TestSavedEventMailsGuests(t *testing.T) {
+	t.Parallel()
 	rig := newInvitationRig(t, false)
 	_, body := calendarCall(t, rig.calendar, http.MethodGet, calendarsURL, nil)
 	calID := body["calendars"].([]any)[0].(map[string]any)["id"].(string)

@@ -27,6 +27,7 @@ func splitAddr(t *testing.T, addr string) (string, int) {
 }
 
 func TestProbeReadsGreeting(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		opts    []imaptest.Option
@@ -51,6 +52,7 @@ func TestProbeReadsGreeting(t *testing.T) {
 }
 
 func TestProbeSilentServerEndsWithContext(t *testing.T) {
+	t.Parallel()
 	addr := silentListener(t)
 	host, port := splitAddr(t, addr)
 	for _, mode := range []TLSMode{TLSModeNone, TLSModeTLS, TLSModeStartTLS} {
@@ -105,6 +107,7 @@ func silentListener(t *testing.T) string {
 }
 
 func TestProbeDialError(t *testing.T) {
+	t.Parallel()
 	refused := errors.New("refused by test")
 	dial := func(context.Context, string, string) (net.Conn, error) { return nil, refused }
 	err := Probe(context.Background(), dial, "imap.example.com", 993, TLSModeTLS)
@@ -117,6 +120,7 @@ func TestProbeDialError(t *testing.T) {
 }
 
 func TestProbeCapabilities(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t)
 	defer srv.Close()
 	host, port := splitAddr(t, srv.Addr())

@@ -120,6 +120,7 @@ func decodeCorrespondents(t *testing.T, rec *httptest.ResponseRecorder) []corres
 // imaptest: one entry, name Bob, address lower-cased, sent 2, received 1;
 // the own address is left out.
 func TestCorrespondents_CountingVector(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(countingFolders(true)))
 	defer srv.Close()
 	resolve, _ := poolResolver(t, srv, pool.Config{})
@@ -135,6 +136,7 @@ func TestCorrespondents_CountingVector(t *testing.T) {
 // TestCorrespondents_NoSentFolder: without a Sent folder every sent count
 // is 0 and nothing is created.
 func TestCorrespondents_NoSentFolder(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(countingFolders(false)))
 	defer srv.Close()
 	resolve, _ := poolResolver(t, srv, pool.Config{})
@@ -157,6 +159,7 @@ func TestCorrespondents_NoSentFolder(t *testing.T) {
 // served (mail arriving meanwhile doesn't show); at 10 minutes it is
 // rebuilt.
 func TestCorrespondents_CacheExpiry(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(countingFolders(true)))
 	defer srv.Close()
 	resolve, _ := poolResolver(t, srv, pool.Config{})
@@ -188,6 +191,7 @@ func TestCorrespondents_CacheExpiry(t *testing.T) {
 
 // TestCorrespondents_Forget: Forget drops the account's entry at once.
 func TestCorrespondents_Forget(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(countingFolders(true)))
 	defer srv.Close()
 	resolve, _ := poolResolver(t, srv, pool.Config{})
@@ -205,6 +209,7 @@ func TestCorrespondents_Forget(t *testing.T) {
 // cache's Forget after a credentials update or a removal succeeds, and not
 // after one that fails.
 func TestCorrespondents_ForgetOnAccountChange(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var forgotten []string
 	forget := func(id string) {
@@ -248,6 +253,7 @@ func TestCorrespondents_ForgetOnAccountChange(t *testing.T) {
 // TestCorrespondents_NoSharing: each account has its own entry, and
 // another user's account is 404 even while its list is cached.
 func TestCorrespondents_NoSharing(t *testing.T) {
+	t.Parallel()
 	srv1 := imaptest.NewServer(t, imaptest.WithFolders(countingFolders(true)))
 	defer srv1.Close()
 	srv2 := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{
@@ -303,6 +309,7 @@ func TestCorrespondents_NoSharing(t *testing.T) {
 // TestCountCorrespondents covers the counting rules without IMAP: case
 // folding, own addresses, no "@", newest non-empty name, order, Cc/Bcc.
 func TestCountCorrespondents(t *testing.T) {
+	t.Parallel()
 	addr := func(name, mailbox, host string) imap.Address {
 		return imap.Address{Name: name, Mailbox: mailbox, Host: host}
 	}

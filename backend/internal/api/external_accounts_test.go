@@ -39,6 +39,7 @@ func (s *switchRules) set(noSignIn, noAdd map[string]bool) {
 // The options narrow the providers set up by the rules, the same on every
 // webmail host.
 func TestOptionsNarrowedByExternalRules(t *testing.T) {
+	t.Parallel()
 	rules := &switchRules{}
 	rules.set(map[string]bool{"google": true}, map[string]bool{"microsoft": true})
 	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} }, rules, nil)
@@ -65,6 +66,7 @@ func TestOptionsNarrowedByExternalRules(t *testing.T) {
 // The admin app takes only password sign-in: its hosts list no provider to
 // sign in with, whatever the rules say; the webmail's hosts are as before.
 func TestOptionsOnTheAdminHost(t *testing.T) {
+	t.Parallel()
 	rules := &switchRules{}
 	rules.set(nil, nil)
 	isAdmin := func(host string) bool { return host == "admin.example.org" }
@@ -83,6 +85,7 @@ func TestOptionsOnTheAdminHost(t *testing.T) {
 
 // The options against the real rules: the contract's example.
 func TestOptionsWithPolicy(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte(`
 signin:
   allow: ["example.org"]
@@ -116,6 +119,7 @@ externalAccounts:
 // is elsewhere leaves Google out of signIn, an address at hotmail.com lets
 // Microsoft in, and a block of everything leaves both out of addAccount.
 func TestOptionsNarrowedByLists(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte(`
 signin:
   allow: ["example.org", "alice@hotmail.com"]
@@ -152,6 +156,7 @@ func (f *tableMX) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
 // sign-in lists do, at start and, when the rule changed meanwhile, at
 // the callback, which never reaches the service.
 func TestProviderSignInRefusedByExternalRules(t *testing.T) {
+	t.Parallel()
 	pt := newProviderTest(t)
 	rules := &switchRules{}
 	pt.h.External = rules
@@ -190,6 +195,7 @@ func TestProviderSignInRefusedByExternalRules(t *testing.T) {
 // Adding or switching to a provider turned off for adding is refused at
 // start and at the callback; renewing an account already added still works.
 func TestProviderAddRefusedByExternalRules(t *testing.T) {
+	t.Parallel()
 	pt := newProviderTest(t)
 	rules := &switchRules{}
 	pt.h.External = rules
@@ -237,6 +243,7 @@ func TestProviderAddRefusedByExternalRules(t *testing.T) {
 // adding with 403 external_account_off and the service, before any lookup
 // or connection, in both shapes.
 func TestAddAccountRefusedByExternalRules(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte(`
 externalAccounts:
   services:
@@ -286,6 +293,7 @@ var (
 // Signed in, addAccount follows the person's domain list when it has one;
 // signIn, and someone signed out, follow the rules.
 func TestOptionsFollowThePersonsList(t *testing.T) {
+	t.Parallel()
 	rules, err := config.NewAccessRules([]config.AccessRuleInput{
 		{Match: "service:google", SignIn: false, AddAccount: false},
 		{Match: "*", SignIn: false, AddAccount: false},

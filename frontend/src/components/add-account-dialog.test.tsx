@@ -35,9 +35,15 @@ function advancedToggle() {
   return screen.getByRole('button', { name: 'Advanced' })
 }
 
+/** Puts `text` in an empty field in one go: the keystrokes are not what these tests check. */
+async function fill(user: User, field: HTMLElement, text: string) {
+  await user.click(field)
+  await user.paste(text)
+}
+
 async function fillCredentials(user: User) {
-  await user.type(screen.getByLabelText('Email'), 'alice@example.com')
-  await user.type(screen.getByLabelText('Password'), 'hunter2')
+  await fill(user, screen.getByLabelText('Email'), 'alice@example.com')
+  await fill(user, screen.getByLabelText('Password'), 'hunter2')
 }
 
 async function chooseSecurity(user: User, name: 'Incoming server' | 'Outgoing server', mode: string) {
@@ -98,7 +104,7 @@ describe('AddAccountDialog', () => {
 
     await fillCredentials(user)
     await user.click(advancedToggle())
-    await user.type(server('Incoming server').getByLabelText('Host'), 'imap.example.com')
+    await fill(user, server('Incoming server').getByLabelText('Host'), 'imap.example.com')
     await user.click(screen.getByRole('button', { name: 'Add' }))
 
     await waitFor(() => expect(addAccount).toHaveBeenCalledTimes(1))
@@ -118,10 +124,10 @@ describe('AddAccountDialog', () => {
 
     await fillCredentials(user)
     await user.click(advancedToggle())
-    await user.type(server('Incoming server').getByLabelText('Host'), 'imap.example.com')
-    await user.type(server('Incoming server').getByLabelText('Port'), '1993')
-    await user.type(server('Outgoing server').getByLabelText('Host'), 'smtp.example.com')
-    await user.type(screen.getByLabelText('Username'), 'alice')
+    await fill(user, server('Incoming server').getByLabelText('Host'), 'imap.example.com')
+    await fill(user, server('Incoming server').getByLabelText('Port'), '1993')
+    await fill(user, server('Outgoing server').getByLabelText('Host'), 'smtp.example.com')
+    await fill(user, screen.getByLabelText('Username'), 'alice')
     await user.click(screen.getByRole('button', { name: 'Add' }))
 
     await waitFor(() => expect(addAccount).toHaveBeenCalledTimes(1))
@@ -138,9 +144,9 @@ describe('AddAccountDialog', () => {
 
     await fillCredentials(user)
     await user.click(advancedToggle())
-    await user.type(server('Incoming server').getByLabelText('Host'), 'imap.example.com')
+    await fill(user, server('Incoming server').getByLabelText('Host'), 'imap.example.com')
     await chooseSecurity(user, 'Incoming server', 'STARTTLS')
-    await user.type(server('Outgoing server').getByLabelText('Host'), 'smtp.example.com')
+    await fill(user, server('Outgoing server').getByLabelText('Host'), 'smtp.example.com')
     await chooseSecurity(user, 'Outgoing server', 'STARTTLS')
     await user.click(screen.getByRole('button', { name: 'Add' }))
 
@@ -158,8 +164,8 @@ describe('AddAccountDialog', () => {
 
     await fillCredentials(user)
     await user.click(advancedToggle())
-    await user.type(server('Incoming server').getByLabelText('Host'), 'imap.example.com')
-    await user.type(screen.getByLabelText('Username'), 'alice')
+    await fill(user, server('Incoming server').getByLabelText('Host'), 'imap.example.com')
+    await fill(user, screen.getByLabelText('Username'), 'alice')
 
     await user.click(advancedToggle())
     expect(advancedToggle()).toHaveAttribute('aria-expanded', 'false')
@@ -183,7 +189,7 @@ describe('AddAccountDialog', () => {
 
     await fillCredentials(user)
     await user.click(advancedToggle())
-    await user.type(screen.getByLabelText('Username'), 'alice')
+    await fill(user, screen.getByLabelText('Username'), 'alice')
     await user.click(advancedToggle())
     expect(advancedToggle()).toHaveAttribute('aria-expanded', 'false')
 
@@ -235,7 +241,7 @@ describe('AddAccountDialog', () => {
 
     await fillCredentials(user)
     await user.click(advancedToggle())
-    await user.type(server('Incoming server').getByLabelText('Host'), 'imap.example.com')
+    await fill(user, server('Incoming server').getByLabelText('Host'), 'imap.example.com')
     await user.click(screen.getByRole('button', { name: 'Add' }))
 
     await waitFor(() =>
@@ -272,8 +278,8 @@ describe('AddAccountDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Add' }))
     await screen.findByRole('alert')
     await user.click(advancedToggle())
-    await user.type(server('Incoming server').getByLabelText('Host'), 'imap.example.com')
-    await user.type(screen.getByLabelText('Username'), 'alice')
+    await fill(user, server('Incoming server').getByLabelText('Host'), 'imap.example.com')
+    await fill(user, screen.getByLabelText('Username'), 'alice')
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onOpenChange).toHaveBeenCalledWith(false)

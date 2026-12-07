@@ -12,6 +12,7 @@ import (
 // spam target gets $Junk, loses $NotJunk, and lands in the junk folder
 // with its new UID reported.
 func TestBulkSpam_KeywordsThenMoveToJunk(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders([]fakeFolder{
@@ -53,6 +54,7 @@ func spamFolders(inbox, junk, work []fakeMessage) []fakeFolder {
 // TestBulkSpam covers the spam action: the keywords
 // where PERMANENTFLAGS allow them, then the move, with per-target results.
 func TestBulkSpam(t *testing.T) {
+	t.Parallel()
 	msg := func(uid uint32, flags ...string) fakeMessage {
 		return fakeMessage{UID: uid, Subject: "s", Body: "body", Flags: flags}
 	}
@@ -248,6 +250,7 @@ func spamErrorKind(err error) string {
 // The keywords reach the server before the move, while the message is still
 // in the folder being read.
 func TestBulkSpam_KeywordsBeforeMove(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders(spamFolders(
@@ -266,6 +269,7 @@ func TestBulkSpam_KeywordsBeforeMove(t *testing.T) {
 
 // A cancelled request fails every target and sends nothing.
 func TestBulkSpam_Cancelled(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders(spamFolders(

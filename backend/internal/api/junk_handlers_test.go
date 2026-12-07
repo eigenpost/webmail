@@ -71,6 +71,7 @@ func junkGet(t *testing.T, h http.Handler) junkSettings {
 }
 
 func TestJunk_GetAndPut(t *testing.T) {
+	t.Parallel()
 	fake, m, mailboxes := newBundledMailboxes(t)
 	h := NewJunkHandlers(mailboxes)
 
@@ -141,6 +142,7 @@ func TestJunk_GetAndPut(t *testing.T) {
 }
 
 func TestJunk_Invalid(t *testing.T) {
+	t.Parallel()
 	_, _, mailboxes := newBundledMailboxes(t)
 	h := NewJunkHandlers(mailboxes)
 	for _, tt := range []struct {
@@ -164,6 +166,7 @@ func TestJunk_Invalid(t *testing.T) {
 }
 
 func TestJunk_NeedsBundledServer(t *testing.T) {
+	t.Parallel()
 	fake, _, mailboxes := newBundledMailboxes(t)
 	elsewhere := auth.MailAccount{ID: "acct2", IMAPHost: "imap.example.net", IMAPUsername: "alice@example.net"}
 	google := auth.MailAccount{ID: "acct3", IMAPHost: bundledHost, IMAPUsername: "alice@example.org", SignInKind: auth.SignInGoogle}
@@ -194,6 +197,7 @@ func TestJunk_NeedsBundledServer(t *testing.T) {
 }
 
 func TestJunk_ServerDown(t *testing.T) {
+	t.Parallel()
 	fake, _, mailboxes := newBundledMailboxes(t)
 	fake.SetDown(true)
 	rec := junkCall(t, NewJunkHandlers(mailboxes), aliceOnBundled, http.MethodGet, nil)
@@ -262,6 +266,7 @@ func folderServer(t *testing.T, names ...string) *imaptest.Server {
 }
 
 func TestListFolders_Rejects(t *testing.T) {
+	t.Parallel()
 	withRejects := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
 		{Name: "INBOX", Delimiter: "/", UIDValidity: 1},
 		{Name: "Junk", Delimiter: "/", UIDValidity: 2, Attributes: []string{`\Junk`}},
@@ -317,6 +322,7 @@ func TestListFolders_Rejects(t *testing.T) {
 // Saving the junk settings shows in the next folder list at once, though
 // the Rejects folder is otherwise remembered for an hour.
 func TestListFolders_RejectsAfterJunkSave(t *testing.T) {
+	t.Parallel()
 	srv := folderServer(t, "INBOX", "Rejects", "Refused")
 	fake, _, mailboxes := newBundledMailboxes(t)
 	if got := listRejects(t, srv, mailboxes, aliceOnBundled); got == nil || *got != "Rejects" {
@@ -337,6 +343,7 @@ func TestListFolders_RejectsAfterJunkSave(t *testing.T) {
 }
 
 func TestListFolders_Reports(t *testing.T) {
+	t.Parallel()
 	both := folderServer(t, "INBOX", "Rejects", "DMARC", "TLSRPT")
 	dmarcOnly := folderServer(t, "INBOX", "DMARC")
 	// alice's domain sends its reports to her, as the domain's first account.
@@ -385,6 +392,7 @@ func newBundledMailboxesOn(t *testing.T, fake *moxtest.Server) (*moxtest.Server,
 }
 
 func TestBundledMailboxes_Quiet(t *testing.T) {
+	t.Parallel()
 	fake, m, mailboxes := newBundledMailboxes(t)
 	got, err := mailboxes.Quiet(t.Context(), aliceOnBundled)
 	if err != nil {

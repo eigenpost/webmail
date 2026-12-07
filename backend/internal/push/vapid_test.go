@@ -7,6 +7,7 @@ import (
 )
 
 func TestVAPIDKeysRoundTrip(t *testing.T) {
+	t.Parallel()
 	k, err := GenerateKeys()
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +49,7 @@ func TestVAPIDKeysRoundTrip(t *testing.T) {
 // The pair goes to the Web Push library as base64url: the stored key, as the
 // browser was given it, must be what it signs with.
 func TestVAPIDKeysLibraryForm(t *testing.T) {
+	t.Parallel()
 	k, err := GenerateKeys()
 	if err != nil {
 		t.Fatal(err)

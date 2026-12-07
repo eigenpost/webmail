@@ -120,6 +120,7 @@ func postMessage(t *testing.T, handler http.Handler, accountID string, body []by
 }
 
 func TestSendMessage_OK_FullAccept(t *testing.T) {
+	t.Parallel()
 	reqBody, err := json.Marshal(sendMessageRequest{
 		From:     "me@example.com",
 		To:       []string{"them@example.com"},
@@ -173,6 +174,7 @@ func TestSendMessage_OK_FullAccept(t *testing.T) {
 }
 
 func TestSendMessage_OK_PartialRejection(t *testing.T) {
+	t.Parallel()
 	// 200 OK even for a partial per-recipient
 	// rejection — not an HTTP-level failure.
 	reqBody, err := json.Marshal(sendMessageRequest{
@@ -216,6 +218,7 @@ func TestSendMessage_OK_PartialRejection(t *testing.T) {
 }
 
 func TestSendMessage_AttachmentBase64DecodedIntoReader(t *testing.T) {
+	t.Parallel()
 	const attachmentContent = "attachment file contents"
 	reqBody, err := json.Marshal(sendMessageRequest{
 		From:     "me@example.com",
@@ -267,6 +270,7 @@ func TestSendMessage_AttachmentBase64DecodedIntoReader(t *testing.T) {
 }
 
 func TestSendMessage_ErrorMapping(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name         string
 		err          error
@@ -379,6 +383,7 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 // test exercises the handler's mapping of
 // that error type, mirroring imap_handlers_test.go's error-mapping style.
 func TestSendMessage_InvalidRequest_MissingFrom(t *testing.T) {
+	t.Parallel()
 	// Deliberately omit "from", "to"/"cc"/"bcc", and both body fields.
 	reqBody := []byte(`{"subject": "no from, no recipients, no body"}`)
 
@@ -413,6 +418,7 @@ func TestSendMessage_InvalidRequest_MissingFrom(t *testing.T) {
 // isn't even valid JSON also maps to 400 invalid_request, without ever
 // reaching Sender.Send.
 func TestSendMessage_InvalidRequest_MalformedJSON(t *testing.T) {
+	t.Parallel()
 	sender := &fakeSender{} // SendFunc intentionally unset: must not be called.
 	handler := newTestSmtpHandler(sender)
 
@@ -454,6 +460,7 @@ func newTestSmtpHandler(sender smtp.Sender) http.Handler {
 // answers 409 smtp_not_configured
 // without calling the Sender.
 func TestSendMessage_SMTPNotConfigured(t *testing.T) {
+	t.Parallel()
 	sender := &fakeSender{} // SendFunc intentionally unset: must not be called.
 	resolve := func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
 		return smtp.SMTPConfig{}, fmt.Errorf("account %q: %w", accountID, config.ErrSMTPNotConfigured)

@@ -124,6 +124,7 @@ func doSieveRequest(t *testing.T, handler http.Handler, method, path string, bod
 }
 
 func TestListScripts_OK(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{
 		ListScriptsFunc: func(cfg sieve.SieveConfig) ([]sieve.ScriptSummary, error) {
 			return []sieve.ScriptSummary{
@@ -155,6 +156,7 @@ func TestListScripts_OK(t *testing.T) {
 }
 
 func TestGetScript_OK(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{
 		GetScriptFunc: func(cfg sieve.SieveConfig, name string) (sieve.SieveScript, error) {
 			return sieve.SieveScript{Name: name, Content: "require [\"fileinto\"];\n", Active: true}, nil
@@ -181,6 +183,7 @@ func TestGetScript_OK(t *testing.T) {
 }
 
 func TestGetScript_NotFound(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{
 		GetScriptFunc: func(cfg sieve.SieveConfig, name string) (sieve.SieveScript, error) {
 			return sieve.SieveScript{}, &sieve.ScriptRejected{Name: name, Reason: "no such script"}
@@ -204,6 +207,7 @@ func TestGetScript_NotFound(t *testing.T) {
 }
 
 func TestPutScript_NoContent(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{
 		ListScriptsFunc: noActiveScript,
 		PutScriptFunc: func(cfg sieve.SieveConfig, name string, content string) error {
@@ -227,6 +231,7 @@ func TestPutScript_NoContent(t *testing.T) {
 }
 
 func TestPutScript_ScriptRejected(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{
 		ListScriptsFunc: noActiveScript,
 		PutScriptFunc: func(cfg sieve.SieveConfig, name string, content string) error {
@@ -251,6 +256,7 @@ func TestPutScript_ScriptRejected(t *testing.T) {
 }
 
 func TestDeleteScript_NoContent(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{
 		DeleteScriptFunc: func(cfg sieve.SieveConfig, name string) error {
 			return nil
@@ -269,6 +275,7 @@ func TestDeleteScript_NoContent(t *testing.T) {
 }
 
 func TestDeleteScript_ActiveScriptRejected(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{
 		DeleteScriptFunc: func(cfg sieve.SieveConfig, name string) error {
 			return &sieve.ScriptRejected{Name: name, Reason: "cannot delete the active script"}
@@ -292,6 +299,7 @@ func TestDeleteScript_ActiveScriptRejected(t *testing.T) {
 }
 
 func TestActivateScript_NoContent(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{
 		ListScriptsFunc: noActiveScript,
 		SetActiveFunc: func(cfg sieve.SieveConfig, name string) error {
@@ -314,6 +322,7 @@ func TestActivateScript_NoContent(t *testing.T) {
 // SETACTIVE "" (deactivate-all), per
 // docs/api/filters-and-auto-reply.md#activate-a-script.
 func TestActivateScript_Deactivate(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{
 		SetActiveFunc: func(cfg sieve.SieveConfig, name string) error {
 			return nil
@@ -332,6 +341,7 @@ func TestActivateScript_Deactivate(t *testing.T) {
 }
 
 func TestActivateScript_Rejected(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{
 		ListScriptsFunc: noActiveScript,
 		SetActiveFunc: func(cfg sieve.SieveConfig, name string) error {
@@ -352,6 +362,7 @@ func TestActivateScript_Rejected(t *testing.T) {
 // sieve_not_configured before any Manager call is attempted (the fakeManager
 // has no *Func fields set, so a call would panic if reached).
 func TestSieveEndpoints_NotConfigured(t *testing.T) {
+	t.Parallel()
 	manager := &fakeManager{}
 	handler := NewSieveHandlers(manager, notConfiguredResolver)
 
@@ -394,6 +405,7 @@ func TestSieveEndpoints_NotConfigured(t *testing.T) {
 // status/error-code mapping shared across the write endpoints (PUT here
 // stands in for DELETE/activate too, since they share writeSieveError).
 func TestSieveEndpoints_ErrorMapping(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		err        error

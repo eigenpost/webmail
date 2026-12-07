@@ -13,6 +13,7 @@ func previewFolder() fakeFolder {
 }
 
 func TestListMessages_DeferPreviewsFetchesNoText(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{previewFolder()}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -41,6 +42,7 @@ func TestListMessages_DeferPreviewsFetchesNoText(t *testing.T) {
 }
 
 func TestListMessages_InlinePreviewsByDefault(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{previewFolder()}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -57,6 +59,7 @@ func TestListMessages_InlinePreviewsByDefault(t *testing.T) {
 }
 
 func TestFetchPreviews(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{previewFolder()}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -85,6 +88,7 @@ func TestFetchPreviews(t *testing.T) {
 }
 
 func TestFetchPreviews_Limits(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{previewFolder()}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)

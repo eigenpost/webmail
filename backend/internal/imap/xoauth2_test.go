@@ -3,6 +3,7 @@ package imap
 import "testing"
 
 func TestXOAuth2Client(t *testing.T) {
+	t.Parallel()
 	c := NewXOAuth2Client("alice@example.com", "access-token")
 	mech, ir, err := c.Start()
 	if err != nil || mech != "XOAUTH2" {

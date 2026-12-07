@@ -12,6 +12,7 @@ import (
 )
 
 func TestRefresher(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	var fail atomic.Bool
 	var ahead atomic.Int64
@@ -58,6 +59,7 @@ func TestRefresher(t *testing.T) {
 
 // Lookups end with the background context, and waiting callers with theirs.
 func TestRefresherStops(t *testing.T) {
+	t.Parallel()
 	background, stop := context.WithCancel(context.Background())
 	r := newRefresher(background, 1, time.Minute, time.Now, func(ctx context.Context, _ string) (int, error) {
 		<-ctx.Done()
@@ -116,6 +118,7 @@ func (m *memoryChecks) has(domain string) bool {
 // as after a restart, answer it at once without checking again, and a removed
 // domain's goes with it.
 func TestMailAdminChecksKeptAcrossRestart(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	kept := &memoryChecks{rows: map[string]mailadmin.StoredCheck{}}
 	restart := func() {

@@ -56,6 +56,7 @@ func decodeBody(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 }
 
 func TestSaveDraftHandler(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		body       string
@@ -124,6 +125,7 @@ func TestSaveDraftHandler(t *testing.T) {
 }
 
 func TestReplaceDraftHandler(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		path        string
@@ -203,6 +205,7 @@ func (e *racingDraftEngine) ReplaceDraft(_ context.Context, oldUID uint32, _ []b
 }
 
 func TestReplaceDraftHandler_ConcurrentReplacesOfOneUID(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{2, 10} {
 		t.Run(fmt.Sprintf("%d concurrent", n), func(t *testing.T) {
 			engine := &racingDraftEngine{currentUID: 812}
@@ -235,6 +238,7 @@ func TestReplaceDraftHandler_ConcurrentReplacesOfOneUID(t *testing.T) {
 }
 
 func TestDeleteDraftHandler(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		deleteErr  error
@@ -269,6 +273,7 @@ func TestDeleteDraftHandler(t *testing.T) {
 // saved through POST /drafts comes back through the existing whole-message
 // body-part route with every field intact, Bcc included.
 func TestDraftRoundTrip(t *testing.T) {
+	t.Parallel()
 	var stored []byte
 	engine := &fakeEngine{
 		SaveDraftFunc: func(raw []byte, _ string) (string, uint32, error) {
@@ -338,6 +343,7 @@ func TestDraftRoundTrip(t *testing.T) {
 // 400, and nothing is saved (fakeEngine panics on SaveDraft). The message
 // cap is lowered to 4 KiB so this runs on a few KiB, not 35 MiB.
 func TestSaveDraftHandler_ComposedOverCap(t *testing.T) {
+	// Not parallel: the lowered cap is process-wide.
 	defer smtp.SetMaxMessageBytesForTest(4 << 10)()
 	content := base64.StdEncoding.EncodeToString(make([]byte, 8<<10))
 	body := `{"textBody":"x","attachments":[{"filename":"a.bin","mimeType":"application/octet-stream","contentBase64":"` + content + `"}]}`

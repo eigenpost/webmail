@@ -6,6 +6,7 @@ import (
 )
 
 func TestCheckEndpoint(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		raw string
 		ok  bool

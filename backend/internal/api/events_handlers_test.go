@@ -117,6 +117,7 @@ func readPreamble(t *testing.T, r *bufio.Reader, reachable bool) {
 }
 
 func TestEvents_StreamsEvents(t *testing.T) {
+	t.Parallel()
 	fake := newFakeLiveEvents()
 	h := NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour))
 	resp, r, _ := openStream(t, h, http.Header{"Last-Event-Id": {"41"}})
@@ -152,6 +153,7 @@ func TestEvents_StreamsEvents(t *testing.T) {
 // opens while unreachable": the
 // server event follows ": connected", without an id.
 func TestEvents_StreamOpensWhileUnreachable(t *testing.T) {
+	t.Parallel()
 	fake := newFakeLiveEvents()
 	fake.unreachable = true
 	_, r, _ := openStream(t, NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour)), nil)
@@ -163,6 +165,7 @@ func TestEvents_StreamOpensWhileUnreachable(t *testing.T) {
 // ": connected", and no more while the server keeps answering; the next
 // block is the next event.
 func TestEvents_OneServerEventWhileReachable(t *testing.T) {
+	t.Parallel()
 	fake := newFakeLiveEvents()
 	_, r, _ := openStream(t, NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour)), nil)
 	readPreamble(t, r, true)
@@ -175,6 +178,7 @@ func TestEvents_OneServerEventWhileReachable(t *testing.T) {
 // TestEvents_ServerEventHasNoID: a server event from the hub is written
 // without an id line, so the client's Last-Event-ID is untouched.
 func TestEvents_ServerEventHasNoID(t *testing.T) {
+	t.Parallel()
 	fake := newFakeLiveEvents()
 	_, r, _ := openStream(t, NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour)), nil)
 	readPreamble(t, r, true)
@@ -188,6 +192,7 @@ func TestEvents_ServerEventHasNoID(t *testing.T) {
 }
 
 func TestEvents_Heartbeat(t *testing.T) {
+	t.Parallel()
 	fake := newFakeLiveEvents()
 	_, r, _ := openStream(t, NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(20*time.Millisecond)), nil)
 	readPreamble(t, r, true)
@@ -197,6 +202,7 @@ func TestEvents_Heartbeat(t *testing.T) {
 }
 
 func TestEvents_EndsWhenClientLeaves(t *testing.T) {
+	t.Parallel()
 	fake := newFakeLiveEvents()
 	_, r, cancel := openStream(t, NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour)), nil)
 	readPreamble(t, r, true)
@@ -209,6 +215,7 @@ func TestEvents_EndsWhenClientLeaves(t *testing.T) {
 }
 
 func TestEvents_EndsWhenWatchEnds(t *testing.T) {
+	t.Parallel()
 	fake := newFakeLiveEvents()
 	_, r, _ := openStream(t, NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour)), nil)
 	readPreamble(t, r, true)
@@ -219,6 +226,7 @@ func TestEvents_EndsWhenWatchEnds(t *testing.T) {
 }
 
 func TestEvents_Errors(t *testing.T) {
+	t.Parallel()
 	get := func(h http.Handler, query string) *httptest.ResponseRecorder {
 		mux := http.NewServeMux()
 		mux.Handle("GET /api/v1/accounts/{accountID}/events", h)
@@ -251,6 +259,7 @@ func TestEvents_Errors(t *testing.T) {
 }
 
 func TestEvents_TokenExpiry(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
@@ -271,6 +280,7 @@ func TestEvents_TokenExpiry(t *testing.T) {
 // TestEvents_OtherUsersAccount: user B can't open a stream on
 // user A's account, and no watch starts.
 func TestEvents_OtherUsersAccount(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)

@@ -15,6 +15,7 @@ import (
 // TestListFolders_Keywords: each folder says whether it keeps keywords,
 // as the engine found.
 func TestListFolders_Keywords(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		ListFoldersFunc: func() ([]imap.Folder, error) {
 			return []imap.Folder{{Name: "INBOX", Delimiter: "/", Keywords: true}, {Name: "Archive", Delimiter: "/"}}, nil
@@ -39,6 +40,7 @@ func TestListFolders_Keywords(t *testing.T) {
 // TestConversations_Muted: a row is muted when any member, Sent included,
 // carries $Muted.
 func TestConversations_Muted(t *testing.T) {
+	t.Parallel()
 	folders := vectorFolders(true)
 	folders[1].Messages[0].Flags = append(folders[1].Messages[0].Flags, imap.KeywordMuted)
 	srv := imaptest.NewServer(t, imaptest.WithFolders(folders))
@@ -58,6 +60,7 @@ func TestConversations_Muted(t *testing.T) {
 // that arrived while nothing watched is muted when the list loads, so its
 // row is read.
 func TestConversations_ListMutesUnwatched(t *testing.T) {
+	t.Parallel()
 	folders := vectorFolders(true)
 	folders[0].Messages[0].Flags = append(folders[0].Messages[0].Flags, imap.KeywordMuted) // A
 	srv := imaptest.NewServer(t, imaptest.WithFolders(folders))

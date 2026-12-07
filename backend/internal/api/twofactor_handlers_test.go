@@ -27,6 +27,7 @@ func withTestUser(h http.Handler, user auth.User) http.Handler {
 }
 
 func TestHandleEnrollTwoFactor_OK(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		EnrollTwoFactorFunc: func(userID string) (auth.TwoFactorEnrollment, error) {
 			if userID != "user-1" {
@@ -57,6 +58,7 @@ func TestHandleEnrollTwoFactor_OK(t *testing.T) {
 }
 
 func TestHandleEnrollTwoFactor_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewTwoFactorHandlers(svc) // no user in context
 
@@ -70,6 +72,7 @@ func TestHandleEnrollTwoFactor_Unauthenticated(t *testing.T) {
 }
 
 func TestHandleVerifyTwoFactor_OK(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		VerifyTwoFactorFunc: func(userID, code string) ([]string, error) {
 			if userID != "user-1" || code != "123456" {
@@ -100,6 +103,7 @@ func TestHandleVerifyTwoFactor_OK(t *testing.T) {
 }
 
 func TestHandleVerifyTwoFactor_InvalidCode_422(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		VerifyTwoFactorFunc: func(userID, code string) ([]string, error) {
 			return nil, auth.ErrInvalidCode
@@ -125,6 +129,7 @@ func TestHandleVerifyTwoFactor_InvalidCode_422(t *testing.T) {
 }
 
 func TestHandleVerifyTwoFactor_MalformedJSON(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := withTestUser(NewTwoFactorHandlers(svc), auth.User{ID: "user-1"})
 
@@ -138,6 +143,7 @@ func TestHandleVerifyTwoFactor_MalformedJSON(t *testing.T) {
 }
 
 func TestHandleVerifyTwoFactor_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewTwoFactorHandlers(svc)
 
@@ -151,6 +157,7 @@ func TestHandleVerifyTwoFactor_Unauthenticated(t *testing.T) {
 }
 
 func TestHandleDisableTwoFactor_NoContent(t *testing.T) {
+	t.Parallel()
 	var gotUserID string
 	svc := &fakeAuthService{
 		DisableTwoFactorFunc: func(userID string) error {
@@ -173,6 +180,7 @@ func TestHandleDisableTwoFactor_NoContent(t *testing.T) {
 }
 
 func TestHandleDisableTwoFactor_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewTwoFactorHandlers(svc)
 
@@ -186,6 +194,7 @@ func TestHandleDisableTwoFactor_Unauthenticated(t *testing.T) {
 }
 
 func TestHandleRegenerateRecoveryCodes_OK(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		RegenerateRecoveryCodesFunc: func(userID string) ([]string, error) {
 			if userID != "user-1" {
@@ -216,6 +225,7 @@ func TestHandleRegenerateRecoveryCodes_OK(t *testing.T) {
 }
 
 func TestHandleRegenerateRecoveryCodes_NotFound_404(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		RegenerateRecoveryCodesFunc: func(userID string) ([]string, error) {
 			return nil, auth.ErrTwoFactorNotEnabled
@@ -241,6 +251,7 @@ func TestHandleRegenerateRecoveryCodes_NotFound_404(t *testing.T) {
 }
 
 func TestHandleRegenerateRecoveryCodes_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewTwoFactorHandlers(svc)
 
@@ -257,6 +268,7 @@ func TestHandleRegenerateRecoveryCodes_Unauthenticated(t *testing.T) {
 // here alongside the rest of the 2FA surface) ---
 
 func TestHandleCompleteTwoFactorLogin_OK_SetsSessionCookie(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string, _ netip.Addr) (auth.LoginResult, error) {
 			if pendingLoginToken != "pending-token-123" || code != "123456" {
@@ -302,6 +314,7 @@ func TestHandleCompleteTwoFactorLogin_OK_SetsSessionCookie(t *testing.T) {
 }
 
 func TestHandleCompleteTwoFactorLogin_InvalidCredentials_401(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string, _ netip.Addr) (auth.LoginResult, error) {
 			return auth.LoginResult{}, errors.New("boom") // handler must not distinguish the reason
@@ -331,6 +344,7 @@ func TestHandleCompleteTwoFactorLogin_InvalidCredentials_401(t *testing.T) {
 }
 
 func TestHandleCompleteTwoFactorLogin_MalformedJSON(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewAuthHandlers(svc, true)
 
@@ -345,6 +359,7 @@ func TestHandleCompleteTwoFactorLogin_MalformedJSON(t *testing.T) {
 
 // A wrong proof is 422, never 401: a 401 would make the client refresh or sign out.
 func TestHandleTwoFactorChange_WrongProof(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		err    error
 		status int

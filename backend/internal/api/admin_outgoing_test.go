@@ -10,6 +10,7 @@ import (
 )
 
 func TestMailAdminHoldRules(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "bob@example.org", "password": "Bob-password-1"}, 201, "")
@@ -55,6 +56,7 @@ func TestMailAdminHoldRules(t *testing.T) {
 }
 
 func TestMailAdminHistoryFilters(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "alice@example.org", "password": "Alice-password-1"}, 201, "")
@@ -93,6 +95,7 @@ func TestMailAdminHistoryFilters(t *testing.T) {
 }
 
 func TestMailAdminNewMailboxKeepsHistory(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "bob@example.org", "password": "Bob-password-1"}, 201, "")
@@ -102,6 +105,7 @@ func TestMailAdminNewMailboxKeepsHistory(t *testing.T) {
 }
 
 func TestMailAdminSuppressed(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "bob@example.org", "password": "Bob-password-1"}, 201, "")

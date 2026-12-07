@@ -71,6 +71,7 @@ func accessTokenFor(t *testing.T, enc *auth.TokenSigner, userID, signIn string) 
 // lists loaded at start, without the database: a refused User gets 401
 // unauthenticated, every session ended and the cookie expired.
 func TestRequireAccessToken_SignInLists(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		lists   string
@@ -144,6 +145,7 @@ func assertRefused(t *testing.T, rec *httptest.ResponseRecorder, reached bool) {
 // restart stays valid for its 10 minutes, but the new start's lists refuse
 // its User at once.
 func TestRequireAccessToken_RemovedAfterRestart(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatalf("NewTokenSigner: %v", err)
@@ -176,6 +178,7 @@ func TestRequireAccessToken_RemovedAfterRestart(t *testing.T) {
 // and expires the cookie of a refused User, whose sessions CurrentUser has
 // already deleted. Any other failure leaves the cookie alone.
 func TestGetSession_SignInRefusedExpiresCookie(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		err     error
 		expires bool
@@ -204,6 +207,7 @@ func TestGetSession_SignInRefusedExpiresCookie(t *testing.T) {
 // TestServerErrorBodiesNameNoServer: no 5xx body carries a mail host, a DNS
 // server or a dial error; the detail stays in the log.
 func TestServerErrorBodiesNameNoServer(t *testing.T) {
+	t.Parallel()
 	dialErr := &imap.ErrUnavailable{Err: fmt.Errorf("dial tcp: lookup mail.example.com on 192.0.2.53:53: no such host")}
 
 	t.Run("login", func(t *testing.T) {

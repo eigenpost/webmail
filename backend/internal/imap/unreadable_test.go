@@ -59,6 +59,7 @@ func inboxWithUnreadable(n int, bad ...uint32) fakeFolder {
 // A response go-imap cannot decode is ErrMalformedResponse, and not a
 // failed connection: the server answered. The connection is unusable.
 func TestUnreadableResponseIsMalformedNotUnavailable(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithUnreadable(3, 2)}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -81,6 +82,7 @@ func TestUnreadableResponseIsMalformedNotUnavailable(t *testing.T) {
 // Listing a folder with unreadable messages returns every other message,
 // logs each one skipped with its folder, and leaves the session usable.
 func TestListMessages_SkipsUnreadableMessages(t *testing.T) {
+	t.Parallel()
 	for _, sorted := range []bool{false, true} {
 		t.Run(fmt.Sprintf("sort=%v", sorted), func(t *testing.T) {
 			opts := []fakeServerOption{withFolders([]fakeFolder{inboxWithUnreadable(20, 4, 13)})}
@@ -135,6 +137,7 @@ func TestListMessages_SkipsUnreadableMessages(t *testing.T) {
 // Too many unreadable messages to isolate within the bound fail the batch
 // as malformed, still not as a failed connection.
 func TestListMessages_UnreadableBeyondBoundFails(t *testing.T) {
+	t.Parallel()
 	var bad []uint32
 	for uid := uint32(1); uid <= 40; uid += 2 {
 		bad = append(bad, uid)
@@ -157,6 +160,7 @@ func TestListMessages_UnreadableBeyondBoundFails(t *testing.T) {
 
 // The conversation index skips an unreadable message the same way.
 func TestConversationEntries_SkipsUnreadableMessage(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithUnreadable(6, 5)}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)

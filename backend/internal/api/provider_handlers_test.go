@@ -191,6 +191,7 @@ func (apiFakeMX) LookupMX(ctx context.Context, name string) ([]*net.MX, error) {
 }
 
 func TestProviderStart(t *testing.T) {
+	t.Parallel()
 	pt := newProviderTest(t)
 	rec, flow, q := pt.start("intent=signin&email=alice@gmail.com")
 	if rec.Code != http.StatusFound {
@@ -259,6 +260,7 @@ func TestProviderStart(t *testing.T) {
 }
 
 func TestProviderCallback_Intents(t *testing.T) {
+	t.Parallel()
 	session := &http.Cookie{Name: auth.SessionCookieName, Value: "session-alice"}
 
 	t.Run("signin", func(t *testing.T) {
@@ -330,6 +332,7 @@ func TestProviderCallback_Intents(t *testing.T) {
 
 // Every error code of the contract, each from where it arises.
 func TestProviderCallback_ErrorCodes(t *testing.T) {
+	t.Parallel()
 	session := &http.Cookie{Name: auth.SessionCookieName, Value: "session-alice"}
 	signInError := func(err error) func(pt *providerTest) {
 		return func(pt *providerTest) {
@@ -442,6 +445,7 @@ func TestProviderCallback_ErrorCodes(t *testing.T) {
 // Google gives no refresh token to someone who consented before: a sign-in
 // that needs one is sent back once, asking for consent.
 func TestProviderCallback_AsksForConsentOnce(t *testing.T) {
+	t.Parallel()
 	pt := newProviderTest(t)
 	pt.endpoint.refresh = ""
 	pt.svc.ProviderSignInFunc = func(p auth.ProviderLogin) (auth.LoginResult, error) {
@@ -480,6 +484,7 @@ func TestProviderCallback_AsksForConsentOnce(t *testing.T) {
 }
 
 func TestProviderMatch(t *testing.T) {
+	t.Parallel()
 	pt := newProviderTest(t)
 	ask := func(email string) (int, string) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/providers/match?email="+url.QueryEscape(email), nil)
@@ -514,6 +519,7 @@ func TestProviderMatch(t *testing.T) {
 }
 
 func TestOptionsListProviders(t *testing.T) {
+	t.Parallel()
 	for _, providers := range [][]string{nil, {"google", "microsoft"}} {
 		handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return providers }, nil, nil)
 		rec := httptest.NewRecorder()
@@ -530,6 +536,7 @@ func TestOptionsListProviders(t *testing.T) {
 // With no provider set up, match still recognises known domains, but asks
 // no DNS: every button is disabled anyway.
 func TestProviderMatch_NoneConfigured(t *testing.T) {
+	t.Parallel()
 	h := &ProviderHandlers{Matcher: provider.Matcher{Resolver: dnsMustNotBeAsked{t}}}
 	handler := h.Handler()
 	for email, want := range map[string]string{

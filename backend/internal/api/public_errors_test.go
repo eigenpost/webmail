@@ -73,6 +73,7 @@ func serverErrors() map[string]error {
 // routes, which §6 keeps so the person can fix the script: that pair isn't
 // run here (TestWriteSieveError_KeepsTheScriptsReason covers it).
 func TestErrorWriters_NeverNameTheServer(t *testing.T) {
+	t.Parallel()
 	writers := map[string]func(http.ResponseWriter, *http.Request, error){
 		"writeImapError":           writeImapError,
 		"writeFolderMutationError": writeFolderMutationError,
@@ -120,6 +121,7 @@ func TestErrorWriters_NeverNameTheServer(t *testing.T) {
 
 // TestBulkTargetError: a bulk target's error is its code or a fixed message.
 func TestBulkTargetError(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		err  error
@@ -151,6 +153,7 @@ func TestBulkTargetError(t *testing.T) {
 // status lets the fixed message through (invalid_account and bulk targets;
 // a 5xx carries the generic message, TestErrorMessages).
 func TestPublicMailMessage_Vectors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		err  error
@@ -177,6 +180,7 @@ func TestPublicMailMessage_Vectors(t *testing.T) {
 
 // TestErrorMessages is §6's second table: each code's fixed message.
 func TestErrorMessages(t *testing.T) {
+	t.Parallel()
 	folderMutation := writeFolderMutationError
 	sieveGet := func(w http.ResponseWriter, r *http.Request, err error) { writeSieveError(w, r, err, true) }
 	sievePut := func(w http.ResponseWriter, r *http.Request, err error) { writeSieveError(w, r, err, false) }
@@ -233,6 +237,7 @@ func TestErrorMessages(t *testing.T) {
 // TestWriteSieveError_KeepsTheScriptsReason: `script_rejected` keeps the
 // server's reason about the script; the filter editor shows it.
 func TestWriteSieveError_KeepsTheScriptsReason(t *testing.T) {
+	t.Parallel()
 	rec := httptest.NewRecorder()
 	err := fmt.Errorf("sieve: put: %w", &sieve.ScriptRejected{Name: "x", Reason: "line 3: unknown test", Err: errors.New("NO at mail.example.net")})
 	writeSieveError(rec, httptest.NewRequest(http.MethodPut, "/api/v1/accounts/acct1/sieve/scripts/x", nil), err, false)
@@ -250,6 +255,7 @@ func TestWriteSieveError_KeepsTheScriptsReason(t *testing.T) {
 // and never the reasons, whether nothing or only part was delivered, and a
 // failed copy to Sent says only that.
 func TestSend_ErrorBodies(t *testing.T) {
+	t.Parallel()
 	const reason = "550 5.1.1 mail.example.net: no such user at 192.0.2.7"
 	const send = "/api/v1/accounts/acct1/messages"
 
@@ -314,6 +320,7 @@ func TestSend_ErrorBodies(t *testing.T) {
 // TestAccountRoutes_ErrorBodies: add-account, the credentials update and
 // sign-in, through their routes.
 func TestAccountRoutes_ErrorBodies(t *testing.T) {
+	t.Parallel()
 	for input, err := range serverErrors() {
 		t.Run("update credentials/"+input, func(t *testing.T) {
 			svc := &fakeAuthService{UpdateCredentialsFunc: func(string, string, auth.AccountConfig) error { return err }}
@@ -340,6 +347,7 @@ func TestAccountRoutes_ErrorBodies(t *testing.T) {
 // TestImapRoutes_ErrorBodies: the resolver's failure and an engine's, through
 // a read route and a bulk action's per-target error.
 func TestImapRoutes_ErrorBodies(t *testing.T) {
+	t.Parallel()
 	for input, err := range serverErrors() {
 		t.Run("resolver/"+input, func(t *testing.T) {
 			resolve := func(context.Context, string) (imap.Engine, error) { return nil, err }

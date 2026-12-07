@@ -91,6 +91,7 @@ const importBodyJSON = `{"source":{"host":"mail.example.org","port":993,"tls":"t
 	"domain":"example.com","contacts":"https://mail.example.org/dav/card"}`
 
 func TestImportRoutes(t *testing.T) {
+	t.Parallel()
 	runner := &fakeImports{}
 	activity := &memActivity{}
 	h := NewImportAdminHandlers(ImportAdmin{Auth: &mailAdminAuth{}, Runner: runner, Activity: activity})
@@ -161,6 +162,7 @@ func TestImportRoutes(t *testing.T) {
 }
 
 func TestImportRoutes_Invalid(t *testing.T) {
+	t.Parallel()
 	h := NewImportAdminHandlers(ImportAdmin{Auth: &mailAdminAuth{}, Runner: &fakeImports{}})
 	cases := []struct {
 		body, field string
@@ -189,6 +191,7 @@ func TestImportRoutes_Invalid(t *testing.T) {
 }
 
 func TestImportRoutes_NoBundledServer(t *testing.T) {
+	t.Parallel()
 	h := NewImportAdminHandlers(ImportAdmin{Auth: &mailAdminAuth{}})
 	for _, method := range []string{http.MethodPost, http.MethodGet} {
 		if code, _ := importDo(t, h, adminID, method, "/api/v1/admin/import", importBodyJSON); code != http.StatusNotFound {

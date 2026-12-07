@@ -186,20 +186,34 @@ func TestMessages017Parse(t *testing.T) {
 	})
 
 	t.Run("large attachment", func(t *testing.T) {
-		raw := msgLargeAttachment(now)
+		// A small size proves the structure; the seed's own size is checked below.
+		const size = 64 * 1024
+		raw := msgLargeAttachment(now, size)
 		parts := walk(t, raw)
 		if got, want := types(parts), "1 text/plain, 2 application/octet-stream"; got != want {
 			t.Fatalf("parts = %q, want %q", got, want)
 		}
-		if n := len(parts[1].body); n != largeAttachmentSize {
-			t.Errorf("attachment is %d bytes, want %d", n, largeAttachmentSize)
+		if n := len(parts[1].body); n != size {
+			t.Errorf("attachment is %d bytes, want %d", n, size)
 		}
-		if !bytes.Equal(parts[1].body, largeAttachmentBytes(largeAttachmentSize)) {
+		if !bytes.Equal(parts[1].body, largeAttachmentBytes(size)) {
 			t.Error("attachment bytes are not deterministic")
+		}
+		if !bytes.Equal(raw, msgLargeAttachment(now, size)) {
+			t.Error("two builds of the message differ")
 		}
 	})
 
-	if n := len(messages017(now)); n != 4+len(charsetSamples) {
+	// The set is checked with a small attachment: encoding the real 20 MB
+	// takes seconds under the race detector. messages017 passes
+	// largeAttachmentSize to the same builder.
+	const size = 64 * 1024
+	msgs := messages017Sized(now, size)
+	if n := len(msgs); n != 4+len(charsetSamples) {
 		t.Errorf("messages017 returns %d messages", n)
+	}
+	last := walk(t, msgs[len(msgs)-1].raw)
+	if len(last) != 2 || len(last[1].body) != size {
+		t.Errorf("last message is not the large attachment at the asked size: %s", types(last))
 	}
 }

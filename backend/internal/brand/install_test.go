@@ -59,6 +59,7 @@ servers:
 }
 
 func TestManifest(t *testing.T) {
+	t.Parallel()
 	cfg, _, webDir := installSetup(t)
 	h := Handler(cfg, webDir)
 	iconURL := cfg.BrandFor("example.org").IconURL()
@@ -105,6 +106,7 @@ func TestManifest(t *testing.T) {
 
 // TestManifestFieldNames pins the names the browser reads, which a Go struct could drift from.
 func TestManifestFieldNames(t *testing.T) {
+	t.Parallel()
 	cfg, _, webDir := installSetup(t)
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(get(Handler(cfg, webDir), "mail.example.org", "/manifest.webmanifest").Body.Bytes(), &fields); err != nil {
@@ -121,6 +123,7 @@ func TestManifestFieldNames(t *testing.T) {
 }
 
 func TestBrandIconRoute(t *testing.T) {
+	t.Parallel()
 	cfg, icon, webDir := installSetup(t)
 	h := Handler(cfg, webDir)
 	w := get(h, "mail.example.net", cfg.BrandFor("example.org").IconURL())
@@ -142,6 +145,7 @@ func TestBrandIconRoute(t *testing.T) {
 }
 
 func TestAppleTouchIcon(t *testing.T) {
+	t.Parallel()
 	cfg, icon, webDir := installSetup(t)
 	for _, tc := range []struct {
 		name, host, webDir string

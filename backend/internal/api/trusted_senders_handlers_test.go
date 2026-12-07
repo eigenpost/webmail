@@ -128,6 +128,7 @@ func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
 }
 
 func TestTrustedSenders_ListEmpty(t *testing.T) {
+	t.Parallel()
 	enc, do := trustedSendersServer(t, newMemTrustedSenders(), AccessCheck{})
 	rec := do(accessTokenFor(t, enc, "user-1", "alice@example.com"), http.MethodGet, "/api/v1/trusted-senders", "")
 	wantStatus(t, rec, http.StatusOK)
@@ -137,6 +138,7 @@ func TestTrustedSenders_ListEmpty(t *testing.T) {
 }
 
 func TestTrustedSenders_AddListOrderedLowerCasedIdempotent(t *testing.T) {
+	t.Parallel()
 	enc, do := trustedSendersServer(t, newMemTrustedSenders(), AccessCheck{})
 	token := accessTokenFor(t, enc, "user-1", "alice@example.com")
 
@@ -151,6 +153,7 @@ func TestTrustedSenders_AddListOrderedLowerCasedIdempotent(t *testing.T) {
 }
 
 func TestTrustedSenders_AddInvalid(t *testing.T) {
+	t.Parallel()
 	store := newMemTrustedSenders()
 	enc, do := trustedSendersServer(t, store, AccessCheck{})
 	token := accessTokenFor(t, enc, "user-1", "alice@example.com")
@@ -180,6 +183,7 @@ func TestTrustedSenders_AddInvalid(t *testing.T) {
 }
 
 func TestTrustedSenders_Delete(t *testing.T) {
+	t.Parallel()
 	enc, do := trustedSendersServer(t, newMemTrustedSenders(), AccessCheck{})
 	token := accessTokenFor(t, enc, "user-1", "alice@example.com")
 	for _, a := range []string{"alice@example.net", "bob@example.com"} {
@@ -201,6 +205,7 @@ func TestTrustedSenders_Delete(t *testing.T) {
 }
 
 func TestTrustedSenders_UserIsolation(t *testing.T) {
+	t.Parallel()
 	enc, do := trustedSendersServer(t, newMemTrustedSenders(), AccessCheck{})
 	alice := accessTokenFor(t, enc, "user-alice", "alice@example.com")
 	bob := accessTokenFor(t, enc, "user-bob", "bob@example.com")
@@ -219,6 +224,7 @@ func TestTrustedSenders_UserIsolation(t *testing.T) {
 }
 
 func TestTrustedSenders_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	store := newMemTrustedSenders()
 	_, do := trustedSendersServer(t, store, AccessCheck{})
 	for _, tc := range []struct{ method, path, body string }{
@@ -241,6 +247,7 @@ func TestTrustedSenders_Unauthenticated(t *testing.T) {
 // TestTrustedSenders_SignInListsApply: the routes sit behind the access
 // token check, so a User the sign-in lists refuse gets 401.
 func TestTrustedSenders_SignInListsApply(t *testing.T) {
+	t.Parallel()
 	ended := &endedSessions{}
 	enc, do := trustedSendersServer(t, newMemTrustedSenders(), AccessCheck{
 		Access:  parseLists(t, `signin: {allow: ["example.com"], block: ["alice@example.com"]}`),
