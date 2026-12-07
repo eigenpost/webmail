@@ -208,7 +208,7 @@ test-integration:
 
 # The dev and test stacks' mox (EIGENPOST_MOX_IMAGE, default eigenpost-mox:sieve), built from a checkout of
 # Eigenpost's mox fork until its published image is pinned.
-MOX_SRC ?= ../imapio-mox
+MOX_SRC ?= ../mox
 mox-image:
 	docker build -t eigenpost-mox:sieve $(MOX_SRC)
 
