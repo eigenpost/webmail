@@ -1,9 +1,9 @@
 import { renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { useCopyTo } from '@/hooks/use-copy-to'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@eigenpost/api/types'
 
 function folder(name: string, attributes: string[] = []): Folder {
   return { name, delimiter: '/', attributes, uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 }

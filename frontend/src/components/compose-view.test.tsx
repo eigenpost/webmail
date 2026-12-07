@@ -3,7 +3,7 @@ import { useState, type ReactElement, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ComposeView, type ComposeInitialValues, type ComposeViewProps } from '@/components/compose-view'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { ApiError } from '@/lib/api'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
 

@@ -11,23 +11,54 @@ sign-in. This file also lists what the app keeps in the browser.
 | `GET /brand/logo/{hash}` | A brand's logo, with its type, and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`. 404 for an unknown hash | `public, max-age=31536000, immutable` |
 | `GET /brand/icon/{hash}` | A brand's app icon (PNG). 404 for an unknown hash | `public, max-age=31536000, immutable` |
 | `GET /manifest.webmanifest` | The [web app manifest](#manifest) for the request's host. `Content-Type: application/manifest+json` | `no-store` |
-| `GET /apple-touch-icon.png` | The host's brand icon, else Imapio's 180×180 icon | `no-store` |
+| `GET /apple-touch-icon.png` | The host's brand icon, else Eigenpost's 180×180 icon | `no-store` |
 | `GET /sw.js` | The service worker built with the frontend | `no-store` |
 | `GET /healthz` | `200` while the server runs and its database answers (within 2 s), else `503`; for container health checks | |
 
+## The admin app
+
+With `admin.hosts` set ([server-config.md](server-config.md#the-admin-app)), a request whose host is one of them
+gets the admin app's page and assets; every other host gets the webmail. `/api/v1` answers the same on both.
+
+- Sessions are per host: the session cookie has no `Domain`, so signing in on one host never signs in on the
+  other.
+- Every sign-in on an admin host admits administrators only: `POST /api/v1/auth/login` and the two-factor step
+  answer anyone else `403 administrator_required`, and Google or Microsoft sign-in ends with that refusal; no
+  session is made. Adding or re-signing a mail account through a provider isn't offered there.
+- The webmail host serves no administration pages; the `/api/v1/admin/` routes still check the role, not the
+  host.
+- Without `admin.hosts`, no host serves the admin app.
+
+### Test vectors: which app a host gets
+
+`admin.hosts` is `["admin.example.com", "manage.example.org"]`.
+
+| Request host | Page |
+|---|---|
+| `admin.example.com` | admin app |
+| `ADMIN.example.com` | admin app |
+| `admin.example.com:8080` | admin app |
+| `mail.example.com` | webmail |
+| `example.com` | webmail |
+| `manage.example.org` | admin app |
+| `admin.example.org` | webmail |
+
 ## Branding
 
-An operator may give each domain a brand: a name, a logo, an accent colour, surfaces and a corner radius. The brand
-follows the address the app is opened at (the host) and, once someone signs in, their mailbox's domain.
+An operator makes named brands (a name, a logo, an accent colour, surfaces and a corner radius) and gives each to
+web addresses (hosts), mail domains and people ([administration.md](administration.md)). The most specific one
+wins: the person's own brand, then their mailbox's domain's, then the host's, then the default. Before anyone
+signs in only the host is known. A host with no brand of its own uses the brand of the longest assigned domain it
+equals or ends with (`mail.example.com` gets `example.com`'s).
 
 ### Brand script
 
 `GET /brand.js` is loaded before the app. It picks the brand by the request's host against each server entry's
 `webmail`, then:
 
-- sets `window.imapioHostLanguage = "<code>" | null` (the brand's language, if set;
+- sets `window.eigenpostHostLanguage = "<code>" | null` (the brand's language, if set;
   [preferences.md](preferences.md#languages));
-- sets `window.imapioBrand` to the [brand object](#brand-object) or `null`;
+- sets `window.eigenpostBrand` to the [brand object](#brand-object) or `null`;
 - adds a `<style>` setting `--brand` and `--brand-foreground` for light (`:root:not(.dark)`) and dark (`.dark.dark`).
 
 With no match, it applies only a brand the app stored earlier under `imapio-brand` in `localStorage`, if any. Which
@@ -39,14 +70,34 @@ brand wins is pinned by the [brand choice vectors](#test-vectors-brand-choice).
 {
   "name": "Example Co",
   "logoUrl": "/brand/logo/4f2a9c",
+  "logoDarkUrl": "/brand/logo/9b1e07",
+  "iconUrl": "/brand/icon/3c8d11",
+  "faviconUrl": "/brand/favicon/7d20aa",
   "light": { "brand": "#0a66c2", "foreground": "#ffffff", "text": "#0a66c2" },
   "dark": null,
   "radius": "0.375rem",
+  "logoHeight": 28,
+  "language": "de",
+  "surfacesLight": { "background": "#fbfaf7", "card": "#ffffff", "sidebar": "#f3f1ec" },
   "surfaces": { "background": "#030303", "card": "#080b0a", "sidebar": "#030706", "muted": "#121212", "highlight": "#009d90", "foreground": "#e8e8e8", "mutedForeground": "#949494", "sidebarForeground": "#b0b0b0", "border": "#222827", "input": "#2b3230" }
 }
 ```
 
-- `logoUrl`, `radius` and `surfaces` are absent when not set, and so is any key of `surfaces`.
+- `logoUrl`, `logoDarkUrl`, `iconUrl`, `faviconUrl`, `radius`, `logoHeight`, `language`, `surfaces` and `surfacesLight` are absent when
+  not set, and so is any key of either surfaces object.
+- `surfaces` are the dark mode colours (as before); `surfacesLight`, the same keys, are light mode's. Besides the colours
+  above, either may set `logoBackground`: a plate drawn behind the logo and the app's compact mark (padding and the
+  brand's radius), for a logo that doesn't show on the page's own background. `/brand.js` sets it as
+  `--logo-background` for its mode, dark falling back to light's; unset in both, the logo sits on the page as before. Anything unset keeps
+  the default for that mode. In light mode the accent pair and `text` are judged against `surfacesLight.background`
+  when set, instead of `#ffffff`.
+- `logoHeight` is the logo's height in CSS pixels where the full logo shows (sidebar, sign-in page), 16 to
+  64; the logo keeps its proportions and is never wider than 240. Default 24.
+- In dark mode the app shows `logoDarkUrl`, else `logoUrl`; in light mode always `logoUrl`. Where there is no room
+  for a logo (a collapsed sidebar, a phone's top bar) it shows `iconUrl`, else the logo, else the name's first letter.
+- The browser tab's icon is `faviconUrl`, else `iconUrl`, else Eigenpost's; never the wide logo. `/brand/favicon/{hash}`
+  is served like `/brand/logo/{hash}` (its type, the same sandboxing policy, immutable).
+- `dark` comes from the brand's dark accent when it has one, else from its accent, by the same reading rule.
 - `light` or `dark` is `null` where the default applies: an accent pair is used in a mode only when it reads there
   ([vectors](#test-vectors-accent-pair)).
 - `text` is the brand colour for use as text: the accent when it reads at 4.5:1 on that mode's page and surfaces, else
@@ -68,14 +119,20 @@ brand wins is pinned by the [brand choice vectors](#test-vectors-brand-choice).
 
 `/brand.js` and the app pick the brand like this (both sides implement it):
 
-| Host has a brand | Person signed in, their domain has a brand | Shown | Stored in the browser |
+The session's `brand` is already the person's choice (their own brand, else their domain's); the host's
+brand is the one `/brand.js` gives.
+
+| Host has a brand | Signed-in person's brand (own or domain's) | Shown | Stored in the browser |
 |---|---|---|---|
-| yes | no one signed in | host's | nothing |
-| yes | yes (other brand) | host's | nothing; an earlier stored brand is removed |
-| yes | no brand | host's | nothing |
+| yes | no one signed in | stored, else host's | unchanged |
+| yes | yes (other brand) | person's | person's |
+| yes | none | host's | removed |
 | no | no one signed in | stored, else default | unchanged |
 | no | yes | person's | person's |
-| no | no brand | default | removed |
+| no | none | default | removed |
+
+Storage is per origin, so a stored brand only shows again at the host where that person signed in; sign-out
+removes it.
 
 ### System mail
 
@@ -96,8 +153,8 @@ Reset links, codes, confirmations and invitations are sent from `systemMail.from
 ```json
 {
   "id": "/",
-  "name": "<brand name or Imapio>",
-  "short_name": "<brand name or Imapio>",
+  "name": "<brand name or Eigenpost>",
+  "short_name": "<brand name or Eigenpost>",
   "start_url": "/mail",
   "scope": "/",
   "display": "standalone",
@@ -138,7 +195,7 @@ Sent on the page and static files only; API replies keep their own headers.
 |---|---|---|
 | `default-src` | `'none'` | nothing not listed |
 | `script-src` | `'self'` | no inline or remote script; the pre-paint script is `/theme-init.js` |
-| `connect-src` | `'self'` | requests only to Imapio |
+| `connect-src` | `'self'` | requests only to Eigenpost |
 | `style-src` | `'self' 'unsafe-inline' https: http:` | React style attributes; mail frames inherit this for "Load images" |
 | `img-src` | `'self' data: https: http:` | embedded pictures, "Load images" |
 | `font-src` | `'self' data: https: http:` | the same |
@@ -152,6 +209,8 @@ Script could still leak data through an image URL if it ever ran, since `img-src
 that it doesn't run.
 
 ## Browser storage
+
+The `imapio` in these keys is a stored name, kept from before the rename so browsers keep what they hold.
 
 | Key | Where | Holds | Removed |
 |---|---|---|---|

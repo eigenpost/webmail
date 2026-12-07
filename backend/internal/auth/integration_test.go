@@ -14,7 +14,7 @@ package auth
 // backend/internal/imap/internal/smtp/internal/sieve's own
 // integration_test.go pattern) so it is excluded from the default
 // `go test ./...` loop: running it requires a live, migrated PostgreSQL
-// instance reachable via IMAPIO_TEST_DATABASE_URL, which
+// instance reachable via EIGENPOST_TEST_DATABASE_URL, which
 // is not available in every dev/CI environment. The suite skips cleanly
 // (via integrationStore's t.Skip) rather than failing when that env var is
 // unset, so `go test -tags integration ./...` is still safe to run without
@@ -38,15 +38,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pquerna/otp/totp"
 )
 
-// integrationStore reads IMAPIO_TEST_DATABASE_URL and
+// integrationStore reads EIGENPOST_TEST_DATABASE_URL and
 // returns a *PostgresStore backed by a fresh connection pool, plus a
 // cleanup func. It skips the calling test (rather than failing) when the
 // env var is unset, matching the sibling packages' integration_test.go
@@ -54,9 +54,9 @@ import (
 func integrationStore(t *testing.T) *PostgresStore {
 	t.Helper()
 
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to run integration tests against a real PostgreSQL database (make test-integration sets it, see compose.test.yaml); migrations must already be applied")
+		t.Skip("set EIGENPOST_TEST_DATABASE_URL to run integration tests against a real PostgreSQL database (make test-integration sets it, see compose.test.yaml); migrations must already be applied")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -277,12 +277,19 @@ func TestService_Integration(t *testing.T) {
 		t.Fatalf("CurrentUser (admin) error = %v, want nil", err)
 	}
 
+	before, err := store.CountAdministrators(ctx)
+	if err != nil {
+		t.Fatalf("CountAdministrators error = %v", err)
+	}
 	promoted, err := store.PromoteAdministratorByAddress(ctx, adminUsername)
 	if err != nil {
 		t.Fatalf("PromoteAdministratorByAddress error = %v, want nil", err)
 	}
 	if !promoted {
 		t.Fatalf("PromoteAdministratorByAddress(%q) = false, want true", adminUsername)
+	}
+	if after, err := store.CountAdministrators(ctx); err != nil || after != before+1 {
+		t.Fatalf("CountAdministrators = %d, %v; want %d", after, err, before+1)
 	}
 
 	// A non-administrator (alice) cannot perform the admin action.
@@ -501,4 +508,38 @@ func TestPostgresStore_Integration_TrustedSenders(t *testing.T) {
 func TestPostgresStore_Integration_Preferences(t *testing.T) {
 	store := integrationStore(t)
 	checkPreferencesStore(t, store, fmt.Sprintf("%d", time.Now().UnixNano()))
+}
+
+// TestPostgresStore_Integration_ProviderAccounts runs the provider account
+// Store contract (provider_accounts_test.go) against 0014_provider_accounts,
+// and shows the row check refusing an account that mixes a password and a
+// grant.
+func TestPostgresStore_Integration_ProviderAccounts(t *testing.T) {
+	store := integrationStore(t)
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	checkProviderAccountStore(t, store, suffix)
+
+	ctx := context.Background()
+	u, _, err := store.CreateUserWithPrimaryAccount(ctx, MailAccount{
+		IMAPHost: "imap.example.org", IMAPPort: 993, IMAPTLSMode: imap.TLSModeTLS,
+		IMAPUsername: "carol-" + suffix, IMAPSecretEncrypted: []byte{1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.InsertMailAccount(ctx, MailAccount{
+		OwnerUserID: u.ID, IMAPHost: "outlook.office365.com", IMAPPort: 993, IMAPTLSMode: imap.TLSModeTLS,
+		IMAPUsername: "carol-" + suffix + "@example.net", IMAPSecretEncrypted: []byte{1},
+		SignInKind: SignInMicrosoft, ProviderGrantEncrypted: []byte{2},
+	})
+	if err == nil {
+		t.Fatal("a provider account with a password was stored")
+	}
+	accounts, err := store.ListMailAccounts(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(accounts) != 1 {
+		t.Fatalf("%d accounts after the refused insert, want only the primary", len(accounts))
+	}
 }

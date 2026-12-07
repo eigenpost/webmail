@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, setImapioReporter } from '@/lib/api'
+import { ApiError, setEigenpostReporter } from '@/lib/api'
 import {
   connectLiveFolder,
   HIDDEN_PAUSE_MS,
@@ -253,21 +253,21 @@ describe('connectLiveFolder', () => {
     expect(opened).toHaveLength(2)
     expect(opened[1]!.lastEventId).toBe('12')
   })
-  describe('Imapio health', () => {
+  describe('Eigenpost health', () => {
     let down: boolean[]
     let onLine: ReturnType<typeof vi.spyOn>
 
     beforeEach(() => {
       down = []
-      setImapioReporter((d) => down.push(d))
+      setEigenpostReporter((d) => down.push(d))
       onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
     })
     afterEach(() => {
-      setImapioReporter(null)
+      setEigenpostReporter(null)
       onLine.mockRestore()
     })
 
-    it('reports Imapio down after 40 s of silence and reconnects with the last event id', () => {
+    it('reports Eigenpost down after 40 s of silence and reconnects with the last event id', () => {
       connect('acct', 'INBOX', { openStream, onEvent: () => {} })
       opened[0]!.onOpen?.()
       opened[0]!.onEvent({ id: '7', event: 'new', data: '{}' })
@@ -288,20 +288,20 @@ describe('connectLiveFolder', () => {
       expect(down.at(-1)).toBe(false)
     })
 
-    it('reports Imapio down when the connect fails on the network while online', () => {
+    it('reports Eigenpost down when the connect fails on the network while online', () => {
       connect('acct', 'INBOX', { openStream, onEvent: () => {} })
       opened[0]!.onEnd(new TypeError('Failed to fetch'))
       expect(down).toEqual([true])
     })
 
-    it('does not report Imapio down for a network failure while offline', () => {
+    it('does not report Eigenpost down for a network failure while offline', () => {
       onLine.mockReturnValue(false)
       connect('acct', 'INBOX', { openStream, onEvent: () => {} })
       opened[0]!.onEnd(new TypeError('Failed to fetch'))
       expect(down).toEqual([])
     })
 
-    it('reports Imapio down for a 5xx error page before the stream starts', () => {
+    it('reports Eigenpost down for a 5xx error page before the stream starts', () => {
       connect('acct', 'INBOX', { openStream, onEvent: () => {} })
       opened[0]!.onEnd(new ApiError({ status: 502, code: undefined, message: 'Request failed with status 502' }))
       expect(down).toEqual([true])
@@ -313,7 +313,7 @@ describe('connectLiveFolder', () => {
       expect(down).toEqual([])
     })
 
-    it('does not report a dropped open stream as Imapio down', () => {
+    it('does not report a dropped open stream as Eigenpost down', () => {
       connect('acct', 'INBOX', { openStream, onEvent: () => {} })
       opened[0]!.onOpen?.()
       opened[0]!.onEnd(new TypeError('network error'))

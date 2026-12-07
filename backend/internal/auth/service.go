@@ -2,16 +2,18 @@ package auth
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"net/netip"
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // LoginRequest is what a person signs in with: an address and a
@@ -47,6 +49,12 @@ type AccountSummary struct {
 	IMAPUsername     string
 	IsPrimary        bool
 	CredentialStatus string // "ok" | "needs_update"
+	// SignIn is how the account signs in: SignInPassword, SignInGoogle or
+	// SignInMicrosoft.
+	SignIn string
+	// NoServerSieve means the account's mail server offers no filters or
+	// auto-reply: it has no ManageSieve, none configured and none found.
+	NoServerSieve    bool
 	NewSignatureID   *string
 	ReplySignatureID *string
 }
@@ -147,14 +155,23 @@ type Service interface {
 
 	// CurrentUser resolves token to the authenticated User, or
 	// ErrUnauthenticated if token doesn't map to a live Session. A User the
-	// sign-in lists no longer allow has every Session ended
+	// access rules no longer let sign in has every Session ended
 	// and gets ErrSignInRefused, which wraps ErrUnauthenticated.
 	CurrentUser(ctx context.Context, token string) (User, error)
 
 	// EndSessions deletes every Session of userID and closes the User's
 	// kept-open mail connections: the access checks' answer to a User the
-	// sign-in lists no longer allow.
+	// rules no longer let sign in.
 	EndSessions(ctx context.Context, userID string) error
+
+	// ListSignIns returns userID's sign-ins of the last SignInsKeep, newest
+	// first, at most MaxSignIns; the one that started currentSession is
+	// marked Current.
+	ListSignIns(ctx context.Context, userID, currentSession string) ([]SignIn, error)
+
+	// EndOtherSessions signs out every session of userID but keepSession and
+	// returns how many ended.
+	EndOtherSessions(ctx context.Context, userID, keepSession string) (int, error)
 
 	// ListAccounts returns every Mail Account owned by userID (scoped by
 	// owner at the query level, not filtered after fetch).
@@ -175,13 +192,14 @@ type Service interface {
 	// AddAccount validates cfg live (same pre-flight-check pattern
 	// as internal/smtp.OutgoingMessage.validate) before creating a new,
 	// non-primary Mail Account owned by userID. When the IMAP username is
-	// refused by the add-account lists it returns ErrAccountNotAllowed
-	// before any connection.
+	// refused by the access rules it returns ErrAccountNotAllowed, or
+	// *ErrExternalAccountOff when an outside service's rule decided, before
+	// any connection.
 	AddAccount(ctx context.Context, userID string, cfg AccountConfig) (AccountSummary, error)
 
 	// AddAccountByAddress adds a mailbox from its address and password
-	// in this order: the add-account lists (ErrAccountNotAllowed, before
-	// any lookup or connection), then the servers found as at sign-in
+	// in this order: the access rules (ErrAccountNotAllowed or
+	// *ErrExternalAccountOff, before any resolve or connection), then the servers found as at sign-in
 	// (ErrDiscoveryFailed when none), then the IMAP login (ErrInvalidAccount
 	// on failure). IMAP and SMTP are stored with the same password. An
 	// email that is not an address wraps config.ErrInvalidAddress.
@@ -201,7 +219,7 @@ type Service interface {
 
 	// ChangeMailPassword stores password for accountID after an IMAP login
 	// with the account's stored servers and username accepts it, for when
-	// the mailbox password was changed outside Imapio. A refused password
+	// the mailbox password was changed outside Eigenpost. A refused password
 	// is ErrInvalidCredentials, a server that can't be reached an
 	// *imap.ErrUnavailable, an account userID doesn't own
 	// ErrMailAccountNotFound, and a sixth refused password for the account
@@ -243,6 +261,31 @@ type Service interface {
 	// administrators (ErrNotAdministrator otherwise).
 	ListRecoveryActions(ctx context.Context, adminUserID string) ([]RecoveryActionRecord, error)
 
+	// RequireAdministrator returns ErrNotAdministrator unless userID has the
+	// administrator role now, read from the store rather than the token.
+	RequireAdministrator(ctx context.Context, userID string) error
+
+	// TestSystemMail sends a short test message through mailer to the
+	// administrator adminID at their own sign-in address, in their
+	// language, so a sender can be tried before it is kept. The mailer's
+	// error is returned as it is. ErrNotAdministrator unless adminID is one.
+	TestSystemMail(ctx context.Context, adminID string, mailer SystemMailer) error
+
+	// ListUsers returns everyone with an Eigenpost sign-in, administrators
+	// first, then by address; ErrNotAdministrator unless adminUserID is one.
+	ListUsers(ctx context.Context, adminUserID string) ([]UserSummary, error)
+
+	// SetAdministrator gives targetUserID the administrator role or takes it
+	// away, and returns the target. ErrNotAdministrator unless adminUserID is
+	// one; ErrLastAdministrator when it would leave none; an unknown target
+	// wraps ErrUserNotFound.
+	SetAdministrator(ctx context.Context, adminUserID, targetUserID string, administrator bool) (User, error)
+
+	// LastAdministratorMailbox reports whether address is adminUserID's own
+	// sign-in address while they are the only administrator: deleting that
+	// mailbox would leave nobody able to sign in to the dashboard.
+	LastAdministratorMailbox(ctx context.Context, adminUserID, address string) (bool, error)
+
 	// MintAccessToken mints a fresh, short-lived (AccessTokenTTL) bearer
 	// access token embedding user's identity/administrator role -- the
 	// two-tier auth design's second tier (access_token.go). Called by Login/
@@ -257,8 +300,35 @@ type Service interface {
 	// to change passwords.
 	PasswordChangeSupported(ctx context.Context, userID string) (bool, error)
 
-	// PasswordChangedAt returns when the password last changed through Imapio, nil for no record.
+	// PasswordChangedAt returns when the password last changed through Eigenpost, nil for no record.
 	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
+
+	// HasPassword reports whether the User has an Eigenpost password: false
+	// when their primary account signs in through Google or Microsoft.
+	// Changing, resetting and recovering a password are then ErrNoPassword.
+	HasPassword(ctx context.Context, userID string) (bool, error)
+
+	// ProviderSignIn signs a person in through Google or Microsoft, as
+	// Login does with a password: the sign-in limit, the address's own
+	// webmail (*ErrWrongAddress), the access rules, then an IMAP sign-in
+	// with the access token proves the mailbox before anything is stored.
+	// The first time it creates the User with a provider primary account; a
+	// User of this provider gets the new grant when one came, and
+	// ErrProviderGrantNeeded when none did and the stored one doesn't work.
+	// Every refusal is ErrInvalidCredentials, whether or not a User exists.
+	ProviderSignIn(ctx context.Context, p ProviderLogin) (LoginResult, error)
+
+	// AddProviderAccount adds a provider account to userID after the
+	// access rules (ErrAccountNotAllowed or *ErrExternalAccountOff), a check that they don't
+	// have the address already (ErrAccountExists) and the IMAP proof.
+	AddProviderAccount(ctx context.Context, userID string, p ProviderLogin) (AccountSummary, error)
+
+	// RenewProviderAccount stores a new grant for accountID, a provider
+	// account of the same kind, or with switching moves a password account
+	// at the provider's server to provider sign-in, deleting its stored
+	// passwords. The sign-in must be for the account's address
+	// (ErrAccountMismatch otherwise) and is proved over IMAP first.
+	RenewProviderAccount(ctx context.Context, userID, accountID string, p ProviderLogin, switching bool) (AccountSummary, error)
 
 	// ChangePassword changes the person's mail password, given a grant, with
 	// their own credentials, then updates the stored copy, ends every session but
@@ -277,7 +347,7 @@ type Service interface {
 	Verify(ctx context.Context, userID string, req VerifyRequest) (string, error)
 
 	// RecoveryAddress returns the person's recovery address, confirmed and
-	// waiting, masked. ErrSystemMailOff when Imapio can't send mail.
+	// waiting, masked. ErrSystemMailOff when Eigenpost can't send mail.
 	RecoveryAddress(ctx context.Context, userID string) (RecoveryAddressState, error)
 	// ChangeRecoveryAddress mails a confirmation link to address, given a
 	// grant in proof. The old address keeps working until the link is used.
@@ -312,6 +382,16 @@ type Service interface {
 	ResendInvitation(ctx context.Context, by Inviter, id string) error
 	// CancelInvitation deletes an invitation, so its link stops working.
 	CancelInvitation(ctx context.Context, by Inviter, id string) error
+	// BeginHandoff makes the token of a link that signs userID in on another
+	// of the server's hosts. It works once, within HandoffLifetime.
+	BeginHandoff(ctx context.Context, userID string) (string, error)
+	// RedeemHandoff uses a handoff token and signs its person in as Login
+	// does, with no second factor asked when they had passed it. An unknown,
+	// used or expired token is ErrLinkInvalid, as is one whose person turned
+	// two-factor on since; refusals count against clientIP as failed
+	// sign-ins do, and past that limit it is *ErrTooManyAttempts.
+	RedeemHandoff(ctx context.Context, token string, clientIP netip.Addr) (LoginResult, error)
+
 	// AcceptInvitation creates the mailbox with the person's password, signs
 	// them in, and confirms their recovery address. The link stays usable until
 	// that all worked. ErrLinkInvalid, ErrAddressTaken, *mailadmin.ErrRejected,
@@ -399,22 +479,27 @@ type service struct {
 	// every host directly.
 	dialFor DialPolicy
 
-	// lists are the operator's sign-in lists. nil lets
-	// every address sign in.
-	lists SignInLists
-
-	// addAccountLists are the operator's add-account lists,
-	// checked only when a mailbox is added. nil lets every mailbox be added.
-	addAccountLists AddAccountLists
+	// access decides who may sign in and which mailboxes may be added; nil
+	// allows everyone.
+	access Access
 
 	// signInLimit/twoFactorLimit slow repeated failures.
 	// nil limits nothing.
 	findMailAdmin MailAdminFinder
-	signInAt      SignInAtFinder
-	// mailer sends Imapio's own mail; webmailFor gives its links' address.
+	// findBundled returns the bundled server for the domains it serves, and
+	// bundledIMAPHost marks the accounts on it; both empty without one.
+	findBundled BundledFinder
+	// bootstrapAdmin is the address made an administrator when it signs in, "" for none.
+	bootstrapAdmin  string
+	bundledIMAPHost string
+	// bundledSieve is whether the bundled server offers ManageSieve.
+	bundledSieve bool
+	signInAt     SignInAtFinder
+	signInAlso   SignInAlsoFinder
+	// mailer sends Eigenpost's own mail; webmailFor gives its links' address.
 	mailer     SystemMailer
 	webmailFor WebmailFinder
-	// brandLanguage gives a domain's brand language for system mail; nil means none.
+	// brandLanguage gives an address's brand language for system mail; nil means none.
 	brandLanguage BrandLanguageFinder
 	// background bounds work that outlives its request; nil means none.
 	background context.Context
@@ -457,6 +542,10 @@ func WithLimits(l config.Limits) ServiceOption {
 // IP; an unknown IP has no key.
 func addressKey(addr string) string { return "address:" + addr }
 
+// ClientKey is the key a failure limit counts a client under: its address,
+// or its /64 for IPv6.
+func ClientKey(ip netip.Addr) string { return ipKey(ip) }
+
 func ipKey(ip netip.Addr) string {
 	if !ip.IsValid() {
 		return ""
@@ -472,43 +561,65 @@ func ipKey(ip netip.Addr) string {
 	return "ip:" + ip.String()
 }
 
-// SignInLists decides who may sign in. *config.Config
-// implements it; the answer comes from memory, never the network.
-type SignInLists interface {
-	SignInAllowed(address string) bool
+// Access decides who may sign in and which mailboxes may be added, by one
+// set of rules. *access.Evaluator implements it; besides memory it may ask
+// DNS for an address's MX, only when that could decide.
+type Access interface {
+	// SignIn reports whether address (or a legacy IMAP username) may sign
+	// in. service is the outside service the address was proven at by its
+	// sign-in page, "" when not known.
+	SignIn(ctx context.Context, address, service string) bool
+	// StillSignedIn reports whether someone already signed in with address
+	// may stay: a failed lookup never signs anyone out.
+	StillSignedIn(ctx context.Context, address string) bool
+	// MayAdd reports whether mailbox may be added as another account by
+	// someone signed in with adder; when it may not and an outside
+	// service's rule decided, refusedBy names it.
+	MayAdd(ctx context.Context, adder, mailbox, service string) (ok bool, refusedBy string)
 }
 
-// WithSignInLists sets the sign-in lists Login, CompleteTwoFactorLogin and
-// CurrentUser check.
-func WithSignInLists(l SignInLists) ServiceOption {
-	return func(s *service) { s.lists = l }
+// WithAccess sets the rules Login, CompleteTwoFactorLogin, CurrentUser,
+// AddAccount and AddAccountByAddress check. Mailboxes already added are not
+// checked again.
+func WithAccess(a Access) ServiceOption {
+	return func(s *service) { s.access = a }
 }
 
-// signInAllowed reports whether the sign-in lists let subject (an address,
-// or a legacy User's IMAP username) in.
-func (s *service) signInAllowed(subject string) bool {
-	return s.lists == nil || s.lists.SignInAllowed(subject)
+// signInAllowed reports whether the rules let subject (an address, or a
+// legacy User's IMAP username) sign in. service is as for Access.SignIn.
+func (s *service) signInAllowed(ctx context.Context, subject, service string) bool {
+	return s.access == nil || s.access.SignIn(ctx, subject, service)
 }
 
-// AddAccountLists decides which mailboxes may be added.
-// *config.Config implements it; the answer comes from memory.
-type AddAccountLists interface {
-	AddAccountAllowed(address string) bool
+// stillSignedIn reports whether the rules let a User already signed in with
+// subject stay.
+func (s *service) stillSignedIn(ctx context.Context, subject string) bool {
+	return s.access == nil || s.access.StillSignedIn(ctx, subject)
 }
 
-// WithAddAccountLists sets the add-account lists AddAccount and
-// AddAccountByAddress check. They are not checked again for mailboxes
-// already added.
-func WithAddAccountLists(l AddAccountLists) ServiceOption {
-	return func(s *service) { s.addAccountLists = l }
-}
-
-// addAccountAllowed reports whether the add-account lists let mailbox (an
-// address, or an IMAP username that is not one) be added. A non-address
-// passes only when the allow list is empty or matches everything, and no
-// block entry matches everything (the matcher's rule, config.AccessList).
-func (s *service) addAccountAllowed(mailbox string) bool {
-	return s.addAccountLists == nil || s.addAccountLists.AddAccountAllowed(mailbox)
+// addRefused is the error for userID adding mailbox when the rules, or
+// their domain's own add list, refuse it, nil when they don't:
+// *ErrExternalAccountOff when an outside service's rule decided, else
+// ErrAccountNotAllowed. service is as for Access.SignIn.
+func (s *service) addRefused(ctx context.Context, userID, mailbox, service string) error {
+	if s.access == nil {
+		return nil
+	}
+	// Who adds matters: their domain may have a list of its own.
+	user, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("auth: add account: %w", err)
+	}
+	ok, by := s.access.MayAdd(ctx, user.SignInSubject(), mailbox, service)
+	switch {
+	case ok:
+		return nil
+	case by != "":
+		slog.Default().InfoContext(ctx, "auth: add account refused: the service is turned off for adding", "service", by, "domain", domainOf(mailbox))
+		return &ErrExternalAccountOff{Service: by}
+	}
+	slog.Default().InfoContext(ctx, "auth: add account refused: the rules do not allow the mailbox", "domain", domainOf(mailbox))
+	return ErrAccountNotAllowed
 }
 
 // ServerResolver finds the mail servers for an address. internal/discovery's
@@ -524,7 +635,7 @@ type ServerResolver interface {
 // DialPolicy returns the dialer for a connection to host: nil to dial
 // directly (a host the operator configured), or a guarded dialer that
 // refuses private addresses (every other host, so a sign-in can't make
-// Imapio dial into its own network).
+// Eigenpost dial into its own network).
 type DialPolicy func(host string) imap.DialFunc
 
 // WithServerResolver sets how Login finds the servers for an address.

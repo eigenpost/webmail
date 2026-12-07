@@ -1,5 +1,5 @@
 /**
- * Formatting helpers for `EnvelopeAddress` (`api-types.ts`), the backend's parsed
+ * Formatting helpers for `EnvelopeAddress` (`@eigenpost/api/types`), the backend's parsed
  * `{name, mailbox, host, email}` shape for one From/To/Cc entry. `name` is the RFC 5322
  * display-name and, like Subject, may still be RFC 2047 encoded-word (the server doesn't
  * decode it) — every helper here decodes it before returning, matching how `message-view.tsx`
@@ -10,7 +10,7 @@
  */
 
 import { decodeEncodedWords } from '@/lib/mime'
-import type { EnvelopeAddress } from '@/lib/api-types'
+import type { EnvelopeAddress } from '@eigenpost/api/types'
 
 /** The human-facing label for one address: its decoded display name, or the bare email if it had none. */
 export function formatAddressName(addr: EnvelopeAddress): string {
@@ -37,4 +37,13 @@ export function formatInitials(displayName: string): string {
   const words = displayName.trim().split(/\s+/).filter(Boolean)
   if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase()
   return displayName.slice(0, 2).toUpperCase()
+}
+
+/** The name an account goes by, from its address's local part ("alice.smith@example.com" ->
+ * "Alice Smith"): the account menu's avatar, and the avatar of the person's own messages. */
+export function accountName(email: string): string {
+  const localPart = email.split('@')[0] ?? email
+  const words = localPart.split(/[._-]+/).filter(Boolean)
+  if (words.length === 0) return email
+  return words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' ')
 }

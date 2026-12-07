@@ -4,8 +4,9 @@ import { createElement, type ReactNode } from 'react'
 import { SessionProvider } from '@/context/session-context'
 import { useSession } from '@/hooks/use-session'
 
-vi.mock('@/lib/api', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+// The shared session asks the client directly.
+vi.mock('@eigenpost/api', async () => {
+  const actual = await vi.importActual<typeof import('@eigenpost/api')>('@eigenpost/api')
   return {
     ...actual,
     getSession: vi.fn(),

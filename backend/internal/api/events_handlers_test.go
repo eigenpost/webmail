@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // fakeLiveEvents hands out one subscription fed by events.

@@ -81,8 +81,8 @@ var arabicSubjects035 = []struct{ from, address, subject, body string }{
 		"نلتقي في القاعة 2 لمراجعة خطة Project Atlas للربع الثاني.\n",
 	},
 	{
-		"Imapio Team", "team@example.com",
-		"إصدار Imapio 2.4 متاح الآن مع 3 ميزات جديدة",
+		"Eigenpost Team", "team@example.com",
+		"إصدار Eigenpost 2.4 متاح الآن مع 3 ميزات جديدة",
 		"يضيف الإصدار 2.4 دعم اللغة العربية والكتابة من اليمين إلى اليسار.\n",
 	},
 }
@@ -134,7 +134,7 @@ func arabicHTMLMessage(date string) []byte {
 		"<ul>\n" +
 		"<li>كيف تبقي صندوق الوارد فارغاً في 10 دقائق يومياً</li>\n" +
 		"<li>استخدام الفلاتر مع Sieve</li>\n" +
-		"<li>اختصارات لوحة المفاتيح في Imapio</li>\n" +
+		"<li>اختصارات لوحة المفاتيح في Eigenpost</li>\n" +
 		"</ul>\n" +
 		"<p><a href=\"https://example.org/newsletter/42\">اقرأ العدد كاملاً</a></p>\n" +
 		"</body></html>\n"

@@ -1,6 +1,6 @@
 # Integration tests: `make test-integration`. The tests run in the `tests`
 # container and reach every service by name; nothing is published.
-name: imapio-test
+name: eigenpost-test
 
 services:
   greenmail:
@@ -21,15 +21,19 @@ services:
 
   dovecot:
     build: ../docker/dovecot
-    # A second user: go test runs packages at once, and the auto-reply tests'
-    # active script must not collide with internal/sieve's, which uses `test`.
+    # More users, since go test runs packages at once: the auto-reply tests'
+    # active script must not collide with internal/sieve's, which uses `test`,
+    # and the import counts a mailbox the auto-reply tests deliver into, so it
+    # copies from bob, whom nothing else touches.
     command:
       - bash
       - -c
       - |
-        echo 'alice:testpass:5000:5000::/srv/mail/alice::' >> /etc/dovecot/users
-        mkdir -p /srv/mail/alice/Maildir /srv/mail/alice/sieve
-        chown -R vmail:vmail /srv/mail/alice
+        for user in alice bob; do
+          echo "$$user:testpass:5000:5000::/srv/mail/$$user::" >> /etc/dovecot/users
+          mkdir -p /srv/mail/$$user/Maildir /srv/mail/$$user/sieve
+          chown -R vmail:vmail /srv/mail/$$user
+        done
         exec /usr/sbin/dovecot -F
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/4190"]
@@ -55,12 +59,39 @@ services:
       interval: 2s
       retries: 60
 
+  # mox as installed beside Eigenpost, in its development mode: one fixed
+  # administrator password (moxadmin), every port the usual one plus 1000 (IMAP
+  # 1143, submission 1587, administration on HTTP 1080), and a new server every
+  # start. localserve refuses a -dir that already exists, so it gets one inside
+  # the empty tmpfs. mox answers its web interfaces only to its own host name,
+  # localhost or an IP, so its host name becomes the service's, as the install
+  # makes it the mail host's. ManageSieve is on its usual 4190, without TLS like
+  # IMAP; the Sieve and auto-reply tests run against it as against Dovecot.
+  # CalDAV is on the plain HTTP port with the web interfaces, at /dav/cal/, as the
+  # install puts it on the internal listener; the calendar tests run against it
+  # as against Stalwart.
+  mox:
+    # Eigenpost's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
+    image: ${EIGENPOST_MOX_IMAGE:-eigenpost-mox:sieve}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mox localserve -dir /mox/localserve -ip 0.0.0.0 -initonly &&
+        sed -i 's/^Hostname: localhost$$/Hostname: mox/' /mox/localserve/mox.conf &&
+        sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\t\tNoRequireSTARTTLS: true\n\t\tCalDAVHTTP:\n\t\t\tEnabled: true\n\t\t\tPort: 1080\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
+        exec mox localserve -dir /mox/localserve
+    tmpfs: [/mox]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:1080/admin/"]
+      interval: 2s
+      retries: 30
+
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: imapio
-      POSTGRES_USER: imapio
-      POSTGRES_PASSWORD: imapio
+      POSTGRES_DB: eigenpost
+      POSTGRES_USER: eigenpost
+      POSTGRES_PASSWORD: eigenpost
     volumes:
       - ./migrations/0001_account_management.up.sql:/docker-entrypoint-initdb.d/0001.sql:ro
       - ./migrations/0002_sign_in_address.up.sql:/docker-entrypoint-initdb.d/0002.sql:ro
@@ -75,13 +106,30 @@ services:
       - ./migrations/0011_scheduled_sends.up.sql:/docker-entrypoint-initdb.d/0011.sql:ro
       - ./migrations/0012_assistants.up.sql:/docker-entrypoint-initdb.d/0012.sql:ro
       - ./migrations/0013_oauth_clients.up.sql:/docker-entrypoint-initdb.d/0013.sql:ro
+      - ./migrations/0014_provider_accounts.up.sql:/docker-entrypoint-initdb.d/0014.sql:ro
+      - ./migrations/0015_domain_brands.up.sql:/docker-entrypoint-initdb.d/0015.sql:ro
+      - ./migrations/0016_admin_activity.up.sql:/docker-entrypoint-initdb.d/0016.sql:ro
+      - ./migrations/0017_operator_settings.up.sql:/docker-entrypoint-initdb.d/0017.sql:ro
+      - ./migrations/0018_imports.up.sql:/docker-entrypoint-initdb.d/0018.sql:ro
+      - ./migrations/0019_named_brands.up.sql:/docker-entrypoint-initdb.d/0019.sql:ro
+      - ./migrations/0020_domain_checks.up.sql:/docker-entrypoint-initdb.d/0020.sql:ro
+      - ./migrations/0021_brand_variants.up.sql:/docker-entrypoint-initdb.d/0021.sql:ro
+      - ./migrations/0022_session_handoffs.up.sql:/docker-entrypoint-initdb.d/0022.sql:ro
+      - ./migrations/0023_settings_access_keys.up.sql:/docker-entrypoint-initdb.d/0023.sql:ro
+      - ./migrations/0024_assistants_on_or_off.up.sql:/docker-entrypoint-initdb.d/0024.sql:ro
+      - ./migrations/0025_sign_ins.up.sql:/docker-entrypoint-initdb.d/0025.sql:ro
+      - ./migrations/0026_dkim_keys.up.sql:/docker-entrypoint-initdb.d/0026.sql:ro
+      - ./migrations/0027_activity_action_dots.up.sql:/docker-entrypoint-initdb.d/0027.sql:ro
+      - ./migrations/0028_calendar_links.up.sql:/docker-entrypoint-initdb.d/0028.sql:ro
+      - ./migrations/0029_calendar_subscriptions.up.sql:/docker-entrypoint-initdb.d/0029.sql:ro
+      - ./migrations/0030_provider_scopes.up.sql:/docker-entrypoint-initdb.d/0030.sql:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
+      test: ["CMD", "pg_isready", "-U", "eigenpost", "-d", "eigenpost"]
       interval: 2s
       retries: 15
 
   tests:
-    image: imapio-go
+    image: eigenpost-go
     build:
       context: ../docker
       dockerfile: go.Dockerfile
@@ -91,22 +139,31 @@ services:
       - go-build:/root/.cache/go-build
       - stalwart-shared:/stalwart-shared:ro
     environment:
-      IMAPIO_TEST_STALWART_HOST: stalwart
-      IMAPIO_TEST_STALWART_ADMIN_FILE: /stalwart-shared/admin-secret
-      IMAPIO_TEST_IMAP_HOST: greenmail
-      IMAPIO_TEST_IMAP_PORT: "3143"
-      IMAPIO_TEST_IMAP_USER: test
-      IMAPIO_TEST_IMAP_PASS: testpass
-      IMAPIO_TEST_SMTP_HOST: mailpit
-      IMAPIO_TEST_SMTP_PORT: "1025"
-      IMAPIO_TEST_SMTP_API_PORT: "8025"
-      IMAPIO_TEST_SIEVE_HOST: dovecot
-      IMAPIO_TEST_SIEVE_PORT: "4190"
-      IMAPIO_TEST_SIEVE_USER: test
-      IMAPIO_TEST_SIEVE_PASS: testpass
-      IMAPIO_TEST_AUTOREPLY_USER: alice
-      IMAPIO_TEST_LMTP_PORT: "24"
-      IMAPIO_TEST_DATABASE_URL: postgres://imapio:imapio@postgres:5432/imapio?sslmode=disable
+      EIGENPOST_TEST_STALWART_HOST: stalwart
+      EIGENPOST_TEST_STALWART_ADMIN_FILE: /stalwart-shared/admin-secret
+      EIGENPOST_TEST_MOX_HOST: mox
+      EIGENPOST_TEST_MOX_ADMIN_PASSWORD: moxadmin
+      EIGENPOST_TEST_MOX_SIEVE_PORT: "4190"
+      EIGENPOST_TEST_MOX_SMTP_PORT: "1025"
+      EIGENPOST_TEST_MOX_USER: mox@localhost
+      EIGENPOST_TEST_MOX_PASS: moxmoxmox
+      EIGENPOST_TEST_IMAP_HOST: greenmail
+      EIGENPOST_TEST_IMAP_PORT: "3143"
+      EIGENPOST_TEST_IMAP_USER: test
+      EIGENPOST_TEST_IMAP_PASS: testpass
+      EIGENPOST_TEST_SMTP_HOST: mailpit
+      EIGENPOST_TEST_SMTP_PORT: "1025"
+      EIGENPOST_TEST_SMTP_API_PORT: "8025"
+      EIGENPOST_TEST_SIEVE_HOST: dovecot
+      EIGENPOST_TEST_DOVECOT_IMAP_PORT: "143"
+      EIGENPOST_TEST_DOVECOT_MASTER: mover:mover-test-pass
+      EIGENPOST_TEST_SIEVE_PORT: "4190"
+      EIGENPOST_TEST_SIEVE_USER: test
+      EIGENPOST_TEST_SIEVE_PASS: testpass
+      EIGENPOST_TEST_AUTOREPLY_USER: alice
+      EIGENPOST_TEST_IMPORT_USER: bob
+      EIGENPOST_TEST_LMTP_PORT: "24"
+      EIGENPOST_TEST_DATABASE_URL: postgres://eigenpost:eigenpost@postgres:5432/eigenpost?sslmode=disable
     command: ["go", "test", "-race", "-count=1", "-tags", "integration", "./..."]
     depends_on:
       greenmail:
@@ -118,6 +175,8 @@ services:
       postgres:
         condition: service_healthy
       stalwart:
+        condition: service_healthy
+      mox:
         condition: service_healthy
 
 volumes:

@@ -10,6 +10,8 @@ vi.mock('@/lib/api', async () => {
     ...actual,
     addAccount: vi.fn(),
     addAccountByEmail: vi.fn(),
+    // No providers set up here.
+    getAuthOptions: () => Promise.resolve({ forgotPassword: false, providers: [], signIn: [], addAccount: [] }),
   }
 })
 

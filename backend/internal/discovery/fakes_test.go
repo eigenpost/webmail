@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 var errNoSuchHost = errors.New("fake dns: no such host")

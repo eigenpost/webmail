@@ -33,6 +33,7 @@ Rows newest first by their latest member's date. `limit` is 1–100 (default 50)
       "participants": [{ "name": "Bob", "address": "bob@example.org" }, { "name": "", "address": "test@localhost" }],
       "unread": true,
       "flagged": false,
+      "muted": false,
       "hasAttachments": true,
       "members": [
         { "folder": "INBOX", "uid": 790, "uidValidity": 12345 },
@@ -50,7 +51,8 @@ Rows newest first by their latest member's date. `limit` is 1–100 (default 50)
 - `participants`: the distinct From addresses of all members, oldest first, at most 4. The person's own address
   (any of their accounts' `address`, else `imapUsername`) appears once, last, and is kept when the others are cut
   to 3.
-- `unread`: any member in the folder read is unread. `flagged`, `hasAttachments`: any member, Sent included.
+- `unread`: any member in the folder read is unread. `flagged`, `hasAttachments`, `muted`: any member, Sent
+  included; `muted` is a member with `$Muted`.
 - `members`: oldest first, every member including Sent.
 - `nextBefore` is opaque (it carries the folder's `uidValidity`); absent on the last page.
 - `previews=deferred`: as for the message list, `latest.snippet` is empty and `latest.previewPending` true; the
@@ -92,6 +94,23 @@ members as targets:
 
 - archive, delete, move, spam: the members whose folder is the one read;
 - read and unread, flag: all members.
+
+## Mute
+
+Muting is `set_flags` with `add: ["$Muted"]` on all members; unmuting removes it. Mute is offered only where the
+folder's `keywords` is true ([folders-and-search.md](folders-and-search.md#list-folders)). New mail whose
+`In-Reply-To` or `References` names a message carrying `$Muted` gets `\Seen` and `$Muted` when the server sees it
+arrive, and is never notified ([live-and-notifications.md](live-and-notifications.md#new-mail-stream)). Mail that
+arrived while nothing watched the account gets them at the next list of its folder.
+
+### Test vectors: muted on arrival
+
+| New message's headers | Muted messages' Message-IDs | Arrives muted |
+|---|---|---|
+| `In-Reply-To: <a@example.com>` | `<a@example.com>` | yes |
+| `References: <x@example.com> <a@example.com>` | `<a@example.com>` | yes |
+| `In-Reply-To: <b@example.com>` | `<a@example.com>` | no |
+| none | `<a@example.com>` | no |
 
 ## Test vectors: conversations
 

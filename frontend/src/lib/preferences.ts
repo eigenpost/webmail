@@ -4,7 +4,7 @@
  * server sync lives in `context/preferences-provider.tsx`.
  */
 
-import { isShipped } from '@/i18n/languages'
+import { isShipped } from '@/i18n'
 
 export type Theme = 'light' | 'dark' | 'system'
 export type Density = 'comfortable' | 'compact'
@@ -27,6 +27,10 @@ export type SwipeAction = 'none' | 'archive' | 'delete' | 'read' | 'flag'
 export type NotifyDetail = 'full' | 'sender' | 'none'
 /** How compose writes: formatted, or plain text as before. */
 export type ComposeFormat = 'rich' | 'plain'
+/** The expanded calendar's view. */
+export type CalendarView = 'week' | 'month'
+/** The day calendars start their weeks on. */
+export type CalendarWeekStart = 'monday' | 'sunday' | 'saturday'
 
 export interface KnownPreferences {
   theme?: Theme
@@ -36,6 +40,8 @@ export interface KnownPreferences {
   sidebarWidth?: number
   /** CSS px, 288–640. */
   listWidth?: number
+  /** The right sheet's width, CSS px, 280–480. */
+  sheetWidth?: number
   textSize?: TextSize
   senderPictures?: boolean
   previewLine?: boolean
@@ -63,13 +69,15 @@ export interface KnownPreferences {
   notifications?: boolean
   /** A short sound with each new-mail notification. */
   notifySound?: boolean
-  /** A system notification while Imapio isn't focused. */
+  /** A system notification while Eigenpost isn't focused. */
   notifySystem?: boolean
-  /** A banner inside Imapio. With neither, only the tab's count shows. */
+  /** A banner inside Eigenpost. With neither, only the tab's count shows. */
   notifyBanner?: boolean
   notifyDetail?: NotifyDetail
   /** A shipped language code. Absent: the brand's language, else the browser's. */
   language?: string
+  calendarView?: CalendarView
+  calendarWeekStart?: CalendarWeekStart
 }
 
 export type PreferenceField = keyof KnownPreferences
@@ -83,6 +91,7 @@ export type PreferencesPatch = Record<string, unknown>
 export const WIDTH_BOUNDS = {
   sidebarWidth: { min: 192, max: 320 },
   listWidth: { min: 288, max: 640 },
+  sheetWidth: { min: 280, max: 480 },
 } as const
 
 export const MARK_READ_SECONDS = { min: 1, max: 60 } as const
@@ -97,6 +106,7 @@ export const DEFAULT_PREFERENCES = {
   clock: 'locale',
   sidebarWidth: 256,
   listWidth: 384,
+  sheetWidth: 320,
   textSize: 'default',
   senderPictures: true,
   previewLine: true,
@@ -124,11 +134,17 @@ export const DEFAULT_PREFERENCES = {
   notifyBanner: false,
   notifyDetail: 'full',
   language: '',
+  calendarView: 'week',
+  calendarWeekStart: 'monday',
 } as const satisfies Required<KnownPreferences>
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
 
-type Rule = 'boolean' | 'width' | 'seconds' | 'language' | readonly (string | number)[]
+/** Whole-number fields and their bounds (the contract's). */
+const RANGES = {
+} as const
+
+type Rule = 'boolean' | 'width' | 'seconds' | 'language' | 'range' | readonly (string | number)[]
 
 /** Each known field's rule (the contract's, same as the backend's). */
 const RULES: { [K in PreferenceField]-?: Rule } = {
@@ -137,6 +153,7 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   clock: ['locale', '12h', '24h'],
   sidebarWidth: 'width',
   listWidth: 'width',
+  sheetWidth: 'width',
   textSize: ['small', 'default', 'large'],
   senderPictures: 'boolean',
   previewLine: 'boolean',
@@ -164,23 +181,40 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   notifyBanner: 'boolean',
   notifyDetail: ['full', 'sender', 'none'],
   language: 'language',
+  calendarView: ['week', 'month'],
+  calendarWeekStart: ['monday', 'sunday', 'saturday'],
 }
 
-function isKnownField(key: string): key is PreferenceField {
+export function isKnownField(key: string): key is PreferenceField {
   return Object.hasOwn(RULES, key)
 }
 
-function isWidth(value: unknown, field: 'sidebarWidth' | 'listWidth'): value is number {
+type WidthField = keyof typeof WIDTH_BOUNDS
+
+function isWidthField(field: PreferenceField): field is WidthField {
+  return Object.hasOwn(WIDTH_BOUNDS, field)
+}
+
+function isWidth(value: unknown, field: WidthField): value is number {
   const { min, max } = WIDTH_BOUNDS[field]
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+}
+
+function isRangeField(field: PreferenceField): field is keyof typeof RANGES {
+  return Object.hasOwn(RANGES, field)
 }
 
 /** Whether `value` is valid for the known `field` (the contract's rules). */
 export function isValidPreference(field: PreferenceField, value: unknown): boolean {
   const rule = RULES[field]
   if (rule === 'boolean') return typeof value === 'boolean'
-  if (rule === 'width') return (field === 'sidebarWidth' || field === 'listWidth') && isWidth(value, field)
+  if (rule === 'width') return isWidthField(field) && isWidth(value, field)
   if (rule === 'language') return typeof value === 'string' && isShipped(value)
+  if (rule === 'range') {
+    if (!isRangeField(field)) return false
+    const { min, max } = RANGES[field]
+    return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+  }
   if (rule === 'seconds') {
     return typeof value === 'number' && Number.isInteger(value) && value >= MARK_READ_SECONDS.min && value <= MARK_READ_SECONDS.max
   }
@@ -233,6 +267,54 @@ export function notifyFoldersOf(prefs: Preferences, accountId: string): readonly
   return isValidNotifyFolders(value) ? value : DEFAULT_NOTIFY_FOLDERS
 }
 
+/** One field per account: the calendar new events go to. */
+export const CALENDAR_DEFAULT_PREFIX = 'calendarDefault:'
+/** One field per account: the calendars whose events don't show. */
+export const CALENDAR_HIDDEN_PREFIX = 'calendarHidden:'
+
+/** A per-account calendar field's name. */
+export type CalendarAccountField = `${typeof CALENDAR_DEFAULT_PREFIX}${string}` | `${typeof CALENDAR_HIDDEN_PREFIX}${string}`
+
+export function calendarDefaultKey(accountId: string): `${typeof CALENDAR_DEFAULT_PREFIX}${string}` {
+  return `${CALENDAR_DEFAULT_PREFIX}${accountId}`
+}
+
+export function calendarHiddenKey(accountId: string): `${typeof CALENDAR_HIDDEN_PREFIX}${string}` {
+  return `${CALENDAR_HIDDEN_PREFIX}${accountId}`
+}
+
+/** The contract's rule for a calendar id kept in preferences: up to 200 characters. */
+function isCalendarId(value: unknown): value is string {
+  return typeof value === 'string' && [...value].length <= 200
+}
+
+/** The contract's rule: a calendar id. */
+export function isValidCalendarDefault(value: unknown): value is string {
+  return isCalendarId(value)
+}
+
+/** The contract's rule: up to 100 calendar ids. */
+export function isValidCalendarHidden(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= 100 && value.every(isCalendarId)
+}
+
+/** Whether `value` is valid for a per-account calendar field. */
+export function isValidCalendarAccountField(field: CalendarAccountField, value: unknown): boolean {
+  return field.startsWith(CALENDAR_DEFAULT_PREFIX) ? isValidCalendarDefault(value) : isValidCalendarHidden(value)
+}
+
+/** The calendar id stored as `accountId`'s default, or `null`. Whether it still exists is the caller's to check. */
+export function calendarDefaultOf(prefs: Preferences, accountId: string): string | null {
+  const value = prefs[calendarDefaultKey(accountId)]
+  return isValidCalendarDefault(value) ? value : null
+}
+
+/** The calendar ids `accountId` hides; none when nothing is stored. */
+export function calendarHiddenOf(prefs: Preferences, accountId: string): readonly string[] {
+  const value = prefs[calendarHiddenKey(accountId)]
+  return isValidCalendarHidden(value) ? value : []
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -254,6 +336,8 @@ export function parsePreferences(doc: unknown): Preferences {
     if (isKnownField(key) && !isValidPreference(key, value) && !isKeptAsSent(key, value)) continue
     if (key.startsWith(FOLDER_ORDER_PREFIX) && !isValidFolderOrder(value)) continue
     if (key.startsWith(NOTIFY_FOLDERS_PREFIX) && !isValidNotifyFolders(value)) continue
+    if (key.startsWith(CALENDAR_DEFAULT_PREFIX) && !isValidCalendarDefault(value)) continue
+    if (key.startsWith(CALENDAR_HIDDEN_PREFIX) && !isValidCalendarHidden(value)) continue
     if (value === null || value === undefined) continue
     result[key] = value
   }
@@ -288,11 +372,11 @@ export function languageOf(prefs: Preferences): string | null {
 // --- This device's copy ----------------------------------------------------------
 
 /** Keep in sync with the pre-paint script, `frontend/public/theme-init.js`. */
-export const LOCAL_KEY = 'imapio-preferences'
+export const LOCAL_KEY = 'imapio-preferences' // Stored name, kept from before the rename.
 /** Before preferences, the theme lived alone here. Read once into the copy, then removed. */
-export const LEGACY_THEME_KEY = 'imapio-theme'
+export const LEGACY_THEME_KEY = 'imapio-theme' // Stored name, kept from before the rename.
 /** Fired in this tab after the copy is written (other tabs get `storage`). */
-export const PREFERENCES_EVENT = 'imapio:preferences-change'
+export const PREFERENCES_EVENT = 'eigenpost:preferences-change'
 
 /** `prefs`: the last known server document; `pending`: changes not yet saved, merged
  * over `prefs` when read; `owner`: the user id who made them, `null` when made signed
@@ -414,19 +498,19 @@ export function followSystemTheme(): () => void {
 
 // --- Density on <html> -------------------------------------------------------------
 
-/** Sets `data-density` on `<html>`; the `compact:` variant in `index.css` reads it. */
+/** Sets `data-density` on `<html>`; the `compact:` variant in the shared theme (`@eigenpost/ui` styles.css) reads it. */
 export function applyDensity(density: Density): void {
   document.documentElement.dataset.density = density
 }
 
 // --- Text size, contrast and motion on <html> ---------------------
 
-/** Sets `data-text-size` on `<html>`; `index.css` scales the root font size from it. */
+/** Sets `data-text-size` on `<html>`; the shared theme scales the root font size from it. */
 export function applyTextSize(textSize: TextSize): void {
   document.documentElement.dataset.textSize = textSize
 }
 
-/** Sets `data-contrast` on `<html>`; `index.css` raises the muted and border tokens for `high`. */
+/** Sets `data-contrast` on `<html>`; the shared theme raises the muted and border tokens for `high`. */
 export function applyContrast(contrast: Contrast): void {
   document.documentElement.dataset.contrast = contrast
 }

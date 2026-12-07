@@ -1,8 +1,8 @@
-# Imapio REST API
+# Eigenpost REST API
 
 The webmail's frontend talks to its backend only through the API described here. The mail servers stay the
 source of truth: almost every mail route is a live IMAP, SMTP or ManageSieve operation on the account's own
-server, and the backend keeps only Imapio's users, sessions, encrypted account credentials and a few
+server, and the backend keeps only Eigenpost's users, sessions, encrypted account credentials and a few
 per-person settings.
 
 Every route lives under `/api/v1` unless noted. A handful of page-level routes outside it (the brand script,
@@ -19,12 +19,18 @@ the app manifest, icons) are in [pages-and-branding.md](pages-and-branding.md).
 | [compose-and-drafts.md](compose-and-drafts.md) | Sending, drafts, replies and forwards, inline pictures, kept attachments, signatures, address suggestions |
 | [scheduled-send.md](scheduled-send.md) | Messages sent later |
 | [contacts.md](contacts.md) | The address book |
+| [calendar.md](calendar.md) | Calendars and events on the account's CalDAV server, and the invitations mail carries |
 | [filters-and-auto-reply.md](filters-and-auto-reply.md) | Sieve scripts, filter rules, auto-reply |
 | [live-and-notifications.md](live-and-notifications.md) | The folder event stream, server state, the new-mail stream, Web Push |
 | [preferences.md](preferences.md) | The preferences document, its fields, languages |
 | [pages-and-branding.md](pages-and-branding.md) | Brand script and object, the installable app, the page security policy, browser storage, the local mail cache |
 | [assistants.md](assistants.md) | Assistant connections in Settings, and signing in from a web assistant |
 | [mcp.md](mcp.md) | The MCP endpoint assistants call: its tools, results, refusals and limits |
+| [administration.md](administration.md) | The administrators' dashboard: domains, mailboxes, addresses, aliases, brands and Google and Microsoft set-up on the bundled mail server |
+| [access.md](access.md) | Who may sign in and who may be added: one set of rules over own domains, outside services, addresses and everything else |
+| [external-accounts.md](external-accounts.md) | Mail services outside the install (Google, Microsoft, Yahoo and others): which may sign in where, and which may be added |
+| [setup-and-settings.md](setup-and-settings.md) | Setup in the browser on first start, the settings that replace the operator file, and keys |
+| [moving-in.md](moving-in.md) | Copying another IMAP server's mailboxes, contacts and passwords into the bundled mail server |
 | [server-config.md](server-config.md) | The operator settings that change what the API answers, with their test vectors |
 | [errors.md](errors.md) | Every error code, its status and its fixed message |
 
@@ -36,9 +42,10 @@ what each side's tests run. Change a rule by changing its vectors first.
 
 ## Authentication and sessions
 
-Imapio uses two credentials:
+Eigenpost uses two credentials:
 
-- **The session cookie** `imapio_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` behind HTTPS). It is
+- **The session cookie** `imapio_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` behind HTTPS), a
+  stored name kept from before the rename so nobody is signed out. It is
   set by a successful `POST /api/v1/auth/login`, `POST /api/v1/auth/login/2fa` or
   `POST /api/v1/auth/invitations/accept`, and cleared by `POST /api/v1/auth/logout`. On its own it authorizes
   only `GET /api/v1/auth/session`.
@@ -51,7 +58,7 @@ as long as the cookie is valid. There is no separate refresh endpoint.
 
 A missing, malformed, expired or invalid token is `401 unauthenticated`, and it is the only code a client
 should answer by refreshing its token. `409 reauth_required` means the *mail server* refused the stored
-password; the Imapio session is fine (see [accounts.md](accounts.md#a-mail-password-changed-elsewhere)).
+password; the Eigenpost session is fine (see [accounts.md](accounts.md#a-mail-password-changed-elsewhere)).
 
 Routes that are open without either credential: `POST /api/v1/auth/login`, `POST /api/v1/auth/login/2fa`,
 `POST /api/v1/auth/logout`, `GET /api/v1/auth/options`, `POST /api/v1/auth/password/forgot`,
@@ -70,7 +77,7 @@ doesn't exist and one that belongs to someone else both answer `404 not_found`, 
 ids exist.
 
 Preferences, signatures, trusted senders, contacts, push devices and notifications belong to the signed-in
-Imapio user, not to one mail account.
+Eigenpost user, not to one mail account.
 
 ## Requests and responses
 

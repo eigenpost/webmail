@@ -10,9 +10,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import type { Folder } from '@/lib/api-types'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
+import type { Folder } from '@eigenpost/api/types'
 import { useT } from '@/i18n'
 import { displayFolderName } from './helpers'
 

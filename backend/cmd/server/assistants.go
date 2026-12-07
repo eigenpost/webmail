@@ -8,23 +8,28 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/mcp"
-	"github.com/imapio/webmail/backend/internal/oauth"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/mcp"
+	"github.com/eigenpost/webmail/backend/internal/oauth"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // assistantDeps is what the assistant routes need from the rest of the server.
 type assistantDeps struct {
-	mux         *http.ServeMux
-	operator    *config.Config
-	service     auth.Service
-	store       auth.Store
-	dbPool      *pgxpool.Pool
-	requireUser func(http.Handler) http.Handler
-	resolve     mcp.Resolver
+	mux      *http.ServeMux
+	operator *config.Config
+	// brandFor is the brand of the person signing in with an address: theirs,
+	// else their domain's, from the brands in the admin app.
+	brandFor func(address string) *config.Brand
+	// brandForHost is the brand of the address at a host, from the same store.
+	brandForHost func(host string) *config.Brand
+	service      auth.Service
+	store        auth.Store
+	dbPool       *pgxpool.Pool
+	requireUser  func(http.Handler) http.Handler
+	resolve      mcp.Resolver
 	// draftLocks are the app's draft endpoints' locks, so an assistant's
 	// update and an autosave of the same draft don't interleave.
 	draftLocks *api.AccountLocks
@@ -54,7 +59,7 @@ func mountAssistants(d assistantDeps) error {
 
 	// A draft's attribution and forward lines are worded as the person's
 	// notifications are.
-	preferences := pushPreferences(d.store, d.operator)
+	preferences := pushPreferences(d.store, d.brandFor)
 	tools, err := mcp.NewHandler(mcp.Options{
 		Assistants: assistants,
 		People:     d.service,
@@ -78,12 +83,14 @@ func mountAssistants(d assistantDeps) error {
 	signIn, err := oauth.New(oauth.Options{
 		// Only a configured address counts here: the issuer must be the very origin the assistant
 		// connected to, so a host with no webmail of its own has no sign-in.
-		Site:        webmailAtRequestHost(d.operator),
-		Config:      d.operator,
-		Connections: assistants,
-		People:      d.service,
-		Clients:     oauth.NewPostgresClients(d.dbPool),
-		User:        api.UserFromContext,
+		Site:   webmailAtRequestHost(d.operator),
+		Config: d.operator,
+		// The same brands as every other page.
+		BrandForHost: d.brandForHost,
+		Connections:  assistants,
+		People:       d.service,
+		Clients:      oauth.NewPostgresClients(d.dbPool),
+		User:         api.UserFromContext,
 		ClientIP: func(r *http.Request) netip.Addr {
 			return api.ClientIP(r, d.operator.TrustedProxies())
 		},

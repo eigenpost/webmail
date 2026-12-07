@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// Preferences is one Imapio User's display choices: field name -> JSON
+// Preferences is one Eigenpost User's display choices: field name -> JSON
 // value. Known fields hold valid values
 // in their canonical encoding; any other field is kept as sent, so an older
 // app never erases a newer app's choice. A field is either present or
@@ -57,6 +57,13 @@ var preferenceRules = map[string]preferenceRule{
 	"clock":        oneOf("locale", "12h", "24h"),
 	"sidebarWidth": wholeNumberIn(192, 320),
 	"listWidth":    wholeNumberIn(288, 640),
+	"sheetWidth":   wholeNumberIn(280, 480),
+	// The expanded calendar page's view.
+	"calendarView": oneOf("week", "month"),
+	// The day the calendar's week starts; locale takes it from the language.
+	"calendarWeekStart": oneOf("monday", "sunday", "saturday"),
+	// A new event's reminder in minutes before it; -1 is none, so that a person who wants
+	// none isn't given the default again.
 
 	"textSize":           oneOf("small", "default", "large"),
 	"senderPictures":     jsonBoolean(),
@@ -103,6 +110,14 @@ const folderOrderPrefix = "folderOrder:"
 // Inbox alone; an empty array means none.
 const NotifyFoldersPrefix = "notifyFolders:"
 
+// calendarDefaultPrefix starts one field per mail account, its id after the colon: the
+// calendar its new events go to.
+const calendarDefaultPrefix = "calendarDefault:"
+
+// calendarHiddenPrefix starts one field per mail account, its id after the colon: the
+// calendars whose events don't show.
+const calendarHiddenPrefix = "calendarHidden:"
+
 // ruleFor is field's rule: a known field's, or the folder list rule for any
 // field starting folderOrderPrefix or NotifyFoldersPrefix.
 func ruleFor(field string) (preferenceRule, bool) {
@@ -114,6 +129,12 @@ func ruleFor(field string) (preferenceRule, bool) {
 	}
 	if strings.HasPrefix(field, NotifyFoldersPrefix) && len(field) > len(NotifyFoldersPrefix) {
 		return folderNames(100, 1000), true
+	}
+	if strings.HasPrefix(field, calendarDefaultPrefix) && len(field) > len(calendarDefaultPrefix) {
+		return stringUpTo(200), true
+	}
+	if strings.HasPrefix(field, calendarHiddenPrefix) && len(field) > len(calendarHiddenPrefix) {
+		return stringsUpTo(100, 200), true
 	}
 	return nil, false
 }
@@ -171,6 +192,30 @@ func stringUpTo(longest int) preferenceRule {
 			return nil, reason
 		}
 		return json.Marshal(s)
+	}
+}
+
+// stringsUpTo accepts an array of at most most strings, each of at most longest characters.
+func stringsUpTo(most, longest int) preferenceRule {
+	return func(raw json.RawMessage) (json.RawMessage, error) {
+		reason := fmt.Errorf("must be a list of up to %d strings of up to %d characters", most, longest)
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) == 0 || trimmed[0] != '[' {
+			return nil, reason
+		}
+		// Pointers tell a null in the list, which isn't a string, from "".
+		var items []*string
+		if err := json.Unmarshal(trimmed, &items); err != nil || len(items) > most {
+			return nil, reason
+		}
+		list := make([]string, 0, len(items))
+		for _, s := range items {
+			if s == nil || utf8.RuneCountInString(*s) > longest {
+				return nil, reason
+			}
+			list = append(list, *s)
+		}
+		return json.Marshal(list)
 	}
 }
 

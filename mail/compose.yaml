@@ -51,15 +51,41 @@ services:
       interval: 2s
       retries: 60
 
+  # mox, the mail server Eigenpost's own install bundles: its admin interface for the dashboard, admin password
+  # moxadmin, a mailbox mox@localhost / moxmoxmox. A new server every start. Published on loopback only, to
+  # look at its own admin pages in the browser. ManageSieve on mox:4190, plain like its IMAP, for filters and
+  # the auto-reply; mail delivered to it on mox:1025 runs them.
+  mox:
+    # Eigenpost's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
+    image: ${EIGENPOST_MOX_IMAGE:-eigenpost-mox:sieve}
+    # The image already has /mox, and localserve wants a folder that doesn't exist yet. mox answers its admin
+    # interface only to its own host name (or localhost or an IP), so it is named after the service the
+    # backend calls it by.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mox localserve -dir /mox/localserve -ip 0.0.0.0 -initonly &&
+        sed -i 's/^Hostname: localhost$$/Hostname: mox/' /mox/localserve/mox.conf &&
+        sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\t\tNoRequireSTARTTLS: true\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
+        exec mox localserve -dir /mox/localserve
+    tmpfs: [/mox]
+    ports:
+      - "127.0.0.1:1080:1080"
+    networks: [imapio]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:1080/admin/"]
+      interval: 2s
+      retries: 30
+
   # Sample folders and mail (`make seed`); idempotent.
   seed:
     profiles: [tools]
-    image: imapio-go
+    image: eigenpost-go
     build:
       context: ../docker
       dockerfile: go.Dockerfile
     environment:
-      IMAPIO_SEED_IMAP_HOST: greenmail
+      EIGENPOST_SEED_IMAP_HOST: greenmail
     volumes:
       - ../backend:/src
       - go-mod:/go/pkg/mod

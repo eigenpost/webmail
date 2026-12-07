@@ -3,7 +3,7 @@
  * "last"): `localStorage["imapio-last-folder"]` maps account id → folder name. Storage
  * is guarded: blocked or malformed storage reads as nothing remembered.
  */
-const STORAGE_KEY = 'imapio-last-folder'
+const STORAGE_KEY = 'imapio-last-folder' // Stored name, kept from before the rename.
 
 function readAll(): Record<string, string> {
   try {

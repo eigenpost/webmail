@@ -7,7 +7,7 @@
  */
 
 /** The class the compose editor gives its signature block. */
-export const SIGNATURE_CLASS = 'imapio-signature'
+export const SIGNATURE_CLASS = 'imapio-signature' // Stored name, kept from before the rename.
 
 const SKIPPED = new Set(['head', 'style', 'script', 'title', 'template', 'noscript'])
 const BLOCKS = new Set([

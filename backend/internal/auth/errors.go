@@ -26,6 +26,26 @@ func (e *ErrTwoFactorRequired) Error() string {
 	return "auth: two-factor authentication required"
 }
 
+// ErrProviderAccount means the account signs in through Google or
+// Microsoft, so it has no password to set.
+var ErrProviderAccount = fmt.Errorf("auth: the account signs in through its provider and has no password")
+
+// ErrNoPassword means the User signs in through Google or Microsoft and has
+// no Eigenpost password to change, reset or recover.
+var ErrNoPassword = fmt.Errorf("auth: the user signs in through a provider and has no password")
+
+// ErrAccountExists means the person already has an account for the address
+// they tried to add.
+var ErrAccountExists = fmt.Errorf("auth: the user already has an account for this address")
+
+// ErrAccountMismatch means a provider sign-in meant to renew or switch an
+// account signed in as another address, or at another provider.
+var ErrAccountMismatch = fmt.Errorf("auth: the provider sign-in is not for this account")
+
+// ErrProviderGrantNeeded means the provider gave no refresh token where one
+// has to be stored; asking again with consent gets one.
+var ErrProviderGrantNeeded = fmt.Errorf("auth: the provider gave no grant to store")
+
 // ErrPrimaryAccountImmutable is returned by RemoveAccount when accountID is
 // the caller's primary Mail Account. Unconditional -- there is no
 // force/override path.
@@ -60,6 +80,10 @@ func (e *SignatureFieldError) Unwrap() error { return ErrSignatureNotFound }
 // administrator role.
 var ErrNotAdministrator = fmt.Errorf("auth: caller is not an administrator")
 
+// ErrLastAdministrator means a change would leave nobody with the
+// administrator role, so nothing changed.
+var ErrLastAdministrator = fmt.Errorf("auth: the last administrator")
+
 // ErrUnauthenticated is returned by CurrentUser (and, by extension, any
 // caller resolving a session) when token does not map to a live, unexpired
 // Session row. Missing and
@@ -67,10 +91,10 @@ var ErrNotAdministrator = fmt.Errorf("auth: caller is not an administrator")
 var ErrUnauthenticated = fmt.Errorf("auth: unauthenticated")
 
 // ErrSignInRefused is CurrentUser's answer for a live Session whose User the
-// sign-in lists no longer allow; the User's Sessions are
+// access rules no longer let sign in; the User's Sessions are
 // already deleted. It wraps ErrUnauthenticated, so callers that only know
 // "not logged in" treat it the same.
-var ErrSignInRefused = fmt.Errorf("%w: refused by the sign-in lists", ErrUnauthenticated)
+var ErrSignInRefused = fmt.Errorf("%w: refused by the access rules", ErrUnauthenticated)
 
 // ErrInvalidAccount is returned by AddAccount/UpdateCredentials when cfg's
 // live pre-flight connectivity check fails for any of its configured
@@ -158,9 +182,22 @@ func (e *ErrTooManyAttempts) Error() string {
 }
 
 // ErrAccountNotAllowed is returned by AddAccount and AddAccountByAddress
-// when the add-account lists refuse the mailbox. Nothing was
+// when the access rules refuse the mailbox, by a rule other than an outside
+// service's. Nothing was
 // looked up or dialled.
-var ErrAccountNotAllowed = fmt.Errorf("auth: the add-account lists do not allow the mailbox")
+var ErrAccountNotAllowed = fmt.Errorf("auth: the access rules do not allow adding the mailbox")
+
+// ErrExternalAccountOff is returned by AddAccount and AddAccountByAddress
+// when the mailbox is at an outside mail service an administrator turned
+// off for adding. Nothing was looked up (but the service's MX) or dialled.
+type ErrExternalAccountOff struct {
+	// Service names the outside service, such as "yahoo".
+	Service string
+}
+
+func (e *ErrExternalAccountOff) Error() string {
+	return "auth: accounts at " + e.Service + " may not be added"
+}
 
 // ErrDiscoveryFailed is returned by AddAccountByAddress when no servers were
 // found for the address: the client asks for them instead.

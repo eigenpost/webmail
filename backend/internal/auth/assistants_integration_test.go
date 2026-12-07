@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // assistantUser makes a user with a primary and a second account on the real

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // languageConfig has an address with a brand language (example.org, Arabic),
@@ -17,7 +17,7 @@ import (
 // brand at all.
 func languageConfig(t *testing.T) *config.Config {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "imapio.yaml")
+	path := filepath.Join(t.TempDir(), "eigenpost.yaml")
 	yaml := `
 servers:
   - domains: ["example.org"]
@@ -48,10 +48,10 @@ servers:
 func TestBrandScriptHostLanguage(t *testing.T) {
 	h := Handler(languageConfig(t), "")
 	for _, tc := range []struct{ host, want string }{
-		{"mail.example.org", `window.imapioHostLanguage="ar";`},
-		{"mail.example.net", "window.imapioHostLanguage=null;"},
-		{"mail.example.com", "window.imapioHostLanguage=null;"},
-		{"unknown.example.com", "window.imapioHostLanguage=null;"},
+		{"mail.example.org", `window.eigenpostHostLanguage="ar";`},
+		{"mail.example.net", "window.eigenpostHostLanguage=null;"},
+		{"mail.example.com", "window.eigenpostHostLanguage=null;"},
+		{"unknown.example.com", "window.eigenpostHostLanguage=null;"},
 	} {
 		body := get(h, tc.host, "/brand.js").Body.String()
 		// The language line comes first, so the page's language is set

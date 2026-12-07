@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 func testConfig(t *testing.T) *config.Config {
@@ -20,7 +20,7 @@ func testConfig(t *testing.T) *config.Config {
 	if err := os.WriteFile(filepath.Join(dir, "logo.svg"), []byte(logo), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "imapio.yaml")
+	path := filepath.Join(dir, "eigenpost.yaml")
 	yaml := `
 servers:
   - domains: ["example.org"]
@@ -61,7 +61,7 @@ func TestBrandScript(t *testing.T) {
 		t.Errorf("Cache-Control = %q", got)
 	}
 	other := get(h, "mail.example.net", "/brand.js").Body.String()
-	if !strings.Contains(other, "window.imapioHostBrand=null;") || strings.Contains(other, "Example") {
+	if !strings.Contains(other, "window.eigenpostHostBrand=null;") || strings.Contains(other, "Example") {
 		t.Errorf("other host learned something: %s", other)
 	}
 }
@@ -102,6 +102,9 @@ type pageResult struct {
 	Brand  *struct{ Name string } `json:"brand"`
 	Title  string                 `json:"title"`
 	Stored *string                `json:"stored"`
+	// Icon is the tab icon's address, and CSS the brand's style sheet.
+	Icon string `json:"icon"`
+	CSS  string `json:"css"`
 }
 
 // harness stands in for the few browser objects the script touches, then
@@ -115,16 +118,18 @@ globalThis.localStorage = {
   setItem: (k, v) => store.set(k, String(v)),
   removeItem: k => store.delete(k),
 };
+const link = {type: 'image/svg+xml', href: '/favicon.svg'};
+let css = '';
 globalThis.document = {
   title: '',
   documentElement: {},
-  head: {appendChild() {}},
+  head: {appendChild(e) { css = e.textContent; }},
   getElementById: () => null,
   createElement: () => ({}),
-  querySelector: () => null,
+  querySelector: () => link,
 };
 require('vm').runInThisContext(require('fs').readFileSync(process.argv[2], 'utf8'));
-console.log(JSON.stringify({brand: window.imapioBrand, title: document.title, stored: store.has('imapio-brand') ? store.get('imapio-brand') : null}));
+console.log(JSON.stringify({brand: window.eigenpostBrand, title: document.title, stored: store.has('imapio-brand') ? store.get('imapio-brand') : null, icon: link.href, css}));
 `
 
 // runBrandScript runs the script served at host in Node, with stored as the
@@ -133,7 +138,7 @@ func runBrandScript(t *testing.T, h http.Handler, host, stored string) pageResul
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("node is not installed; the script's text is checked by TestBrandScriptPrefersTheHost")
+		t.Skip("node is not installed; the script's text is checked by TestBrandScriptPrefersStored")
 	}
 	dir := t.TempDir()
 	script := filepath.Join(dir, "brand.js")
@@ -160,12 +165,13 @@ func runBrandScript(t *testing.T, h http.Handler, host, stored string) pageResul
 	return res
 }
 
-// TestBrandScriptPrefersTheHost: the script consults the brand stored by an
-// earlier sign-in only when the address has no brand of its own.
-func TestBrandScriptPrefersTheHost(t *testing.T) {
+// TestBrandScriptPrefersStored: the brand an earlier sign-in at this address
+// stored is the person's, more specific than the address's, so the script
+// reads it first and falls back on the address's brand.
+func TestBrandScriptPrefersStored(t *testing.T) {
 	body := get(Handler(testConfig(t), ""), "mail.example.org", "/brand.js").Body.String()
-	if !strings.Contains(body, "if(b==null)try{var k=localStorage.getItem('imapio-brand')") {
-		t.Errorf("the stored brand is read even when the address has one:\n%s", body)
+	if !strings.Contains(body, "localStorage.getItem('imapio-brand')") || !strings.Contains(body, "if(b==null)b=window.eigenpostHostBrand;") {
+		t.Errorf("the stored brand isn't read before the address's:\n%s", body)
 	}
 	if strings.Contains(body, "setItem") || strings.Contains(body, "removeItem") {
 		t.Errorf("the script changes what the browser keeps; only signing in does:\n%s", body)
@@ -173,8 +179,8 @@ func TestBrandScriptPrefersTheHost(t *testing.T) {
 }
 
 // TestBrandScriptVectors runs the served script for the rows where no one has
-// signed in yet: the address's brand wins, and only an unbranded address shows
-// what an earlier sign-in stored. The script never changes what is stored.
+// signed in yet: what an earlier sign-in stored shows, else the address's
+// brand, else the default. The script never changes what is stored.
 func TestBrandScriptVectors(t *testing.T) {
 	h := Handler(testConfig(t), "")
 	const other = `{"name":"Other Co"}`
@@ -183,7 +189,8 @@ func TestBrandScriptVectors(t *testing.T) {
 		want               string // brand name shown, "" for the default look
 	}{
 		{name: "branded address, nothing stored", host: "mail.example.org", want: "Example </script> Co"},
-		{name: "branded address, another brand stored", host: "mail.example.org", stored: other, want: "Example </script> Co"},
+		{name: "branded address, another brand stored", host: "mail.example.org", stored: other, want: "Other Co"},
+		{name: "branded address, unreadable brand stored", host: "mail.example.org", stored: "{not json", want: "Example </script> Co"},
 		{name: "unbranded address, nothing stored", host: "mail.example.net"},
 		{name: "unbranded address, a brand stored", host: "mail.example.net", stored: other, want: "Other Co"},
 		{name: "unbranded address, unreadable brand stored", host: "mail.example.net", stored: "{not json"},
@@ -191,7 +198,7 @@ func TestBrandScriptVectors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			res := runBrandScript(t, h, tc.host, tc.stored)
 			switch {
-			case tc.want == "" && (res.Brand != nil || res.Title != "Imapio"):
+			case tc.want == "" && (res.Brand != nil || res.Title != "Eigenpost"):
 				t.Errorf("shown %+v, title %q; want the default look", res.Brand, res.Title)
 			case tc.want != "" && (res.Brand == nil || res.Brand.Name != tc.want || res.Title != tc.want):
 				t.Errorf("shown %+v, title %q; want %q", res.Brand, res.Title, tc.want)
@@ -202,6 +209,63 @@ func TestBrandScriptVectors(t *testing.T) {
 			}
 			if stored != tc.stored {
 				t.Errorf("stored %q, want it unchanged (%q)", stored, tc.stored)
+			}
+		})
+	}
+}
+
+// TestBrandScriptTabIcon: the tab shows the brand's favicon, else its app
+// icon, else Eigenpost's; never the wide logo. Each mode's surfaces go under that
+// mode's selector.
+func TestBrandScriptTabIcon(t *testing.T) {
+	h := Handler(testConfig(t), "")
+	for _, tc := range []struct {
+		name, host, stored, want string
+	}{
+		{name: "a logo but no favicon or icon", host: "mail.example.org", want: "/favicon.svg"},
+		{name: "no brand", host: "mail.example.net", want: "/favicon.svg"},
+		{name: "an icon", host: "mail.example.net", stored: `{"name":"A","logoUrl":"/brand/logo/1","iconUrl":"/brand/icon/2"}`, want: "/brand/icon/2"},
+		{name: "a favicon and an icon", host: "mail.example.net", stored: `{"name":"A","logoUrl":"/brand/logo/1","iconUrl":"/brand/icon/2","faviconUrl":"/brand/favicon/3"}`, want: "/brand/favicon/3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := runBrandScript(t, h, tc.host, tc.stored).Icon; got != tc.want {
+				t.Errorf("tab icon %q, want %q", got, tc.want)
+			}
+		})
+	}
+	res := runBrandScript(t, h, "mail.example.net", `{"name":"A","light":{"brand":"#0a66c2","foreground":"#ffffff","text":"#0a66c2"},"surfacesLight":{"background":"#fbfaf7","card":"#ffffff"},"surfaces":{"background":"#030303"}}`)
+	light, dark, _ := strings.Cut(res.CSS, ".dark.dark{")
+	if !strings.Contains(light, ":root:not(.dark){") || !strings.Contains(light, "--background:#fbfaf7;") || !strings.Contains(light, "--card:#ffffff;") || !strings.Contains(light, "--brand:#0a66c2;") {
+		t.Errorf("light block: %s", light)
+	}
+	if !strings.Contains(dark, "--background:#030303;") || strings.Contains(dark, "#fbfaf7") {
+		t.Errorf("dark block: %s", dark)
+	}
+	if strings.Contains(res.CSS, "--logo-background") {
+		t.Errorf("a plate is drawn behind the logo with none set: %s", res.CSS)
+	}
+}
+
+// TestBrandScriptLogoBackground: each mode's logo plate goes under that mode's
+// selector as --logo-background, and a mode without one gets none.
+func TestBrandScriptLogoBackground(t *testing.T) {
+	h := Handler(testConfig(t), "")
+	for _, tc := range []struct {
+		name, stored, light, dark string // the plate in each block, "" for none
+	}{
+		{name: "both modes", stored: `{"name":"A","surfacesLight":{"logoBackground":"#1d2b3a"},"surfaces":{"logoBackground":"#f4f1ea"}}`, light: "#1d2b3a", dark: "#f4f1ea"},
+		{name: "light only, which dark falls back to", stored: `{"name":"A","surfacesLight":{"background":"#fbfaf7","logoBackground":"#1d2b3a"},"surfaces":{"background":"#030303"}}`, light: "#1d2b3a", dark: "#1d2b3a"},
+		{name: "dark only", stored: `{"name":"A","surfaces":{"logoBackground":"#f4f1ea"}}`, dark: "#f4f1ea"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			css := runBrandScript(t, h, "mail.example.net", tc.stored).CSS
+			before, dark, _ := strings.Cut(css, ".dark.dark{")
+			_, light, _ := strings.Cut(before, ":root:not(.dark){")
+			for _, block := range []struct{ name, css, want string }{{"light", light, tc.light}, {"dark", dark, tc.dark}} {
+				has := strings.Contains(block.css, "--logo-background:")
+				if block.want == "" && has || block.want != "" && !strings.Contains(block.css, "--logo-background:"+block.want+";") {
+					t.Errorf("%s block %q, want plate %q", block.name, block.css, block.want)
+				}
 			}
 		})
 	}

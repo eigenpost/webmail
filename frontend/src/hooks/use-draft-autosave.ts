@@ -16,7 +16,7 @@ import {
   saveDraft,
   type OutgoingComposeMessage,
 } from '@/lib/api'
-import type { DraftAttachment } from '@/lib/api-types'
+import type { DraftAttachment } from '@eigenpost/api/types'
 
 export type DraftSaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'failed'
 

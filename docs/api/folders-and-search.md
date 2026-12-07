@@ -15,9 +15,9 @@ Lists the folders live from the server.
 ```json
 {
   "folders": [
-    {"name": "INBOX", "delimiter": "/", "attributes": ["\\HasNoChildren", "\\Subscribed"], "uidValidity": 12345, "exists": 42, "unseen": 3, "uidNext": 5088}
+    {"name": "INBOX", "delimiter": "/", "attributes": ["\\HasNoChildren", "\\Subscribed"], "uidValidity": 12345, "exists": 42, "unseen": 3, "uidNext": 5088, "keywords": true}
   ],
-  "specialFolders": {"trash": "Trash", "archive": null},
+  "specialFolders": {"trash": "Trash", "archive": null, "rejects": null, "reports": []},
   "subscriptionKnown": true
 }
 ```
@@ -28,6 +28,16 @@ Lists the folders live from the server.
 - `specialFolders.trash` and `specialFolders.archive` are the folders those actions use, resolved from SPECIAL-USE
   or, failing that, by name; `null` when nothing matches. The client shows or offers to make the folder from this,
   rather than resolving roles itself.
+- `keywords` is `true` when the server lets keywords be stored on the folder's messages (its PERMANENTFLAGS has
+  `\*`). Mute needs it ([conversations.md](conversations.md#mute)).
+- `specialFolders.rejects` is, on the bundled mail server only, the folder that server sets refused mail aside in
+  (its account's Rejects mailbox), once it exists; `null` elsewhere. It is treated like the junk-role folder: it
+  counts toward no unread total and is never notified, and `not_spam` moves its mail to INBOX. When the account keeps
+  no copies (`keepRefused` off, [accounts.md](accounts.md#junk-settings)), a folder named `Rejects` still answers
+  here while it exists, so its last copies stay reachable.
+- `specialFolders.reports` lists, on the bundled mail server only, the folders where that server files the DMARC
+  and TLS reports other servers send about a domain, when this account receives them; `[]` elsewhere. They count
+  toward no unread total, are never notified, and come after the person's own folders.
 - `subscriptionKnown` is `true` when the server reported subscription state (`LIST RETURN SUBSCRIBED`). When it is
   `false`, `\Subscribed` is never present and its absence doesn't mean "not subscribed".
 

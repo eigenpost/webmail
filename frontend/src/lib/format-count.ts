@@ -1,5 +1,5 @@
 import { t } from '@/i18n'
-import { formatLocale } from '@/lib/format-date'
+import { formatLocale } from '@eigenpost/i18n/format-date'
 
 /** One per locale; built on first use, because the language can change while the page is open. */
 const formats = new Map<string, Intl.NumberFormat>()

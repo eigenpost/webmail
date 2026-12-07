@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useOffline } from '@/context/connection-context'
 import { listSignatures } from '@/lib/api'
-import type { Signature } from '@/lib/api-types'
+import type { Signature } from '@eigenpost/api/types'
 
 export interface UseSignaturesResult {
   /** `null` until the first load (or when it failed). */

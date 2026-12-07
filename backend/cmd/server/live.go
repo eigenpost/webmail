@@ -3,23 +3,22 @@ package main
 import (
 	"context"
 
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/live"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // liveWatchResolver reads an account's current IMAP settings from the
 // store for a restarting live watch, which has no request to read them
 // from.
-func liveWatchResolver(lookup func(ctx context.Context, userID, accountID string) (auth.MailAccount, error), keyring *secrets.Keyring, dialFor auth.DialPolicy) live.Resolver {
+func liveWatchResolver(lookup func(ctx context.Context, userID, accountID string) (auth.MailAccount, error), creds mailCredentials, dialFor auth.DialPolicy) live.Resolver {
 	return func(ctx context.Context, userID, accountID string) (imap.SessionConfig, error) {
 		account, err := lookup(ctx, userID, accountID)
 		if err != nil {
 			return imap.SessionConfig{}, err
 		}
-		return imapSessionConfig(keyring, dialFor, account)
+		return imapSessionConfig(creds, dialFor, account)
 	}
 }
 
@@ -28,7 +27,7 @@ func liveWatchResolver(lookup func(ctx context.Context, userID, accountID string
 // notified folders, and the person's own addresses. resume, when set, says
 // where a user's notifier should resume (push keeps that for the people it
 // watches); nil starts every notifier fresh.
-func notifySource(service auth.Service, store auth.Store, keyring *secrets.Keyring, dialFor auth.DialPolicy, resume func(userID string) map[string]map[string]live.FolderPosition) live.NotifySource {
+func notifySource(service auth.Service, store auth.Store, creds mailCredentials, dialFor auth.DialPolicy, resume func(userID string) map[string]map[string]live.FolderPosition) live.NotifySource {
 	return func(ctx context.Context, userID string) (live.NotifyChoices, error) {
 		prefs, _, err := store.GetPreferences(ctx, userID)
 		if err != nil {
@@ -59,7 +58,7 @@ func notifySource(service auth.Service, store auth.Store, keyring *secrets.Keyri
 			if err != nil {
 				return live.NotifyChoices{}, err
 			}
-			cfg, err := imapSessionConfig(keyring, dialFor, account)
+			cfg, err := imapSessionConfig(creds, dialFor, account)
 			if err != nil {
 				return live.NotifyChoices{}, err
 			}

@@ -4,7 +4,7 @@
  */
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PushKey } from '@/lib/api-types'
+import type { PushKey } from '@eigenpost/api/types'
 
 const api = vi.hoisted(() => ({
   getPushKey: vi.fn<() => Promise<PushKey>>(),
@@ -149,12 +149,12 @@ describe('usePushDevice', () => {
       [
         'an iPhone in a Safari tab',
         () => setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Version/17.4 Mobile/15E148 Safari/604.1'),
-        'Add Imapio to your home screen first',
+        'Add Eigenpost to your home screen first',
       ],
       [
         'an iPad asking for desktop pages',
         () => setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.4 Safari/605.1.15', 5),
-        'Add Imapio to your home screen first',
+        'Add Eigenpost to your home screen first',
       ],
       ['a build without the worker', () => vi.stubEnv('PROD', false), 'Not offered here'],
       ['the permission denied', () => (permission = 'denied'), 'Blocked in browser settings'],

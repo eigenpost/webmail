@@ -9,17 +9,18 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { PlusIcon, XIcon } from 'lucide-react'
 import { ChoiceGroup } from '@/components/preference-choice-group'
-import { UnavailableIf } from '@/components/unavailable'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
 import { useOfflineReason } from '@/context/connection-context'
 import { useFolders } from '@/hooks/use-folders'
 import { useT, type TranslationKey } from '@/i18n'
 import { ApiError } from '@/lib/api'
+import { folderRole } from '@/lib/folder-role'
 import type {
   Action,
   ActionType,
@@ -29,7 +30,7 @@ import type {
   FilterExtensions,
   Folder,
   Rule,
-} from '@/lib/api-types'
+} from '@eigenpost/api/types'
 import {
   ACTION_LABELS,
   ACTION_TYPES,
@@ -93,10 +94,13 @@ export function FilterRuleDialog({
   )
 }
 
-/** Folders mail can be filed into: not the ones that only hold other folders. */
+/** Folders mail can be filed into: not the ones that only hold other folders, nor Rejects, which
+ * only the server files into (it shows as Refused inside Spam). */
 function fileableFolders(folders: Folder[] | null): Folder[] {
   return (folders ?? []).filter(
-    (folder) => !folder.attributes.some((attr) => /^\\(noselect|nonexistent)$/i.test(attr)),
+    (folder) =>
+      !folder.attributes.some((attr) => /^\\(noselect|nonexistent)$/i.test(attr)) &&
+      folderRole(folder.name, folder.attributes) !== 'rejects',
   )
 }
 

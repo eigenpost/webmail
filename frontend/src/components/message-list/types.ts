@@ -1,6 +1,6 @@
 /** Shared types and constants for the `message-list/` modules. */
 import type { ReactNode } from 'react'
-import type { BulkTarget, Folder, MessageSummary, SpecialFolders } from '@/lib/api-types'
+import type { BulkTarget, Folder, MessageSummary, SpecialFolders } from '@eigenpost/api/types'
 import type { ListRow } from './list-state'
 
 export interface MessageListProps {
@@ -48,6 +48,8 @@ export interface MessageListProps {
   liveReconnecting?: boolean
   /** Shown first in the header (the phone's menu button). */
   menuButton?: ReactNode
+  /** At the end of the list's bar, whatever it shows: the right sheet's button. */
+  endButton?: ReactNode
   /** Banners about this folder or account, shown under the list's bar. */
   notices?: ReactNode
   /** The number of ticked rows in the list shown, whenever it changes: the reading
@@ -62,6 +64,9 @@ export interface MessageListProps {
   /** A single row's drag began (its row) or ended (`null`), so the reading area can offer
    * to open it beside what is there. A drag of the ticked rows reports nothing. */
   onRowDrag?: (row: ListRow | null) => void
+  /** Opens another folder: Refused from Spam, and Spam back from Refused. Without it the two are
+   * plain links. */
+  onSelectFolder?: (folder: string) => void
 }
 
 /** Imperative escape hatch so `App.tsx` can keep this component's own accumulated
@@ -123,6 +128,9 @@ export interface MessageListHandle {
    * focus, through the row's own handlers (confirm delete and Undo apply). False when
    * there is no such row shown. */
   rowAction: (action: RowAction, target?: { folder: string; uid: number }) => boolean
+  /** M with conversations ticked: Mute or Unmute them, as the selection bar does. False when no
+   * conversation is ticked. */
+  muteSelection: () => boolean
   /** The reading pane moved the conversation with these member keys away: drops its row
    * (kept for nothing; its Undo reloads the list) and returns the row to open next. */
   removeConversation: (memberKeys: string[]) => ListRow | null
@@ -187,15 +195,25 @@ export type BulkActionKind =
   | 'not_spam'
 
 /** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (for
- * good in Trash, after asking), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
-export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam' | 'restore' | 'openWindow' | ComposeMode
+ * good in Trash, after asking), U toggles read, X ticks, ! marks as spam (Not spam in Spam),
+ * M mutes or unmutes a conversation. */
+export type RowAction =
+  | 'archive'
+  | 'delete'
+  | 'toggleRead'
+  | 'toggleSelect'
+  | 'spam'
+  | 'toggleMute'
+  | 'restore'
+  | 'openWindow'
+  | ComposeMode
 
 /** Reply, Reply all or Forward started from a row: the message opens, then compose. */
 export type ComposeMode = 'reply' | 'replyAll' | 'forward'
 
 /** One thing a row's right-click menu or hover buttons can do. */
 export interface RowMenuAction {
-  id: 'openWindow' | 'reply' | 'replyAll' | 'forward' | 'read' | 'flag' | 'move' | 'archive' | 'restore' | 'spam' | 'filterLike' | 'select' | 'delete'
+  id: 'openWindow' | 'reply' | 'replyAll' | 'forward' | 'read' | 'flag' | 'mute' | 'move' | 'archive' | 'restore' | 'spam' | 'filterLike' | 'select' | 'delete'
   label: string
   /** Items with the same group sit together; a separator falls between groups. */
   group: number

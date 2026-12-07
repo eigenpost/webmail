@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // TrustedSenderStore is the part of auth.Store the trusted-senders routes

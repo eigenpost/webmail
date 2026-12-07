@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/push"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/push"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 const (
@@ -335,7 +335,7 @@ func (s *Scheduler) send(ctx context.Context, row Scheduled) {
 	sentAt := s.now()
 	from, rcpts, out, err := envelope(raw, sentAt)
 	if err != nil {
-		// Imapio composed it, so this is a message changed by hand on the
+		// Eigenpost composed it, so this is a message changed by hand on the
 		// server; sending it as it is can't work.
 		s.fail(ctx, log, row, raw, FailureRejected, err)
 		return

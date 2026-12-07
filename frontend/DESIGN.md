@@ -1,14 +1,14 @@
 ---
-name: Imapio
+name: Eigenpost
 description: A self-hosted IMAP webmail client.
 ---
 
-# Design System: Imapio
+# Design System: Eigenpost
 
 ## Overview
 
 One look across the whole app, including the signed-out screens: shadcn/ui (`base-nova`
-style, neutral base colour) on its default tokens from `src/index.css`. Light and dark
+style, neutral base colour) on its default tokens from `packages/ui/src/styles.css` (`@eigenpost/ui`). Light and dark
 follow `use-theme.ts` / `theme-toggle.tsx` everywhere. No per-screen token overrides.
 
 ## Colours
@@ -23,7 +23,7 @@ A client brand is set per domain in the operator file ([brand settings](../docs/
 optionally dark-mode surfaces, text, borders, a highlight and the radius. It reaches the page through
 `/brand.js`, which sets these tokens:
 
-- **The brand pair** `--brand` / `--brand-foreground` per theme (`src/index.css`; default
+- **The brand pair** `--brand` / `--brand-foreground` per theme (`packages/ui/src/styles.css`; default
   light `oklch(0.205 0 0)` / `oklch(0.985 0 0)`, dark `oklch(0.922 0 0)` / `oklch(0.205 0 0)`).
   `--primary`, `--ring`, `--sidebar-primary` (and their foregrounds; `--sidebar-ring` reads
   `--ring`) read from it, so primary buttons, checked/selected states and focus rings follow.
@@ -31,7 +31,7 @@ optionally dark-mode surfaces, text, borders, a highlight and the radius. It rea
   `--background` and `--muted` (it is the focus ring).
 - **The logo slot**: `src/lib/brand.ts` (`name`, optional `logoUrl`, set at run time), shown only by
   `BrandLogo` (sidebar header; the rail shows the logo or the name's first letter).
-- **The tab icon**: `public/favicon.svg`, Imapio's neutral mark (black on light, white on dark
+- **The tab icon**: `public/favicon.svg`, Eigenpost's neutral mark (black on light, white on dark
   tab bars); a set `logoUrl` replaces it.
 - **`--brand-text`**: the brand as text. Use `text-brand-text`, never `text-primary`: an accent can reach
   3:1 as a button and still be unreadable as small text.
@@ -90,7 +90,7 @@ Monospace only for values the user reads as codes (2FA codes, recovery codes).
 
 ## Rules
 
-- Compose from `src/components/ui/`; no reskinned controls or decorative ornaments.
+- Compose from `@eigenpost/ui` (`packages/ui/src/components/`); no reskinned controls or decorative ornaments.
 - Full-height screens use `h-app` / `min-h-app`, not `h-svh` (connection banner offset).
 
 ## Pane bars
@@ -116,11 +116,17 @@ One message reads the same wherever it opens.
 - Everything sits on the pane's edge, 12 px in (`px-3`) on both sides: the toolbar's first and last
   buttons, the subject, the sender block, the body, the attachments. An HTML body gets there as `p-1`
   plus the mail's own 8 px.
+- Every folder reads a message the same way: a message alone (Trash, Spam, Drafts, conversations off)
+  is a conversation of one. The pane bar holds what acts on the item; Reply, Reply all, Forward and
+  More sit on each message's header.
 - Top to bottom: the subject 12 px under the bar, the sender block 20 px under the subject, then a line,
   then the body 12 px under it.
-- A conversation of several messages puts each on a bordered card on that edge, its contents 12 px
-  inside; the card's border stands in for the line. A conversation of one has no card and follows the
-  single message exactly.
+- A conversation is the same component, newest first: the newest open exactly as a single message,
+  earlier ones below it, each a hairline apart. Inside one of its open messages space, not a line,
+  parts the header from the body; the line is between messages. The newest never folds. A folded
+  message is its header line, the avatar, name and date in the same places and a one-line preview
+  where the recipients sit. No cards or boxes.
+- With several open, the one R, A and F answer is marked at its header's edge like the list's row in use.
 
 ## Actions and menus
 

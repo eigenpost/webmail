@@ -1,0 +1,139 @@
+# Eigenpost operator configuration: docs/hosting/configuration.md#operator-file-configeigenpostyaml
+#
+# Point EIGENPOST_CONFIG at a copy of this file. It is optional, and read once at
+# start-up: edits apply on restart, and an invalid file stops the server with
+# the error. Unknown keys are an error. Without EIGENPOST_CONFIG sign-in is open
+# to anyone who can log in to a mail server (a warning is logged).
+#
+# The admin app's Settings page holds signin, addAccount, assistants (on or
+# off, allow and block), servers and default, webmail, systemMail and
+# admin.hosts too. A value set there wins over this file's and applies at
+# once; removing it there brings this file's back.
+#
+# List entries are a domain or local@domain. "*" matches any run of
+# characters within its part; matching ignores case.
+#   example.com          every address @example.com (not @mail.example.com)
+#   *.example.net        every subdomain of example.net (not example.net itself)
+#   sales-*@example.com  sales-eu@example.com, sales-us@example.com, ...
+#   *                    every address
+# The block list always wins.
+
+# Who may sign in. An empty or absent allow list means anyone. A user the
+# lists no longer allow loses their sessions at the next restart.
+signin:
+  allow: ["example.com", "*.example.net", "alice@example.org"]
+  block: ["bob@example.com"]
+
+# Which mailboxes a signed-in user may add. Empty allow list = any mailbox.
+# Mailboxes already added are not re-checked.
+addAccount:
+  allow: []
+  block: ["biz.example"]
+
+# Mail servers per domain; the first entry whose domains match wins. A
+# matching entry overrides the account's stored server settings at sign-in,
+# so moving a domain to another mail server is an edit here plus a restart.
+# sieve (filters and auto-reply, ManageSieve) is optional and logs in with the
+# IMAP username and password. Without it, Eigenpost looks for the domain's
+# _sieve._tcp SRV record, then tries the IMAP host on port 4190 (starttls);
+# if neither answers, the account has no filters.
+servers:
+  - domains: ["example.com", "*.example.net"]
+    imap: {host: "mail.example.com", port: 993, tls: "tls"}    # tls: tls | starttls | none
+    smtp: {host: "mail.example.com", port: 465, tls: "tls"}
+    sieve: {host: "mail.example.com", port: 4190, tls: "starttls"}
+    username: "email"        # log in with the full address, or "localpart"
+    # Tell these hosts each connection's client address (PROXY protocol), so the mail server limits
+    # and bans that client instead of every Eigenpost user. The server must trust Eigenpost's network for
+    # it, and then refuses connections without it: the order is in
+    # docs/hosting/network.md#the-clients-address-at-the-mail-server. Default false.
+    # proxyProtocol: true
+    # This domain's own webmail address, which its links use. With it, its people sign in only there
+    # (signIn: own); signIn: any lets them sign in at any address. Without it, as the default below.
+    # webmail: "https://mail.example.com"
+    # signIn: own
+    # This domain's look; only the name is required. The logo path is relative to this file.
+    # language is the one its people see until they choose their own (en, ar, de, ...).
+    # brand: {name: "Example Co", logo: "brands/example.svg", accent: "#0a66c2", language: "de"}
+    # The mail server's account features: changing passwords, with the person's own credentials,
+    # and creating mailboxes for invitations. Stalwart is the only type so far.
+    # manage:
+    #   type: stalwart
+    #   url: "https://mail.example.com/jmap/"
+    #   invitations: true   # needs systemMail and EIGENPOST_MAIL_ADMIN_KEY: docs/hosting/accounts.md#invitations
+
+# Used when no servers entry matches (optional). Without it, unmatched
+# domains are discovered automatically. Logs in with the full address.
+# Takes an optional sieve endpoint too.
+default:
+  imap: {host: "mail.example.com", port: 993, tls: "tls"}
+  smtp: {host: "mail.example.com", port: 587, tls: "starttls"}
+
+# Failure limits per address and per client (optional; these are the
+# defaults). attempts: 0 turns a limit off (warned at start-up). window is a
+# duration such as 30s, 15m or 1h.
+limits:
+  signin:    {attempts: 5, window: 15m}
+  twoFactor: {attempts: 5, window: 15m}
+
+# Proxies in front of Eigenpost, as CIDR ranges (or single IPs). Forwarded
+# client addresses are trusted only from these. Empty = use the connection's
+# address. Add Cloudflare's ranges only if you use Cloudflare.
+trustProxy: ["172.16.0.0/12"]
+
+# The default webmail address, for the links of domains without their own. Never taken from a request.
+# webmail: "https://mail.example.com"
+
+# The mailbox Eigenpost's own mail comes from: reset, confirmation and invitation links. Needs webmail. Its password
+# is EIGENPOST_SYSTEM_MAIL_SECRET in the environment; leave username out to send without signing in.
+# Without this section there is no "Forgot password?".
+# systemMail:
+#   from: "Mail <no-reply@example.com>"
+#   host: "mail.example.com"
+#   port: 465
+#   tls: "tls"
+#   username: "no-reply@example.com"
+#   auth: token     # the secret is an API key, not a password. Default: password
+
+# Assistants (MCP): people connect an AI assistant to their mail in Settings. On for everyone who can
+# sign in unless enabled: false. callsPerMinute is per connection; keepActivity is how long each
+# connection's activity log is kept, a duration such as 720h (30 days). These are the defaults.
+assistants:
+  enabled: true
+  callsPerMinute: 60
+  keepActivity: 720h
+
+# Sign-in through Google and Microsoft (optional): people with a Gmail, Google Workspace, Outlook.com
+# or Microsoft 365 address sign in with the provider instead of a password. Register Eigenpost with each
+# provider first (docs/hosting/providers.md), with the redirect address
+# <webmail>/api/v1/auth/providers/<google|microsoft>/callback for every webmail address. The client
+# secret is read from its file at start, never from this one; a relative path is beside this file. A
+# clientId without a readable secret file, or the reverse, stops start-up. tenant is common (any work,
+# school or personal account, the default), organizations, consumers, or one tenant's id or domain.
+# providers:
+#   google:
+#     clientId: "1234.apps.googleusercontent.com"
+#     clientSecretFile: /run/secrets/google-client-secret
+#   microsoft:
+#     clientId: "00000000-0000-0000-0000-000000000000"
+#     clientSecretFile: /run/secrets/microsoft-client-secret
+#     tenant: common
+
+# The mail server installed beside Eigenpost (mox), reached only on the private network. Every domain it
+# serves is routed to it without a servers entry, after any servers entry for that domain. admin is its
+# administration interface, which must never face the internet; mox answers it only when it is addressed
+# by mox's own host name or an IP address. Its password is read from the file at start (a relative path
+# is beside this file). All four keys are required once the block is here. sieve is optional: its
+# ManageSieve listener, which gives its mailboxes filters and auto-reply; without it they have neither.
+# bundled:
+#   imap: {host: "mox", port: 143, tls: "none"}
+#   smtp: {host: "mox", port: 587, tls: "none"}
+#   sieve: {host: "mox", port: 4190, tls: "none"}
+#   admin: "http://mox:1080/admin/"
+#   adminPasswordFile: /run/secrets/mox-admin-password
+
+# The admin app: the dashboard for domains, mailboxes, brands and sign-in providers, at its own addresses,
+# on any domain. Only administrators sign in there, and its session is separate from the webmail's. Each
+# host needs a DNS record and a certificate. Empty or absent: no admin app.
+# admin:
+#   hosts: ["admin.example.com", "manage.example.org"]

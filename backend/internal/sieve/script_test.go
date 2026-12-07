@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// withoutImapio is script without Imapio's require line and rules block:
+// withoutEigenpost is script without Eigenpost's require line and rules block:
 // what a rules save must leave byte for byte as it was.
-func withoutImapio(t *testing.T, script string) string {
+func withoutEigenpost(t *testing.T, script string) string {
 	t.Helper()
 	if start, end, ok := findRequireLine(script); ok {
 		script = script[:start] + script[end:]
@@ -16,7 +16,7 @@ func withoutImapio(t *testing.T, script string) string {
 }
 
 // TestInsertRules_SampleScripts saves rules twice into each sample script:
-// everything but Imapio's require line and rules block stays byte for byte,
+// everything but Eigenpost's require line and rules block stays byte for byte,
 // the auto-reply included, and the result reads back as saved.
 func TestInsertRules_SampleScripts(t *testing.T) {
 	autoReply := mustBlock(t, AutoReply{On: true, Subject: "Away", Body: "Back \"soon\"\n# imapio:rules end\n", Days: 7}, "alice@example.com")
@@ -52,7 +52,7 @@ func TestInsertRules_SampleScripts(t *testing.T) {
 			script := before
 			for _, rules := range [][]Rule{first, second, nil, first} {
 				script = InsertRules(script, mustRulesBlock(t, rules, allExt, "Trash"), RulesRequire(rules, allExt))
-				if got := withoutImapio(t, script); got != outside {
+				if got := withoutEigenpost(t, script); got != outside {
 					t.Fatalf("outside text changed:\n%q\nwant\n%q", got, outside)
 				}
 				got, ok := ReadRules(script)

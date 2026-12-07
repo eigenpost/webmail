@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MessageHeader, type HeaderAddress, type MessageHeaderProps } from '@/components/message-header'
-import { formatFullDate, formatMessageDate } from '@/lib/format-date'
+import { MessageHeader, MessageSubject, type HeaderAddress, type MessageHeaderProps } from '@/components/message-header'
+import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
 import { PreferencesContext } from '@/context/preferences-context'
 
 const me: HeaderAddress = { name: '', email: 'me@example.com' }
@@ -16,7 +16,6 @@ const SENT = new Date(2026, 9, 22, 11, 21).toISOString()
 function renderHeader(props: Partial<MessageHeaderProps> = {}) {
   return render(
     <MessageHeader
-      subject="Quarterly numbers"
       from={[alice]}
       to={[me]}
       cc={[]}
@@ -37,8 +36,8 @@ describe('MessageHeader', () => {
     vi.useRealTimers()
   })
 
-  it('puts the subject first as the heading', () => {
-    renderHeader()
+  it('puts the subject in a heading', () => {
+    render(<MessageSubject subject="Quarterly numbers" />)
     expect(screen.getByRole('heading', { level: 1, name: 'Quarterly numbers' })).toHaveClass('text-2xl', 'font-semibold')
   })
 
@@ -47,16 +46,16 @@ describe('MessageHeader', () => {
     expect(screen.getByText('Alice')).toHaveAttribute('title', 'Alice <alice@example.com>')
   })
 
-  it("names the person's own message `me` in a conversation card, the address kept", () => {
+  it("names the person's own message `me` in a conversation, the address kept", () => {
     const own: HeaderAddress = { name: 'Me Myself', email: 'me@example.com' }
-    renderHeader({ subject: undefined, from: [own], to: [alice], onCollapse: vi.fn(), card: true })
+    renderHeader({ from: [own], to: [alice], ownAsMe: true })
     expect(screen.getByText('me')).toHaveAttribute('title', 'Me Myself <me@example.com>')
     fireEvent.click(screen.getByRole('button', { name: /to Alice/ }))
     expect(screen.getByText('Me Myself')).toBeInTheDocument()
     expect(screen.getByText('me@example.com')).toBeInTheDocument()
   })
 
-  it('keeps the own name outside a card', () => {
+  it('keeps the own name outside a conversation', () => {
     renderHeader({ from: [{ name: 'Me Myself', email: 'me@example.com' }] })
     expect(screen.getByText('Me Myself')).toBeInTheDocument()
   })
@@ -135,7 +134,7 @@ describe('MessageHeader', () => {
 
   it('on a phone clamps an 18 px subject to two lines and keeps the whole subject as its title', () => {
     const subject = 'Quarterly numbers for every region, with the long appendix nobody reads'
-    renderHeader({ subject, compact: true })
+    render(<MessageSubject subject={subject} compact />)
     const heading = screen.getByRole('heading', { level: 1, name: subject })
     expect(heading).toHaveClass('text-lg', 'line-clamp-2')
     expect(heading).not.toHaveClass('text-2xl')
@@ -143,12 +142,12 @@ describe('MessageHeader', () => {
   })
 
   it('decodes the subject in the phone title too', () => {
-    renderHeader({ subject: '=?UTF-8?Q?Caf=C3=A9_menu?=', compact: true })
+    render(<MessageSubject subject="=?UTF-8?Q?Caf=C3=A9_menu?=" compact />)
     expect(screen.getByRole('heading', { level: 1, name: 'Café menu' })).toHaveAttribute('title', 'Café menu')
   })
 
   it('wider than a phone the subject is 24 px, unclamped and without a title', () => {
-    renderHeader()
+    render(<MessageSubject subject="Quarterly numbers" />)
     const heading = screen.getByRole('heading', { level: 1, name: 'Quarterly numbers' })
     expect(heading).toHaveClass('text-2xl')
     expect(heading).not.toHaveClass('line-clamp-2')
@@ -166,7 +165,7 @@ describe('MessageHeader recipients preference', () => {
   function renderExpanded(recipientsExpanded: boolean) {
     return render(
       <PreferencesContext value={{ preferences: { recipientsExpanded }, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
-        <MessageHeader subject="Plans" from={[alice]} to={[me, bob]} cc={[carol]} date={SENT} ownAddresses={['me@example.com']} />
+        <MessageHeader from={[alice]} to={[me, bob]} cc={[carol]} date={SENT} ownAddresses={['me@example.com']} />
       </PreferencesContext>,
     )
   }
@@ -189,19 +188,5 @@ describe('MessageHeader recipients preference', () => {
 
     expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument()
     expect(screen.queryByText('carol@example.net', { exact: false })).not.toBeInTheDocument()
-  })
-
-  it('collapses a card from the chevron only, never from the name', () => {
-    const onCollapse = vi.fn()
-    renderHeader({ subject: undefined, onCollapse, card: true })
-    fireEvent.click(screen.getByText('Alice'))
-    expect(onCollapse).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse' }))
-    expect(onCollapse).toHaveBeenCalledOnce()
-  })
-
-  it('offers no chevron when nothing collapses', () => {
-    renderHeader()
-    expect(screen.queryByRole('button', { name: 'Collapse' })).not.toBeInTheDocument()
   })
 })

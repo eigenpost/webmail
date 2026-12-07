@@ -6,8 +6,8 @@ import (
 	"io"
 	"sync"
 
-	"github.com/imapio/webmail/backend/internal/conversation"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/conversation"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // errLeaseClosed is returned by every method of a Lease after Close.
@@ -298,6 +298,61 @@ func (l *Lease) ConversationEntries(ctx context.Context, folder string, uidValid
 		return nil, err
 	}
 	v, err := c.s.ConversationEntries(c.ctx, folder, uidValidity, uids)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
+func (l *Lease) FolderKeywords(ctx context.Context, folder string) (bool, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	v, err := c.s.FolderKeywords(c.ctx, folder)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
+func (l *Lease) UnseenUIDs(ctx context.Context, folder string, uidValidity, fromUID uint32) ([]uint32, uint32, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	v, validity, err := c.s.UnseenUIDs(c.ctx, folder, uidValidity, fromUID)
+	err = c.end(err)
+	l.check(err)
+	return v, validity, err
+}
+
+func (l *Lease) ReplyIDs(ctx context.Context, folder string, uidValidity uint32, uids []uint32) (map[uint32][]string, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.ReplyIDs(c.ctx, folder, uidValidity, uids)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
+func (l *Lease) ConversationFolders(ctx context.Context) ([]string, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.ConversationFolders(c.ctx)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
+func (l *Lease) MutedIDs(ctx context.Context, folder string, ids []string) ([]string, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.MutedIDs(c.ctx, folder, ids)
 	err = c.end(err)
 	l.check(err)
 	return v, err

@@ -10,9 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/conversation"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/conversation"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // The conversation index's limits.
@@ -329,6 +330,7 @@ type conversationRowResponse struct {
 	Participants   []conversation.Participant `json:"participants"`
 	Unread         bool                       `json:"unread"`
 	Flagged        bool                       `json:"flagged"`
+	Muted          bool                       `json:"muted"`
 	HasAttachments bool                       `json:"hasAttachments"`
 	Members        []memberRef                `json:"members"`
 }
@@ -346,20 +348,20 @@ type conversationMemberResponse struct {
 }
 
 // NewConversationHandlers serves the conversation list and one message's
-// conversation. Of the options only WithDraftAuthors applies, marking a
-// row whose latest message is an assistant's draft.
+// conversation. Of the options only WithDraftAuthors, marking a row whose
+// latest message is an assistant's draft, and WithMuter apply.
 func NewConversationHandlers(service auth.Service, resolve ImapResolver, indexes *ConversationIndexes, opts ...ImapHandlersOption) http.Handler {
 	cfg := imapHandlersConfig{}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", handleListConversations(service, resolve, indexes, cfg.draftAuthors))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", handleListConversations(service, resolve, indexes, cfg.draftAuthors, cfg.muter))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/conversation", handleMessageConversation(service, resolve, indexes))
 	return mux
 }
 
-func handleListConversations(service auth.Service, resolve ImapResolver, indexes *ConversationIndexes, authors DraftAuthors) http.HandlerFunc {
+func handleListConversations(service auth.Service, resolve ImapResolver, indexes *ConversationIndexes, authors DraftAuthors, muter *live.Muter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
 		limit, ok := parseConversationLimit(w, r)
@@ -395,6 +397,10 @@ func handleListConversations(service auth.Service, resolve ImapResolver, indexes
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			ctx := r.Context()
+			// The first page is where new mail shows.
+			if before == nil {
+				muteUnwatched(r, muter, engine, folder)
+			}
 			idx, err := indexes.acquire(ctx, r.PathValue("accountID"), folder)
 			if err != nil {
 				writeImapError(w, r, err)
@@ -493,6 +499,7 @@ func handleListConversations(service auth.Service, resolve ImapResolver, indexes
 					Participants:   row.Participants,
 					Unread:         row.Unread,
 					Flagged:        row.Flagged,
+					Muted:          row.Muted,
 					HasAttachments: row.HasAttachments,
 					Members:        refs,
 				})

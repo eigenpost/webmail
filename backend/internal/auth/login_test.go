@@ -9,11 +9,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // fakeServers is what fakeResolver returns for a domain.

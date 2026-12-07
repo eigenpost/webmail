@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import {
   ApiError,
   getVerifyOptions,

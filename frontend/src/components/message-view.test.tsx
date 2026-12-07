@@ -7,10 +7,10 @@ import { PreferencesContext } from '@/context/preferences-context'
 import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import type { Preferences } from '@/lib/preferences'
 import { installMatchMedia } from '@/test-utils/match-media'
-import { NotifyProvider } from '@/components/notice-host'
-import { useUndoKey, type UndoKey } from '@/context/notify-context'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
+import { useUndoKey, type UndoKey } from '@eigenpost/ui/lib/notify'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
-import type { MessagePart, MessageStructureHeaders, SpecialFolders } from '@/lib/api-types'
+import type { MessagePart, MessageStructureHeaders, SpecialFolders } from '@eigenpost/api/types'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { attributionLine } from '@/lib/reply'
 
@@ -39,7 +39,7 @@ import {
   setMessageFlags,
   trustSender,
 } from '@/lib/api'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@eigenpost/api/types'
 
 function Providers({ children }: { children: ReactNode }) {
   return (
@@ -64,6 +64,16 @@ function bottomMessage(role: 'alert' | 'status'): HTMLElement {
 
 function findBottomMessage(role: 'alert' | 'status'): Promise<HTMLElement> {
   return waitFor(() => bottomMessage(role))
+}
+
+/** The pane bar's toolbar: what acts on the message. */
+function paneToolbar(): HTMLElement {
+  return within(document.querySelector('[data-pane-toolbar]') as HTMLElement).getByRole('toolbar')
+}
+
+/** The More on the pane bar, or on the message's own header. */
+function moreButton(where: 'bar' | 'message'): HTMLElement {
+  return within(where === 'bar' ? paneToolbar() : screen.getByRole('article')).getByRole('button', { name: 'More' })
 }
 
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
@@ -287,9 +297,9 @@ describe('MessageView', () => {
   describe('offline', () => {
     const offline: AppConnectionValue = {
       offline: true,
-      imapioDown: false,
+      eigenpostDown: false,
       mailDown: false,
-      setImapioDown: () => {},
+      setEigenpostDown: () => {},
       setMailDown: () => {},
     }
     function renderOffline(ui: ReactElement) {
@@ -564,7 +574,7 @@ describe('MessageView', () => {
       const imgs = [...doc.querySelectorAll('img')]
       expect(imgs.slice(0, 100).every((img) => img.getAttribute('src')?.startsWith('data:image/png'))).toBe(true)
       expect(imgs[100].hasAttribute('src')).toBe(false)
-      expect(imgs[100].hasAttribute('data-imapio-missing')).toBe(true)
+      expect(imgs[100].hasAttribute('data-eigenpost-missing')).toBe(true)
       expect(requested().filter((path) => path !== 'structure' && path !== 'parts/1')).toHaveLength(100)
       expect(requested()).not.toContain('parts/102')
     })
@@ -584,7 +594,7 @@ describe('MessageView', () => {
       const imgs = [...doc.querySelectorAll('img')]
       expect(imgs[0].getAttribute('src')).toMatch(/^data:image\/png/)
       expect(imgs[1].getAttribute('src')).toMatch(/^data:image\/png/)
-      expect(imgs[2].hasAttribute('data-imapio-missing')).toBe(true)
+      expect(imgs[2].hasAttribute('data-eigenpost-missing')).toBe(true)
       expect(requested()).toEqual(['structure', 'parts/1', 'parts/2', 'parts/3'])
     })
 
@@ -615,7 +625,7 @@ describe('MessageView', () => {
 
       const doc = await frameDocument()
       expect(doc.body.textContent).toContain('Text')
-      expect(doc.querySelector('img')?.hasAttribute('data-imapio-missing')).toBe(true)
+      expect(doc.querySelector('img')?.hasAttribute('data-eigenpost-missing')).toBe(true)
     })
   })
 
@@ -846,7 +856,7 @@ describe('MessageView', () => {
     )
 
     await waitFor(() => expect(screen.getByText('Envelope Subject')).toBeInTheDocument())
-    expect(screen.getByText(/envelope@example\.com/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'envelope@example.com' })).toBeInTheDocument()
     expect(screen.queryByText('Raw Subject')).not.toBeInTheDocument()
   })
 
@@ -967,7 +977,7 @@ describe('MessageView', () => {
   })
 
   describe('header actions', () => {
-    it('renders Reply, Reply all, Forward, Archive, Delete and Flag in that order when both special folders resolve', async () => {
+    it('renders Archive, Delete and Flag on the pane bar, then Reply, Reply all and Forward on the header, when both special folders resolve', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
@@ -981,12 +991,12 @@ describe('MessageView', () => {
           ['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Flag'].includes(b.getAttribute('aria-label') ?? ''),
         )
       expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-        'Reply',
-        'Reply all',
-        'Forward',
         'Archive',
         'Delete',
         'Flag',
+        'Reply',
+        'Reply all',
+        'Forward',
       ])
     })
 
@@ -1890,7 +1900,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(moreButton('message'))
       expect(await screen.findByRole('menuitem', { name: 'Copy to' })).toBeInTheDocument()
     })
 
@@ -1910,7 +1920,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(moreButton('message'))
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy to' }))
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Receipts' }))
 
@@ -2063,20 +2073,23 @@ describe('MessageView toolbar by pane width', () => {
     return { onReply, ...view }
   }
 
-  async function openMore() {
-    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  async function openMore(where: 'bar' | 'message') {
+    fireEvent.click(moreButton(where))
     return screen.findByRole('menu')
   }
 
-  it('keeps Reply and More as buttons at any pane width', async () => {
-    const primary = ['Reply', 'More']
+  it('keeps Reply and both Mores as buttons at any pane width', async () => {
     const wide = await renderView()
-    for (const name of primary) expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
+    expect(moreButton('bar')).toBeInTheDocument()
+    expect(moreButton('message')).toBeInTheDocument()
     wide.unmount()
 
     makeNarrow()
     await renderView()
-    for (const name of primary) expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
+    expect(moreButton('bar')).toBeInTheDocument()
+    expect(moreButton('message')).toBeInTheDocument()
   })
 
   it('wide: Reply all and Forward are buttons, not More items', async () => {
@@ -2084,7 +2097,7 @@ describe('MessageView toolbar by pane width', () => {
 
     expect(screen.getByRole('button', { name: 'Reply all' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Forward' })).toBeInTheDocument()
-    const menu = await openMore()
+    const menu = await openMore('message')
     expect(within(menu).queryByRole('menuitem', { name: 'Reply all' })).not.toBeInTheDocument()
     expect(within(menu).queryByRole('menuitem', { name: 'Forward' })).not.toBeInTheDocument()
   })
@@ -2099,7 +2112,7 @@ describe('MessageView toolbar by pane width', () => {
     makeNarrow()
     const narrow = await renderView()
     expect(screen.queryByRole('button', { name: 'Reply all' })).not.toBeInTheDocument()
-    const menu = await openMore()
+    const menu = await openMore('message')
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Reply all' }))
 
     await waitFor(() => expect(narrow.onReply).toHaveBeenCalledWith(fromButton))
@@ -2117,7 +2130,7 @@ describe('MessageView toolbar by pane width', () => {
     makeNarrow()
     await renderView()
     expect(screen.queryByRole('button', { name: 'Mark as unread' })).not.toBeInTheDocument()
-    const menu = await openMore()
+    const menu = await openMore('bar')
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Mark as unread' }))
 
     await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledTimes(2))
@@ -2133,7 +2146,7 @@ describe('MessageView toolbar by pane width', () => {
       onMessageMoved,
     })
 
-    const menu = await openMore()
+    const menu = await openMore('bar')
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Move to' }))
     const destinations = await screen.findAllByRole('menuitem', { name: /^(INBOX|Trash|Receipts|Drafts)$/ })
     expect(destinations.map((item) => item.textContent)).toEqual(['Trash', 'Receipts'])
@@ -2147,7 +2160,7 @@ describe('MessageView toolbar by pane width', () => {
     const onPrevious = vi.fn()
     const onNext = vi.fn()
     const wide = await renderView({ onPrevious, onNext, hasPrevious: true, hasNext: true })
-    const wideMenu = await openMore()
+    const wideMenu = await openMore('bar')
     expect(within(wideMenu).queryByRole('menuitem', { name: 'Previous message' })).not.toBeInTheDocument()
     expect(within(wideMenu).queryByRole('menuitem', { name: 'Next message' })).not.toBeInTheDocument()
     wide.unmount()
@@ -2157,10 +2170,10 @@ describe('MessageView toolbar by pane width', () => {
     narrowStyle.textContent = '.pointer-coarse\\:\\@max-\\[28rem\\]\\:hidden { display: none; }'
     document.head.appendChild(narrowStyle)
     await renderView({ onPrevious, onNext, hasPrevious: true, hasNext: false })
-    fireEvent.click(within(await openMore()).getByRole('menuitem', { name: 'Previous message' }))
+    fireEvent.click(within(await openMore('bar')).getByRole('menuitem', { name: 'Previous message' }))
     expect(onPrevious).toHaveBeenCalledOnce()
 
-    expect(within(await openMore()).getByRole('menuitem', { name: 'Next message' })).toHaveAttribute('data-disabled')
+    expect(within(await openMore('bar')).getByRole('menuitem', { name: 'Next message' })).toHaveAttribute('data-disabled')
   })
 
   it('shows Back below 1024 px and not at 1280 px', async () => {
@@ -2409,68 +2422,60 @@ describe('MessageView one toolbar', () => {
     await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
   }
 
-  const toolbarLabels = () =>
-    within(screen.getByRole('toolbar', { name: 'Message actions' }))
+  const shownLabels = (toolbar: HTMLElement) =>
+    within(toolbar)
       .getAllByRole('button')
       .filter((button) => window.getComputedStyle(button).display !== 'none')
       .map((button) => button.getAttribute('aria-label'))
+  const barLabels = () => shownLabels(paneToolbar())
+  const headerLabels = () => shownLabels(within(screen.getByRole('article')).getByRole('toolbar', { name: 'Message actions' }))
 
-  async function moreItems() {
-    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  async function moreItems(where: 'bar' | 'message') {
+    fireEvent.click(moreButton(where))
     const menu = await screen.findByRole('menu')
-    return within(menu)
+    const items = within(menu)
       .getAllByRole('menuitem')
       .map((item) => item.textContent)
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    return items
   }
 
   // The account here has no Spam folder: Report spam still shows (its first use makes one), and
   // folds like the rest. No fold width is also a label's, so hiding one hides no label.
-  it('reads Reply, Reply all, Forward | Archive, Delete, Flag, Report spam | More', async () => {
+  it('reads Archive, Delete, Unread, Flag, Report spam, More on the bar, and Reply, Reply all, Forward, More on the header', async () => {
     await renderView()
-    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Mark as unread', 'Flag', 'Report spam', 'More'])
+    expect(barLabels()).toEqual(['Archive', 'Delete', 'Mark as unread', 'Flag', 'Report spam', 'More'])
+    expect(headerLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'More'])
   })
 
-  it('keeps the rest in More, in its own order', async () => {
+  it('keeps the rest in the Mores, in their own order', async () => {
     await renderView()
-    expect(await moreItems()).toEqual([
-      'Move to',
-      'Copy to',
-      'Forward as attachment',
-      'Download',
-      'Print',
-      'View source',
-    ])
+    expect(await moreItems('bar')).toEqual(['Move to'])
+    expect(await moreItems('message')).toEqual(['Forward as attachment', 'Copy to', 'Download', 'Print', 'View source'])
   })
 
   it('folds from the right: Flag goes to the top of More, above Move', async () => {
     foldAt('45rem', '49rem')
     await renderView()
-    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Mark as unread', 'More'])
-    expect((await moreItems()).slice(0, 3)).toEqual(['Flag', 'Report spam', 'Move to'])
+    expect(barLabels()).toEqual(['Archive', 'Delete', 'Mark as unread', 'More'])
+    expect((await moreItems('bar')).slice(0, 3)).toEqual(['Flag', 'Report spam', 'Move to'])
   })
 
   it('a narrower pane folds Delete, Unread and Flag together, in reading order', async () => {
     foldAt('49rem', '45rem', '41rem', '37rem')
     await renderView()
-    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'More'])
-    expect((await moreItems()).slice(0, 5)).toEqual(['Delete', 'Mark as unread', 'Flag', 'Report spam', 'Move to'])
+    expect(barLabels()).toEqual(['Archive', 'More'])
+    expect((await moreItems('bar')).slice(0, 5)).toEqual(['Delete', 'Mark as unread', 'Flag', 'Report spam', 'Move to'])
   })
 
-  it('every action but Reply and More folds in the narrowest pane', async () => {
+  it('every action but Reply and the Mores folds in the narrowest pane', async () => {
     foldAt('18rem', '16rem', '21rem', '19rem', '33rem', '37rem', '48rem', '41rem', '53rem', '45rem', '58rem', '49rem', '63rem')
     await renderView()
-    expect(toolbarLabels()).toEqual(['Reply', 'More'])
-    expect((await moreItems()).slice(0, 9)).toEqual([
-      'Reply all',
-      'Forward',
-      'Archive',
-      'Delete',
-      'Mark as unread',
-      'Flag',
-      'Report spam',
-      'Move to',
-      'Copy to',
-    ])
+    expect(barLabels()).toEqual(['More'])
+    expect(headerLabels()).toEqual(['Reply', 'More'])
+    expect(await moreItems('bar')).toEqual(['Archive', 'Delete', 'Mark as unread', 'Flag', 'Report spam', 'Move to'])
+    expect((await moreItems('message')).slice(0, 4)).toEqual(['Reply all', 'Forward', 'Forward as attachment', 'Copy to'])
   })
 
   it('shows a mail icon and "No message selected" with nothing open', () => {
@@ -2521,7 +2526,7 @@ describe('MessageView review follow-up', () => {
     return result
   }
 
-  const toolbar = () => screen.getByRole('toolbar', { name: 'Message actions' })
+  const toolbar = () => paneToolbar()
 
   /** The toolbar left to right: each button's name, `|` for a group divider. */
   const toolbarSequence = () =>
@@ -2530,37 +2535,28 @@ describe('MessageView review follow-up', () => {
     )
 
   describe('toolbar', () => {
-    it('reads Reply · Reply all · Forward | Archive · Delete · Unread · Flag · Report spam | More, in three groups', async () => {
+    it('reads Archive · Delete · Unread · Flag · Report spam · More on the bar; Reply, Reply all and Forward are on the header', async () => {
       await renderView()
-      expect(toolbarSequence()).toEqual([
+      expect(toolbarSequence()).toEqual(['Archive', 'Delete', 'Mark as unread', 'Flag', 'Report spam', 'More'])
+      const header = within(screen.getByRole('article')).getByRole('toolbar', { name: 'Message actions' })
+      expect(within(header).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
         'Reply',
         'Reply all',
         'Forward',
-        '|',
-        'Archive',
-        'Delete',
-        'Mark as unread',
-        'Flag',
-        'Report spam',
-        '|',
         'More',
       ])
     })
 
     it('has Move as the first item of More', async () => {
       await renderView()
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(moreButton('bar'))
       const items = within(await screen.findByRole('menu')).getAllByRole('menuitem')
       expect(items[0]).toHaveTextContent('Move to')
       expect(within(toolbar()).queryByRole('button', { name: 'Move to' })).not.toBeInTheDocument()
     })
 
-    it('labels Reply when the toolbar’s container has room, then Archive and Delete; the others stay icons', async () => {
+    it('labels Archive and Delete when the toolbar’s container has room; the others stay icons', async () => {
       await renderView()
-      const reply = within(toolbar()).getByRole('button', { name: 'Reply' })
-      expect(reply).toHaveClass('not-pointer-coarse:@min-[47rem]:w-auto', 'pointer-coarse:@min-[61rem]:w-auto')
-      const label = within(reply).getByText('Reply')
-      expect(label).toHaveClass('hidden', 'not-pointer-coarse:@min-[47rem]:inline', 'pointer-coarse:@min-[61rem]:inline')
       for (const name of ['Archive', 'Delete']) {
         const button = within(toolbar()).getByRole('button', { name })
         expect(button).toHaveClass('not-pointer-coarse:@min-[59rem]:w-auto', 'pointer-coarse:@min-[72rem]:w-auto')
@@ -2570,8 +2566,9 @@ describe('MessageView review follow-up', () => {
           'pointer-coarse:@min-[72rem]:inline',
         )
       }
-      for (const name of ['Reply all', 'Forward', 'Flag']) {
-        expect(within(toolbar()).getByRole('button', { name }).textContent).toBe('')
+      expect(within(toolbar()).getByRole('button', { name: 'Flag' }).textContent).toBe('')
+      for (const name of ['Reply', 'Reply all', 'Forward']) {
+        expect(screen.getByRole('button', { name }).textContent).toBe('')
       }
       // The container the queries answer to is the toolbar's header, not the viewport.
       expect(toolbar().closest('.\\@container')).not.toBeNull()
@@ -2579,20 +2576,16 @@ describe('MessageView review follow-up', () => {
   })
 
   describe('while rows are ticked in the list', () => {
-    it('keeps only Back, Previous/Next and the reply group', async () => {
+    it('keeps only Back and Previous/Next on the bar, and the reply group on the header', async () => {
       media = installMatchMedia(820)
       await renderView({ listSelecting: true, onBack: vi.fn() })
 
-      expect(toolbarSequence()).toEqual(['Reply', 'Reply all', 'Forward'])
-      for (const name of ['Archive', 'Delete', 'Flag', 'More', 'Move to']) {
+      expect(within(document.querySelector('[data-pane-toolbar]') as HTMLElement).queryByRole('toolbar')).not.toBeInTheDocument()
+      for (const name of ['Archive', 'Delete', 'Flag', 'Move to']) {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
       }
-      for (const name of ['Back', 'Previous message', 'Next message']) {
+      for (const name of ['Back', 'Previous message', 'Next message', 'Reply', 'Reply all', 'Forward']) {
         expect(screen.getByRole('button', { name })).toBeInTheDocument()
-      }
-      // With no More to fold into, nothing folds.
-      for (const name of ['Reply all', 'Forward']) {
-        expect(screen.getByRole('button', { name })).not.toHaveClass('hidden')
       }
       expect(screen.getByText('3 of 12').parentElement).not.toHaveClass('pointer-coarse:@max-[28rem]:hidden')
     })
@@ -2603,19 +2596,7 @@ describe('MessageView review follow-up', () => {
 
       rerender(view({ listSelecting: false }))
 
-      expect(toolbarSequence()).toEqual([
-        'Reply',
-        'Reply all',
-        'Forward',
-        '|',
-        'Archive',
-        'Delete',
-        'Mark as unread',
-        'Flag',
-        'Report spam',
-        '|',
-        'More',
-      ])
+      expect(toolbarSequence()).toEqual(['Archive', 'Delete', 'Mark as unread', 'Flag', 'Report spam', 'More'])
     })
   })
 
@@ -2933,7 +2914,7 @@ describe('MessageView Spam / Not spam', () => {
       await open()
       expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(moreButton('bar'))
       fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Report spam' }))
 
       expect(await findBottomMessage('status')).toHaveTextContent(/^Marked as spam/)

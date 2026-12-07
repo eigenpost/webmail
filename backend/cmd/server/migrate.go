@@ -8,16 +8,16 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/eigenpost/webmail/backend/migrations"
 	"github.com/golang-migrate/migrate/v4"
 	migratepgx "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
-	"github.com/imapio/webmail/backend/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
 const migrateUsage = `usage:
-  server migrate   bring the database in IMAPIO_DATABASE_URL up to this version's schema`
+  server migrate   bring the database in EIGENPOST_DATABASE_URL up to this version's schema`
 
 // runMigrateCommand runs `server migrate` and returns the exit status. The stack runs it before
 // every start of the server, so a database left behind by an upgrade is brought up first.
@@ -26,14 +26,14 @@ func runMigrateCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, migrateUsage)
 		return 2
 	}
-	url := os.Getenv("IMAPIO_DATABASE_URL")
+	url := os.Getenv("EIGENPOST_DATABASE_URL")
 	if url == "" {
-		fmt.Fprintln(stderr, "migrate: IMAPIO_DATABASE_URL is not set")
+		fmt.Fprintln(stderr, "migrate: EIGENPOST_DATABASE_URL is not set")
 		return 1
 	}
 	cfg, err := pgx.ParseConfig(url)
 	if err != nil {
-		fmt.Fprintf(stderr, "migrate: IMAPIO_DATABASE_URL: %v\n", err)
+		fmt.Fprintf(stderr, "migrate: EIGENPOST_DATABASE_URL: %v\n", err)
 		return 1
 	}
 

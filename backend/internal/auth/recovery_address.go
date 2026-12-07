@@ -7,10 +7,10 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
-// ErrSystemMailOff means Imapio can't send mail, so nothing that needs a link works.
+// ErrSystemMailOff means Eigenpost can't send mail, so nothing that needs a link works.
 var ErrSystemMailOff = errors.New("auth: system mail is not configured")
 
 // ErrInvalidAddress means a recovery address is malformed or one of the person's own mailboxes.
@@ -35,8 +35,11 @@ func MaskAddress(address string) string {
 
 // RecoveryAddress implements Service.RecoveryAddress.
 func (s *service) RecoveryAddress(ctx context.Context, userID string) (RecoveryAddressState, error) {
-	if s.mailer == nil {
+	if !s.mailOn() {
 		return RecoveryAddressState{}, ErrSystemMailOff
+	}
+	if err := s.requireHasPassword(ctx, userID); err != nil {
+		return RecoveryAddressState{}, err
 	}
 	var state RecoveryAddressState
 	address, ok, err := s.store.GetRecoveryAddress(ctx, userID)
@@ -58,7 +61,7 @@ func (s *service) RecoveryAddress(ctx context.Context, userID string) (RecoveryA
 
 // ChangeRecoveryAddress implements Service.ChangeRecoveryAddress.
 func (s *service) ChangeRecoveryAddress(ctx context.Context, userID string, proof TwoFactorProof, address string) error {
-	if s.mailer == nil {
+	if !s.mailOn() {
 		return ErrSystemMailOff
 	}
 	address, err := config.NormalizeAddress(address)
@@ -66,6 +69,9 @@ func (s *service) ChangeRecoveryAddress(ctx context.Context, userID string, proo
 		return ErrInvalidAddress
 	}
 	if _, err := s.requireGrant(proof.Grant, userID, ActionChangeRecovery); err != nil {
+		return err
+	}
+	if err := s.requireHasPassword(ctx, userID); err != nil {
 		return err
 	}
 	user, err := s.store.GetUserByID(ctx, userID)
@@ -124,11 +130,17 @@ func (s *service) ConfirmRecoveryAddress(ctx context.Context, token string, proo
 	if !ok {
 		return s.tooManyAttempts(ctx, "link", "", wait)
 	}
-	link, err := s.store.UseAccountLink(ctx, token, LinkConfirmRecovery, s.now())
+	link, err := s.store.FindAccountLink(ctx, token, LinkConfirmRecovery, s.now())
 	if err != nil {
 		return err // A failure: the attempt stays counted.
 	}
 	attempt.Release()
+	if err := s.requireHasPassword(ctx, link.UserID); err != nil {
+		return err
+	}
+	if link, err = s.store.UseAccountLink(ctx, token, LinkConfirmRecovery, s.now()); err != nil {
+		return err
+	}
 	previous, hadPrevious, err := s.store.GetRecoveryAddress(ctx, link.UserID)
 	if err != nil {
 		return fmt.Errorf("auth: confirm recovery address: %w", err)
@@ -140,7 +152,7 @@ func (s *service) ConfirmRecoveryAddress(ctx context.Context, token string, proo
 	// an account would lock its owner out.
 	changed := map[string]any{"address": MaskAddress(link.Address)}
 	switch {
-	case s.mailer == nil, hadPrevious && previous == link.Address:
+	case !s.mailOn(), hadPrevious && previous == link.Address:
 	case hadPrevious:
 		notice := securityNotice(s.noticeLanguage(ctx, link.UserID), "recoveryAddressChanged", changed)
 		s.sendNoticeTo(ctx, link.UserID, previous, notice)

@@ -172,8 +172,14 @@ func TestRows_UnreadFlaggedAttachments(t *testing.T) {
 	}
 
 	row, _ = NewRow([]Entry{seen, unseen}, "INBOX", own)
-	if row.Flagged || row.HasAttachments {
-		t.Errorf("flagged %v attachments %v, want both false", row.Flagged, row.HasAttachments)
+	if row.Flagged || row.HasAttachments || row.Muted {
+		t.Errorf("flagged %v attachments %v muted %v, want all false", row.Flagged, row.HasAttachments, row.Muted)
+	}
+
+	// muted, like flagged, counts any member, Sent included.
+	sent.Flags = []string{MutedKeyword}
+	if row, _ = NewRow([]Entry{seen, unseen, sent}, "INBOX", own); !row.Muted {
+		t.Error("muted = false, want true from the Sent member's $Muted")
 	}
 }
 

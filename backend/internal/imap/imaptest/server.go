@@ -2,11 +2,13 @@ package imaptest
 
 import (
 	"bufio"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,7 +34,10 @@ type Server struct {
 	mu          sync.Mutex
 	rejectLogin bool
 	// password, when set, is the only secret LOGIN accepts (SetPassword).
-	password     string
+	password string
+	// token, when set, is the only access token AUTHENTICATE XOAUTH2
+	// accepts (SetToken); XOAUTH2 is refused while it is empty.
+	token        string
 	hangCmds     map[string]bool
 	folders      []Folder
 	capabilities []string
@@ -49,8 +54,16 @@ type Server struct {
 	commandLog []string
 	// commandLines records every full command line (literals excluded).
 	commandLines []string
+	// plainAuths records the decoded response of every AUTHENTICATE PLAIN,
+	// "authzid\x00authcid\x00password" (Authentications).
+	plainAuths []string
 	// greeting overrides the server greeting line (WithGreeting).
 	greeting string
+	// id is the answer to ID, nil to refuse the command (WithID).
+	id map[string]string
+	// rejectAuthzID refuses AUTHENTICATE PLAIN with an authorization
+	// identity (WithRejectAuthzID).
+	rejectAuthzID bool
 	// appendFails makes APPEND respond NO (WithAppendFailure).
 	appendFails bool
 	// copyFails makes COPY/UID COPY respond NO (WithCopyFailure).
@@ -207,6 +220,20 @@ type Message struct {
 	// ModSeq is the message's CONDSTORE mod-sequence (RFC 7162), raised on
 	// every flag change.
 	ModSeq uint64
+	// InternalDate is reported by INTERNALDATE and set by APPEND's date;
+	// zero falls back to Date.
+	InternalDate time.Time
+}
+
+// DateTimeLayout is IMAP's date-time, as INTERNALDATE and APPEND write it.
+const DateTimeLayout = "_2-Jan-2006 15:04:05 -0700"
+
+// internalDate is the date INTERNALDATE reports for m.
+func (m Message) internalDate() time.Time {
+	if !m.InternalDate.IsZero() {
+		return m.InternalDate
+	}
+	return m.Date
 }
 
 // size returns the RFC822 size to report for m: the explicit Size override
@@ -435,6 +462,27 @@ func (s *Server) handleConn(conn net.Conn) {
 		case "AUTHENTICATE":
 			s.handleAuthenticate(r, w, tag, rest)
 
+		case "ID":
+			s.mu.Lock()
+			id := s.id
+			s.mu.Unlock()
+			if id == nil {
+				writeLine(w, tag+" BAD unrecognized command")
+			} else {
+				keys := make([]string, 0, len(id))
+				for k := range id {
+					keys = append(keys, k)
+				}
+				sort.Strings(keys)
+				fields := make([]string, 0, 2*len(keys))
+				for _, k := range keys {
+					fields = append(fields, strconv.Quote(k), strconv.Quote(id[k]))
+				}
+				writeLine(w, "* ID ("+strings.Join(fields, " ")+")")
+				writeLine(w, tag+" OK ID completed")
+			}
+			w.Flush()
+
 		case "LIST":
 			s.handleList(w, tag, rest)
 
@@ -529,35 +577,80 @@ func (s *Server) handleConn(conn net.Conn) {
 	}
 }
 
-// handleAuthenticate implements just enough of SASL AUTHENTICATE PLAIN to
-// let a client that prefers AUTHENTICATE over LOGIN complete a handshake:
-// server issues a continuation ("+ \r\n"), client sends one base64 line,
-// server accepts/rejects.
+// handleAuthenticate implements just enough of SASL AUTHENTICATE PLAIN and
+// XOAUTH2 to let a client that prefers AUTHENTICATE over LOGIN complete a
+// handshake: an initial response given on the command line (SASL-IR) or
+// after a continuation ("+ "), then accept or reject.
 func (s *Server) handleAuthenticate(r *bufio.Reader, w *bufio.Writer, tag, rest string) {
-	mechanism := strings.ToUpper(strings.TrimSpace(rest))
-	if mechanism != "" && mechanism != "PLAIN" {
+	fields := strings.Fields(rest)
+	mechanism := ""
+	if len(fields) > 0 {
+		mechanism = strings.ToUpper(fields[0])
+	}
+	if mechanism != "" && mechanism != "PLAIN" && mechanism != "XOAUTH2" {
 		writeLine(w, tag+" NO unsupported SASL mechanism")
 		w.Flush()
 		return
 	}
 
-	writeLine(w, "+ ")
-	w.Flush()
-
-	// Consume the client's single-line SASL response.
-	if _, err := r.ReadString('\n'); err != nil {
-		return
+	var response string
+	if len(fields) > 1 {
+		response = fields[1]
+	} else {
+		writeLine(w, "+ ")
+		w.Flush()
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		response = strings.TrimRight(line, "\r\n")
 	}
 
 	s.mu.Lock()
 	reject := s.rejectLogin
+	token := s.token
+	if mechanism == "PLAIN" {
+		if raw, err := base64.StdEncoding.DecodeString(response); err == nil {
+			s.plainAuths = append(s.plainAuths, string(raw))
+			if authzid, _, _ := strings.Cut(string(raw), "\x00"); s.rejectAuthzID && authzid != "" {
+				reject = true
+			}
+		}
+	}
 	s.mu.Unlock()
+	if mechanism == "XOAUTH2" && !reject {
+		reject = token == "" || xoauth2Token(response) != token
+		if reject {
+			// As Gmail and Microsoft do: a JSON status as a challenge, an
+			// empty answer from the client, then the refusal.
+			writeLine(w, "+ "+base64.StdEncoding.EncodeToString([]byte(`{"status":"401","schemes":"bearer"}`)))
+			w.Flush()
+			if _, err := r.ReadString('\n'); err != nil {
+				return
+			}
+		}
+	}
 	if reject {
 		writeLine(w, tag+" NO [AUTHENTICATIONFAILED] AUTHENTICATE failed")
 	} else {
 		writeLine(w, tag+" OK [CAPABILITY IMAP4rev1] AUTHENTICATE completed")
 	}
 	w.Flush()
+}
+
+// xoauth2Token is the bearer token in a base64 XOAUTH2 initial response,
+// "" when it has none.
+func xoauth2Token(response string) string {
+	raw, err := base64.StdEncoding.DecodeString(response)
+	if err != nil {
+		return ""
+	}
+	for _, part := range strings.Split(string(raw), "\x01") {
+		if t, ok := strings.CutPrefix(part, "auth=Bearer "); ok {
+			return t
+		}
+	}
+	return ""
 }
 
 // defaultFolder is the single-INBOX topology used when no WithFolders
@@ -912,6 +1005,14 @@ func (s *Server) MessagesIn(folder string) []Message {
 	out := make([]Message, len(s.folders[idx].Messages))
 	copy(out, s.folders[idx].Messages)
 	return out
+}
+
+// Authentications returns every AUTHENTICATE PLAIN response received so far,
+// decoded: "authzid\x00authcid\x00password".
+func (s *Server) Authentications() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.plainAuths...)
 }
 
 // commands returns a copy of every command verb received so far.

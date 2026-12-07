@@ -4,13 +4,13 @@
  */
 import { useId, useMemo, useState } from 'react'
 import { BookUserIcon, CheckIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import type { Contact } from '@/lib/api-types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@eigenpost/ui/components/popover'
+import type { Contact } from '@eigenpost/api/types'
 import type { Address } from '@/lib/reply'
-import { lowerText } from '@/lib/locale-text'
-import { cn } from '@/lib/utils'
+import { lowerText } from '@eigenpost/i18n/locale-text'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { useT } from '@/i18n'
 
 export interface ContactsPickerProps {

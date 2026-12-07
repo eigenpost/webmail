@@ -9,6 +9,7 @@ import (
 	"net"
 	"strconv"
 
+	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 )
 
@@ -23,6 +24,20 @@ type DialFunc func(ctx context.Context, network, address string) (net.Conn, erro
 // connection. It never logs in. ctx bounds the whole probe; when it ends the
 // connection is closed, which unblocks any read in progress.
 func Probe(ctx context.Context, dial DialFunc, host string, port int, mode TLSMode) error {
+	return probe(ctx, dial, host, port, mode, false)
+}
+
+// ErrNotIMAP means the server answered but doesn't speak IMAP4rev1 or
+// IMAP4rev2.
+var ErrNotIMAP = errors.New("imap: the server doesn't speak IMAP4rev1")
+
+// ProbeCapabilities is Probe that also asks the server's capabilities, and
+// is ErrNotIMAP unless it speaks IMAP4rev1 or IMAP4rev2. Still no login.
+func ProbeCapabilities(ctx context.Context, dial DialFunc, host string, port int, mode TLSMode) error {
+	return probe(ctx, dial, host, port, mode, true)
+}
+
+func probe(ctx context.Context, dial DialFunc, host string, port int, mode TLSMode, capabilities bool) error {
 	switch mode {
 	case TLSModeTLS, TLSModeStartTLS, TLSModeNone:
 	default:
@@ -37,7 +52,7 @@ func Probe(ctx context.Context, dial DialFunc, host string, port int, mode TLSMo
 	stop := context.AfterFunc(ctx, func() { closeConnQuietly(raw) })
 	defer stop()
 
-	err = probeGreeting(ctx, raw, host, mode)
+	err = probeGreeting(ctx, raw, host, mode, capabilities)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return fmt.Errorf("imap: probe: %w", ctxErr)
 	}
@@ -48,7 +63,7 @@ func Probe(ctx context.Context, dial DialFunc, host string, port int, mode TLSMo
 }
 
 // probeGreeting runs the probe on an open connection and always closes it.
-func probeGreeting(ctx context.Context, raw net.Conn, host string, mode TLSMode) error {
+func probeGreeting(ctx context.Context, raw net.Conn, host string, mode TLSMode, capabilities bool) error {
 	conn := raw
 	if mode == TLSModeTLS {
 		tc := tls.Client(raw, &tls.Config{ServerName: host, NextProtos: []string{"imap"}})
@@ -68,6 +83,9 @@ func probeGreeting(ctx context.Context, raw net.Conn, host string, mode TLSMode)
 			return fmt.Errorf("starttls: %w", err)
 		}
 		err = client.Noop().Wait()
+		if err == nil && capabilities {
+			err = speaksIMAP(client)
+		}
 		return errors.Join(err, closeProbeClient(client))
 	}
 
@@ -75,8 +93,23 @@ func probeGreeting(ctx context.Context, raw net.Conn, host string, mode TLSMode)
 	err := client.WaitGreeting()
 	if err != nil {
 		err = fmt.Errorf("greeting: %w", err)
+	} else if capabilities {
+		err = speaksIMAP(client)
 	}
 	return errors.Join(err, closeProbeClient(client))
+}
+
+// speaksIMAP asks the server's capabilities: ErrNotIMAP unless it speaks
+// IMAP4rev1 or IMAP4rev2.
+func speaksIMAP(client *imapclient.Client) error {
+	caps, err := client.Capability().Wait()
+	if err != nil {
+		return fmt.Errorf("capability: %w", err)
+	}
+	if !caps.Has(imap.CapIMAP4rev1) && !caps.Has(imap.CapIMAP4rev2) {
+		return ErrNotIMAP
+	}
+	return nil
 }
 
 func closeProbeClient(c *imapclient.Client) error {

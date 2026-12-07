@@ -5,14 +5,14 @@
  */
 import { lazy, Suspense, useId, useState } from 'react'
 import { EditorBoundary } from '@/components/compose/editor-boundary'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { useNotify } from '@/context/notify-context'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useT } from '@/i18n'
 import { ApiError, createSignature, updateSignature } from '@/lib/api'
-import type { Signature } from '@/lib/api-types'
-import { UnavailableIf } from '@/components/unavailable'
+import type { Signature } from '@eigenpost/api/types'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 
 const RichEditor = lazy(() => import('@/components/compose/rich-editor'))

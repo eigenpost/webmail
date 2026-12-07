@@ -3,7 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ComposeOnlyWindow } from '@/components/compose-only-window'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { saveOpenDraftsForUpdate } from '@/lib/update-drafts'
 

@@ -1,4 +1,4 @@
-import type { AccountListItem } from '@/lib/api-types'
+import type { AccountListItem } from '@eigenpost/api/types'
 
 /**
  * The address an account is shown and sends as: the backend's `address` when it knows

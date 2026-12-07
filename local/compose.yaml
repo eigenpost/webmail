@@ -1,0 +1,71 @@
+# A pretend internet beside the dev stack, so the bundled server can be tried as it runs for real: mox in
+# real mode at mail.example.test, the DNS that names it, and a test certificate authority. Started after
+# `make up` by `make local-up` (local/local.sh), which also points the dev backend at this mox.
+#
+# 192.0.2.0/24 is the documentation range, so no address here belongs to anyone.
+name: imapio-local
+
+networks:
+  internet:
+    ipam:
+      config:
+        - subnet: 192.0.2.0/24
+  # The dev stack's network, where the backend reaches mox as mail.example.test.
+  imapio:
+    name: imapio
+    external: true
+
+services:
+  # Holds the zones local.sh writes from the records mox asks for; the file plugin reloads them.
+  dns:
+    image: coredns/coredns:1.11.3
+    command: ["-conf", "/zones/Corefile"]
+    volumes:
+      - ../.dev/local/zones:/zones:ro
+    networks:
+      internet: {ipv4_address: 192.0.2.53}
+    restart: unless-stopped
+
+  # Let's Encrypt's test CA. It looks names up in the zones above and validates on ports 80 and 443, as
+  # the real one does. Its root changes on every start; local.sh keeps each one mox has seen.
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:2.6.0
+    command: ["-config", "/etc/pebble/config.json", "-dnsserver", "192.0.2.53:53"]
+    environment:
+      # No random waits or refused nonces: they test ACME clients, not this setup.
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_WFE_NONCEREJECT: "0"
+    volumes:
+      - ./pebble.json:/etc/pebble/config.json:ro
+    networks:
+      internet: {ipv4_address: 192.0.2.40}
+    restart: unless-stopped
+
+  # mox as the install runs it: its public side on 192.0.2.10, the webmail's side (plain IMAP, submission,
+  # ManageSieve and the admin interface) on every address, which only the dev network reaches.
+  mox:
+    image: ${EIGENPOST_MOX_IMAGE:-eigenpost-mox:sieve}
+    working_dir: /mox
+    entrypoint: ["sh", "/local/mox-start.sh"]
+    environment:
+      MOX_DOCKER: "yes"
+    volumes:
+      - ./mox-start.sh:/local/mox-start.sh:ro
+      - ../.dev/local/ca:/mox/ca:ro
+      # Only the DNS above, as on a real server: Docker's own would answer reverse lookups for container
+      # addresses with container names, hiding the PTR record.
+      - ./resolv.conf:/etc/resolv.conf:ro
+      - ./hosts:/etc/hosts:ro
+      - mox:/mox/state
+    networks:
+      internet: {ipv4_address: 192.0.2.10}
+      imapio: {aliases: [mail.example.test]}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:1080/admin/"]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  # mox's configuration and mail; `make local-reset` removes it.
+  mox:

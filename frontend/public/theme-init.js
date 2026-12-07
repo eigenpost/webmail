@@ -1,4 +1,4 @@
-// A file, not inline in index.html, because the page's CSP allows only scripts from Imapio
+// A file, not inline in index.html, because the page's CSP allows only scripts from Eigenpost
 // (docs/api/pages-and-branding.md#page-security-policy). Keep the keys in sync with LOCAL_KEY and LEGACY_THEME_KEY in
 // src/lib/preferences.ts. Runs before paint so theme, density, text size, contrast
 // and motion never flash. The copy's pending change wins over its prefs (null =
@@ -8,6 +8,7 @@
   var prefs = {};
   var legacyTheme = null;
   try {
+    // Stored names, kept from before the rename.
     var copy = JSON.parse(localStorage.getItem('imapio-preferences') || 'null');
     if (copy && typeof copy === 'object') {
       if (copy.pending && typeof copy.pending === 'object') pending = copy.pending;

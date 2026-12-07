@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useOffline } from '@/context/connection-context'
 import { getAutoReply } from '@/lib/api'
-import type { AutoReply } from '@/lib/api-types'
+import type { AutoReply } from '@eigenpost/api/types'
 
 export interface UseAutoReplyResult {
   /** `null` until the first load for `accountId` (or when it failed). */

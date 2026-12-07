@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // pendingLogin is the ephemeral, in-memory record backing a
@@ -74,7 +74,9 @@ func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken 
 		return LoginResult{}, s.tooManyAttempts(ctx, "two-factor", pending.subject, wait)
 	}
 	result, wrongCode, err := s.completeTwoFactorLogin(ctx, pendingLoginToken, pending.userID, code)
-	if !wrongCode {
+	if wrongCode {
+		s.recordSignInAttempt(ctx, pending.userID, SignInTwoFactorFailed, "")
+	} else {
 		attempt.Release()
 	}
 	if err == nil {
@@ -94,15 +96,20 @@ func (s *service) completeTwoFactorLogin(ctx context.Context, pendingLoginToken,
 		return LoginResult{}, false, ErrInvalidCredentials
 	}
 
-	// The lists are checked again: the User may have been blocked between
+	// The rules are checked again: the User may have been blocked between
 	// the password and the code.
 	user, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
 		return LoginResult{}, false, fmt.Errorf("auth: complete two-factor login: %w", err)
 	}
-	if subject := user.SignInSubject(); !s.signInAllowed(subject) {
+	if IsAdministratorsOnly(ctx) && !user.IsAdministrator {
 		s.consumePendingLogin(pendingLoginToken)
-		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the sign-in lists do not allow the user", "domain", domainOf(subject))
+		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the admin app admits administrators only", "userID", userID)
+		return LoginResult{}, false, ErrNotAdministrator
+	}
+	if subject := user.SignInSubject(); !s.signInAllowed(ctx, subject, "") {
+		s.consumePendingLogin(pendingLoginToken)
+		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the rules do not let the user sign in", "domain", domainOf(subject))
 		return LoginResult{}, false, ErrInvalidCredentials
 	}
 

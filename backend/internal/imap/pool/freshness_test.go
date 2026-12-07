@@ -5,8 +5,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
 )
 
 func listUIDs(t *testing.T, ctx context.Context, l *Lease, folder string) map[uint32][]string {

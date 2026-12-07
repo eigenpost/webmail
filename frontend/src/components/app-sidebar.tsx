@@ -1,5 +1,5 @@
 /**
- * `AppSidebar` is Imapio's one sidebar, shadcn's `collapsible="icon"`. From 768 px,
+ * `AppSidebar` is Eigenpost's one sidebar, shadcn's `collapsible="icon"`. From 768 px,
  * collapsed (the default) it is a slim icon rail whose buttons carry hover tooltips for
  * their names; expanded (the trigger at the bottom of the rail, or Ctrl/Cmd+B) it shows
  * each folder's name and unread count and the labels of the other entries, with no
@@ -11,10 +11,10 @@
  */
 import * as React from 'react'
 import { PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'
-import { BrandLogo } from '@/components/brand-logo'
+import { BrandLogo } from '@eigenpost/session/brand-logo'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
 import { NavUser } from '@/components/nav-user'
-import { Unavailable } from '@/components/unavailable'
+import { Unavailable } from '@eigenpost/ui/components/unavailable'
 import {
   Sidebar,
   SidebarContent,
@@ -26,11 +26,11 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from '@/components/ui/sidebar'
+} from '@eigenpost/ui/components/sidebar'
 import { useOfflineReason } from '@/context/connection-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useT } from '@/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   folders: FolderListProps['folders']
@@ -68,12 +68,14 @@ export function AppSidebar({
 
   return (
     <Sidebar collapsible="icon" {...props}>
-      {/* As tall as the pane bars, so the logo sits level with the folder's name. */}
-      <SidebarHeader className="h-pane-bar shrink-0 justify-center py-0">
-        {/* Not a button: the logo does nothing, so it takes no tab stop. */}
-        <div className={cn(RAIL_BUTTON, 'flex items-center px-1.5')}>
+      {/* As tall as the pane bars, so the logo sits level with the folder's name; taller only for a
+          logo the brand sets taller. */}
+      <SidebarHeader className="min-h-(--pane-bar) shrink-0 justify-center py-0">
+        {/* Not a button: the logo does nothing, so it takes no tab stop. The page's banner, so
+            it sits in a landmark like everything else on the page. */}
+        <header className={cn(RAIL_BUTTON, 'flex h-auto min-h-9 items-center px-1.5 pointer-coarse:h-auto pointer-coarse:min-h-11')}>
           <BrandLogo compact={iconOnly} />
-        </div>
+        </header>
       </SidebarHeader>
 
       <SidebarContent>
@@ -118,19 +120,22 @@ export function AppSidebar({
             list's own menu (New folder). */}
         <SidebarGroup className="flex-1">
           <SidebarGroupContent className="flex flex-1 flex-col">
-            <FolderList
-              folders={folders}
-              loading={foldersLoading}
-              error={foldersError}
-              selectedFolder={selectedFolder}
-              folderHref={folderHref}
-              menu={folderMenu}
-              messageDrop={messageDrop}
-              onSelectFolder={(folderName) => {
-                setOpenMobile(false)
-                onSelectFolder(folderName)
-              }}
-            />
+            {/* The folders are the page's navigation, a landmark of their own. */}
+            <nav aria-label={t('shell.folderList.label')} className="flex flex-1 flex-col">
+              <FolderList
+                folders={folders}
+                loading={foldersLoading}
+                error={foldersError}
+                selectedFolder={selectedFolder}
+                folderHref={folderHref}
+                menu={folderMenu}
+                messageDrop={messageDrop}
+                onSelectFolder={(folderName) => {
+                  setOpenMobile(false)
+                  onSelectFolder(folderName)
+                }}
+              />
+            </nav>
           </SidebarGroupContent>
         </SidebarGroup>
 

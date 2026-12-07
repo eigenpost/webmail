@@ -43,6 +43,8 @@ type fakeSieveServer struct {
 	rejectDelete    map[string]string
 	rejectSetActive map[string]string
 	conns           map[net.Conn]struct{}
+	// plain is the last SASL PLAIN response, decoded.
+	plain []byte
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -380,10 +382,14 @@ func (s *fakeSieveServer) handleAuthenticate(c *conn, args []string) bool {
 		_ = c.writeLine(`NO "missing initial response"`)
 		return false
 	}
-	if _, err := base64.StdEncoding.DecodeString(args[1]); err != nil {
+	plain, err := base64.StdEncoding.DecodeString(unquote(args[1]))
+	if err != nil {
 		_ = c.writeLine(`NO "malformed initial response"`)
 		return false
 	}
+	s.mu.Lock()
+	s.plain = plain
+	s.mu.Unlock()
 
 	_ = c.writeLine("OK")
 	return true

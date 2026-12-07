@@ -1,6 +1,7 @@
 .git
 **/node_modules
 frontend/dist
+admin/dist
 backend/tmp
 bin
 # Patterns are anchored at the root: without **/ these miss backend/.env and backend/.env.providers.

@@ -1,11 +1,12 @@
-/** Opening signed in with no answer from Imapio, from the last check's record. */
+/** Opening signed in with no answer from Eigenpost, from the last check's record. */
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider } from '@/context/session-context'
 import { useSession } from '@/hooks/use-session'
 
-vi.mock('@/lib/api', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+// The shared session asks the client directly.
+vi.mock('@eigenpost/api', async () => {
+  const actual = await vi.importActual<typeof import('@eigenpost/api')>('@eigenpost/api')
   return { ...actual, getSession: vi.fn() }
 })
 
@@ -52,7 +53,7 @@ afterEach(() => {
 })
 
 describe('SessionProvider offline', () => {
-  it('opens signed in and offline from the record when Imapio gives no answer', async () => {
+  it('opens signed in and offline from the record when Eigenpost gives no answer', async () => {
     localStorage.setItem(RECORD_KEY, JSON.stringify(record))
     vi.mocked(getSession).mockRejectedValueOnce(new TypeError('Failed to fetch'))
     renderSession()

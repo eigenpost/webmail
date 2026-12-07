@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // ManagerStore is the part of Store the manager uses.

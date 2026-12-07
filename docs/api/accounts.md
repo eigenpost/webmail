@@ -1,7 +1,7 @@
 # Accounts and sign-in
 
-A person signs in to Imapio with one mailbox's address and password; that mailbox becomes their primary account and
-their Imapio user is created on the first successful sign-in. They may add more mailboxes. Imapio checks every
+A person signs in to Eigenpost with one mailbox's address and password; that mailbox becomes their primary account and
+their Eigenpost user is created on the first successful sign-in. They may add more mailboxes. Eigenpost checks every
 password live against the mail server and stores the credentials encrypted.
 
 How the two credentials (session cookie, access token) work is in [README.md](README.md#authentication-and-sessions).
@@ -41,7 +41,7 @@ The servers are found from the address ([server-config.md](server-config.md#serv
   ([Sign-in address](#test-vectors-sign-in-address)). Decided before the password is checked.
 - `502 imap_unavailable`: the server was found but didn't answer.
 
-When an existing user signs in with a password that works on their primary account's server, Imapio stores it for that
+When an existing user signs in with a password that works on their primary account's server, Eigenpost stores it for that
 account (IMAP, and SMTP and ManageSieve where they use the same username as IMAP) and sets its `credentialStatus` to
 `ok`. This is how a password changed elsewhere is picked up.
 
@@ -74,10 +74,102 @@ on page load and whenever a request answers `401`.
 
 `POST /api/v1/auth/logout`. Ends the session and clears the cookie. **204 No Content**, also when already signed out.
 
+### My sign-ins
+
+`GET /api/v1/auth/sign-ins` → `[{at, result, clientAddress, device, current}]`, newest first, the last 30 days,
+at most 100.
+
+- Written at each sign-in to Eigenpost of an address that belongs to a user: `result` is `ok`, `wrong_password` or
+  `two_factor_failed`. Attempts for addresses that belong to no one aren't kept.
+- `clientAddress` is the client's address as Eigenpost sees it; `device` is the user agent cut to its browser and
+  system (`"Firefox on Linux"`), `""` when unknown; `current` marks the sign-in that started this session.
+- Rows older than 30 days are removed.
+
+`POST /api/v1/auth/sessions/end-others` → **200** `{"ended": 2}`: every other session of this user is signed out;
+this one stays.
+
 ### Sign-in options
 
-`GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true}`. `false` means password reset isn't
-set up on this server.
+`GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true, "providers": ["google", "microsoft"],
+"signIn": ["google"], "addAccount": ["google", "microsoft"]}`.
+`forgotPassword: false` means password reset isn't set up on this server. `providers` lists the sign-in providers the
+operator configured ([Google and Microsoft sign-in](#google-and-microsoft-sign-in)); `[]` when none. `signIn` and
+`addAccount` narrow it for this host as [external-accounts.md](external-accounts.md#where-it-applies) says.
+
+### Google and Microsoft sign-in
+
+Mailboxes at Google and Microsoft sign in through the provider (OAuth with PKCE); the mail server then proves the
+address with an XOAUTH2 login before any user or account is stored. Grants and tokens never reach the browser.
+`{provider}` is `google` or `microsoft`.
+
+#### Recognising an address
+
+`GET /api/v1/auth/providers/match?email=<address>` → `{provider: "google"|"microsoft"|null, configured: bool}`.
+No credentials needed; same sign-in rate limit as login. `provider` is `null` when the address isn't recognised;
+`configured` says whether the operator set that provider up. The answer never says whether an Eigenpost user exists.
+
+The sign-in screen shows only the providers that may sign in there; the add-account dialog always shows both, a
+provider that can't be added there **disabled** with its reason ("Not set up on this server", or as
+[external-accounts.md](external-accounts.md#where-it-applies) says). An address recognised for a provider that
+can't be used keeps the password field.
+
+When no provider is configured, only known domains are recognised and DNS isn't asked.
+
+Known domains (the same list on both sides): `gmail.com`, `googlemail.com`, `msn.com`, and `outlook`,
+`hotmail` or `live` followed by `.com`, a two-letter country ending, `.co.xx` or `.com.xx`.
+
+Rules, in order: a `servers` entry for the domain in the operator config → `null` (the operator decided where
+the domain's mail is); a known domain; the domain's MX hosts.
+
+##### Test vectors
+
+The frontend uses only the known-domain list, to show the button while typing; the backend decides with MX as
+well.
+
+| Address | Known-domain answer | With MX |
+|---|---|---|
+| `alice@gmail.com` | google | google |
+| `alice@googlemail.com` | google | google |
+| `alice@outlook.com`, `@hotmail.com`, `@hotmail.co.uk`, `@live.com`, `@live.nl`, `@msn.com` | microsoft | microsoft |
+| `alice@example.com`, MX `aspmx.l.google.com` | null | google |
+| `alice@example.org`, MX `example-org.mail.protection.outlook.com` | null | microsoft |
+| `alice@example.net`, MX `mail.example.net` | null | null |
+| `alice@Gmail.COM` | google | google |
+| `not-an-address` | null | null |
+
+#### Starting
+
+`GET /api/v1/auth/providers/{provider}/start?intent=<intent>&email=<address>&account=<id>`
+
+| `intent` | Needs a session | What it does |
+|---|---|---|
+| `signin` | no | signs in, creating the user the first time |
+| `add` | yes | adds the account to the signed-in user |
+| `reauth` | yes | renews the grant of `account` |
+| `switch` | yes | moves `account` (a password account at the same provider) to provider sign-in |
+
+Sets the `imapio_provider_flow` cookie (HttpOnly, Secure, SameSite=Lax, 10 minutes, sealed: state, PKCE
+verifier, nonce, intent, account, return host) and answers `302` to the provider. `email` is passed as the
+login hint. Unknown or unconfigured provider → `404`.
+
+#### Coming back
+
+`GET /api/v1/auth/providers/{provider}/callback?code=&state=` (the redirect URI registered with the provider:
+`<webmail>/api/v1/auth/providers/<provider>/callback`). Always answers `302` into the app and clears the cookie:
+
+| Outcome | Redirect |
+|---|---|
+| Signed in | `/` (session cookie set) |
+| Two-factor needed (user has Eigenpost two-factor) | `/login?pending=<pendingLoginToken>` |
+| Account added, renewed or switched | `/settings/accounts?done=<intent>` |
+| Refused | `/login?error=<code>` or `/settings/accounts?error=<code>` |
+
+Error codes: `cancelled` (the person cancelled, or `access_denied`), `scope_missing` (mail access unticked),
+`invalid_credentials` (lists refuse the address, or the mail server refused the token: one answer for both),
+`wrong_address` (with `&signInAt=<url-encoded webmail address>`, as at login), `account_exists`, `account_mismatch` (reauth or switch signed in
+as a different address), `imap_unavailable`, `provider_unavailable`, `expired` (state missing or over 10
+minutes), `too_many_attempts`, `external_account_off` (adding a service an administrator turned off,
+[external-accounts.md](external-accounts.md)).
 
 ### Refused users
 
@@ -92,7 +184,8 @@ session.
 | Mailbox's domain | Host | Mailbox is an administrator | Answer |
 |---|---|---|---|
 | has own address A | A | either | proceeds to the password |
-| has own address A | B | no | `403 wrong_address`, `signInAt: A`, before the password |
+| has own address A | B, in its `signInAt` ([access.md](access.md#each-domains-own-lists)) | either | proceeds to the password |
+| has own address A | B, not in its `signInAt` | no | `403 wrong_address`, `signInAt: A`, before the password |
 | has own address A | B | yes | proceeds to the password |
 | no own address | any | either | proceeds to the password |
 | no own address | any, request without `Host` | either | proceeds (not a browser) |
@@ -115,12 +208,40 @@ mailbox in without a `Host` check.
 }
 ```
 
-- `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password).
+- `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password, or the provider withdrew
+  its grant).
+- `signIn` is `password`, `google` or `microsoft`. `features` is `{"filters": bool, "autoReply": bool, "reason"?:
+  "server"}`. Accounts on a bundled mail server whose `bundled` block names no `sieve`
+  ([server-config.md](server-config.md#the-bundled-mail-server)) answer `{"filters": false, "autoReply": false,
+  "reason": "server"}` (shown disabled as "Not available on this server"); with `sieve` they answer like any
+  password account. `reason` is absent otherwise. Both are
+  `false` for Google and Microsoft accounts, whose Sieve routes answer as an account with no Sieve server
+  (`GET .../auto-reply` → `{"available": false}`, the filter routes → `404 sieve_not_configured`).
+- A Google or Microsoft account answers `400 provider_account` on `PUT .../password` and `PUT .../credentials`; a
+  withdrawn grant is renewed by signing in again (`start?intent=reauth&account=<id>`).
 - `address` is the person's sign-in address for the primary account, otherwise the account's IMAP username when it is
   an email address; omitted when unknown. A server configured to log in by local part logs in as `alice`, not
   `alice@example.com`, so clients use `address` for the person's own addresses (Reply all, From).
 - `newSignatureId`, `replySignatureId`: the account's default signatures
   ([compose-and-drafts.md](compose-and-drafts.md#signatures)).
+
+### Junk settings
+
+On the bundled mail server only, the person's own junk handling there.
+
+| Method and path | Body / answer |
+|---|---|
+| `GET /api/v1/accounts/{accountID}/junk` | `{"filter": "off"\|"normal"\|"strict", "keepRefused": bool, "keepRejects": bool}` |
+| `PUT /api/v1/accounts/{accountID}/junk` | the same body → **204** |
+
+- `normal` is the server's filter at threshold 0.95, as the install sets it; `strict` at 0.8; `off` turns it off. A
+  threshold set some other way reads as the nearest of the two.
+- `keepRejects`: mail the server refused stays in Rejects ([folders-and-search.md](folders-and-search.md#list-folders))
+  instead of being removed after a while.
+- `keepRefused`: the server keeps a copy of the mail it refuses, in `Rejects`; other servers keep none. `false` by
+  default: a mailbox Eigenpost creates on the bundled server starts without copies. While it is `false`,
+  `keepRejects` is ignored and reads `false`.
+- **Errors**: `409 needs_bundled_server` for an account on any other server; `400 invalid_request` with `field`.
 
 ### Add an account
 
@@ -148,6 +269,8 @@ with the servers found as at sign-in (under the add-account lists), or the full 
 
 - `403 account_not_allowed`: the add-account lists refuse the address (checked before any connection). Mailboxes
   already added are not re-checked.
+- `403 external_account_off` with `service`: the address belongs to an external service an administrator turned
+  off for adding ([external-accounts.md](external-accounts.md)). Checked before any connection.
 - `422 discovery_failed`: no servers were found; the client asks for the server settings and sends the full shape.
 - `422 invalid_account`: the connection details failed the live check.
 
@@ -171,9 +294,9 @@ When the mail server refuses an account's stored password (a refused login, not 
 account's `credentialStatus` becomes `needs_update` at once. A later successful login with the stored password (the
 person reverted it) sets it back to `ok`.
 
-While an account is `needs_update`, Imapio doesn't try its stored password again: requests for it answer
+While an account is `needs_update`, Eigenpost doesn't try its stored password again: requests for it answer
 `409 reauth_required` at once, without connecting, since a server that bans an address after repeated failures would
-otherwise ban Imapio. Only a new password lets it connect again: signing in again (for the primary account) or the
+otherwise ban Eigenpost. Only a new password lets it connect again: signing in again (for the primary account) or the
 route below.
 
 ### Give an account its new password
@@ -212,8 +335,8 @@ say) leaves the grant usable.
 ### Password status
 
 `GET /api/v1/auth/password` → `200 {"supported": true, "changedAt": "2026-11-08T21:36:00Z" | null}`, or
-`{"supported": false, "reason": "server"}` when this mailbox's server doesn't let Imapio change it. `changedAt` is the
-last change made through Imapio.
+`{"supported": false, "reason": "server"}` when this mailbox's server doesn't let Eigenpost change it. `changedAt` is the
+last change made through Eigenpost.
 
 ### Change the password
 
@@ -221,7 +344,7 @@ last change made through Imapio.
 makes the change ([server-config.md](server-config.md#system-mail-and-the-mail-server-adapter)).
 
 - `204`: changed. The person's other sessions end; this one continues.
-- `422 password_needed`: verified without the password while the copy Imapio keeps is out of date; verify with the
+- `422 password_needed`: verified without the password while the copy Eigenpost keeps is out of date; verify with the
   password.
 - `422 password_rejected`: the server refused the new password; `message` is its reason.
 - `404 unsupported`: this mailbox's server doesn't support it.
@@ -242,7 +365,7 @@ the sign-in limit for the password); `502 imap_unavailable` when the mail server
 
 | Route | Request | Answer |
 |---|---|---|
-| `POST /api/v1/auth/2fa/enroll` | proof | `200 {"provisioningUri": "otpauth://totp/Imapio:alice@example.com?secret=...&issuer=Imapio"}` |
+| `POST /api/v1/auth/2fa/enroll` | proof | `200 {"provisioningUri": "otpauth://totp/Eigenpost:alice@example.com?secret=...&issuer=Eigenpost"}` |
 | `POST /api/v1/auth/2fa/verify` | `{"code": "123456"}` from the app | `200 {"recoveryCodes": ["ABCD-1234", "..."]}`: two-factor is on. The codes are shown once; `422 invalid_code` for a wrong code |
 | `POST /api/v1/auth/2fa/disable` | proof | `204`; not checked when two-factor is already off |
 | `POST /api/v1/auth/2fa/recovery-codes/regenerate` | proof | `200 {"recoveryCodes": [...]}`, replacing the old ones; `404 not_found` when two-factor is off |
@@ -253,7 +376,7 @@ An address outside the person's own mailboxes, for codes and password resets. It
 Both values are masked in answers, so a stolen session can't read them.
 
 - `GET /api/v1/auth/recovery-address` → `200 {"address": "a***@example.org" | null, "pending": "b***@example.net" | null}`.
-  `address` is confirmed; `pending` waits for its link. `404 unsupported` when Imapio can't send mail.
+  `address` is confirmed; `pending` waits for its link. `404 unsupported` when Eigenpost can't send mail.
 - `PUT /api/v1/auth/recovery-address` with `{"grant": "...", "address": "bob@example.net"}` → `204`: a confirmation
   link went to the new address. `422 invalid_address` when it is empty, malformed or one of the person's own mailboxes.
 - `POST /api/v1/auth/recovery-address/confirm` with `{"token": "..."}`, no credentials needed → `204`, or
@@ -283,7 +406,7 @@ first attempt asked for it.
 
 ## Invitations
 
-An administrator invites a new mailbox; Imapio creates it on the mail server and emails a link to the invitee's current
+An administrator invites a new mailbox; Eigenpost creates it on the mail server and emails a link to the invitee's current
 address. Needs the mail server adapter with invitations enabled
 ([server-config.md](server-config.md#system-mail-and-the-mail-server-adapter)).
 
@@ -332,3 +455,8 @@ The page reads the token from the fragment, removes it from the address bar, and
 
 System mail's sender name, look and language are in [pages-and-branding.md](pages-and-branding.md#system-mail) and
 [preferences.md](preferences.md#system-mail).
+
+**Features on servers without Sieve.** An account whose server offers no ManageSieve (none configured and none
+found) reports `features: {"filters": false, "autoReply": false, "reason": "server"}`, whatever server it is,
+so the Filters and Auto-reply pages show disabled with the reason rather than failing.
+

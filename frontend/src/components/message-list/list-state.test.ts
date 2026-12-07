@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { MessageSummary } from '@/lib/api-types'
+import type { MessageSummary } from '@eigenpost/api/types'
 import {
   displayMessage,
   initialListState,
@@ -407,6 +407,7 @@ describe('conversation rows', () => {
         participants: [{ name: 'Bob', address: 'bob@example.com' }],
         unread: false,
         flagged: false,
+        muted: false,
         hasAttachments: false,
         members,
         ...extra,

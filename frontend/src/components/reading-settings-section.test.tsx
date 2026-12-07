@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ReadingSettingsSection } from '@/components/reading-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { Preferences } from '@/lib/preferences'
-import { brand } from '@/lib/brand'
+import { brand } from '@eigenpost/session/brand'
 
 function renderSection(preferences: Preferences = {}) {
   const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }

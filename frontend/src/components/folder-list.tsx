@@ -33,25 +33,25 @@ import {
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactElement } from 'react'
 import type { ApiError } from '@/lib/api'
 import { loadFailureCode } from '@/lib/load-failure'
-import type { Folder, SpecialFolders } from '@/lib/api-types'
-import { folderDisplayName, folderRole, isOwnFolder, type FolderRole } from '@/lib/folder-role'
+import type { Folder, SpecialFolders } from '@eigenpost/api/types'
+import { folderDisplayName, folderRole, isOwnFolder, junkFolderName, type FolderRole } from '@/lib/folder-role'
 import { carries, FOLDER_DRAG_TYPE, MESSAGES_DRAG_TYPE } from '@/lib/drag'
 import { whileDragging } from '@/lib/drag-cancel'
-import { ActionSheet } from '@/components/ui/action-sheet'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
-import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
+import { ActionSheet } from '@/components/action-sheet'
+import { Button } from '@eigenpost/ui/components/button'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@eigenpost/ui/components/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { usePreference } from '@/hooks/use-preference'
-import { useTouch } from '@/hooks/use-touch'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useT } from '@/i18n'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
-import { UnavailableMenuItem } from '@/components/unavailable'
+import { UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@eigenpost/ui/components/context-menu'
 import { folderMenuGroups, isSystemFolder, SUBSCRIBED_ATTRIBUTE, useFolderDialogs } from '@/components/folder-dialogs'
 import { useFolderActions } from '@/hooks/use-folder-actions'
-import { cn } from '@/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 function noop() {}
 
@@ -182,6 +182,7 @@ export function FolderList({
   // Unread counts off: no badge and no count in the name.
   const unreadCounts = usePreference('unreadCounts')
   const subscriptionKnown = menu?.subscriptionKnown === true
+  const rejects = menu?.specialFolders?.rejects ?? null
   // Hidden: one of the person's own the server says isn't subscribed.
   const hidden = (folder: Folder) =>
     subscriptionKnown && !folder.attributes.includes(SUBSCRIBED_ATTRIBUTE) && !isSystemFolder(folder, menu?.specialFolders ?? null)
@@ -226,7 +227,7 @@ export function FolderList({
           open={sheet?.open === true && sheetFolder !== undefined}
           onOpenChange={(open) => setSheet((current) => (current === null ? null : { ...current, open }))}
           groups={sheetFolder ? groupsFor(sheetFolder) : []}
-          title={sheetFolder ? folderDisplayName(sheetFolder.name, folderRole(sheetFolder.name, sheetFolder.attributes)) : undefined}
+          title={sheetFolder ? folderDisplayName(sheetFolder.name, folderRole(sheetFolder.name, sheetFolder.attributes, rejects)) : undefined}
         />
       </>
     ) : (
@@ -285,9 +286,17 @@ export function FolderList({
   // rail entirely rather than shown as a dead-end icon.
   // A hidden folder that is open stays listed, so it doesn't vanish under the person and
   // its menu can show it again.
+  // Rejects is never listed: its mail shows as Refused inside Spam, so open, it is Spam that is current.
   const selectableFolders = data.filter(
-    (folder) => !folder.attributes.includes('\\Noselect') && (!hidden(folder) || folder.name === selectedFolder),
+    (folder) =>
+      !folder.attributes.includes('\\Noselect') &&
+      folderRole(folder.name, folder.attributes, rejects) !== 'rejects' &&
+      (!hidden(folder) || folder.name === selectedFolder),
   )
+  const rejectsOpen = data.some(
+    (folder) => folder.name === selectedFolder && folderRole(folder.name, folder.attributes, rejects) === 'rejects',
+  )
+  const spamCurrent = rejectsOpen ? junkFolderName(data) : null
 
   if (selectableFolders.length === 0) {
     return withSpaceMenu(<div className="p-3 text-sm text-muted-foreground">{t('shell.folderList.empty')}</div>)
@@ -296,8 +305,8 @@ export function FolderList({
   return withSpaceMenu(
     <SidebarMenu aria-label={t('shell.folderList.label')}>
       {selectableFolders.map((folder) => {
-        const isSelected = folder.name === selectedFolder
-        const role = folderRole(folder.name, folder.attributes)
+        const role = folderRole(folder.name, folder.attributes, rejects)
+        const isSelected = folder.name === selectedFolder || folder.name === spamCurrent
         const Icon = (role && ROLE_ICONS[role]) ?? FolderIcon
         // Drafts shows how many there are (they are never unread), as most mail apps do.
         const drafts = role === 'drafts'
@@ -308,7 +317,7 @@ export function FolderList({
         // A finger has no right-click and a long press is hard to discover, so touch gets a
         // visible button for the same actions. Not on the icon rail: there is no room beside the icon.
         const actionsButton = touch && !iconOnly && hasMenu(menuGroups)
-        const sortable = menu !== undefined && isOwnFolder(folder)
+        const sortable = menu !== undefined && isOwnFolder(folder, rejects)
         const overHere = over?.name === folder.name ? over : null
         return (
           <ActionMenu key={folder.name} groups={menuGroups}>

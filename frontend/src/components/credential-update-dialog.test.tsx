@@ -1,7 +1,7 @@
 import { render as rtlRender, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react'
 import { useState, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
 import { ApiError } from '@/lib/api'
 

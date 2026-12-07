@@ -17,7 +17,7 @@ import (
 
 	sasl "github.com/emersion/go-sasl"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // defaultPort is RFC 5804's registered ManageSieve port, used when
@@ -632,7 +632,7 @@ func starttls(ctx context.Context, c *conn, host string) error {
 // (a non-status data line) is still handled generically via client.Next, so
 // this isn't PLAIN-specific by construction.
 func authenticate(ctx context.Context, c *conn, cfg SieveConfig) error {
-	client := sasl.NewPlainClient("", cfg.Username, cfg.Secret)
+	client := sasl.NewPlainClient(cfg.AuthzID, cfg.Username, cfg.Secret)
 	mech, initial, err := client.Start()
 	if err != nil {
 		return err

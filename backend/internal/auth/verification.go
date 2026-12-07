@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // VerifyAction is what a verification is for. A grant works for one action only.
@@ -40,7 +40,7 @@ const (
 var (
 	// ErrVerificationRequired means an action came without a valid grant.
 	ErrVerificationRequired = errors.New("auth: verification required")
-	// ErrPasswordNeeded means Imapio's copy of the password is out of date, so
+	// ErrPasswordNeeded means Eigenpost's copy of the password is out of date, so
 	// only the password itself can change it.
 	ErrPasswordNeeded = errors.New("auth: verify with the password")
 	// ErrNoRecoveryAddress means there's nowhere safe to send a code.
@@ -188,7 +188,7 @@ func (s *service) VerificationOptions(ctx context.Context, userID string, action
 	}
 	for _, method := range allowed {
 		switch {
-		case method == MethodEmail && (!hasRecovery || s.mailer == nil):
+		case method == MethodEmail && (!hasRecovery || !s.mailOn()):
 		case method == MethodAuthenticator && !hasAuthenticator:
 		default:
 			options.Methods = append(options.Methods, method)
@@ -207,7 +207,7 @@ func (s *service) activeTwoFactor(ctx context.Context, userID string) (TwoFactor
 
 // SendVerificationCode implements Service.SendVerificationCode.
 func (s *service) SendVerificationCode(ctx context.Context, userID string, clientIP netip.Addr) error {
-	if s.mailer == nil {
+	if !s.mailOn() {
 		return ErrSystemMailOff
 	}
 	recovery, ok, err := s.store.GetRecoveryAddress(ctx, userID)

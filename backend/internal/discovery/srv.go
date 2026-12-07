@@ -5,7 +5,7 @@ import (
 	"net"
 	"sort"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // DNS is what discovery asks of the resolver: SRV records (RFC 6186) and

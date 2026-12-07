@@ -10,7 +10,7 @@ import (
 
 	"github.com/emersion/go-message/mail"
 
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // A built draft carries its sender, every recipient list including Bcc,

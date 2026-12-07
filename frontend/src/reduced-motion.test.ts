@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import css from './index.css?raw'
+import css from '@eigenpost/ui/styles.css?raw'
 
 /** The block that follows `opener` up to its matching closing brace. */
 function blockAfter(text: string, opener: string): string {
   const start = text.indexOf(opener)
-  expect(start, `${opener} in index.css`).toBeGreaterThanOrEqual(0)
+  expect(start, `${opener} in @eigenpost/ui styles.css`).toBeGreaterThanOrEqual(0)
   const open = text.indexOf('{', start)
   let depth = 0
   for (let i = open; i < text.length; i++) {

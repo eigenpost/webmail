@@ -1,6 +1,6 @@
-# Imapio on a phone
+# Eigenpost on a phone
 
-On a phone, and on narrow windows, Imapio shows one screen at a time: the list, a message, or
+On a phone, and on narrow windows, Eigenpost shows one screen at a time: the list, a message, or
 compose. Your browser's back button (or the back gesture) returns to the previous one.
 
 ## Folders and the menu

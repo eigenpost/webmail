@@ -2,7 +2,7 @@
 
 package push
 
-// Runs against a migrated PostgreSQL named by IMAPIO_TEST_DATABASE_URL, as
+// Runs against a migrated PostgreSQL named by EIGENPOST_TEST_DATABASE_URL, as
 // the other store tests do; skips without it.
 
 import (
@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -32,9 +32,9 @@ type fixture struct {
 
 func integrationFixture(t *testing.T) fixture {
 	t.Helper()
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to a migrated PostgreSQL to run the store tests")
+		t.Skip("set EIGENPOST_TEST_DATABASE_URL to a migrated PostgreSQL to run the store tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

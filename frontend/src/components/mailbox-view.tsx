@@ -1,6 +1,6 @@
 // Long on purpose: MailboxView owns the state every pane shares (the address, the open message, its
 // tiles and the composes), and its handlers cross all of it. The parts that stand alone are in ./mailbox.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { PenSquareIcon } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router'
 import { AutoReplyNotice } from '@/components/auto-reply-notice'
@@ -22,16 +22,16 @@ import type { ComposeMode } from '@/components/message-list/types'
 import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import { ConversationView } from '@/components/conversation-view'
-import { NoticeSlot } from '@/components/notice-host'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { Unavailable } from '@/components/unavailable'
-import { ResizeHandle } from '@/components/ui/resize-handle'
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
-import { useTouch } from '@/hooks/use-touch'
+import { NoticeSlot } from '@eigenpost/ui/components/notice-host'
+import { Button } from '@eigenpost/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@eigenpost/ui/components/tooltip'
+import { Unavailable } from '@eigenpost/ui/components/unavailable'
+import { ResizeHandle } from '@eigenpost/ui/components/resize-handle'
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@eigenpost/ui/components/sidebar'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { useConnection, useMailConnection, useOfflineReason } from '@/context/connection-context'
-import { useNotify } from '@/context/notify-context'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'
@@ -48,8 +48,9 @@ import { isUidValidityChanged, setConnectionReporter, setMessageFlags } from '@/
 import { folderGroupsConversations, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { loadDraft } from '@/lib/draft-loader'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
+import { accountProvider } from '@/lib/provider-features'
 import { sameOpener } from '@/lib/compose-opener'
-import { cn } from '@/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { carries, MESSAGES_DRAG_TYPE } from '@/lib/drag'
 import { accountAddress } from '@/lib/account-address'
 import { storeLastFolder } from '@/lib/last-folder'
@@ -61,7 +62,7 @@ import { takeReopenDrafts, useSaveBeforeUpdate } from '@/lib/update-drafts'
 import { rememberUidValidity } from '@/lib/opened-uidvalidity'
 import { openDraftComposeWindow, openMessageWindow, openNewComposeWindow, openPendingComposeWindow } from '@/lib/read-window'
 import { preferenceOf } from '@/lib/preferences'
-import type { AccountListItem } from '@/lib/api-types'
+import type { AccountListItem } from '@eigenpost/api/types'
 import { setInboxUnread } from '@/lib/tab-badge'
 import { useT } from '@/i18n'
 import {
@@ -84,6 +85,12 @@ import { useMailHistory, type MailHistory } from '@/components/mailbox/use-mail-
 import { useMailboxShortcuts } from '@/components/mailbox/use-mailbox-shortcuts'
 import { useMessageStepping } from '@/components/mailbox/use-message-stepping'
 import { useTileLayout } from '@/components/mailbox/use-tile-layout'
+import { MESSAGE_PANE_MIN } from '@/components/mailbox/pane-widths'
+import { RightSheet } from '@/components/calendar/right-sheet'
+import { SheetButton } from '@/components/calendar/sheet-button'
+import { CalendarContext, useSheet } from '@/context/calendar-context'
+import { useElementSize } from '@/hooks/use-element-size'
+import { WIDTH_BOUNDS } from '@/lib/preferences'
 
 /**
  * The mailbox at `/mail/:folder[/:uid]`. The address names the folder, the open message and the
@@ -308,6 +315,14 @@ function MailboxView({
 
   const { preferences, setPreference } = usePreferences()
   const widths = usePaneWidths({ singlePane, preferences, setPreference })
+  // The right sheet: beside the mail from 1024 px, over it when the mail can't spare its width.
+  const sheet = useSheet()
+  const calendar = useContext(CalendarContext)
+  const [sheetRow, setSheetRow] = useState<HTMLDivElement | null>(null)
+  const sheetRowWidth = useElementSize(sheetRow).width
+  const sheetOverlay =
+    sheetRowWidth > 0 &&
+    sheetRowWidth - widths.sheet.value < (singlePane ? 0 : WIDTH_BOUNDS.listWidth.min) + MESSAGE_PANE_MIN
 
   const location = useLocation()
   const navigate = useNavigate()
@@ -478,11 +493,11 @@ function MailboxView({
   // judged by the result's own folder.
   const conversationsOn = usePreference('conversations')
   useWarmFolders(accountId, folders, conversationsOn)
-  const listGroups =conversationsOn && folderGroupsConversations(selectedFolder, folders)
+  const listGroups = conversationsOn && folderGroupsConversations(selectedFolder, folders, specialFolders?.rejects ?? null)
   const conversationPane =
     !searching
       ? listGroups
-      : conversationsOn && folderGroupsConversations(selectedMessage?.folder ?? selectedFolder, folders)
+      : conversationsOn && folderGroupsConversations(selectedMessage?.folder ?? selectedFolder, folders, specialFolders?.rejects ?? null)
   // Bumped on live changes to the open folder: the open conversation fetches its members again.
   const [conversationRefresh, setConversationRefresh] = useState(0)
   const refreshConversation = () => {
@@ -492,10 +507,11 @@ function MailboxView({
   const inboxFolder = folders?.find((f) => f.name.toLowerCase() === 'inbox')
   // The tab's count when notifications are off; with them on, the notifier counts every account.
   const inboxUnseen = inboxFolder?.unseen ?? 0
+  // Kept when the mail screen gives way to the full calendar, so the tab's count doesn't drop out;
+  // the notifier clears it when the person signs out.
   useEffect(() => {
     setInboxUnread(inboxUnseen)
   }, [inboxUnseen])
-  useEffect(() => () => setInboxUnread(0), [])
 
   // A draft opened from Drafts opens compose instead of the reading pane.
   // Its UID changes with every save, so the URL goes back to the folder.
@@ -542,8 +558,8 @@ function MailboxView({
   // Folders still missing are already being retried by `useFolders` (its success is what
   // cleared `mailDown`), so they aren't fetched twice. A list with the server's rows is left
   // to the live stream's own reload.
-  const { offline, imapioDown } = useConnection()
-  const cutOff = offline || imapioDown
+  const { offline, eigenpostDown } = useConnection()
+  const cutOff = offline || eigenpostDown
   const wasDown = useRef(mailDown || cutOff)
   const hadFolders = useRef(folders !== null)
   useEffect(() => {
@@ -1025,7 +1041,7 @@ function MailboxView({
     }
     // The window opens now, while the click still allows one; saving can take longer than that. Its
     // name is new each time, so it never finds a window already in use.
-    const pending = openPendingComposeWindow(`imapio-compose-${encodeURIComponent(accountId)}-moving-${Date.now()}`)
+    const pending = openPendingComposeWindow(`eigenpost-compose-${encodeURIComponent(accountId)}-moving-${Date.now()}`)
     if (pending === null) return
     void handle.flush().then((saved) => {
       const savedUid = handle.draftUid()
@@ -1133,7 +1149,7 @@ function MailboxView({
     showMessage(restored, true)
   }
 
-  /** Called by `MessageView`'s header archive/delete actions — those act on the
+  /** Called by `MessageView`'s pane bar archive/delete actions — those act on the
    * message currently open in the reading pane, so `MessageList`'s own accumulated
    * list needs to be told separately to drop it too (its imperative handle mirrors
    * the same next-message logic `handleMessageRemoved` above relies on). */
@@ -1462,13 +1478,14 @@ function MailboxView({
       hasPrevious: previous !== undefined,
       hasNext: next !== undefined,
     }
-    if (conversationsOn && folderGroupsConversations(row.folder, folders)) {
+    if (conversationsOn && folderGroupsConversations(row.folder, folders, specialFolders?.rejects ?? null)) {
       return (
         <ConversationView
           accountId={accountId}
           folder={row.folder}
           anchor={{ folder: row.folder, uid: row.message.uid, uidValidity: row.uidValidity }}
           envelope={row.message.envelope}
+          memberCount={row.conversation?.count}
           refreshKey={row.folder === selectedFolder ? conversationRefresh : 0}
           specialFolders={specialFolders}
           folders={folders}
@@ -1480,6 +1497,7 @@ function MailboxView({
             updateTile(tile.id, { gone: true })
           }}
           onRestored={() => messageListRef.current?.applyLive.reload()}
+          onMembersChanged={() => messageListRef.current?.applyLive.reload()}
           onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
           onFoldersChanged={refetchFolders}
           onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
@@ -1543,6 +1561,9 @@ function MailboxView({
       : 'list'
   const listShown = !singlePane || pane === 'list'
   const mainShown = !singlePane || pane !== 'list'
+  // The side panel's toggle sits at the far end of the bar nearest the window's edge: the reading
+  // area's (an open message's, or the empty pane's), else the list's while tiles are laid out.
+  const sheetAtMessage = !singlePane && !tiling
   // The list's Menu (phones); the message view has Back instead.
   const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label={t('shell.mailbox.menu')} /> : undefined
   // Phones have no rail: Compose floats over the list pane.
@@ -1573,6 +1594,7 @@ function MailboxView({
     onCompose: handleCompose,
     stepMessage,
     onEscape: handleEscape,
+    onToggleSheet: sheet !== null && calendar !== null && !calendar.unavailable ? sheet.toggle : undefined,
   })
 
   // A refused password leaves nothing to show: no folders, no mail, no sending. The account's
@@ -1585,6 +1607,7 @@ function MailboxView({
           address={accountAddress(shownAccount)}
           otherAccounts={(accounts ?? []).filter((account) => account.id !== accountId)}
           onUpdated={handlePasswordTaken}
+          provider={accountProvider(shownAccount)}
         />
       </AccountSwitchContext>
     )
@@ -1628,7 +1651,6 @@ function MailboxView({
             drop: (folder) => messageListRef.current?.dropOn(folder.name),
           }}
         />
-        <SidebarResizeHandle {...widths.sidebar} />
         {/* Below 1024 px compose fills the content area: the bottom message sits above
             its footer instead of over Attach files. */}
         <SidebarInset
@@ -1643,6 +1665,11 @@ function MailboxView({
             layoutMode === 'phone' && pane === 'message' && '[--notice-bottom:calc(3.5rem+env(safe-area-inset-bottom))]',
           )}
         >
+          {/* The sidebar's handle, on the main landmark's edge so it is inside a landmark. */}
+          <SidebarResizeHandle
+            {...widths.sidebar}
+            className="absolute inset-y-0 start-0 mx-0 -translate-x-1/2 rtl:translate-x-1/2"
+          />
           {/* Says the message just opened on a phone, where it replaces the list. A bare live
               region, not a status: the notices own that role. */}
           <div aria-live="polite" aria-atomic="true" className="sr-only">
@@ -1651,15 +1678,18 @@ function MailboxView({
           {/* Below 1024 px the list and the pane share one cell and the one not shown
               is made invisible and inert, not unmounted or `display: none`: the list
               keeps its live state and its scroll offset for Back. */}
+          {/* The mail and, from 1024 px, the right sheet after it: outside the tiles, so compose
+              never shares its width. */}
+          <div ref={setSheetRow} className="relative flex min-h-0 flex-1">
           <div
             ref={widths.mailRef}
             className={cn(
-              'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]',
+              'grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)]',
               singlePane && 'grid-cols-1',
               // The message's slide starts beside the screen, not past its edge.
               layoutMode === 'phone' && 'overflow-clip',
             )}
-            style={singlePane ? undefined : { gridTemplateColumns: `${widths.list.value}px minmax(0, 1fr)` }}
+            style={{ viewTransitionName: 'mail', ...(singlePane ? {} : { gridTemplateColumns: `${widths.list.value}px minmax(0, 1fr)` }) }}
           >
             <section
               ref={listSectionRef}
@@ -1690,6 +1720,7 @@ function MailboxView({
                 }
                 liveReconnecting={live.reconnecting}
                 menuButton={menuButton}
+                endButton={sheetAtMessage ? undefined : <SheetButton />}
                 notices={
                   <>
                     <NotificationOffer onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
@@ -1713,6 +1744,7 @@ function MailboxView({
                 onSelectionSizeChanged={handleSelectionSizeChanged}
                 conversations={listGroups}
                 ownAddresses={ownAddresses}
+                onSelectFolder={handleSelectFolder}
                 onRowDrag={(row) => {
                   setRowDrag(row)
                   setRowTarget(null)
@@ -1728,7 +1760,9 @@ function MailboxView({
                 />
               )}
             </section>
-            <main
+            {/* The reading area: inside the one main landmark, beside the list. */}
+            <div
+              data-reading-area=""
               ref={setMain}
               inert={!mainShown}
               className={cn(
@@ -1766,6 +1800,7 @@ function MailboxView({
                               }
                         }
                         envelope={selectedMessage?.message.envelope}
+                        memberCount={selectedMessage?.conversation?.count}
                         refreshKey={conversationRefresh}
                         specialFolders={specialFolders}
                         folders={folders}
@@ -1775,9 +1810,11 @@ function MailboxView({
                         onComposeStarted={() => setPendingCompose(null)}
                         onMoved={handleConversationMoved}
                         onRestored={handleConversationRestored}
+                        onMembersChanged={() => messageListRef.current?.applyLive.reload()}
                         onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
                         onFoldersChanged={refetchFolders}
                         onMarkedUnread={backToListUnread}
+                        barEnd={sheetAtMessage ? <SheetButton /> : undefined}
                         onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
                         onPrevious={handleSelectPreviousMessage}
                         onNext={handleSelectNextMessage}
@@ -1833,6 +1870,7 @@ function MailboxView({
                       onBack={singlePane ? closeMessagePane : undefined}
                       onClose={singlePane ? undefined : closeAddressMessage}
                       listSelecting={listSelecting}
+                      barEnd={sheetAtMessage ? <SheetButton /> : undefined}
                       onOpenInWindow={
                         selectedMessage === null || draftRow !== null
                           ? undefined
@@ -1979,6 +2017,14 @@ function MailboxView({
                         onRequestClose={() => requestCloseSession(session.id)}
                         onDiscard={discardDraft}
                         onReopenDraft={reopenScheduledDraft}
+                        onArchived={(memberKeys) => {
+                          handleConversationMoved(memberKeys)
+                          refetchFolders()
+                        }}
+                        onArchiveUndone={() => {
+                          messageListRef.current?.applyLive.reload()
+                          refetchFolders()
+                        }}
                         initialValues={session.initialValues}
                         chrome={chrome}
                         onSummaryChange={(next) =>
@@ -2004,7 +2050,9 @@ function MailboxView({
                   </ComposeWindow>
                 )
               })}
-            </main>
+            </div>
+          </div>
+          <RightSheet narrow={layoutMode !== 'desktop'} overlay={sheetOverlay} width={widths.sheet} />
           </div>
           {floatingCompose && offlineReason !== undefined && (
             <Unavailable reason={offlineReason}>

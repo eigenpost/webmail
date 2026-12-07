@@ -1,35 +1,33 @@
 /**
  * `SettingsView` is the account settings page, routed at `/settings/:section` (and
  * `/settings/accounts/:accountId`, that account's row expanded) behind
- * `protected-route.tsx`'s `ProtectedRoute` (any authenticated person — the Recovery
- * tab below is what's administrator-gated, not the route). It's the one destination
+ * `ProtectedRoute` (any authenticated person). It's the one destination
  * everything that used to be its own rail icon/`Sheet` now lives behind: full account
  * management (`account-settings-section.tsx`), folder create/rename/delete/subscribe
  * management (`folder-settings-section.tsx` — moved here from a rejected sidebar
  * hover-menu placement, see that file's doc comment), two-factor authentication
  * (`security-settings.tsx`), new-mail notifications
- * (`notification-settings-section.tsx`), trusted senders
- * (`trusted-senders-section.tsx`), assistant connections (`assistants-settings-section.tsx`,
- * absent when the operator turned assistants off), and — for administrators only — account recovery
- * (`account-recovery-section.tsx`), gated inline on `session.isAdministrator` (real
- * enforcement stays server-side; this is UX, as the former `/admin` route
- * was). Quick account switching stays in `nav-user.tsx`'s account menu for
+ * (`notification-settings-section.tsx`), calendars and their preferences
+ * (`calendar-settings-section.tsx`), trusted senders
+ * (`trusted-senders-section.tsx`) and assistant connections (`assistants-settings-section.tsx`,
+ * absent when the operator turned assistants off). Administration is the admin app's, on its own
+ * host. Quick account switching stays in `nav-user.tsx`'s account menu for
  * one-click access without leaving the mailbox — this page is where "everything else"
  * lives, per that split. Appearance, Reading and Actions (`appearance-`, `reading-`,
- * `actions-settings-section.tsx`) are the first tabs. The URL names the section: an unknown one, or Recovery for someone who
- * isn't an administrator, goes to Appearance. On a phone `/settings` is the list of sections and
+ * `actions-settings-section.tsx`) are the first tabs. The URL names the section: an unknown one
+ * goes to Appearance. On a phone `/settings` is the list of sections and
  * each section page has Back to that list; wider screens send `/settings` to Appearance.
  */
 import { useEffect, useRef } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { ArrowLeftIcon, ChevronRightIcon } from 'lucide-react'
-import { AccountRecoverySection } from '@/components/account-recovery-section'
 import { AssistantsSettingsSection } from '@/components/assistants-settings-section'
-import { InvitationsSection } from '@/components/invitations-section'
 import { ActionsSettingsSection } from '@/components/actions-settings-section'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { AutoReplySettingsSection } from '@/components/auto-reply-settings-section'
+import { CalendarSettingsSection } from '@/components/calendar-settings-section'
 import { FilterSettingsSection } from '@/components/filter-settings-section'
+import { JunkSettingsSection } from '@/components/junk-settings-section'
 import { AccountSettingsSection } from '@/components/account-settings-section'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
@@ -38,18 +36,17 @@ import { SignaturesSettingsSection } from '@/components/signatures-settings-sect
 import { TrustedSendersSection } from '@/components/trusted-senders-section'
 import { ContactsSettingsSection } from '@/components/contacts-settings-section'
 import { SecuritySettings } from '@/components/security-settings'
-import { buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@eigenpost/ui/components/button'
 import { useAssistants } from '@/hooks/use-assistants'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
-import { useSession } from '@/hooks/use-session'
 import { useT, type TranslationKey } from '@/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 type SettingsTab =
   | 'appearance'
   | 'reading'
   | 'actions'
-  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'contacts' | 'trusted-senders' | 'security' | 'assistants' | 'recovery' | 'invitations'
+  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'junk' | 'folders' | 'notifications' | 'calendar' | 'contacts' | 'trusted-senders' | 'security' | 'assistants'
 
 type SettingsGroup = 'mail' | 'people' | 'account' | 'app'
 
@@ -63,8 +60,6 @@ const GROUPS: Array<{ id: SettingsGroup; label: TranslationKey }> = [
 ]
 
 export function SettingsView() {
-  const { session } = useSession()
-  const isAdministrator = session.status === 'authenticated' && session.isAdministrator
   const { section, accountId } = useParams()
   const requested = accountId !== undefined ? 'accounts' : section
   const currentTabRef = useRef<HTMLAnchorElement>(null)
@@ -84,19 +79,15 @@ export function SettingsView() {
     { id: 'signatures', label: 'settings.section.signatures', group: 'mail' },
     { id: 'auto-reply', label: 'settings.section.autoReply', group: 'mail' },
     { id: 'filters', label: 'settings.section.filters', group: 'mail' },
+    { id: 'junk', label: 'settings.section.junk', group: 'mail' },
     { id: 'folders', label: 'settings.section.folders', group: 'mail' },
     { id: 'notifications', label: 'settings.section.notifications', group: 'app' },
+    { id: 'calendar', label: 'settings.section.calendar', group: 'app' },
     { id: 'contacts', label: 'settings.section.contacts', group: 'people' },
     { id: 'trusted-senders', label: 'settings.section.trustedSenders', group: 'people' },
     { id: 'security', label: 'settings.section.security', group: 'account' },
     ...(showAssistants
       ? [{ id: 'assistants' as const, label: 'settings.section.assistants' as const, group: 'account' as const }]
-      : []),
-    ...(isAdministrator
-      ? [
-          { id: 'invitations' as const, label: 'settings.section.invitations' as const, group: 'account' as const },
-          { id: 'recovery' as const, label: 'settings.section.recovery' as const, group: 'account' as const },
-        ]
       : []),
   ]
   const tab = tabs.find((item) => item.id === requested)?.id
@@ -120,6 +111,7 @@ export function SettingsView() {
         <nav className="min-h-0 flex-1 overflow-y-auto pb-2" aria-label={t('settings.view.sections')}>
           {GROUPS.map((group) => {
             const items = tabs.filter((item) => item.group === group.id)
+            if (items.length === 0) return null
             const headingId = `settings-group-${group.id}`
             return (
               <section key={group.id} aria-labelledby={headingId}>
@@ -158,14 +150,14 @@ export function SettingsView() {
       {tab === 'signatures' && <SignaturesSettingsSection />}
       {tab === 'auto-reply' && <AutoReplySettingsSection />}
       {tab === 'filters' && <FilterSettingsSection />}
+      {tab === 'junk' && <JunkSettingsSection />}
       {tab === 'folders' && <FolderSettingsSection />}
       {tab === 'notifications' && <NotificationSettingsSection />}
+      {tab === 'calendar' && <CalendarSettingsSection />}
       {tab === 'contacts' && <ContactsSettingsSection />}
       {tab === 'trusted-senders' && <TrustedSendersSection />}
       {tab === 'security' && <SecuritySettings />}
       {tab === 'assistants' && <AssistantsSettingsSection assistants={assistants} />}
-      {tab === 'invitations' && isAdministrator && <InvitationsSection />}
-      {tab === 'recovery' && isAdministrator && <AccountRecoverySection />}
     </main>
   )
 

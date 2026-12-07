@@ -54,9 +54,8 @@ func TestBrandLanguage(t *testing.T) {
 	}
 }
 
-// The page learns the language from its own line in the brand script, so the
-// brand's JSON doesn't carry it twice.
-func TestBrandLanguageNotInBrandJSON(t *testing.T) {
+// The brand's JSON carries its language, as the admin app's brands do.
+func TestBrandLanguageInBrandJSON(t *testing.T) {
 	cfg, err := Parse([]byte(brandConfig(`    brand: {name: "Example Co", language: "ar"}`)))
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +64,7 @@ func TestBrandLanguageNotInBrandJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "language") || strings.Contains(string(data), `"ar"`) {
-		t.Errorf("brand JSON %s carries the language", data)
+	if !strings.Contains(string(data), `"language":"ar"`) {
+		t.Errorf("brand JSON %s lacks the language", data)
 	}
 }

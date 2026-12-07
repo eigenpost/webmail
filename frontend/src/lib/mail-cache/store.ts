@@ -7,7 +7,7 @@
  * conversations are what the server last said, for painting until it answers again.
  */
 import type { FetchedPart } from '@/lib/api'
-import type { AccountListItem, ConversationResponse, FoldersResponse, MessageStructure } from '@/lib/api-types'
+import type { AccountListItem, ConversationResponse, FoldersResponse, MessageStructure } from '@eigenpost/api/types'
 import type { ListRow } from '@/components/message-list/list-state'
 import { inTransaction, nextCacheEpoch, readCache, withCache, type CacheDatabase, type RowsEntry, type RowsView } from './db'
 
@@ -43,7 +43,7 @@ function isWholeMessage(path: string): boolean {
   return path === '' || path === '-'
 }
 
-/** The last account list, so the mail screen can open with no answer from Imapio. */
+/** The last account list, so the mail screen can open with no answer from Eigenpost. */
 export function readAccounts(): Promise<AccountListItem[] | null> {
   return readCache(null, async (db) => (await db.get('meta', 'accounts'))?.reply ?? null)
 }

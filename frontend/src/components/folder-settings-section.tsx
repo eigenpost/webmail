@@ -52,9 +52,9 @@
  */
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { MoreHorizontalIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@eigenpost/ui/components/button'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
-import { ActionSheet } from '@/components/ui/action-sheet'
+import { ActionSheet } from '@/components/action-sheet'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,13 +64,13 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+} from '@eigenpost/ui/components/dropdown-menu'
 import { folderLabel, folderMenuGroups, isSystemFolder, useFolderDialogs } from '@/components/folder-dialogs'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
-import { useNotify } from '@/context/notify-context'
+import { Label } from '@eigenpost/ui/components/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { Switch } from '@eigenpost/ui/components/switch'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolderActions } from '@/hooks/use-folder-actions'
 import { useFolders } from '@/hooks/use-folders'
@@ -78,8 +78,8 @@ import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
 import { formatMessages } from '@/lib/format-count'
-import type { AccountListItem } from '@/lib/api-types'
-import { useTouch } from '@/hooks/use-touch'
+import type { AccountListItem } from '@eigenpost/api/types'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useT } from '@/i18n'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment

@@ -8,15 +8,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // errStoredPasswordRefused answers a request for an account whose stored
 // password the mail server refused: it isn't tried again until a new one is
 // stored, since a server that bans an address after repeated failures would
-// otherwise ban Imapio's own.
+// otherwise ban Eigenpost's own.
 var errStoredPasswordRefused = &imap.ErrReauthRequired{Err: errors.New("the mail server refused the stored password; waiting for a new one")}
 
 // credentialStatuses keeps each Mail Account's credential status in step
@@ -195,9 +195,12 @@ func (c *credentialStatuses) address(ctx context.Context, userID string, cfg ima
 	return account.IMAPUsername
 }
 
-// isStored reports whether secret is account's stored IMAP password.
+// isStored reports whether secret is account's stored IMAP password. A
+// provider account has none: its access token is renewed from the grant
+// stored at that moment, so a refusal is always about the stored grant, and
+// a grant stored meanwhile by signing in again goes through forget.
 func (c *credentialStatuses) isStored(account auth.MailAccount, secret string) bool {
-	if c.keyring == nil {
+	if c.keyring == nil || account.IsProvider() {
 		return true
 	}
 	stored, err := c.keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))

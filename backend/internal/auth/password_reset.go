@@ -8,14 +8,14 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // ErrResetCodeRequired means the reset also needs a two-factor or recovery code.
 var ErrResetCodeRequired = errors.New("auth: two-factor code required")
 
-// ErrResetUnavailable means this person can't reset here: the password Imapio
+// ErrResetUnavailable means this person can't reset here: the password Eigenpost
 // keeps is out of date, or the account can manage other accounts.
 var ErrResetUnavailable = errors.New("auth: password reset not available for this account")
 
@@ -40,7 +40,7 @@ type PasswordReset struct {
 
 // PasswordResetAvailable implements Service.PasswordResetAvailable.
 func (s *service) PasswordResetAvailable() bool {
-	return s.mailer != nil && s.findMailAdmin != nil
+	return s.mailOn() && (s.findMailAdmin != nil || s.findBundled != nil)
 }
 
 // RequestPasswordReset implements Service.RequestPasswordReset.
@@ -123,26 +123,29 @@ func (s *service) sendResetLink(ctx context.Context, address string, clientIP ne
 	log.InfoContext(ctx, "auth: reset link sent")
 }
 
-// resetTarget checks that user may reset through Imapio and returns their
+// resetTarget checks that user may reset through Eigenpost and returns their
 // primary account and stored password. It refuses administrators, addresses the
 // lists refuse, a stored password the mail server no longer accepts, and any
 // account the mail server lets manage others. The password is tried over IMAP
 // first, which tells the mail server the client's address; a wrong one sent to
-// the management API would count against Imapio's own.
+// the management API would count against Eigenpost's own.
 func (s *service) resetTarget(ctx context.Context, user User) (MailAccount, string, error) {
 	subject := user.SignInSubject()
 	admin := s.adminFor(user)
 	switch {
 	case user.IsAdministrator:
-		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("an Imapio administrator"))
-	case !s.signInAllowed(subject):
-		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the sign-in lists refuse the address"))
+		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("an Eigenpost administrator"))
+	case !s.signInAllowed(ctx, subject, ""):
+		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the rules refuse the address sign-in"))
 	case admin == nil:
 		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("no way to change passwords on this mail server"))
 	}
 	account, err := s.store.GetMailAccount(ctx, user.ID, user.PrimaryAccountID)
 	if err != nil {
 		return MailAccount{}, "", fmt.Errorf("auth: reset: %w", err)
+	}
+	if account.IsProvider() {
+		return MailAccount{}, "", errors.Join(ErrNoPassword, errors.New("the user signs in through a provider"))
 	}
 	if account.CredentialStatus != CredentialStatusOK {
 		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the stored password is out of date"))
@@ -184,6 +187,12 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 	user, err := s.store.GetUserByID(ctx, link.UserID)
 	if err != nil {
 		return fmt.Errorf("auth: reset: %w", err)
+	}
+	if has, err := s.userHasPassword(ctx, user); err != nil || !has {
+		if err != nil {
+			return err
+		}
+		return ErrNoPassword
 	}
 	if err := s.requireResetCode(ctx, user, req); err != nil {
 		return err

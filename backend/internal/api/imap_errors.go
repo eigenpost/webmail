@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // writeJunkFolderError answers a spam action whose junk folder could not
@@ -48,7 +48,7 @@ func writeImapError(w http.ResponseWriter, r *http.Request, err error) {
 
 	switch {
 	case errors.As(err, &reauth):
-		// 409, not 401: the Imapio session is fine, the stored mail
+		// 409, not 401: the Eigenpost session is fine, the stored mail
 		// credentials are not, so a client must not refresh its token.
 		writeMailError(w, r, http.StatusConflict, "reauth_required", msgMailSignIn, err)
 	case errors.As(err, &unsupported):

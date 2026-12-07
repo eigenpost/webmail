@@ -96,7 +96,7 @@ func (b *CardDAVBook) Save(ctx context.Context, c Contact) (Contact, error) {
 		href = path.Join(b.book, c.ID+".vcf")
 	}
 	card := c.Card()
-	object, err := b.client.PutAddressObject(ctx, href, card)
+	object, err := b.client.PutAddressObject(ctx, href, card, nil)
 	if err != nil {
 		return Contact{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
@@ -114,7 +114,7 @@ func (b *CardDAVBook) Delete(ctx context.Context, id string) error {
 	}
 	for _, c := range list {
 		if c.ID == id {
-			if err := b.client.RemoveAll(ctx, c.href); err != nil {
+			if err := b.client.RemoveAll(ctx, c.href, nil); err != nil {
 				return fmt.Errorf("%w: %v", ErrUnavailable, err)
 			}
 			return nil

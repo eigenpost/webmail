@@ -1,7 +1,7 @@
 /** Pure helpers shared by the `message-list/` modules. */
 import { t } from '@/i18n'
 import { ApiError, bulkMessageAction } from '@/lib/api'
-import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult, ScheduledItem } from '@/lib/api-types'
+import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult, ScheduledItem } from '@eigenpost/api/types'
 import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import type { BulkActionKind, MoveKind, PendingBulkUndo, PendingUndo } from './types'
 
@@ -29,7 +29,7 @@ export function describeActionError(err: unknown): string {
         return err.message || t('list.errors.actionFailed')
     }
   }
-  // `fetch` got no answer (offline, Imapio down): its own message reads "Failed to fetch".
+  // `fetch` got no answer (offline, Eigenpost down): its own message reads "Failed to fetch".
   if (err instanceof TypeError) return t('list.errors.serverUnreachable')
   return err instanceof Error ? err.message : t('list.errors.actionFailed')
 }
@@ -61,6 +61,12 @@ export function describeSearchError(err: unknown): string {
 export function isComposeOnlyFolder(candidate: Folder): boolean {
   const role = folderRole(candidate.name, candidate.attributes)
   return role === 'sent' || role === 'drafts' || role === 'scheduled'
+}
+
+/** Folders Move to and a drag never offer: Sent, Drafts and Scheduled (`isComposeOnlyFolder`),
+ * and Rejects, which only the server files into and which shows as Refused inside Spam. */
+export function refusesMovedMail(candidate: Folder): boolean {
+  return isComposeOnlyFolder(candidate) || folderRole(candidate.name, candidate.attributes) === 'rejects'
 }
 
 /** The name shown for the folder called `name`: its role from its attributes in `folders`
@@ -173,6 +179,11 @@ export function describeBulkFailures(kind: BulkActionKind, failedCount: number):
   if (kind === 'move' || kind === 'spam' || kind === 'not_spam') return t('list.notices.notMoved', { count: failedCount })
   if (kind === 'delete' || kind === 'permanent_delete') return t('list.notices.notDeleted', { count: failedCount })
   return t('list.notices.notUpdated', { count: failedCount })
+}
+
+/** The bottom message when some members of a Mute or Unmute failed. */
+export function describeMuteFailures(mute: boolean, failedCount: number): string {
+  return mute ? t('list.notices.notMuted', { count: failedCount }) : t('list.notices.notUnmuted', { count: failedCount })
 }
 
 /** `rows` with the scheduled ones first, earliest send time first; the rest keep their order after

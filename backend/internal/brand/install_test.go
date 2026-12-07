@@ -11,11 +11,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // installSetup is a config with a branded address that has an icon (mail.example.org), one with a
-// brand but no icon (mail.example.com), and a web directory holding Imapio's iOS icon.
+// brand but no icon (mail.example.com), and a web directory holding Eigenpost's iOS icon.
 func installSetup(t *testing.T) (cfg *config.Config, icon []byte, webDir string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -27,7 +27,7 @@ func installSetup(t *testing.T) (cfg *config.Config, icon []byte, webDir string)
 	if err := os.WriteFile(filepath.Join(dir, "icon.png"), icon, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "imapio.yaml")
+	path := filepath.Join(dir, "eigenpost.yaml")
 	yaml := `
 servers:
   - domains: ["example.org"]
@@ -52,7 +52,7 @@ servers:
 	if err := os.MkdirAll(filepath.Join(webDir, "icons"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(webDir, "icons", "apple-touch-icon.png"), []byte("imapio icon"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(webDir, "icons", "apple-touch-icon.png"), []byte("eigenpost icon"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return cfg, icon, webDir
@@ -62,7 +62,7 @@ func TestManifest(t *testing.T) {
 	cfg, _, webDir := installSetup(t)
 	h := Handler(cfg, webDir)
 	iconURL := cfg.BrandFor("example.org").IconURL()
-	imapio := []manifestIcon{
+	eigenpost := []manifestIcon{
 		{Src: "/icons/icon-192.png", Sizes: "192x192", Type: "image/png", Purpose: "any"},
 		{Src: "/icons/icon-512.png", Sizes: "512x512", Type: "image/png", Purpose: "any"},
 		{Src: "/icons/icon-maskable-512.png", Sizes: "512x512", Type: "image/png", Purpose: "maskable"},
@@ -73,8 +73,8 @@ func TestManifest(t *testing.T) {
 	}{
 		{"branded host", "mail.example.org", "Example Co", "#0a66c2",
 			[]manifestIcon{{Src: iconURL, Sizes: "512x512", Type: "image/png", Purpose: "any"}}},
-		{"brand without an icon", "mail.example.com", "Plain Co", "#000000", imapio},
-		{"unbranded host", "mail.example.net", "Imapio", "#000000", imapio},
+		{"brand without an icon", "mail.example.com", "Plain Co", "#000000", eigenpost},
+		{"unbranded host", "mail.example.net", "Eigenpost", "#000000", eigenpost},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := get(h, tc.host, "/manifest.webmanifest")
@@ -149,8 +149,8 @@ func TestAppleTouchIcon(t *testing.T) {
 		body               []byte
 	}{
 		{"branded host", "mail.example.org", webDir, http.StatusOK, icon},
-		{"brand without an icon", "mail.example.com", webDir, http.StatusOK, []byte("imapio icon")},
-		{"unbranded host", "mail.example.net", webDir, http.StatusOK, []byte("imapio icon")},
+		{"brand without an icon", "mail.example.com", webDir, http.StatusOK, []byte("eigenpost icon")},
+		{"unbranded host", "mail.example.net", webDir, http.StatusOK, []byte("eigenpost icon")},
 		{"no web directory", "mail.example.net", "", http.StatusNotFound, nil},
 		{"web directory without the icon", "mail.example.net", t.TempDir(), http.StatusNotFound, nil},
 		{"branded host without a web directory", "mail.example.org", "", http.StatusOK, icon},

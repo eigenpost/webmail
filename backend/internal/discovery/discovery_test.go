@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 const (
@@ -488,5 +488,31 @@ func TestResolveRebindingRefusedAtDial(t *testing.T) {
 	}
 	if n := accepted.Load(); n != 0 {
 		t.Fatalf("listener accepted %d connections", n)
+	}
+}
+
+// Discover finds a domain's servers even where the configuration names
+// others, and never answers from the configuration.
+func TestDiscoverDomain(t *testing.T) {
+	cfg := mustConfig(t, `
+default:
+  imap: {host: "mail.example.net", port: 993, tls: "tls"}
+  smtp: {host: "mail.example.net", port: 587, tls: "starttls"}
+`)
+	dns, f := publicDNS(allHosts...), &fakeFetcher{}
+	p := newFakeProber(ep("imap.example.com", 993, config.TLS), ep("smtp.example.com", 465, config.TLS))
+	r, _ := newTestResolver(cfg, dns, f, p)
+	got, err := r.Discover(context.Background(), "Example.COM.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.IMAP != ep("imap.example.com", 993, config.TLS) || got.SMTP != ep("smtp.example.com", 465, config.TLS) || !got.Discovered() {
+		t.Fatalf("Discover = %+v", got)
+	}
+	if _, err := r.Discover(context.Background(), "nowhere.example.org"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	if _, err := r.Discover(context.Background(), "alice@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an address: err = %v, want ErrNotFound", err)
 	}
 }

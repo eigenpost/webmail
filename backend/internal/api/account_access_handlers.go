@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"net/netip"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // NewAccountAccessHandlers serves a person's own password endpoints, which need
@@ -24,17 +24,65 @@ func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) 
 }
 
 // NewAccountRecoveryHandlers serves the signed-out side: forgetting a password and
-// following the links Imapio mails. A link's token travels in the body, never the URL.
-func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, trustProxy ...netip.Prefix) http.Handler {
+// following the links Eigenpost mails. A link's token travels in the body, never the URL.
+// providers returns the sign-in providers set up now, listed by
+// GET /api/v1/auth/options; nil for none. An administrator can change them
+// at any time, so they are read on every request. rules narrows them to
+// those through which someone may sign in and those through which someone
+// may be added; nil narrows nothing. isAdminHost tells the admin app's hosts, which take only
+// password sign-in, so no provider signs in there; nil means there is no
+// admin app.
+func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers func() []string, rules ProviderRules, isAdminHost func(host string) bool, trustProxy ...netip.Prefix) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/auth/options", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"forgotPassword": service.PasswordResetAvailable()})
+		listed := []string{}
+		if providers != nil {
+			listed = append(listed, providers()...)
+		}
+		signIn, addAccount := []string{}, []string{}
+		onAdminHost := isAdminHost != nil && isAdminHost(r.Host)
+		person := ""
+		if rules != nil && len(listed) > 0 {
+			person = signedInPerson(r, service)
+		}
+		for _, name := range listed {
+			maySignIn, mayAdd := true, true
+			if rules != nil {
+				maySignIn, mayAdd = rules.ProviderUses(r.Context(), person, name)
+			}
+			if maySignIn && !onAdminHost {
+				signIn = append(signIn, name)
+			}
+			if mayAdd {
+				addAccount = append(addAccount, name)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"forgotPassword": service.PasswordResetAvailable(), "providers": listed, "signIn": signIn, "addAccount": addAccount,
+		})
 	})
 	mux.HandleFunc("POST /api/v1/auth/password/forgot", handleForgotPassword(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/password/reset", handleResetPassword(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/recovery-address/confirm", handleConfirmRecoveryAddress(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/invitations/accept", handleAcceptInvitation(service, secureCookies, trustProxy))
 	return mux
+}
+
+// signedInPerson is the address the session's person signed in with, "" when
+// the request carries no session that is still good. It only chooses whose
+// add list the options follow; nothing is allowed by it.
+func signedInPerson(r *http.Request, service auth.Service) string {
+	c, err := r.Cookie(auth.SessionCookieName)
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	user, err := service.CurrentUser(r.Context(), c.Value)
+	if err != nil {
+		// Answered as to someone signed out, which is what they are to
+		// every other route.
+		return ""
+	}
+	return user.SignInSubject()
 }
 
 func handleGetRecoveryAddress(service auth.Service) http.HandlerFunc {
@@ -209,6 +257,8 @@ func handleConfirmRecoveryAddress(service auth.Service, trustProxy []netip.Prefi
 
 func writeAccountAccessError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, auth.ErrNoPassword):
+		writeNoPassword(w)
 	case errors.Is(err, auth.ErrSystemMailOff):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unsupported", "message": "not set up on this server"})
 	case errors.Is(err, auth.ErrVerificationRequired):
@@ -234,11 +284,26 @@ func writeAccountAccessError(w http.ResponseWriter, err error) {
 	}
 }
 
+// writeNoPassword answers a password action for a person who signs in
+// through Google or Microsoft and so has no password here.
+func writeNoPassword(w http.ResponseWriter) {
+	writeJSON(w, http.StatusBadRequest, map[string]any{"error": "no_password", "message": "You sign in through your provider."})
+}
+
 func handlePasswordSupported(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
 		if !ok {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		has, err := service.HasPassword(r.Context(), user.ID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
+			return
+		}
+		if !has {
+			writeJSON(w, http.StatusOK, map[string]any{"hasPassword": false, "supported": false, "changedAt": nil})
 			return
 		}
 		supported, err := service.PasswordChangeSupported(r.Context(), user.ID)
@@ -251,7 +316,7 @@ func handlePasswordSupported(service auth.Service) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
 			return
 		}
-		answer := map[string]any{"supported": supported, "changedAt": changedAt}
+		answer := map[string]any{"hasPassword": true, "supported": supported, "changedAt": changedAt}
 		if !supported {
 			answer["reason"] = "server"
 		}
@@ -297,6 +362,8 @@ func writeChangePasswordError(w http.ResponseWriter, err error) {
 	var rejected *mailadmin.ErrRejected
 	var unavailable *mailadmin.ErrUnavailable
 	switch {
+	case errors.Is(err, auth.ErrNoPassword):
+		writeNoPassword(w)
 	case errors.Is(err, auth.ErrPasswordChangeUnsupported):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unsupported", "message": "not supported on this mail server"})
 	case errors.As(err, &rejected):

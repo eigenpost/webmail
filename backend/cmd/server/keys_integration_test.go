@@ -2,7 +2,7 @@
 
 package main
 
-// Key rotation against a real PostgreSQL named by IMAPIO_TEST_DATABASE_URL.
+// Key rotation against a real PostgreSQL named by EIGENPOST_TEST_DATABASE_URL.
 // Each test gets a schema of its own with the migrations applied, because
 // rotate and retire read whole tables and other packages' tests share the
 // database at the same time.
@@ -22,11 +22,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/push"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/importer"
+	"github.com/eigenpost/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/push"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/settings"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -34,9 +37,9 @@ import (
 // keysDatabase is a pool on a fresh, migrated schema, dropped afterwards.
 func keysDatabase(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to a PostgreSQL to run the key rotation tests")
+		t.Skip("set EIGENPOST_TEST_DATABASE_URL to a PostgreSQL to run the key rotation tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -94,14 +97,24 @@ func keysDatabase(t *testing.T) *pgxpool.Pool {
 }
 
 // legacyData stores what an install had before the keyset: every sealed
-// column filled, sealed by master alone. It returns the account ids.
+// column filled, sealed by master alone. The one exception is the password an
+// import gave a mailbox: imports came after the keyset, so that value is only
+// ever sealed by the keyring's primary. It returns the account ids.
 type legacyData struct {
 	accountIDs []string
 	userID     string
 	passwords  map[string]string // account id -> IMAP password
+	// providerUserID and providerAccountID are a provider account's, whose
+	// sealed value is its grant.
+	providerUserID, providerAccountID string
+	// importAddress is the mailbox an import holds a password for.
+	importAddress string
 }
 
-func storeLegacyData(t *testing.T, pool *pgxpool.Pool, master []byte, accounts int, imapHost string, imapPort int, imapUser, imapPass string) legacyData {
+// importPassword is the password the import holds for importAddress.
+const importPassword = "import-secret"
+
+func storeLegacyData(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, master []byte, accounts int, imapHost string, imapPort int, imapUser, imapPass string) legacyData {
 	t.Helper()
 	ctx := context.Background()
 	store := auth.NewPostgresStore(pool)
@@ -138,15 +151,45 @@ func storeLegacyData(t *testing.T, pool *pgxpool.Pool, master []byte, accounts i
 			}
 		}
 	}
+	providerUser, providerAccount, err := store.CreateUserWithPrimaryAccount(ctx, auth.MailAccount{
+		IMAPHost: "outlook.office365.com", IMAPPort: 993, IMAPTLSMode: imap.TLSModeTLS, IMAPUsername: "bob@example.net",
+		SignInKind: auth.SignInMicrosoft, ProviderGrantEncrypted: seal("refresh-legacy"),
+	})
+	if err != nil {
+		t.Fatalf("provider account: %v", err)
+	}
+	d.providerUserID, d.providerAccountID = providerUser.ID, providerAccount.ID
 	if _, err := pool.Exec(ctx, `INSERT INTO push_keys (id, public_key, private_key_encrypted) VALUES (1, $1, $2)`,
 		[]byte("public"), seal("vapid-private")); err != nil {
 		t.Fatalf("push keys: %v", err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO provider_settings (provider, client_id, secret_sealed, tenant) VALUES ('microsoft', 'app-id', $1, 'common')`,
+		seal("provider-secret")); err != nil {
+		t.Fatalf("provider settings: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO operator_settings (key, value, sealed) VALUES ('systemMail', '{}', $1)`,
+		seal("system-mail-secret")); err != nil {
+		t.Fatalf("operator settings: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO calendar_links (id, user_id, address, url, username, password_encrypted)
+		VALUES ($1, $2, 'alice@example.net', 'https://dav.example.net/', 'alice@example.net', $3)`,
+		calendarLinkID, d.userID, seal("calendar-link-password")); err != nil {
+		t.Fatalf("calendar link: %v", err)
+	}
+	// Through the importer's own store, so the value is sealed the way an
+	// import seals it.
+	d.importAddress = "carol@example.org"
+	if err := (&importer.Postgres{Pool: pool, Keyring: keyring}).SaveImportPassword(ctx, d.importAddress, importPassword); err != nil {
+		t.Fatalf("import password: %v", err)
+	}
 	return d
 }
 
+// calendarLinkID is the one linked calendar account the legacy data holds.
+const calendarLinkID = "7f2a3c1e-5b6d-4e8f-9a0b-1c2d3e4f5a6b"
+
 // initKeyset runs `keys init` for master into a temporary file and points
-// IMAPIO_KEYSET_FILE at it.
+// EIGENPOST_KEYSET_FILE at it.
 func initKeyset(t *testing.T) (path string, master []byte, ids map[string]string) {
 	t.Helper()
 	master = withMasterKey(t)
@@ -222,6 +265,11 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 		check("smtp "+id, a.SMTPSecretEncrypted, auth.SMTPSecretColumn.AD(id), d.passwords[id])
 		check("sieve "+id, a.SieveSecretEncrypted, auth.SieveSecretColumn.AD(id), d.passwords[id])
 	}
+	providerAccount, err := store.GetMailAccount(ctx, d.providerUserID, d.providerAccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("grant", providerAccount.ProviderGrantEncrypted, auth.ProviderGrantColumn.AD(providerAccount.ID), "refresh-legacy")
 	cred, ok, err := store.GetTwoFactorCredential(ctx, d.userID)
 	if err != nil || !ok {
 		t.Fatalf("two-factor: %v %v", ok, err)
@@ -233,18 +281,42 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 		t.Fatal(err)
 	}
 	check("vapid", vapid, push.PrivateKeyColumn.AD("1"), "vapid-private")
+	var providerSecret []byte
+	if err := pool.QueryRow(ctx, `SELECT secret_sealed FROM provider_settings WHERE provider = 'microsoft'`).Scan(&providerSecret); err != nil {
+		t.Fatal(err)
+	}
+	check("provider secret", providerSecret, provider.SecretColumn.AD("microsoft"), "provider-secret")
+	var systemMail []byte
+	if err := pool.QueryRow(ctx, `SELECT sealed FROM operator_settings WHERE key = 'systemMail'`).Scan(&systemMail); err != nil {
+		t.Fatal(err)
+	}
+	check("system mail password", systemMail, settings.SealedColumn.AD("systemMail"), "system-mail-secret")
+	var linkPassword []byte
+	if err := pool.QueryRow(ctx, `SELECT password_encrypted FROM calendar_links WHERE id = $1`, calendarLinkID).Scan(&linkPassword); err != nil {
+		t.Fatal(err)
+	}
+	check("calendar link password", linkPassword, auth.CalendarLinkPasswordColumn.AD(calendarLinkID), "calendar-link-password")
+	var imported []byte
+	if err := pool.QueryRow(ctx, `SELECT password_sealed FROM import_mailboxes WHERE address = $1`, d.importAddress).Scan(&imported); err != nil {
+		t.Fatal(err)
+	}
+	check("import password", imported, importer.PasswordColumn.AD(d.importAddress), importPassword)
+	got, ok, err := (&importer.Postgres{Pool: pool, Keyring: keyring}).ImportPassword(ctx, d.importAddress)
+	if err != nil || !ok || got != importPassword {
+		t.Errorf("import password through the importer = %q, %v, %v; want %q", got, ok, err, importPassword)
+	}
 }
 
 // greenmail is the test IMAP server's login, when the suite has one.
 func greenmail(t *testing.T) (host string, port int, user, pass string) {
 	t.Helper()
-	host, user, pass = os.Getenv("IMAPIO_TEST_IMAP_HOST"), os.Getenv("IMAPIO_TEST_IMAP_USER"), os.Getenv("IMAPIO_TEST_IMAP_PASS")
+	host, user, pass = os.Getenv("EIGENPOST_TEST_IMAP_HOST"), os.Getenv("EIGENPOST_TEST_IMAP_USER"), os.Getenv("EIGENPOST_TEST_IMAP_PASS")
 	if host == "" {
 		return "", 0, "", ""
 	}
-	port, err := strconv.Atoi(os.Getenv("IMAPIO_TEST_IMAP_PORT"))
+	port, err := strconv.Atoi(os.Getenv("EIGENPOST_TEST_IMAP_PORT"))
 	if err != nil {
-		t.Fatalf("IMAPIO_TEST_IMAP_PORT: %v", err)
+		t.Fatalf("EIGENPOST_TEST_IMAP_PORT: %v", err)
 	}
 	return host, port, user, pass
 }
@@ -255,7 +327,7 @@ func TestKeys_Integration_RotateThenRetireRaw(t *testing.T) {
 	pool := keysDatabase(t)
 	path, master, ids := initKeyset(t)
 	imapHost, imapPort, imapUser, imapPass := greenmail(t)
-	d := storeLegacyData(t, pool, master, 3, imapHost, imapPort, imapUser, imapPass)
+	d := storeLegacyData(t, pool, loadKeyring(t, path), master, 3, imapHost, imapPort, imapUser, imapPass)
 	ctx := context.Background()
 
 	// Retiring the RAW key while values still need it is refused, naming where.
@@ -273,7 +345,7 @@ func TestKeys_Integration_RotateThenRetireRaw(t *testing.T) {
 	if imapHost != "" {
 		connectAccount(t, pool, keyring, d, "the password stored before the keyset")
 	} else {
-		t.Log("IMAPIO_TEST_IMAP_HOST not set: the connect checks are skipped")
+		t.Log("EIGENPOST_TEST_IMAP_HOST not set: the connect checks are skipped")
 	}
 	report, err := rotate(t, ctx, pool, keyring, rotateBatch, nil)
 	if err != nil {
@@ -327,7 +399,7 @@ func connectAccount(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := imapSessionConfig(keyring, directDial, account)
+	cfg, err := imapSessionConfig(mailCredentials{keyring: keyring}, directDial, account)
 	if err != nil {
 		t.Fatalf("%s: imapSessionConfig: %v", what, err)
 	}
@@ -353,7 +425,7 @@ func mustKeyID(t *testing.T, s string) uint32 {
 func TestKeys_Integration_RotateTwice(t *testing.T) {
 	pool := keysDatabase(t)
 	path, master, _ := initKeyset(t)
-	d := storeLegacyData(t, pool, master, 2, "", 0, "", "")
+	d := storeLegacyData(t, pool, loadKeyring(t, path), master, 2, "", 0, "", "")
 	ctx := context.Background()
 	keyring := loadKeyring(t, path)
 	if _, err := rotate(t, ctx, pool, keyring, rotateBatch, nil); err != nil {
@@ -387,6 +459,9 @@ func TestKeys_Integration_RotateTwice(t *testing.T) {
 	if r, c := counts(t, report, auth.IMAPSecretColumn); r != 2 || c != 0 {
 		t.Fatalf("imap after add: %d re-sealed, %d current", r, c)
 	}
+	if r, c := counts(t, report, importer.PasswordColumn); r != 1 || c != 0 {
+		t.Fatalf("import password after add: %d re-sealed, %d current", r, c)
+	}
 	allOpen(t, pool, next, d)
 }
 
@@ -395,7 +470,7 @@ func TestKeys_Integration_RotateTwice(t *testing.T) {
 func TestKeys_Integration_InterruptedRotateFinishes(t *testing.T) {
 	pool := keysDatabase(t)
 	path, master, _ := initKeyset(t)
-	d := storeLegacyData(t, pool, master, 5, "", 0, "", "")
+	d := storeLegacyData(t, pool, loadKeyring(t, path), master, 5, "", 0, "", "")
 	keyring := loadKeyring(t, path)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -406,7 +481,7 @@ func TestKeys_Integration_InterruptedRotateFinishes(t *testing.T) {
 	}
 
 	moved, left := 0, 0
-	rows, err := pool.Query(context.Background(), `SELECT id::text, imap_secret_encrypted FROM mail_accounts`)
+	rows, err := pool.Query(context.Background(), `SELECT id::text, imap_secret_encrypted FROM mail_accounts WHERE imap_secret_encrypted IS NOT NULL`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +525,7 @@ func TestKeys_Integration_InterruptedRotateFinishes(t *testing.T) {
 func TestKeys_Integration_UnreadableValueIsCounted(t *testing.T) {
 	pool := keysDatabase(t)
 	path, master, _ := initKeyset(t)
-	d := storeLegacyData(t, pool, master, 1, "", 0, "", "")
+	d := storeLegacyData(t, pool, loadKeyring(t, path), master, 1, "", 0, "", "")
 	stranger := secretstest.LegacySeal(t, secretstest.MasterKey(t), []byte("lost"))
 	if _, err := pool.Exec(context.Background(), `UPDATE mail_accounts SET smtp_secret_encrypted = $1 WHERE id = $2`, stranger, d.accountIDs[0]); err != nil {
 		t.Fatal(err)

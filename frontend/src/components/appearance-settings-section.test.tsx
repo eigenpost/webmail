@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { Preferences } from '@/lib/preferences'
-import { brand } from '@/lib/brand'
+import { brand } from '@eigenpost/session/brand'
 import { setLanguage } from '@/i18n'
 
 function renderSection(preferences: Preferences = {}) {
@@ -37,7 +37,7 @@ describe('AppearanceSettingsSection', () => {
   it('describes Reset layout', () => {
     renderSection()
     expect(screen.getByRole('button', { name: 'Reset layout' })).toHaveAccessibleDescription(
-      'Return the folder and message list widths to their defaults.',
+      'Return the pane widths to their defaults.',
     )
   })
 

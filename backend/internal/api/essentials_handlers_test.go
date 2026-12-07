@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 const bulkPath = "/api/v1/accounts/acct1/messages/bulk"

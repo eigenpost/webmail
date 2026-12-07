@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // User is one distinct logged-in identity.
@@ -37,6 +37,16 @@ type User struct {
 	TwoFactorEnabled bool
 }
 
+// UserSummary is one person in the administrators' list.
+type UserSummary struct {
+	ID string
+	// Address is the sign-in address, else the primary account's login.
+	Address         string
+	IsAdministrator bool
+	TwoFactor       bool
+	CreatedAt       time.Time
+}
+
 // SignInSubject is what the sign-in lists are checked against for this
 // User: the sign-in address, or for a User without
 // one the primary IMAP username, which may not be an address.
@@ -48,6 +58,9 @@ func (u User) SignInSubject() string {
 }
 
 // MailAccount is one configured IMAP/SMTP/Sieve connection profile.
+// A provider account (SignInKind google or microsoft) has no password for
+// any protocol and no Sieve settings: it holds the provider's sealed grant
+// instead, and its IMAPSecretEncrypted is empty.
 // Secret fields are always the encrypted
 // form -- Store implementations never decrypt on the caller's behalf;
 // encryption/decryption is Service's/crypto.go's responsibility, never
@@ -75,6 +88,19 @@ type MailAccount struct {
 	SieveUsername        *string
 	SieveSecretEncrypted []byte
 
+	// SignInKind is how the account signs in to its mail server: one of the
+	// SignIn* constants. Empty when writing means SignInPassword.
+	SignInKind string
+	// ProviderGrantEncrypted is a provider account's refresh token, sealed
+	// like the passwords (ProviderGrantColumn); nil for a password account.
+	ProviderGrantEncrypted []byte
+	// ProviderGrantRenewedAt is when the grant last gave an access token,
+	// nil before the first renewal.
+	ProviderGrantRenewedAt *time.Time
+	// ProviderScopes are the scopes the grant holds, space-separated; "" for
+	// a grant stored before they were kept, which holds mail access only.
+	ProviderScopes string
+
 	// CredentialStatus is "ok" or "needs_update". Use the CredentialStatus* constants
 	// below rather than string literals.
 	CredentialStatus string
@@ -95,6 +121,19 @@ const (
 	CredentialStatusOK          = "ok"
 	CredentialStatusNeedsUpdate = "needs_update"
 )
+
+// SignInKind values for MailAccount.SignInKind.
+const (
+	SignInPassword  = "password"
+	SignInGoogle    = "google"
+	SignInMicrosoft = "microsoft"
+)
+
+// IsProvider reports whether the account signs in through a provider
+// rather than with a password.
+func (a MailAccount) IsProvider() bool {
+	return a.SignInKind != "" && a.SignInKind != SignInPassword
+}
 
 // TwoFactorCredential is present only while a User has two-factor
 // authentication enabled. Exactly
@@ -276,6 +315,31 @@ type Store interface {
 	// explicit credential-update call).
 	SetMailAccountCredentialStatus(ctx context.Context, ownerUserID string, accountID string, status string) error
 
+	// SetProviderGrant stores accountID's (scoped to ownerUserID) sealed
+	// grant and when it was renewed, after the provider handed out a new
+	// refresh token. Only a provider account has one: for a password
+	// account, or one that isn't ownerUserID's, it is an error wrapping
+	// ErrMailAccountNotFound and nothing changes.
+	SetProviderGrant(ctx context.Context, ownerUserID string, accountID string, grant []byte, renewedAt time.Time) error
+
+	// SwitchMailAccountToProvider moves accountID's (scoped to ownerUserID)
+	// password account to provider sign-in in one write: account's sign-in
+	// kind, sealed grant, IMAP and SMTP settings; every stored password and
+	// the Sieve settings are removed; the status is ok. An account that
+	// already signs in through a provider, or isn't ownerUserID's, is an
+	// error wrapping ErrMailAccountNotFound and nothing changes.
+	SwitchMailAccountToProvider(ctx context.Context, ownerUserID string, accountID string, account MailAccount, renewedAt time.Time) error
+
+	// SetProviderScopes records the scopes accountID's (scoped to
+	// ownerUserID) grant holds, after a sign-in replaced it. Only a provider
+	// account has them; otherwise it is an error wrapping
+	// ErrMailAccountNotFound.
+	SetProviderScopes(ctx context.Context, ownerUserID string, accountID string, scopes string) error
+
+	// SetProviderGrantRenewedAt records when accountID's grant last gave an
+	// access token, when the refresh token itself didn't change.
+	SetProviderGrantRenewedAt(ctx context.Context, ownerUserID string, accountID string, renewedAt time.Time) error
+
 	// GetTwoFactorCredential returns userID's Two-Factor Credential, if
 	// any.
 	GetTwoFactorCredential(ctx context.Context, userID string) (TwoFactorCredential, bool, error)
@@ -317,14 +381,36 @@ type Store interface {
 	// (used by AdminDisableTwoFactor's session-invalidation step).
 	DeleteSessionsForUser(ctx context.Context, userID string) error
 
-	// DeleteOtherSessions deletes all of a user's sessions except the one with token keep.
-	DeleteOtherSessions(ctx context.Context, userID, keep string) error
+	// DeleteOtherSessions deletes all of a user's sessions except the one with
+	// token keep and returns how many it deleted.
+	DeleteOtherSessions(ctx context.Context, userID, keep string) (int, error)
+
+	// RecordSignIn keeps one sign-in of a User. A raw session token in it is
+	// kept only as its hash.
+	RecordSignIn(ctx context.Context, signIn SignIn) error
+
+	// ListSignIns returns userID's sign-ins since since, newest first, at most
+	// limit. The one whose session is currentSession has Current set; an
+	// empty currentSession marks none.
+	ListSignIns(ctx context.Context, userID, currentSession string, since time.Time, limit int) ([]SignIn, error)
+
+	// PruneSignIns deletes every User's sign-ins from before cutoff and
+	// returns how many.
+	PruneSignIns(ctx context.Context, cutoff time.Time) (int64, error)
+
+	// CreateHandoff keeps a handoff link under tokenHash, the token itself
+	// never reaching the store, and deletes those expired before now.
+	CreateHandoff(ctx context.Context, tokenHash string, handoff Handoff, now time.Time) error
+	// UseHandoff deletes the handoff kept under tokenHash and returns it, so
+	// it works once; ErrLinkInvalid when there is none. Whether it expired is
+	// the caller's to check.
+	UseHandoff(ctx context.Context, tokenHash string) (Handoff, error)
 
 	// RevokeAllAssistantConnections revokes every assistant connection of
 	// userID not already revoked, as a password change ends every session.
 	RevokeAllAssistantConnections(ctx context.Context, userID string, at time.Time) error
 
-	// PasswordChangedAt returns when the password last changed through Imapio, nil for no record.
+	// PasswordChangedAt returns when the password last changed through Eigenpost, nil for no record.
 	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
 	// SetPasswordChangedAt records that time.
 	SetPasswordChangedAt(ctx context.Context, userID string, at time.Time) error
@@ -367,11 +453,25 @@ type Store interface {
 	// PromoteAdministratorByAddress sets IsAdministrator = true for the User
 	// who signs in with exactly this normalised address; sign-in addresses are
 	// unique, and a login name isn't (two domains can both have an "alice").
-	// It is cmd/server/main.go's IMAPIO_BOOTSTRAP_ADMIN_EMAIL startup mechanism,
+	// It is cmd/server/main.go's EIGENPOST_BOOTSTRAP_ADMIN_EMAIL startup mechanism,
 	// deliberately absent from Service's interface so no HTTP-reachable path can
 	// grant the role. Idempotent. Returns promoted=false (no error) if nobody
 	// has signed in with this address yet.
 	PromoteAdministratorByAddress(ctx context.Context, address string) (promoted bool, err error)
+
+	// CountAdministrators returns how many Users have the administrator role.
+	CountAdministrators(ctx context.Context) (int, error)
+
+	// ListUsers returns every User for the administrators' list, with
+	// whether two-factor is on; Service lets only administrators call it.
+	ListUsers(ctx context.Context) ([]UserSummary, error)
+
+	// SetAdministrator gives userID the administrator role or takes it away.
+	// Taking it from the last administrator is refused with
+	// ErrLastAdministrator, decided in the same write, so two administrators
+	// removing each other at once can't leave none. An unknown userID is an
+	// error wrapping ErrUserNotFound.
+	SetAdministrator(ctx context.Context, userID string, administrator bool) error
 
 	// ListTrustedSenders returns userID's trusted senders,
 	// sorted by address. A User with none gets an empty list, not an error.

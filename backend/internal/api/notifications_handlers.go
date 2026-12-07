@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // NotificationEvents opens notification streams (live.Hub).
@@ -25,7 +25,7 @@ type notificationsHandler struct {
 // NewNotificationsHandler serves GET /api/v1/notifications/events: a
 // text/event-stream of new mail and unread counts across every account of
 // the signed-in user. Mount it behind RequireAccessToken. events is nil when
-// live updates are off (IMAPIO_IMAP_POOL=off); the endpoint then answers
+// live updates are off (EIGENPOST_IMAP_POOL=off); the endpoint then answers
 // 404 unsupported_extension, as the folder event stream does.
 func NewNotificationsHandler(events NotificationEvents) http.Handler {
 	return &notificationsHandler{events: events, heartbeat: 25 * time.Second, now: time.Now}

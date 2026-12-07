@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 	"github.com/pquerna/otp/totp"
 )
 
@@ -124,7 +124,7 @@ func TestReset_NothingSent(t *testing.T) {
 			delete(f.store.recovery, f.userID)
 			f.store.mu.Unlock()
 		}},
-		{"an Imapio administrator", func(t *testing.T, f *resetFixture) { f.updateUser(t, func(u *User) { u.IsAdministrator = true }) }},
+		{"an Eigenpost administrator", func(t *testing.T, f *resetFixture) { f.updateUser(t, func(u *User) { u.IsAdministrator = true }) }},
 		{"an account that can manage others", func(t *testing.T, f *resetFixture) { f.admin.power = true }},
 		{"the stored password is out of date", func(t *testing.T, f *resetFixture) {
 			user, _ := f.store.GetUserByID(context.Background(), f.userID)

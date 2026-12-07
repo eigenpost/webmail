@@ -566,6 +566,9 @@ func (s *Session) selectFolderValidity(ctx context.Context, folder string) (*ima
 	s.selectedUIDValidity = data.UIDValidity
 	s.selectedFlags = selectionFlags(data)
 	s.mu.Unlock()
+	// Kept for the folder list and mute, so neither has to select the
+	// folder again to learn it.
+	s.quirks().setFolderKeywords(s.Username, folder, keywordsAllowed(data.PermanentFlags))
 
 	return data, data.UIDValidity, nil
 }

@@ -1,5 +1,5 @@
-import { ResizeHandle, type ResizeHandleProps } from '@/components/ui/resize-handle'
-import { useSidebar } from '@/components/ui/sidebar'
+import { ResizeHandle, type ResizeHandleProps } from '@eigenpost/ui/components/resize-handle'
+import { useSidebar } from '@eigenpost/ui/components/sidebar'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useT } from '@/i18n'
 

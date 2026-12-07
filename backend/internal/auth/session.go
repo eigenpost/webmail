@@ -9,6 +9,7 @@ import (
 )
 
 // SessionCookieName is the name of the cookie carrying a Session's Token.
+// A stored name kept from before the rename, so nobody is signed out.
 const SessionCookieName = "imapio_session"
 
 // DefaultSessionDuration is how long a Session lasts by default.

@@ -2,9 +2,9 @@ import { act, fireEvent, render as rtlRender, screen, within, type RenderOptions
 import { createRef, StrictMode, type ReactNode, type Ref } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { MemoryRouter } from 'react-router'
-import type { MessageListResponse, MessageSummary, SearchResult } from '@/lib/api-types'
+import type { MessageListResponse, MessageSummary, SearchResult } from '@eigenpost/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

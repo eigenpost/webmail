@@ -7,8 +7,8 @@
 import type { DragEvent } from 'react'
 import { formatMessages } from '@/lib/format-count'
 
-export const MESSAGES_DRAG_TYPE = 'application/x-imapio-messages'
-export const FOLDER_DRAG_TYPE = 'application/x-imapio-folder'
+export const MESSAGES_DRAG_TYPE = 'application/x-imapio-messages' // Stored name, kept from before the rename.
+export const FOLDER_DRAG_TYPE = 'application/x-imapio-folder' // Stored name, kept from before the rename.
 
 /** Whether a press of this pointer may start a drag. */
 export function dragsWith(pointerType: string): boolean {

@@ -3,22 +3,22 @@
  * the contacts know. A right-click opens their menu. Both offer the same actions (contacts,
  * their address, a search for it), each through the same action as elsewhere in the app.
  */
-import { useState, type ReactElement } from 'react'
+import { useId, useState, type ReactElement } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { CopyIcon, PenSquareIcon, SearchIcon, UserPenIcon, UserPlusIcon } from 'lucide-react'
 import { ContactDialog, type Editing } from '@/components/contacts-settings-section'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
-import { UnavailableIf, UnavailableMenuItem } from '@/components/unavailable'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Avatar, AvatarFallback } from '@eigenpost/ui/components/avatar'
+import { Button } from '@eigenpost/ui/components/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@eigenpost/ui/components/dropdown-menu'
+import { UnavailableIf, UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
+import { Popover, PopoverContent, PopoverTrigger } from '@eigenpost/ui/components/popover'
 import { useOfflineReason } from '@/context/connection-context'
 import { useAddContact } from '@/hooks/use-add-contact'
-import { useCopyText } from '@/hooks/use-copy-text'
+import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
 import { contactsChanged, useContacts } from '@/hooks/use-contacts'
 import { useSinglePane } from '@/hooks/use-layout-mode'
 import { useT } from '@/i18n'
-import type { Contact } from '@/lib/api-types'
+import type { Contact } from '@eigenpost/api/types'
 import { formatInitials } from '@/lib/format-address'
 import { mailPath, parseMailRoute, withSearch } from '@/lib/mail-route'
 
@@ -37,6 +37,8 @@ export function PersonMenu({
   onWrite?: (person: { name: string; email: string }) => void
 }) {
   const [editing, setEditing] = useState<Editing>(null)
+  // The card is named by the person's name (or address) at its top.
+  const nameId = useId()
   // A click opens the person's card under the name; a right-click, their menu at the pointer.
   const [cardOpen, setCardOpen] = useState(false)
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
@@ -58,8 +60,8 @@ export function PersonMenu({
       >
         <Popover open={cardOpen} onOpenChange={setCardOpen}>
           <PopoverTrigger render={trigger} />
-          <PopoverContent align="start" className="w-80 p-0">
-            <PersonCard person={person} own={own} onWrite={onWrite} onEdit={edit} onDone={() => setCardOpen(false)} />
+          <PopoverContent align="start" aria-labelledby={nameId} className="w-80 p-0">
+            <PersonCard nameId={nameId} person={person} own={own} onWrite={onWrite} onEdit={edit} onDone={() => setCardOpen(false)} />
           </PopoverContent>
         </Popover>
         <DropdownMenu
@@ -108,8 +110,7 @@ function usePerson(person: { name: string; email: string }) {
     search: () => {
       const query = { query: address, scope: 'all_folders' } as const
       // A phone or tablet shows one pane, and the open message covers the results: drop it so they show.
-      // No account ids: an old address that named the account doesn't parse and keeps today's search.
-      const route = singlePane ? parseMailRoute(location.pathname, location.search, []) : null
+      const route = singlePane ? parseMailRoute(location.pathname, location.search) : null
       if (route) navigate(mailPath(route.folder, null, query))
       else navigate(location.pathname + withSearch(location.search, query))
     },
@@ -119,12 +120,15 @@ function usePerson(person: { name: string; email: string }) {
 /** A click on a name: who it is, in full, with what the contacts know, and the same actions
  * as the menu. Mounted only while open, so contacts load when someone looks. */
 function PersonCard({
+  nameId,
   person,
   own,
   onWrite,
   onEdit,
   onDone,
 }: {
+  /** The id the card's name takes, which names the card. */
+  nameId: string
   person: { name: string; email: string }
   own: boolean
   onWrite?: (person: { name: string; email: string }) => void
@@ -149,9 +153,9 @@ function PersonCard({
           <AvatarFallback className="font-medium">{formatInitials(name || address)}</AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-          {name && <p dir="auto" className="bidi-start font-medium wrap-break-word text-foreground">{name}</p>}
+          {name && <p id={nameId} dir="auto" className="bidi-start font-medium wrap-break-word text-foreground">{name}</p>}
           {/* Selectable, and broken anywhere: an address is one long word. */}
-          <p dir="auto" className="bidi-start break-all text-muted-foreground select-text">{person.email}</p>
+          <p id={name ? undefined : nameId} dir="auto" className="bidi-start break-all text-muted-foreground select-text">{person.email}</p>
           {others.map((other) => (
             <p key={other} dir="auto" className="bidi-start break-all text-muted-foreground select-text">
               {other}

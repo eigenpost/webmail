@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 func TestLogin_OnlyAtTheDomainsOwnAddress(t *testing.T) {
@@ -48,6 +48,19 @@ func signInAtExampleCom(domain string) string {
 	return ""
 }
 
+// signInAlsoExampleCom lets example.com also sign in at mail.example.org,
+// and names an address for example.org, which has no own one, so it changes
+// nothing there.
+func signInAlsoExampleCom(domain string) []string {
+	switch domain {
+	case "example.com":
+		return []string{"https://mail.example.org"}
+	case "example.org":
+		return []string{"https://mail.example.org"}
+	}
+	return nil
+}
+
 // TestLogin_SignInAddressVectors runs every row of the sign-in table: where a
 // mailbox may sign in, by its domain's own address, the host the request came
 // to and whether the mailbox is an administrator's.
@@ -65,6 +78,8 @@ func TestLogin_SignInAddressVectors(t *testing.T) {
 		{name: "own address, at it, ordinary", email: "alice@example.com", host: "mail.example.com", known: true},
 		{name: "own address, at it, administrator", email: "alice@example.com", host: "mail.example.com", known: true, admin: true},
 		{name: "own address, at it, host in another case", email: "alice@example.com", host: "MAIL.Example.com", known: true},
+		{name: "own address, in its signInAt, ordinary", email: "alice@example.com", host: "mail.example.org", known: true},
+		{name: "own address, in its signInAt, never signed in", email: "alice@example.com", host: "Mail.Example.org"},
 		{name: "own address, elsewhere, ordinary", email: "alice@example.com", host: "mail.example.net", known: true, wantAt: ownAddress},
 		{name: "own address, elsewhere, never signed in", email: "alice@example.com", host: "mail.example.net", wantAt: ownAddress},
 		{name: "own address, elsewhere, administrator", email: "alice@example.com", host: "mail.example.net", known: true, admin: true},
@@ -80,6 +95,7 @@ func TestLogin_SignInAddressVectors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, fs, conn := newLoginService(t, &fakeResolver{})
 			WithSignInAddresses(signInAtExampleCom)(svc)
+			WithSignInAlsoAt(signInAlsoExampleCom)(svc)
 			ctx := context.Background()
 			if tc.known {
 				// No host: the first sign-in itself isn't held to an address.

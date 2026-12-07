@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // invitationService answers the invitation calls and records who made them;
@@ -91,7 +91,7 @@ func TestListInvitations_Domains(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := newInvitationService()
 			svc.list = []auth.Invitation{{ID: "inv-1", Address: "carol@example.com", State: auth.InvitationPending}}
-			rec := serveInvitations(t, NewInvitationHandlers(svc, tc.domains), http.MethodGet, "/api/v1/admin/invitations", "mail.example.net", "")
+			rec := serveInvitations(t, NewInvitationHandlers(svc, tc.domains, nil), http.MethodGet, "/api/v1/admin/invitations", "mail.example.net", "")
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 			}
@@ -118,11 +118,13 @@ func TestCreateInvitation_FromAnyHost(t *testing.T) {
 	for _, host := range []string{"mail.example.com", "mail.example.net", ""} {
 		t.Run(host, func(t *testing.T) {
 			svc := newInvitationService()
-			rec := serveInvitations(t, NewInvitationHandlers(svc, nil), http.MethodPost, "/api/v1/admin/invitations", host,
+			activity := &memActivity{}
+			rec := serveInvitations(t, NewInvitationHandlers(svc, nil, activity), http.MethodPost, "/api/v1/admin/invitations", host,
 				`{"address":"carol@example.com","recoveryAddress":"carol@example.net"}`)
 			if rec.Code != http.StatusCreated {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 			}
+			activity.expect(t, "admin-1 invitation.add carol@example.com")
 			if got := svc.calls(); len(got) != 1 || got[0] != (auth.Inviter{AdminUserID: "admin-1"}) {
 				t.Errorf("inviters = %+v", got)
 			}
@@ -137,7 +139,7 @@ func TestCreateInvitation_FromAnyHost(t *testing.T) {
 func TestCreateInvitation_DomainNotAllowed(t *testing.T) {
 	svc := newInvitationService()
 	svc.createErr = auth.ErrDomainNotAllowed
-	rec := serveInvitations(t, NewInvitationHandlers(svc, nil), http.MethodPost, "/api/v1/admin/invitations", "mail.example.net",
+	rec := serveInvitations(t, NewInvitationHandlers(svc, nil, nil), http.MethodPost, "/api/v1/admin/invitations", "mail.example.net",
 		`{"address":"carol@example.edu","recoveryAddress":"carol@example.net"}`)
 	var body apiErrorBody
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
@@ -152,13 +154,17 @@ func TestResendInvitation_FromAnyHost(t *testing.T) {
 	for _, host := range []string{"mail.example.com", "mail.example.net"} {
 		t.Run(host, func(t *testing.T) {
 			svc := newInvitationService()
-			rec := serveInvitations(t, NewInvitationHandlers(svc, nil), http.MethodPost, "/api/v1/admin/invitations/inv-1/resend", host, "")
+			svc.list = []auth.Invitation{{ID: "inv-1", Address: "carol@example.com"}}
+			activity := &memActivity{}
+			rec := serveInvitations(t, NewInvitationHandlers(svc, nil, activity), http.MethodPost, "/api/v1/admin/invitations/inv-1/resend", host, "")
 			if rec.Code != http.StatusNoContent {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 			}
-			if got := svc.calls(); len(got) != 1 || got[0] != (auth.Inviter{AdminUserID: "admin-1"}) {
+			// The list names the invitation in the activity log, then it is resent.
+			if got := svc.calls(); len(got) != 2 || got[0] != (auth.Inviter{AdminUserID: "admin-1"}) || got[1] != got[0] {
 				t.Errorf("inviters = %+v", got)
 			}
+			activity.expect(t, "admin-1 invitation.resend carol@example.com")
 		})
 	}
 }

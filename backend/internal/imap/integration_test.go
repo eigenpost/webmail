@@ -11,7 +11,7 @@ package imap
 //
 // This file is guarded by the `integration` build tag so it is excluded from the default
 // `go test ./...` loop: running it requires a real IMAP server reachable at
-// IMAPIO_TEST_IMAP_HOST/_PORT with IMAPIO_TEST_IMAP_USER/_PASS credentials,
+// EIGENPOST_TEST_IMAP_HOST/_PORT with EIGENPOST_TEST_IMAP_USER/_PASS credentials,
 // which is not available in every dev/CI environment. Each test skips
 // cleanly (via integrationConfig's t.Skip) rather than failing when those
 // env vars are unset, so `go test -tags integration ./...` is still safe to
@@ -30,7 +30,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 )
 
-// integrationConfig reads the IMAPIO_TEST_IMAP_* env vars and returns a
+// integrationConfig reads the EIGENPOST_TEST_IMAP_* env vars and returns a
 // SessionConfig ready to pass to
 // Session.Connect. It skips the calling test (rather than failing) when the
 // required env vars aren't set, so this suite is safe to run in
@@ -39,18 +39,18 @@ import (
 func integrationConfig(t *testing.T) SessionConfig {
 	t.Helper()
 
-	host := os.Getenv("IMAPIO_TEST_IMAP_HOST")
-	portStr := os.Getenv("IMAPIO_TEST_IMAP_PORT")
-	user := os.Getenv("IMAPIO_TEST_IMAP_USER")
-	pass := os.Getenv("IMAPIO_TEST_IMAP_PASS")
+	host := os.Getenv("EIGENPOST_TEST_IMAP_HOST")
+	portStr := os.Getenv("EIGENPOST_TEST_IMAP_PORT")
+	user := os.Getenv("EIGENPOST_TEST_IMAP_USER")
+	pass := os.Getenv("EIGENPOST_TEST_IMAP_PASS")
 
 	if host == "" || portStr == "" || user == "" || pass == "" {
-		t.Skip("set IMAPIO_TEST_IMAP_HOST/_PORT/_USER/_PASS to run integration tests against a real IMAP server (make test-integration sets them, see compose.test.yaml)")
+		t.Skip("set EIGENPOST_TEST_IMAP_HOST/_PORT/_USER/_PASS to run integration tests against a real IMAP server (make test-integration sets them, see compose.test.yaml)")
 	}
 
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
-		t.Fatalf("invalid IMAPIO_TEST_IMAP_PORT %q: %v", portStr, err)
+		t.Fatalf("invalid EIGENPOST_TEST_IMAP_PORT %q: %v", portStr, err)
 	}
 
 	return SessionConfig{
@@ -152,7 +152,7 @@ func TestEngine_Integration_MessageList(t *testing.T) {
 
 	s := connectIntegrationSession(ctx, t)
 
-	subject := fmt.Sprintf("imapio-integration-test-%d", time.Now().UnixNano())
+	subject := fmt.Sprintf("eigenpost-integration-test-%d", time.Now().UnixNano())
 	msg := fmt.Sprintf(
 		"From: sender@example.com\r\nTo: recipient@example.com\r\nSubject: %s\r\nDate: %s\r\n\r\nHello from TestEngine_Integration_MessageList.\r\n",
 		subject, time.Now().UTC().Format(time.RFC1123Z),
@@ -221,7 +221,7 @@ func TestEngine_Integration_StreamedFetch(t *testing.T) {
 		payload.WriteString(line)
 	}
 
-	subject := fmt.Sprintf("imapio-integration-streamed-fetch-%d", time.Now().UnixNano())
+	subject := fmt.Sprintf("eigenpost-integration-streamed-fetch-%d", time.Now().UnixNano())
 	header := fmt.Sprintf(
 		"From: sender@example.com\r\nTo: recipient@example.com\r\nSubject: %s\r\nDate: %s\r\n\r\n",
 		subject, time.Now().UTC().Format(time.RFC1123Z),

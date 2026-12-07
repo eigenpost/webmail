@@ -1,22 +1,22 @@
 /**
- * `/assistants/consent?request=<id>`: where Imapio's sign-in sends a web assistant's browser. The
+ * `/assistants/consent?request=<id>`: where Eigenpost's sign-in sends a web assistant's browser. The
  * person, signed in by the route first, picks the accounts and the permission, and approving or
  * denying sends the browser back to the assistant at the address the server answers with.
  */
 import { useEffect, useId, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { AuthShell } from '@/components/auth-shell'
+import { AuthShell } from '@eigenpost/session/auth-shell'
 import { ChoiceGroup } from '@/components/preference-choice-group'
-import { Button, buttonVariants } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Button, buttonVariants } from '@eigenpost/ui/components/button'
+import { Checkbox } from '@eigenpost/ui/components/checkbox'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'
 import { ApiError, approveConsentRequest, denyConsentRequest, getConsentRequest, logout } from '@/lib/api'
-import type { AssistantPermission, ConsentAnswer, ConsentRequest } from '@/lib/api-types'
+import type { AssistantPermission, ConsentAnswer, ConsentRequest } from '@eigenpost/api/types'
 import { signOutDevice } from '@/lib/push'
 
 type Load =

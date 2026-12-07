@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 var errRejected = errors.New("imap: LOGIN rejected")
@@ -81,7 +81,7 @@ func TestLoginLimit(t *testing.T) {
 		email string
 	}{
 		{name: "wrong password", setup: func(l *limitedService) { l.conn.err = errRejected }, email: "alice@example.com"},
-		{name: "refused by the lists", setup: func(l *limitedService) { l.svc.lists = signInLists(t, blockAlice) }, email: "alice@example.com"},
+		{name: "refused by the lists", setup: func(l *limitedService) { l.svc.access = signInLists(t, blockAlice) }, email: "alice@example.com"},
 		{name: "no servers found", setup: func(l *limitedService) { l.res.discoverNone = true }, email: "alice@example.com"},
 		{name: "invalid address (the IP only)", setup: func(*limitedService) {}, email: "not an address"},
 	}

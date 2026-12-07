@@ -1,6 +1,6 @@
 import { useEffect, useRef, type Dispatch, type RefObject } from 'react'
 import { fetchAllPreviews } from '@/hooks/use-messages'
-import type { ConversationRow, MessageSummary } from '@/lib/api-types'
+import type { ConversationRow, MessageSummary } from '@eigenpost/api/types'
 import { dropFolderIfRenumbered } from '@/lib/mail-cache/store'
 import { conversationListRow, knownPreviews, rowKey, type ListEvent, type ListState } from './list-state'
 import { PAGE_SIZE } from './types'

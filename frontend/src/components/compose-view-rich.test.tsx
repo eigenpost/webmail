@@ -2,18 +2,18 @@ import { act, cleanup, fireEvent, render as rtlRender, screen, waitFor } from '@
 import userEvent from '@testing-library/user-event'
 import type { ReactElement, ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ComposeView,
   type ComposeHandle,
   type ComposeInitialValues,
   type ComposeViewProps,
 } from '@/components/compose-view'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
 import type { OutgoingComposeMessage } from '@/lib/api'
-import type { Signature } from '@/lib/api-types'
+import type { Signature } from '@eigenpost/api/types'
 
 vi.mock('@/hooks/use-send-message', () => ({ useSendMessage: vi.fn() }))
 vi.mock('@/lib/api', async () => {
@@ -93,9 +93,8 @@ function renderCompose(props: Partial<ComposeViewProps> = {}, format: 'rich' | '
   )
 }
 
-/** The editor, once its lazy chunk has loaded. */
-// The editor loads lazily; under a full parallel run that has taken over five seconds.
-const editor = () => screen.findByRole('textbox', { name: 'Message' }, { timeout: 10000 })
+/** The editor, once its lazy chunk has resolved and rendered. */
+const editor = () => screen.findByRole('textbox', { name: 'Message' })
 
 function lastSent(): OutgoingComposeMessage {
   const call = send.mock.calls.at(-1)
@@ -108,6 +107,13 @@ async function sendNow() {
   await waitFor(() => expect(send).toHaveBeenCalled())
   return lastSent()
 }
+
+// The editor is a lazy chunk; loading it the first time can take seconds while other suites compete
+// for the CPU. Loaded here, before any test renders, the lazy import finds it ready, and a chunk that
+// fails to load fails this hook instead of looking like a missing textbox.
+beforeAll(async () => {
+  await import('@/components/compose/rich-editor')
+})
 
 beforeEach(() => {
   send = vi.fn(() => Promise.resolve())
@@ -382,11 +388,11 @@ describe('ComposeView, signatures', () => {
 
     const message = await sendNow()
 
-    const cid = /<img src="cid:(picture-[0-9a-f]{8}@imapio)"/.exec(message.htmlBody ?? '')?.[1]
+    const cid = /<img src="cid:(picture-[0-9a-f]{8}@eigenpost)"/.exec(message.htmlBody ?? '')?.[1]
     expect(cid).toBeDefined()
     expect(message.htmlBody).not.toContain('data:')
     expect(message.attachments).toEqual([
-      { filename: `${cid?.replace('@imapio', '')}.png`, mimeType: 'image/png', content: expect.any(File), contentId: cid },
+      { filename: `${cid?.replace('@eigenpost', '')}.png`, mimeType: 'image/png', content: expect.any(File), contentId: cid },
     ])
     const picture = message.attachments?.[0]?.content
     expect(picture && new Uint8Array(await picture.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]))

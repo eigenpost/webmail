@@ -3,10 +3,10 @@
  * folder submenu, as Move to is; the result is the bottom message.
  */
 import type { ReactNode } from 'react'
-import { useNotify } from '@/context/notify-context'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import type { PaneAction } from '@/components/pane-action'
 import { ApiError, copyMessage, isUidValidityChanged } from '@/lib/api'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@eigenpost/api/types'
 import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
 import { t } from '@/i18n'
 

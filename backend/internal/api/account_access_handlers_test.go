@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 func TestChangePasswordAnswers(t *testing.T) {
@@ -100,7 +100,7 @@ func TestAcceptInvitationAnswers(t *testing.T) {
 					}
 					return auth.LoginResult{Session: auth.Session{Token: "s", UserID: "u"}, AccessToken: "a"}, tc.err
 				},
-			}, false)
+			}, false, nil, nil, nil)
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/invitations/accept", strings.NewReader(`{"token":"t","password":"p"}`)))
 			if rec.Code != tc.wantStatus {

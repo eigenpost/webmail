@@ -1,10 +1,10 @@
 /**
- * A filter script written in another app, shown as its text and nothing more. Imapio edits only
+ * A filter script written in another app, shown as its text and nothing more. Eigenpost edits only
  * its own rules; another app's script is that app's to change, so there is no save here.
  */
 import { useEffect, useId, useState } from 'react'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { Textarea } from '@eigenpost/ui/components/textarea'
 import { ApiError, getScript } from '@/lib/api'
 import { useT } from '@/i18n'
 

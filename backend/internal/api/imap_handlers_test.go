@@ -16,13 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/conversation"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
-	"github.com/imapio/webmail/backend/internal/imap/pool"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/conversation"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap/pool"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // addressJSON mirrors addressResponse's JSON shape for decoding REST
@@ -3374,4 +3374,25 @@ func TestMessageIdentityVectors_SearchResults(t *testing.T) {
 			t.Errorf("%s result uidValidity = %d, want %d", r.Folder, *r.UIDValidity, want[r.Folder])
 		}
 	}
+}
+
+// The fake keeps no keywords, so a list never runs the mute check on it.
+func (f *fakeEngine) FolderKeywords(ctx context.Context, folder string) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeEngine) UnseenUIDs(ctx context.Context, folder string, uidValidity, fromUID uint32) ([]uint32, uint32, error) {
+	panic("fakeEngine: UnseenUIDs not supported")
+}
+
+func (f *fakeEngine) ReplyIDs(ctx context.Context, folder string, uidValidity uint32, uids []uint32) (map[uint32][]string, error) {
+	panic("fakeEngine: ReplyIDs not supported")
+}
+
+func (f *fakeEngine) ConversationFolders(ctx context.Context) ([]string, error) {
+	panic("fakeEngine: ConversationFolders not supported")
+}
+
+func (f *fakeEngine) MutedIDs(ctx context.Context, folder string, ids []string) ([]string, error) {
+	panic("fakeEngine: MutedIDs not supported")
 }

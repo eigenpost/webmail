@@ -10,7 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // addressResponse mirrors one parsed From/To/Cc entry. Name/Mailbox/Host are
@@ -69,7 +70,7 @@ type messageResponse struct {
 	MadeBy *madeByResponse `json:"madeBy,omitempty"`
 }
 
-func handleListMessages(resolve ImapResolver, authors DraftAuthors) http.HandlerFunc {
+func handleListMessages(resolve ImapResolver, authors DraftAuthors, muter *live.Muter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
 		q := r.URL.Query()
@@ -146,6 +147,10 @@ func handleListMessages(resolve ImapResolver, authors DraftAuthors) http.Handler
 			if byUID {
 				messages, uidValidity, err = engine.FetchMessagesByUID(r.Context(), folder, uids, window.DeferPreviews)
 			} else {
+				// The first page is where new mail shows.
+				if window.Before == 0 && window.BeforeDate == nil {
+					muteUnwatched(r, muter, engine, folder)
+				}
 				messages, uidValidity, err = engine.ListMessages(r.Context(), folder, window)
 			}
 			if err != nil {

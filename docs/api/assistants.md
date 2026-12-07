@@ -3,10 +3,11 @@
 An assistant connection lets an AI assistant (Claude, ChatGPT or any other MCP client) read a person's mail
 and, if allowed, write drafts, through [the MCP endpoint](mcp.md). Each connection is limited to chosen
 accounts and to `read` or `draft`. Its secret, `imapio_ac_` followed by 43 base64url characters, is shown
-once; Imapio keeps only its SHA-256.
+once; Eigenpost keeps only its SHA-256. The prefix is a stored name, kept from before the rename so secrets
+already issued still work.
 
 The Settings routes below are session-authenticated like every Settings route. A connection secret is never
-accepted on them. All answer `404 assistants_off` when the operator turned assistants off for the person
+accepted on them. All answer `404 assistants_off` when the operator turned assistants off
 (`assistants` in the [operator file](../hosting/configuration.md#assistants)).
 
 ## Settings routes
@@ -34,7 +35,7 @@ draft, until a person edits it.
 
 **Rules**: `name` is 1 to 80 characters after trimming; `permission` is `read` or `draft`; `accountIds` holds at
 least one of the person's own accounts. A revoked connection can be renamed or deleted, nothing else.
-Changing or resetting the Imapio password revokes every connection of that person. **Errors**: `400
+Changing or resetting the Eigenpost password revokes every connection of that person. **Errors**: `400
 invalid_name`, `invalid_permission`, `invalid_accounts` (with `field`); `409 revoked`; `404 not_found`;
 `404 assistants_off`.
 
@@ -48,7 +49,7 @@ invalid_name`, `invalid_permission`, `invalid_accounts` (with `field`); `409 rev
 
 ## Signing in from a web assistant
 
-Web assistants connect by the person signing in to Imapio, following MCP authorization (OAuth 2.1). Imapio is
+Web assistants connect by the person signing in to Eigenpost, following MCP authorization (OAuth 2.1). Eigenpost is
 the authorization server for its own `/mcp`, at each webmail address the operator configured. The token it
 issues is a connection secret, listed and revoked in Settings like any other (`origin: "sign_in"`).
 

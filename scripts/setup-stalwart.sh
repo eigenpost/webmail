@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepares a Stalwart server for Imapio: the mailbox Imapio's own mail comes from, the limited
+# Prepares a Stalwart server for Eigenpost: the mailbox Eigenpost's own mail comes from, the limited
 # account invitations create mailboxes with, and an API key for each. Safe to run again: what
 # exists is kept, and a key is only made when the env file doesn't already hold one.
 #
@@ -72,7 +72,7 @@ ensure_account() {
 new_key() {
   local id=$1 restriction='' answer key
   [ -z "$ALLOW_IP" ] || restriction=",\"allowedIps\":{\"$ALLOW_IP\":true}"
-  answer=$(call "[\"x:ApiKey/set\",{\"accountId\":\"$id\",\"create\":{\"k\":{\"description\":\"Imapio\"$restriction}}},\"c1\"]")
+  answer=$(call "[\"x:ApiKey/set\",{\"accountId\":\"$id\",\"create\":{\"k\":{\"description\":\"Eigenpost\"$restriction}}},\"c1\"]")
   key=$(printf '%s' "$answer" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
   [ -n "$key" ] || die "couldn't create a key: $answer"
   printf '%s' "$key"
@@ -100,8 +100,8 @@ set_env() {
 sender_id=$(ensure_account "$SENDER" '')
 inviter_id=$(ensure_account "$INVITER" ',"roles":{"@type":"User"},"permissions":{"@type":"Merge","enabledPermissions":{"sysAccountCreate":true,"sysAccountQuery":true,"sysDomainGet":true,"sysDomainQuery":true},"disabledPermissions":{}}')
 
-sender_key=$(env_value IMAPIO_SYSTEM_MAIL_SECRET)
-inviter_key=$(env_value IMAPIO_MAIL_ADMIN_KEY)
+sender_key=$(env_value EIGENPOST_SYSTEM_MAIL_SECRET)
+inviter_key=$(env_value EIGENPOST_MAIL_ADMIN_KEY)
 new_sender='' new_inviter=''
 [ -n "$sender_key" ] || { sender_key=$(new_key "$sender_id"); new_sender=1; }
 [ -n "$inviter_key" ] || { inviter_key=$(new_key "$inviter_id"); new_inviter=1; }
@@ -118,15 +118,15 @@ case "$(call "[\"x:Domain/query\",{\"filter\":{\"name\":\"$DOMAIN\"}},\"c1\"]" "
   *) die "the $INVITER key can't see $DOMAIN. Nothing was written." ;;
 esac
 
-[ -z "$new_sender" ] || set_env IMAPIO_SYSTEM_MAIL_SECRET "$sender_key"
-[ -z "$new_inviter" ] || set_env IMAPIO_MAIL_ADMIN_KEY "$inviter_key"
+[ -z "$new_sender" ] || set_env EIGENPOST_SYSTEM_MAIL_SECRET "$sender_key"
+[ -z "$new_inviter" ] || set_env EIGENPOST_MAIL_ADMIN_KEY "$inviter_key"
 echo "Keys are in $ENV_FILE."
 
 host=${URL#*://}
 host=${host%%/*}
 cat <<CONFIG
 
-Add this to the operator file, then restart Imapio:
+Add this to the operator file, then restart Eigenpost:
 
 webmail: "https://$host"
 systemMail:

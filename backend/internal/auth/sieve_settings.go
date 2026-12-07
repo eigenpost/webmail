@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // SieveRetryInterval is how often, at most, Sieve discovery runs for one
@@ -20,6 +20,9 @@ const SieveRetryInterval = time.Hour
 // *discovery.Resolver implements it.
 type SieveLocator interface {
 	Sieve(ctx context.Context, domain, imapHost string) (config.Endpoint, bool)
+	// ConfiguredSieve reports, without the network, whether the operator's
+	// configuration names a Sieve server for the mail server at imapHost.
+	ConfiguredSieve(imapHost string) bool
 }
 
 // SieveSettingsStore writes found Sieve settings. *PostgresStore implements
@@ -79,6 +82,10 @@ func (f *SieveFinder) Fill(ctx context.Context, account MailAccount, address str
 	if HasSieve(account) {
 		return account, true
 	}
+	// Google and Microsoft offer no ManageSieve, so it isn't looked for.
+	if account.IsProvider() {
+		return account, false
+	}
 	if f == nil || !f.claim(account.ID) {
 		return account, false
 	}
@@ -100,6 +107,17 @@ func (f *SieveFinder) Fill(ctx context.Context, account MailAccount, address str
 	}
 	slog.Default().InfoContext(ctx, "auth: sieve settings stored", "accountID", account.ID, "sieveHost", host, "sievePort", port)
 	return found, true
+}
+
+// Offers reports whether account has a Sieve server, from what is already
+// known and without the network: its stored settings, which discovery wrote
+// when it found one, or a server the operator's configuration names. An
+// account whose discovery found nothing has neither.
+func (f *SieveFinder) Offers(account MailAccount) bool {
+	if HasSieve(account) {
+		return true
+	}
+	return f != nil && f.locate != nil && f.locate.ConfiguredSieve(account.IMAPHost)
 }
 
 // claim records an attempt for accountID and reports whether one may run

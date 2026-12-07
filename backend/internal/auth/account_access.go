@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // ErrPasswordChangeUnsupported means the operator named no way to change passwords
@@ -46,12 +46,21 @@ func WithMailAdmin(find MailAdminFinder) ServiceOption {
 	return func(s *service) { s.findMailAdmin = find }
 }
 
-// adminFor returns the adapter for user's mail server, or nil.
-func (s *service) adminFor(user User) MailAdmin {
+// adminFor returns what changes passwords on user's mail server, or nil: the
+// bundled server for a domain it serves, else the operator's adapter.
+func (s *service) adminFor(user User) passwordAdmin {
+	domain := domainOf(user.SignInSubject())
+	if bundled := s.bundledFor(domain); bundled != nil {
+		return bundledPasswords{bundled}
+	}
 	if s.findMailAdmin == nil {
 		return nil
 	}
-	return s.findMailAdmin(domainOf(user.SignInSubject()))
+	// A nil adapter in the interface would read as one.
+	if admin := s.findMailAdmin(domain); admin != nil {
+		return admin
+	}
+	return nil
 }
 
 // PasswordChangeSupported implements Service.PasswordChangeSupported.
@@ -77,6 +86,12 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 	user, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("auth: change password: %w", err)
+	}
+	if has, err := s.userHasPassword(ctx, user); err != nil || !has {
+		if err != nil {
+			return err
+		}
+		return ErrNoPassword
 	}
 	admin := s.adminFor(user)
 	if admin == nil {
@@ -119,7 +134,7 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 	if err := s.store.SetPasswordChangedAt(ctx, userID, s.now()); err != nil {
 		log.ErrorContext(ctx, "auth: password changed, but recording when failed", "error", err)
 	}
-	if err := s.store.DeleteOtherSessions(ctx, userID, keepSession); err != nil {
+	if _, err := s.store.DeleteOtherSessions(ctx, userID, keepSession); err != nil {
 		log.ErrorContext(ctx, "auth: password changed, but ending other sessions failed", "error", err)
 	}
 	if err := s.store.RevokeAllAssistantConnections(ctx, userID, s.now()); err != nil {
@@ -136,7 +151,7 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 // currentPassword is what the mail server needs as the current password: the one
 // typed to verify, already checked, else the stored copy. The copy is tried over
 // IMAP first, which states the client's address; a wrong one sent to the
-// management API would count against Imapio's own.
+// management API would count against Eigenpost's own.
 func (s *service) currentPassword(ctx context.Context, user User, account MailAccount, verified grant) (string, error) {
 	encrypted, ad := verified.password, grantAD(verified.userID)
 	if encrypted == nil {
@@ -208,16 +223,35 @@ func WithSignInAddresses(find SignInAtFinder) ServiceOption {
 	return func(s *service) { s.signInAt = find }
 }
 
+// SignInAlsoFinder returns the webmail addresses a domain's people may sign
+// in at besides the one SignInAtFinder names.
+type SignInAlsoFinder func(domain string) []string
+
+// WithSignInAlsoAt lets a domain limited to its own address sign in at the
+// addresses find names too.
+func WithSignInAlsoAt(find SignInAlsoFinder) ServiceOption {
+	return func(s *service) { s.signInAlso = find }
+}
+
 // checkSignInAddress refuses an address whose domain signs in only elsewhere,
 // unless it is an administrator's: they work at every client's address.
-// A request without a host isn't from a browser and isn't limited.
+// A request without a host isn't from a browser and isn't limited. The
+// refusal names the domain's own address, where it always signs in.
 func (s *service) checkSignInAddress(ctx context.Context, address, host string) error {
 	if s.signInAt == nil || host == "" {
 		return nil
 	}
-	at := s.signInAt(domainOf(address))
+	domain := domainOf(address)
+	at := s.signInAt(domain)
 	if at == "" || sameHost(at, host) {
 		return nil
+	}
+	if s.signInAlso != nil {
+		for _, also := range s.signInAlso(domain) {
+			if sameHost(also, host) {
+				return nil
+			}
+		}
 	}
 	user, err := s.store.FindUserBySignInAddress(ctx, address)
 	switch {

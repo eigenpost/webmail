@@ -101,5 +101,9 @@
   "compose.schedule.confirm": "予約",
   "compose.schedule.scheduling": "予約中…",
   "compose.schedule.scheduled": "{{time}}に送信予約済み",
-  "compose.schedule.scheduledDraftKept": "{{time}}に送信予約済みですが、下書きは下書きフォルダに残っています"
+  "compose.schedule.scheduledDraftKept": "{{time}}に送信予約済みですが、下書きは下書きフォルダに残っています",
+  "compose.sendAndArchive": "送信してアーカイブ",
+  "compose.sendOptions": "送信オプション",
+  "compose.status.sentAndArchived": "送信してアーカイブしました",
+  "compose.status.sentNotArchived": "送信しましたが、アーカイブできませんでした: {{reason}}"
 }

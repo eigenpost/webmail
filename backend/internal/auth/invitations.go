@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/i18n"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/i18n"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 var (
@@ -22,7 +22,7 @@ var (
 	// ErrAddressTaken means the mailbox already exists.
 	ErrAddressTaken = errors.New("auth: address taken")
 	// ErrMailAdminKeyTooPowerful means the configured key could change other
-	// accounts' passwords, so Imapio won't use it.
+	// accounts' passwords, so Eigenpost won't use it.
 	ErrMailAdminKeyTooPowerful = errors.New("auth: the mail server key can change passwords; give it only the permissions in docs/hosting/accounts.md#preparing-stalwart")
 )
 
@@ -51,7 +51,7 @@ type InvitationFinder func(domain string) MailAdmin
 
 // WithInvitations lets administrators invite people to the domains find names,
 // creating mailboxes with key. The key must be able to create mailboxes and
-// nothing more; Imapio checks before each use.
+// nothing more; Eigenpost checks before each use.
 func WithInvitations(key string, find InvitationFinder) ServiceOption {
 	return func(s *service) {
 		s.inviteKey = key
@@ -59,16 +59,38 @@ func WithInvitations(key string, find InvitationFinder) ServiceOption {
 	}
 }
 
-// invitationAdmin returns the adapter to create a mailbox for address with, or why not.
-func (s *service) invitationAdmin(address string) (MailAdmin, error) {
-	if s.mailer == nil || s.inviteKey == "" || s.findInvite == nil {
-		return nil, ErrInvitationsOff
+// invitationTarget is where an invitation creates its mailbox: the bundled
+// server, which Eigenpost administers itself, or an operator's adapter, used with
+// the invitations key.
+type invitationTarget struct {
+	bundled BundledServer
+	admin   MailAdmin
+}
+
+// keyInvitations reports whether the operator set up invitations with a key.
+func (s *service) keyInvitations() bool {
+	return s.inviteKey != "" && s.findInvite != nil
+}
+
+// invitationTarget returns where to create a mailbox for address, or why not.
+func (s *service) invitationTarget(ctx context.Context, address string) (invitationTarget, error) {
+	if !s.mailOn() || (!s.keyInvitations() && s.findBundled == nil) {
+		return invitationTarget{}, ErrInvitationsOff
+	}
+	if !s.signInAllowed(ctx, address, "") {
+		return invitationTarget{}, ErrDomainNotAllowed
+	}
+	if bundled := s.bundledFor(domainOf(address)); bundled != nil {
+		return invitationTarget{bundled: bundled}, nil
+	}
+	if !s.keyInvitations() {
+		return invitationTarget{}, ErrDomainNotAllowed
 	}
 	admin := s.findInvite(domainOf(address))
-	if admin == nil || !s.signInAllowed(address) {
-		return nil, ErrDomainNotAllowed
+	if admin == nil {
+		return invitationTarget{}, ErrDomainNotAllowed
 	}
-	return admin, nil
+	return invitationTarget{admin: admin}, nil
 }
 
 // Inviter is who starts an invitation: an administrator, at any address, or
@@ -96,7 +118,7 @@ func (s *service) InvitationsAvailable(ctx context.Context, by Inviter) (bool, e
 	if _, err := s.inviterID(ctx, by); err != nil {
 		return false, err
 	}
-	return s.mailer != nil && s.inviteKey != "" && s.findInvite != nil, nil
+	return s.mailOn() && (s.keyInvitations() || s.findBundled != nil), nil
 }
 
 // CreateInvitation implements Service.CreateInvitation.
@@ -113,7 +135,7 @@ func (s *service) CreateInvitation(ctx context.Context, by Inviter, address, rec
 	if err != nil || recoveryAddress == address {
 		return Invitation{}, ErrInvalidAddress
 	}
-	server, err := s.invitationAdmin(address)
+	target, err := s.invitationTarget(ctx, address)
 	if err != nil {
 		return Invitation{}, err
 	}
@@ -122,16 +144,8 @@ func (s *service) CreateInvitation(ctx context.Context, by Inviter, address, rec
 	} else if !errors.Is(err, ErrUserNotFound) {
 		return Invitation{}, fmt.Errorf("auth: create invitation: %w", err)
 	}
-	key := mailadmin.APIKey(s.inviteKey)
-	localPart, domain, _ := strings.Cut(address, "@")
-	domainID, err := server.DomainID(ctx, key, domain)
-	if err != nil {
-		return Invitation{}, err
-	}
-	if domainID == "" {
-		return Invitation{}, ErrDomainNotAllowed
-	}
-	taken, err := server.AccountExists(ctx, key, localPart, domainID)
+	domain := domainOf(address)
+	taken, err := s.mailboxTaken(ctx, target, address)
 	if err != nil {
 		return Invitation{}, err
 	}
@@ -145,6 +159,59 @@ func (s *service) CreateInvitation(ctx context.Context, by Inviter, address, rec
 	}
 	slog.Default().InfoContext(ctx, "auth: invitation sent", "event", "invitation_created", "adminUserID", inviter, "operator", by.Operator, "domain", domain)
 	return s.invitation(link), nil
+}
+
+// mailboxTaken reports whether address already has a mailbox where target
+// would create it. ErrDomainNotAllowed means the server doesn't serve its domain.
+func (s *service) mailboxTaken(ctx context.Context, target invitationTarget, address string) (bool, error) {
+	if target.bundled != nil {
+		taken, err := target.bundled.MailboxExists(ctx, address)
+		if errors.Is(err, mailadmin.ErrNotFound) {
+			return false, ErrDomainNotAllowed
+		}
+		return taken, err
+	}
+	key := mailadmin.APIKey(s.inviteKey)
+	localPart, domain, _ := strings.Cut(address, "@")
+	domainID, err := target.admin.DomainID(ctx, key, domain)
+	if err != nil {
+		return false, err
+	}
+	if domainID == "" {
+		return false, ErrDomainNotAllowed
+	}
+	return target.admin.AccountExists(ctx, key, localPart, domainID)
+}
+
+// createMailbox creates the mailbox for address with password where target
+// says: on the bundled server as its administrator, else with the invitations
+// key, once the key is known to be able to do nothing more.
+func (s *service) createMailbox(ctx context.Context, target invitationTarget, address, password string) error {
+	if target.bundled != nil {
+		err := target.bundled.CreateMailbox(ctx, address, password)
+		if errors.Is(err, mailadmin.ErrNotFound) {
+			return ErrDomainNotAllowed
+		}
+		return err
+	}
+	key := mailadmin.APIKey(s.inviteKey)
+	power, err := target.admin.HasAccountPower(ctx, key)
+	if err != nil {
+		return err
+	}
+	if power {
+		slog.Default().ErrorContext(ctx, "auth: invitation refused", "error", ErrMailAdminKeyTooPowerful)
+		return ErrMailAdminKeyTooPowerful
+	}
+	localPart, domain, _ := strings.Cut(address, "@")
+	domainID, err := target.admin.DomainID(ctx, key, domain)
+	if err != nil {
+		return err
+	}
+	if domainID == "" {
+		return ErrDomainNotAllowed
+	}
+	return target.admin.CreateMailbox(ctx, key, localPart, domainID, password)
 }
 
 // sendInvitation stores a new invitation link, which replaces any earlier one
@@ -209,7 +276,7 @@ func (s *service) ResendInvitation(ctx context.Context, by Inviter, id string) e
 	if link.UsedAt != nil {
 		return ErrLinkInvalid
 	}
-	if _, err := s.invitationAdmin(link.Address); err != nil {
+	if _, err := s.invitationTarget(ctx, link.Address); err != nil {
 		return err
 	}
 	if _, err := s.sendInvitation(ctx, inviter, link.Address, link.RecoveryAddress); err != nil {
@@ -246,29 +313,12 @@ func (s *service) AcceptInvitation(ctx context.Context, token, password string, 
 	if password == "" {
 		return LoginResult{}, &mailadmin.ErrRejected{Reason: "Enter a password."}
 	}
-	admin, err := s.invitationAdmin(link.Address)
+	target, err := s.invitationTarget(ctx, link.Address)
 	if err != nil {
 		return LoginResult{}, err
 	}
-	key := mailadmin.APIKey(s.inviteKey)
-	power, err := admin.HasAccountPower(ctx, key)
-	if err != nil {
-		return LoginResult{}, err
-	}
-	if power {
-		slog.Default().ErrorContext(ctx, "auth: invitation refused", "error", ErrMailAdminKeyTooPowerful)
-		return LoginResult{}, ErrMailAdminKeyTooPowerful
-	}
-	localPart, domain, _ := strings.Cut(link.Address, "@")
-	domainID, err := admin.DomainID(ctx, key, domain)
-	if err != nil {
-		return LoginResult{}, err
-	}
-	if domainID == "" {
-		return LoginResult{}, ErrDomainNotAllowed
-	}
-
-	err = admin.CreateMailbox(ctx, key, localPart, domainID, password)
+	domain := domainOf(link.Address)
+	err = s.createMailbox(ctx, target, link.Address, password)
 	retry := errors.Is(err, mailadmin.ErrAddressTaken)
 	if err != nil && !retry {
 		return LoginResult{}, err
@@ -302,7 +352,7 @@ func (s *service) AcceptInvitation(ctx context.Context, token, password string, 
 // longer an administrator isn't told. The mailbox exists already, so a failure
 // is only logged.
 func (s *service) tellInviter(ctx context.Context, log *slog.Logger, link AccountLink) {
-	if link.CreatedBy == "" || s.mailer == nil {
+	if link.CreatedBy == "" || !s.mailOn() {
 		return
 	}
 	admin, err := s.store.GetUserByID(ctx, link.CreatedBy)

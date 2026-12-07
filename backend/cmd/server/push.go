@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/i18n"
-	"github.com/imapio/webmail/backend/internal/push"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/i18n"
+	"github.com/eigenpost/webmail/backend/internal/push"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // pushKeys reads the install's VAPID key pair, making it on the first start
@@ -35,7 +35,7 @@ func pushKeys(ctx context.Context, store *push.Store, keyring *secrets.Keyring) 
 // pushPreferences reads, for each push, the language it is worded in (the
 // person's choice, else their address's brand language, else English) and
 // their notifyDetail choice.
-func pushPreferences(store auth.Store, operator *config.Config) push.PreferencesFunc {
+func pushPreferences(store auth.Store, brandFor func(address string) *config.Brand) push.PreferencesFunc {
 	return func(ctx context.Context, userID string) (string, string, error) {
 		prefs, _, err := store.GetPreferences(ctx, userID)
 		if err != nil {
@@ -51,10 +51,8 @@ func pushPreferences(store auth.Store, operator *config.Config) push.Preferences
 			return "", "", err
 		}
 		brandLanguage := ""
-		if _, domain, ok := strings.Cut(user.SignInSubject(), "@"); ok {
-			if b := operator.BrandFor(domain); b != nil {
-				brandLanguage = b.Language
-			}
+		if b := brandFor(user.SignInSubject()); b != nil {
+			brandLanguage = b.Language
 		}
 		return i18n.Choose(lang, brandLanguage), detail, nil
 	}

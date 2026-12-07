@@ -24,11 +24,11 @@ function withMail({ children }: { children: ReactNode }) {
 
 describe('bannerText', () => {
   it.each([
-    [{ offline: false, imapioDown: false, mailDown: false }, null],
-    [{ offline: true, imapioDown: false, mailDown: false }, "You're offline"],
-    [{ offline: true, imapioDown: true, mailDown: true }, "You're offline"],
-    [{ offline: false, imapioDown: true, mailDown: false }, 'Server not responding'],
-    [{ offline: false, imapioDown: false, mailDown: true }, 'Server not responding'],
+    [{ offline: false, eigenpostDown: false, mailDown: false }, null],
+    [{ offline: true, eigenpostDown: false, mailDown: false }, "You're offline"],
+    [{ offline: true, eigenpostDown: true, mailDown: true }, "You're offline"],
+    [{ offline: false, eigenpostDown: true, mailDown: false }, 'Server not responding'],
+    [{ offline: false, eigenpostDown: false, mailDown: true }, 'Server not responding'],
   ])('%o -> %s', (inputs, expected) => {
     expect(bannerText(inputs)).toBe(expected)
   })
@@ -67,12 +67,12 @@ describe('ConnectionProvider', () => {
     }
   })
 
-  it('setImapioDown drives imapioDown and the banner', () => {
+  it('setEigenpostDown drives eigenpostDown and the banner', () => {
     const { result } = renderHook(() => useConnection(), { wrapper: appOnly })
-    act(() => result.current.setImapioDown(true))
-    expect(result.current.imapioDown).toBe(true)
+    act(() => result.current.setEigenpostDown(true))
+    expect(result.current.eigenpostDown).toBe(true)
     expect(result.current.banner).toBe('Server not responding')
-    act(() => result.current.setImapioDown(false))
+    act(() => result.current.setEigenpostDown(false))
     expect(result.current.banner).toBeNull()
   })
 
@@ -146,7 +146,7 @@ describe('MailConnectionProvider', () => {
   })
 })
 
-describe('Imapio down and catch-up', () => {
+describe('Eigenpost down and catch-up', () => {
   type Opened = OpenEventStreamOptions & { closed: boolean }
   let opened: Opened[]
   let stops: (() => void)[]
@@ -177,7 +177,7 @@ describe('Imapio down and catch-up', () => {
     live()
     act(() => opened[0]!.onOpen?.())
     act(() => vi.advanceTimersByTime(STREAM_SILENCE_MS))
-    expect(result.current.imapioDown).toBe(true)
+    expect(result.current.eigenpostDown).toBe(true)
     expect(result.current.banner).toBe('Server not responding')
 
     act(() => {
@@ -199,11 +199,11 @@ describe('Imapio down and catch-up', () => {
 
     fetchMock.mockResolvedValueOnce(new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } }))
     await act(() => expect(listFolders('acct', 'http://x')).rejects.toMatchObject({ status: 404 }))
-    expect(result.current.imapioDown).toBe(false)
+    expect(result.current.eigenpostDown).toBe(false)
     expect(result.current.banner).toBeNull()
   })
 
-  it('a network failure while offline shows offline, not imapioDown', async () => {
+  it('a network failure while offline shows offline, not eigenpostDown', async () => {
     vi.useRealTimers()
     onLine.mockReturnValue(false)
     const fetchMock = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('Failed to fetch'))
@@ -211,7 +211,7 @@ describe('Imapio down and catch-up', () => {
     const { result } = renderHook(() => useConnection(), { wrapper: appOnly })
 
     await act(() => expect(listFolders('acct', 'http://x')).rejects.toBeInstanceOf(TypeError))
-    expect(result.current.imapioDown).toBe(false)
+    expect(result.current.eigenpostDown).toBe(false)
     expect(result.current.banner).toBe("You're offline")
   })
 
@@ -223,13 +223,13 @@ describe('Imapio down and catch-up', () => {
       opened[0]!.onEvent({ id: '33', event: 'new', data: '{}' })
     })
     act(() => opened[0]!.onEnd(new Error('network')))
-    // The reconnect fails on the network: Imapio down, next try in 2 s.
+    // The reconnect fails on the network: Eigenpost down, next try in 2 s.
     act(() => vi.advanceTimersByTime(1000))
     act(() => opened[1]!.onEnd(new TypeError('Failed to fetch')))
     expect(result.current.banner).toBe('Server not responding')
     expect(opened).toHaveLength(2)
 
-    act(() => result.current.setImapioDown(false)) // e.g. an API request answered
+    act(() => result.current.setEigenpostDown(false)) // e.g. an API request answered
     expect(opened).toHaveLength(3)
     expect(opened[2]!.lastEventId).toBe('33')
 

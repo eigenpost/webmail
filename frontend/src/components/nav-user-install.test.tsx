@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NavUser } from '@/components/nav-user'
-import { SidebarProvider } from '@/components/ui/sidebar'
+import { SidebarProvider } from '@eigenpost/ui/components/sidebar'
 import { listenForInstallPrompt } from '@/lib/install-prompt'
 
 vi.mock('@/hooks/use-accounts', () => ({ useAccounts: vi.fn() }))

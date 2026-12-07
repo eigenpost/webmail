@@ -1,6 +1,6 @@
 # Filters and auto-reply
 
-Filters and the auto-reply are Sieve scripts on the account's ManageSieve server (RFC 5804). Imapio writes its own
+Filters and the auto-reply are Sieve scripts on the account's ManageSieve server (RFC 5804). Eigenpost writes its own
 parts into marked blocks of one script and leaves any other text alone. The mail server is the only validator of a
 script.
 
@@ -21,7 +21,9 @@ Every route is under `/api/v1/accounts/{accountID}` and needs the access token. 
 {"scripts": [{"name": "my-filters", "active": true, "imapio": false}, {"name": "imapio", "active": false, "imapio": true}]}
 ```
 
-`imapio` is true for Imapio's own script, which the "other filter scripts" list leaves out.
+`imapio` is true for Eigenpost's own script, which the "other filter scripts" list leaves out. The script's name
+`imapio`, its `# imapio:` markers and this field are stored names, kept from before the rename (see
+[Stored names](../architecture.md#stored-names)).
 
 ### Read a script
 
@@ -55,7 +57,7 @@ active script, the auto-reply reads as off.
 
 ## Filter rules
 
-Imapio's own rules, kept in its script's `# imapio:rules` block.
+Eigenpost's own rules, kept in its script's `# imapio:rules` block.
 
 | Method and path | Request | Response |
 |---|---|---|
@@ -63,8 +65,8 @@ Imapio's own rules, kept in its script's `# imapio:rules` block.
 | `PUT .../filters` | `{ "rules": Rule[] }` | `200`, with the same body as `GET` |
 | `POST .../filters/activate` | — | `200`, with the same body as `GET` |
 
-- `active`: Imapio's script is the active one.
-- `otherActive`: another script is active instead, so Imapio's rules don't run; activate makes Imapio's script the
+- `active`: Eigenpost's script is the active one.
+- `otherActive`: another script is active instead, so Eigenpost's rules don't run; activate makes Eigenpost's script the
   active one.
 
 **Errors**:
@@ -144,7 +146,7 @@ Lines end in CRLF in the script. They're shown here without the CRLF. The vector
   `200`, not an error.
 - `dates: false`: the server lacks `date` or `relational`, so `start` and `end` are never set.
 - No block yet: `{"available": true, "dates": …, "on": false, "subject": "", "body": "", "days": 7}`.
-- `ended`: on, with `end` before today's date in UTC on Imapio's clock. The mail server's own Sieve date decides the
+- `ended`: on, with `end` before today's date in UTC on Eigenpost's clock. The mail server's own Sieve date decides the
   real cut-off; `ended` only drives the display.
 - `scheduled`: on, with `start` after today (same clock).
 

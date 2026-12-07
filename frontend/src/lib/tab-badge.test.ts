@@ -9,25 +9,28 @@ import {
 } from '@/lib/tab-badge'
 
 interface Drawn {
-  roundRect: [number, number, number, number]
-  text: string
+  x: number
+  y: number
+  radius: number
+  mode: string
 }
 
 let drawn: Drawn[] = []
 
-/** A 2D context that records the badge it draws; text is 10 px per character. */
+/** A 2D context that records each circle it fills and how it was composited. */
 function fakeContext(): CanvasRenderingContext2D {
-  let rect: [number, number, number, number] = [0, 0, 0, 0]
-  return {
+  let circle = { x: 0, y: 0, radius: 0 }
+  const context = {
+    globalCompositeOperation: 'source-over',
+    fillStyle: '',
     drawImage: () => {},
-    measureText: (text: string) => ({ width: text.length * 10 }),
     beginPath: () => {},
-    roundRect: (x: number, y: number, w: number, h: number) => {
-      rect = [x, y, w, h]
+    arc: (x: number, y: number, radius: number) => {
+      circle = { x, y, radius }
     },
-    fill: () => {},
-    fillText: (text: string) => drawn.push({ roundRect: rect, text }),
-  } as unknown as CanvasRenderingContext2D
+    fill: () => drawn.push({ ...circle, mode: context.globalCompositeOperation }),
+  }
+  return context as unknown as CanvasRenderingContext2D
 }
 
 /** An image that loads as soon as its source is set. */
@@ -59,44 +62,39 @@ describe('tab badge', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    window.imapioBrand = undefined
+    window.eigenpostBrand = undefined
     document.head.innerHTML = ''
   })
 
   it('titles the tab "(N) Name", and the name alone at 0', () => {
-    expect(tabTitle(3)).toBe('(3) Imapio')
-    expect(tabTitle(0)).toBe('Imapio')
-    window.imapioBrand = { name: 'Example Co', light: null, dark: null }
+    expect(tabTitle(3)).toBe('(3) Eigenpost')
+    expect(tabTitle(0)).toBe('Eigenpost')
+    window.eigenpostBrand = { name: 'Example Co', light: null, dark: null }
     expect(tabTitle(120)).toBe('(120) Example Co')
   })
 
-  it('draws the count top right and sets the badged icon', async () => {
-    showTabTotal(5)
-    expect(document.title).toBe('(5) Imapio')
+  it('draws a dot top right, cut clear of the icon, and keeps the number in the title', async () => {
+    showTabTotal(150)
+    expect(document.title).toBe('(150) Eigenpost')
     await vi.waitFor(() => expect(icon().getAttribute('href')).toBe('data:image/png;base64,badge'))
     expect(icon().type).toBe('image/png')
-    const [{ roundRect, text }] = drawn
-    expect(text).toBe('5')
-    const [x, y, width] = roundRect
-    expect(y).toBe(0)
-    expect(x + width).toBe(64)
-  })
-
-  it('draws 99+ above 99', async () => {
-    showTabTotal(150)
-    await vi.waitFor(() => expect(drawn).toHaveLength(1))
-    expect(drawn[0].text).toBe('99+')
-    expect(document.title).toBe('(150) Imapio')
+    const [gap, dot] = drawn
+    expect(gap.mode).toBe('destination-out')
+    expect(dot.mode).toBe('source-over')
+    expect(gap.radius).toBeGreaterThan(dot.radius)
+    expect(dot.x + dot.radius).toBe(64)
+    expect(dot.y - dot.radius).toBe(0)
   })
 
   it('restores the brand icon at 0', async () => {
-    window.imapioBrand = { name: 'Example Co', logoUrl: '/brand/logo/abc', light: null, dark: null }
+    // The tab shows the brand's favicon, never its wide logo.
+    window.eigenpostBrand = { name: 'Example Co', logoUrl: '/brand/logo/abc', faviconUrl: '/brand/favicon/def', light: null, dark: null }
     showTabTotal(2)
     await vi.waitFor(() => expect(icon().getAttribute('href')).toBe('data:image/png;base64,badge'))
     showTabTotal(0)
-    expect(icon().getAttribute('href')).toBe('/brand/logo/abc')
+    expect(icon().getAttribute('href')).toBe('/brand/favicon/def')
     expect(document.title).toBe('Example Co')
-    window.imapioBrand = undefined
+    window.eigenpostBrand = undefined
     showTabTotal(0)
     expect(icon().getAttribute('href')).toBe('/favicon.svg')
     expect(icon().type).toBe('image/svg+xml')
@@ -118,7 +116,7 @@ describe('tab badge', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     showTabTotal(7)
     await vi.waitFor(() => expect(warn).toHaveBeenCalled())
-    expect(document.title).toBe('(7) Imapio')
+    expect(document.title).toBe('(7) Eigenpost')
     expect(icon().getAttribute('href')).toBe('/favicon.svg')
   })
 
@@ -157,9 +155,9 @@ describe('tab badge', () => {
     it('still titles the tab where the API is absent', () => {
       expect('setAppBadge' in navigator).toBe(false)
       showTabTotal(4)
-      expect(document.title).toBe('(4) Imapio')
+      expect(document.title).toBe('(4) Eigenpost')
       showTabTotal(0)
-      expect(document.title).toBe('Imapio')
+      expect(document.title).toBe('Eigenpost')
     })
   })
 

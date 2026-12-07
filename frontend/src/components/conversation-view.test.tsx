@@ -5,10 +5,10 @@ import { createRef, type ComponentProps, type RefObject, type ReactNode } from '
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConversationView } from '@/components/conversation-view'
 import type { MessageViewHandle } from '@/components/message-view'
-import { NotifyProvider } from '@/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { PreferencesContext } from '@/context/preferences-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
-import type { ConversationMember, Folder, MessageStructure } from '@/lib/api-types'
+import type { ConversationMember, Folder, MessageStructure } from '@eigenpost/api/types'
 import type { Preferences } from '@/lib/preferences'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 
@@ -117,7 +117,7 @@ function renderView(props: Partial<ComponentProps<typeof ConversationView>> = {}
   )
 }
 
-/** The cards in order: `open` for an expanded card, `closed:{snippet}` for a one-liner. */
+/** The messages in order: `open` for an open message, `closed:{snippet}` for a folded line. */
 function cards(): string[] {
   const list = document.querySelector('ol')
   if (list === null) return []
@@ -126,11 +126,16 @@ function cards(): string[] {
     if (article) return 'open'
     const button = item.querySelector('button')
     if (button?.getAttribute('aria-expanded') === 'false') return `closed:${item.textContent?.match(/Snippet \d+/)?.[0] ?? ''}`
-    return `other:${item.textContent}`
+    // What is read out: its name, not the count drawn where the avatar would be.
+    return `other:${button?.getAttribute('aria-label') ?? ''}`
   })
 }
 
-/** The collapsed card showing `snippet`. */
+/** The header toggle of the open message in list item `n` (1-based). */
+const openToggle = (n: number) =>
+  document.querySelector(`ol > li:nth-child(${n}) article button[aria-expanded="true"]`) as HTMLButtonElement
+
+/** The folded line showing `snippet`. */
 const collapsed = (snippet: string) => screen.getByText(snippet).closest('button') as HTMLButtonElement
 
 /** Three members: 1 read, 2 unread, 3 read (the newest). */
@@ -152,21 +157,21 @@ afterEach(() => {
   media.restore()
 })
 
-describe('ConversationView cards', () => {
-  it('shows the cards oldest first, the newest and the unread expanded, under the base subject', async () => {
+describe('ConversationView messages', () => {
+  it('shows the messages newest first, the newest and the unread open, under the base subject', async () => {
     serve(thread())
     renderView()
 
-    await waitFor(() => expect(cards()).toEqual(['closed:Snippet 1', 'open', 'open']))
+    await waitFor(() => expect(cards()).toEqual(['open', 'open', 'closed:Snippet 1']))
     expect(screen.getByRole('heading', { level: 1, name: 'Plan' })).toBeInTheDocument()
     expect(fetchConversation).toHaveBeenCalledWith('test', 'INBOX', 3, 7)
-    // A collapsed card fetches nothing.
+    // A folded message fetches nothing.
     await screen.findByText('Body 3')
     await screen.findByText('Body 2')
     expect(vi.mocked(fetchStructure).mock.calls.map((call) => call[2]).sort()).toEqual([2, 3])
   })
 
-  it('a collapsed card is one line: sender, preview, date, as a button', async () => {
+  it('a folded message is its header line: sender, preview, date, as a button', async () => {
     serve([member(1, 1, { envelope: { ...member(1, 1).envelope, from: [ALICE] } }), member(2, 2)])
     renderView({ anchor: { folder: 'INBOX', uid: 2, uidValidity: 7 } })
 
@@ -176,7 +181,7 @@ describe('ConversationView cards', () => {
     expect(card.querySelector('time')).toHaveAttribute('dateTime', '2026-10-01T10:00:00Z')
   })
 
-  it('Enter expands a focused card and Space on its sender line folds it again', async () => {
+  it('Enter opens a focused message and Space on its header folds it again; its date does not', async () => {
     serve(thread())
     const user = userEvent.setup()
     renderView()
@@ -187,13 +192,16 @@ describe('ConversationView cards', () => {
     await waitFor(() => expect(cards()).toEqual(['open', 'open', 'open']))
     expect(await screen.findByText('Body 1')).toBeInTheDocument()
 
-    const senderLine = document.querySelector('ol > li article button[aria-expanded="true"]') as HTMLButtonElement
-    senderLine.focus()
+    // The header's own parts keep their clicks: the date never folds the message.
+    fireEvent.click(document.querySelector('ol > li:nth-child(3) article time') as HTMLElement)
+    expect(cards()).toEqual(['open', 'open', 'open'])
+
+    openToggle(3).focus()
     await user.keyboard(' ')
-    await waitFor(() => expect(cards()).toEqual(['closed:Snippet 1', 'open', 'open']))
+    await waitFor(() => expect(cards()).toEqual(['open', 'open', 'closed:Snippet 1']))
   })
 
-  it('Expand all opens every card, then Collapse all folds all but the newest', async () => {
+  it('Expand all opens every message, then Collapse all folds all but the newest', async () => {
     serve(thread())
     renderView()
     await waitFor(() => expect(cards()).toHaveLength(3))
@@ -204,7 +212,7 @@ describe('ConversationView cards', () => {
     expect(screen.queryByRole('button', { name: 'Expand all' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
-    expect(cards()).toEqual(['closed:Snippet 1', 'closed:Snippet 2', 'open'])
+    expect(cards()).toEqual(['open', 'closed:Snippet 2', 'closed:Snippet 1'])
     expect(screen.getByRole('button', { name: 'Expand all' })).toBeInTheDocument()
   })
 
@@ -215,70 +223,57 @@ describe('ConversationView cards', () => {
     expect(screen.queryByRole('button', { name: /^(Expand|Collapse) all$/ })).not.toBeInTheDocument()
   })
 
-  it('past 20 cards shows the newest 20 with Show N earlier above them', async () => {
+  it('past four messages, those between the second and the last fold into "N earlier messages"', async () => {
     const many = Array.from({ length: 45 }, (_, i) => member(i + 1, 1))
     serve(many)
     renderView({ anchor: { folder: 'INBOX', uid: 45, uidValidity: 7 } })
 
-    // The first card shown, the collapsed middle as "N more", the last two.
-    await waitFor(() =>
-      expect(cards()).toEqual(['other:Show 20 earlier', 'closed:Snippet 26', 'other:17 more', 'closed:Snippet 44', 'open']),
-    )
+    await waitFor(() => expect(cards()).toEqual(['open', 'closed:Snippet 44', 'other:42 earlier messages', 'closed:Snippet 1']))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show 20 earlier' }))
-    expect(cards()).toEqual(['other:Show 5 earlier', 'closed:Snippet 6', 'other:37 more', 'closed:Snippet 44', 'open'])
-
-    fireEvent.click(screen.getByRole('button', { name: 'Show 5 earlier' }))
-    expect(cards()).toEqual(['closed:Snippet 1', 'other:42 more', 'closed:Snippet 44', 'open'])
-
-    fireEvent.click(screen.getByRole('button', { name: '42 more' }))
+    fireEvent.click(screen.getByRole('button', { name: '42 earlier messages' }))
     expect(cards()).toHaveLength(45)
-    expect(cards()[1]).toBe('closed:Snippet 2')
+    expect(cards()[2]).toBe('closed:Snippet 43')
   })
 
-  it('exactly 20 cards shows them all, the collapsed middle folded', async () => {
-    serve(Array.from({ length: 20 }, (_, i) => member(i + 1, 1)))
-    renderView({ anchor: { folder: 'INBOX', uid: 20, uidValidity: 7 } })
-    await waitFor(() => expect(cards()).toEqual(['closed:Snippet 1', 'other:17 more', 'closed:Snippet 19', 'open']))
-    expect(screen.queryByRole('button', { name: /earlier$/ })).not.toBeInTheDocument()
+  it('four messages fold nothing', async () => {
+    serve(Array.from({ length: 4 }, (_, i) => member(i + 1, 1)))
+    renderView({ anchor: { folder: 'INBOX', uid: 4, uidValidity: 7 } })
+    await waitFor(() => expect(cards()).toEqual(['open', 'closed:Snippet 3', 'closed:Snippet 2', 'closed:Snippet 1']))
+    expect(screen.queryByRole('button', { name: /earlier messages?$/ })).not.toBeInTheDocument()
   })
 
-  it('folds only runs of more than 4 collapsed cards, split by an expanded one', async () => {
-    // 2–5 collapsed (4: stays), 6 unread (expanded), 7–11 collapsed (5: folds), 12–13 the last two.
+  it('folds only runs of folded messages, split by an open one', async () => {
+    // 13 the newest, 12 the second, 11–7 folded (fold), 6 unread (open), 5–2 folded (fold), 1 the last.
     serve(Array.from({ length: 13 }, (_, i) => member(i + 1, 1, i + 1 === 6 ? { flags: [] } : {})))
     renderView({ anchor: { folder: 'INBOX', uid: 13, uidValidity: 7 } })
     await waitFor(() =>
       expect(cards()).toEqual([
-        'closed:Snippet 1',
-        'closed:Snippet 2',
-        'closed:Snippet 3',
-        'closed:Snippet 4',
-        'closed:Snippet 5',
         'open',
-        'other:5 more',
         'closed:Snippet 12',
+        'other:5 earlier messages',
         'open',
+        'other:4 earlier messages',
+        'closed:Snippet 1',
       ]),
     )
 
-    // Pressed, the cards show collapsed and the first of them takes focus.
-    fireEvent.click(screen.getByRole('button', { name: '5 more' }))
-    expect(cards().slice(6, 11)).toEqual(['closed:Snippet 7', 'closed:Snippet 8', 'closed:Snippet 9', 'closed:Snippet 10', 'closed:Snippet 11'])
-    await waitFor(() => expect(collapsed('Snippet 7')).toHaveFocus())
+    // Pressed, the messages show folded and the first of them takes focus.
+    fireEvent.click(screen.getByRole('button', { name: '5 earlier messages' }))
+    expect(cards().slice(2, 7)).toEqual(['closed:Snippet 11', 'closed:Snippet 10', 'closed:Snippet 9', 'closed:Snippet 8', 'closed:Snippet 7'])
+    await waitFor(() => expect(collapsed('Snippet 11')).toHaveFocus())
 
-    // A middle card folded by hand stays, even where it joins a run of collapsed cards.
-    const middle = document.querySelector('ol > li:nth-child(6) article button[aria-expanded="true"]') as HTMLButtonElement
-    fireEvent.click(middle)
-    expect(cards()[5]).toBe('closed:Snippet 6')
+    // A message folded by hand stays, even where it joins a run of folded ones.
+    fireEvent.click(openToggle(8))
+    expect(cards()[7]).toBe('closed:Snippet 6')
     await waitFor(() => expect(collapsed('Snippet 6')).toHaveFocus())
 
-    // Collapse all folds the middle again.
+    // Collapse all folds the earlier ones again.
     fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
     fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
-    expect(cards()).toEqual(['closed:Snippet 1', 'other:10 more', 'closed:Snippet 12', 'open'])
+    expect(cards()).toEqual(['open', 'closed:Snippet 12', 'other:10 earlier messages', 'closed:Snippet 1'])
   })
 
-  it('keeps focus on the toggle as a card expands and collapses', async () => {
+  it('keeps focus on the toggle as a message opens and folds', async () => {
     serve(thread())
     const user = userEvent.setup()
     renderView()
@@ -287,26 +282,25 @@ describe('ConversationView cards', () => {
     collapsed('Snippet 1').focus()
     await user.keyboard('{Enter}')
     await waitFor(() => expect(cards()).toEqual(['open', 'open', 'open']))
-    const senderLine = document.querySelector('ol > li:first-child article button[aria-expanded="true"]')
-    expect(senderLine).toHaveFocus()
+    expect(openToggle(3)).toHaveFocus()
 
     await user.keyboard(' ')
-    await waitFor(() => expect(cards()).toEqual(['closed:Snippet 1', 'open', 'open']))
+    await waitFor(() => expect(cards()).toEqual(['open', 'open', 'closed:Snippet 1']))
     expect(collapsed('Snippet 1')).toHaveFocus()
   })
 
-  it('on opening, scrolls the first unread card to the top, once', async () => {
+  it('on opening, scrolls the first unread message to the top, once', async () => {
     serve([member(1, 1), member(2, 2), member(3, 3, { flags: [] }), member(4, 4)])
-    // Each card 100 px below the last; the scroller's top at 0.
+    // Each message 100 px below the last; the scroller's top at 0.
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const items = this.parentElement?.tagName === 'OL' ? Array.from(this.parentElement.children) : []
       const top = Math.max(0, items.indexOf(this)) * 100
       return { top, bottom: top + 100, left: 0, right: 0, width: 0, height: 100, x: 0, y: top, toJSON: () => ({}) }
     })
     const { rerender } = renderView({ anchor: { folder: 'INBOX', uid: 4, uidValidity: 7 } })
-    await waitFor(() => expect(cards()).toEqual(['closed:Snippet 1', 'closed:Snippet 2', 'open', 'open']))
+    await waitFor(() => expect(cards()).toEqual(['open', 'open', 'closed:Snippet 2', 'closed:Snippet 1']))
     const scroller = document.querySelector('ol')?.parentElement as HTMLElement
-    await waitFor(() => expect(scroller.scrollTop).toBe(200))
+    await waitFor(() => expect(scroller.scrollTop).toBe(100))
 
     // A refresh doesn't scroll again.
     scroller.scrollTop = 0
@@ -327,7 +321,7 @@ describe('ConversationView cards', () => {
     rect.mockRestore()
   })
 
-  it('names the card list by the subject and each card by its sender and date', async () => {
+  it('names the message list by the subject and each open message by its sender and date', async () => {
     serve([member(1, 1), member(2, 2, { envelope: { ...member(2, 2).envelope, from: [ALICE] } })])
     renderView({ anchor: { folder: 'INBOX', uid: 2, uidValidity: 7 } })
     expect(await screen.findByRole('list', { name: 'Plan' })).toBeInTheDocument()
@@ -336,7 +330,7 @@ describe('ConversationView cards', () => {
     expect(within(card).getByTitle('Alice <alice@example.com>')).toHaveTextContent('me')
   })
 
-  it("a collapsed card's preview stops where its trailing quote starts", async () => {
+  it("a folded message's preview stops where its trailing quote starts", async () => {
     serve([member(1, 1, { snippet: 'Works for me. On Mon, Bob <bob@example.com> wrote: > Lunch?' }), member(2, 2)])
     renderView({ anchor: { folder: 'INBOX', uid: 2, uidValidity: 7 } })
     expect(await screen.findByText('Works for me.')).toBeInTheDocument()
@@ -347,7 +341,7 @@ describe('ConversationView cards', () => {
 describe('ConversationView from the local cache', () => {
   const envelope = member(3, 3).envelope
 
-  it('shows the anchor card from its row before the lookup answers', async () => {
+  it('shows the anchor from its row before the lookup answers', async () => {
     serve(thread())
     vi.mocked(fetchConversation).mockReturnValue(new Promise(() => {}))
     renderView({ envelope })
@@ -355,7 +349,7 @@ describe('ConversationView from the local cache', () => {
     expect(await screen.findByText('Body 3')).toBeInTheDocument()
   })
 
-  it('the members join around the anchor card once the lookup answers', async () => {
+  it('the members join around the anchor once the lookup answers', async () => {
     serve(thread())
     renderView({ envelope })
     expect(cards()).toEqual(['open'])
@@ -401,8 +395,8 @@ describe('ConversationView repeated quotes', () => {
   })
 })
 
-describe('ConversationView marking read per card', () => {
-  it('"When opened" marks each expanded unread card read as it loads, and the list follows', async () => {
+describe('ConversationView marking read per message', () => {
+  it('"When opened" marks each open unread message read as it loads, and the list follows', async () => {
     serve(thread())
     const onStateChanged = vi.fn()
     renderView({ onStateChanged }, { markRead: 'open' })
@@ -412,16 +406,15 @@ describe('ConversationView marking read per card', () => {
     await waitFor(() => expect(onStateChanged).toHaveBeenCalledWith(['INBOX:1', 'INBOX:2', 'INBOX:3'], { unread: false }))
   })
 
-  it('"After 3 seconds" waits, and folding the card first keeps it unread', async () => {
+  it('"After 3 seconds" waits, and folding the message first keeps it unread', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     serve([member(1, 1, { flags: [] }), member(2, 2, { flags: [] }), member(3, 3)])
     renderView({}, { markRead: 'delay' })
     await screen.findByText('Body 1')
     await screen.findByText('Body 2')
 
-    // Fold card 1 before its 3 s are up.
-    const firstSender = document.querySelector('ol > li article button[aria-expanded="true"]') as HTMLButtonElement
-    fireEvent.click(firstSender)
+    // Fold message 1 (the last) before its 3 s are up.
+    fireEvent.click(openToggle(3))
     expect(setMessageFlags).not.toHaveBeenCalled()
 
     await act(async () => {
@@ -439,7 +432,7 @@ describe('ConversationView marking read per card', () => {
     expect(setMessageFlags).not.toHaveBeenCalled()
   })
 
-  it('expanding a read card marks nothing', async () => {
+  it('opening a read message marks nothing', async () => {
     serve(thread())
     renderView({}, { markRead: 'open' })
     await waitFor(() => expect(setMessageFlags).toHaveBeenCalledTimes(1))
@@ -450,7 +443,7 @@ describe('ConversationView marking read per card', () => {
 })
 
 describe('ConversationView keys and actions', () => {
-  it('R, A and F act on the newest expanded card', async () => {
+  it('R, A and F act on the chosen open message, else the newest', async () => {
     serve(thread())
     const onReply = vi.fn()
     const ref = createRef<MessageViewHandle>()
@@ -462,9 +455,8 @@ describe('ConversationView keys and actions', () => {
     await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
     expect(onReply.mock.calls[0][0]).toMatchObject({ origin: { folder: 'INBOX', uid: 3, action: 'reply' } })
 
-    // Fold the newest: the unread middle card is now the newest expanded one.
-    const senders = document.querySelectorAll<HTMLButtonElement>('ol > li article button[aria-expanded="true"]')
-    fireEvent.click(senders[senders.length - 1])
+    // The middle message chosen (a press in it): R, A and F answer it while it is open.
+    fireEvent.pointerDown(document.querySelector('ol > li:nth-child(2) article') as HTMLElement)
     act(() => ref.current?.replyAll())
     await waitFor(() => expect(onReply).toHaveBeenCalledTimes(2))
     expect(onReply.mock.calls[1][0]).toMatchObject({ origin: { uid: 2, action: 'reply' } })
@@ -723,14 +715,25 @@ describe('ConversationView bars', () => {
 
       fireEvent.click(within(bottomBar()).getByRole('button', { name: 'More' }))
       const menu = await screen.findByRole('menu')
-      expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Delete', 'Move to', 'Flag', 'Report spam'])
+      expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Delete', 'Move to', 'Flag', 'Mute', 'Report spam'])
     })
 
-    it('in a thread each message keeps its own Reply; a lone one leaves it to the bar', async () => {
-      serve([member(1, 1), member(3, 3)])
+    it("headers keep only More, as a single message's; an earlier message's Reply is in its More", async () => {
+      serve([member(1, 1, { flags: [] }), member(3, 3)])
       const { unmount } = renderView()
-      await screen.findByText('Body 3')
-      expect(within(document.querySelector('ol') as HTMLElement).getAllByRole('button', { name: 'Reply' })).toHaveLength(1)
+      await screen.findByText('Body 1')
+      expect(within(document.querySelector('ol') as HTMLElement).queryAllByRole('button', { name: 'Reply' })).toHaveLength(0)
+      const moreItems = async (n: number) => {
+        const article = document.querySelector(`ol > li:nth-child(${n}) article`) as HTMLElement
+        fireEvent.click(within(article).getByRole('button', { name: 'More' }))
+        const items = within(await screen.findByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+        await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+        return items
+      }
+      // The newest is the bottom bar's Reply; the earlier one answers from its own More.
+      expect((await moreItems(1))[0]).toBe('Reply all')
+      expect((await moreItems(2))[0]).toBe('Reply')
       unmount()
 
       serve([member(3, 3)])
@@ -739,5 +742,208 @@ describe('ConversationView bars', () => {
       expect(screen.getAllByRole('button', { name: 'Reply' })).toHaveLength(1)
       expect(bottomBar().contains(screen.getByRole('button', { name: 'Reply' }))).toBe(true)
     })
+  })
+})
+
+describe('ConversationView Mute', () => {
+  const muteDone = {
+    results: [
+      { folder: 'INBOX', uid: 1, error: null },
+      { folder: 'Sent', uid: 4, error: null },
+      { folder: 'INBOX', uid: 3, error: null },
+    ],
+  }
+  const targets = [
+    { folder: 'INBOX', uid: 1, uidValidity: 7 },
+    { folder: 'Sent', uid: 4, uidValidity: 3 },
+    { folder: 'INBOX', uid: 3, uidValidity: 7 },
+  ]
+  const mutedMark = () => screen.queryByRole('img', { name: 'Muted' })
+
+  async function openMore() {
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Conversation actions' })).getByRole('button', { name: 'More' }))
+  }
+
+  it('Mute in More marks every member, Sent included; the header shows it and Undo takes it off', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue(muteDone)
+    const onStateChanged = vi.fn()
+    renderView({ onStateChanged })
+    await waitFor(() => expect(cards()).toHaveLength(3))
+    expect(mutedMark()).not.toBeInTheDocument()
+
+    await openMore()
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mute' }))
+
+    await waitFor(() => expect(mutedMark()).toBeInTheDocument())
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', { action: 'set_flags', targets, add: ['$Muted'], remove: [] })
+    expect(onStateChanged).toHaveBeenCalledWith(['INBOX:1', 'Sent:4', 'INBOX:3'], { muted: true })
+    expect(await screen.findByText('Muted', { selector: ':not([role=img])' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+    await waitFor(() => expect(mutedMark()).not.toBeInTheDocument())
+    expect(bulkMessageAction).toHaveBeenLastCalledWith('test', { action: 'set_flags', targets, add: [], remove: ['$Muted'] })
+  })
+
+  it('a member muted in lower case counts as muted, so More offers Unmute', async () => {
+    serve([member(1, 1), member(3, 3, { flags: ['\\Seen', '$muted'] })])
+    vi.mocked(bulkMessageAction).mockResolvedValue({
+      results: [
+        { folder: 'INBOX', uid: 1, error: null },
+        { folder: 'INBOX', uid: 3, error: null },
+      ],
+    })
+    renderView()
+    await waitFor(() => expect(cards()).toHaveLength(2))
+    expect(mutedMark()).toBeInTheDocument()
+
+    await openMore()
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unmute' }))
+
+    expect(await screen.findByText('Unmuted')).toBeInTheDocument()
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', expect.objectContaining({ add: [], remove: ['$Muted'] }))
+    await waitFor(() => expect(mutedMark()).not.toBeInTheDocument())
+  })
+
+  it('M (through the handle) toggles it', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue(muteDone)
+    const ref = createRef<MessageViewHandle>()
+    renderView({ ref })
+    await waitFor(() => expect(cards()).toHaveLength(3))
+
+    act(() => ref.current?.toggleMute())
+
+    await waitFor(() => expect(mutedMark()).toBeInTheDocument())
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', { action: 'set_flags', targets, add: ['$Muted'], remove: [] })
+  })
+
+  describe('in a folder that keeps no keywords', () => {
+    const noKeywords = folders.map((candidate) => ({ ...candidate, keywords: false }))
+
+    it('shows Mute disabled with the reason, and M sends nothing', async () => {
+      serve([member(1, 1), member(3, 3)])
+      const ref = createRef<MessageViewHandle>()
+      renderView({ ref, folders: noKeywords })
+      await waitFor(() => expect(cards()).toHaveLength(2))
+
+      await openMore()
+      const item = await screen.findByRole('menuitem', { name: /Mute/ })
+      expect(item).toHaveAttribute('aria-disabled', 'true')
+      expect(item).toHaveTextContent('Not supported by this mail server')
+
+      act(() => ref.current?.toggleMute())
+      await act(async () => {})
+      expect(bulkMessageAction).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe('ConversationView Send and archive', () => {
+  it('a reply from a conversation outside Archive carries it, for Send and archive', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    const onReply = vi.fn()
+    const ref = createRef<MessageViewHandle>()
+    renderView({ ref, onReply })
+    await waitFor(() => expect(cards()).toHaveLength(3))
+    await screen.findByText('Body 3')
+
+    act(() => ref.current?.reply())
+
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+    expect(onReply.mock.calls[0][0].conversation).toEqual({
+      accountId: 'test',
+      folder: 'INBOX',
+      members: [
+        { folder: 'INBOX', uid: 1, uidValidity: 7 },
+        { folder: 'Sent', uid: 4, uidValidity: 3 },
+        { folder: 'INBOX', uid: 3, uidValidity: 7 },
+      ],
+    })
+  })
+
+  it('a reply from Archive carries none: there is nowhere further to file it', async () => {
+    serve([member(1, 1, { folder: 'Archive' }), member(3, 3, { folder: 'Archive' })])
+    const onReply = vi.fn()
+    const ref = createRef<MessageViewHandle>()
+    renderView({ ref, onReply, folder: 'Archive', anchor: { folder: 'Archive', uid: 3, uidValidity: 7 } })
+    await waitFor(() => expect(cards()).toHaveLength(2))
+    await screen.findByText('Body 3')
+
+    act(() => ref.current?.forward())
+
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+    expect(onReply.mock.calls[0][0]).toMatchObject({ origin: { folder: 'Archive', uid: 3, action: 'forward' } })
+    expect(onReply.mock.calls[0][0].conversation).toBeUndefined()
+  })
+})
+
+describe('ConversationView the moment it paints', () => {
+  // A key or click can land right after a render commits, before React runs that render's
+  // effects. Each test acts from a MutationObserver, which runs in exactly that gap.
+
+  /** Calls `run` once, the first time `ready` holds after a change to the page. */
+  function onceShown(ready: () => boolean, run: () => void) {
+    const observer = new MutationObserver(() => {
+      if (!ready()) return
+      observer.disconnect()
+      run()
+    })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true })
+    return observer
+  }
+
+  let observers: MutationObserver[] = []
+  afterEach(() => {
+    // An observer that never fired would act in the next test.
+    observers.forEach((observer) => observer.disconnect())
+    observers = []
+  })
+
+  it('M as the members show mutes them on screen too', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue({
+      results: [
+        { folder: 'INBOX', uid: 1, error: null },
+        { folder: 'Sent', uid: 4, error: null },
+        { folder: 'INBOX', uid: 3, error: null },
+      ],
+    })
+    const ref = createRef<MessageViewHandle>()
+    const onStateChanged = vi.fn()
+    observers.push(onceShown(() => cards().length === 3, () => ref.current?.toggleMute()))
+    renderView({ ref, onStateChanged })
+
+    expect(await screen.findByRole('img', { name: 'Muted' })).toBeInTheDocument()
+    expect(onStateChanged).toHaveBeenCalledWith(['INBOX:1', 'Sent:4', 'INBOX:3'], { muted: true })
+  })
+
+  it('R as the body shows answers it', async () => {
+    serve(thread())
+    const onReply = vi.fn()
+    const ref = createRef<MessageViewHandle>()
+    let answered: boolean | undefined
+    observers.push(
+      onceShown(
+        () => screen.queryByText('Body 3') !== null,
+        () => {
+          answered = ref.current?.reply()
+        },
+      ),
+    )
+    renderView({ ref, onReply })
+
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+    expect(answered).toBe(true)
+  })
+
+  it('a folded line clicked as the members show opens with focus on its header', async () => {
+    serve(thread())
+    observers.push(onceShown(() => cards().length === 3, () => fireEvent.click(collapsed('Snippet 1'))))
+    renderView()
+
+    await waitFor(() => expect(cards()).toEqual(['open', 'open', 'open']))
+    await waitFor(() => expect(openToggle(3)).toHaveFocus())
   })
 })

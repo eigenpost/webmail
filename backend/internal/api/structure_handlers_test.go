@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
-	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap/pool"
 )
 
 func serveStructure(t *testing.T, handler http.Handler, target string) *httptest.ResponseRecorder {
@@ -77,7 +77,8 @@ func TestFetchStructure_OK_Shape(t *testing.T) {
 			{"path": "2.1", "type": "text/html", "charset": "iso-8859-1", "size": 4410, "role": "html"},
 			{"path": "2.2", "type": "image/png", "size": 5120, "contentId": "logo@example.com", "disposition": "inline", "role": "inline"},
 			{"path": "3", "type": "application/pdf", "size": 20971520, "filename": "invoice.pdf", "disposition": "attachment", "role": "attachment"}
-		]
+		],
+		"invitation": null
 	}`)
 	if got := structureJSON(t, rec); !reflect.DeepEqual(got, want) {
 		t.Errorf("body =\n%v\nwant\n%v", got, want)
@@ -101,7 +102,7 @@ func TestFetchStructure_OK_NoBodiesNoUIDValidity(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
-	want := mustJSON(t, `{"headers": {}, "size": 10, "parts": [{"path": "1", "type": "application/zip", "size": 10, "role": "attachment"}]}`)
+	want := mustJSON(t, `{"headers": {}, "size": 10, "parts": [{"path": "1", "type": "application/zip", "size": 10, "role": "attachment"}], "invitation": null}`)
 	if got := structureJSON(t, rec); !reflect.DeepEqual(got, want) {
 		t.Errorf("body = %v, want %v", got, want)
 	}

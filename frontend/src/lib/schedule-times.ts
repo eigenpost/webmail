@@ -2,7 +2,7 @@
  * browser's local time through the Date setters, so a daylight-saving change between now and then
  * still lands on 08:00 on the clock; the server only ever sees the resulting instant. Also when a
  * scheduled message reads as sending. */
-import type { ScheduledState } from '@/lib/api-types'
+import type { ScheduledState } from '@eigenpost/api/types'
 
 /** Local hour a "morning" choice sends at. */
 const MORNING_HOUR = 8

@@ -1,5 +1,5 @@
 /**
- * `NavUser` is Imapio's account switcher, modeled on GitHub's account menu: the
+ * `NavUser` is Eigenpost's account switcher, modeled on GitHub's account menu: the
  * trigger shows the currently active mailbox; the menu opens on a card for that
  * account (which opens that account's row in Settings → Accounts,
  * `/settings/accounts/:id`) plus a nested "Switch account" submenu — GitHub's own pattern for this
@@ -10,9 +10,9 @@
  * lived in its own rail icon/`Sheet` (`account-switcher.tsx`, now deleted) separate
  * from this menu.
  *
- * Imapio's `User` identity has no display name (data-model.md: `User.ID` is an
+ * Eigenpost's `User` identity has no display name (data-model.md: `User.ID` is an
  * opaque UUID, "never derived from mailbox address") — there is no backend field to
- * show as a GitHub-style bold "name" over a muted email. `nameFromEmail` derives a
+ * show as a GitHub-style bold "name" over a muted email. `accountName` derives a
  * cosmetic, readable label from the mail account's address (`accountAddress`) local-part purely
  * for display (e.g. "alice.smith@example.com" -> "Alice Smith"); the real identity
  * shown and truncated with an ellipsis underneath is that address.
@@ -25,10 +25,11 @@
  * submenu is fiddly with a finger and covers the sidebar it came from, while a region in the
  * footer keeps every account one tap away at full width.
  */
-import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useContext, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import {
   ArrowLeftRightIcon,
+  CalendarIcon,
   CheckIcon,
   ChevronRightIcon,
   ChevronsUpDownIcon,
@@ -39,8 +40,8 @@ import {
   UserPlusIcon,
 } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Avatar, AvatarFallback } from '@eigenpost/ui/components/avatar'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@eigenpost/ui/components/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,37 +51,31 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Separator } from '@/components/ui/separator'
+} from '@eigenpost/ui/components/dropdown-menu'
+import { Separator } from '@eigenpost/ui/components/separator'
 import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from '@/components/ui/sidebar'
+} from '@eigenpost/ui/components/sidebar'
 import { useAccountSwitch, useTabAccount } from '@/context/account-switch-context'
 import { useShowShortcuts } from '@/context/shortcuts-context'
+import { CalendarContext, useSheet } from '@/context/calendar-context'
+import { useLayoutMode } from '@/hooks/use-layout-mode'
+import { Unavailable, UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
-import { useTouch } from '@/hooks/use-touch'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'
-import { formatInitials } from '@/lib/format-address'
+import { accountName, formatInitials } from '@/lib/format-address'
 import { useInstallPrompt } from '@/lib/install-prompt'
 import { accountAddress } from '@/lib/account-address'
-import { cn } from '@/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { logout } from '@/lib/api'
 import { signOutDevice } from '@/lib/push'
-import type { AccountListItem } from '@/lib/api-types'
-
-/** Cosmetic-only display label derived from an email's local-part — not a real name
- * field (Imapio's `User` has none). "alice.smith@example.com" -> "Alice Smith". */
-function nameFromEmail(email: string): string {
-  const localPart = email.split('@')[0] ?? email
-  const words = localPart.split(/[._-]+/).filter(Boolean)
-  if (words.length === 0) return email
-  return words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' ')
-}
+import type { AccountListItem } from '@eigenpost/api/types'
 
 export function NavUser() {
   const t = useT()
@@ -95,6 +90,12 @@ export function NavUser() {
   const navigate = useNavigate()
   const showShortcuts = useShowShortcuts()
   const { canInstall, install } = useInstallPrompt()
+  // Phones have no room for the header's Calendar button: the right sheet opens from here.
+  const sheet = useSheet()
+  const calendar = useContext(CalendarContext)
+  const { pathname } = useLocation()
+  const sheetHere = useLayoutMode() === 'phone' && sheet !== null && calendar !== null && pathname.startsWith('/mail/')
+  const sheetReason = calendar?.unavailable ? t('calendar.sheet.unavailable') : undefined
 
   const [signingOut, setSigningOut] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -109,7 +110,7 @@ export function NavUser() {
     : session.status === 'authenticated'
       ? session.userId
       : ''
-  const activeName = nameFromEmail(activeEmail)
+  const activeName = accountName(activeEmail)
 
   async function handleSignOut() {
     setSigningOut(true)
@@ -190,6 +191,20 @@ export function NavUser() {
                   <UserPlusIcon />
                   <span>{t('shell.navUser.addAccount')}</span>
                 </SidebarMenuButton>
+                {sheetHere &&
+                  (sheetReason !== undefined ? (
+                    <Unavailable reason={sheetReason}>
+                      <SidebarMenuButton className="h-11">
+                        <CalendarIcon />
+                        <span>{t('calendar.sheet.calendar')}</span>
+                      </SidebarMenuButton>
+                    </Unavailable>
+                  ) : (
+                    <SidebarMenuButton className="h-11" onClick={leave(() => sheet?.setOpen(true))}>
+                      <CalendarIcon />
+                      <span>{t('calendar.sheet.calendar')}</span>
+                    </SidebarMenuButton>
+                  ))}
                 <SidebarMenuButton className="h-11" onClick={leave(() => navigate('/settings'))}>
                   <SettingsIcon />
                   <span>{t('shell.navUser.settings')}</span>
@@ -294,7 +309,7 @@ export function NavUser() {
                   <div className="flex flex-col gap-1">
                     {otherAccounts.map((account) => {
                       const email = accountAddress(account)
-                      const name = nameFromEmail(email)
+                      const name = accountName(email)
                       return (
                         <DropdownMenuItem
                           key={account.id}
@@ -327,6 +342,22 @@ export function NavUser() {
             </DropdownMenuSub>
 
             <DropdownMenuSeparator />
+            {sheetHere &&
+              (sheetReason !== undefined ? (
+                <UnavailableMenuItem reason={sheetReason} icon={<CalendarIcon />}>
+                  {t('calendar.sheet.calendar')}
+                </UnavailableMenuItem>
+              ) : (
+                <DropdownMenuItem
+                  onClick={() => {
+                    setOpenMobile(false)
+                    sheet?.setOpen(true)
+                  }}
+                >
+                  <CalendarIcon />
+                  {t('calendar.sheet.calendar')}
+                </DropdownMenuItem>
+              ))}
             <DropdownMenuItem onClick={() => navigate('/settings')}>
               <SettingsIcon />
               {t('shell.navUser.settings')}
@@ -371,7 +402,7 @@ function TouchAccountRow({
   onSelect: () => void
 }) {
   const email = accountAddress(account)
-  const name = nameFromEmail(email)
+  const name = accountName(email)
   return (
     <li>
       <SidebarMenuButton

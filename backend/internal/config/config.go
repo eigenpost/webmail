@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -29,7 +30,7 @@ const (
 	NoTLS    TLSMode = "none"
 )
 
-// UsernameForm is what Imapio logs in to the mail server with: the full
+// UsernameForm is what Eigenpost logs in to the mail server with: the full
 // address ("email") or its local part ("localpart").
 type UsernameForm string
 
@@ -69,8 +70,11 @@ type Server struct {
 	Manage *Manage
 	// Brand is this domain's look, nil for the default.
 	Brand *Brand
-	// Contacts is the mail server's address book, nil when Imapio keeps contacts itself.
+	// Contacts is the mail server's address book, nil when Eigenpost keeps contacts itself.
 	Contacts *Contacts
+	// Calendars is the mail server's CalDAV server, nil when the configuration names none:
+	// the account's calendar server is then looked for.
+	Calendars *Calendars
 	// AuthservID is the name the server signs its sender verdicts with; empty means its IMAP host.
 	AuthservID string
 }
@@ -78,7 +82,7 @@ type Server struct {
 // AdapterStalwart is the only kind of mail server adapter so far.
 const AdapterStalwart = "stalwart"
 
-// Manage says how Imapio reaches a mail server's account features.
+// Manage says how Eigenpost reaches a mail server's account features.
 type Manage struct {
 	// Type is the kind of server, which picks the adapter.
 	Type string
@@ -88,7 +92,7 @@ type Manage struct {
 	Invitations bool
 }
 
-// SystemMail is the mailbox Imapio's own mail is sent from. Its password is in
+// SystemMail is the mailbox Eigenpost's own mail is sent from. Its password is in
 // the environment, never in this file. An empty Username sends without signing in.
 type SystemMail struct {
 	From     string
@@ -143,15 +147,26 @@ type Config struct {
 	// unless they do.
 	pushOff    bool
 	assistants Assistants
+	// externalAccounts are the outside mail services the file sets.
+	externalAccounts ExternalAccounts
+	// providers holds the configured sign-in providers by name.
+	providers map[string]*Provider
+	// bundled is the mail server installed beside Eigenpost, nil for none.
+	bundled *Bundled
+	// adminHosts are the admin app's hosts, none for no admin app.
+	adminHosts []string
 	warnings   []string
+	// fileKeys are the settings the admin app can change that the file sets,
+	// by their API names.
+	fileKeys map[string]bool
+	// live holds the admin app's settings over the file's, swapped whole.
+	live atomic.Pointer[Overrides]
 }
 
 // Assistants is the operator's switch and limits for assistant connections.
 type Assistants struct {
 	// Enabled is false when the operator turned assistants off for everyone.
 	Enabled bool
-	// List decides who may use assistants, matched against the sign-in address.
-	List AccessList
 	// CallsPerMinute is how many calls one connection may make a minute.
 	CallsPerMinute int
 	// KeepActivity is how long a connection's activity log is kept.
@@ -179,6 +194,12 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	if err := cfg.loadBrandFiles(filepath.Dir(path)); err != nil {
+		return nil, fmt.Errorf("config: %s: %w", path, err)
+	}
+	if err := cfg.loadProviderSecrets(filepath.Dir(path)); err != nil {
+		return nil, fmt.Errorf("config: %s: %w", path, err)
+	}
+	if err := cfg.loadBundledPassword(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	return cfg, nil
@@ -234,30 +255,53 @@ func yamlErr(err error) error {
 }
 
 // SignIn returns the sign-in access list.
-func (c *Config) SignIn() AccessList { return c.signIn }
+func (c *Config) SignIn() AccessList { return c.signInList() }
+
+// signInList is the sign-in lists in force: the admin app's, else the file's.
+func (c *Config) signInList() AccessList {
+	if o := c.overrides(); o.SignIn != nil {
+		return *o.SignIn
+	}
+	return c.signIn
+}
+
+// addAccountList is the add-account lists in force.
+func (c *Config) addAccountList() AccessList {
+	if o := c.overrides(); o.AddAccount != nil {
+		return *o.AddAccount
+	}
+	return c.addAccount
+}
 
 // AddAccount returns the add-account access list.
-func (c *Config) AddAccount() AccessList { return c.addAccount }
+func (c *Config) AddAccount() AccessList { return c.addAccountList() }
 
 // SignInAllowed reports whether the sign-in lists let the address in.
-func (c *Config) SignInAllowed(address string) bool { return c.signIn.Allowed(address) }
+func (c *Config) SignInAllowed(address string) bool { return c.signInList().Allowed(address) }
 
 // AddAccountAllowed reports whether the add-account lists let the mailbox be
 // added.
-func (c *Config) AddAccountAllowed(address string) bool { return c.addAccount.Allowed(address) }
+func (c *Config) AddAccountAllowed(address string) bool { return c.addAccountList().Allowed(address) }
 
 // Assistants returns the assistant settings.
-func (c *Config) Assistants() Assistants { return c.assistants }
+func (c *Config) Assistants() Assistants {
+	a := c.assistants
+	if o := c.overrides(); o.Assistants != nil {
+		a.Enabled = o.Assistants.Enabled
+	}
+	return a
+}
 
 // AssistantsAllowed reports whether the person signing in with address may use
-// assistants: the switch is on and the assistants lists let the address in,
-// matched as the sign-in lists match.
-func (c *Config) AssistantsAllowed(address string) bool {
-	return c.assistants.Enabled && c.assistants.List.Allowed(address)
+// assistants. Assistants are on or off for everyone who can sign in; the
+// address is asked for so a rule per person, if one is ever needed, has one
+// place to go.
+func (c *Config) AssistantsAllowed(string) bool {
+	return c.Assistants().Enabled
 }
 
 // SignInRestricted reports whether sign-in has an allow list.
-func (c *Config) SignInRestricted() bool { return len(c.signIn.allow) > 0 }
+func (c *Config) SignInRestricted() bool { return len(c.signInList().allow) > 0 }
 
 // ServerFor returns the first `servers` entry matching the domain, else the
 // `default` server, else false. The domain is trimmed and lower-cased.
@@ -266,6 +310,38 @@ func (c *Config) ServerFor(domain string) (Server, bool) {
 	if d == "" {
 		return Server{}, false
 	}
+	file, fileOK := c.fileServerFor(d)
+	ms := c.overrides().MailServers
+	if ms == nil {
+		return file, fileOK
+	}
+	// The admin app's server for the domain wins over the file's. The file's
+	// entry still says what else it says about its domains: how they sign
+	// in, their own address, their adapter, brand, address book, calendars and verdicts.
+	for _, e := range ms.Domains {
+		if p, err := ParsePattern(e.Domain); err == nil && p.matchDomain(d) {
+			s := e.Server
+			if fileOK && !file.IsDefault {
+				s.Username, s.Webmail, s.SignInOwn, s.Manage = file.Username, file.Webmail, file.SignInOwn, file.Manage
+				s.Brand, s.Contacts, s.Calendars, s.AuthservID = file.Brand, file.Contacts, file.Calendars, file.AuthservID
+			}
+			s.IsDefault = false
+			return s, true
+		}
+	}
+	if fileOK && !file.IsDefault {
+		return file, true
+	}
+	if ms.Default != nil {
+		s := *ms.Default
+		s.IsDefault = true
+		return s, true
+	}
+	return file, fileOK
+}
+
+// fileServerFor is ServerFor from the operator file alone.
+func (c *Config) fileServerFor(d string) (Server, bool) {
 	for _, e := range c.servers {
 		for _, p := range e.domains {
 			if p.matchDomain(d) {
@@ -280,7 +356,8 @@ func (c *Config) ServerFor(domain string) (Server, bool) {
 }
 
 // TrustedHost reports whether host is named in the configuration: the IMAP,
-// SMTP or Sieve host of any `servers` entry or of `default`. Connections to a trusted
+// SMTP or Sieve host of any `servers` entry or of `default`, the system mailbox's
+// host, or the bundled server's IMAP or SMTP host. Connections to a trusted
 // host may reach private addresses (e.g. a mail server on the same network);
 // every other host is dialled through the guarded dialer.
 // The comparison ignores case, surrounding space and a trailing dot. A nil
@@ -307,7 +384,44 @@ func (c *Config) TrustedHost(host string) bool {
 	if c.systemMail != nil && strings.TrimSuffix(c.systemMail.Server.Host, ".") == h {
 		return true
 	}
+	o := c.overrides()
+	if o.SystemMail != nil && normalHost(o.SystemMail.Server.Host) == h {
+		return true
+	}
+	if ms := o.MailServers; ms != nil {
+		if ms.Default != nil && named(*ms.Default) {
+			return true
+		}
+		for _, e := range ms.Domains {
+			if named(e.Server) {
+				return true
+			}
+		}
+	}
+	if c.bundledHost(h) {
+		return true
+	}
 	return c.def != nil && named(*c.def)
+}
+
+// SieveAtIMAPHost reports whether a configured server, a `servers` entry or
+// `default` from the file or the admin app, has imapHost as its IMAP host
+// and names a Sieve server. The comparison ignores case, surrounding space
+// and a trailing dot. A nil Config names none.
+func (c *Config) SieveAtIMAPHost(imapHost string) bool {
+	if c == nil {
+		return false
+	}
+	h := normalHost(imapHost)
+	if h == "" {
+		return false
+	}
+	for _, s := range c.allServers() {
+		if s.Sieve != nil && normalHost(s.IMAP.Host) == h {
+			return true
+		}
+	}
+	return false
 }
 
 // Limits returns the failure limits.
@@ -319,7 +433,12 @@ func (c *Config) TrustedProxies() []netip.Prefix {
 }
 
 // Webmail returns the default webmail address, "" when none is configured.
-func (c *Config) Webmail() string { return c.webmail }
+func (c *Config) Webmail() string {
+	if o := c.overrides(); o.Webmail != nil {
+		return *o.Webmail
+	}
+	return c.webmail
+}
 
 // PushEnabled reports whether Web Push is on: unless `push: false`.
 func (c *Config) PushEnabled() bool { return !c.pushOff }
@@ -328,7 +447,7 @@ func (c *Config) PushEnabled() bool { return !c.pushOff }
 // the default, served at host (a request's Host, compared without case).
 func (c *Config) WebmailAtHost(host string) (string, bool) {
 	host = strings.ToLower(host)
-	addresses := []string{c.webmail}
+	addresses := []string{c.Webmail()}
 	for _, e := range c.servers {
 		addresses = append(addresses, e.server.Webmail)
 	}
@@ -340,13 +459,29 @@ func (c *Config) WebmailAtHost(host string) (string, bool) {
 	return "", false
 }
 
+// WebmailAddresses returns every configured webmail address, the default first, without
+// repeats: where a sign-in provider must be told to send people back to.
+func (c *Config) WebmailAddresses() []string {
+	all := []string{c.Webmail()}
+	for _, e := range c.servers {
+		all = append(all, e.server.Webmail)
+	}
+	out := []string{}
+	for _, a := range all {
+		if a != "" && !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // WebmailFor returns the webmail address for a domain's links: its own, else the
 // default. Links are never built from a request, whose Host header the sender chooses.
 func (c *Config) WebmailFor(domain string) string {
 	if s, ok := c.ServerFor(domain); ok && s.Webmail != "" {
 		return s.Webmail
 	}
-	return c.webmail
+	return c.Webmail()
 }
 
 // SignInAt returns the only webmail address a domain's people may sign in at,
@@ -374,7 +509,7 @@ func (c *Config) InvitationDomains() []string {
 			// An earlier entry may claim the domain; invitations follow the
 			// entry the domain is served by.
 			s, ok := c.ServerFor(d)
-			if !ok || s.Manage == nil || !s.Manage.Invitations || !c.signIn.domainAllowed(d) {
+			if !ok || s.Manage == nil || !s.Manage.Invitations || !c.signInList().domainAllowed(d) {
 				continue
 			}
 			out = append(out, d)
@@ -384,8 +519,29 @@ func (c *Config) InvitationDomains() []string {
 	return out
 }
 
-// SystemMailbox returns the mailbox Imapio's own mail is sent from, or false.
+// SignInBlocked reports whether a signin.block entry refuses the address.
+func (c *Config) SignInBlocked(address string) bool { return c.signInList().Blocked(address) }
+
+// AddAccountBlocked reports whether an addAccount.block entry refuses the address.
+func (c *Config) AddAccountBlocked(address string) bool { return c.addAccountList().Blocked(address) }
+
+// SignInDomainBlocked reports whether a signin.block entry shuts out the whole domain.
+func (c *Config) SignInDomainBlocked(domain string) bool {
+	return c.signInList().domainBlocked(strings.ToLower(strings.TrimSpace(domain)))
+}
+
+// SignInDomainAllowed reports whether the sign-in lists let some address in
+// the domain in: no block entry shuts out the whole domain, and the allow list
+// is empty or names it.
+func (c *Config) SignInDomainAllowed(domain string) bool {
+	return c.signInList().domainAllowed(strings.ToLower(strings.TrimSpace(domain)))
+}
+
+// SystemMailbox returns the mailbox Eigenpost's own mail is sent from, or false.
 func (c *Config) SystemMailbox() (SystemMail, bool) {
+	if o := c.overrides(); o.SystemMail != nil {
+		return *o.SystemMail, true
+	}
 	if c.systemMail == nil {
 		return SystemMail{}, false
 	}
@@ -435,6 +591,14 @@ func (c *Config) allServers() []Server {
 	}
 	if c.def != nil {
 		out = append(out, *c.def)
+	}
+	if ms := c.overrides().MailServers; ms != nil {
+		if ms.Default != nil {
+			out = append(out, *ms.Default)
+		}
+		for _, e := range ms.Domains {
+			out = append(out, e.Server)
+		}
 	}
 	return out
 }
@@ -497,16 +661,20 @@ func (i *yInt) UnmarshalYAML(n *yaml.Node) error {
 }
 
 type rawConfig struct {
-	SignIn     *rawList       `yaml:"signin"`
-	AddAccount *rawList       `yaml:"addAccount"`
-	Servers    []rawServer    `yaml:"servers"`
-	Default    *rawDefault    `yaml:"default"`
-	Limits     *rawLimits     `yaml:"limits"`
-	TrustProxy []yString      `yaml:"trustProxy"`
-	Webmail    yString        `yaml:"webmail"`
-	SystemMail *rawSystem     `yaml:"systemMail"`
-	Push       *yBool         `yaml:"push"`
-	Assistants *rawAssistants `yaml:"assistants"`
+	SignIn     *rawList             `yaml:"signin"`
+	AddAccount *rawList             `yaml:"addAccount"`
+	Servers    []rawServer          `yaml:"servers"`
+	Default    *rawDefault          `yaml:"default"`
+	Limits     *rawLimits           `yaml:"limits"`
+	TrustProxy []yString            `yaml:"trustProxy"`
+	Webmail    yString              `yaml:"webmail"`
+	SystemMail *rawSystem           `yaml:"systemMail"`
+	Push       *yBool               `yaml:"push"`
+	Assistants *rawAssistants       `yaml:"assistants"`
+	External   *rawExternalAccounts `yaml:"externalAccounts"`
+	Providers  *rawProviders        `yaml:"providers"`
+	Bundled    *rawBundled          `yaml:"bundled"`
+	Admin      *rawAdmin            `yaml:"admin"`
 }
 
 type rawAssistants struct {
@@ -552,12 +720,13 @@ type rawServer struct {
 	Proxy    yBool        `yaml:"proxyProtocol"`
 	// These are only on `servers`: a mailbox password is only sent to a server
 	// the operator named for that domain, never one merely found for it.
-	Webmail    yString      `yaml:"webmail"`
-	SignIn     yString      `yaml:"signIn"`
-	Manage     *rawManage   `yaml:"manage"`
-	Brand      *rawBrand    `yaml:"brand"`
-	Contacts   *rawContacts `yaml:"contacts"`
-	AuthservID yString      `yaml:"authservId"`
+	Webmail    yString       `yaml:"webmail"`
+	SignIn     yString       `yaml:"signIn"`
+	Manage     *rawManage    `yaml:"manage"`
+	Brand      *rawBrand     `yaml:"brand"`
+	Contacts   *rawContacts  `yaml:"contacts"`
+	Calendars  *rawCalendars `yaml:"calendars"`
+	AuthservID yString       `yaml:"authservId"`
 }
 
 type rawDefault struct {
@@ -650,7 +819,29 @@ func (r rawConfig) build() (*Config, error) {
 	if c.assistants, err = buildAssistants(r.Assistants); err != nil {
 		return nil, err
 	}
+	if c.externalAccounts, err = buildExternalAccounts(r.External); err != nil {
+		return nil, err
+	}
+	if c.providers, err = buildProviders(r.Providers); err != nil {
+		return nil, err
+	}
+	if c.bundled, err = buildBundled(r.Bundled); err != nil {
+		return nil, err
+	}
+	if c.adminHosts, err = buildAdmin(r.Admin); err != nil {
+		return nil, err
+	}
 
+	c.fileKeys = map[string]bool{
+		KeySignIn:           r.SignIn != nil,
+		KeyAddAccount:       r.AddAccount != nil,
+		KeyAssistants:       r.Assistants != nil && r.Assistants.Enabled != nil,
+		KeyMailServers:      len(r.Servers) > 0 || r.Default != nil,
+		KeyWebmail:          r.Webmail.set,
+		KeySystemMail:       r.SystemMail != nil,
+		KeyAdminHosts:       r.Admin != nil,
+		KeyExternalAccounts: r.External != nil,
+	}
 	if !c.SignInRestricted() {
 		c.warnings = append(c.warnings, "sign-in is open to any address: signin.allow is empty")
 	}
@@ -762,7 +953,7 @@ type rawContacts struct {
 	URL  yString `yaml:"url"`
 }
 
-// ContactsCardDAV is the only kind of address book Imapio reads so far.
+// ContactsCardDAV is the only kind of address book Eigenpost reads so far.
 const ContactsCardDAV = "carddav"
 
 func buildContacts(key string, r *rawContacts) (*Contacts, error) {
@@ -857,6 +1048,9 @@ func buildServer(key string, r rawServer) (serverEntry, error) {
 		return serverEntry{}, err
 	}
 	if e.server.Contacts, err = buildContacts(key+".contacts", r.Contacts); err != nil {
+		return serverEntry{}, err
+	}
+	if e.server.Calendars, err = buildCalendars(key+".calendars", r.Calendars); err != nil {
 		return serverEntry{}, err
 	}
 	e.server.AuthservID = strings.ToLower(strings.TrimSpace(r.AuthservID.val))
@@ -959,9 +1153,16 @@ func buildAssistants(r *rawAssistants) (Assistants, error) {
 	if r.Enabled != nil {
 		a.Enabled = r.Enabled.val
 	}
-	var err error
-	if a.List, err = buildList("assistants", &rawList{Allow: r.Allow, Block: r.Block}); err != nil {
-		return Assistants{}, err
+	// The lists of earlier releases are refused rather than ignored once they
+	// name anyone: ignoring one would let in everyone it kept out. Empty ones,
+	// as the example file had them, keep no one out and are let be.
+	for _, old := range []struct {
+		key  string
+		list []yString
+	}{{"assistants.allow", r.Allow}, {"assistants.block", r.Block}} {
+		if len(old.list) > 0 {
+			return Assistants{}, fieldErr(old.key, old.list[0].line, "is no longer read: assistants are on or off for everyone (assistants.enabled); remove it")
+		}
 	}
 	if r.CallsPerMinute.set {
 		if r.CallsPerMinute.val < 1 {

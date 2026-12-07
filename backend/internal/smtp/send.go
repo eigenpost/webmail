@@ -8,13 +8,14 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/textproto"
 	"strconv"
 	"time"
 
 	sasl "github.com/emersion/go-sasl"
 	gosmtp "github.com/emersion/go-smtp"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // clientHelloName is the local name this package introduces itself as in
@@ -198,6 +199,17 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 	default:
 		return nil, fmt.Errorf("smtp: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
+
+	// The token comes first: without one there is nothing to sign in with,
+	// so no connection is opened.
+	var token string
+	if cfg.Token != nil {
+		t, err := cfg.Token(hctx)
+		if err != nil {
+			return nil, tokenErr(ctx, err)
+		}
+		token = t
+	}
 	dial := cfg.Dial
 	if dial == nil {
 		dial = (&net.Dialer{}).DialContext
@@ -212,7 +224,7 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 		tc := tls.Client(conn, tlsConfig)
 		if err := tc.HandshakeContext(hctx); err != nil {
 			closeConnQuietly(conn)
-			return nil, handshakeError(ctx, "dial", err)
+			return nil, handshakeError(ctx, "tls", &TLSError{Err: err})
 		}
 		conn = tc
 	}
@@ -230,17 +242,30 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 	var client *gosmtp.Client
 	if cfg.TLSMode == imap.TLSModeStartTLS {
 		client, err = gosmtp.NewClientStartTLS(conn, tlsConfig)
+		if err != nil && !plainFailure(err) {
+			// The greeting and EHLO fail as replies or as a broken
+			// connection; anything else is the server not offering STARTTLS.
+			step, err = "starttls", &TLSError{Err: err}
+		}
 	} else {
 		client = gosmtp.NewClient(conn)
 	}
 	if err == nil {
 		err = client.Hello(clientHelloName)
+		if err != nil && cfg.TLSMode == imap.TLSModeStartTLS && !isReply(err) {
+			// After STARTTLS the TLS handshake runs on the first EHLO, so a
+			// failure that isn't the server's reply is the handshake's.
+			step, err = "starttls", &TLSError{Err: err}
+		}
 	}
 	if err == nil && cfg.Username != "" {
 		step = "auth"
-		if cfg.TokenAuth {
+		switch {
+		case cfg.Token != nil:
+			err = client.Auth(imap.NewXOAuth2Client(cfg.Username, token))
+		case cfg.TokenAuth:
 			err = client.Auth(sasl.NewOAuthBearerClient(&sasl.OAuthBearerOptions{Username: cfg.Username, Token: cfg.Secret}))
-		} else {
+		default:
 			err = client.Auth(sasl.NewPlainClient("", cfg.Username, cfg.Secret))
 		}
 	}
@@ -264,6 +289,32 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 		return nil, handshakeError(ctx, step, err)
 	}
 	return client, nil
+}
+
+// isReply reports whether err is the server's SMTP reply.
+func isReply(err error) bool {
+	var reply *gosmtp.SMTPError
+	return errors.As(err, &reply)
+}
+
+// plainFailure reports whether err is a reply, a broken or closed connection,
+// or a reply that doesn't parse: the failures that aren't about TLS.
+func plainFailure(err error) bool {
+	var netErr net.Error
+	var protocol textproto.ProtocolError
+	return isReply(err) || errors.As(err, &netErr) || errors.As(err, &protocol) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed)
+}
+
+// tokenErr classifies a failure to get an access token: the caller's own
+// cancellation stays a ctx error and a withdrawn grant *ErrReauthRequired;
+// anything else, the handshake deadline included, is *ErrUnavailable.
+func tokenErr(ctx context.Context, err error) error {
+	var reauth *ErrReauthRequired
+	if errors.As(err, &reauth) {
+		return fmt.Errorf("smtp: connect: access token: %w", err)
+	}
+	return handshakeError(ctx, "access token", err)
 }
 
 // handshakeError classifies a dial/handshake failure: the caller's own

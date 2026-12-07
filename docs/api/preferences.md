@@ -1,6 +1,6 @@
 # Preferences
 
-One JSON document per signed-in Imapio user, not per mail account, so a person's choices follow them across devices.
+One JSON document per signed-in Eigenpost user, not per mail account, so a person's choices follow them across devices.
 Same authentication and error conventions as the rest of `/api/v1`.
 
 ## Read
@@ -29,6 +29,7 @@ A field that is absent takes the default the app uses.
 | `clock` | `locale`, `12h`, `24h` |
 | `sidebarWidth` | whole number 192–320 (pixels) |
 | `listWidth` | whole number 288–640 (pixels) |
+| `sheetWidth` | whole number 280–480 (pixels), the right sheet |
 | `textSize` | `small`, `default`, `large` |
 | `senderPictures` | boolean |
 | `previewLine` | boolean |
@@ -52,7 +53,12 @@ A field that is absent takes the default the app uses.
 | `notifications`, `notifySound`, `notifySystem`, `notifyBanner`, `notifyDetail` | see [Notifications](#notifications) |
 | `notifyFolders:<accountId>` | see [Notifications](#notifications) |
 | `folderOrder:<accountId>` | see [Folder order](#folder-order) |
+| `calendarView` | `week` (default), `month`: the calendar page's view |
+| `calendarWeekStart` | `monday` (default), `sunday`, `saturday` |
+| `calendarDefault:<accountId>` | the calendar id new events go to, a string of up to 200 characters |
+| `calendarHidden:<accountId>` | calendar ids whose events don't show: a list of up to 100 strings of up to 200 characters |
 | `language` | a language code, a string of up to 35 characters; see [Languages](#languages) |
+| `adminSkippedSteps` | the admin app's next steps this administrator skipped: a list of step ids (`webmail`, `twoFactor`, `domainDns`, `brand`, `providers`); kept as sent |
 
 Booleans must be JSON `true` or `false`; `"true"` and `1` are refused. Whole numbers may not have a fraction (`400.0`
 counts as `400`; `400.5` and `"400"` are refused).
@@ -69,6 +75,11 @@ counts as `400`; `400.5` and `"400"` are refused).
 | `{"sidebarWidth":191}` / `{"sidebarWidth":321}` | 400, field `sidebarWidth` |
 | `{"listWidth":288}` / `{"listWidth":640}` | 200 |
 | `{"listWidth":400.5}` | 400, field `listWidth` |
+| `{"sheetWidth":280}` / `{"sheetWidth":481}` | 200 / 400, field `sheetWidth` |
+| `{"calendarView":"day"}` | 400, field `calendarView` |
+| `{"calendarWeekStart":"friday"}` / `{"calendarWeekStart":"locale"}` | 400, field `calendarWeekStart` |
+| `{"calendarHidden:a1":["x","y"]}` | 200 |
+| `{"calendarHidden:a1":"x"}` | 400, field `calendarHidden:a1` |
 | `{"future":{"x":1}}` (`{"theme":"dark"}`) | 200 `{"theme":"dark","future":{"x":1}}` |
 | `{"textSize":"large","senderPictures":false}` | 200, both stored |
 | `{"textSize":"huge"}` | 400, field `textSize` |
@@ -121,7 +132,7 @@ it, as with every field. How it sorts the folder list is in
 - `[]` in `notifyFolders:<accountId>` means the account notifies for nothing. Folders that never notify (Spam, Trash,
   Sent, Drafts, `\All`, `\Flagged`, `\Important`) are dropped by the server when it watches, not refused, since a
   folder's role can change.
-- `notifySystem`: a system notification while Imapio isn't focused. `notifyBanner`: an in-app banner, focused or not.
+- `notifySystem`: a system notification while Eigenpost isn't focused. `notifyBanner`: an in-app banner, focused or not.
   With neither, there is no sound and only the tab's count.
 - `notifyDetail`: `full` shows sender and subject, `sender` the sender only, `none` "New mail" with the account.
 - Only a system notification needs the browser's permission. Turning notifications on asks for it when `notifySystem`
@@ -138,7 +149,7 @@ it, as with every field. How it sorts the folder list is in
 codes: `ar`. A language is shipped when both its frontend translation and its backend file exist.
 
 - Preferences: `"language": "<code>"`. A code that isn't shipped is kept as sent and treated as absent.
-- A brand may set a host language; `/brand.js` gives it as `window.imapioHostLanguage = "<code>" | null`
+- A brand may set a host language; `/brand.js` gives it as `window.eigenpostHostLanguage = "<code>" | null`
   ([pages-and-branding.md](pages-and-branding.md#brand-script)).
 
 ### Choosing the language

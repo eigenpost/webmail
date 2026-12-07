@@ -4,8 +4,8 @@
  * Nothing reloads by itself, since another compose may hold unsaved text.
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react'
-import { Button } from '@/components/ui/button'
-import { Notice } from '@/components/ui/notice'
+import { Button } from '@eigenpost/ui/components/button'
+import { Notice } from '@eigenpost/ui/components/notice'
 import { useT } from '@/i18n'
 
 interface EditorBoundaryProps {

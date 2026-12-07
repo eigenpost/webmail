@@ -11,7 +11,7 @@ import (
 
 	"github.com/emersion/go-message/mail"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // Sender is the SMTP-facing capability this package exposes. Callers obtain
@@ -51,6 +51,13 @@ type SMTPConfig struct {
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
 	// TokenAuth sends Secret as a bearer token (OAUTHBEARER), for an API key.
 	TokenAuth bool
+	// Token, when set, gives an OAuth access token for Username, and the
+	// connection signs in with XOAUTH2 (Google's and Microsoft's mechanism)
+	// instead; Secret and TokenAuth are unused. An error that is an
+	// *ErrReauthRequired marks the grant as withdrawn; any other, other than
+	// the context's, means the token couldn't be had just now
+	// (*ErrUnavailable). Tokens are never logged.
+	Token func(ctx context.Context) (string, error)
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
 	// host the operator's configuration doesn't name. TLS
@@ -89,6 +96,21 @@ type OutgoingMessage struct {
 	// CR/LF in any value, so they cannot inject another header.
 	InReplyTo  string
 	References []string
+
+	// Calendar, when set, makes the message a calendar message (an
+	// invitation, an answer or a cancellation, RFC 6047): a
+	// multipart/alternative of TextBody and this part. HTMLBody and
+	// Attachments are not written then.
+	Calendar *CalendarPart
+}
+
+// CalendarPart is the iCalendar object a calendar message carries.
+type CalendarPart struct {
+	// Method is the object's METHOD (REQUEST, REPLY, CANCEL), repeated as
+	// the Content-Type's method parameter, which RFC 6047 requires.
+	Method string
+	// Body is the iCalendar text.
+	Body []byte
 }
 
 // Attachment is one file attached to an OutgoingMessage. Content is read in

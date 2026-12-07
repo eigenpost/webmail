@@ -1,6 +1,6 @@
 # Scheduled send
 
-A scheduled message is stored on the mail server, in a folder named `Scheduled`, until its time; Imapio's database
+A scheduled message is stored on the mail server, in a folder named `Scheduled`, until its time; Eigenpost's database
 keeps only where it is, when to send it and its state, never its subject, body or addresses. The backend sends it at
 `sendAt` whether or not the person is online.
 
@@ -33,7 +33,7 @@ Every route needs the access token and that the account is the caller's.
 | `rejected` | The mail server refused the message or a recipient | "The mail server refused it" |
 | `auth` | The stored password was refused | "Sign in again to send it" |
 | `unreachable` | Still unreachable 24 h after the time | "The mail server couldn't be reached" |
-| `uncertain` | Imapio stopped while sending | "May have been sent; check Sent" |
+| `uncertain` | Eigenpost stopped while sending | "May have been sent; check Sent" |
 
 A message that fails stays in Scheduled with `state: "failed"`, and the person gets a push notice
 ([live-and-notifications.md](live-and-notifications.md#push-payload)):

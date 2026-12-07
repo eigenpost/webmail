@@ -1,6 +1,6 @@
-# Translating Imapio webmail
+# Translating Eigenpost webmail
 
-Imapio's interface is translated one language at a time. A language is its own files and nothing else, so
+Eigenpost's interface is translated one language at a time. A language is its own files and nothing else, so
 any number of languages can be worked on at once.
 
 ## The files
@@ -8,7 +8,7 @@ any number of languages can be worked on at once.
 | Where | What |
 |---|---|
 | `frontend/src/i18n/locales/<code>/<area>.json` | The app. One file per area: `auth`, `shell`, `list`, `reading`, `compose`, `settings`, `notices`, `common`. |
-| `backend/internal/i18n/locales/<code>.json` | Imapio's own emails: password reset, confirmation, invitation, acceptance. |
+| `backend/internal/i18n/locales/<code>.json` | Eigenpost's own emails: password reset, confirmation, invitation, acceptance. |
 
 English (`en`) is the source. A new language copies English's file names and keys and changes only the
 text. The app finds a language from its files: there is no list to edit.
@@ -35,7 +35,7 @@ Flat JSON, the i18next v4 format most translation tools read:
   forms. Arabic uses all six; Chinese, Japanese and Korean use only `_other`.
 - **Your language's name**, in itself: `common.language.name` in the app and `language.name` in the
   emails (for example "Deutsch" or "العربية").
-- **Don't translate** Imapio, IMAP, SMTP, or anything inside `{{ }}`.
+- **Don't translate** Eigenpost, IMAP, SMTP, or anything inside `{{ }}`.
 
 A phrase you haven't translated yet shows in English, so a partly done language still works.
 
@@ -79,7 +79,7 @@ language doesn't use. They list what is still missing. A language ships when not
 Use these for the app's core words so every screen agrees. If your platform's own mail app uses a
 different well-known word, use that one and note it in your pull request.
 
-| English | Meaning in Imapio |
+| English | Meaning in Eigenpost |
 |---|---|
 | Inbox | the folder new mail arrives in |
 | Sent | the folder of mail you sent |
@@ -90,7 +90,7 @@ different well-known word, use that one and note it in your pull request.
 | Reply / Reply all / Forward | the usual mail actions |
 | Compose / New message | writing a new email |
 | Folder | a mail folder (not a file folder) |
-| Account | a mailbox connected to Imapio |
+| Account | a mailbox connected to Eigenpost |
 | Settings | the settings screen |
 | Sign in / Sign out | not "log in" |
 | Conversation | messages grouped by reply chain |

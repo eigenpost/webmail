@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
 )
 
 // SieveTimeout bounds Sieve discovery as a whole.
@@ -25,16 +25,33 @@ func guardedSieveProbe(dial imap.DialFunc) SieveProbe {
 	}
 }
 
+// ConfiguredSieve reports, without the network, whether the operator's
+// configuration names a Sieve server for the mail server at imapHost.
+func (r *Resolver) ConfiguredSieve(imapHost string) bool {
+	return r.cfg.SieveAtIMAPHost(imapHost)
+}
+
 // Sieve finds the ManageSieve server for an account: the
 // `sieve` of the operator's server for domain (a `servers` entry, else
 // `default`), else the domain's `_sieve._tcp` SRV record, else imapHost on
 // port 4190 with STARTTLS. Discovered servers are probed through the
 // guarded dialer, all within SieveTimeout. domain may be empty (an account
 // whose login is not an address): only imapHost is tried then. false means
-// there is no Sieve server.
+// there is no Sieve server. A domain on the bundled server gets its `sieve`,
+// and none when the bundled block names none.
 func (r *Resolver) Sieve(ctx context.Context, domain, imapHost string) (config.Endpoint, bool) {
 	if domain != "" && r.cfg != nil {
-		if s, ok := r.cfg.ServerFor(domain); ok && s.Sieve != nil {
+		s, ok := r.cfg.ServerFor(domain)
+		if ok && !s.IsDefault && s.Sieve != nil {
+			return *s.Sieve, true
+		}
+		if _, bundled := r.bundledServer(domain); bundled {
+			if b, _ := r.cfg.Bundled(); b.Sieve != nil {
+				return *b.Sieve, true
+			}
+			return config.Endpoint{}, false
+		}
+		if ok && s.Sieve != nil {
 			return *s.Sieve, true
 		}
 	}

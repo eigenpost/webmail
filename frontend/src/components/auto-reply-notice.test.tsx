@@ -6,8 +6,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AutoReplyNotice } from '@/components/auto-reply-notice'
-import type { AutoReply } from '@/lib/api-types'
-import { formatCalendarDay } from '@/lib/format-date'
+import type { AutoReply } from '@eigenpost/api/types'
+import { formatCalendarDay } from '@eigenpost/i18n/format-date'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

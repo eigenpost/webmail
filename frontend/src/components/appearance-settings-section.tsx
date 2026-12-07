@@ -5,15 +5,15 @@
  * reading pane, and "Reset layout" for the pane widths).
  */
 import { useId } from 'react'
-import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Button } from '@eigenpost/ui/components/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
 import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
 import { usePreferences } from '@/context/preferences-context'
-import { formatCompactTimestamp } from '@/lib/format-date'
+import { formatCompactTimestamp } from '@eigenpost/i18n/format-date'
 import { preferenceOf } from '@/lib/preferences'
-import { cn } from '@/lib/utils'
-import { brand } from '@/lib/brand'
+import { cn } from '@eigenpost/ui/lib/utils'
+import { brand } from '@eigenpost/session/brand'
 import { getLanguage, languages, useT } from '@/i18n'
 
 const THEMES: Array<Choice<'theme'>> = [
@@ -114,7 +114,8 @@ export function AppearanceSettingsSection() {
   const t = useT()
   const { preferences, resetLayout } = usePreferences()
   const resetId = useId()
-  const layoutSet = preferences.sidebarWidth !== undefined || preferences.listWidth !== undefined
+  const layoutSet =
+    preferences.sidebarWidth !== undefined || preferences.listWidth !== undefined || preferences.sheetWidth !== undefined
 
   return (
     <div className="flex max-w-xl flex-col gap-8">

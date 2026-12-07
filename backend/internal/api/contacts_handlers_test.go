@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/contacts"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/contacts"
 )
 
 // fakeBook is an address book in memory.
@@ -49,7 +49,7 @@ func (b *fakeBook) Delete(_ context.Context, id string) error {
 
 func contactsServer(book contacts.Book, err error) http.Handler {
 	h := NewContactsHandlers(func(context.Context, auth.User) (contacts.Book, string, error) {
-		return book, ContactsInImapio, err
+		return book, ContactsInEigenpost, err
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.ServeHTTP(w, r.WithContext(withUserContext(r.Context(), auth.User{ID: "u1"})))

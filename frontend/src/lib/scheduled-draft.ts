@@ -3,7 +3,7 @@
  */
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { listFolders } from '@/lib/api'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@eigenpost/api/types'
 import { loadDraft } from '@/lib/draft-loader'
 import { folderRole } from '@/lib/folder-role'
 

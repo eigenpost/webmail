@@ -9,7 +9,7 @@ import (
 )
 
 // AutoReply is a person's out-of-office reply. It lives as a
-// block Imapio owns inside the active script; the JSON of these fields on
+// block Eigenpost owns inside the active script; the JSON of these fields on
 // the block's header line is the source of truth, and the Sieve under it is
 // regenerated on every save.
 type AutoReply struct {
@@ -29,7 +29,7 @@ const (
 	autoReplyFooter = markerPrefix + blockAutoReply + " end"
 )
 
-// AutoReplyScriptName is the script Imapio creates and activates when the
+// AutoReplyScriptName is the script Eigenpost creates and activates when the
 // account has no active script: its own, where the rules live too.
 const AutoReplyScriptName = ScriptName
 
@@ -137,7 +137,7 @@ func ExtractAutoReply(script string) (block, rest string, ok bool) {
 
 // InsertAutoReply puts block into script right after its leading require
 // lines and comments, so the block's own require stays legal and the block
-// runs before the person's rules and Imapio's (a rule's stop can't skip it).
+// runs before the person's rules and Eigenpost's (a rule's stop can't skip it).
 // A block already in script is replaced.
 func InsertAutoReply(script, block string) string {
 	return insertBlock(RemoveAutoReply(script), blockAutoReply, block)

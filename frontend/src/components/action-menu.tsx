@@ -11,11 +11,11 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from '@/components/ui/context-menu'
-import { UnavailableMenuItem } from '@/components/unavailable'
-import { ActionSheet } from '@/components/ui/action-sheet'
-import { DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@/components/ui/dropdown-menu'
-import { useTouch } from '@/hooks/use-touch'
+} from '@eigenpost/ui/components/context-menu'
+import { UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
+import { ActionSheet } from '@/components/action-sheet'
+import { DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@eigenpost/ui/components/dropdown-menu'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 
 export interface MenuAction {
   id: string

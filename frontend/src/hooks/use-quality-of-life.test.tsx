@@ -2,13 +2,13 @@
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyContext, type NotifyInput } from '@/context/notify-context'
+import { NotifyContext, type NotifyInput } from '@eigenpost/ui/lib/notify'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { useEnsureFolder } from '@/hooks/use-ensure-folder'
 import { useFolderOrder } from '@/hooks/use-folder-order'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { folderOrderKey } from '@/lib/preferences'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@eigenpost/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/conversation"
+	"github.com/eigenpost/webmail/backend/internal/conversation"
 )
 
 // Engine is the IMAP-facing capability this package exposes. Callers obtain an
@@ -194,6 +194,14 @@ type Engine interface {
 	// MarkAllRead. uidValidity is checked like SetFlags'.
 	SetFlagsUIDs(ctx context.Context, folder string, uidValidity uint32, uids []UIDRange, add, remove []string) error
 
+	// FolderKeywords, UnseenUIDs, ReplyIDs, ConversationFolders and
+	// MutedIDs are the reads behind muting a conversation; see mute.go.
+	FolderKeywords(ctx context.Context, folder string) (bool, error)
+	UnseenUIDs(ctx context.Context, folder string, uidValidity, fromUID uint32) ([]uint32, uint32, error)
+	ReplyIDs(ctx context.Context, folder string, uidValidity uint32, uids []uint32) (map[uint32][]string, error)
+	ConversationFolders(ctx context.Context) ([]string, error)
+	MutedIDs(ctx context.Context, folder string, ids []string) ([]string, error)
+
 	// BulkSetFlags applies the same add/remove flag change as SetFlags to
 	// every target, grouped by folder to minimize SELECT round trips.
 	// One BulkResult per target, in the same order as
@@ -265,7 +273,7 @@ type Engine interface {
 	ServerFilesSentMail(ctx context.Context) (bool, error)
 
 	// FetchRaw returns one whole message as stored, read into memory (at
-	// most MaxRawMessageBytes), never setting \Seen: for a message Imapio
+	// most MaxRawMessageBytes), never setting \Seen: for a message Eigenpost
 	// stored to send later. A non-zero uidValidity is checked like
 	// SetFlags'; a missing UID is ErrNotFound.
 	FetchRaw(ctx context.Context, folder string, uid, uidValidity uint32) ([]byte, error)
@@ -552,6 +560,14 @@ type SessionConfig struct {
 	TLSMode   TLSMode
 	Username  string
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
+	// Token, when set, gives an OAuth access token for Username, and the
+	// session signs in with XOAUTH2 instead of LOGIN; Secret is unused. It
+	// is called for every connection, so it should hand out a cached token
+	// while one is valid. An error that is an *ErrReauthRequired marks the
+	// grant as withdrawn; any other, other than the context's, means the
+	// token couldn't be had just now (*ErrUnavailable). Tokens are never
+	// logged.
+	Token func(ctx context.Context) (string, error)
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
 	// host the operator's configuration doesn't name. TLS
@@ -610,6 +626,9 @@ type Folder struct {
 	// UIDNext is the folder's UIDNEXT from STATUS; 0 when the server
 	// didn't answer it.
 	UIDNext uint32
+	// Keywords is whether the folder keeps keywords (its PERMANENTFLAGS
+	// list `\*`), which muting a conversation needs.
+	Keywords bool
 }
 
 // Address is a single parsed address from an envelope From/To/Cc field,

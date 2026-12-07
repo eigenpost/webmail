@@ -30,12 +30,12 @@ describe('notification permission', () => {
   it("asks the browser and tells listeners of the answer", async () => {
     const requestPermission = stubNotification('default', 'granted')
     const listener = vi.fn()
-    window.addEventListener('imapio:notification-permission', listener)
+    window.addEventListener('eigenpost:notification-permission', listener)
     expect(notificationPermission()).toBe('default')
     expect(await requestNotificationPermission()).toBe('granted')
     expect(requestPermission).toHaveBeenCalledTimes(1)
     expect(listener).toHaveBeenCalledTimes(1)
-    window.removeEventListener('imapio:notification-permission', listener)
+    window.removeEventListener('eigenpost:notification-permission', listener)
   })
 
   it('answers the unchanged permission when asking fails', async () => {

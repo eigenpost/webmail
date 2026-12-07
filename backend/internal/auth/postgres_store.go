@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -73,10 +73,10 @@ func (s *PostgresStore) createUser(ctx context.Context, account MailAccount, sig
 	var accountID string
 	if err := tx.QueryRow(ctx, insertMailAccountSQL,
 		rowID, account.OwnerUserID, account.IsPrimary,
-		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, account.IMAPSecretEncrypted,
+		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, imapSecretOrNull(account.IMAPSecretEncrypted),
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
-		credentialStatusOrDefault(account.CredentialStatus),
+		credentialStatusOrDefault(account.CredentialStatus), signInKindOrDefault(account.SignInKind), account.ProviderGrantEncrypted, account.ProviderScopes,
 	).Scan(&accountID); err != nil {
 		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create primary mail account: %w", err)
 	}
@@ -188,7 +188,8 @@ const mailAccountColumns = `
 	imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 	smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_secret_encrypted,
 	sieve_host, sieve_port, sieve_tls_mode, sieve_username, sieve_secret_encrypted,
-	credential_status, created_at, updated_at, new_signature_id, reply_signature_id`
+	credential_status, created_at, updated_at, new_signature_id, reply_signature_id,
+	sign_in_kind, provider_grant_encrypted, provider_grant_renewed_at, COALESCE(provider_scopes, '')`
 
 func (s *PostgresStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
 	rows, err := s.pool.Query(ctx,
@@ -226,6 +227,7 @@ func scanMailAccountRow(row pgx.Row) (MailAccount, error) {
 		&m.SMTPHost, &m.SMTPPort, &smtpTLS, &m.SMTPUsername, &m.SMTPSecretEncrypted,
 		&m.SieveHost, &m.SievePort, &sieveTLS, &m.SieveUsername, &m.SieveSecretEncrypted,
 		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt, &m.NewSignatureID, &m.ReplySignatureID,
+		&m.SignInKind, &m.ProviderGrantEncrypted, &m.ProviderGrantRenewedAt, &m.ProviderScopes,
 	); err != nil {
 		return MailAccount{}, err
 	}
@@ -262,8 +264,8 @@ const insertMailAccountSQL = `
 		imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 		smtp_tls_mode, smtp_host, smtp_port, smtp_username, smtp_secret_encrypted,
 		sieve_tls_mode, sieve_host, sieve_port, sieve_username, sieve_secret_encrypted,
-		credential_status
-	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+		credential_status, sign_in_kind, provider_grant_encrypted, provider_scopes
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NULLIF($22, ''))
 	RETURNING id`
 
 // accountRowID is the id a new account row gets: the one its secrets were
@@ -291,6 +293,23 @@ func credentialStatusOrDefault(status string) string {
 	return status
 }
 
+func signInKindOrDefault(kind string) string {
+	if kind == "" {
+		return SignInPassword
+	}
+	return kind
+}
+
+// imapSecretOrNull stores a provider account's absent IMAP password as NULL:
+// pgx writes an empty, non-nil slice as an empty value, which the row check
+// refuses.
+func imapSecretOrNull(secret []byte) []byte {
+	if len(secret) == 0 {
+		return nil
+	}
+	return secret
+}
+
 func (s *PostgresStore) InsertMailAccount(ctx context.Context, account MailAccount) (MailAccount, error) {
 	rowID, err := accountRowID(account)
 	if err != nil {
@@ -299,10 +318,10 @@ func (s *PostgresStore) InsertMailAccount(ctx context.Context, account MailAccou
 	var accountID string
 	err = s.pool.QueryRow(ctx, insertMailAccountSQL,
 		rowID, account.OwnerUserID, false,
-		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, account.IMAPSecretEncrypted,
+		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, imapSecretOrNull(account.IMAPSecretEncrypted),
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
-		credentialStatusOrDefault(account.CredentialStatus),
+		credentialStatusOrDefault(account.CredentialStatus), signInKindOrDefault(account.SignInKind), account.ProviderGrantEncrypted, account.ProviderScopes,
 	).Scan(&accountID)
 	if err != nil {
 		return MailAccount{}, fmt.Errorf("auth: postgres: insert mail account: %w", err)
@@ -370,6 +389,80 @@ func (s *PostgresStore) UpdateMailAccountServers(ctx context.Context, ownerUserI
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("auth: postgres: update mail account servers: no matching account %q for user %q", accountID, ownerUserID)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SetProviderGrant(ctx context.Context, ownerUserID string, accountID string, grant []byte, renewedAt time.Time) error {
+	if len(grant) == 0 {
+		return errors.New("auth: postgres: set provider grant: the grant is empty")
+	}
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET provider_grant_encrypted = $1, provider_grant_renewed_at = $2, updated_at = now()
+		 WHERE owner_user_id = $3 AND id = $4 AND sign_in_kind <> 'password'`,
+		grant, renewedAt, ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set provider grant: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set provider grant: provider account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SwitchMailAccountToProvider(ctx context.Context, ownerUserID string, accountID string, account MailAccount, renewedAt time.Time) error {
+	if !account.IsProvider() || len(account.ProviderGrantEncrypted) == 0 || account.SMTPHost == nil || account.SMTPPort == nil || account.SMTPTLSMode == nil || account.SMTPUsername == nil {
+		return errors.New("auth: postgres: switch to provider: a provider kind, grant and SMTP settings are required")
+	}
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET
+			sign_in_kind = $1, provider_grant_encrypted = $2, provider_grant_renewed_at = $3,
+			imap_host = $4, imap_port = $5, imap_tls_mode = $6, imap_username = $7, imap_secret_encrypted = NULL,
+			smtp_host = $8, smtp_port = $9, smtp_tls_mode = $10, smtp_username = $11, smtp_secret_encrypted = NULL,
+			sieve_host = NULL, sieve_port = NULL, sieve_tls_mode = NULL, sieve_username = NULL, sieve_secret_encrypted = NULL,
+			credential_status = 'ok', provider_scopes = NULLIF($14, ''), updated_at = now()
+		 WHERE owner_user_id = $12 AND id = $13 AND sign_in_kind = 'password'`,
+		account.SignInKind, account.ProviderGrantEncrypted, renewedAt,
+		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername,
+		*account.SMTPHost, *account.SMTPPort, string(*account.SMTPTLSMode), *account.SMTPUsername,
+		ownerUserID, accountID, account.ProviderScopes,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: switch to provider: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: switch to provider: password account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SetProviderScopes(ctx context.Context, ownerUserID string, accountID string, scopes string) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET provider_scopes = NULLIF($1, ''), updated_at = now()
+		 WHERE owner_user_id = $2 AND id = $3 AND sign_in_kind <> 'password'`,
+		scopes, ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set provider scopes: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set provider scopes: provider account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SetProviderGrantRenewedAt(ctx context.Context, ownerUserID string, accountID string, renewedAt time.Time) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET provider_grant_renewed_at = $1
+		 WHERE owner_user_id = $2 AND id = $3 AND sign_in_kind <> 'password'`,
+		renewedAt, ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set provider grant renewal time: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set provider grant renewal time: provider account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
 	}
 	return nil
 }
@@ -668,11 +761,101 @@ func (s *PostgresStore) DeleteSessionsForUser(ctx context.Context, userID string
 	return nil
 }
 
-func (s *PostgresStore) DeleteOtherSessions(ctx context.Context, userID, keep string) error {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, userID, HashSessionToken(keep)); err != nil {
-		return fmt.Errorf("auth: postgres: delete other sessions: %w", err)
+func (s *PostgresStore) DeleteOtherSessions(ctx context.Context, userID, keep string) (int, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, userID, HashSessionToken(keep))
+	if err != nil {
+		return 0, fmt.Errorf("auth: postgres: delete other sessions: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// RecordSignIn implements Store.
+func (s *PostgresStore) RecordSignIn(ctx context.Context, in SignIn) error {
+	var tokenHash *string
+	if in.SessionToken != "" {
+		h := HashSessionToken(in.SessionToken)
+		tokenHash = &h
+	}
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO sign_ins (user_id, at, client_address, user_agent, result, session_token_hash) VALUES ($1, $2, $3, $4, $5, $6)`,
+		in.UserID, in.At, in.ClientAddress, in.UserAgent, in.Result, tokenHash,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: record sign-in: %w", err)
 	}
 	return nil
+}
+
+// ListSignIns implements Store.
+func (s *PostgresStore) ListSignIns(ctx context.Context, userID, currentSession string, since time.Time, limit int) ([]SignIn, error) {
+	// Without a session the comparison is with NULL, which marks nothing.
+	var current *string
+	if currentSession != "" {
+		h := HashSessionToken(currentSession)
+		current = &h
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT at, result, client_address, user_agent, COALESCE(session_token_hash = $2::text, false)
+		FROM sign_ins
+		WHERE user_id = $1 AND at >= $3
+		ORDER BY at DESC, id DESC
+		LIMIT $4`, userID, current, since, limit)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list sign-ins: %w", err)
+	}
+	defer rows.Close()
+	out := []SignIn{}
+	for rows.Next() {
+		in := SignIn{UserID: userID}
+		if err := rows.Scan(&in.At, &in.Result, &in.ClientAddress, &in.UserAgent, &in.Current); err != nil {
+			return nil, fmt.Errorf("auth: postgres: list sign-ins: scan: %w", err)
+		}
+		out = append(out, in)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list sign-ins: %w", err)
+	}
+	return out, nil
+}
+
+// PruneSignIns implements Store.
+func (s *PostgresStore) PruneSignIns(ctx context.Context, cutoff time.Time) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM sign_ins WHERE at < $1`, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("auth: postgres: prune sign-ins: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// CreateHandoff implements Store.
+func (s *PostgresStore) CreateHandoff(ctx context.Context, tokenHash string, h Handoff, now time.Time) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM session_handoffs WHERE expires_at <= $1`, now); err != nil {
+		return fmt.Errorf("auth: postgres: create handoff: %w", err)
+	}
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO session_handoffs (token_hash, user_id, two_factor, expires_at) VALUES ($1, $2, $3, $4)`,
+		tokenHash, h.UserID, h.TwoFactor, h.ExpiresAt,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: create handoff: %w", err)
+	}
+	return nil
+}
+
+// UseHandoff implements Store. Deleting it in the same statement that reads
+// it makes two requests with one token find it once between them.
+func (s *PostgresStore) UseHandoff(ctx context.Context, tokenHash string) (Handoff, error) {
+	var h Handoff
+	err := s.pool.QueryRow(ctx,
+		`DELETE FROM session_handoffs WHERE token_hash = $1 RETURNING user_id, two_factor, expires_at`, tokenHash,
+	).Scan(&h.UserID, &h.TwoFactor, &h.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Handoff{}, ErrLinkInvalid
+	}
+	if err != nil {
+		return Handoff{}, fmt.Errorf("auth: postgres: use handoff: %w", err)
+	}
+	return h, nil
 }
 
 func (s *PostgresStore) PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error) {

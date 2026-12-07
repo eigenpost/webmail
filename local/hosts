@@ -1,0 +1,4 @@
+# mox's own names, on its public address: Docker's hosts file would give mail.example.test the dev
+# network's address, which other servers never see.
+127.0.0.1 localhost
+192.0.2.10 mail.example.test

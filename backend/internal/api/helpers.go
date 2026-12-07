@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // Request body limits. The
@@ -196,7 +196,8 @@ func publicServerError(status int, v any) any {
 	if status == http.StatusInternalServerError {
 		generic = internalErrorMessage
 	}
-	if detail == generic {
+	// A fixed message that names no server is kept: the client may show it.
+	if detail == generic || detail == feedUnreachableMessage {
 		return v
 	}
 	slog.Default().Warn("api: server error", "status", status, "error", body["error"], "detail", detail)

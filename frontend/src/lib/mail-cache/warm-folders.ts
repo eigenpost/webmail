@@ -6,7 +6,7 @@
  * is skipped, since visiting it refreshes that page anyway.
  */
 import { listConversations, listMessages } from '@/lib/api'
-import type { Folder } from '@/lib/api-types'
+import type { Folder } from '@eigenpost/api/types'
 import { folderGroupsConversations, folderRole, type FolderRole } from '@/lib/folder-role'
 import { conversationListRow, type ListRow } from '@/components/message-list/list-state'
 import { PAGE_SIZE } from '@/components/message-list/types'

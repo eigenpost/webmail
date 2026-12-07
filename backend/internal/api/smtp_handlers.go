@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/schedule"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/schedule"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // SmtpConfigResolver maps an {accountID} to the smtp.SMTPConfig to send
@@ -208,8 +208,22 @@ func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req comp
 		slog.Default().Warn("api: send: message sent but Sent copy not saved", "error", engineErr)
 		return sentCopyFailed, msgSentNotSaved
 	}
+	return keepSentCopy(r.Context(), engine, func() ([]byte, error) {
+		// Send consumed sent's attachment readers; toOutgoingMessage builds
+		// fresh ones from the same request strings.
+		stored := toOutgoingMessage(req)
+		extras.add(r.Context(), &stored)
+		defer extras.release()
+		return smtp.ComposeStored(stored, sent.MessageID, sent.Date)
+	})
+}
 
-	filesItself, err := engine.ServerFilesSentMail(r.Context())
+// keepSentCopy is the step after every successful send: the message
+// compose gives is stored in Sent, unless the server files sent mail
+// itself. It returns the sentCopy outcome and, for "failed", the reason to
+// show; it never fails the send.
+func keepSentCopy(ctx context.Context, engine imap.Engine, compose func() ([]byte, error)) (outcome, reason string) {
+	filesItself, err := engine.ServerFilesSentMail(ctx)
 	if err != nil {
 		slog.Default().Warn("api: send: message sent but Sent copy not saved", "error", err)
 		return sentCopyFailed, msgSentNotSaved
@@ -217,18 +231,12 @@ func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req comp
 	if filesItself {
 		return sentCopyServer, ""
 	}
-
-	// Send consumed sent's attachment readers; toOutgoingMessage builds
-	// fresh ones from the same request strings.
-	stored := toOutgoingMessage(req)
-	extras.add(r.Context(), &stored)
-	raw, err := smtp.ComposeStored(stored, sent.MessageID, sent.Date)
-	extras.release()
+	raw, err := compose()
 	if err != nil {
 		slog.Default().Warn("api: send: message sent but Sent copy not composed", "error", err)
 		return sentCopyFailed, msgSentNotSaved
 	}
-	if err := engine.SaveSentCopy(r.Context(), raw); err != nil {
+	if err := engine.SaveSentCopy(ctx, raw); err != nil {
 		slog.Default().Warn("api: send: message sent but Sent copy not saved", "error", err)
 		return sentCopyFailed, msgSentNotSaved
 	}

@@ -6,7 +6,7 @@ package api
 // Greenmail (backend/compose.test.yaml), whose HEADER.FIELDS answers
 // nothing and whose ENVELOPE lacks In-Reply-To, so this also covers the
 // whole-header fallback on the real server. Like internal/imap's suite it
-// needs IMAPIO_TEST_IMAP_HOST/_PORT/_USER/_PASS and skips without them.
+// needs EIGENPOST_TEST_IMAP_HOST/_PORT/_USER/_PASS and skips without them.
 
 import (
 	"context"
@@ -24,19 +24,19 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	imapengine "github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	imapengine "github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 func TestConversations_Integration_Greenmail(t *testing.T) {
-	host, portStr := os.Getenv("IMAPIO_TEST_IMAP_HOST"), os.Getenv("IMAPIO_TEST_IMAP_PORT")
-	user, pass := os.Getenv("IMAPIO_TEST_IMAP_USER"), os.Getenv("IMAPIO_TEST_IMAP_PASS")
+	host, portStr := os.Getenv("EIGENPOST_TEST_IMAP_HOST"), os.Getenv("EIGENPOST_TEST_IMAP_PORT")
+	user, pass := os.Getenv("EIGENPOST_TEST_IMAP_USER"), os.Getenv("EIGENPOST_TEST_IMAP_PASS")
 	if host == "" || portStr == "" || user == "" || pass == "" {
-		t.Skip("set IMAPIO_TEST_IMAP_HOST/_PORT/_USER/_PASS to run integration tests against a real IMAP server")
+		t.Skip("set EIGENPOST_TEST_IMAP_HOST/_PORT/_USER/_PASS to run integration tests against a real IMAP server")
 	}
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
-		t.Fatalf("invalid IMAPIO_TEST_IMAP_PORT %q: %v", portStr, err)
+		t.Fatalf("invalid EIGENPOST_TEST_IMAP_PORT %q: %v", portStr, err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

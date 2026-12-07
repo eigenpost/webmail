@@ -102,5 +102,9 @@
   "compose.schedule.confirm": "Zamanla",
   "compose.schedule.scheduling": "Zamanlanıyor…",
   "compose.schedule.scheduled": "{{time}} için zamanlandı",
-  "compose.schedule.scheduledDraftKept": "{{time}} için zamanlandı, ancak taslak hâlâ Taslaklar’da"
+  "compose.schedule.scheduledDraftKept": "{{time}} için zamanlandı, ancak taslak hâlâ Taslaklar’da",
+  "compose.sendAndArchive": "Gönder ve arşivle",
+  "compose.sendOptions": "Gönderme seçenekleri",
+  "compose.status.sentAndArchived": "Gönderildi ve arşivlendi",
+  "compose.status.sentNotArchived": "Gönderildi, ancak arşivlenemedi: {{reason}}"
 }

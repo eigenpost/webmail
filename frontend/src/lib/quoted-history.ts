@@ -8,6 +8,8 @@
  * person's own words is part of their message (an inline reply).
  */
 
+import { QUOTE_CLASS } from '@/components/compose/quote-context'
+
 /** "On … wrote:" in the languages mail apps commonly write it. German, Dutch, Swedish and
  * Finnish put the verb before the name or date ("Am … schrieb Bob <…>:"). */
 const ATTRIBUTION =
@@ -42,7 +44,7 @@ export function splitHtmlQuote(html: string): QuoteSplit | null {
   if (outlook !== null) candidates.push(outlook)
   const gmail = Array.from(body.querySelectorAll('div.gmail_quote')).filter((node) => node.parentElement?.closest('div.gmail_quote') == null)
   if (gmail.length > 0) candidates.push(gmail[gmail.length - 1])
-  const cited = Array.from(body.querySelectorAll('blockquote[type="cite"], blockquote.imapio-quote')).filter(
+  const cited = Array.from(body.querySelectorAll(`blockquote[type="cite"], blockquote.${QUOTE_CLASS}`)).filter(
     (node) => node.parentElement?.closest('blockquote') == null,
   )
   if (cited.length > 0) candidates.push(cited[cited.length - 1])

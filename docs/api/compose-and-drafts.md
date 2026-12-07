@@ -42,7 +42,7 @@ Optional fields, each described below: `draftUid`, `inReplyTo`, `references`, `o
 {
   "accepted": ["bob@example.org"],
   "rejected": {},
-  "messageId": "<generated-id@imapio.local>",
+  "messageId": "<generated-id@eigenpost.local>",
   "sentCopy": "saved",
   "draftRemoved": null
 }
@@ -51,7 +51,7 @@ Optional fields, each described below: `draftUid`, `inReplyTo`, `references`, `o
 - `rejected` maps each refused recipient to `Refused by the mail server` (the server's reason is logged, not
   returned).
 - `sentCopy`:
-  - `"saved"`: Imapio appended the copy to Sent (made if missing), with Bcc kept and `\Seen` set;
+  - `"saved"`: Eigenpost appended the copy to Sent (made if missing), with Bcc kept and `\Seen` set;
   - `"server"`: the provider files sent mail itself (Gmail, seen by `X-GM-EXT-1`, or a known Microsoft 365 /
     Outlook.com host), so no copy was appended;
   - `"failed"`: the copy could not be appended. The send itself succeeded.
@@ -78,7 +78,7 @@ IMAP steps (the Sent copy, removing the draft) fail, as `sentCopy` and `draftRem
 ## Drafts
 
 Drafts are ordinary messages flagged `\Draft \Seen` in the account's Drafts folder, made as `Drafts` if none
-resolves. Imapio stores nothing else about them. Changes to one account's drafts are serialized in the Imapio
+resolves. Eigenpost stores nothing else about them. Changes to one account's drafts are serialized in the Eigenpost
 process, so two tabs can't interleave a replace.
 
 ### Save a new draft
@@ -128,7 +128,7 @@ flagged `\Deleted` and no folder-wide EXPUNGE is issued.
 ### Open a draft
 
 There is no draft-read route. Read it with the [structure](messages.md#structure) and
-[parts](messages.md#parts) of the message in Drafts. Drafts written by Imapio guarantee:
+[parts](messages.md#parts) of the message in Drafts. Drafts written by Eigenpost guarantee:
 
 - a `Bcc` header when the draft has Bcc recipients (the structure's `headers.bcc`);
 - a body that is `text/plain`, `text/html`, or `multipart/alternative` with both;
@@ -292,7 +292,7 @@ downloads them again.
 
 ## Signatures
 
-A person's signatures belong to their Imapio user, not to one mail account. Each account picks a default for new
+A person's signatures belong to their Eigenpost user, not to one mail account. Each account picks a default for new
 messages and one for replies and forwards.
 
 ```json
@@ -375,7 +375,8 @@ The compose format is the `composeFormat` preference: `"rich"` (default) or `"pl
 
 The wrapper is
 `<blockquote type="cite" class="imapio-quote" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">`:
-the usual quote bar, inline so every mail app shows it.
+the usual quote bar, inline so every mail app shows it. The class is a stored name, kept from before the rename
+so quotes in mail already sent are still found.
 
 | Original (sanitised) | Written inside `blockquote.imapio-quote` |
 |---|---|

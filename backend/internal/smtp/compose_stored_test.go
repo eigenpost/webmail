@@ -38,7 +38,7 @@ func fullDraft() OutgoingMessage {
 // and use the caller's Message-Id/Date; empty drafts compose.
 func TestComposeStored(t *testing.T) {
 	t.Run("writes Bcc and fixed Message-Id/Date", func(t *testing.T) {
-		raw, err := ComposeStored(fullDraft(), "fixed-id@imapio.local", fixedDate)
+		raw, err := ComposeStored(fullDraft(), "fixed-id@eigenpost.local", fixedDate)
 		if err != nil {
 			t.Fatalf("ComposeStored() error = %v", err)
 		}
@@ -50,8 +50,8 @@ func TestComposeStored(t *testing.T) {
 		if err != nil || len(bcc) != 2 || bcc[0].Address != "bcc1@example.com" || bcc[1].Address != "bcc2@example.com" {
 			t.Fatalf("Bcc = %v (err %v), want both Bcc addresses", bcc, err)
 		}
-		if id, _ := mr.Header.MessageID(); id != "fixed-id@imapio.local" {
-			t.Fatalf("Message-Id = %q, want fixed-id@imapio.local", id)
+		if id, _ := mr.Header.MessageID(); id != "fixed-id@eigenpost.local" {
+			t.Fatalf("Message-Id = %q, want fixed-id@eigenpost.local", id)
 		}
 		if d, _ := mr.Header.Date(); !d.Equal(fixedDate) {
 			t.Fatalf("Date = %v, want %v", d, fixedDate)
@@ -70,22 +70,22 @@ func TestComposeStored(t *testing.T) {
 	})
 
 	t.Run("empty draft composes", func(t *testing.T) {
-		raw, err := ComposeStored(OutgoingMessage{}, "empty@imapio.local", fixedDate)
+		raw, err := ComposeStored(OutgoingMessage{}, "empty@eigenpost.local", fixedDate)
 		if err != nil {
 			t.Fatalf("ComposeStored(empty) error = %v", err)
 		}
-		if !bytes.Contains(raw, []byte("Message-Id: <empty@imapio.local>")) {
+		if !bytes.Contains(raw, []byte("Message-Id: <empty@eigenpost.local>")) {
 			t.Fatalf("empty draft missing Message-Id:\n%s", raw)
 		}
 	})
 
 	t.Run("same body structure as composeMIME", func(t *testing.T) {
-		stored, err := ComposeStored(fullDraft(), "x@imapio.local", fixedDate)
+		stored, err := ComposeStored(fullDraft(), "x@eigenpost.local", fixedDate)
 		if err != nil {
 			t.Fatalf("ComposeStored() error = %v", err)
 		}
 		msg := fullDraft()
-		msg.MessageID, msg.Date = "x@imapio.local", fixedDate
+		msg.MessageID, msg.Date = "x@eigenpost.local", fixedDate
 		r, _, err := composeMIME(msg)
 		if err != nil {
 			t.Fatalf("composeMIME() error = %v", err)
@@ -101,7 +101,7 @@ func TestComposeStored(t *testing.T) {
 // testdata/stored_draft.eml and compares against it.
 // Regenerate with: go test ./internal/smtp -run Golden -update
 func TestComposeStored_Golden(t *testing.T) {
-	raw, err := ComposeStored(fullDraft(), "golden@imapio.local", fixedDate)
+	raw, err := ComposeStored(fullDraft(), "golden@eigenpost.local", fixedDate)
 	if err != nil {
 		t.Fatalf("ComposeStored() error = %v", err)
 	}

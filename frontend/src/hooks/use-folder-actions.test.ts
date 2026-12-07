@@ -2,12 +2,12 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFolderActions, type FolderMutationOutcome } from '@/hooks/use-folder-actions'
 import { ApiError } from '@/lib/api'
-import type { ApiErrorCode } from '@/lib/api-types'
+import type { ApiErrorCode } from '@eigenpost/api/types'
 
 /**
  * The folder contract defines
  * `protected_folder`/`conflict` as real server error codes for the folder-mutation
- * endpoints, but `api-types.ts`'s `ApiErrorCode` union (out of scope for this feature
+ * endpoints, but `@eigenpost/api/types`'s `ApiErrorCode` union (out of scope for this feature
  * to extend) predates them. This narrow cast is test-only scaffolding to construct a
  * realistic `ApiError` for these codes without widening the shared type.
  */

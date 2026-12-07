@@ -199,7 +199,7 @@ function drawsImage(value: string): boolean {
 }
 
 /** The attribute that marks a document already recoloured, so a second pass leaves it alone. */
-export const ADAPTED = 'data-imapio-dark'
+export const ADAPTED = 'data-eigenpost-dark'
 
 /** Recolours the mail in `doc` for the dark theme. Safe to call twice. */
 export function adaptMailColours(doc: Document, theme: MailTheme): void {

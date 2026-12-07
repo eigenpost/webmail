@@ -1,13 +1,13 @@
 /**
  * Push on this device: whether this browser can receive mail notifications from the server while
- * Imapio is closed, and turning that on and off. The subscription lives in the browser's push manager;
+ * Eigenpost is closed, and turning that on and off. The subscription lives in the browser's push manager;
  * the server keeps a copy tied to the session, so signing out ends it.
  */
 import { useSyncExternalStore } from 'react'
 import { t } from '@/i18n'
 import { deletePushDevice, getPushKey, putPushDevice } from '@/lib/api'
-import type { PushDevice } from '@/lib/api-types'
-import { brand } from '@/lib/brand'
+import type { PushDevice } from '@eigenpost/api/types'
+import { brand } from '@eigenpost/session/brand'
 import { requestNotificationPermission } from '@/lib/notification-permission'
 
 export type PushDeviceState = 'on' | 'off' | 'unavailable'

@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // masterKeyEnvVar is the environment variable holding the base64-encoded
 // 32-byte master key. It signs access tokens, and `keys init` imports it into
 // the keyset so the values it sealed before the keyset existed still open.
-const masterKeyEnvVar = "IMAPIO_MASTER_KEY"
+const masterKeyEnvVar = "EIGENPOST_MASTER_KEY"
 
-// loadMasterKey reads and decodes IMAPIO_MASTER_KEY. It never logs the raw
+// loadMasterKey reads and decodes EIGENPOST_MASTER_KEY. It never logs the raw
 // env var value, the decoded key, or any error text containing it -- only
 // generic failure descriptions.
 func loadMasterKey() ([]byte, error) {
@@ -33,7 +33,7 @@ func loadMasterKey() ([]byte, error) {
 	return key, nil
 }
 
-// MasterKeyFromEnv is the decoded IMAPIO_MASTER_KEY, for `keys init`.
+// MasterKeyFromEnv is the decoded EIGENPOST_MASTER_KEY, for `keys init`.
 func MasterKeyFromEnv() ([]byte, error) {
 	return loadMasterKey()
 }
@@ -44,13 +44,16 @@ var (
 	IMAPSecretColumn        = secrets.Column{Table: "mail_accounts", Name: "imap_secret_encrypted", IDColumn: "id"}
 	SMTPSecretColumn        = secrets.Column{Table: "mail_accounts", Name: "smtp_secret_encrypted", IDColumn: "id"}
 	SieveSecretColumn       = secrets.Column{Table: "mail_accounts", Name: "sieve_secret_encrypted", IDColumn: "id"}
+	ProviderGrantColumn     = secrets.Column{Table: "mail_accounts", Name: "provider_grant_encrypted", IDColumn: "id"}
 	TOTPSecretColumn        = secrets.Column{Table: "two_factor_credentials", Name: "totp_secret_encrypted", IDColumn: "user_id"}
 	PendingTOTPSecretColumn = secrets.Column{Table: "two_factor_credentials", Name: "pending_secret_encrypted", IDColumn: "user_id"}
+	// CalendarLinkPasswordColumn is the password of a calendar account linked without mail.
+	CalendarLinkPasswordColumn = secrets.Column{Table: "calendar_links", Name: "password_encrypted", IDColumn: "id"}
 )
 
 // SealedColumns lists every sealed column this package stores, for rotation.
 func SealedColumns() []secrets.Column {
-	return []secrets.Column{IMAPSecretColumn, SMTPSecretColumn, SieveSecretColumn, TOTPSecretColumn, PendingTOTPSecretColumn}
+	return []secrets.Column{IMAPSecretColumn, SMTPSecretColumn, SieveSecretColumn, ProviderGrantColumn, TOTPSecretColumn, PendingTOTPSecretColumn, CalendarLinkPasswordColumn}
 }
 
 // grantAD binds the password a verification grant holds to its user. The
@@ -85,7 +88,7 @@ func NewTokenSigner(masterKey []byte) (*TokenSigner, error) {
 	return &TokenSigner{subkey: accessTokenSubkey(masterKey)}, nil
 }
 
-// NewTokenSignerFromEnv is NewTokenSigner with IMAPIO_MASTER_KEY.
+// NewTokenSignerFromEnv is NewTokenSigner with EIGENPOST_MASTER_KEY.
 func NewTokenSignerFromEnv() (*TokenSigner, error) {
 	key, err := loadMasterKey()
 	if err != nil {

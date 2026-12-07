@@ -1,7 +1,7 @@
 /**
  * Settings → Assistants: the connections that let an AI assistant read the person's mail and,
  * with Read and draft, write drafts. Each connection's secret shows once, when it's added;
- * Imapio keeps only its hash, so it can't be shown again.
+ * Eigenpost keeps only its hash, so it can't be shown again.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { CheckIcon, ChevronDownIcon, CopyIcon, PencilIcon, ShieldOffIcon, Trash2Icon } from 'lucide-react'
@@ -16,21 +16,21 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Skeleton } from '@/components/ui/skeleton'
-import { UnavailableIf } from '@/components/unavailable'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
+import { Checkbox } from '@eigenpost/ui/components/checkbox'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
-import { useNotify } from '@/context/notify-context'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import type { UseAssistantsResult } from '@/hooks/use-assistants'
 import { useClock } from '@/hooks/use-clock'
-import { useCopyText } from '@/hooks/use-copy-text'
+import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
 import {
   ApiError,
   createAssistant,
@@ -44,10 +44,10 @@ import type {
   AssistantActivityEntry,
   AssistantConnection,
   AssistantPermission,
-} from '@/lib/api-types'
-import { formatFullDate, formatMessageDate } from '@/lib/format-date'
+} from '@eigenpost/api/types'
+import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
 import { t as translate, useT, type TranslationKey } from '@/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 const NAME_MAX = 80
 

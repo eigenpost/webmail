@@ -41,7 +41,12 @@ describe('ShortcutsDialog', () => {
 
     const group = (name: string) => screen.getByRole('region', { name })
     // Esc's legend is "Esc", spoken "Escape".
-    expect(rows(group('Move'))).toEqual(['J K → Next, previous message', 'EscEscape → Close'])
+    expect(rows(group('Move'))).toEqual([
+      'J K → Next, previous message',
+      'N P → Next, previous in conversation',
+      'O → Open or fold message',
+      'EscEscape → Close',
+    ])
     expect(rows(group('Write'))).toEqual([
       'C → New message',
       'Shift C → New message in new window',
@@ -52,6 +57,7 @@ describe('ShortcutsDialog', () => {
     // Compose's own keys.
     expect(rows(group('Compose'))).toEqual([
       'Ctrl Enter → Send',
+      'Ctrl Shift Enter → Send and archive',
       'EscEscape → Minimise',
       'Ctrl Alt ←↑→↓an arrow key → Swap with the tile that way',
     ])
@@ -61,9 +67,10 @@ describe('ShortcutsDialog', () => {
       'U → Read or unread',
       'X → Select',
       '! → Spam or not spam',
+      'M → Mute or unmute',
       'Z → Undo',
     ])
-    expect(rows(group('Find'))).toEqual(['/ → Search', 'Shift F → Filters', 'Shift / → Keyboard shortcuts'])
+    expect(rows(group('Find'))).toEqual(['/ → Search', 'Shift F → Filters', '] → Show or hide the side panel', 'Shift / → Keyboard shortcuts'])
   })
 
   it('names the Esc key for screen readers', () => {

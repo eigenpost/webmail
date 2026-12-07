@@ -10,7 +10,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/webmail/backend/internal/conversation"
+	"github.com/eigenpost/webmail/backend/internal/conversation"
 )
 
 // The conversation index's reads: a folder's
@@ -186,6 +186,9 @@ type ServerQuirks struct {
 	mu sync.Mutex
 	// fields is whether HEADER.FIELDS works on this server.
 	fields headerFieldsState
+	// keywords holds, per mailbox and folder, whether the folder keeps
+	// keywords, from the last SELECT of it (mute.go).
+	keywords map[string]bool
 }
 
 type headerFieldsState int

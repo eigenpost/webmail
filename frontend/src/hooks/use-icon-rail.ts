@@ -1,4 +1,4 @@
-import { useSidebar } from '@/components/ui/sidebar'
+import { useSidebar } from '@eigenpost/ui/components/sidebar'
 
 /** True while the sidebar is the collapsed icon rail (768 px and wider). Rail entries
  * render icons and tooltips only then; otherwise (expanded, or the phone's sheet)

@@ -13,6 +13,8 @@ import {
   followSystemTheme,
   isValidFolderOrder,
   isValidNotifyFolders,
+  isKnownField,
+  isValidCalendarAccountField,
   isValidPreference,
   LOCAL_KEY,
   mergedPreferences,
@@ -21,7 +23,9 @@ import {
   preferenceOf,
   readLocalCopy,
   writeLocalCopy,
+  type CalendarAccountField,
   type LocalCopy,
+  type PreferenceField,
   type PreferencesPatch,
   withChange,
 } from '@/lib/preferences'
@@ -77,8 +81,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   )
 
   const setPreference = useCallback<PreferencesValue['setPreference']>(
-    (field, value) => {
-      if (value !== null && !isValidPreference(field, value)) {
+    (field: PreferenceField | CalendarAccountField, value: unknown) => {
+      const valid = isKnownField(field) ? isValidPreference(field, value) : isValidCalendarAccountField(field, value)
+      if (value !== null && !valid) {
         console.warn(`Ignoring an invalid ${field} preference`, value)
         return
       }
@@ -87,7 +92,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [change],
   )
 
-  const resetLayout = useCallback(() => change({ sidebarWidth: null, listWidth: null }), [change])
+  const resetLayout = useCallback(() => change({ sidebarWidth: null, listWidth: null, sheetWidth: null }), [change])
   const setFolderOrder = useCallback<PreferencesValue['setFolderOrder']>(
     (accountId, names) => {
       if (names !== null && !isValidFolderOrder(names)) {
@@ -161,12 +166,12 @@ function retryDelay(failures: number): number {
  * online and no PATCH is out. Success replaces `prefs` with the reply and drops the
  * sent fields that were not changed since. A 400 drops them (they can never be saved).
  * Any other failure keeps them and retries after 5 s, 15 s, then every 60 s, and at once
- * when an outage (`offline`/`imapioDown`) ends. A failed load retries the same way. No
+ * when an outage (`offline`/`eigenpostDown`) ends. A failed load retries the same way. No
  * notices either way.
  *
- * Only `offline` pauses the schedule. While `imapioDown` these requests are the probe:
- * on a page where nothing else calls Imapio, nothing else could clear it. They go
- * through `authorizedFetch`, so a reply reports Imapio up like any other request.
+ * Only `offline` pauses the schedule. While `eigenpostDown` these requests are the probe:
+ * on a page where nothing else calls Eigenpost, nothing else could clear it. They go
+ * through `authorizedFetch`, so a reply reports Eigenpost up like any other request.
  * At most one retry timer exists: a request that starts cancels the one pending.
  */
 function PreferencesSync({
@@ -180,7 +185,7 @@ function PreferencesSync({
   copyRef: RefObject<LocalCopy>
   commit: (next: LocalCopy) => void
 }) {
-  const { offline, imapioDown } = useAppConnection()
+  const { offline, eigenpostDown } = useAppConnection()
   const [loaded, setLoaded] = useState(false)
   // Bumped by a retry timer to run the load or save effect again.
   const [retryTick, setRetryTick] = useState(0)
@@ -283,14 +288,14 @@ function PreferencesSync({
     )
   }, [copy, loaded, offline, retryTick, userId, copyRef, commit, cancelRetry, succeeded, scheduleRetry])
 
-  // Imapio answered another request: retry now instead of waiting out the delay. (The
+  // Eigenpost answered another request: retry now instead of waiting out the delay. (The
   // end of `offline` re-runs the effects above directly.) Declared after them so a
   // request they just started has already taken the pending timer.
   useEffect(() => {
-    if (imapioDown || retryTimer.current === null) return
+    if (eigenpostDown || retryTimer.current === null) return
     cancelRetry()
     setRetryTick((tick) => tick + 1)
-  }, [imapioDown, cancelRetry])
+  }, [eigenpostDown, cancelRetry])
 
   return null
 }

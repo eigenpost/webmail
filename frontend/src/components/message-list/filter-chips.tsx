@@ -1,10 +1,10 @@
 /** The filters that are on, one removable chip each, under the search field. */
 import { XIcon } from 'lucide-react'
-import type { SearchFilters } from '@/lib/api-types'
-import { Button } from '@/components/ui/button'
+import type { SearchFilters } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useT } from '@/i18n'
-import { formatDayRange, formatShortDay } from '@/lib/format-date'
+import { formatDayRange, formatShortDay } from '@eigenpost/i18n/format-date'
 import { hasFilters } from '@/lib/mail-route'
 import { dateChoiceOf, patchFilters } from './filter-values'
 

@@ -9,7 +9,7 @@ quiet stream from a dead one. When the access token expires, the stream sends `e
 ends; the client refreshes its token and reconnects.
 
 Live updates need the backend's kept-open IMAP connections. When the operator turns them off
-(`IMAPIO_IMAP_POOL=off`), both streams answer `404 unsupported_extension` and clients fall back to manual refresh.
+(`EIGENPOST_IMAP_POOL=off`), both streams answer `404 unsupported_extension` and clients fall back to manual refresh.
 
 ## Folder events
 
@@ -71,7 +71,7 @@ The `server` event says whether the account's mail server answers.
 search, actions, drafts, the events stream's first snapshot) answers `502 imap_unavailable` within 2 s without
 contacting it. `409 reauth_required` never marks the server as not answering. SMTP and ManageSieve talk to other
 servers and are not gated: a send still goes out, and only its IMAP steps (the Sent copy, removing the draft) fail fast,
-reported as usual. Imapio-side limits (no free connection, shutting down) never mark the server as not answering.
+reported as usual. Eigenpost-side limits (no free connection, shutting down) never mark the server as not answering.
 
 ### Test vectors: server state
 
@@ -105,8 +105,9 @@ expected; a second from the same person is served alike.
 
 - The first `counts` lists every notified folder of every account; later ones may list only the folders that changed.
 - `folder` is the server name; the client shows it by its role's name.
-- **Not notified**: mail with `\Seen` on arrival; mail from the account's own addresses; mail the person moved in from
-  Imapio within the last 15 minutes (an undo, Not spam, a restore from Trash: a new UID, but no news); Spam, Trash,
+- **Not notified**: mail with `\Seen` on arrival; mail in a muted conversation ([conversations.md](conversations.md#mute)),
+  which the server marks `\Seen` as it arrives; mail in the bundled server's Rejects folder; mail from the account's own addresses; mail the person moved in from
+  Eigenpost within the last 15 minutes (an undo, Not spam, a restore from Trash: a new UID, but no news); Spam, Trash,
   Sent, Drafts; and folders that only show mail kept elsewhere (`\All`, `\Flagged`, `\Important`: Gmail's All mail,
   Starred and Important), which would count every arrival twice.
 - The stream reads the person's choices ([preferences](preferences.md#notifications)) at connect and again when they
@@ -123,6 +124,8 @@ expected; a second from the same person is served alike.
 | Mail from alice@example.org (her own address) to her INBOX | none | +1 if unseen |
 | Mail arriving already `\Seen` | none | unchanged |
 | Mail in Spam | none | none |
+| A reply to a conversation alice muted | none | unchanged (it arrives `\Seen`) |
+| Mail in Rejects on the bundled server | none | none |
 | Mail in Gmail's All mail (`\All`) chosen in `notifyFolders` | none | none |
 | `notifyFolders:<id>` = `[]` | none for that account | none for it |
 

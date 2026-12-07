@@ -4,10 +4,10 @@ import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AutoReplySettingsSection } from '@/components/auto-reply-settings-section'
-import { NotifyProvider } from '@/components/notice-host'
-import type { AccountListItem, AutoReply } from '@/lib/api-types'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
+import type { AccountListItem, AutoReply } from '@eigenpost/api/types'
 import { ApiError } from '@/lib/api'
-import { formatCalendarDay } from '@/lib/format-date'
+import { formatCalendarDay } from '@eigenpost/i18n/format-date'
 
 vi.mock('@/hooks/use-accounts', () => ({ useAccounts: vi.fn() }))
 vi.mock('@/hooks/use-session', () => ({ useSession: vi.fn() }))

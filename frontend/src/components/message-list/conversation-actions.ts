@@ -1,8 +1,8 @@
 import type { Dispatch, RefObject } from 'react'
-import type { useUndoKey, NotifyInput } from '@/context/notify-context'
+import type { useUndoKey, NotifyInput } from '@eigenpost/ui/lib/notify'
 import type { useT } from '@/i18n'
 import { ApiError, BULK_ACTION_MAX_TARGETS, bulkMessageAction, isUidValidityChanged, isUidValidityChangedResult } from '@/lib/api'
-import type { BulkTarget, MessageRef } from '@/lib/api-types'
+import type { BulkTarget, MessageRef } from '@eigenpost/api/types'
 import type { AfterMove } from '@/lib/preferences'
 import {
   buildBulkRequest,
@@ -10,6 +10,7 @@ import {
   describeActionError,
   describeBulkFailures,
   describeMessagesMoved,
+  describeMuteFailures,
   describeMove,
   isMoveKind,
 } from './helpers'
@@ -24,6 +25,7 @@ import {
   type ListState,
 } from './list-state'
 import type { BulkActionKind, MessageListProps, MoveKind } from './types'
+import { MUTED } from '@/lib/keywords'
 
 /** The generation of the folder list and of the search results when an action started. */
 export interface Generations {
@@ -240,6 +242,78 @@ export function conversationActions({
     }
   }
 
+  /** Mute or Unmute `rows`: `$Muted` on every member, Sent included, so other mail apps and
+   * the server's check for new mail see the same. The rows change at once; a failure puts back
+   * what the server still holds and says so. Success says so with an Undo, unless this is that
+   * Undo. */
+  async function runConversationMute(
+    rows: ConversationListRow[],
+    mute: boolean,
+    options: { fromSelection?: boolean; undoing?: boolean } = {},
+  ): Promise<void> {
+    const targets: BulkTarget[] = rows.flatMap((row) => row.conversation.members)
+    if (targets.length === 0) return
+    const startedAt = Date.now()
+    if (targets.length > BULK_ACTION_MAX_TARGETS) {
+      report({ tone: 'danger', text: t('list.notices.maxMessages', { count: BULK_ACTION_MAX_TARGETS }), startedAt })
+      return
+    }
+    const before = rows.map((row) => ({ keys: [keyOf(row)], muted: row.conversation.muted }))
+    listDispatch({ type: 'conversationFlags', keys: rows.map(keyOf), muted: mute })
+    const gens = currentGenerations()
+    try {
+      const { results } = await bulkMessageAction(accountId, {
+        action: 'set_flags',
+        targets,
+        add: mute ? [MUTED] : [],
+        remove: mute ? [] : [MUTED],
+      })
+      const failed = results.filter((r) => r.error !== null)
+      const staleTargets = failed.filter(isUidValidityChangedResult)
+      if (staleTargets.length > 0) {
+        reloadStale(
+          gens,
+          false,
+          staleTargets.map((r) => r.folder),
+        )
+      }
+      if (failed.length > 0) {
+        const done = new Set(results.filter((r) => r.error === null).map((r) => rowKey(r.folder, r.uid)))
+        // A conversation is muted while any member is: a Mute that reached one member stands,
+        // an Unmute that missed one does not.
+        for (const row of rows) {
+          const reached = row.conversation.members.map((member) => done.has(rowKey(member.folder, member.uid)))
+          const muted = mute ? reached.some(Boolean) || row.conversation.muted : !reached.every(Boolean)
+          listDispatch({ type: 'conversationFlags', keys: [keyOf(row)], muted })
+        }
+        report({ tone: 'danger', text: describeMuteFailures(mute, failed.length), startedAt })
+        return
+      }
+      if (options.fromSelection) clearSelections()
+      if (!options.undoing) {
+        // Undo works on the rows as they are now, muted or not.
+        const changed = rows.map((row) => ({ ...row, conversation: { ...row.conversation, muted: mute } }))
+        report({
+          tone: 'neutral',
+          text: mute ? t('list.notices.muted') : t('list.notices.unmuted'),
+          startedAt,
+          action: { label: t('notices.undo'), onAction: () => runConversationMute(changed, !mute, { undoing: true }) },
+          duration: undoSeconds * 1000,
+        })
+      }
+    } catch (err) {
+      for (const previous of before) listDispatch({ type: 'conversationFlags', ...previous })
+      report({ tone: 'danger', text: describeActionError(err), startedAt })
+      if (isUidValidityChanged(err)) {
+        reloadStale(
+          gens,
+          false,
+          targets.map((target) => target.folder),
+        )
+      }
+    }
+  }
+
   function conversationUndoAction(undo: ConversationUndo): NotifyInput['action'] {
     return { label: t('notices.undo'), onAction: () => handleConversationUndo(undo) }
   }
@@ -308,5 +382,5 @@ export function conversationActions({
     }
   }
 
-  return { conversationRowOf, runConversationAction }
+  return { conversationRowOf, runConversationAction, runConversationMute }
 }

@@ -15,13 +15,14 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/access"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
 )
 
 // These tests run POST /api/v1/accounts against the real auth service (a
@@ -36,6 +37,13 @@ type memAccountStore struct {
 
 	mu       sync.Mutex
 	accounts []auth.MailAccount
+}
+
+// GetUserByID answers the one person adding: who adds decides which add
+// list applies.
+func (m *memAccountStore) GetUserByID(_ context.Context, userID string) (auth.User, error) {
+	address := "alice@example.org"
+	return auth.User{ID: userID, SignInAddress: &address}, nil
 }
 
 func (m *memAccountStore) InsertMailAccount(ctx context.Context, a auth.MailAccount) (auth.MailAccount, error) {
@@ -114,11 +122,10 @@ func (r *stubResolver) ConfiguredOnly(address string) (discovery.Result, error) 
 	return discovery.Result{}, discovery.ErrNotFound
 }
 
-// switchLists are add-account lists a test can change after start: block
-// refuses every address on that domain.
+// switchLists are the rules read from lists a test can change after start.
 type switchLists struct {
 	mu    sync.Mutex
-	lists config.AccessList
+	rules access.Evaluator
 }
 
 func (l *switchLists) set(t *testing.T, yaml string) {
@@ -129,13 +136,25 @@ func (l *switchLists) set(t *testing.T, yaml string) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.lists = cfg.AddAccount()
+	l.rules = access.Evaluator{Config: cfg}
 }
 
-func (l *switchLists) AddAccountAllowed(address string) bool {
+func (l *switchLists) current() access.Evaluator {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.lists.Allowed(address)
+	return l.rules
+}
+
+func (l *switchLists) SignIn(ctx context.Context, address, service string) bool {
+	return l.current().SignIn(ctx, address, service)
+}
+
+func (l *switchLists) StillSignedIn(ctx context.Context, address string) bool {
+	return l.current().StillSignedIn(ctx, address)
+}
+
+func (l *switchLists) MayAdd(ctx context.Context, adder, address, service string) (bool, string) {
+	return l.current().MayAdd(ctx, adder, address, service)
 }
 
 // countingPolicy counts how often a dialer is asked for and used. Hosts in
@@ -183,7 +202,7 @@ type addAccountRig struct {
 	imapPort int
 }
 
-func newAddAccountRig(t *testing.T) *addAccountRig {
+func newAddAccountRig(t *testing.T, extra ...auth.ServiceOption) *addAccountRig {
 	t.Helper()
 	srv := imaptest.NewServer(t)
 	t.Cleanup(srv.Close)
@@ -214,11 +233,11 @@ func newAddAccountRig(t *testing.T) *addAccountRig {
 		imapPort: port,
 	}
 	rig.keys = secretstest.Keyring(t)
-	svc := auth.NewService(rig.store, rig.keys, enc,
+	svc := auth.NewService(rig.store, rig.keys, enc, append([]auth.ServiceOption{
 		auth.WithServerResolver(rig.resolver),
 		auth.WithDialPolicy(rig.dial.policy),
-		auth.WithAddAccountLists(rig.lists),
-	)
+		auth.WithAccess(rig.lists),
+	}, extra...)...)
 	rig.handler = withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
 	return rig
 }

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // memTrustedSenders is an in-memory TrustedSenderStore with the Store
@@ -243,7 +243,7 @@ func TestTrustedSenders_Unauthenticated(t *testing.T) {
 func TestTrustedSenders_SignInListsApply(t *testing.T) {
 	ended := &endedSessions{}
 	enc, do := trustedSendersServer(t, newMemTrustedSenders(), AccessCheck{
-		Lists:   parseLists(t, `signin: {allow: ["example.com"], block: ["alice@example.com"]}`),
+		Access:  parseLists(t, `signin: {allow: ["example.com"], block: ["alice@example.com"]}`),
 		Service: ended.service(),
 	})
 	rec := do(accessTokenFor(t, enc, "user-1", "alice@example.com"), http.MethodGet, "/api/v1/trusted-senders", "")

@@ -3,7 +3,7 @@ import type { MessageListHandle } from '@/components/message-list'
 import { keyOf, type ListRow } from '@/components/message-list/list-state'
 import type { RowAction } from '@/components/message-list/types'
 import type { MessageViewHandle } from '@/components/message-view'
-import { useUndoKey } from '@/context/notify-context'
+import { useUndoKey } from '@eigenpost/ui/lib/notify'
 import { useShowShortcuts } from '@/context/shortcuts-context'
 import { useGlobalShortcuts } from '@/hooks/use-global-shortcuts'
 
@@ -20,6 +20,7 @@ export function useMailboxShortcuts({
   onCompose,
   stepMessage,
   onEscape,
+  onToggleSheet,
 }: {
   /** Offline, the keys for what needs the server do nothing, as their buttons do. */
   online: boolean
@@ -34,6 +35,8 @@ export function useMailboxShortcuts({
   onCompose: (inNewWindow?: boolean) => void
   stepMessage: (direction: 1 | -1, held: boolean) => void
   onEscape: () => void
+  /** `]` */
+  onToggleSheet?: () => void
 }) {
   /** E # U X: on the open message through the reading pane's toolbar
    * handlers (X ticks its row), else on the list's focused row through the row's. */
@@ -70,6 +73,16 @@ export function useMailboxShortcuts({
     if (listShown) messageListRef.current?.rowAction(action)
   }
 
+  /** M: the ticked conversations, else the open conversation, else the focused row. */
+  function toggleMute() {
+    if (messageListRef.current?.muteSelection()) return
+    if (messageShown && selectedMessage !== null) {
+      messageViewRef.current?.toggleMute()
+      return
+    }
+    if (listShown) messageListRef.current?.rowAction('toggleMute')
+  }
+
   // The keyboard shortcuts list (`?`); the dialog lives in the app shell's
   // `ShortcutsProvider` so the user menu opens the same one.
   const showShortcuts = useShowShortcuts()
@@ -87,6 +100,7 @@ export function useMailboxShortcuts({
     onToggleRead: online ? () => actOnMessage('toggleRead') : undefined,
     onToggleSelect: () => actOnMessage('toggleSelect'),
     onSpam: online ? () => actOnMessage('spam') : undefined,
+    onToggleMute: online ? toggleMute : undefined,
     onUndo: online && undoKey ? () => void undoKey.undoCurrent() : undefined,
     onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
     onOpenFilters: listShown ? () => messageListRef.current?.openFilters() : undefined,
@@ -94,6 +108,11 @@ export function useMailboxShortcuts({
     // J/K: next/previous from anywhere on the mail screen, like the pane's arrows.
     onNextMessage: (held) => stepMessage(1, held),
     onPreviousMessage: (held) => stepMessage(-1, held),
+    // N/P/O: within the open conversation.
+    onNextInConversation: messageShown ? () => messageViewRef.current?.nextMessage() : undefined,
+    onPreviousInConversation: messageShown ? () => messageViewRef.current?.previousMessage() : undefined,
+    onToggleMessage: messageShown ? () => messageViewRef.current?.toggleMessage() : undefined,
+    onToggleSheet,
     onEscape,
   })
 }

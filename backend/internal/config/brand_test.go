@@ -74,7 +74,7 @@ func TestBrandRefused(t *testing.T) {
 	tests := map[string]string{
 		"no name":       `    brand: {accent: "#0a66c2"}`,
 		"bad color":     `    brand: {name: "Example Co", accent: "blue"}`,
-		"long name":     `    brand: {name: "` + strings.Repeat("x", 61) + `"}`,
+		"long name":     `    brand: {name: "` + strings.Repeat("x", 65) + `"}`,
 		"light surface": `    brand: {name: "Example Co", surfaces: {card: "#eeeeee"}}`,
 		"bad surface":   `    brand: {name: "Example Co", surfaces: {card: "dark"}}`,
 		"bad radius":    `    brand: {name: "Example Co", radius: "6px"}`,
@@ -96,10 +96,10 @@ func TestBrandLogo(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return filepath.Join(dir, "imapio.yaml")
+		return filepath.Join(dir, "eigenpost.yaml")
 	}
 	write("logo.svg", `<svg xmlns="http://www.w3.org/2000/svg"></svg>`)
-	path := write("imapio.yaml", brandConfig(`    brand: {name: "Example Co", logo: "logo.svg"}`))
+	path := write("eigenpost.yaml", brandConfig(`    brand: {name: "Example Co", logo: "logo.svg"}`))
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -111,11 +111,11 @@ func TestBrandLogo(t *testing.T) {
 	}
 
 	write("logo.txt", "not an image")
-	path = write("imapio.yaml", brandConfig(`    brand: {name: "Example Co", logo: "logo.txt"}`))
+	path = write("eigenpost.yaml", brandConfig(`    brand: {name: "Example Co", logo: "logo.txt"}`))
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "example.org") {
 		t.Errorf("not an image: err = %v, want one naming the domain", err)
 	}
-	path = write("imapio.yaml", brandConfig(`    brand: {name: "Example Co", logo: "missing.png"}`))
+	path = write("eigenpost.yaml", brandConfig(`    brand: {name: "Example Co", logo: "missing.png"}`))
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "example.org") {
 		t.Errorf("missing: err = %v, want one naming the domain", err)
 	}
@@ -207,7 +207,7 @@ func TestBrandIcon(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			path := filepath.Join(dir, "imapio.yaml")
+			path := filepath.Join(dir, "eigenpost.yaml")
 			yaml := brandConfig(`    brand: {name: "Example Co", icon: "icon.png"}`)
 			if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 				t.Fatal(err)
@@ -242,9 +242,46 @@ func TestBrandIcon(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Contains(page, []byte("/brand/icon/")) {
-				t.Errorf("the page's brand carries the icon: %s", page)
+			// The app shows the icon where a logo has no room, so the page's brand carries it.
+			if !bytes.Contains(page, []byte(`"iconUrl":"`+b.IconURL()+`"`)) {
+				t.Errorf("the page's brand lacks the icon: %s", page)
 			}
 		})
+	}
+}
+
+// TestDashboardBrandPairs: the dark pair comes from accentDark when set, else
+// from the accent; the light pair is judged against the light background when
+// one is set, else #ffffff.
+func TestDashboardBrandPairs(t *testing.T) {
+	pair := func(p *BrandPair) string {
+		if p == nil {
+			return "default"
+		}
+		return p.Brand + " on " + p.Foreground
+	}
+	for _, tc := range []struct {
+		name        string
+		f           DashboardFields
+		light, dark string
+	}{
+		// #001f3f vanishes on the dark page (the accent pair vectors); its dark accent is used there instead.
+		{"dark accent", DashboardFields{Accent: "#001f3f", AccentDark: "#FFD500"}, "#001f3f on #ffffff", "#ffd500 on #000000"},
+		{"accent alone", DashboardFields{Accent: "#001f3f"}, "#001f3f on #ffffff", "default"},
+		// #ffd500 vanishes on #ffffff but reads on a dark light-mode background.
+		{"light background", DashboardFields{Accent: "#ffd500", SurfacesLight: &BrandSurfaces{Background: "#3f3f46", Foreground: "#fafafa"}}, "#ffd500 on #000000", "#ffd500 on #000000"},
+		{"white background", DashboardFields{Accent: "#ffd500"}, "default", "#ffd500 on #000000"},
+	} {
+		tc.f.Name = "Example Co"
+		b, err := DashboardBrand("example.com", tc.f)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := pair(b.Light); got != tc.light {
+			t.Errorf("%s: light %s, want %s", tc.name, got, tc.light)
+		}
+		if got := pair(b.Dark); got != tc.dark {
+			t.Errorf("%s: dark %s, want %s", tc.name, got, tc.dark)
+		}
 	}
 }

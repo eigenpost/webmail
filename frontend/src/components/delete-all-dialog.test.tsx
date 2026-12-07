@@ -7,10 +7,10 @@ import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testin
 import { useRef, useState, type ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
-import { NotifyProvider } from '@/components/notice-host'
-import { useUndoKey } from '@/context/notify-context'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
+import { useUndoKey } from '@eigenpost/ui/lib/notify'
 import { ApiError } from '@/lib/api'
-import type { Folder, MovedUids, SpecialFolders } from '@/lib/api-types'
+import type { Folder, MovedUids, SpecialFolders } from '@eigenpost/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

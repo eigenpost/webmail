@@ -1,5 +1,5 @@
 // Package contacts is a person's address book, kept by their mail server where it has one and by
-// Imapio elsewhere. Each contact is held as its whole vCard, so fields Imapio doesn't show survive an
+// Eigenpost elsewhere. Each contact is held as its whole vCard, so fields Eigenpost doesn't show survive an
 // edit.
 package contacts
 
@@ -29,7 +29,7 @@ type Book interface {
 	Delete(ctx context.Context, id string) error
 }
 
-// Contact is what Imapio shows of a vCard, with the card itself kept alongside.
+// Contact is what Eigenpost shows of a vCard, with the card itself kept alongside.
 type Contact struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
@@ -46,7 +46,7 @@ func New(name string, addresses []string, note string) Contact {
 	return Contact{Name: name, Addresses: addresses, Note: note}
 }
 
-// WithEdits returns c with Imapio's three fields replaced, keeping the rest of its card.
+// WithEdits returns c with Eigenpost's three fields replaced, keeping the rest of its card.
 func (c Contact) WithEdits(name string, addresses []string, note string) Contact {
 	c.Name, c.Addresses, c.Note = name, addresses, note
 	return c
@@ -72,7 +72,7 @@ func FromCard(card vcard.Card) (c Contact, ok bool) {
 	return c, len(c.Addresses) > 0
 }
 
-// Card is c as a vCard: its original card with Imapio's fields written in, or a new one.
+// Card is c as a vCard: its original card with Eigenpost's fields written in, or a new one.
 func (c Contact) Card() vcard.Card {
 	card := vcard.Card{}
 	for key, fields := range c.card {

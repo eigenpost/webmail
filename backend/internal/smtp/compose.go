@@ -292,6 +292,9 @@ func messageIDDomain(from string) string {
 // writeMessage streams msg's body (per hasAttachments/hasBoth combination)
 // into w using header as the top-level RFC 5322 header.
 func writeMessage(w *boundedBuffer, header mail.Header, msg OutgoingMessage) error {
+	if msg.Calendar != nil {
+		return writeCalendarMessage(w, header, msg)
+	}
 	if inline, regular := splitInline(msg); len(inline) > 0 {
 		return writeRelatedMessage(w, header, msg, inline, regular)
 	}
@@ -634,6 +637,43 @@ func writeTextPart(mw *message.Writer, contentType, body string) error {
 		return err
 	}
 	if _, err := io.WriteString(pw, body); err != nil {
+		pw.Close()
+		return err
+	}
+	return pw.Close()
+}
+
+// writeCalendarMessage writes a calendar message as RFC 6047 lays it out: a
+// multipart/alternative of the short text and the text/calendar part, whose
+// method parameter names the object's METHOD so mail clients offer to act
+// on it.
+func writeCalendarMessage(w io.Writer, header mail.Header, msg OutgoingMessage) error {
+	iw, err := mail.CreateInlineWriter(w, header)
+	if err != nil {
+		return err
+	}
+	if msg.TextBody != "" {
+		if err := writeInlinePart(iw, "text/plain; charset=utf-8", []byte(msg.TextBody)); err != nil {
+			return err
+		}
+	}
+	var h message.Header
+	h.SetContentType("text/calendar", map[string]string{"charset": "utf-8", "method": strings.ToUpper(msg.Calendar.Method)})
+	if err := writeInlinePart(iw, h.Get("Content-Type"), msg.Calendar.Body); err != nil {
+		return err
+	}
+	return iw.Close()
+}
+
+// writeInlinePart writes one part of a multipart/alternative.
+func writeInlinePart(iw *mail.InlineWriter, contentType string, body []byte) error {
+	var ih mail.InlineHeader
+	ih.Set("Content-Type", contentType)
+	pw, err := iw.CreatePart(ih)
+	if err != nil {
+		return err
+	}
+	if _, err := pw.Write(body); err != nil {
 		pw.Close()
 		return err
 	}

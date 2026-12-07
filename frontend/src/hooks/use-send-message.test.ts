@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSendMessage } from '@/hooks/use-send-message'
 import type { OutgoingComposeMessage } from '@/lib/api'
-import type { SendMessageResponse } from '@/lib/api-types'
+import type { SendMessageResponse } from '@eigenpost/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

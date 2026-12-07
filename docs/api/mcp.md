@@ -1,6 +1,6 @@
 # The MCP endpoint
 
-`/mcp` is where AI assistants call Imapio's tools, over the Model Context Protocol: Streamable HTTP,
+`/mcp` is where AI assistants call Eigenpost's tools, over the Model Context Protocol: Streamable HTTP,
 stateless, protocol versions 2026-07-28 and 2025-11-25. It is not part of the app's API; the app manages the
 [connections](assistants.md) that use it.
 
@@ -29,6 +29,7 @@ second text block for clients that read text only. A refusal is a tool error wit
 | `create_draft` | draft | `account`, `kind` (`new`, `reply`, `reply_all`, `forward`), `to`, `cc`, `bcc`, `subject`, `text`; for the last three also `folder` and `uid` of the message | `{folder, uid, messageId}` |
 | `update_draft` | draft | `account`, `uid`, and the fields of `create_draft` except `kind` | `{folder, uid, messageId}` |
 
+- `to`, `cc` and `bcc` are lists of addresses, one per item: `["Bob <bob@example.org>"]`.
 - `filters`: `{unread, flagged, attachments, from, to, after, before, largerThan}`, the same filters as the app's
   search. `after` and `before` are `YYYY-MM-DD`, both inclusive; `largerThan` is whole MB, 1 to 1000. `skipped`
   lists the filters the mail server couldn't apply.
@@ -46,7 +47,7 @@ second text block for clients that read text only. A refusal is a tool error wit
 
 `rate` (with `retryAfter` seconds), `account` (not one of the connection's, or gone), `permission`, `off` (the
 operator turned assistants off), `revoked`, `unreachable` (the mail server), `credentials` (the account's
-password needs updating in Imapio), `not_own` (a draft the connection didn't write, or one a person has edited
+password needs updating in Eigenpost), `not_own` (a draft the connection didn't write, or one a person has edited
 since), `not_found`, `too_large`. Malformed input is a tool error without a `reason`.
 
 ## Limits

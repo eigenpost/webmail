@@ -78,7 +78,7 @@ four tiles open.
 3. Select **Schedule**.
 
 The message waits in the **Scheduled** folder and is sent by the server at that time, even with
-Imapio closed. **Undo** in the message that follows puts it back in compose.
+Eigenpost closed. **Undo** in the message that follows puts it back in compose.
 
 In **Scheduled**, open a message for:
 
@@ -90,10 +90,10 @@ If a scheduled message couldn't be sent, it shows **Not sent** and the reason.
 
 ## After you send
 
-The message is saved to **Sent**. If the server refused some recipients, Imapio shows
+The message is saved to **Sent**. If the server refused some recipients, Eigenpost shows
 **Not delivered to** with their addresses. There is no undo for a sent message.
 
 ## Mail links
 
-To have `mailto:` links on web pages open in Imapio, select **Open mail links with Imapio** in
+To have `mailto:` links on web pages open in Eigenpost, select **Open mail links with Eigenpost** in
 **Settings** → **Reading** (in browsers that offer it).

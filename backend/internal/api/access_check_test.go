@@ -10,18 +10,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/access"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
-func parseLists(t *testing.T, yaml string) *config.Config {
+// parseLists is the rules read from an operator configuration's lists.
+func parseLists(t *testing.T, yaml string) access.Evaluator {
 	t.Helper()
 	cfg, err := config.Parse([]byte(yaml))
 	if err != nil {
 		t.Fatalf("config.Parse: %v", err)
 	}
-	return cfg
+	return access.Evaluator{Config: cfg}
 }
 
 // endedSessions records EndSessions calls on a fakeAuthService.
@@ -92,7 +94,7 @@ func TestRequireAccessToken_SignInLists(t *testing.T) {
 				t.Fatalf("NewTokenSigner: %v", err)
 			}
 			ended := &endedSessions{}
-			check := AccessCheck{Lists: parseLists(t, tt.lists), Service: ended.service()}
+			check := AccessCheck{Access: parseLists(t, tt.lists), Service: ended.service()}
 			reached := false
 			h := RequireAccessToken(enc, check)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				reached = true
@@ -149,7 +151,7 @@ func TestRequireAccessToken_RemovedAfterRestart(t *testing.T) {
 	token := accessTokenFor(t, enc, "user-1", "alice@example.com")
 	serve := func(lists string, ended *endedSessions) (*httptest.ResponseRecorder, bool) {
 		reached := false
-		h := RequireAccessToken(enc, AccessCheck{Lists: parseLists(t, lists), Service: ended.service()})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := RequireAccessToken(enc, AccessCheck{Access: parseLists(t, lists), Service: ended.service()})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reached = true
 		}))
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts", nil)

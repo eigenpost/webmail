@@ -20,9 +20,9 @@ export interface QuotedOriginal {
 }
 
 /** The placeholder attribute the editor writes where the quote goes. */
-export const QUOTE_PLACEHOLDER_ATTR = 'data-imapio-quote'
+export const QUOTE_PLACEHOLDER_ATTR = 'data-imapio-quote' // Stored name, kept from before the rename.
 
 /** The class of the sent quote, so a reopened draft finds it again. */
-export const QUOTE_CLASS = 'imapio-quote'
+export const QUOTE_CLASS = 'imapio-quote' // Stored name, kept from before the rename.
 
 export const QuoteContext = createContext<QuotedOriginal | null>(null)

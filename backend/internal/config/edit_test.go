@@ -20,7 +20,7 @@ func runCmd(t *testing.T, path string, args ...string) (int, string, string) {
 
 func writeConfig(t *testing.T, body string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "imapio.yaml")
+	p := filepath.Join(t.TempDir(), "eigenpost.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestEditRemoveMissingFails(t *testing.T) {
 }
 
 func TestEditCreatesMissingFile(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "imapio.yaml")
+	p := filepath.Join(t.TempDir(), "eigenpost.yaml")
 	code, out, errOut := runCmd(t, p, "domain-add", "example.com")
 	if code != 0 {
 		t.Fatalf("stderr %q", errOut)
@@ -346,10 +346,10 @@ func TestCommandNeedsAFile(t *testing.T) {
 	if code := RunCommand([]string{"show"}, &out, &errOut, ""); code != exitUsage {
 		t.Errorf("code %d, want %d", code, exitUsage)
 	}
-	if !strings.Contains(errOut.String(), "IMAPIO_CONFIG") {
+	if !strings.Contains(errOut.String(), "EIGENPOST_CONFIG") {
 		t.Errorf("stderr %q", errOut.String())
 	}
-	// IMAPIO_CONFIG is used without --file.
+	// EIGENPOST_CONFIG is used without --file.
 	p := writeConfig(t, commented)
 	out.Reset()
 	if code := RunCommand([]string{"show"}, &out, &errOut, p); code != 0 || !strings.Contains(out.String(), "bob@example.com") {
@@ -446,11 +446,125 @@ func TestEditAsRootChownFailureLeavesFile(t *testing.T) {
 
 func TestEditAsRootNewFileNotChowned(t *testing.T) {
 	calls := fakeOwnerSeams(t, 0, nil)
-	p := filepath.Join(t.TempDir(), "imapio.yaml")
+	p := filepath.Join(t.TempDir(), "eigenpost.yaml")
 	if code, _, errOut := runCmd(t, p, "domain-add", "example.com"); code != 0 {
 		t.Fatalf("stderr %q", errOut)
 	}
 	if len(*calls) != 0 {
 		t.Errorf("chown called for a new file: %+v", *calls)
+	}
+}
+
+const carriedServers = `# Mail servers.
+servers:
+  # The old host, carried over.
+  - domains: ["example.com", "example.org"] # both moved together
+    imap: {host: "old.example.net", port: 993, tls: "tls"}
+    smtp: {host: "old.example.net", port: 465, tls: "tls"}
+
+  # The partner's own server.
+  - domains:
+      - example.com
+    imap: {host: "partner.example.net", port: 993, tls: "tls"}
+    smtp: {host: "partner.example.net", port: 465, tls: "tls"}
+  - domains: ["*.example.com"]
+    imap: {host: "sub.example.net", port: 993, tls: "tls"}
+    smtp: {host: "sub.example.net", port: 465, tls: "tls"}
+
+# Proxies.
+trustProxy: ["172.16.0.0/12"]
+`
+
+func TestServerRemove(t *testing.T) {
+	p := writeConfig(t, carriedServers)
+	code, out, errOut := runCmd(t, p, "server-remove", "Example.COM")
+	if code != 0 {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	want := "Removed example.com from servers[0] (imap old.example.net).\n" +
+		"Removed servers[1] (imap partner.example.net): example.com was its only domain.\n"
+	if out != want {
+		t.Errorf("stdout = %q, want %q", out, want)
+	}
+	// The emptied entry goes with its comment; the rest of the file stays as it was.
+	wantFile := `# Mail servers.
+servers:
+  # The old host, carried over.
+  - domains: ["example.org"] # both moved together
+    imap: {host: "old.example.net", port: 993, tls: "tls"}
+    smtp: {host: "old.example.net", port: 465, tls: "tls"}
+  - domains: ["*.example.com"]
+    imap: {host: "sub.example.net", port: 993, tls: "tls"}
+    smtp: {host: "sub.example.net", port: 465, tls: "tls"}
+
+# Proxies.
+trustProxy: ["172.16.0.0/12"]
+`
+	if got := readFile(t, p); got != wantFile {
+		t.Errorf("file after edit:\n%s\nwant:\n%s", got, wantFile)
+	}
+	c := mustLoad(t, p)
+	if s, ok := c.ServerFor("example.com"); ok {
+		t.Errorf("example.com still routed to %+v", s.IMAP)
+	}
+	if s, ok := c.ServerFor("example.org"); !ok || s.IMAP.Host != "old.example.net" {
+		t.Errorf("example.org = %+v, %v", s.IMAP, ok)
+	}
+}
+
+func TestServerRemoveNotListed(t *testing.T) {
+	p := writeConfig(t, carriedServers)
+	// Only a listed entry is removed: a wildcard isn't taken apart for one of its domains.
+	code, out, _ := runCmd(t, p, "server-remove", "sub.example.com")
+	if code != 1 || out != "sub.example.com is not in any servers entry.\n" {
+		t.Errorf("code %d, stdout %q", code, out)
+	}
+	if got := readFile(t, p); got != carriedServers {
+		t.Errorf("the file changed:\n%s", got)
+	}
+	none := writeConfig(t, commented)
+	if code, out, _ := runCmd(t, none, "server-remove", "example.net"); code != 1 || !strings.Contains(out, "not in any servers entry") {
+		t.Errorf("code %d, stdout %q", code, out)
+	}
+	for _, args := range [][]string{{"server-remove"}, {"server-remove", "a.example", "b.example"}} {
+		if code, _, _ := runCmd(t, p, args...); code != 2 {
+			t.Errorf("%q: code %d, want 2", args, code)
+		}
+	}
+	if code, _, errOut := runCmd(t, p, "server-remove", "alice@example.com"); code != 1 || !strings.Contains(errOut, "address") {
+		t.Errorf("an address: code %d, stderr %q", code, errOut)
+	}
+}
+
+func TestServerRemoveStillMatched(t *testing.T) {
+	p := writeConfig(t, `servers:
+  - domains: ["mail.example.com", "*.example.com"]
+    imap: {host: "old.example.net", port: 993, tls: "tls"}
+    smtp: {host: "old.example.net", port: 465, tls: "tls"}
+`)
+	code, out, _ := runCmd(t, p, "server-remove", "mail.example.com")
+	want := "Removed mail.example.com from servers[0] (imap old.example.net).\n" +
+		"mail.example.com still matches *.example.com in servers[0].\n"
+	if code != 0 || out != want {
+		t.Errorf("code %d, stdout %q, want %q", code, out, want)
+	}
+}
+
+func TestServerRemoveLastEntry(t *testing.T) {
+	p := writeConfig(t, `signin:
+  allow: ["example.com"]
+servers:
+  - domains: ["example.com"]
+    imap: {host: "old.example.net", port: 993, tls: "tls"}
+    smtp: {host: "old.example.net", port: 465, tls: "tls"}
+`)
+	if code, _, errOut := runCmd(t, p, "server-remove", "example.com"); code != 0 {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	if got, want := readFile(t, p), "signin:\n  allow: [\"example.com\"]\nservers: []\n"; got != want {
+		t.Errorf("file = %q, want %q", got, want)
+	}
+	if _, ok := mustLoad(t, p).ServerFor("example.com"); ok {
+		t.Error("example.com still has a server")
 	}
 }

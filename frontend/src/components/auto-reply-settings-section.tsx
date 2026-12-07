@@ -1,26 +1,29 @@
 /**
  * Settings → Auto-reply: one account's out-of-office reply,
- * kept by the mail server in the account's filter script, so it answers while Imapio is
+ * kept by the mail server in the account's filter script, so it answers while Eigenpost is
  * closed. The account is picked as in Folders: the shown mailbox's account, else the primary.
+ * On an account whose auto-reply its provider manages (Google, Microsoft), or whose mail server has
+ * none, the form shows empty and disabled with that reason, and nothing is asked of its server.
  */
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
-import { Textarea } from '@/components/ui/textarea'
-import { useNotify } from '@/context/notify-context'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { Switch } from '@eigenpost/ui/components/switch'
+import { Textarea } from '@eigenpost/ui/components/textarea'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useSession } from '@/hooks/use-session'
 import { accountAddress } from '@/lib/account-address'
+import { featureOffText } from '@/lib/provider-features'
 import { ApiError, saveAutoReply } from '@/lib/api'
-import type { AutoReply, AutoReplyInput } from '@/lib/api-types'
-import { formatCalendarDay } from '@/lib/format-date'
+import type { AutoReply, AutoReplyInput } from '@eigenpost/api/types'
+import { formatCalendarDay } from '@eigenpost/i18n/format-date'
 import { useT } from '@/i18n'
-import { UnavailableIf } from '@/components/unavailable'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 
 const SUBJECT_MAX = 200
@@ -39,7 +42,9 @@ export function AutoReplySettingsSection() {
     accounts?.find((a) => a.isPrimary)?.id ??
     accounts?.[0]?.id ??
     ''
-  const { data, error, setData } = useAutoReply(accountId)
+  const account = accounts?.find((a) => a.id === accountId)
+  const offReason = account === undefined ? null : featureOffText(account, 'autoReply', t)
+  const { data, error, setData } = useAutoReply(offReason === null ? accountId : '')
   const formId = useId()
 
   return (
@@ -79,7 +84,17 @@ export function AutoReplySettingsSection() {
         </div>
       )}
 
-      {accountId && data === null && error === null && (
+      {offReason !== null && (
+        <AutoReplyForm
+          key={accountId}
+          accountId={accountId}
+          initial={MANAGED_INITIAL}
+          onSaved={setData}
+          managedReason={offReason}
+        />
+      )}
+
+      {accountId && offReason === null && data === null && error === null && (
         <div className="flex max-w-lg flex-col gap-2" role="status">
           <span className="sr-only">{t('settings.autoReply.loading')}</span>
           <Skeleton className="h-64 rounded-lg" />
@@ -95,13 +110,27 @@ export function AutoReplySettingsSection() {
   )
 }
 
+/** What a managed account's form shows: nothing set, the server's usual interval. */
+const MANAGED_INITIAL: Extract<AutoReply, { available: true }> = {
+  available: true,
+  on: false,
+  subject: '',
+  body: '',
+  days: 7,
+  dates: false,
+  ended: false,
+  scheduled: false,
+}
+
 interface AutoReplyFormProps {
   accountId: string
   initial: Extract<AutoReply, { available: true }>
   onSaved: (value: AutoReply) => void
+  /** Set when auto-reply can't be set here (managed at the provider, or not on the server): every control is off, for this reason. */
+  managedReason?: string
 }
 
-function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
+function AutoReplyForm({ accountId, initial, onSaved, managedReason }: AutoReplyFormProps) {
   const t = useT()
   const offlineReason = useOfflineReason()
   const notify = useNotify()
@@ -169,99 +198,112 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
   // One phrase around the field, its plural form picked by the number typed.
   const [beforeDays, afterDays = ''] = t('settings.autoReply.every', { count: Number(days) }).split(DAYS_SLOT)
 
+  const managedId = `${id}-managed`
+
   return (
     <form ref={formRef} onSubmit={(event) => void handleSubmit(event)} className="flex max-w-lg flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <Switch
-            id={`${id}-on`}
-            checked={on}
-            aria-describedby={ended ? endedId : undefined}
-            onCheckedChange={(checked) => void handleSwitch(checked)}
+      {managedReason !== undefined && (
+        <p id={managedId} className="text-sm text-muted-foreground">
+          {managedReason}
+        </p>
+      )}
+      <fieldset
+        disabled={managedReason !== undefined}
+        aria-describedby={managedReason !== undefined ? managedId : undefined}
+        className="flex min-w-0 flex-col gap-4"
+      >
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <Switch
+              id={`${id}-on`}
+              checked={on}
+              aria-describedby={ended ? endedId : undefined}
+              onCheckedChange={(checked) => void handleSwitch(checked)}
+            />
+            <Label htmlFor={`${id}-on`}>{t('settings.section.autoReply')}</Label>
+          </div>
+          {ended && (
+            <p id={endedId} className="text-xs text-muted-foreground">
+              {t('settings.autoReply.endedOn', { date: formatCalendarDay(ended) })}
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-subject`}>{t('settings.autoReply.subject')}</Label>
+          <Input
+            id={`${id}-subject`}
+            value={subject}
+            maxLength={SUBJECT_MAX}
+            required
+            onChange={(event) => setSubject(event.target.value)}
           />
-          <Label htmlFor={`${id}-on`}>{t('settings.section.autoReply')}</Label>
         </div>
-        {ended && (
-          <p id={endedId} className="text-xs text-muted-foreground">
-            {t('settings.autoReply.endedOn', { date: formatCalendarDay(ended) })}
-          </p>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-body`}>{t('settings.autoReply.message')}</Label>
+          <Textarea
+            id={`${id}-body`}
+            className="min-h-48"
+            value={body}
+            maxLength={BODY_MAX}
+            required
+            onChange={(event) => setBody(event.target.value)}
+          />
+        </div>
+
+        {initial.dates && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${id}-start`}>{t('settings.autoReply.firstDay')}</Label>
+              <Input
+                id={`${id}-start`}
+                type="date"
+                value={start}
+                max={end || undefined}
+                onChange={(event) => setStart(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${id}-end`}>{t('settings.autoReply.lastDay')}</Label>
+              <Input
+                id={`${id}-end`}
+                type="date"
+                value={end}
+                min={start || undefined}
+                onChange={(event) => setEnd(event.target.value)}
+              />
+            </div>
+          </div>
         )}
-      </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-subject`}>{t('settings.autoReply.subject')}</Label>
-        <Input
-          id={`${id}-subject`}
-          value={subject}
-          maxLength={SUBJECT_MAX}
-          required
-          onChange={(event) => setSubject(event.target.value)}
-        />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-body`}>{t('settings.autoReply.message')}</Label>
-        <Textarea
-          id={`${id}-body`}
-          className="min-h-48"
-          value={body}
-          maxLength={BODY_MAX}
-          required
-          onChange={(event) => setBody(event.target.value)}
-        />
-      </div>
-
-      {initial.dates && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-start`}>{t('settings.autoReply.firstDay')}</Label>
-            <Input
-              id={`${id}-start`}
-              type="date"
-              value={start}
-              max={end || undefined}
-              onChange={(event) => setStart(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-end`}>{t('settings.autoReply.lastDay')}</Label>
-            <Input
-              id={`${id}-end`}
-              type="date"
-              value={end}
-              min={start || undefined}
-              onChange={(event) => setEnd(event.target.value)}
-            />
-          </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Label htmlFor={`${id}-days`} className="font-normal">
+            {beforeDays.trim()}
+          </Label>
+          <Input
+            id={`${id}-days`}
+            type="number"
+            min={1}
+            max={30}
+            required
+            className="w-16"
+            aria-describedby={`${id}-days-unit`}
+            value={days}
+            onChange={(event) => setDays(event.target.value)}
+          />
+          <span id={`${id}-days-unit`}>{afterDays.trim()}</span>
         </div>
-      )}
 
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Label htmlFor={`${id}-days`} className="font-normal">
-          {beforeDays.trim()}
-        </Label>
-        <Input
-          id={`${id}-days`}
-          type="number"
-          min={1}
-          max={30}
-          required
-          className="w-16"
-          aria-describedby={`${id}-days-unit`}
-          value={days}
-          onChange={(event) => setDays(event.target.value)}
-        />
-        <span id={`${id}-days-unit`}>{afterDays.trim()}</span>
-      </div>
-
-      {formError && (
-        <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-          {formError}
-        </div>
-      )}
+        {formError && (
+          <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+            {formError}
+          </div>
+        )}
+      </fieldset>
 
       <div>
-        <UnavailableIf reason={offlineReason}>
+        <UnavailableIf reason={managedReason ?? offlineReason}>
           <Button type="submit" disabled={pending !== null} focusableWhenDisabled>
             {pending === 'save' ? t('settings.shared.saving') : t('common.save')}
           </Button>

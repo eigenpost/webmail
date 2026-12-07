@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // Config tunes a Pool.
 type Config struct {
-	// Enabled is false when IMAPIO_IMAP_POOL=off: callers then keep the
+	// Enabled is false when EIGENPOST_IMAP_POOL=off: callers then keep the
 	// connection-per-request path and disable live events.
 	Enabled bool
 	// PerAccount is the most sessions one account may hold at once, normal
@@ -109,8 +109,8 @@ func DefaultConfig() Config {
 	}
 }
 
-// ConfigFromEnv reads IMAPIO_IMAP_POOL, IMAPIO_IMAP_POOL_PER_ACCOUNT,
-// IMAPIO_IMAP_POOL_MAX and IMAPIO_IMAP_POOL_IDLE. Unset variables keep their
+// ConfigFromEnv reads EIGENPOST_IMAP_POOL, EIGENPOST_IMAP_POOL_PER_ACCOUNT,
+// EIGENPOST_IMAP_POOL_MAX and EIGENPOST_IMAP_POOL_IDLE. Unset variables keep their
 // defaults; unparseable or out-of-range values are an error.
 func ConfigFromEnv() (Config, error) {
 	return configFrom(os.Getenv)
@@ -119,45 +119,45 @@ func ConfigFromEnv() (Config, error) {
 func configFrom(getenv func(string) string) (Config, error) {
 	cfg := DefaultConfig()
 
-	switch v := strings.ToLower(strings.TrimSpace(getenv("IMAPIO_IMAP_POOL"))); v {
+	switch v := strings.ToLower(strings.TrimSpace(getenv("EIGENPOST_IMAP_POOL"))); v {
 	case "", "on", "true", "1":
 	case "off", "false", "0":
 		cfg.Enabled = false
 	default:
-		return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL: want on or off, got %q", v)
+		return Config{}, fmt.Errorf("EIGENPOST_IMAP_POOL: want on or off, got %q", v)
 	}
 
-	if v := strings.TrimSpace(getenv("IMAPIO_IMAP_POOL_PER_ACCOUNT")); v != "" {
+	if v := strings.TrimSpace(getenv("EIGENPOST_IMAP_POOL_PER_ACCOUNT")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_PER_ACCOUNT: %w", err)
+			return Config{}, fmt.Errorf("EIGENPOST_IMAP_POOL_PER_ACCOUNT: %w", err)
 		}
 		// Watches may take PerAccount-2 sessions (at least one, Pool.
 		// MaxWatches), so a request always has one more.
 		if n < 2 {
-			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_PER_ACCOUNT: must be at least 2, got %d", n)
+			return Config{}, fmt.Errorf("EIGENPOST_IMAP_POOL_PER_ACCOUNT: must be at least 2, got %d", n)
 		}
 		cfg.PerAccount = n
 	}
 
-	if v := strings.TrimSpace(getenv("IMAPIO_IMAP_POOL_MAX")); v != "" {
+	if v := strings.TrimSpace(getenv("EIGENPOST_IMAP_POOL_MAX")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_MAX: %w", err)
+			return Config{}, fmt.Errorf("EIGENPOST_IMAP_POOL_MAX: %w", err)
 		}
 		if n < cfg.PerAccount {
-			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_MAX: must be at least the per-account limit (%d), got %d", cfg.PerAccount, n)
+			return Config{}, fmt.Errorf("EIGENPOST_IMAP_POOL_MAX: must be at least the per-account limit (%d), got %d", cfg.PerAccount, n)
 		}
 		cfg.MaxTotal = n
 	}
 
-	if v := strings.TrimSpace(getenv("IMAPIO_IMAP_POOL_IDLE")); v != "" {
+	if v := strings.TrimSpace(getenv("EIGENPOST_IMAP_POOL_IDLE")); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil {
-			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_IDLE: %w", err)
+			return Config{}, fmt.Errorf("EIGENPOST_IMAP_POOL_IDLE: %w", err)
 		}
 		if d <= 0 {
-			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_IDLE: must be positive, got %s", d)
+			return Config{}, fmt.Errorf("EIGENPOST_IMAP_POOL_IDLE: must be positive, got %s", d)
 		}
 		cfg.IdleTimeout = d
 	}

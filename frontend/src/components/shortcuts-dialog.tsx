@@ -4,7 +4,7 @@
  * "Keyboard shortcuts" in the user menu open it.
  */
 import { Fragment, useCallback, useState, type ReactNode } from 'react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
 import { ShortcutsContext } from '@/context/shortcuts-context'
 import { useT, type TranslationKey } from '@/i18n'
 
@@ -35,6 +35,8 @@ const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
     title: 'shell.shortcuts.move',
     shortcuts: [
       { keys: [{ legend: 'J' }, { legend: 'K' }], separate: true, action: 'shell.shortcuts.nextPrevious' },
+      { keys: [{ legend: 'N' }, { legend: 'P' }], separate: true, action: 'shell.shortcuts.nextPreviousInConversation' },
+      { keys: [{ legend: 'O' }], action: 'shell.shortcuts.openFold' },
       { keys: [{ legend: 'Esc', name: 'Escape' }], action: 'shell.shortcuts.close' },
     ],
   },
@@ -53,10 +55,16 @@ const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
     id: 'compose',
     title: 'shell.shortcuts.compose',
     shortcuts: [
-      { keys: [{ legend: MOD_KEY }, { legend: 'Enter' }], action: 'shell.shortcuts.send' },
+      { keys: [{ legend: MOD_KEY }, { legend: 'Enter' }], separate: true, action: 'shell.shortcuts.send' },
+      {
+        keys: [{ legend: MOD_KEY }, { legend: 'Shift' }, { legend: 'Enter' }],
+        separate: true,
+        action: 'shell.shortcuts.sendAndArchive',
+      },
       { keys: [{ legend: 'Esc', name: 'Escape' }], action: 'shell.shortcuts.minimise' },
       {
         keys: [{ legend: 'Ctrl' }, { legend: 'Alt' }, { legend: '←↑→↓', nameKey: 'shell.shortcuts.arrowKey' }],
+        separate: true,
         action: 'shell.shortcuts.swapTile',
       },
     ],
@@ -70,6 +78,7 @@ const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
       { keys: [{ legend: 'U' }], action: 'shell.shortcuts.readUnread' },
       { keys: [{ legend: 'X' }], action: 'shell.shortcuts.select' },
       { keys: [{ legend: '!' }], action: 'shell.shortcuts.spam' },
+      { keys: [{ legend: 'M' }], action: 'shell.shortcuts.mute' },
       { keys: [{ legend: 'Z' }], action: 'shell.shortcuts.undo' },
     ],
   },
@@ -79,6 +88,7 @@ const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
     shortcuts: [
       { keys: [{ legend: '/' }], action: 'shell.shortcuts.search' },
       { keys: [{ legend: 'Shift' }, { legend: 'F' }], separate: true, action: 'shell.shortcuts.filters' },
+      { keys: [{ legend: ']' }], action: 'shell.shortcuts.toggleSheet' },
       { keys: [{ legend: 'Shift' }, { legend: '/' }], separate: true, action: 'shell.shortcuts.title' },
     ],
   },

@@ -1,6 +1,6 @@
 # Install
 
-This puts Imapio webmail on one machine, behind HTTPS, at `webmail.example.com`, for mailboxes on
+This puts Eigenpost webmail on one machine, behind HTTPS, at `webmail.example.com`, for mailboxes on
 `mail.example.com`. Replace both with your own names.
 
 ## Compose commands
@@ -11,28 +11,29 @@ alias once, for the engine you run:
 
 ```sh
 # Docker
-alias imapio='docker compose -f compose.prod.yaml --env-file .env.prod'
+alias eigenpost='docker compose -f compose.prod.yaml --env-file .env.prod'
 
 # Podman
-alias imapio='podman compose -f compose.prod.yaml --env-file .env.prod'
+alias eigenpost='podman compose -f compose.prod.yaml --env-file .env.prod'
 ```
 
-The rest of the guide writes `imapio ...` for either. Without the alias, type the whole line. In a
+The rest of the guide writes `eigenpost ...` for either. Without the alias, type the whole line. In a
 checkout of the repository, its `make ... PROD=1` targets run the same commands with Docker.
 
 ## 1. Get the files
 
-One image holds the program, `ghcr.io/imapio/webmail`, with the database migrations built in. The rest
+One image holds the program, `ghcr.io/eigenpost/webmail`, with the database migrations built in. The rest
 are a few files from the release you run. Download them from
 the release tag, here `v0.5.1` (or take them from the release's source archive):
 
 ```sh
-mkdir -p /opt/imapio && cd /opt/imapio
-base=https://raw.githubusercontent.com/imapio/webmail/v0.5.1
+mkdir -p /opt/eigenpost && cd /opt/eigenpost
+base=https://raw.githubusercontent.com/eigenpost/webmail/v0.5.1
 curl -fsSLO "$base/compose.prod.yaml"
 curl -fsSLO "$base/.env.prod.example"
-curl -fsSLO "$base/backend/imapio.example.yaml"
+curl -fsSLO "$base/backend/eigenpost.example.yaml"
 mkdir -p docker && curl -fsSL -o docker/Caddyfile "$base/docker/Caddyfile"   # only for the bundled Caddy
+curl -fsSL -o docker/register-microsoft.sh "$base/docker/register-microsoft.sh"   # only for Microsoft sign-in
 ```
 
 Run everything below from this folder. `compose.prod.yaml` mounts these from it:
@@ -40,9 +41,10 @@ Run everything below from this folder. `compose.prod.yaml` mounts these from it:
 | Path | Mounted into | What it needs |
 |---|---|---|
 | `.env.prod` | every service, as `env_file` | Your settings; step 2. |
-| `config/` | `backend` (read-only), `config`, `invite` | `imapio.yaml`, and any brand images it names; step 2. A folder, not a file, so the `config` tool can replace the file. |
+| `config/` | `backend` (read-only), `config`, `invite` | `eigenpost.yaml`, and any brand images it names; step 2. A folder, not a file, so the `config` tool can replace the file. |
 | `keys/` | `backend` (read-only), `invite` (read-only), `keys` | `keyset.json`, made in step 3. Owned by user 65532. |
 | `docker/Caddyfile` | `caddy` | Only with `COMPOSE_PROFILES=caddy`. Unchanged, unless you put Cloudflare in front ([Network](network.md#behind-cloudflare-optional)). |
+| `docker/register-microsoft.sh` | `microsoft` | Only to register Microsoft sign-in ([Providers](providers.md#microsoft)). |
 
 The database and Caddy's certificates live in named volumes (`pgdata`, `caddy-data`, `caddy-config`).
 
@@ -51,10 +53,10 @@ The database and Caddy's certificates live in named volumes (`pgdata`, `caddy-da
 To run an image you built, clone the repository, check out the release, and build it:
 
 ```sh
-docker build -f docker/backend.Dockerfile -t imapio-webmail:0.5.1 .
+docker build -f docker/backend.Dockerfile -t eigenpost-webmail:0.5.1 .
 ```
 
-Then set `IMAPIO_IMAGE=imapio-webmail` in `.env.prod`. The tag must match `IMAPIO_VERSION`.
+Then set `EIGENPOST_IMAGE=eigenpost-webmail` in `.env.prod`. The tag must match `EIGENPOST_VERSION`.
 
 ## 2. Settings
 
@@ -65,23 +67,23 @@ chmod 600 .env.prod
 
 Fill in `.env.prod` ([every setting](configuration.md#environment-envprod)):
 
-- `IMAPIO_VERSION`: the release you downloaded the files from, without the `v` (`0.5.1`).
+- `EIGENPOST_VERSION`: the release you downloaded the files from, without the `v` (`0.5.1`).
 - `POSTGRES_PASSWORD`: a long random password (`openssl rand -hex 24`). Put the same one in
-  `IMAPIO_DATABASE_URL`.
-- `IMAPIO_MASTER_KEY`: `openssl rand -base64 32`. Set it once and keep it.
+  `EIGENPOST_DATABASE_URL`.
+- `EIGENPOST_MASTER_KEY`: `openssl rand -base64 32`. Set it once and keep it.
 - HTTPS, one of:
-  - **Your own proxy:** leave `IMAPIO_PUBLISH=127.0.0.1:8090`, or pick another free loopback port.
-  - **The bundled Caddy:** uncomment `COMPOSE_PROFILES=caddy` and set `IMAPIO_SITE=webmail.example.com`.
+  - **Your own proxy:** leave `EIGENPOST_PUBLISH=127.0.0.1:8090`, or pick another free loopback port.
+  - **The bundled Caddy:** uncomment `COMPOSE_PROFILES=caddy` and set `EIGENPOST_SITE=webmail.example.com`.
     Open ports 80 and 443 (443 over UDP too, for HTTP/3).
 
 Then the operator file:
 
 ```sh
 mkdir config
-cp imapio.example.yaml config/imapio.yaml
+cp eigenpost.example.yaml config/eigenpost.yaml
 ```
 
-Edit `config/imapio.yaml`. At least:
+Edit `config/eigenpost.yaml`. At least:
 
 ```yaml
 signin:
@@ -94,7 +96,7 @@ servers:
 trustProxy: ["172.16.0.0/12"]
 ```
 
-Delete the example's other entries you don't use. [Configuration](configuration.md#operator-file-configimapioyaml)
+Delete the example's other entries you don't use. [Configuration](configuration.md#operator-file-configeigenpostyaml)
 explains each key. An unknown key or a bad value stops the backend, and the log names the line.
 
 ## 3. The keyset
@@ -111,8 +113,8 @@ podman unshare chown 65532:65532 keys    # rootless Podman instead
 Pull the images and create the keyset:
 
 ```sh
-imapio pull
-imapio run --rm keys init --out /etc/imapio-keys/keyset.json
+eigenpost pull
+eigenpost run --rm keys init --out /etc/eigenpost-keys/keyset.json
 ```
 
 It prints two key ids, `raw <id>` and `primary <id>`. Keep them with your notes; [Keys](keys.md)
@@ -121,8 +123,8 @@ explains them. `init` refuses to overwrite a keyset that exists.
 ## 4. Start
 
 ```sh
-imapio up -d
-imapio logs -f backend
+eigenpost up -d
+eigenpost logs -f backend
 ```
 
 `migrate` creates the database tables and exits, then the backend starts. The log is JSON; look for
@@ -138,7 +140,7 @@ With the bundled Caddy, skip to [step 6](#6-first-sign-in).
 
 ## 5. Reverse proxy
 
-Point the site at `IMAPIO_PUBLISH`. The proxy handles HTTPS and HSTS; the backend sets the page's
+Point the site at `EIGENPOST_PUBLISH`. The proxy handles HTTPS and HSTS; the backend sets the page's
 other headers, its content security policy included. For Caddy:
 
 ```caddyfile
@@ -169,23 +171,23 @@ location / {
 }
 ```
 
-`trustProxy` in `config/imapio.yaml` must cover the address the proxy reaches the backend from, so
-failed sign-ins are counted per real client. `172.16.0.0/12` covers Imapio's own network
-(`IMAPIO_SUBNET`, `172.30.0.0/24`), which is where the bundled Caddy, and with Docker a host proxy
+`trustProxy` in `config/eigenpost.yaml` must cover the address the proxy reaches the backend from, so
+failed sign-ins are counted per real client. `172.16.0.0/12` covers Eigenpost's own network
+(`EIGENPOST_SUBNET`, `172.30.0.0/24`), which is where the bundled Caddy, and with Docker a host proxy
 through the published loopback port, reach the backend from. More in [Network](network.md).
 
 ## 6. First sign-in
 
 1. `curl -I https://webmail.example.com` shows a `content-security-policy` header and a certificate
    your browser trusts.
-2. Open `https://webmail.example.com` and sign in with a mailbox address and its password. Imapio picks
+2. Open `https://webmail.example.com` and sign in with a mailbox address and its password. Eigenpost picks
    the mail server from `servers`, then `default`, then the domain's DNS.
 3. Open a message, and send yourself one.
-4. To make that address Imapio's administrator, add it to `.env.prod` and restart:
+4. To make that address Eigenpost's administrator, add it to `.env.prod` and restart:
 
    ```sh
-   echo 'IMAPIO_BOOTSTRAP_ADMIN_EMAIL=alice@example.com' >> .env.prod
-   imapio up -d backend
+   echo 'EIGENPOST_BOOTSTRAP_ADMIN_EMAIL=alice@example.com' >> .env.prod
+   eigenpost up -d backend
    ```
 
    The log says `promoted matching User to administrator`. Administrators see Settings → Invitations
@@ -196,7 +198,7 @@ If sign-in fails with "Mail server not responding" and the mail server runs on t
 
 ## Podman notes
 
-- The image is a standard OCI image; `podman pull ghcr.io/imapio/webmail:0.5.1` needs no sign-in.
+- The image is a standard OCI image; `podman pull ghcr.io/eigenpost/webmail:0.5.1` needs no sign-in.
 - `podman compose` runs an installed compose provider, `docker-compose` or `podman-compose`. The file
   uses `depends_on` conditions and `extra_hosts: host-gateway`; use a provider recent enough for both.
 - Rootless Podman can't bind ports below 1024. The default `127.0.0.1:8090` is fine. The bundled Caddy

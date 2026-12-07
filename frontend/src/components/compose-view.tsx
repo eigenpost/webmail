@@ -37,7 +37,7 @@ import {
 import type { Editor } from '@tiptap/react'
 import { useNavigate } from 'react-router'
 import { FileIcon, MailIcon, PaperclipIcon, SignatureIcon, SaveIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@eigenpost/ui/components/button'
 import { ActionMenu } from '@/components/action-menu'
 import {
   DropdownMenu,
@@ -45,14 +45,14 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { cn } from '@/lib/utils'
-import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Label } from '@/components/ui/label'
-import { Notice } from '@/components/ui/notice'
-import { Textarea } from '@/components/ui/textarea'
-import { useNotify } from '@/context/notify-context'
+} from '@eigenpost/ui/components/dropdown-menu'
+import { cn } from '@eigenpost/ui/lib/utils'
+import { Input } from '@eigenpost/ui/components/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Textarea } from '@eigenpost/ui/components/textarea'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useT } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
@@ -60,14 +60,16 @@ import { useScheduleMessage } from '@/hooks/use-schedule-message'
 import { useClock } from '@/hooks/use-clock'
 import { useOfflineReason } from '@/context/connection-context'
 import { SendButton } from '@/components/compose/send-button'
-import { formatSendTime } from '@/lib/format-date'
+import { archiveAfterSend, unarchiveAfterSend } from '@/components/compose/archive-after-send'
+import { describeActionError } from '@/components/message-list/helpers'
+import { formatSendTime } from '@eigenpost/i18n/format-date'
 import { useCorrespondents } from '@/hooks/use-correspondents'
 import { useContacts, withContactsFirst } from '@/hooks/use-contacts'
 import { AddressField } from '@/components/compose/address-field'
 import type { ComposeChrome } from '@/components/compose/compose-window'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
 import { cancelScheduled, deleteDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
-import type { MadeBy, MessageOrigin, MessageRef, Signature } from '@/lib/api-types'
+import type { BulkTarget, MadeBy, MessageOrigin, MessageRef, Signature } from '@eigenpost/api/types'
 import { MadeByTag } from '@/components/made-by-tag'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { dataUrlBytes } from '@/lib/mime'
@@ -137,6 +139,9 @@ export interface ComposeInitialValues {
   html?: string
   /** The draft this compose reopens: saves replace it, and its attachments stay by path. */
   draft?: { uid: number; folder: string; kept: DraftAttachmentItem[]; madeBy?: MadeBy | null }
+  /** A reply or forward opened from a conversation read in `folder`: Send and archive moves
+   * its `members` in that folder to Archive once sent. */
+  conversation?: { accountId: string; folder: string; members: BulkTarget[] }
 }
 
 /** A reply's or forward's original: HTML shown framed and sent as `blockquote.imapio-quote`;
@@ -190,6 +195,10 @@ export interface ComposeViewProps {
   /** A scheduled message's Undo put it back in `accountId`'s Drafts as `uid`: open it in
    * compose again. Without it, Undo only takes it out of the schedule. */
   onReopenDraft?: (draft: { accountId: string; uid: number }) => void
+  /** Send and archive moved the conversation (every member's `rowKey`) to Archive. */
+  onArchived?: (memberKeys: string[]) => void
+  /** Send and archive's Undo moved the conversation back; compose has closed by then. */
+  onArchiveUndone?: () => void
   ref?: Ref<ComposeHandle>
 }
 
@@ -219,6 +228,8 @@ export function ComposeView({
   onRequestClose,
   onDiscard,
   onReopenDraft,
+  onArchived,
+  onArchiveUndone,
   ref,
 }: ComposeViewProps) {
   // The sending account: From's choice. The draft, signature and suggestions follow it.
@@ -234,6 +245,7 @@ export function ComposeView({
   const t = useT()
   // Chosen once per compose: changing the setting mid-message doesn't swap the editor.
   const composeFormat = usePreference('composeFormat')
+  const undoSeconds = usePreference('undoSeconds')
   const [rich] = useState(() => composeFormat === 'rich')
   const navigate = useNavigate()
   const recent = useCorrespondents(sender)
@@ -294,6 +306,9 @@ export function ComposeView({
   const [showBcc, setShowBcc] = useState(() => Boolean(initialValues?.bcc))
   const formId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Send and archive's submit, and whether the send in flight archives once it is sent.
+  const archiveRequested = useRef(false)
+  const archiveOnSent = useRef(false)
 
   // Scheduling locks the form as sending does: both carry the message as it stands.
   const sending = status === 'sending' || scheduleStatus === 'scheduling'
@@ -351,9 +366,9 @@ export function ComposeView({
   const saveStatus = saveStatusKey === undefined ? undefined : t(saveStatusKey)
   // The latest report callbacks: App passes new ones each render, and a report is due
   // only when what it says changes.
-  const reports = useRef({ onSummaryChange, onDirtyChange })
+  const reports = useRef({ onSummaryChange, onDirtyChange, onArchived, onArchiveUndone })
   useEffect(() => {
-    reports.current = { onSummaryChange, onDirtyChange }
+    reports.current = { onSummaryChange, onDirtyChange, onArchived, onArchiveUndone }
   })
   useEffect(() => {
     reports.current.onSummaryChange?.({ title, status: saveStatus })
@@ -393,19 +408,64 @@ export function ComposeView({
         notify({ tone: 'warning', text: notDeliveredText(t, result.rejected), startedAt })
         return
       }
+      const conversation = archiveOnSent.current ? initialValues?.conversation : undefined
+      // A warning about the send outranks the archive's own message, which then isn't shown.
+      let warned = true
       if (result.sentCopy === 'failed' || result.sentCopyError !== undefined) {
         notify({ tone: 'warning', text: t('compose.status.sentNoCopy'), startedAt })
       } else if (result.draftRemoved === false) {
         // The send carried the saved draft, which is still in Drafts.
         notify({ tone: 'warning', text: t('compose.status.sentDraftKept'), startedAt })
       } else {
-        notify({ tone: 'success', text: t('compose.status.sent'), startedAt })
+        warned = false
+        // Send and archive says Sent once the archive is done too.
+        if (!conversation) notify({ tone: 'success', text: t('compose.status.sent'), startedAt })
+      }
+      if (conversation) {
+        void archiveAfterSend(conversation).then((outcome) => {
+          if (outcome.kind === 'failed') {
+            notify({ tone: 'danger', text: t('compose.status.sentNotArchived', { reason: outcome.reason }), startedAt })
+            return
+          }
+          if (outcome.kind === 'archived') reports.current.onArchived?.(outcome.memberKeys)
+          if (warned) return
+          if (outcome.kind === 'skipped') {
+            notify({ tone: 'success', text: t('compose.status.sent'), startedAt })
+            return
+          }
+          const { moved } = outcome
+          const undoArchive = reports.current.onArchiveUndone
+          notify({
+            tone: 'neutral',
+            text: t('compose.status.sentAndArchived'),
+            startedAt,
+            duration: undoSeconds * 1000,
+            action:
+              moved === null
+                ? undefined
+                : {
+                    label: t('notices.undo'),
+                    onAction: async () => {
+                      const undoStartedAt = Date.now()
+                      try {
+                        const notBack = await unarchiveAfterSend(conversation.accountId, conversation.folder, moved)
+                        undoArchive?.()
+                        if (notBack > 0) {
+                          notify({ tone: 'danger', text: t('list.notices.notRestored', { count: notBack }), startedAt: undoStartedAt })
+                        }
+                      } catch (err) {
+                        notify({ tone: 'danger', text: describeActionError(err), startedAt: undoStartedAt })
+                      }
+                    },
+                  },
+          })
+        })
       }
       onClose()
     } else if (error !== null) {
       reportFailure(error, startedAt)
     }
-  }, [status, result, error, notify, onClose, reportFailure, t])
+  }, [status, result, error, notify, onClose, reportFailure, t, initialValues, undoSeconds])
 
   // A schedule's outcome, reported once as a send's is. Compose has closed by the time its Undo
   // runs: that takes the message out of the schedule, back to Drafts, and opens it again.
@@ -556,13 +616,27 @@ export function ComposeView({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    // Send and archive submits the form too; any other submit is a plain Send.
+    archiveOnSent.current = archiveRequested.current
+    archiveRequested.current = false
     sendStartedAt.current = Date.now()
     scheduling.reset()
     await deliver(send)
   }
 
+  /** Send and archive: Send through the form (so its checks apply), marked to archive once sent. */
+  function handleSendAndArchive() {
+    const formElement = document.getElementById(formId)
+    if (!(formElement instanceof HTMLFormElement)) return
+    archiveRequested.current = true
+    formElement.requestSubmit()
+    // A submit the form's own checks stopped never reached `handleSubmit`.
+    archiveRequested.current = false
+  }
+
   /** Send's path with a time: the same message waits in Scheduled until `sendAt`. */
   async function handleSchedule(sendAt: Date) {
+    archiveOnSent.current = false
     sendStartedAt.current = Date.now()
     reset()
     await deliver((message) => scheduling.schedule({ ...message, sendAt }))
@@ -615,7 +689,7 @@ export function ComposeView({
         const name = `picture-${hashText(src)}`
         part = {
           file: new File([dataUrlBytes(src)], `${name}.${match[2] === 'jpeg' ? 'jpg' : match[2]}`, { type: match[1] }),
-          contentId: `${name}@imapio`,
+          contentId: `${name}@eigenpost`,
         }
         pictureParts.current.set(src, part)
       }
@@ -760,6 +834,7 @@ export function ComposeView({
             disabled={sending || fullySent || scheduled}
             scheduleUnavailable={scheduleUnavailable}
             onSchedule={(sendAt) => void handleSchedule(sendAt)}
+            onSendAndArchive={initialValues?.conversation ? handleSendAndArchive : undefined}
           />
         </div>
       </div>
@@ -782,10 +857,16 @@ export function ComposeView({
             className="flex h-full flex-col gap-2"
             onSubmit={handleSubmit}
             onKeyDown={(event) => {
-              // Ctrl/⌘ + Enter sends from any field.
-              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !sending) {
-                event.preventDefault()
+              // Ctrl/⌘ + Enter sends from any field; with Shift, Send and archive. Where Send and
+              // archive isn't offered, Shift does nothing rather than send without archiving.
+              if (!(event.ctrlKey || event.metaKey) || event.key !== 'Enter' || sending) return
+              event.preventDefault()
+              if (!event.shiftKey) {
                 event.currentTarget.requestSubmit()
+                return
+              }
+              if (initialValues?.conversation && scheduleUnavailable === undefined && !fullySent && !scheduled) {
+                handleSendAndArchive()
               }
             }}
           >

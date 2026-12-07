@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/pool"
 )
 
 // watch is one (account, folder) being watched.
@@ -358,6 +359,9 @@ func (w *watch) watchOn(ctx context.Context, sess *imap.Session, inbox *inboxPol
 			return true, err
 		}
 		state = next
+		if len(delta.New) > 0 && !delta.Reset {
+			w.muteNew(ctx, state.UIDValidity, slices.Min(delta.New))
+		}
 		if w.emitDelta(delta, uint32(len(state.UIDs)), woken) && inbox != nil && strings.EqualFold(w.folder, "INBOX") {
 			inbox.pollNow()
 		}
@@ -395,4 +399,34 @@ func (w *watch) emitDelta(d imap.FolderDelta, exists uint32, woken bool) bool {
 		changed = true
 	}
 	return changed
+}
+
+// muteCheckTimeout bounds the mute check of a watch's new mail, so a
+// slow server delays the "new" event by at most this much.
+const muteCheckTimeout = 15 * time.Second
+
+// muteNew mutes the new mail from fromUID up that replies to a muted
+// conversation, before "new" is sent, so the screen shows it already read.
+// It runs on a session of its own: the watch's session must stay on its
+// folder. A failure is logged and the mail shows as it came.
+func (w *watch) muteNew(parent context.Context, uidValidity, fromUID uint32) {
+	h := w.h
+	ctx, cancel := context.WithTimeout(parent, muteCheckTimeout)
+	defer cancel()
+	userID, cfg := w.config()
+	lease, err := h.pool.Lease(ctx, userID, cfg)
+	if err != nil {
+		if parent.Err() == nil {
+			h.logger.Debug("live: watch: no session for the mute check", "accountID", w.accountID, "error", err)
+		}
+		return
+	}
+	defer func() {
+		if cerr := lease.Close(ctx); cerr != nil {
+			h.logger.Debug("live: watch: release session", "accountID", w.accountID, "error", cerr)
+		}
+	}()
+	if _, err := h.muter.Check(ctx, lease, w.accountID, w.folder, uidValidity, fromUID); err != nil && parent.Err() == nil {
+		h.logger.Debug("live: watch: mute check failed", "accountID", w.accountID, "folder", w.folder, "error", err)
+	}
 }

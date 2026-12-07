@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // fakeAuthService is a test double implementing auth.Service, used by
@@ -50,7 +50,55 @@ type fakeAuthService struct {
 	ListRecoveryActionsFunc     func(adminUserID string) ([]auth.RecoveryActionRecord, error)
 	MintAccessTokenFunc         func(user auth.User) (string, time.Time, error)
 	EndSessionsFunc             func(userID string) error
+	ListUsersFunc               func(adminUserID string) ([]auth.UserSummary, error)
+	SetAdministratorFunc        func(adminUserID, targetUserID string, administrator bool) (auth.User, error)
 	SetSignatureDefaultsFunc    func(userID, accountID string, newID, replyID *string) (auth.AccountSummary, error)
+	// NoPassword makes HasPassword answer false, as for a provider user.
+	NoPassword               bool
+	ProviderSignInFunc       func(p auth.ProviderLogin) (auth.LoginResult, error)
+	AddProviderAccountFunc   func(userID string, p auth.ProviderLogin) (auth.AccountSummary, error)
+	RenewProviderAccountFunc func(userID, accountID string, p auth.ProviderLogin, switching bool) (auth.AccountSummary, error)
+	ListSignInsFunc          func(userID, currentSession string) ([]auth.SignIn, error)
+	EndOtherSessionsFunc     func(userID, keepSession string) (int, error)
+}
+
+func (f *fakeAuthService) ListSignIns(ctx context.Context, userID, currentSession string) ([]auth.SignIn, error) {
+	if f.ListSignInsFunc != nil {
+		return f.ListSignInsFunc(userID, currentSession)
+	}
+	panic("fakeAuthService: ListSignInsFunc not set")
+}
+
+func (f *fakeAuthService) EndOtherSessions(ctx context.Context, userID, keepSession string) (int, error) {
+	if f.EndOtherSessionsFunc != nil {
+		return f.EndOtherSessionsFunc(userID, keepSession)
+	}
+	panic("fakeAuthService: EndOtherSessionsFunc not set")
+}
+
+func (f *fakeAuthService) HasPassword(ctx context.Context, userID string) (bool, error) {
+	return !f.NoPassword, nil
+}
+
+func (f *fakeAuthService) ProviderSignIn(ctx context.Context, p auth.ProviderLogin) (auth.LoginResult, error) {
+	if f.ProviderSignInFunc != nil {
+		return f.ProviderSignInFunc(p)
+	}
+	panic("fakeAuthService: ProviderSignInFunc not set")
+}
+
+func (f *fakeAuthService) AddProviderAccount(ctx context.Context, userID string, p auth.ProviderLogin) (auth.AccountSummary, error) {
+	if f.AddProviderAccountFunc != nil {
+		return f.AddProviderAccountFunc(userID, p)
+	}
+	panic("fakeAuthService: AddProviderAccountFunc not set")
+}
+
+func (f *fakeAuthService) RenewProviderAccount(ctx context.Context, userID, accountID string, p auth.ProviderLogin, switching bool) (auth.AccountSummary, error) {
+	if f.RenewProviderAccountFunc != nil {
+		return f.RenewProviderAccountFunc(userID, accountID, p, switching)
+	}
+	panic("fakeAuthService: RenewProviderAccountFunc not set")
 }
 
 func (f *fakeAuthService) Login(ctx context.Context, req auth.LoginRequest) (auth.LoginResult, error) {
@@ -191,6 +239,18 @@ func (f *fakeAuthService) InvitationsAvailable(ctx context.Context, by auth.Invi
 	panic("fakeAuthService: InvitationsAvailable not set")
 }
 
+func (f *fakeAuthService) RequireAdministrator(ctx context.Context, userID string) error {
+	panic("fakeAuthService: RequireAdministrator not set")
+}
+
+func (f *fakeAuthService) TestSystemMail(ctx context.Context, adminID string, mailer auth.SystemMailer) error {
+	panic("fakeAuthService: TestSystemMail not set")
+}
+
+func (f *fakeAuthService) LastAdministratorMailbox(ctx context.Context, adminUserID, address string) (bool, error) {
+	panic("fakeAuthService: LastAdministratorMailbox not set")
+}
+
 func (f *fakeAuthService) CreateInvitation(ctx context.Context, by auth.Inviter, address, recoveryAddress string) (auth.Invitation, error) {
 	panic("fakeAuthService: CreateInvitation not set")
 }
@@ -205,6 +265,14 @@ func (f *fakeAuthService) ResendInvitation(ctx context.Context, by auth.Inviter,
 
 func (f *fakeAuthService) CancelInvitation(ctx context.Context, by auth.Inviter, id string) error {
 	panic("fakeAuthService: CancelInvitation not set")
+}
+
+func (f *fakeAuthService) BeginHandoff(ctx context.Context, userID string) (string, error) {
+	panic("fakeAuthService: BeginHandoff not expected")
+}
+
+func (f *fakeAuthService) RedeemHandoff(ctx context.Context, token string, _ netip.Addr) (auth.LoginResult, error) {
+	panic("fakeAuthService: RedeemHandoff not expected")
 }
 
 func (f *fakeAuthService) AcceptInvitation(ctx context.Context, token, password string, _ netip.Addr) (auth.LoginResult, error) {
@@ -282,6 +350,20 @@ func (f *fakeAuthService) EndSessions(ctx context.Context, userID string) error 
 		return f.EndSessionsFunc(userID)
 	}
 	panic("fakeAuthService: EndSessionsFunc not set")
+}
+
+func (f *fakeAuthService) ListUsers(ctx context.Context, adminUserID string) ([]auth.UserSummary, error) {
+	if f.ListUsersFunc != nil {
+		return f.ListUsersFunc(adminUserID)
+	}
+	panic("fakeAuthService: ListUsersFunc not set")
+}
+
+func (f *fakeAuthService) SetAdministrator(ctx context.Context, adminUserID, targetUserID string, administrator bool) (auth.User, error) {
+	if f.SetAdministratorFunc != nil {
+		return f.SetAdministratorFunc(adminUserID, targetUserID, administrator)
+	}
+	panic("fakeAuthService: SetAdministratorFunc not set")
 }
 
 var _ auth.Service = (*fakeAuthService)(nil)

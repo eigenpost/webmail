@@ -1,4 +1,5 @@
-// Compares every language's phrase files with English.
+// Compares every language's phrase files with English: the webmail's and the shared ones in
+// packages/i18n, one language's area read as one even when split between the two.
 //
 // Fails on what would break or mislead at run time: keys English doesn't have,
 // placeholders that differ from English, plural forms the language never uses,
@@ -25,36 +26,45 @@ interface Report {
   missing: string[];
 }
 
-const localesDir = fileURLToPath(new URL("../src/i18n/locales/", import.meta.url));
+const localesDirs = [
+  fileURLToPath(new URL("../src/i18n/locales/", import.meta.url)),
+  fileURLToPath(new URL("../../packages/i18n/locales/", import.meta.url)),
+  // The admin app's own phrases, in the same languages.
+  fileURLToPath(new URL("../../admin/src/i18n/locales/", import.meta.url)),
+];
 const complete = process.argv.includes("--complete");
 
 function readLanguage(code: string, errors: string[]): Language {
   const language: Language = new Map();
-  const dir = join(localesDir, code);
-  for (const file of readdirSync(dir).sort()) {
-    if (!file.endsWith(".json")) continue;
-    const area = file.slice(0, -".json".length);
-    const where = `${code}/${file}`;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(readFileSync(join(dir, file), "utf8"));
-    } catch (err) {
-      errors.push(`${where}: not valid JSON (${err instanceof Error ? err.message : String(err)})`);
-      continue;
-    }
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      errors.push(`${where}: must be one object of flat keys`);
-      continue;
-    }
-    const phrases: Phrases = new Map();
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value !== "string") {
-        errors.push(`${where}: ${key} is not a string`);
+  for (const localesDir of localesDirs) {
+    const dir = join(localesDir, code);
+    if (!existsSync(dir)) continue;
+    for (const file of readdirSync(dir).sort()) {
+      if (!file.endsWith(".json")) continue;
+      const area = file.slice(0, -".json".length);
+      const where = `${code}/${file}`;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(readFileSync(join(dir, file), "utf8"));
+      } catch (err) {
+        errors.push(`${where}: not valid JSON (${err instanceof Error ? err.message : String(err)})`);
         continue;
       }
-      phrases.set(key, value);
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        errors.push(`${where}: must be one object of flat keys`);
+        continue;
+      }
+      const phrases: Phrases = language.get(area) ?? new Map();
+      for (const [key, value] of Object.entries(parsed)) {
+        if (typeof value !== "string") {
+          errors.push(`${where}: ${key} is not a string`);
+          continue;
+        }
+        if (phrases.has(key)) errors.push(`${where}: ${key} is in both the webmail's and the shared files`);
+        phrases.set(key, value);
+      }
+      language.set(area, phrases);
     }
-    language.set(area, phrases);
   }
   return language;
 }
@@ -179,17 +189,23 @@ function compareWithSource(code: string, language: Language, source: Language, r
 }
 
 function main(): number {
-  if (!existsSync(localesDir)) {
-    console.error(`no locales folder at ${localesDir}`);
-    return 1;
+  for (const localesDir of localesDirs) {
+    if (!existsSync(localesDir)) {
+      console.error(`no locales folder at ${localesDir}`);
+      return 1;
+    }
+    if (!existsSync(join(localesDir, SOURCE))) {
+      console.error(`no ${SOURCE} folder in ${localesDir}`);
+      return 1;
+    }
   }
-  const codes = readdirSync(localesDir)
-    .filter((name) => statSync(join(localesDir, name)).isDirectory())
-    .sort();
-  if (!codes.includes(SOURCE)) {
-    console.error(`no ${SOURCE} folder in ${localesDir}`);
-    return 1;
-  }
+  const codes = [
+    ...new Set(
+      localesDirs.flatMap((localesDir) =>
+        readdirSync(localesDir).filter((name) => statSync(join(localesDir, name)).isDirectory()),
+      ),
+    ),
+  ].sort();
 
   const sourceReport: Report = { errors: [], missing: [] };
   const source = readLanguage(SOURCE, sourceReport.errors);

@@ -12,7 +12,7 @@ import (
 )
 
 // Rule is one filter: when its conditions match (all of them, or any),
-// its actions run. The rules' JSON on the block's header is what Imapio
+// its actions run. The rules' JSON on the block's header is what Eigenpost
 // reads back; the Sieve under it is generated from them on every save.
 type Rule struct {
 	ID         string      `json:"id"`
@@ -414,7 +414,7 @@ func (g generator) action(a Action) []string {
 
 // ReadRules reads the rules from the block's header in script. ok is false
 // when there is no block, or its header can't be read: hand edits elsewhere
-// never change what Imapio reads.
+// never change what Eigenpost reads.
 func ReadRules(script string) ([]Rule, bool) {
 	start, end, ok := findBlock(script, blockRules)
 	if !ok {
@@ -431,7 +431,7 @@ func ReadRules(script string) ([]Rule, bool) {
 }
 
 // InsertRules puts block into script, replacing the rules block where it is
-// or adding it after the auto-reply, and makes Imapio's require line name
+// or adding it after the auto-reply, and makes Eigenpost's require line name
 // require. Every other byte of script stays as it was.
 func InsertRules(script, block string, require []string) string {
 	out, ok := replaceBlock(script, blockRules, block)

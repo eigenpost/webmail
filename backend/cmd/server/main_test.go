@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
-	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
 )
 
 // testTokens is an access-token signer with a fresh test-only key.
@@ -122,7 +122,7 @@ func TestResolvers_WithoutOwnershipCheck(t *testing.T) {
 	if _, err := sieveConfigResolver(keyring, directDial, sieveSources{})(context.Background(), "acct1"); err == nil {
 		t.Error("Sieve resolver without a request account: want an error")
 	}
-	if _, err := smtpConfigResolver(keyring, directDial)(context.Background(), "acct1"); err == nil {
+	if _, err := smtpConfigResolver(mailCredentials{keyring: keyring}, directDial)(context.Background(), "acct1"); err == nil {
 		t.Error("SMTP resolver without a request account: want an error")
 	}
 
@@ -227,7 +227,7 @@ func TestLiveWatchResolver_ReadsCurrentCredentials(t *testing.T) {
 			IMAPSecretEncrypted: stored,
 		}, nil
 	}
-	resolve := liveWatchResolver(lookup, keyring, directDial)
+	resolve := liveWatchResolver(lookup, mailCredentials{keyring: keyring}, directDial)
 
 	cfg, err := resolve(context.Background(), "user-a", "acct1")
 	if err != nil {

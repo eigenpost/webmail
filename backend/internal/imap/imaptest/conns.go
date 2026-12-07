@@ -120,6 +120,14 @@ func (s *Server) SetPassword(password string) {
 	s.password = password
 }
 
+// SetToken makes AUTHENTICATE XOAUTH2 accept only token from now on; ""
+// refuses every token. Sessions already signed in stay open.
+func (s *Server) SetToken(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.token = token
+}
+
 // Logins returns how many LOGIN and AUTHENTICATE commands were received.
 func (s *Server) Logins() int {
 	n := 0

@@ -33,9 +33,11 @@ type fakeStore struct {
 	signatures    []fakeSignature                 // oldest first
 	recovery      map[string]string               // user ID -> confirmed address
 	links         map[string]AccountLink          // by token
+	handoffs      map[string]Handoff              // by token hash
 	nextLink      int
 	passwordAt    map[string]time.Time
 	assistants    fakeAssistantData
+	signIns       []SignIn // oldest first
 }
 
 type fakeSignature struct {
@@ -59,6 +61,7 @@ func newFakeStore() *fakeStore {
 		prefs:         make(map[string]fakePreferences),
 		recovery:      make(map[string]string),
 		links:         make(map[string]AccountLink),
+		handoffs:      make(map[string]Handoff),
 	}
 }
 
@@ -228,6 +231,9 @@ func (f *fakeStore) createUser(ctx context.Context, account MailAccount, signInA
 	if account.CredentialStatus == "" {
 		account.CredentialStatus = CredentialStatusOK
 	}
+	if account.SignInKind == "" {
+		account.SignInKind = SignInPassword
+	}
 
 	user := User{
 		ID:               userID,
@@ -370,6 +376,9 @@ func (f *fakeStore) InsertMailAccount(ctx context.Context, account MailAccount) 
 	account.IsPrimary = false
 	if account.CredentialStatus == "" {
 		account.CredentialStatus = CredentialStatusOK
+	}
+	if account.SignInKind == "" {
+		account.SignInKind = SignInPassword
 	}
 	f.mailAccounts[account.ID] = account
 	return account, nil
@@ -559,6 +568,80 @@ func (f *fakeStore) SetMailAccountCredentialStatus(ctx context.Context, ownerUse
 	return nil
 }
 
+func (f *fakeStore) SetProviderGrant(ctx context.Context, ownerUserID string, accountID string, grant []byte, renewedAt time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || !existing.IsProvider() {
+		return fmt.Errorf("auth: fakeStore: provider account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.ProviderGrantEncrypted = append([]byte(nil), grant...)
+	existing.ProviderGrantRenewedAt = &renewedAt
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SwitchMailAccountToProvider(ctx context.Context, ownerUserID string, accountID string, account MailAccount, renewedAt time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || existing.IsProvider() {
+		return fmt.Errorf("auth: fakeStore: password account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.SignInKind = account.SignInKind
+	existing.ProviderGrantEncrypted = append([]byte(nil), account.ProviderGrantEncrypted...)
+	existing.ProviderGrantRenewedAt = &renewedAt
+	existing.IMAPHost, existing.IMAPPort, existing.IMAPTLSMode, existing.IMAPUsername = account.IMAPHost, account.IMAPPort, account.IMAPTLSMode, account.IMAPUsername
+	existing.IMAPSecretEncrypted = nil
+	existing.SMTPHost, existing.SMTPPort, existing.SMTPTLSMode, existing.SMTPUsername = account.SMTPHost, account.SMTPPort, account.SMTPTLSMode, account.SMTPUsername
+	existing.SMTPSecretEncrypted = nil
+	existing.SieveHost, existing.SievePort, existing.SieveTLSMode, existing.SieveUsername, existing.SieveSecretEncrypted = nil, nil, nil, nil, nil
+	existing.ProviderScopes = account.ProviderScopes
+	existing.CredentialStatus = CredentialStatusOK
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SetProviderScopes(ctx context.Context, ownerUserID string, accountID string, scopes string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || !existing.IsProvider() {
+		return fmt.Errorf("auth: fakeStore: provider account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.ProviderScopes = scopes
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SetProviderGrantRenewedAt(ctx context.Context, ownerUserID string, accountID string, renewedAt time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || !existing.IsProvider() {
+		return fmt.Errorf("auth: fakeStore: provider account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.ProviderGrantRenewedAt = &renewedAt
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
 func (f *fakeStore) GetTwoFactorCredential(ctx context.Context, userID string) (TwoFactorCredential, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return TwoFactorCredential{}, false, err
@@ -678,15 +761,102 @@ func (f *fakeStore) DeleteSession(ctx context.Context, token string) error {
 	return nil
 }
 
-func (f *fakeStore) DeleteOtherSessions(ctx context.Context, userID, keep string) error {
+func (f *fakeStore) CreateHandoff(ctx context.Context, tokenHash string, h Handoff, now time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for k, old := range f.handoffs {
+		if !old.ExpiresAt.After(now) {
+			delete(f.handoffs, k)
+		}
+	}
+	f.handoffs[tokenHash] = h
+	return nil
+}
+
+func (f *fakeStore) UseHandoff(ctx context.Context, tokenHash string) (Handoff, error) {
+	if err := ctx.Err(); err != nil {
+		return Handoff{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h, ok := f.handoffs[tokenHash]
+	if !ok {
+		return Handoff{}, ErrLinkInvalid
+	}
+	delete(f.handoffs, tokenHash)
+	return h, nil
+}
+
+func (f *fakeStore) DeleteOtherSessions(ctx context.Context, userID, keep string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
 	for token, session := range f.sessions {
 		if session.UserID == userID && token != keep {
 			delete(f.sessions, token)
+			n++
 		}
 	}
+	return n, nil
+}
+
+func (f *fakeStore) RecordSignIn(ctx context.Context, in SignIn) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.signIns = append(f.signIns, in)
 	return nil
+}
+
+func (f *fakeStore) ListSignIns(ctx context.Context, userID, currentSession string, since time.Time, limit int) ([]SignIn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []SignIn{}
+	for i := len(f.signIns) - 1; i >= 0 && len(out) < limit; i-- {
+		in := f.signIns[i]
+		if in.UserID != userID || in.At.Before(since) {
+			continue
+		}
+		in.Current = currentSession != "" && in.SessionToken == currentSession
+		in.SessionToken = ""
+		out = append(out, in)
+	}
+	return out, nil
+}
+
+func (f *fakeStore) PruneSignIns(ctx context.Context, cutoff time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	kept := f.signIns[:0]
+	for _, in := range f.signIns {
+		if !in.At.Before(cutoff) {
+			kept = append(kept, in)
+		}
+	}
+	n := int64(len(f.signIns) - len(kept))
+	f.signIns = kept
+	return n, nil
+}
+
+// signInsOf returns userID's recorded sign-ins, oldest first.
+func (f *fakeStore) signInsOf(userID string) []SignIn {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []SignIn
+	for _, in := range f.signIns {
+		if in.UserID == userID {
+			out = append(out, in)
+		}
+	}
+	return out
 }
 
 func (f *fakeStore) DeleteSessionsForUser(ctx context.Context, userID string) error {
@@ -724,6 +894,66 @@ func (f *fakeStore) ListRecoveryActionRecords(ctx context.Context) ([]RecoveryAc
 	defer f.mu.Unlock()
 
 	return append([]RecoveryActionRecord(nil), f.recoveryLog...), nil
+}
+
+func (f *fakeStore) CountAdministrators(ctx context.Context) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, u := range f.users {
+		if u.IsAdministrator {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeStore) ListUsers(ctx context.Context) ([]UserSummary, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []UserSummary
+	for _, u := range f.users {
+		u = f.withPrimary(u)
+		address := u.PrimaryIMAPUsername
+		if u.SignInAddress != nil {
+			address = *u.SignInAddress
+		}
+		cred, ok := f.twoFactor[u.ID]
+		out = append(out, UserSummary{ID: u.ID, Address: address, IsAdministrator: u.IsAdministrator, TwoFactor: ok && len(cred.TOTPSecretEncrypted) > 0, CreatedAt: u.CreatedAt})
+	}
+	return out, nil
+}
+
+func (f *fakeStore) SetAdministrator(ctx context.Context, userID string, administrator bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u, ok := f.users[userID]
+	if !ok {
+		return fmt.Errorf("auth: fakeStore: %w", ErrUserNotFound)
+	}
+	if !administrator {
+		others := 0
+		for id, o := range f.users {
+			if id != userID && o.IsAdministrator {
+				others++
+			}
+		}
+		if others == 0 {
+			return ErrLastAdministrator
+		}
+	}
+	u.IsAdministrator = administrator
+	f.users[userID] = u
+	return nil
 }
 
 func (f *fakeStore) PromoteAdministratorByAddress(ctx context.Context, address string) (bool, error) {

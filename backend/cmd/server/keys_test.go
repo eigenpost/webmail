@@ -8,17 +8,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/push"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/push"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
 )
 
-// withMasterKey sets IMAPIO_MASTER_KEY to a fresh test-only key and returns it.
+// withMasterKey sets EIGENPOST_MASTER_KEY to a fresh test-only key and returns it.
 func withMasterKey(t *testing.T) []byte {
 	t.Helper()
 	master := secretstest.MasterKey(t)
-	t.Setenv("IMAPIO_MASTER_KEY", base64.StdEncoding.EncodeToString(master))
+	t.Setenv("EIGENPOST_MASTER_KEY", base64.StdEncoding.EncodeToString(master))
 	return master
 }
 
@@ -83,7 +83,7 @@ func TestKeysInit(t *testing.T) {
 }
 
 func TestKeysInitNeedsMasterKey(t *testing.T) {
-	t.Setenv("IMAPIO_MASTER_KEY", "")
+	t.Setenv("EIGENPOST_MASTER_KEY", "")
 	path := filepath.Join(t.TempDir(), "keyset.json")
 	var stdout, stderr bytes.Buffer
 	if code := runKeysCommand([]string{"init", "--out", path}, &stdout, &stderr); code != 1 {
@@ -166,9 +166,14 @@ func TestSealedColumnsCoverEverySecret(t *testing.T) {
 		"mail_accounts.imap_secret_encrypted":             true,
 		"mail_accounts.smtp_secret_encrypted":             true,
 		"mail_accounts.sieve_secret_encrypted":            true,
+		"mail_accounts.provider_grant_encrypted":          true,
 		"two_factor_credentials.totp_secret_encrypted":    true,
 		"two_factor_credentials.pending_secret_encrypted": true,
 		"push_keys.private_key_encrypted":                 true,
+		"provider_settings.secret_sealed":                 true,
+		"operator_settings.sealed":                        true,
+		"import_mailboxes.password_sealed":                true,
+		"calendar_links.password_encrypted":               true,
 	}
 	cols := sealedColumns()
 	if len(cols) != len(want) {

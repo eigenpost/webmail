@@ -52,15 +52,22 @@ jobs:
         with:
           # The pnpm version is the frontend's packageManager; the root has no package.json.
           package_json_file: frontend/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm --filter frontend exec tsc -b
+      - name: Typecheck shared packages
+        run: pnpm --filter frontend typecheck:packages
       - name: Lint
         run: pnpm --filter frontend lint
+      - name: Admin app
+        run: |
+          pnpm --filter admin exec tsc -b
+          pnpm --filter admin lint
+          pnpm --filter admin exec vitest run
       - name: Translations complete
         working-directory: frontend
         run: node scripts/i18n-check.ts --complete
@@ -72,6 +79,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The test mail server is Eigenpost's mox build (Sieve, ManageSieve, SORT, CalDAV), at the commit the tests were
+      # written against.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/mox
+          ref: ea1f872bd8eabbece9aca557c0f24d82650e4fb0
+          path: mox-src
+      - name: Build Eigenpost's mox
+        run: make mox-image MOX_SRC=mox-src
       # The tests run in a container on the test stack's own network, as `make test-integration` does.
       - name: Test
         run: make test-integration
@@ -87,7 +103,7 @@ jobs:
           context: .
           file: docker/backend.Dockerfile
           load: true
-          tags: imapio-webmail:check
+          tags: eigenpost-webmail:check
           cache-from: type=gha
       - name: Run
-        run: docker/image-smoke.sh imapio-webmail:check
+        run: docker/image-smoke.sh eigenpost-webmail:check

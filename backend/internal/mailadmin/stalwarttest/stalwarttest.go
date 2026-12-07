@@ -35,9 +35,9 @@ type Server struct {
 // Start returns the test server, skipping the test if there is none.
 func Start(t *testing.T) *Server {
 	t.Helper()
-	host, file := os.Getenv("IMAPIO_TEST_STALWART_HOST"), os.Getenv("IMAPIO_TEST_STALWART_ADMIN_FILE")
+	host, file := os.Getenv("EIGENPOST_TEST_STALWART_HOST"), os.Getenv("EIGENPOST_TEST_STALWART_ADMIN_FILE")
 	if host == "" || file == "" {
-		t.Skip("IMAPIO_TEST_STALWART_HOST and IMAPIO_TEST_STALWART_ADMIN_FILE not set")
+		t.Skip("EIGENPOST_TEST_STALWART_HOST and EIGENPOST_TEST_STALWART_ADMIN_FILE not set")
 	}
 	secret, err := os.ReadFile(file)
 	if err != nil {
@@ -136,7 +136,7 @@ func (s *Server) call(t *testing.T, method string, params any) json.RawMessage {
 }
 
 // CreateKey creates a non-administrator account holding permissions, and an
-// API key on it that inherits them, as an operator would for Imapio.
+// API key on it that inherits them, as an operator would for Eigenpost.
 func (s *Server) CreateKey(t *testing.T, permissions ...string) string {
 	t.Helper()
 	_, key := s.CreateKeyAccount(t, permissions...)

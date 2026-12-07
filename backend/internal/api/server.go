@@ -20,7 +20,7 @@ const (
 	ServerIdleTimeout = 120 * time.Second
 )
 
-// Server is the HTTP server with Imapio's timeouts and a base context
+// Server is the HTTP server with Eigenpost's timeouts and a base context
 // that every request's context derives from. Shutdown cancels that base
 // context as soon as the listeners are closed, so handlers blocked on a
 // pool wait or streaming a large body see ctx.Done() and unwind instead
