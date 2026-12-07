@@ -18,8 +18,11 @@ import (
 
 // apply is shared with the app, which calls it again once it knows who signed in. It writes each
 // mode's colours under that mode's selector, and the tab shows the brand's favicon, else its app
-// icon, never the wide logo. Nulls fall back to the default look. A file rather than inline because the page's policy allows only scripts
-// from Eigenpost.
+// icon, never the wide logo. Nulls fall back to the default look. Without a brand, Eigenpost's own
+// colours apply the same way (own), so the stylesheet stays neutral and a client's brand that sets
+// only some colours never inherits Eigenpost's. Muted text and borders stand aside while high contrast
+// is on, so its stronger values show under any brand. A file rather than inline because the page's
+// policy allows only scripts from Eigenpost.
 const apply = `window.eigenpostApplyBrand=function(b){
 var id='eigenpost-brand-style',s=document.getElementById(id);
 if(s)s.remove();
@@ -29,8 +32,16 @@ return{brand:p.brand,'brand-foreground':p.foreground,'brand-text':p.text,backgro
 secondary:t.muted,muted:t.muted,accent:t.muted,ring:h,'sidebar-accent':tint,'sidebar-accent-foreground':t.foreground,selection:tint,'selection-bar':h,
 foreground:t.foreground,'card-foreground':t.foreground,'popover-foreground':t.foreground,'secondary-foreground':t.foreground,'accent-foreground':t.foreground,
 'muted-foreground':t.mutedForeground,'sidebar-foreground':t.sidebarForeground,border:t.border,'sidebar-border':t.border,input:t.input,'logo-background':t.logoBackground||f}};
-var css=b?block(':root:not(.dark)',mode(b.light,b.surfacesLight))+block('.dark.dark',mode(b.dark,b.surfaces,(b.surfacesLight||{}).logoBackground))
-+block(':root:root',{radius:b.radius}):'';
+var hc={'muted-foreground':1,border:1,'sidebar-border':1,input:1}
+var split=function(sel,o){var a={},c={}
+for(var k in o)(hc[k]?c:a)[k]=o[k]
+return block(sel,a)+block(sel+':not([data-contrast=high])',c)}
+var own={light:{brand:'#1f3d34',foreground:'#ffffff'},
+surfacesLight:{background:'#f7f5f0',card:'#fcfbf8',sidebar:'#efebe3',muted:'#ece8df',highlight:'#e4572e',foreground:'#18231f',mutedForeground:'#56615c',sidebarForeground:'#2a332f',border:'#e0dbd0',input:'#d9d3c7'},
+surfaces:{background:'#141514',card:'#1b1d1c',sidebar:'#111211',muted:'#232625',highlight:'#ff6b42',foreground:'#eceae5',mutedForeground:'#9c9f9b',sidebarForeground:'#c9cbc7',border:'#2a2d2b',input:'#333634'}}
+var c=b||own
+var css=split(':root:not(.dark)',mode(c.light,c.surfacesLight))+split('.dark.dark',mode(c.dark,c.surfaces,(c.surfacesLight||{}).logoBackground))
++(b?block(':root:root',{radius:b.radius}):'');
 if(css){s=document.createElement('style');s.id=id;s.textContent=css;document.head.appendChild(s)}
 var icon=document.querySelector('link[rel="icon"]');
 if(icon){var mark=b&&(b.faviconUrl||b.iconUrl);icon.type=mark?'':'image/svg+xml';icon.href=mark||'/favicon.svg'}
@@ -98,14 +109,15 @@ var eigenpostIcons = []manifestIcon{
 
 // manifestFor is the manifest of an address with brand b, or Eigenpost's for nil.
 func manifestFor(b *config.Brand) manifest {
+	// Eigenpost's pine and paper, the light theme's accent and background.
 	m := manifest{
 		ID:               "/",
 		Name:             "Eigenpost",
 		StartURL:         "/mail",
 		Scope:            "/",
 		Display:          "standalone",
-		ThemeColor:       "#000000",
-		BackgroundColor:  "#ffffff",
+		ThemeColor:       "#1F3D34",
+		BackgroundColor:  "#F7F5F0",
 		Icons:            eigenpostIcons,
 		ProtocolHandlers: []protocolHandler{{Protocol: "mailto", URL: "/compose?mailto=%s"}},
 	}

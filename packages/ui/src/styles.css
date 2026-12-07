@@ -185,12 +185,12 @@
 }
 
 /* High contrast: `data-contrast` on <html>. Darker secondary text and borders
-   that reach 3:1 against the surfaces they sit on. */
+   that reach 3:1 against the surfaces they sit on, Eigenpost's warmer ones included. */
 :root[data-contrast=high] {
     --muted-foreground: oklch(0.42 0 0);
-    --border: oklch(0.62 0 0);
-    --input: oklch(0.62 0 0);
-    --sidebar-border: oklch(0.62 0 0);
+    --border: oklch(0.6 0 0);
+    --input: oklch(0.6 0 0);
+    --sidebar-border: oklch(0.6 0 0);
     --scroll-thumb: oklch(0.58 0 0);
     --scroll-thumb-hover: oklch(0.45 0 0);
 }
