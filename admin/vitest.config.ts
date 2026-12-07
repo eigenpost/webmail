@@ -15,9 +15,6 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    // Worker threads start and tear down cheaper than the default child processes, as in the
-    // webmail's config.
-    pool: 'threads',
     passWithNoTests: true,
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./src/test-setup.ts'],

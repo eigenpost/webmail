@@ -15,9 +15,6 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    // Worker threads start and tear down cheaper than the default child processes; measured over
-    // full runs, the suite finishes about a tenth sooner.
-    pool: 'threads',
     passWithNoTests: true,
     // The shared packages' tests run with the webmail's, in the same setup.
     include: ['src/**/*.test.{ts,tsx}', '../packages/*/src/**/*.test.{ts,tsx}'],
