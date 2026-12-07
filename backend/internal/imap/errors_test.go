@@ -8,6 +8,7 @@ import (
 )
 
 func TestSentinelErrorsWrapping(t *testing.T) {
+	t.Parallel()
 	underlying := io.EOF
 
 	tests := []struct {
@@ -55,6 +56,7 @@ func TestSentinelErrorsWrapping(t *testing.T) {
 }
 
 func TestErrReauthRequiredCustomUnderlying(t *testing.T) {
+	t.Parallel()
 	custom := errors.New("NO [AUTHENTICATIONFAILED] invalid credentials")
 	err := &ErrReauthRequired{Err: custom}
 	wrapped := fmt.Errorf("session.Connect: %w", err)
@@ -73,6 +75,7 @@ func TestErrReauthRequiredCustomUnderlying(t *testing.T) {
 }
 
 func TestErrUnavailableCustomUnderlying(t *testing.T) {
+	t.Parallel()
 	custom := errors.New("dial tcp: connection refused")
 	err := &ErrUnavailable{Err: custom}
 	wrapped := fmt.Errorf("session.Connect: %w", err)
@@ -91,6 +94,7 @@ func TestErrUnavailableCustomUnderlying(t *testing.T) {
 }
 
 func TestErrUnsupportedCapability(t *testing.T) {
+	t.Parallel()
 	err := &ErrUnsupported{Capability: "CONDSTORE"}
 	wrapped := fmt.Errorf("session.Sync: %w", err)
 
@@ -108,6 +112,7 @@ func TestErrUnsupportedCapability(t *testing.T) {
 }
 
 func TestErrorsAreDistinguishable(t *testing.T) {
+	t.Parallel()
 	reauthErr := fmt.Errorf("op: %w", &ErrReauthRequired{Err: errors.New("no")})
 	unavailableErr := fmt.Errorf("op: %w", &ErrUnavailable{Err: errors.New("dial failed")})
 	unsupportedErr := fmt.Errorf("op: %w", &ErrUnsupported{Capability: "CONDSTORE"})

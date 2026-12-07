@@ -380,6 +380,7 @@ func inbox(messages ...imaptest.Message) []imaptest.Folder {
 }
 
 func TestToolsList_ReadConnectionHasTheFiveReadTools(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, inbox())
 	s := f.client(readSecret)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -400,6 +401,7 @@ func TestToolsList_ReadConnectionHasTheFiveReadTools(t *testing.T) {
 }
 
 func TestListAccounts_OnlyGranted(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, inbox())
 	var out struct {
 		Accounts []accountOut `json:"accounts"`
@@ -412,6 +414,7 @@ func TestListAccounts_OnlyGranted(t *testing.T) {
 }
 
 func TestListFolders_RolesAndCounts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, inbox(msg(1, "Hi", "bob@example.org", false, plainBody("Hi", "hello"))))
 	var out struct {
 		Folders []folderOut `json:"folders"`
@@ -433,6 +436,7 @@ func TestListFolders_RolesAndCounts(t *testing.T) {
 // The same filters find the same messages through the tool as through the
 // app's search, with the same query.
 func TestSearchMessages_SameAsTheAppsSearch(t *testing.T) {
+	t.Parallel()
 	folders := inbox(
 		msg(1, "Old", "bob@example.org", true, plainBody("Old", "seen")),
 		msg(2, "New", "bob@example.org", false, plainBody("New", "unseen")),
@@ -517,6 +521,7 @@ func (r recordingEngine) Search(ctx context.Context, folder string, q imap.Searc
 }
 
 func TestSearchMessages_FiltersMapToTheAppsOnes(t *testing.T) {
+	t.Parallel()
 	larger := 5
 	q, bad := buildSearch(searchInput{Folder: "all", Query: "invoice", Filters: &filtersInput{
 		Flagged: true, Attachments: true, From: "alice", To: "bob", After: "2026-11-20", Before: "2026-11-27", LargerThan: &larger,
@@ -550,6 +555,7 @@ func TestSearchMessages_FiltersMapToTheAppsOnes(t *testing.T) {
 }
 
 func TestSearchMessages_PagesWithNext(t *testing.T) {
+	t.Parallel()
 	var messages []imaptest.Message
 	for uid := uint32(1); uid <= 3; uid++ {
 		messages = append(messages, msg(uid, "S", "bob@example.org", false, plainBody("S", "x")))
@@ -574,6 +580,7 @@ func TestSearchMessages_PagesWithNext(t *testing.T) {
 }
 
 func TestReadMessage_TextHeadersAndAttachments(t *testing.T) {
+	t.Parallel()
 	body := "From: Bob <bob@example.org>\r\nTo: alice@example.com\r\nSubject: Report\r\nMessage-ID: <r@example.org>\r\n" +
 		"Content-Type: multipart/mixed; boundary=b\r\n\r\n" +
 		"--b\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><head><title>t</title></head><body><p>Hello <b>Alice</b></p><img src=\"https://example.net/track.png\"><script>steal()</script><p>Bye</p></body></html>\r\n" +
@@ -604,6 +611,7 @@ func TestReadMessage_TextHeadersAndAttachments(t *testing.T) {
 }
 
 func TestReadMessage_LongTextIsCut(t *testing.T) {
+	t.Parallel()
 	line := strings.Repeat("a", 999)
 	text := strings.Repeat(line+"\r\n", 300) // 300,000 characters once line ends are \n
 	f := newFixture(t, inbox(msg(1, "Long", "bob@example.org", false, plainBody("Long", text))))
@@ -615,6 +623,7 @@ func TestReadMessage_LongTextIsCut(t *testing.T) {
 }
 
 func TestTextBudget_WholeMessagesWherePossible(t *testing.T) {
+	t.Parallel()
 	b := &textBudgetLeft{left: textBudget}
 	var first, second, third messageOut
 	b.fit(&first, strings.Repeat("x", 60_000))
@@ -632,6 +641,7 @@ func TestTextBudget_WholeMessagesWherePossible(t *testing.T) {
 }
 
 func TestReadConversation_OldestFirstWithSent(t *testing.T) {
+	t.Parallel()
 	folders := inbox(
 		imaptest.Message{UID: 1, Subject: "Plan", From: []string{"bob@example.org"}, Date: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC), MessageID: "a@example.org",
 			Body: "From: bob@example.org\r\nSubject: Plan\r\nMessage-ID: <a@example.org>\r\n\r\nShall we?"},
@@ -657,6 +667,7 @@ func TestReadConversation_OldestFirstWithSent(t *testing.T) {
 }
 
 func TestRefusals(t *testing.T) {
+	t.Parallel()
 	folders := inbox(msg(1, "Hi", "bob@example.org", false, plainBody("Hi", "hello")))
 
 	t.Run("account not granted", func(t *testing.T) {
@@ -716,6 +727,7 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestRateLimit_61stCallInAMinuteIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, inbox())
 	s := f.client(readSecret)
 	for i := 0; i < 60; i++ {
@@ -740,6 +752,7 @@ func TestRateLimit_61stCallInAMinuteIsRefused(t *testing.T) {
 }
 
 func TestLimiter_DropsIdleConnections(t *testing.T) {
+	t.Parallel()
 	l := newLimiter(60)
 	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	l.allow("a", now)
@@ -753,6 +766,7 @@ func TestLimiter_DropsIdleConnections(t *testing.T) {
 // No tool reaches the mail server for an account the connection wasn't
 // granted, whatever its arguments.
 func TestUngrantedAccount_NothingReachesTheServer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, inbox(msg(1, "Hi", "bob@example.org", false, plainBody("Hi", "hello"))))
 	s := f.client(readSecret)
 	for tool, args := range map[string]map[string]any{
@@ -777,6 +791,7 @@ func TestUngrantedAccount_NothingReachesTheServer(t *testing.T) {
 }
 
 func TestUnauthorized(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, inbox())
 	for name, set := range map[string]func(*http.Request){
 		"no header":        func(*http.Request) {},
@@ -823,6 +838,7 @@ func (p *fakePruner) PruneActivity(_ context.Context, keep time.Duration) (int64
 }
 
 func TestPruneLoop_PrunesAtOnceThenOnEachTickUntilCancelled(t *testing.T) {
+	t.Parallel()
 	p := &fakePruner{calls: make(chan struct{}, 4)}
 	tick := make(chan time.Time)
 	ctx, cancel := context.WithCancel(context.Background())

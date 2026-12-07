@@ -14,6 +14,7 @@ import (
 )
 
 func TestChangePasswordAnswers(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		err        error
@@ -68,6 +69,7 @@ func TestChangePasswordAnswers(t *testing.T) {
 }
 
 func TestPasswordSupported(t *testing.T) {
+	t.Parallel()
 	handler := withTestUser(NewAccountAccessHandlers(&fakeAuthService{
 		PasswordChangeSupportedFunc: func(string) (bool, error) { return true, nil },
 	}), auth.User{ID: "u1"})
@@ -79,6 +81,7 @@ func TestPasswordSupported(t *testing.T) {
 }
 
 func TestAcceptInvitationAnswers(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		err        error
@@ -117,6 +120,7 @@ func TestAcceptInvitationAnswers(t *testing.T) {
 }
 
 func TestLoginAtTheWrongAddress(t *testing.T) {
+	t.Parallel()
 	var gotHost string
 	handler := NewAuthHandlers(&fakeAuthService{
 		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {

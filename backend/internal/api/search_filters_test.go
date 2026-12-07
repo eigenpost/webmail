@@ -31,6 +31,7 @@ func searchWithFilters(t *testing.T, query string, skipped []imap.SearchFilter) 
 func utcDay(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
 
 func TestSearch_FilterParams(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("é", 200) // characters, not bytes, are counted
 	tests := []struct {
 		name        string
@@ -66,6 +67,7 @@ func TestSearch_FilterParams(t *testing.T) {
 }
 
 func TestSearch_FilterParamErrors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		query     string
@@ -109,6 +111,7 @@ func TestSearch_FilterParamErrors(t *testing.T) {
 }
 
 func TestSearch_SkippedFilters(t *testing.T) {
+	t.Parallel()
 	rec, _ := searchWithFilters(t, "unread=1&from=Alice+Example", []imap.SearchFilter{imap.SearchFilterFrom})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())

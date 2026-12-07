@@ -11,6 +11,7 @@ import (
 // and/or removes flags on the target UID (add ["\\Seen"] to mark read,
 // remove ["\\Seen"] to mark unread).
 func TestSetFlags_AddRemove(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		initial    []string
@@ -99,6 +100,7 @@ func TestSetFlags_AddRemove(t *testing.T) {
 // prefers the server-declared SPECIAL-USE attribute over name matching
 // (the first step of the resolution order).
 func TestResolveSpecialFolder_SpecialUseAttribute(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 		{Name: "MyTrashCan", Delimiter: "/", Attributes: []string{`\HasNoChildren`, `\Trash`}, UIDValidity: 1},
@@ -140,6 +142,7 @@ func TestResolveSpecialFolder_SpecialUseAttribute(t *testing.T) {
 // plain "Trash"/"Archive" via raw IMAP CREATE with no SPECIAL-USE
 // attribute).
 func TestResolveSpecialFolder_NameFallback(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 		{Name: "trash", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
@@ -178,6 +181,7 @@ func TestResolveSpecialFolder_NameFallback(t *testing.T) {
 // ErrUnsupported when neither SPECIAL-USE nor name-fallback resolves a
 // candidate.
 func TestResolveSpecialFolder_Unresolved(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 		{Name: "Random", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
@@ -207,6 +211,7 @@ func TestResolveSpecialFolder_Unresolved(t *testing.T) {
 // TestMove_UIDMove proves Session.Move uses a single UID MOVE round trip
 // when the connected server advertises the MOVE capability.
 func TestMove_UIDMove(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -261,6 +266,7 @@ func TestMove_UIDMove(t *testing.T) {
 // COPY + STORE \Deleted + EXPUNGE when the connected server does not
 // advertise MOVE.
 func TestMove_CopyStoreExpungeFallback(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -316,6 +322,7 @@ func TestMove_CopyStoreExpungeFallback(t *testing.T) {
 // destFolder (the server's NO [TRYCREATE]) returns ErrNotFound for it, which
 // the API maps to 404 not_found, and none of the other sentinel types.
 func TestMove_DestFolderNotFound(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -461,6 +468,7 @@ func assertNeverSent(t *testing.T, srv *fakeIMAPServer, verbs ...string) {
 // the error must reach the caller (go-imap's Client.Move once pipelined
 // STORE \Deleted and EXPUNGE behind the failed COPY).
 func TestMove_NoMove_CopyRejected_SourceUntouched(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx,
@@ -485,6 +493,7 @@ func TestMove_NoMove_CopyRejected_SourceUntouched(t *testing.T) {
 // the message moves via UID COPY + UID STORE + UID EXPUNGE, and a message
 // another client already flagged \Deleted in the source folder survives.
 func TestMove_NoMove_UIDPlus_KeepsOtherDeleted(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx,
@@ -508,6 +517,7 @@ func TestMove_NoMove_UIDPlus_KeepsOtherDeleted(t *testing.T) {
 // move is refused before anything is copied or flagged (a plain EXPUNGE
 // would also remove UID 1, which another client flagged \Deleted).
 func TestMove_NoMoveNoUIDPlus_ErrUnsupported(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx,
@@ -532,6 +542,7 @@ func TestMove_NoMoveNoUIDPlus_ErrUnsupported(t *testing.T) {
 // TestMove_WithMove_SingleUIDMove: a server with MOVE gets one UID MOVE and
 // none of the fallback commands; the other \Deleted message is untouched.
 func TestMove_WithMove_SingleUIDMove(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders(moveFallbackFolders()))

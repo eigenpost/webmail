@@ -13,6 +13,7 @@ import (
 // TestMarkAllReadRoute: the folder's uidValidity and uidNext go to the engine, and
 // the UIDs it marked come back for Undo.
 func TestMarkAllReadRoute(t *testing.T) {
+	t.Parallel()
 	const path = "/api/v1/accounts/acct1/folders/Work/mark-all-read"
 
 	for name, body := range map[string]string{
@@ -69,6 +70,7 @@ func TestMarkAllReadRoute(t *testing.T) {
 
 // TestFlagsUIDsRoute: Undo of Mark all as read.
 func TestFlagsUIDsRoute(t *testing.T) {
+	t.Parallel()
 	const path = "/api/v1/accounts/acct1/folders/Work/flags-uids"
 
 	for name, body := range map[string]string{
@@ -107,6 +109,7 @@ func TestFlagsUIDsRoute(t *testing.T) {
 // TestEnsureSpecialFolderRoute: Archive, Delete and Report spam ask for their folder,
 // made when the account has none.
 func TestEnsureSpecialFolderRoute(t *testing.T) {
+	t.Parallel()
 	for role, kind := range map[string]imap.SpecialFolder{
 		"archive": imap.SpecialFolderArchive,
 		"trash":   imap.SpecialFolderTrash,
@@ -138,6 +141,7 @@ func TestEnsureSpecialFolderRoute(t *testing.T) {
 // TestBulkPermanentDeleteAction: a target outside Trash is not_in_trash, and no result
 // carries a newUid.
 func TestBulkPermanentDeleteAction(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{BulkPermanentDeleteFunc: func(targets []imap.BulkTarget) []imap.BulkResult {
 		return []imap.BulkResult{
 			{Folder: "Trash", UID: 1},

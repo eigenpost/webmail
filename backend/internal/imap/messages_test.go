@@ -14,6 +14,7 @@ import (
 // against the fake IMAP server harness (fake_server_test.go's withFolders
 // option, with per-folder fakeFolder.Messages).
 func TestListMessages_Mapping(t *testing.T) {
+	t.Parallel()
 	date := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 
 	tests := []struct {
@@ -167,6 +168,7 @@ func TestListMessages_Mapping(t *testing.T) {
 // (date, Before=4) with Limit=2 should yield UIDs {3,2} (strictly older than
 // the cursor by the tiebreak, most recent first, bounded to Limit entries).
 func TestListMessages_FetchWindowPagination(t *testing.T) {
+	t.Parallel()
 	sharedDate := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 	messages := []fakeMessage{
 		{UID: 5, Subject: "five", Date: sharedDate, Body: "five-body"},
@@ -227,6 +229,7 @@ func TestListMessages_FetchWindowPagination(t *testing.T) {
 // (date, uid) cursor must instead keep paginating by date and page through
 // all five messages with no gaps or repeats.
 func TestListMessages_FetchWindowPagination_SurvivesUIDDateMismatch(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 	messages := []fakeMessage{
 		{UID: 1, Subject: "restored-newest", Date: base.Add(4 * time.Hour), Body: "b1"},
@@ -297,6 +300,7 @@ var sortCapableFakeServerCapabilities = append(append([]string{}, defaultFakeCap
 // produces the identical paginated result the full-scan
 // path already did.
 func TestListMessages_SortPath_Pagination(t *testing.T) {
+	t.Parallel()
 	sharedDate := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 	messages := []fakeMessage{
 		{UID: 5, Subject: "five", Date: sharedDate, Body: "five-body"},
@@ -355,6 +359,7 @@ func TestListMessages_SortPath_Pagination(t *testing.T) {
 // UID, so this must keep paginating correctly through all five messages
 // with no gaps or repeats, exactly like the full-scan fallback already does.
 func TestListMessages_SortPath_SurvivesUIDDateMismatch(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 	messages := []fakeMessage{
 		{UID: 1, Subject: "restored-newest", Date: base.Add(4 * time.Hour), Body: "b1"},
@@ -426,6 +431,7 @@ func TestListMessages_SortPath_SurvivesUIDDateMismatch(t *testing.T) {
 // cursor's (date, UID) position, not error or silently return nothing, and
 // without FETCHing the whole folder.
 func TestListMessages_SortPath_FallsBackWhenCursorUIDNotFound(t *testing.T) {
+	t.Parallel()
 	sharedDate := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 	messages := []fakeMessage{
 		{UID: 5, Subject: "five", Date: sharedDate, Body: "five-body"},
@@ -493,6 +499,7 @@ func assertNoWholeFolderFetch(t *testing.T, srv *fakeIMAPServer) {
 // deleted between two page loads. The next page continues where that
 // message stood -- no gap, no repeat -- and nothing FETCHes "1:*".
 func TestListMessages_SortPath_MissingCursorResumes(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 	// Date order, newest first: 1 (restored, high date), 7, 6, 5, 4, 3, 2.
 	distinct := []fakeMessage{
@@ -570,6 +577,7 @@ func TestListMessages_SortPath_MissingCursorResumes(t *testing.T) {
 // server advertises but fails, a page FETCHes only window.Limit messages,
 // never "1:*".
 func TestListMessages_WithoutUsableSORTIsBounded(t *testing.T) {
+	t.Parallel()
 	var messages []fakeMessage
 	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 	for uid := uint32(1); uid <= 20; uid++ {
@@ -636,6 +644,7 @@ func summaryUIDs(summaries []MessageSummary) []uint32 {
 // isolation -- no IMAP server needed, since it's a pure function over an
 // already-ordered UID list.
 func TestWindowSortedUIDs(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		orderedUIDs []uint32
@@ -721,6 +730,7 @@ func TestWindowSortedUIDs(t *testing.T) {
 // serves a cached listing as current). Mirrors
 // TestListFolders_LiveRoundTripEveryCall.
 func TestListMessages_LiveRoundTripEveryCall(t *testing.T) {
+	t.Parallel()
 	initial := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -849,6 +859,7 @@ func addressSlicesEqual(a, b []Address) bool {
 // is the UID alone, and each page FETCHes only its own messages -- never
 // the whole folder, which never finished on a ~12,000-message Gmail INBOX.
 func TestListMessages_ArrivalOrderWithoutSORT(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 	var messages []fakeMessage
 	for uid := uint32(1); uid <= 7; uid++ {
@@ -898,6 +909,7 @@ func TestListMessages_ArrivalOrderWithoutSORT(t *testing.T) {
 // TestListMessages_ArrivalOrderCursorSurvivesDeletion: the UID cursor stays
 // exact even after the cursor message itself is gone.
 func TestListMessages_ArrivalOrderCursorSurvivesDeletion(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
 		Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 3,
 		Messages: []fakeMessage{{UID: 2, Body: "b"}, {UID: 5, Body: "b"}, {UID: 9, Body: "b"}},
@@ -920,6 +932,7 @@ func TestListMessages_ArrivalOrderCursorSurvivesDeletion(t *testing.T) {
 // API), never ErrUnavailable (502), on every path that selects or targets
 // one.
 func TestUnknownFolderIsNotFound(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
 		Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1,
 		Messages: []fakeMessage{{UID: 1, Subject: "hi", Body: "body"}},

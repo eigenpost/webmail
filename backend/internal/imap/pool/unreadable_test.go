@@ -13,6 +13,7 @@ import (
 // fails that one request, or is skipped by the message list, but never
 // marks the account's server as not answering: later requests go through.
 func TestHealth_UnreadableResponseKeepsAccountReachable(t *testing.T) {
+	t.Parallel()
 	var msgs []imaptest.Message
 	for uid := uint32(1); uid <= 5; uid++ {
 		m := imaptest.Message{UID: uid, From: []string{"alice@example.com"}, Subject: fmt.Sprintf("m%d", uid), Date: time.Date(2024, 3, 15, int(uid), 0, 0, 0, time.UTC), Body: "Subject: m\r\n\r\nhi\r\n"}

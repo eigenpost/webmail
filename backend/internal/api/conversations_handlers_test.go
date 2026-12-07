@@ -288,6 +288,7 @@ func seq(from, to uint32) []uint32 {
 // G together, H alone, Sent-only K absent), and A's conversation is A, C,
 // B.
 func TestConversations_ContractVectors(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -341,6 +342,7 @@ func TestConversations_ContractVectors(t *testing.T) {
 // answers HEADER.FIELDS with nothing and leaves In-Reply-To out of the
 // ENVELOPE.
 func TestConversations_GreenmailQuirk(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)), imaptest.WithGreenmailHeaderQuirk())
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -359,6 +361,7 @@ func TestConversations_GreenmailQuirk(t *testing.T) {
 // TestConversations_ReadingSent: Sent is read alone, so C is a row of one
 // and A is not a member; K has its row.
 func TestConversations_ReadingSent(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -382,6 +385,7 @@ func TestConversations_ReadingSent(t *testing.T) {
 // TestConversations_NoSentFolder: without Sent, members come from the
 // folder only and nothing is created.
 func TestConversations_NoSentFolder(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(false)))
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -398,6 +402,7 @@ func TestConversations_NoSentFolder(t *testing.T) {
 // TestConversations_FlagsFresh: flags are read with every page, so a
 // message read elsewhere shows read without its entry being fetched again.
 func TestConversations_FlagsFresh(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -417,6 +422,7 @@ func TestConversations_FlagsFresh(t *testing.T) {
 // TestConversations_Incremental: an unchanged folder is not searched or
 // fetched again; a new message is fetched alone and joins its thread.
 func TestConversations_Incremental(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -449,6 +455,7 @@ func TestConversations_Incremental(t *testing.T) {
 
 // TestConversations_Expunge: a message removed elsewhere leaves its row.
 func TestConversations_Expunge(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -469,6 +476,7 @@ func TestConversations_Expunge(t *testing.T) {
 // TestConversations_UIDValidityRebuild: a recreated folder is indexed
 // again from scratch; a cursor from before answers 409.
 func TestConversations_UIDValidityRebuild(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -500,6 +508,7 @@ func TestConversations_UIDValidityRebuild(t *testing.T) {
 // with the newest 2,000 and a page past the window's end adds 500 more,
 // then the rest; every page is in order and the last has no nextBefore.
 func TestConversations_PagingExtendsWindow(t *testing.T) {
+	t.Parallel()
 	inbox := imaptest.Folder{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true}
 	for uid := uint32(1); uid <= 2600; uid++ {
 		id := fmt.Sprintf("m%d@example.org", uid)
@@ -548,6 +557,7 @@ func TestConversations_PagingExtendsWindow(t *testing.T) {
 // TestConversations_Expiry: an index used within 10 minutes is kept; one
 // unused for 10 minutes is dropped and built again.
 func TestConversations_Expiry(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -574,6 +584,7 @@ func TestConversations_Expiry(t *testing.T) {
 // TestConversations_Forget: dropping an account (WithAccountChanged) drops
 // its indexes only.
 func TestConversations_Forget(t *testing.T) {
+	t.Parallel()
 	srv1 := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv1.Close()
 	srv2 := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
@@ -598,6 +609,7 @@ func TestConversations_Forget(t *testing.T) {
 // TestConversations_NoSharing: each account has its own index, and an
 // account is served only to its owner.
 func TestConversations_NoSharing(t *testing.T) {
+	t.Parallel()
 	srv1 := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv1.Close()
 	srv2 := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true, Messages: []imaptest.Message{
@@ -630,6 +642,7 @@ func TestConversations_NoSharing(t *testing.T) {
 // TestConversations_Errors: request validation and the contract's error
 // answers.
 func TestConversations_Errors(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -689,6 +702,7 @@ func TestConversations_Errors(t *testing.T) {
 // TestConversation_SpecialFoldersAlone: in Drafts, Trash and Spam a message
 // is its conversation alone, although it replies to A.
 func TestConversation_SpecialFoldersAlone(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders(vectorFolders(true)))
 	defer srv.Close()
 	s := newConvSetup(t, map[string]*imaptest.Server{"acct1": srv})
@@ -707,6 +721,7 @@ func TestConversation_SpecialFoldersAlone(t *testing.T) {
 // TestConversation_Truncated: a conversation of 205 gives its newest 200,
 // oldest first, with truncated set.
 func TestConversation_Truncated(t *testing.T) {
+	t.Parallel()
 	inbox := imaptest.Folder{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true}
 	inbox.Messages = append(inbox.Messages, convMsg(1, 0, "bob@example.org", "Long", "root@example.org", "", ""))
 	for uid := uint32(2); uid <= 205; uid++ {

@@ -8,6 +8,7 @@ import (
 )
 
 func TestAccountLocks_SerializesSameAccount(t *testing.T) {
+	t.Parallel()
 	locks := NewAccountLocks()
 	var inside, maxInside atomic.Int32
 	var wg sync.WaitGroup
@@ -37,6 +38,7 @@ func TestAccountLocks_SerializesSameAccount(t *testing.T) {
 }
 
 func TestAccountLocks_DifferentAccountsDoNotBlock(t *testing.T) {
+	t.Parallel()
 	locks := NewAccountLocks()
 	unlockA := locks.Lock("acc-a")
 	defer unlockA()

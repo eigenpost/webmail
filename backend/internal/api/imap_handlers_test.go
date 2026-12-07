@@ -442,6 +442,7 @@ type apiErrorBody struct {
 }
 
 func TestListFolders_OK(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		ListFoldersFunc: func() ([]imap.Folder, error) {
 			return []imap.Folder{
@@ -511,6 +512,7 @@ func TestListFolders_OK(t *testing.T) {
 // subscriptionKnown is always present in the
 // JSON, false included.
 func TestListFolders_SubscriptionKnown(t *testing.T) {
+	t.Parallel()
 	for _, known := range []bool{true, false} {
 		t.Run(fmt.Sprintf("known=%v", known), func(t *testing.T) {
 			engine := &fakeEngine{
@@ -544,6 +546,7 @@ func TestListFolders_SubscriptionKnown(t *testing.T) {
 }
 
 func TestListMessages_OK_WindowMapping(t *testing.T) {
+	t.Parallel()
 	sampleDate := time.Date(2026, 7, 24, 10, 0, 0, 0, time.UTC)
 	engine := &fakeEngine{
 		ListMessagesFunc: func(folder string, window imap.FetchWindow) ([]imap.MessageSummary, error) {
@@ -623,6 +626,7 @@ func TestListMessages_OK_WindowMapping(t *testing.T) {
 }
 
 func TestListMessages_OK_HasAttachmentsField(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		ListMessagesFunc: func(folder string, window imap.FetchWindow) ([]imap.MessageSummary, error) {
 			return []imap.MessageSummary{
@@ -662,6 +666,7 @@ func TestListMessages_OK_HasAttachmentsField(t *testing.T) {
 }
 
 func TestListMessages_InvalidBeforeDate_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -688,6 +693,7 @@ func TestListMessages_InvalidBeforeDate_BadRequest(t *testing.T) {
 // 200; zero, negative, non-numeric or over 200 is 400 bad_request and never
 // reaches the engine.
 func TestListMessages_LimitBounds(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		query     string
@@ -745,6 +751,7 @@ func TestListMessages_LimitBounds(t *testing.T) {
 }
 
 func TestFetchBodyPart_OK_Streaming(t *testing.T) {
+	t.Parallel()
 	const partBody = "hello part bytes"
 
 	engine := &fakeEngine{
@@ -787,6 +794,7 @@ func TestFetchBodyPart_OK_Streaming(t *testing.T) {
 }
 
 func TestFetchBodyPart_OK_UnknownSizeOmitsContentLength(t *testing.T) {
+	t.Parallel()
 	const partBody = "streamed without a known size"
 
 	engine := &fakeEngine{
@@ -821,6 +829,7 @@ func TestFetchBodyPart_OK_UnknownSizeOmitsContentLength(t *testing.T) {
 // body_test.go's TestFetchBodyPart_Streaming, never through this handler's
 // own "-" -> "" partPath mapping.
 func TestFetchBodyPart_OK_WholeMessage(t *testing.T) {
+	t.Parallel()
 	const rawMessage = "Subject: fake\r\nFrom: a@example.com\r\n\r\nThis is the whole raw message, headers and body.\r\n"
 
 	engine := &fakeEngine{
@@ -873,6 +882,7 @@ func TestFetchBodyPart_OK_WholeMessage(t *testing.T) {
 }
 
 func TestErrorMapping(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		err        error
@@ -937,6 +947,7 @@ func TestErrorMapping(t *testing.T) {
 }
 
 func TestErrorMapping_NotFoundOnMessagesEndpoint(t *testing.T) {
+	t.Parallel()
 	// 404 Not Found if the folder doesn't exist, on the ListMessages
 	// endpoint specifically.
 	engine := &fakeEngine{
@@ -964,6 +975,7 @@ func TestErrorMapping_NotFoundOnMessagesEndpoint(t *testing.T) {
 }
 
 func TestImapResolverError_MapsThroughWriteImapError(t *testing.T) {
+	t.Parallel()
 	// A resolver failure (e.g. account ownership/decryption/connect
 	// failure in cmd/server/main.go's real resolver) must be
 	// mapped through the same writeImapError taxonomy as an Engine-level
@@ -992,6 +1004,7 @@ func TestImapResolverError_MapsThroughWriteImapError(t *testing.T) {
 }
 
 func TestListFolders_SpecialFoldersBothNull(t *testing.T) {
+	t.Parallel()
 	// null when neither SPECIAL-USE nor name-fallback resolves a
 	// candidate -- both kinds unresolved.
 	engine := &fakeEngine{
@@ -1027,6 +1040,7 @@ func TestListFolders_SpecialFoldersBothNull(t *testing.T) {
 }
 
 func TestSetFlags_OK_NoContent(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		SetFlagsFunc: func(folder string, uid uint32, add, remove []string) error {
 			return nil
@@ -1057,6 +1071,7 @@ func TestSetFlags_OK_NoContent(t *testing.T) {
 }
 
 func TestSetFlags_MarkUnread_RemoveSeen(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		SetFlagsFunc: func(folder string, uid uint32, add, remove []string) error {
 			return nil
@@ -1081,6 +1096,7 @@ func TestSetFlags_MarkUnread_RemoveSeen(t *testing.T) {
 }
 
 func TestSetFlags_NotFound(t *testing.T) {
+	t.Parallel()
 	// 404 Not Found if folder/uid doesn't resolve.
 	engine := &fakeEngine{
 		SetFlagsFunc: func(folder string, uid uint32, add, remove []string) error {
@@ -1107,6 +1123,7 @@ func TestSetFlags_NotFound(t *testing.T) {
 }
 
 func TestSetFlags_InvalidUID_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -1121,6 +1138,7 @@ func TestSetFlags_InvalidUID_BadRequest(t *testing.T) {
 }
 
 func TestMoveMessage_OK_ReturnsNewUID(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		MoveFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
 			return imap.DestUID{UID: 1042, UIDValidity: 9, Known: true}, nil
@@ -1157,6 +1175,7 @@ func TestMoveMessage_OK_ReturnsNewUID(t *testing.T) {
 }
 
 func TestMoveMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
+	t.Parallel()
 	// newUid is null (not a guessed/stale value) when
 	// the server doesn't support UIDPLUS, i.e. Engine.Move's ok == false.
 	engine := &fakeEngine{
@@ -1186,6 +1205,7 @@ func TestMoveMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
 }
 
 func TestMoveMessage_DestFolderNotFound(t *testing.T) {
+	t.Parallel()
 	// 404 Not Found if folder/uid/destFolder doesn't resolve; a
 	// nonexistent destFolder comes back from Engine.Move as a plain wrapped
 	// (non-sentinel) error.
@@ -1214,6 +1234,7 @@ func TestMoveMessage_DestFolderNotFound(t *testing.T) {
 }
 
 func TestSearch_MissingQ_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -1234,6 +1255,7 @@ func TestSearch_MissingQ_BadRequest(t *testing.T) {
 }
 
 func TestSearch_MissingFolder_FolderScope_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -1256,6 +1278,7 @@ func TestSearch_MissingFolder_FolderScope_BadRequest(t *testing.T) {
 }
 
 func TestSearch_MissingFolder_ExplicitFolderScope_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -1269,6 +1292,7 @@ func TestSearch_MissingFolder_ExplicitFolderScope_BadRequest(t *testing.T) {
 }
 
 func TestSearch_FolderScope_OK(t *testing.T) {
+	t.Parallel()
 	sampleDate := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 	engine := &fakeEngine{
 		SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
@@ -1353,6 +1377,7 @@ func TestSearch_FolderScope_OK(t *testing.T) {
 }
 
 func TestSearch_AllFoldersScope_OK(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
 			return []imap.SearchResult{
@@ -1388,6 +1413,7 @@ func TestSearch_AllFoldersScope_OK(t *testing.T) {
 }
 
 func TestSearch_EmptyResults(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
 			return []imap.SearchResult{}, nil
@@ -1418,6 +1444,7 @@ func TestSearch_EmptyResults(t *testing.T) {
 }
 
 func TestSearch_WindowMapping(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
 			return []imap.SearchResult{}, nil
@@ -1441,6 +1468,7 @@ func TestSearch_WindowMapping(t *testing.T) {
 }
 
 func TestSearch_EngineError_MapsThroughWriteImapError(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
 			return nil, errMailboxNotFound
@@ -1465,6 +1493,7 @@ func TestSearch_EngineError_MapsThroughWriteImapError(t *testing.T) {
 }
 
 func TestCreateFolder_OK_Created(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		CreateFolderFunc: func(parent, name string) error {
 			return nil
@@ -1499,6 +1528,7 @@ func TestCreateFolder_OK_Created(t *testing.T) {
 }
 
 func TestCreateFolder_NestedUnderParent(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		CreateFolderFunc: func(parent, name string) error {
 			return nil
@@ -1523,6 +1553,7 @@ func TestCreateFolder_NestedUnderParent(t *testing.T) {
 }
 
 func TestCreateFolder_EmptyName_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -1544,6 +1575,7 @@ func TestCreateFolder_EmptyName_BadRequest(t *testing.T) {
 }
 
 func TestCreateFolder_OversizedName_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -1559,6 +1591,7 @@ func TestCreateFolder_OversizedName_BadRequest(t *testing.T) {
 }
 
 func TestCreateFolder_ServerRejectsName_ConflictNotNotFound(t *testing.T) {
+	t.Parallel()
 	// A plain (non-sentinel) error from
 	// Engine.CreateFolder -- e.g. "already exists" -- maps to 409 conflict,
 	// not writeImapError's 500 internal_error default.
@@ -1587,6 +1620,7 @@ func TestCreateFolder_ServerRejectsName_ConflictNotNotFound(t *testing.T) {
 }
 
 func TestRenameFolder_OK_NoContent(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		RenameFolderFunc: func(folder, newName string) error {
 			return nil
@@ -1611,6 +1645,7 @@ func TestRenameFolder_OK_NoContent(t *testing.T) {
 }
 
 func TestRenameFolder_NestedFolderPath_WildcardCapturesSlash(t *testing.T) {
+	t.Parallel()
 	// PATCH's {folder...} route must capture a folder name containing the
 	// hierarchy delimiter (e.g. "Archive/2024") as a single path value, not
 	// stop at the first "/".
@@ -1635,6 +1670,7 @@ func TestRenameFolder_NestedFolderPath_WildcardCapturesSlash(t *testing.T) {
 }
 
 func TestRenameFolder_ProtectedFolder_Conflict(t *testing.T) {
+	t.Parallel()
 	// 409 conflict with "error":
 	// "protected_folder" when {folder} is a system/special-use folder.
 	engine := &fakeEngine{
@@ -1662,6 +1698,7 @@ func TestRenameFolder_ProtectedFolder_Conflict(t *testing.T) {
 }
 
 func TestRenameFolder_ServerRejectsNewName_Conflict(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		RenameFolderFunc: func(folder, newName string) error {
 			return errors.New("imap: NO [ALREADYEXISTS] mailbox already exists")
@@ -1687,6 +1724,7 @@ func TestRenameFolder_ServerRejectsNewName_Conflict(t *testing.T) {
 }
 
 func TestDeleteFolder_OK_NoContent(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		DeleteFolderFunc: func(folder string) error {
 			return nil
@@ -1707,6 +1745,7 @@ func TestDeleteFolder_OK_NoContent(t *testing.T) {
 }
 
 func TestDeleteFolder_NestedFolderPath_WildcardCapturesSlash(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		DeleteFolderFunc: func(folder string) error {
 			return nil
@@ -1727,6 +1766,7 @@ func TestDeleteFolder_NestedFolderPath_WildcardCapturesSlash(t *testing.T) {
 }
 
 func TestDeleteFolder_ProtectedFolder_Conflict(t *testing.T) {
+	t.Parallel()
 	// 409 conflict with "error":
 	// "protected_folder" when {folder} is a system/special-use folder.
 	engine := &fakeEngine{
@@ -1753,6 +1793,7 @@ func TestDeleteFolder_ProtectedFolder_Conflict(t *testing.T) {
 }
 
 func TestDeleteFolder_NotFound(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		DeleteFolderFunc: func(folder string) error {
 			return errMailboxNotFound
@@ -1777,6 +1818,7 @@ func TestDeleteFolder_NotFound(t *testing.T) {
 }
 
 func TestSubscribeFolder_OK_NoContent(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		SubscribeFolderFunc: func(folder string) error {
 			return nil
@@ -1797,6 +1839,7 @@ func TestSubscribeFolder_OK_NoContent(t *testing.T) {
 }
 
 func TestUnsubscribeFolder_OK_NoContent(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		UnsubscribeFolderFunc: func(folder string) error {
 			return nil
@@ -1817,6 +1860,7 @@ func TestUnsubscribeFolder_OK_NoContent(t *testing.T) {
 }
 
 func TestSubscribeFolder_EngineError_MapsThroughWriteImapError(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		SubscribeFolderFunc: func(folder string) error {
 			return &imap.ErrUnavailable{Err: errors.New("dial tcp: connection refused")}
@@ -1834,6 +1878,7 @@ func TestSubscribeFolder_EngineError_MapsThroughWriteImapError(t *testing.T) {
 }
 
 func TestMoveMessage_InvalidUID_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -1850,6 +1895,7 @@ func TestMoveMessage_InvalidUID_BadRequest(t *testing.T) {
 // Copy, permanent delete and empty trash.
 
 func TestCopyMessage_OK_ReturnsNewUID(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		CopyFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
 			return imap.DestUID{UID: 1042, UIDValidity: 9, Known: true}, nil
@@ -1886,6 +1932,7 @@ func TestCopyMessage_OK_ReturnsNewUID(t *testing.T) {
 }
 
 func TestCopyMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
+	t.Parallel()
 	// newUid is null (not a guessed/stale
 	// value) when the server doesn't support UIDPLUS, i.e. Engine.Copy's
 	// ok == false -- same contract as the existing move endpoint.
@@ -1916,6 +1963,7 @@ func TestCopyMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
 }
 
 func TestCopyMessage_DestFolderNotFound(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		CopyFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
 			return imap.DestUID{}, errMailboxNotFound
@@ -1941,6 +1989,7 @@ func TestCopyMessage_DestFolderNotFound(t *testing.T) {
 }
 
 func TestCopyMessage_InvalidUID_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -1955,6 +2004,7 @@ func TestCopyMessage_InvalidUID_BadRequest(t *testing.T) {
 }
 
 func TestPermanentDelete_OK_NoContent(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		PermanentDeleteFunc: func(uid uint32) error {
 			return nil
@@ -1975,6 +2025,7 @@ func TestPermanentDelete_OK_NoContent(t *testing.T) {
 }
 
 func TestPermanentDelete_InvalidUID_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -1988,6 +2039,7 @@ func TestPermanentDelete_InvalidUID_BadRequest(t *testing.T) {
 }
 
 func TestPermanentDelete_TrashUnresolved_MapsThroughWriteImapError(t *testing.T) {
+	t.Parallel()
 	// 404 unsupported_extension if Trash cannot be resolved for this
 	// account (mirrors ResolveSpecialFolder's
 	// existing contract).
@@ -2024,6 +2076,7 @@ type bulkResultBody struct {
 }
 
 func TestBulkAction_SetFlags_OK(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		BulkSetFlagsFunc: func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
 			results := make([]imap.BulkResult, len(targets))
@@ -2088,6 +2141,7 @@ func TestBulkAction_SetFlags_OK(t *testing.T) {
 }
 
 func TestBulkAction_Move_OK_ReturnsNewUidPerTarget(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		BulkMoveFunc: func(targets []imap.BulkTarget, destFolder string) []imap.BulkResult {
 			return []imap.BulkResult{
@@ -2132,6 +2186,7 @@ func TestBulkAction_Move_OK_ReturnsNewUidPerTarget(t *testing.T) {
 }
 
 func TestBulkAction_Delete_OK_MovesToTrash(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		BulkDeleteFunc: func(targets []imap.BulkTarget) []imap.BulkResult {
 			return []imap.BulkResult{
@@ -2179,6 +2234,7 @@ func TestBulkAction_Delete_OK_MovesToTrash(t *testing.T) {
 }
 
 func TestBulkAction_PerTargetError_StillReturns200(t *testing.T) {
+	t.Parallel()
 	// A 200 OK is returned even when every individual target failed --
 	// the per-item error field is how failure is represented, not the HTTP
 	// status.
@@ -2223,6 +2279,7 @@ func TestBulkAction_PerTargetError_StillReturns200(t *testing.T) {
 }
 
 func TestBulkAction_UIDValidityChanged_ErrorCodePrefix(t *testing.T) {
+	t.Parallel()
 	// A stale target's error starts
 	// with "uid_validity_changed"; the other targets are unaffected.
 	engine := &fakeEngine{
@@ -2265,6 +2322,7 @@ func TestBulkAction_UIDValidityChanged_ErrorCodePrefix(t *testing.T) {
 }
 
 func TestBulkAction_EmptyTargets_BadRequest(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -2286,6 +2344,7 @@ func TestBulkAction_EmptyTargets_BadRequest(t *testing.T) {
 }
 
 func TestBulkAction_TooManyTargets_BatchTooLarge(t *testing.T) {
+	t.Parallel()
 	// engine has no *Func fields set at all -- if the handler mistakenly
 	// called any Bulk* method despite the 501-target cap, the fakeEngine
 	// would panic, failing this test.
@@ -2325,6 +2384,7 @@ func TestBulkAction_TooManyTargets_BatchTooLarge(t *testing.T) {
 }
 
 func TestBulkAction_ExactlyAtCap_500Targets_OK(t *testing.T) {
+	t.Parallel()
 	// The cap is ">500", so exactly 500 must still be accepted.
 	engine := &fakeEngine{
 		BulkSetFlagsFunc: func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
@@ -2363,6 +2423,7 @@ func TestBulkAction_ExactlyAtCap_500Targets_OK(t *testing.T) {
 }
 
 func TestBulkAction_UnknownAction_BadRequest(t *testing.T) {
+	t.Parallel()
 	// engine has no *Func fields set -- an unrecognized action must never
 	// reach the Engine layer.
 	engine := &fakeEngine{}
@@ -2662,6 +2723,7 @@ func TestErrorCodes_Writers(t *testing.T) {
 // end: request validation before any writer runs, the resolver's own
 // failures, and an unknown folder answered NO by the fake IMAP server.
 func TestErrorCodes_Handlers(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{
 		Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true,
 		Messages: []imaptest.Message{{UID: 1, Subject: "hello", Body: "Subject: hello\r\n\r\nhi\r\n"}},
@@ -2753,6 +2815,7 @@ func (n noFlushWriter) WriteHeader(status int)      { n.rec.WriteHeader(status) 
 // TestEvents_InternalErrorCode: the events route's 500 uses the shared
 // internal_error code, not "internal" (C4).
 func TestEvents_InternalErrorCode(t *testing.T) {
+	t.Parallel()
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/v1/accounts/{accountID}/events", NewEventsHandler(newFakeLiveEvents(), staticLiveResolver))
 	rec := httptest.NewRecorder()
@@ -2771,6 +2834,7 @@ func TestEvents_InternalErrorCode(t *testing.T) {
 // LIST it already fetched, so the server sees exactly one LIST.
 // Trash resolves by SPECIAL-USE, Archive by name.
 func TestListFolders_OneList(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
 		{Name: "INBOX", Delimiter: "/", UIDValidity: 1},
 		{Name: "Bin", Delimiter: "/", Attributes: []string{`\Trash`}, UIDValidity: 2},
@@ -2815,6 +2879,7 @@ func TestListFolders_OneList(t *testing.T) {
 // "folder:uid" (split at the last colon); anything else is 400
 // bad_request. scope=folder keeps its numeric UID cursor.
 func TestSearch_AllFoldersCursor(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		query      string
@@ -2938,6 +3003,7 @@ func uidList(from, n int) string {
 // plus the validation edges,
 // through the handler against the fake IMAP server.
 func TestListMessages_ByUIDs(t *testing.T) {
+	t.Parallel()
 	srv := uidsTestServer(t, true)
 	poolResolve, _ := poolResolver(t, srv, pool.Config{})
 	handler := NewImapHandlers(poolResolve)
@@ -2995,6 +3061,7 @@ func TestListMessages_ByUIDs(t *testing.T) {
 // TestListMessages_ByUIDs_ArrivalOrderWithoutSort: a server without SORT
 // lists newest arrival first, so uids= returns UID descending too.
 func TestListMessages_ByUIDs_ArrivalOrderWithoutSort(t *testing.T) {
+	t.Parallel()
 	srv := uidsTestServer(t, false)
 	poolResolve, _ := poolResolver(t, srv, pool.Config{})
 	handler := NewImapHandlers(poolResolve)
@@ -3014,6 +3081,7 @@ func TestListMessages_ByUIDs_ArrivalOrderWithoutSort(t *testing.T) {
 // TestListMessages_ByUIDs_DeferredPreviews: previews=deferred applies to
 // uids= as to the plain list.
 func TestListMessages_ByUIDs_DeferredPreviews(t *testing.T) {
+	t.Parallel()
 	srv := uidsTestServer(t, true)
 	poolResolve, _ := poolResolver(t, srv, pool.Config{})
 	handler := NewImapHandlers(poolResolve)
@@ -3045,6 +3113,7 @@ func TestListMessages_ByUIDs_DeferredPreviews(t *testing.T) {
 // lease resets the selection, so the already-selected path is covered in
 // internal/imap's TestFetchMessagesByUID_UIDValidityWhenAlreadySelected.)
 func TestListMessages_UIDValidity(t *testing.T) {
+	t.Parallel()
 	srv := uidsTestServer(t, true)
 	poolResolve, _ := poolResolver(t, srv, pool.Config{})
 	handler := NewImapHandlers(poolResolve)
@@ -3138,6 +3207,7 @@ func assertUIDValidityChangedBody(t *testing.T, rec *httptest.ResponseRecorder) 
 // TestMessageIdentityVectors_Flags: the flags rows of the message-identity
 // contract's test vector table.
 func TestMessageIdentityVectors_Flags(t *testing.T) {
+	t.Parallel()
 	const path = "/api/v1/accounts/acct1/folders/INBOX/messages/1/flags"
 	tests := []struct {
 		name       string
@@ -3180,6 +3250,7 @@ type destUIDJSON struct {
 // return the destination's uidValidity next to newUid; a stale source
 // value is 409 with nothing sent.
 func TestMessageIdentityVectors_MoveCopy(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"move", "copy"} {
 		t.Run(action, func(t *testing.T) {
 			path := "/api/v1/accounts/acct1/folders/INBOX/messages/1/" + action
@@ -3210,6 +3281,7 @@ func TestMessageIdentityVectors_MoveCopy(t *testing.T) {
 // TestMessageIdentityVectors_MoveWithoutUIDPlus: no COPYUID, so newUid is
 // null and uidValidity is absent.
 func TestMessageIdentityVectors_MoveWithoutUIDPlus(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		MoveFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
 			return imap.DestUID{}, nil
@@ -3231,6 +3303,7 @@ func TestMessageIdentityVectors_MoveWithoutUIDPlus(t *testing.T) {
 // TestMessageIdentityVectors_PermanentDelete: the body is optional; when
 // given, its uidValidity is Trash's.
 func TestMessageIdentityVectors_PermanentDelete(t *testing.T) {
+	t.Parallel()
 	const path = "/api/v1/accounts/acct1/trash/messages/6/permanent-delete"
 	tests := []struct {
 		name       string
@@ -3296,6 +3369,7 @@ func postBulk(t *testing.T, handler http.Handler, body string) []bulkResultJSON 
 // every action; move and delete results carry the destination's
 // uidValidity next to newUid.
 func TestMessageIdentityVectors_Bulk(t *testing.T) {
+	t.Parallel()
 	// A: INBOX uid 1 under 7 (current). B: Archive uid 4 under 7, but
 	// Archive is 9.
 	const targets = `[{"folder":"INBOX","uid":1,"uidValidity":7},{"folder":"Archive","uid":4,"uidValidity":7}]`
@@ -3349,6 +3423,7 @@ func TestMessageIdentityVectors_Bulk(t *testing.T) {
 // TestMessageIdentityVectors_SearchResults: every search result carries
 // its folder's uidValidity.
 func TestMessageIdentityVectors_SearchResults(t *testing.T) {
+	t.Parallel()
 	_, handler := identityServer(t, 7)
 	rec := serve(handler, http.MethodGet, "/api/v1/accounts/acct1/search?q=alice&scope=all_folders", "")
 	if rec.Code != http.StatusOK {

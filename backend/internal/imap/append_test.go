@@ -47,6 +47,7 @@ var noUIDPlusCaps = []string{"IMAP4rev1", "AUTH=PLAIN", "IDLE", "MOVE"}
 // UIDPLUS is advertised, else a Message-ID
 // search that must match exactly one message.
 func TestAppendMessage(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		opts      []fakeServerOption
@@ -119,6 +120,7 @@ func TestAppendMessage(t *testing.T) {
 }
 
 func TestAppendMessage_CanceledContext(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{draftsFolder()}))
 	defer srv.Close()
 	s, _ := connectFake(t, srv)

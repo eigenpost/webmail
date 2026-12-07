@@ -115,6 +115,7 @@ func scheduleBody(sendAt string, extra string) string {
 func inAnHour() string { return time.Now().Add(time.Hour).UTC().Format(time.RFC3339) }
 
 func TestScheduleMessage_Created(t *testing.T) {
+	t.Parallel()
 	f := newScheduledFixture()
 	sendAt := inAnHour()
 	got := f.do(t, http.MethodPost, scheduledPath, scheduleBody(sendAt, `,"origin":{"folder":"INBOX","uid":42,"uidValidity":7,"action":"reply"}`))
@@ -143,6 +144,7 @@ func TestScheduleMessage_Created(t *testing.T) {
 }
 
 func TestScheduleMessage_RemovesResumedDraft(t *testing.T) {
+	t.Parallel()
 	for name, deleteErr := range map[string]error{"removed": nil, "not removed": errors.New("imap: NO")} {
 		t.Run(name, func(t *testing.T) {
 			f := newScheduledFixture()
@@ -163,6 +165,7 @@ func TestScheduleMessage_RemovesResumedDraft(t *testing.T) {
 }
 
 func TestScheduleMessage_Refused(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	tests := []struct {
 		name   string
@@ -203,6 +206,7 @@ func TestScheduleMessage_Refused(t *testing.T) {
 }
 
 func TestScheduleMessage_StoreFailureRemovesTheCopy(t *testing.T) {
+	t.Parallel()
 	f := newScheduledFixture()
 	f.store.insertErr = errors.New("database down")
 	var removed []uint32
@@ -220,6 +224,7 @@ func TestScheduleMessage_StoreFailureRemovesTheCopy(t *testing.T) {
 }
 
 func TestListScheduled(t *testing.T) {
+	t.Parallel()
 	sendAt := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
 	t.Run("folder and items", func(t *testing.T) {
 		f := newScheduledFixture()
@@ -250,6 +255,7 @@ func TestListScheduled(t *testing.T) {
 }
 
 func TestSendScheduledNow(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		err    error
@@ -276,6 +282,7 @@ func TestSendScheduledNow(t *testing.T) {
 }
 
 func TestCancelScheduled(t *testing.T) {
+	t.Parallel()
 	waiting := schedule.Scheduled{UID: 12, UIDValidity: 3, Folder: "Scheduled", State: schedule.StateWaiting, SendAt: time.Now().Add(time.Hour)}
 
 	t.Run("moved to Drafts", func(t *testing.T) {

@@ -295,6 +295,7 @@ func summarize(parts []MessagePart) []partSummary {
 }
 
 func TestFetchStructure(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name          string
 		body          string
@@ -460,6 +461,7 @@ func TestFetchStructure(t *testing.T) {
 }
 
 func TestFetchStructure_Headers(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 3, Body: mimeFixture(fixtureAlternative)},
 		fakeMessage{UID: 4, Body: mimeFixture(fixtureKOI8)},
@@ -497,6 +499,7 @@ func TestFetchStructure_Headers(t *testing.T) {
 }
 
 func TestFetchStructure_NeverSetsSeen(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 7, Body: mimeFixture(fixtureMixed)},
 	)}))
@@ -517,6 +520,7 @@ func TestFetchStructure_NeverSetsSeen(t *testing.T) {
 }
 
 func TestFetchStructure_UnknownUID(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 7, Body: mimeFixture(fixtureMixed)},
 	)}))
@@ -531,6 +535,7 @@ func TestFetchStructure_UnknownUID(t *testing.T) {
 }
 
 func TestFetchStructure_UIDValidity(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 7, Body: mimeFixture(fixtureMixed)},
 	)}))
@@ -553,6 +558,7 @@ func TestFetchStructure_UIDValidity(t *testing.T) {
 // section without .PEEK sets \Seen, so TestFetchStructure_NeverSetsSeen
 // would catch a missing Peek.
 func TestFakeServer_StructureLikeARealServer(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 7, Body: mimeFixture(fixtureFilenames)},
 	)}))
@@ -591,6 +597,7 @@ func TestFakeServer_StructureLikeARealServer(t *testing.T) {
 }
 
 func TestServerVerdict(t *testing.T) {
+	t.Parallel()
 	stalwart := "Delivered-To: alice@example.org\r\nReceived: from outside.example.net\r\n by mail.example.org\r\n" +
 		"Authentication-Results: mail.example.org; spf=fail\r\n dmarc=fail header.from=example.net\r\n" +
 		"Authentication-Results: mail.example.org; dmarc=pass header.from=example.net\r\nFrom: bob@example.net\r\n\r\n"

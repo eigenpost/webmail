@@ -16,6 +16,7 @@ import (
 // -- same-folder batching, mixed-folder grouping, and the
 // empty-input case.
 func TestGroupByFolder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		targets []BulkTarget
@@ -77,6 +78,7 @@ func TestGroupByFolder(t *testing.T) {
 // right original position after processing folder groups in an order
 // unrelated to request order.
 func TestGroupIndicesByFolder(t *testing.T) {
+	t.Parallel()
 	targets := []BulkTarget{
 		{Folder: "INBOX", UID: 101},    // index 0
 		{Folder: "Receipts", UID: 55},  // index 1
@@ -115,6 +117,7 @@ func TestGroupIndicesByFolder(t *testing.T) {
 // handleCopyOrMove) -- so this is a direct unit test of the mapping
 // function against a synthetic *imapclient.MoveData instead.
 func TestDestUIDsFromMoveData(t *testing.T) {
+	t.Parallel()
 	t.Run("multi-UID zip, out-of-order insertion", func(t *testing.T) {
 		var src, dst imap.UIDSet
 		// Insert out of ascending order -- imap.UIDSet normalizes internally,
@@ -161,6 +164,7 @@ func TestDestUIDsFromMoveData(t *testing.T) {
 // batched STORE, producing one successful BulkResult per target in request
 // order.
 func TestBulkSetFlags_SameFolderBatching(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -229,6 +233,7 @@ func TestBulkSetFlags_SameFolderBatching(t *testing.T) {
 // applies the flag change correctly in both folders, with
 // per-target results in original request order.
 func TestBulkSetFlags_MixedFolderGrouping(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -322,6 +327,7 @@ func TestBulkSetFlags_MixedFolderGrouping(t *testing.T) {
 // selectFolder's "already selected" short-circuit) and its STORE succeeds
 // normally.
 func TestBulkSetFlags_PartialFailure(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -404,6 +410,7 @@ func TestBulkSetFlags_PartialFailure(t *testing.T) {
 // producing one successful BulkResult per target in request order and
 // leaving the destination-only targets out of the source folder afterward.
 func TestBulkMove_SameFolderBatching(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -462,6 +469,7 @@ func TestBulkMove_SameFolderBatching(t *testing.T) {
 // that each successful result's NewUID/NewUIDKnown is correctly matched
 // back to its own original target, not swapped between the two groups.
 func TestBulkMove_MixedFolderGrouping_NewUIDMapping(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -531,6 +539,7 @@ func TestBulkMove_MixedFolderGrouping_NewUIDMapping(t *testing.T) {
 // already-processed folder group's targets from getting real per-target
 // success results.
 func TestBulkMove_PartialFailure(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -599,6 +608,7 @@ func TestBulkMove_PartialFailure(t *testing.T) {
 // account's resolved Trash folder -- the existing move-to-Trash delete
 // semantics, not PermanentDelete's hard delete.
 func TestBulkDelete_MovesToTrash(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -651,6 +661,7 @@ func TestBulkDelete_MovesToTrash(t *testing.T) {
 // carries that error rather than BulkDelete returning a bare nil/empty
 // slice or panicking.
 func TestBulkDelete_TrashUnresolvable_AllTargetsCarryError(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -698,6 +709,7 @@ func TestBulkDelete_TrashUnresolvable_AllTargetsCarryError(t *testing.T) {
 // requiring a connected Session at all -- no IMAP round trip is attempted.
 
 func TestBulkSetFlags_EmptyTargets(t *testing.T) {
+	t.Parallel()
 	s := &Session{}
 	results := s.BulkSetFlags(context.Background(), nil, []string{`\Seen`}, nil)
 	if len(results) != 0 {
@@ -706,6 +718,7 @@ func TestBulkSetFlags_EmptyTargets(t *testing.T) {
 }
 
 func TestBulkMove_EmptyTargets(t *testing.T) {
+	t.Parallel()
 	s := &Session{}
 	results := s.BulkMove(context.Background(), nil, "Archive")
 	if len(results) != 0 {
@@ -714,6 +727,7 @@ func TestBulkMove_EmptyTargets(t *testing.T) {
 }
 
 func TestBulkDelete_EmptyTargets(t *testing.T) {
+	t.Parallel()
 	s := &Session{}
 	results := s.BulkDelete(context.Background(), nil)
 	if len(results) != 0 {
@@ -746,6 +760,7 @@ var bulkMoveFallbackTargets = []BulkTarget{{Folder: "INBOX", UID: 2}, {Folder: "
 // COPY leaves every source message in place and unflagged, and each target
 // carries the error.
 func TestBulkMove_NoMove_CopyRejected_SourceUntouched(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx,
@@ -769,6 +784,7 @@ func TestBulkMove_NoMove_CopyRejected_SourceUntouched(t *testing.T) {
 // UIDPLUS both targets move and the message another client flagged
 // \Deleted survives (UID EXPUNGE of exactly the moved UIDs).
 func TestBulkMove_NoMove_UIDPlus_KeepsOtherDeleted(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx,
@@ -791,6 +807,7 @@ func TestBulkMove_NoMove_UIDPlus_KeepsOtherDeleted(t *testing.T) {
 // TestBulkMove_NoMoveNoUIDPlus_ErrUnsupported: with neither MOVE nor UIDPLUS
 // every target gets ErrUnsupported and nothing is copied or flagged.
 func TestBulkMove_NoMoveNoUIDPlus_ErrUnsupported(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx,
@@ -814,6 +831,7 @@ func TestBulkMove_NoMoveNoUIDPlus_ErrUnsupported(t *testing.T) {
 // TestBulkMove_WithMove_OneUIDMove: a server with MOVE gets one batched
 // UID MOVE and none of the fallback commands.
 func TestBulkMove_WithMove_OneUIDMove(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders(bulkMoveFallbackFolders()))

@@ -237,6 +237,7 @@ func (f *mailTestFixture) post(body string) (int, map[string]any, http.Header) {
 const fullSender = `{"address":"Mail <no-reply@example.com>","smtp":{"host":"smtp.example.com","port":587,"tls":"none"},"username":"bob@example.com","password":"s3cret"}`
 
 func TestSystemMailTest_Sends(t *testing.T) {
+	t.Parallel()
 	f := newMailTestFixture(t, "webmail: \"https://mail.example.com\"\n")
 	sink := startMailSink(t, nil)
 	f.dialTo = sink.addr
@@ -263,6 +264,7 @@ func TestSystemMailTest_Sends(t *testing.T) {
 }
 
 func TestSystemMailTest_Stages(t *testing.T) {
+	t.Parallel()
 	cert := httptest.NewUnstartedServer(nil)
 	cert.StartTLS()
 	untrusted := cert.TLS.Certificates[0]
@@ -321,6 +323,7 @@ func TestSystemMailTest_Stages(t *testing.T) {
 }
 
 func TestSystemMailTest_FallsBackToTheSetting(t *testing.T) {
+	t.Parallel()
 	f := newMailTestFixture(t, "webmail: \"https://mail.example.com\"\n")
 	sink := startMailSink(t, nil)
 	f.dialTo = sink.addr
@@ -356,6 +359,7 @@ func TestSystemMailTest_FallsBackToTheSetting(t *testing.T) {
 }
 
 func TestSystemMailTest_Invalid(t *testing.T) {
+	t.Parallel()
 	f := newMailTestFixture(t, "webmail: \"https://mail.example.com\"\n")
 	sink := startMailSink(t, nil)
 	f.dialTo = sink.addr
@@ -378,6 +382,7 @@ func TestSystemMailTest_Invalid(t *testing.T) {
 }
 
 func TestSystemMailTest_Limited(t *testing.T) {
+	t.Parallel()
 	f := newMailTestFixture(t, "webmail: \"https://mail.example.com\"\n")
 	sink := startMailSink(t, nil)
 	f.dialTo = sink.addr

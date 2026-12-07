@@ -15,6 +15,7 @@ import (
 )
 
 func TestHandleListAccounts_OK(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		ListAccountsFunc: func(userID string) ([]auth.AccountSummary, error) {
 			if userID != "user-1" {
@@ -55,6 +56,7 @@ func TestHandleListAccounts_OK(t *testing.T) {
 }
 
 func TestHandleListAccounts_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewAccountsHandlers(svc) // no withUser wrapper -- no User in context
 
@@ -76,6 +78,7 @@ func addAccountRequestJSON() string {
 }
 
 func TestHandleAddAccount_Created(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		AddAccountFunc: func(userID string, cfg auth.AccountConfig) (auth.AccountSummary, error) {
 			if userID != "user-1" {
@@ -113,6 +116,7 @@ func TestHandleAddAccount_Created(t *testing.T) {
 }
 
 func TestHandleAddAccount_InvalidAccount_422(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		AddAccountFunc: func(userID string, cfg auth.AccountConfig) (auth.AccountSummary, error) {
 			return auth.AccountSummary{}, &auth.ErrInvalidAccount{Err: errNotOwned}
@@ -138,6 +142,7 @@ func TestHandleAddAccount_InvalidAccount_422(t *testing.T) {
 }
 
 func TestHandleAddAccount_MalformedJSON(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
 
@@ -151,6 +156,7 @@ func TestHandleAddAccount_MalformedJSON(t *testing.T) {
 }
 
 func TestHandleRemoveAccount_NoContent(t *testing.T) {
+	t.Parallel()
 	var gotUserID, gotAccountID string
 	svc := &fakeAuthService{
 		RemoveAccountFunc: func(userID string, accountID string) error {
@@ -173,6 +179,7 @@ func TestHandleRemoveAccount_NoContent(t *testing.T) {
 }
 
 func TestHandleRemoveAccount_PrimaryImmutable_400(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		RemoveAccountFunc: func(userID string, accountID string) error {
 			return auth.ErrPrimaryAccountImmutable
@@ -198,6 +205,7 @@ func TestHandleRemoveAccount_PrimaryImmutable_400(t *testing.T) {
 }
 
 func TestHandleRemoveAccount_NotFound_404(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		RemoveAccountFunc: func(userID string, accountID string) error {
 			return errNotOwned
@@ -223,6 +231,7 @@ func TestHandleRemoveAccount_NotFound_404(t *testing.T) {
 }
 
 func TestHandleRemoveAccount_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewAccountsHandlers(svc)
 
@@ -236,6 +245,7 @@ func TestHandleRemoveAccount_Unauthenticated(t *testing.T) {
 }
 
 func TestHandleUpdateCredentials_NoContent(t *testing.T) {
+	t.Parallel()
 	var gotUserID, gotAccountID string
 	var gotCfg auth.AccountConfig
 	svc := &fakeAuthService{
@@ -262,6 +272,7 @@ func TestHandleUpdateCredentials_NoContent(t *testing.T) {
 }
 
 func TestHandleUpdateCredentials_InvalidAccount_422(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		UpdateCredentialsFunc: func(userID string, accountID string, cfg auth.AccountConfig) error {
 			return &auth.ErrInvalidAccount{Err: errNotOwned}
@@ -287,6 +298,7 @@ func TestHandleUpdateCredentials_InvalidAccount_422(t *testing.T) {
 }
 
 func TestHandleUpdateCredentials_NotFound_404(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		UpdateCredentialsFunc: func(userID string, accountID string, cfg auth.AccountConfig) error {
 			return errNotOwned
@@ -312,6 +324,7 @@ func TestHandleUpdateCredentials_NotFound_404(t *testing.T) {
 }
 
 func TestHandleUpdateCredentials_MalformedJSON(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
 
@@ -325,6 +338,7 @@ func TestHandleUpdateCredentials_MalformedJSON(t *testing.T) {
 }
 
 func TestHandleUpdateCredentials_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewAccountsHandlers(svc)
 
@@ -340,6 +354,7 @@ func TestHandleUpdateCredentials_Unauthenticated(t *testing.T) {
 // A null field counts as absent, so a short body with "imap": null is still
 // the short shape.
 func TestHandleAddAccount_NullFieldsAreAbsent(t *testing.T) {
+	t.Parallel()
 	called := false
 	svc := &fakeAuthService{
 		AddAccountByAddressFunc: func(string, string, string) (auth.AccountSummary, error) {
@@ -357,6 +372,7 @@ func TestHandleAddAccount_NullFieldsAreAbsent(t *testing.T) {
 }
 
 func TestHandleAddAccount_ShortShapeRoutedToAddAccountByAddress(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		AddAccountByAddressFunc: func(userID, email, password string) (auth.AccountSummary, error) {
 			if userID != "user-1" || email != "alice@example.com" || password != "hunter3" {
@@ -377,6 +393,7 @@ func TestHandleAddAccount_ShortShapeRoutedToAddAccountByAddress(t *testing.T) {
 }
 
 func TestHandleAddAccount_ErrorMapping(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		err    error
@@ -418,6 +435,7 @@ func TestHandleAddAccount_ErrorMapping(t *testing.T) {
 // imap is; both, neither, or a field of the other shape is a 400 without
 // calling the service.
 func TestHandleAddAccount_AmbiguousBodies_400(t *testing.T) {
+	t.Parallel()
 	imapPart := `"imap": {"host": "mail.example.com", "port": 993, "tlsMode": "tls", "username": "alice@example.com", "secret": "hunter3"}`
 	bodies := map[string]string{
 		"both":                `{"email": "alice@example.com", "password": "hunter3", ` + imapPart + `}`,
@@ -452,6 +470,7 @@ func TestHandleAddAccount_AmbiguousBodies_400(t *testing.T) {
 }
 
 func TestHandleListAccounts_Address(t *testing.T) {
+	t.Parallel()
 	signIn := "Alice@Example.com"
 	tests := []struct {
 		name    string
@@ -537,6 +556,7 @@ func TestHandleListAccounts_Address(t *testing.T) {
 // RequireAccessToken, whose context User carries only the token's claims, so
 // the primary account's address must come from the stored User.
 func TestHandleListAccounts_AddressThroughAccessToken(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatalf("NewTokenSigner: %v", err)
@@ -581,6 +601,7 @@ func TestHandleListAccounts_AddressThroughAccessToken(t *testing.T) {
 }
 
 func TestHandleListAccounts_GetUserFails500(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		GetUserFunc: func(string) (auth.User, error) { return auth.User{}, errors.New("database down") },
 		ListAccountsFunc: func(string) ([]auth.AccountSummary, error) {

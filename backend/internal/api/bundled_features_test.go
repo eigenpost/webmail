@@ -10,6 +10,7 @@ import (
 // An account on a bundled server without ManageSieve has no filters or
 // auto-reply, and says the server is why; others carry no reason.
 func TestAccountFeaturesReason(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		summary auth.AccountSummary

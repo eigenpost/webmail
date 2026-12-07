@@ -17,6 +17,7 @@ func unstarLines(srv *fakeIMAPServer) []string {
 }
 
 func TestDeleteDraft_UnstarsStarredDraftFirst(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(), draftsFolder(
 		fakeMessage{UID: 7, Flags: []string{`\Draft`, `\Seen`, `\Flagged`}, Body: "Subject: s\r\n\r\nx\r\n"},
 	)}))
@@ -35,6 +36,7 @@ func TestDeleteDraft_UnstarsStarredDraftFirst(t *testing.T) {
 }
 
 func TestReplaceDraft_UnstarsOnlyStarredDrafts(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name    string
 		flags   []string

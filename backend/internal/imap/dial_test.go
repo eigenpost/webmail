@@ -97,6 +97,7 @@ func checkDialAndServerName(t *testing.T, connect func(ctx context.Context, dial
 }
 
 func TestConnect_UsesDialAndVerifiesHostName(t *testing.T) {
+	t.Parallel()
 	checkDialAndServerName(t, func(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error)) error {
 		return (&Session{}).Connect(ctx, SessionConfig{
 			Host: "mail.example.com", Port: 993, TLSMode: TLSModeTLS,

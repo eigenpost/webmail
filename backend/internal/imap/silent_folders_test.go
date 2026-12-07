@@ -11,6 +11,7 @@ import (
 // special-use Sent, Drafts, Trash and Junk (by attribute or by name), and
 // those that only show mail kept elsewhere; ordinary folders are left out.
 func TestSilentFolders(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, s := connectFakeSession(t, ctx, withFolders([]fakeFolder{
@@ -38,6 +39,7 @@ func TestSilentFolders(t *testing.T) {
 }
 
 func TestIsCollectionFolder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		attrs []string
 		want  bool

@@ -104,6 +104,7 @@ func newPeopleFixture(t *testing.T) *peopleFixture {
 }
 
 func TestPeopleAdminGate(t *testing.T) {
+	t.Parallel()
 	f := newPeopleFixture(t)
 	for _, pattern := range PeopleAdminRoutes {
 		method, path, _ := strings.Cut(pattern, " ")
@@ -118,6 +119,7 @@ func TestPeopleAdminGate(t *testing.T) {
 }
 
 func TestPeopleAdminUsers(t *testing.T) {
+	t.Parallel()
 	f := newPeopleFixture(t)
 	want := []any{
 		map[string]any{"id": adminID, "address": "alice@example.org", "administrator": true, "twoFactor": true, "createdAt": "2026-11-01T09:00:00Z"},
@@ -151,6 +153,7 @@ func TestPeopleAdminUsers(t *testing.T) {
 }
 
 func TestPeopleAdminApp(t *testing.T) {
+	t.Parallel()
 	f := newPeopleFixture(t)
 	if got := f.expect(http.MethodGet, "/api/v1/admin/app", nil, 200, ""); !reflect.DeepEqual(got, map[string]any{"webmailUrl": "https://mail.example.com", "version": nil, "bundled": false, "publicAddresses": map[string]any{"ipv4": nil, "ipv6": nil}}) {
 		t.Errorf("app without a mail server = %v", got)

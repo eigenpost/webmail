@@ -13,6 +13,7 @@ import (
 )
 
 func TestClientIP(t *testing.T) {
+	t.Parallel()
 	proxies := []netip.Prefix{
 		netip.MustParsePrefix("192.0.2.0/28"),       // the reverse proxy
 		netip.MustParsePrefix("198.51.100.0/24"),    // an edge in front of it
@@ -66,6 +67,7 @@ func TestClientIP(t *testing.T) {
 // whole seconds, rounded up; the client IP from a trusted proxy reaches the
 // service.
 func TestHandleLogin_TooManyAttempts(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		wait time.Duration
 		want string
@@ -99,6 +101,7 @@ func TestHandleLogin_TooManyAttempts(t *testing.T) {
 }
 
 func TestHandleCompleteTwoFactorLogin_TooManyAttempts(t *testing.T) {
+	t.Parallel()
 	var gotIP netip.Addr
 	svc := &fakeAuthService{
 		CompleteTwoFactorLoginFunc: func(token, code string, ip netip.Addr) (auth.LoginResult, error) {

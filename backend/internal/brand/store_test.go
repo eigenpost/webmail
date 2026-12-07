@@ -158,6 +158,7 @@ func nameOf(b *config.Brand) string {
 // deleting it leaves the domain without one. The operator file's brand isn't
 // read for display.
 func TestStoreBrands(t *testing.T) {
+	t.Parallel()
 	s, _ := openStore(t)
 	ctx := context.Background()
 	if b := s.BrandFor("example.org"); b != nil {
@@ -194,6 +195,7 @@ func TestStoreBrands(t *testing.T) {
 // nothing, a brand already of its name stops the copy, and a host or domain
 // another brand has stays there.
 func TestCopyFileBrands(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	logger := slog.New(slog.DiscardHandler)
 	s, rows := openStore(t)
@@ -244,6 +246,7 @@ func TestCopyFileBrands(t *testing.T) {
 
 // Giving a host, domain or person to a brand takes it from the one that had it.
 func TestStoreAssignMoves(t *testing.T) {
+	t.Parallel()
 	s, _ := openStore(t)
 	first := create(t, s, Row{Name: "First Co"}, []string{"mail.example.net"}, []string{"example.net"}, []string{"alice@example.net"})
 	create(t, s, Row{Name: "Second Co"}, []string{"mail.example.net"}, nil, []string{"alice@example.net"})
@@ -264,6 +267,7 @@ func TestStoreAssignMoves(t *testing.T) {
 // what /brand.js gives; the most specific wins and nothing falls through to
 // another person's or host's.
 func TestBrandChoiceVectors(t *testing.T) {
+	t.Parallel()
 	s, _ := openStore(t)
 	create(t, s, Row{Name: "Host Co"}, []string{"mail.example.net"}, nil, nil)
 	create(t, s, Row{Name: "Domain Co"}, nil, []string{"example.com"}, nil)
@@ -317,6 +321,7 @@ func TestBrandChoiceVectors(t *testing.T) {
 
 // The page's script, read through the handler, changes as soon as a brand is given the host.
 func TestStoreServedByHandlerWithoutRestart(t *testing.T) {
+	t.Parallel()
 	s, _ := openStore(t)
 	h := Handler(s, "")
 	get := func() string {
@@ -334,6 +339,7 @@ func TestStoreServedByHandlerWithoutRestart(t *testing.T) {
 }
 
 func TestStoreWithoutDatabase(t *testing.T) {
+	t.Parallel()
 	s := NewStore(testConfig(t))
 	if _, err := s.Create(context.Background(), Row{Name: "Net Co"}); err == nil {
 		t.Error("saved without a database")
@@ -349,6 +355,7 @@ func TestStoreWithoutDatabase(t *testing.T) {
 }
 
 func TestCheckLogo(t *testing.T) {
+	t.Parallel()
 	plain := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#0a66c2"/></svg>`
 	for name, tc := range map[string]struct {
 		data string

@@ -41,6 +41,7 @@ func (s *hostAwareService) CompleteTwoFactorLogin(ctx context.Context, _, _ stri
 // On an admin host, sign-in admits administrators only: anyone else gets
 // 403 administrator_required and no session cookie. Other hosts are as before.
 func TestLoginOnTheAdminHost(t *testing.T) {
+	t.Parallel()
 	svc := &hostAwareService{fakeAuthService: &fakeAuthService{}}
 	h := NewAuthHandlers(svc, true, WithAdminHost(func(host string) bool { return host == "admin.example.com" }))
 	for _, tc := range []struct {
@@ -78,6 +79,7 @@ func TestLoginOnTheAdminHost(t *testing.T) {
 // never asked for a grant, and adding, renewing or switching an account
 // isn't offered. The webmail's hosts are as before.
 func TestProviderSignInOnTheAdminHost(t *testing.T) {
+	t.Parallel()
 	pt := newProviderTest(t)
 	signIns := 0
 	pt.svc.ProviderSignInFunc = func(auth.ProviderLogin) (auth.LoginResult, error) {

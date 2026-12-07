@@ -154,6 +154,7 @@ func decodePreferencesReply(t *testing.T, rec *httptest.ResponseRecorder) (strin
 }
 
 func TestPreferences_GetNothingSaved(t *testing.T) {
+	t.Parallel()
 	enc, do := preferencesServer(t, newMemPreferences())
 	rec := do(accessTokenFor(t, enc, "user-1", "alice@example.com"), http.MethodGet, "")
 	wantStatus(t, rec, http.StatusOK)
@@ -163,6 +164,7 @@ func TestPreferences_GetNothingSaved(t *testing.T) {
 }
 
 func TestPreferences_SignedOut(t *testing.T) {
+	t.Parallel()
 	_, do := preferencesServer(t, newMemPreferences())
 	for _, method := range []string{http.MethodGet, http.MethodPatch} {
 		body := ""
@@ -177,6 +179,7 @@ func TestPreferences_SignedOut(t *testing.T) {
 // docs/api/preferences.md#test-vectors-preferences through PATCH, each from its
 // stored-before document.
 func TestPreferences_ContractVectors(t *testing.T) {
+	t.Parallel()
 	big := `{"future":"` + strings.Repeat("x", auth.MaxPreferencesBytes) + `"}`
 	overBody := `{"theme":"dark"` + strings.Repeat(" ", maxPreferencesBodyBytes) + `}`
 
@@ -274,6 +277,7 @@ func TestPreferences_ContractVectors(t *testing.T) {
 // TestPreferences_BodyLimitBoundary: a body of exactly the cap is read;
 // one byte more is refused.
 func TestPreferences_BodyLimitBoundary(t *testing.T) {
+	t.Parallel()
 	enc, do := preferencesServer(t, newMemPreferences())
 	token := accessTokenFor(t, enc, "user-1", "alice@example.com")
 
@@ -294,6 +298,7 @@ func TestPreferences_BodyLimitBoundary(t *testing.T) {
 }
 
 func TestPreferences_UserIsolation(t *testing.T) {
+	t.Parallel()
 	enc, do := preferencesServer(t, newMemPreferences())
 	alice := accessTokenFor(t, enc, "user-alice", "alice@example.com")
 	bob := accessTokenFor(t, enc, "user-bob", "bob@example.com")
@@ -307,6 +312,7 @@ func TestPreferences_UserIsolation(t *testing.T) {
 }
 
 func TestPreferences_StoreFailureIsGeneric(t *testing.T) {
+	t.Parallel()
 	enc, do := preferencesServer(t, failingPreferences{})
 	token := accessTokenFor(t, enc, "user-1", "alice@example.com")
 	for _, method := range []string{http.MethodGet, http.MethodPatch} {

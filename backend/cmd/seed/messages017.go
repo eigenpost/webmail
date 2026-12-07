@@ -8,6 +8,7 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"image"
 	"image/color"
@@ -22,12 +23,19 @@ import (
 	"golang.org/x/text/encoding/japanese"
 )
 
-// largeAttachmentSize is the size of msgLargeAttachment's attachment
+// largeAttachmentSize is the size of the seeded large attachment
 // (decoded), generated at run time rather than stored in the repo.
 const largeAttachmentSize = 20 * 1024 * 1024
 
-// messages017 returns the 017 test messages, in INBOX append order.
+// messages017 returns the 017 test messages, in INBOX append order, with
+// the full-size large attachment.
 func messages017(now time.Time) []seededMessage {
+	return messages017Sized(now, largeAttachmentSize)
+}
+
+// messages017Sized is messages017 with the large attachment at attSize
+// bytes, so tests can check the set without encoding 20 MB.
+func messages017Sized(now time.Time, attSize int) []seededMessage {
 	msgs := []seededMessage{
 		{folder: "INBOX", raw: msgWeeklyDigest(now)},
 		{folder: "INBOX", raw: msgEmbeddedImages(now)},
@@ -37,7 +45,7 @@ func messages017(now time.Time) []seededMessage {
 	}
 	msgs = append(msgs,
 		seededMessage{folder: "INBOX", raw: msgHostile(now)},
-		seededMessage{folder: "INBOX", flags: []imap.Flag{imap.FlagSeen}, raw: msgLargeAttachment(now)},
+		seededMessage{folder: "INBOX", flags: []imap.Flag{imap.FlagSeen}, raw: msgLargeAttachment(now, attSize)},
 	)
 	return msgs
 }
@@ -55,10 +63,11 @@ func mimeHeaders(buf *bytes.Buffer, from, subject string, date time.Time, conten
 // base64Lines encodes data as base64 wrapped at 76 characters (RFC 2045).
 func base64Lines(data []byte) string {
 	enc := base64.StdEncoding.EncodeToString(data)
-	var buf bytes.Buffer
+	var buf strings.Builder
 	buf.Grow(len(enc) + len(enc)/76*2 + 2)
 	for len(enc) > 76 {
-		buf.WriteString(enc[:76] + crlf)
+		buf.WriteString(enc[:76])
+		buf.WriteString(crlf)
 		enc = enc[76:]
 	}
 	buf.WriteString(enc + crlf)
@@ -324,20 +333,23 @@ func msgHostile(now time.Time) []byte {
 // (xorshift64), so a re-seed produces the identical attachment.
 func largeAttachmentBytes(n int) []byte {
 	out := make([]byte, n)
+	var word [8]byte
 	x := uint64(0x9E3779B97F4A7C15)
 	for i := 0; i < n; i += 8 {
 		x ^= x << 13
 		x ^= x >> 7
 		x ^= x << 17
-		for j := 0; j < 8 && i+j < n; j++ {
-			out[i+j] = byte(x >> (8 * j))
-		}
+		// Whole words go in one store: byte-by-byte writes made a 20 MB
+		// attachment take seconds under the race detector.
+		binary.LittleEndian.PutUint64(word[:], x)
+		copy(out[i:], word[:])
 	}
 	return out
 }
 
-// msgLargeAttachment is a short body plus a 20 MB binary attachment.
-func msgLargeAttachment(now time.Time) []byte {
+// msgLargeAttachment is a short body plus a binary attachment of size bytes;
+// the seed asks for largeAttachmentSize.
+func msgLargeAttachment(now time.Time, size int) []byte {
 	const b = "LARGE-017-MIXED"
 	var buf bytes.Buffer
 	mimeHeaders(&buf, "Bob Example <bob@example.net>", "Backup archive (20 MB)", now.Add(-20*time.Minute),
@@ -348,9 +360,9 @@ func msgLargeAttachment(now time.Time) []byte {
 	buf.WriteString("Hi," + crlf + crlf + "The backup archive is attached." + crlf + crlf + "Bob" + crlf)
 	buf.WriteString("--" + b + crlf)
 	buf.WriteString(`Content-Type: application/octet-stream; name="backup.bin"` + crlf)
-	buf.WriteString(`Content-Disposition: attachment; filename="backup.bin"; size=` + fmt.Sprint(largeAttachmentSize) + crlf)
+	buf.WriteString(`Content-Disposition: attachment; filename="backup.bin"; size=` + fmt.Sprint(size) + crlf)
 	buf.WriteString("Content-Transfer-Encoding: base64" + crlf + crlf)
-	buf.WriteString(base64Lines(largeAttachmentBytes(largeAttachmentSize)))
+	buf.WriteString(base64Lines(largeAttachmentBytes(size)))
 	buf.WriteString("--" + b + "--" + crlf)
 	return buf.Bytes()
 }

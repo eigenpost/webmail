@@ -33,6 +33,7 @@ func connectPlain(t *testing.T, srv *fakeIMAPServer) (*Session, context.Context)
 // reports one stall after the stall interval, long before the command
 // timeout, so the pool can probe the server early.
 func TestOnStall_FiresOnceOnSilentCommand(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withHangCommand("LIST"))
 	defer srv.Close()
 	s, ctx := connectPlain(t, srv)
@@ -52,6 +53,7 @@ func TestOnStall_FiresOnceOnSilentCommand(t *testing.T) {
 // arriving, with every gap shorter than the stall interval, reports none,
 // and nothing is reported between commands.
 func TestOnStall_QuietWhileCommandsProgress(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, bodyFolder(longBody), imaptest.WithBodyChunkDelay(20*time.Millisecond))
 	defer srv.Close()
 	s, ctx := connectPlain(t, srv)
@@ -80,6 +82,7 @@ func TestOnStall_QuietWhileCommandsProgress(t *testing.T) {
 // TestOnStall_QuietWhileIdling: IDLE's wait for news is not a stalled
 // command.
 func TestOnStall_QuietWhileIdling(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(fakeMessage{UID: 1, Body: "x"})}))
 	defer srv.Close()
 	s, ctx := connectWatching(t, srv)

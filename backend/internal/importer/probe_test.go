@@ -20,6 +20,7 @@ var withIDCapability = imaptest.WithGreeting("* OK [CAPABILITY IMAP4rev1 AUTH=PL
 // greeting, with an authorization identity, then target*master when that is
 // refused. A source it can't name fails with form_unknown.
 func TestMailbox_FormAuto(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name                 string
 		opts                 []imaptest.Option
@@ -80,6 +81,7 @@ func TestMailbox_FormAuto(t *testing.T) {
 // without signing in; one whose source can keeps the form that worked for
 // the rest.
 func TestRunner_FormAuto(t *testing.T) {
+	t.Parallel()
 	const bob = "bob@example.com"
 	wait := func(t *testing.T, r *Runner, id string) Job {
 		t.Helper()
@@ -135,6 +137,7 @@ func TestRunner_FormAuto(t *testing.T) {
 // A probe names the server without signing in, and a source that can't be
 // reached is ErrUnreachable.
 func TestProbe(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, withIDCapability, imaptest.WithID(map[string]string{"name": "Stalwart"}))
 	src := f.req.Source
 	// Only the fake source is reached: no CardDAV or ManageSieve on this machine answers the probe.

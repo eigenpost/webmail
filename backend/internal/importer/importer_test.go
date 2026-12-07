@@ -196,6 +196,7 @@ func flagsOf(m imaptest.Message) string {
 }
 
 func TestMailbox_CopiesEveryFolderOldestFirst(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	p, err := f.run(t, context.Background(), Hooks{})
 	if err != nil {
@@ -251,6 +252,7 @@ func TestMailbox_CopiesEveryFolderOldestFirst(t *testing.T) {
 }
 
 func TestMailbox_RerunCopiesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if _, err := f.run(t, context.Background(), Hooks{}); err != nil {
 		t.Fatal(err)
@@ -272,6 +274,7 @@ func TestMailbox_RerunCopiesNothing(t *testing.T) {
 }
 
 func TestMailbox_ResumesAfterStop(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	p, err := f.run(t, ctx, Hooks{Progress: func(p MailboxProgress) {
@@ -299,6 +302,7 @@ func TestMailbox_ResumesAfterStop(t *testing.T) {
 }
 
 func TestMailbox_NewUIDValidityReadsAgainSkippingWhatIsThere(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if _, err := f.run(t, context.Background(), Hooks{}); err != nil {
 		t.Fatal(err)
@@ -316,6 +320,7 @@ func TestMailbox_NewUIDValidityReadsAgainSkippingWhatIsThere(t *testing.T) {
 }
 
 func TestMailbox_Passwords(t *testing.T) {
+	t.Parallel()
 	t.Run("held, new mailbox", func(t *testing.T) {
 		f := newFixture(t)
 		f.store.held[alice] = "Alice-webmail-password-1"
@@ -395,6 +400,7 @@ func TestMailbox_Passwords(t *testing.T) {
 }
 
 func TestMailbox_LoginForms(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		form, wantLogin, wantPlain string
 	}{
@@ -420,6 +426,7 @@ func TestMailbox_LoginForms(t *testing.T) {
 }
 
 func TestMailbox_SourceRefusesSignIn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, imaptest.WithRejectLogin())
 	p, err := f.run(t, context.Background(), Hooks{})
 	if Code(err) != ErrSourceSignIn || p.Error != ErrSourceSignIn {
@@ -435,6 +442,7 @@ func TestMailbox_SourceRefusesSignIn(t *testing.T) {
 }
 
 func TestMailbox_ContactsOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.req.Contacts = "https://dav.example.org/"
 	var reads []string
@@ -473,6 +481,7 @@ func TestMailbox_ContactsOnce(t *testing.T) {
 }
 
 func TestNormalize(t *testing.T) {
+	t.Parallel()
 	good := func() Request {
 		return Request{
 			Source: Source{Host: "mail.example.org", Port: 993, TLS: "tls"},
@@ -530,6 +539,7 @@ func TestNormalize(t *testing.T) {
 }
 
 func TestMapName(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		from, to rune
@@ -548,6 +558,7 @@ func TestMapName(t *testing.T) {
 }
 
 func TestRunner(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	r := NewRunner(context.Background(), f.im)
 	if _, err := r.Start(context.Background(), Request{Domain: "nowhere.example.net"}); err == nil {

@@ -42,6 +42,7 @@ func mustJSON(t *testing.T, s string) any {
 }
 
 func TestFetchStructure_OK_Shape(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		FetchStructureFunc: func(folder string, uid, uidValidity uint32) (imap.MessageStructure, error) {
 			return imap.MessageStructure{
@@ -89,6 +90,7 @@ func TestFetchStructure_OK_Shape(t *testing.T) {
 }
 
 func TestFetchStructure_OK_NoBodiesNoUIDValidity(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{
 		FetchStructureFunc: func(folder string, uid, uidValidity uint32) (imap.MessageStructure, error) {
 			return imap.MessageStructure{Size: 10, Parts: []imap.MessagePart{
@@ -112,6 +114,7 @@ func TestFetchStructure_OK_NoBodiesNoUIDValidity(t *testing.T) {
 }
 
 func TestFetchStructure_Errors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		target     string
@@ -185,6 +188,7 @@ func (e errFake) Error() string { return string(e) }
 // against the fake IMAP server: a real MIME message in, the contract's
 // JSON out, the message still unread.
 func TestFetchStructure_ThroughPool(t *testing.T) {
+	t.Parallel()
 	body := strings.ReplaceAll(`From: Alice Example <alice@example.com>
 Subject: =?UTF-8?Q?Caf=C3=A9?=
 Content-Type: multipart/mixed; boundary="mix"

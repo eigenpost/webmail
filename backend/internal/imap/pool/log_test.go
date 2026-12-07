@@ -81,6 +81,7 @@ func describe(recs []logRecord) string {
 // account and host; while unreachable, gated leases and failed probes add
 // nothing above Debug.
 func TestHealthLog_OneLineEachWayAndQuietWhileUnreachable(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	capture := newCaptureHandler()
 	p := newTestPool(t, probeConfig(Config{Logger: slog.New(capture)}))
@@ -153,6 +154,7 @@ func TestHealthLog_OneLineEachWayAndQuietWhileUnreachable(t *testing.T) {
 // account goes unreachable are cancelled; that adds no line above Debug
 // beyond the transition's one Warn.
 func TestHealthLog_CancelledLeasesStayQuiet(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t, imaptest.WithHangCommand("LIST"))
 	capture := newCaptureHandler()
 	p := newTestPool(t, Config{Logger: slog.New(capture)})

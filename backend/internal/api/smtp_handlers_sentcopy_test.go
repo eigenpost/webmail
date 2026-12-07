@@ -35,6 +35,7 @@ func sendHandler(sender *fakeSender, resolve ImapResolver) http.Handler {
 
 // TestSendMessage_SentCopy covers saving the Sent copy after delivery.
 func TestSendMessage_SentCopy(t *testing.T) {
+	t.Parallel()
 	t.Run("saved: copy has Bcc and the delivered Message-Id", func(t *testing.T) {
 		sender := acceptingSender()
 		engine := &fakeEngine{
@@ -115,6 +116,7 @@ func TestSendMessage_SentCopy(t *testing.T) {
 
 // TestSendMessage_DraftRemoval covers removing the resumed draft after a send.
 func TestSendMessage_DraftRemoval(t *testing.T) {
+	t.Parallel()
 	const withDraft = `{"from":"me@example.com","to":["to@example.com"],"textBody":"Hello","draftUid":813}`
 
 	t.Run("removed after send", func(t *testing.T) {

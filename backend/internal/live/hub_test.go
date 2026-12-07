@@ -3,8 +3,10 @@ package live
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"reflect"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -30,12 +32,22 @@ type countingPool struct {
 	*pool.Pool
 	mu     sync.Mutex
 	probes map[string]int
+	// hold, when set before the first watch, keeps probes from reaching
+	// the pool until it is closed.
+	hold chan struct{}
 }
 
 func (c *countingPool) Probe(ctx context.Context, userID string, cfg imap.SessionConfig) error {
 	c.mu.Lock()
 	c.probes[cfg.AccountID]++
 	c.mu.Unlock()
+	if c.hold != nil {
+		select {
+		case <-c.hold:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	return c.Pool.Probe(ctx, userID, cfg)
 }
 
@@ -147,6 +159,7 @@ func next(t *testing.T, sub *Subscription, skip ...string) Event {
 }
 
 func TestHub_SubscribersShareOneWatch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	a := e.subscribe(t, "INBOX", "")
 	b := e.subscribe(t, "INBOX", "")
@@ -174,11 +187,13 @@ func TestHub_SubscribersShareOneWatch(t *testing.T) {
 }
 
 func TestHub_LastUnsubscribeStopsWatchAfterGrace(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	a := e.subscribe(t, "INBOX", "")
 	b := e.subscribe(t, "INBOX", "")
 	a.Close()
-	time.Sleep(100 * time.Millisecond)
+	// Past the grace period: one stream left keeps the watch.
+	time.Sleep(2 * e.hub.stopGrace)
 	if n := e.hub.WatchCount(); n != 1 {
 		t.Fatalf("WatchCount() = %d with one stream left, want 1", n)
 	}
@@ -200,6 +215,7 @@ func watching(e *env) int {
 }
 
 func TestHub_ResubscribeWithinGraceReusesWatch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	a := e.subscribe(t, "INBOX", "")
 	a.Close()
@@ -214,6 +230,7 @@ func TestHub_ResubscribeWithinGraceReusesWatch(t *testing.T) {
 }
 
 func TestHub_UnknownFolderFails(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if _, err := e.hub.Subscribe(e.ctx, "user-1", e.cfg, "Nope", ""); !errors.Is(err, imap.ErrFolderGone) {
 		t.Fatalf("Subscribe(unknown folder) = %v, want ErrFolderGone", err)
@@ -224,11 +241,15 @@ func TestHub_UnknownFolderFails(t *testing.T) {
 }
 
 func TestHub_InboxCountsWhileAnotherFolderIsOpen(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	sub := e.subscribe(t, "Work", "")
 
-	// Let the poller record the starting counts, then change them.
-	time.Sleep(100 * time.Millisecond)
+	// Let the poller record the starting counts, then change them. A second
+	// STATUS means the first one's answer was read.
+	if !waitUntil(func() bool { return e.srv.CountCommand("STATUS") >= 2 }) {
+		t.Fatal("the inbox poller never ran")
+	}
 	e.srv.AppendFromOutside("INBOX", imaptest.Message{Body: "unread"})
 
 	ev := next(t, sub, EventFlagsMayHaveChanged)
@@ -252,6 +273,7 @@ func TestHub_InboxCountsWhileAnotherFolderIsOpen(t *testing.T) {
 // --- Changes made elsewhere ---
 
 func TestHub_RemovedFromOutside(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	sub := e.subscribe(t, "INBOX", "")
 	e.waitIdle(t)
@@ -270,6 +292,7 @@ func TestHub_RemovedFromOutside(t *testing.T) {
 // TestHub_ExistsIsTheCountAfterTheChange: each
 // new and removed event carries the folder's count in step with the changes.
 func TestHub_ExistsIsTheCountAfterTheChange(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	sub := e.subscribe(t, "INBOX", "")
 	steps := []struct {
@@ -309,6 +332,7 @@ func TestHub_ExistsIsTheCountAfterTheChange(t *testing.T) {
 }
 
 func TestHub_FlagsWithCondstore(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t,
 		imaptest.WithCapabilities(append(append([]string{}, imaptest.DefaultCapabilities...), "CONDSTORE")),
 		imaptest.WithFolders([]imaptest.Folder{folder("INBOX", 1, imaptest.Message{UID: 1, Body: "a"}, imaptest.Message{UID: 2, Body: "b"})}),
@@ -326,6 +350,7 @@ func TestHub_FlagsWithCondstore(t *testing.T) {
 }
 
 func TestHub_FlagsMayHaveChangedWithoutCondstore(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	sub := e.subscribe(t, "INBOX", "")
 	e.waitIdle(t)
@@ -338,6 +363,7 @@ func TestHub_FlagsMayHaveChangedWithoutCondstore(t *testing.T) {
 }
 
 func TestHub_FolderGone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	sub := e.subscribe(t, "Work", "")
 	e.waitIdle(t)
@@ -361,6 +387,7 @@ func TestHub_FolderGone(t *testing.T) {
 // --- Recovery ---
 
 func TestHub_ReplaysMissedEvents(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	keep := e.subscribe(t, "INBOX", "") // holds the watch while the other stream is away
 	_ = keep
@@ -401,6 +428,7 @@ func TestHub_ReplaysMissedEvents(t *testing.T) {
 }
 
 func TestHub_UnknownLastEventIDGetsReload(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, id := range []string{"0", "1", "not-a-number"} {
 		sub := e.subscribe(t, "INBOX", id)
@@ -412,6 +440,7 @@ func TestHub_UnknownLastEventIDGetsReload(t *testing.T) {
 }
 
 func TestHub_RestartsAfterDropAndSendsReload(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	sub := e.subscribe(t, "INBOX", "")
 	e.waitIdle(t)
@@ -441,6 +470,7 @@ func TestHub_RestartsAfterDropAndSendsReload(t *testing.T) {
 }
 
 func TestHub_PollsWithoutIdle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t,
 		imaptest.WithCapabilities([]string{"IMAP4rev1", "AUTH=PLAIN", "UIDPLUS"}),
 		imaptest.WithFolders([]imaptest.Folder{folder("INBOX", 1, imaptest.Message{UID: 1, Body: "a"})}),
@@ -458,6 +488,7 @@ func TestHub_PollsWithoutIdle(t *testing.T) {
 // TestHub_DelayedIdleServerIsCheckedOften: on Gmail (X-GM-EXT-1), whose IDLE
 // notifications come late or never, a change is found without one.
 func TestHub_DelayedIdleServerIsCheckedOften(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t,
 		imaptest.WithCapabilities(append(append([]string{}, imaptest.DefaultCapabilities...), "CONDSTORE", "X-GM-EXT-1")),
 		imaptest.WithFolders([]imaptest.Folder{folder("INBOX", 1, imaptest.Message{UID: 1, Body: "a"})}),
@@ -469,8 +500,10 @@ func TestHub_DelayedIdleServerIsCheckedOften(t *testing.T) {
 		t.Fatalf("event = %+v, want new [%d]", ev, uid)
 	}
 	// Quiet checks cost one SELECT, not a UID SEARCH each.
-	searches := e.srv.CountCommand("UID SEARCH")
-	time.Sleep(300 * time.Millisecond)
+	searches, selects := e.srv.CountCommand("UID SEARCH"), e.srv.CountCommand("SELECT")
+	if !waitUntil(func() bool { return e.srv.CountCommand("SELECT") >= selects+3 }) {
+		t.Fatal("no quiet checks while nothing changed")
+	}
 	if n := e.srv.CountCommand("UID SEARCH") - searches; n > 1 {
 		t.Fatalf("%d UID SEARCHes while nothing changed, want none", n)
 	}
@@ -553,11 +586,13 @@ func leaseAtOnce(t *testing.T, e *env) {
 // TestHub_TwoFoldersStreamTogether: two tabs on two folders of one account
 // both keep streaming, and requests still get a session.
 func TestHub_TwoFoldersStreamTogether(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, fourFolders())
 	inboxSub := e.subscribe(t, "INBOX", "")
 	sent := e.subscribe(t, "Sent", "")
 
-	staysOpen(t, inboxSub, 2*time.Second, "INBOX")
+	// Five times the longest hub timer (the restart backoff).
+	staysOpen(t, inboxSub, 5*e.hub.maxBackoff, "INBOX")
 	// Sent's buffered channel still holds anything sent meanwhile,
 	// including its close.
 	staysOpen(t, sent, 100*time.Millisecond, "Sent")
@@ -571,6 +606,7 @@ func TestHub_TwoFoldersStreamTogether(t *testing.T) {
 // TestHub_ThirdFolderEndsGraceWatch: at the cap, a new folder ends a watch
 // without streams, not one a tab is showing.
 func TestHub_ThirdFolderEndsGraceWatch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, fourFolders())
 	e.hub.stopGrace = time.Minute // the closed stream's watch stays in grace
 	first := e.subscribe(t, "INBOX", "")
@@ -589,6 +625,7 @@ func TestHub_ThirdFolderEndsGraceWatch(t *testing.T) {
 // TestHub_ThirdFolderEndsOldestWhenAllShown: with every watch showing in a
 // tab, the oldest ends; its stream closes and the client reconnects.
 func TestHub_ThirdFolderEndsOldestWhenAllShown(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, fourFolders())
 	first := e.subscribe(t, "INBOX", "")
 	sent := e.subscribe(t, "Sent", "")
@@ -606,6 +643,7 @@ func TestHub_ThirdFolderEndsOldestWhenAllShown(t *testing.T) {
 // TestHub_QuickFolderSwitchesLeaveRoom: clicking through four folders
 // within the grace period leaves the account's requests a session.
 func TestHub_QuickFolderSwitchesLeaveRoom(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, fourFolders())
 	e.hub.stopGrace = time.Minute
 	var last *Subscription
@@ -625,9 +663,15 @@ func TestHub_QuickFolderSwitchesLeaveRoom(t *testing.T) {
 // TestHub_LogoutStopsWatch: logout ends the user's watches and their
 // streams, and nothing reconnects.
 func TestHub_LogoutStopsWatch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	sub := e.subscribe(t, "Work", "") // a non-inbox folder also runs the inbox poller
 	e.waitIdle(t)
+	// The poller's first round logs in on a session of its own; count
+	// logins once it has, so only one after logout shows.
+	if !waitUntil(func() bool { return e.srv.CountCommand("STATUS") >= 1 }) {
+		t.Fatal("the inbox poller never ran")
+	}
 	logins := e.srv.Logins()
 
 	if err := e.hub.CloseUser(e.ctx, "user-1"); err != nil {
@@ -643,6 +687,7 @@ func TestHub_LogoutStopsWatch(t *testing.T) {
 // TestHub_AccountRemovalStopsWatch: removing the account ends its watch;
 // a restart that finds the account gone ends it too.
 func TestHub_AccountRemovalStopsWatch(t *testing.T) {
+	t.Parallel()
 	resolve := func(ctx context.Context, userID, accountID string) (imap.SessionConfig, error) {
 		return imap.SessionConfig{}, errors.New("account not found")
 	}
@@ -674,6 +719,7 @@ func TestHub_AccountRemovalStopsWatch(t *testing.T) {
 // changes, neither the closed watch nor a restarted one logs in with the
 // old one, so the account is never marked needs_update.
 func TestHub_CredentialUpdateNeverUsesOldCredentials(t *testing.T) {
+	t.Parallel()
 	var current atomic.Value
 	current.Store("p")
 	var failures atomic.Int32
@@ -780,6 +826,23 @@ func noServerEvent(t *testing.T, sub *Subscription, d time.Duration, what string
 	}
 }
 
+// inBackoff reports whether one of h's watches is waiting out its restart
+// backoff.
+func inBackoff(h *Hub) bool {
+	h.mu.Lock()
+	watches := slices.Collect(maps.Values(h.watches))
+	h.mu.Unlock()
+	for _, w := range watches {
+		w.mu.Lock()
+		phase := w.phase
+		w.mu.Unlock()
+		if phase == phaseBackoff {
+			return true
+		}
+	}
+	return false
+}
+
 func proberCount(h *Hub) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -790,10 +853,11 @@ func proberCount(h *Hub) int {
 // once however many folders are open, and no longer after its last watch
 // ends.
 func TestHub_ProberFollowsWatches(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
 
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(5 * e.hub.cfg.ProbeInterval)
 	if n := e.probes.count("acct-1"); n != 0 {
 		t.Fatalf("%d probes before any watch, want 0", n)
 	}
@@ -808,7 +872,9 @@ func TestHub_ProberFollowsWatches(t *testing.T) {
 	}
 
 	inbox.Close()
-	time.Sleep(150 * time.Millisecond) // the INBOX watch's grace ends
+	if !waitUntil(func() bool { return e.hub.WatchCount() == 1 }) {
+		t.Fatalf("%d watches after the INBOX watch's grace, want 1", e.hub.WatchCount())
+	}
 	if n := proberCount(e.hub); n != 1 {
 		t.Fatalf("%d probers with one watch left, want 1", n)
 	}
@@ -818,7 +884,7 @@ func TestHub_ProberFollowsWatches(t *testing.T) {
 		t.Fatalf("watches %d, probers %d after the last stream closed; want 0, 0", e.hub.WatchCount(), proberCount(e.hub))
 	}
 	after := e.probes.count("acct-1")
-	time.Sleep(150 * time.Millisecond)
+	time.Sleep(5 * e.hub.cfg.ProbeInterval)
 	if n := e.probes.count("acct-1") - after; n != 0 {
 		t.Fatalf("%d probes after the last watch ended, want 0", n)
 	}
@@ -826,6 +892,7 @@ func TestHub_ProberFollowsWatches(t *testing.T) {
 
 // TestHub_NoServerEventWhileHealthy: probes that answer send nothing.
 func TestHub_NoServerEventWhileHealthy(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
 	sub := e.subscribe(t, "INBOX", "")
@@ -841,6 +908,7 @@ func TestHub_NoServerEventWhileHealthy(t *testing.T) {
 // nothing; and a stream resuming with Last-Event-ID gets no server event
 // replayed.
 func TestHub_ServerEventsReachEveryStreamOfTheAccount(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
 	other := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{folder("INBOX", 1)}))
@@ -858,7 +926,8 @@ func TestHub_ServerEventsReachEveryStreamOfTheAccount(t *testing.T) {
 	e.waitIdle(t)
 	uid := e.srv.AppendFromOutside("INBOX", imaptest.Message{Body: "before"})
 	e.srv.PushUnilateral("* 3 EXISTS")
-	before := next(t, inbox, EventFlagsMayHaveChanged)
+	// The Inbox count poller runs too (Work is open) and may come first.
+	before := next(t, inbox, EventFlagsMayHaveChanged, EventInbox)
 	if before.Type != EventNew || before.Data.(UIDsData).UIDs[0] != uid {
 		t.Fatalf("event = %+v, want new [%d]", before, uid)
 	}
@@ -900,6 +969,7 @@ func TestHub_ServerEventsReachEveryStreamOfTheAccount(t *testing.T) {
 // reload (vector "Server answers again after backed-off watch" in
 // docs/api/live-and-notifications.md#test-vectors-server-state).
 func TestHub_RecoveryWakesBackedOffWatch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
 	e.hub.minBackoff, e.hub.maxBackoff = time.Minute, time.Minute
@@ -911,7 +981,9 @@ func TestHub_RecoveryWakesBackedOffWatch(t *testing.T) {
 	if serverEvent(t, sub) {
 		t.Fatal("server event says reachable after the drop")
 	}
-	time.Sleep(100 * time.Millisecond) // the watch is in its one-minute backoff
+	if !waitUntil(func() bool { return inBackoff(e.hub) }) {
+		t.Fatal("the watch never entered its restart backoff")
+	}
 
 	start := time.Now()
 	e.srv.SetRefuseConnections(false)
@@ -931,13 +1003,18 @@ func TestHub_RecoveryWakesBackedOffWatch(t *testing.T) {
 // answers again the watch restarts at once and sends reload, so changes it
 // may have missed are caught up.
 func TestHub_RecoveryRestartsWatchOnOldSession(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
 	e.hub.minBackoff, e.hub.maxBackoff = time.Minute, time.Minute
+	// A probe before the refusal would keep its fresh connection as an idle
+	// session, and later probes would answer on it: hold them until then.
+	e.probes.hold = make(chan struct{})
 	sub := e.subscribe(t, "INBOX", "")
 	e.waitIdle(t)
 
 	e.srv.SetRefuseConnections(true) // the probe's fresh connection fails; the watch's stays
+	close(e.probes.hold)
 	if serverEvent(t, sub) {
 		t.Fatal("server event says reachable while probes fail")
 	}
@@ -961,6 +1038,7 @@ func TestHub_RecoveryRestartsWatchOnOldSession(t *testing.T) {
 // stays in its grace period so the account is still probed, and once the
 // server answers a new stream opens.
 func TestHub_NewFolderFailsFastWhileUnreachable(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
 	e.hub.stopGrace = time.Minute
@@ -1011,6 +1089,7 @@ func TestHub_NewFolderFailsFastWhileUnreachable(t *testing.T) {
 // it reachable. Once the server answers again, the next probe round finds
 // it back.
 func TestHub_PausedServerStaysUnreachableUntilItAnswers(t *testing.T) {
+	t.Parallel()
 	const (
 		interval     = 100 * time.Millisecond
 		probeTimeout = 300 * time.Millisecond
@@ -1094,14 +1173,16 @@ func TestHub_PausedServerStaysUnreachableUntilItAnswers(t *testing.T) {
 	}
 	noServerEvent(t, sub, 2*probeTimeout, "paused server")
 
-	// Resumed: back within one probe round (interval + probe).
-	start := time.Now()
+	// Resumed: back within one probe round. Counted in rounds, not wall
+	// time, so a loaded machine cannot fail it: the probe waiting at resume
+	// may still time out, and the next one must find the server.
+	resumedAt := e.probes.count("acct-1")
 	e.srv.SetPaused(false)
 	if !serverEvent(t, sub) {
 		t.Fatal("server event after resume says not reachable")
 	}
-	if took := time.Since(start); took > interval+probeTimeout+500*time.Millisecond {
-		t.Fatalf("reachable %v after resume, want within one probe round", took)
+	if n := e.probes.count("acct-1") - resumedAt; n > 2 {
+		t.Fatalf("reachable after %d probe rounds since resume, want within one", n)
 	}
 	if c := got(); !reflect.DeepEqual(c, []bool{false, true}) {
 		t.Fatalf("health changes = %v, want [false true]", c)

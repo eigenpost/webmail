@@ -127,6 +127,7 @@ func TestSession_CommandTimeout_WarmSession(t *testing.T) {
 // TestSession_ConnectionFailed tells a server that went away from every
 // other failure: only the former counts.
 func TestSession_ConnectionFailed(t *testing.T) {
+	t.Parallel()
 	connect := func(t *testing.T, opts ...fakeServerOption) (*fakeIMAPServer, *Session, context.Context) {
 		t.Helper()
 		srv := newFakeIMAPServer(t, opts...)
@@ -332,6 +333,7 @@ func TestFetchBodyPart_StalledBodyTimesOut(t *testing.T) {
 // read side of the command deadline alive; once the upload stops, a
 // silent server times out.
 func TestSetupConn_UploadCountsAsProgress(t *testing.T) {
+	t.Parallel()
 	const idle = 100 * time.Millisecond
 	client, server := net.Pipe()
 	defer func() {

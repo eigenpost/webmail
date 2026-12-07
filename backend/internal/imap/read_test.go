@@ -5,6 +5,7 @@ import (
 )
 
 func TestRunReadCommand_RetriesListAfterDroppedConnection(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 1, Subject: "one", Body: "x"},
 		fakeMessage{UID: 2, Subject: "two", Body: "y"},
@@ -35,6 +36,7 @@ func TestRunReadCommand_RetriesListAfterDroppedConnection(t *testing.T) {
 }
 
 func TestRunReadCommand_RetriesOnlyOnce(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(fakeMessage{UID: 1, Subject: "one", Body: "x"})}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -56,6 +58,7 @@ func TestRunReadCommand_RetriesOnlyOnce(t *testing.T) {
 }
 
 func TestAppend_DroppedConnectionIsNotRetried(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(), draftsFolder()}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -73,6 +76,7 @@ func TestAppend_DroppedConnectionIsNotRetried(t *testing.T) {
 }
 
 func TestFetchBodyPart_RetriesAfterDroppedConnection(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(fakeMessage{UID: 7, Subject: "s", Body: "Subject: s\r\n\r\nhello\r\n"})}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)

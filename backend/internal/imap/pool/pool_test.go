@@ -67,6 +67,7 @@ func mustLease(t *testing.T, ctx context.Context, p *Pool, cfg imap.SessionConfi
 }
 
 func TestLease_ReusesSession(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{inbox()}))
 	defer srv.Close()
 	p := newTestPool(t, Config{})
@@ -89,6 +90,7 @@ func TestLease_ReusesSession(t *testing.T) {
 }
 
 func TestLease_ConcurrentLeasesGetDifferentSessions(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t)
 	defer srv.Close()
 	p := newTestPool(t, Config{})
@@ -108,6 +110,7 @@ func TestLease_ConcurrentLeasesGetDifferentSessions(t *testing.T) {
 }
 
 func TestLease_WaitsAtLimitThenSucceeds(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t)
 	defer srv.Close()
 	p := newTestPool(t, Config{PerAccount: 2})
@@ -147,6 +150,7 @@ func TestLease_WaitsAtLimitThenSucceeds(t *testing.T) {
 }
 
 func TestLease_CancelledWaiterTakesNoSlot(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t)
 	defer srv.Close()
 	p := newTestPool(t, Config{PerAccount: 2})
@@ -175,6 +179,7 @@ func TestLease_CancelledWaiterTakesNoSlot(t *testing.T) {
 }
 
 func TestLease_AccountsDoNotShareSessions(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t)
 	defer srv.Close()
 	p := newTestPool(t, Config{})
@@ -193,6 +198,7 @@ func TestLease_AccountsDoNotShareSessions(t *testing.T) {
 }
 
 func TestLease_ClosedLeaseRejectsCalls(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t)
 	defer srv.Close()
 	p := newTestPool(t, Config{})
@@ -212,6 +218,7 @@ func TestLease_ClosedLeaseRejectsCalls(t *testing.T) {
 // TestLease_Burst: 30 concurrent requests for one account all
 // succeed on at most PerAccount connections.
 func TestLease_Burst(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{inbox(imaptest.Message{UID: 1, Subject: "s", Body: "b"})}))
 	defer srv.Close()
 	p := newTestPool(t, Config{PerAccount: 4})
@@ -271,6 +278,7 @@ func TestLease_Burst(t *testing.T) {
 }
 
 func TestLease_GlobalCapEvictsLeastRecentlyUsed(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t)
 	defer srv.Close()
 	p := newTestPool(t, Config{PerAccount: 2, MaxTotal: 3})
@@ -311,6 +319,7 @@ func TestLease_GlobalCapEvictsLeastRecentlyUsed(t *testing.T) {
 }
 
 func TestLease_GlobalCapWaitsWhenNothingIsIdle(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t)
 	defer srv.Close()
 	p := newTestPool(t, Config{PerAccount: 2, MaxTotal: 2})
@@ -340,6 +349,7 @@ func TestLease_GlobalCapWaitsWhenNothingIsIdle(t *testing.T) {
 }
 
 func TestLease_ConnectBackoff(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t)
 	defer srv.Close()
 	p := newTestPool(t, Config{})
@@ -397,6 +407,7 @@ func TestLease_ConnectBackoff(t *testing.T) {
 }
 
 func TestLease_ReauthFailureReportsAndClosesAccount(t *testing.T) {
+	t.Parallel()
 	good := imaptest.NewServer(t)
 	defer good.Close()
 	p := newTestPool(t, Config{})
@@ -440,6 +451,7 @@ func waitFor(cond func() bool) bool {
 }
 
 func TestWarm_OpensIdleSessionsInBackground(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t)
 	defer srv.Close()
 	p := newTestPool(t, Config{PerAccount: 4})
@@ -473,6 +485,7 @@ func TestWarm_OpensIdleSessionsInBackground(t *testing.T) {
 // hold at most MaxWatches watching sessions, the oldest replaced first, and
 // a request still gets a session at once.
 func TestWatch_CapLeavesRoomForLeases(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{PerAccount: 4})
 	ctx := testCtx(t)
@@ -534,6 +547,7 @@ func TestWatch_CapLeavesRoomForLeases(t *testing.T) {
 }
 
 func TestPool_MaxWatches(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ perAccount, want int }{{2, 1}, {3, 1}, {4, 2}, {6, 4}} {
 		p := newTestPool(t, Config{PerAccount: tc.perAccount})
 		if got := p.MaxWatches(); got != tc.want {

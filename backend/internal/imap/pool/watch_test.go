@@ -5,6 +5,7 @@ import (
 )
 
 func TestWatch_CountsAgainstLimitAndIsNeverLent(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{PerAccount: 2})
 	ctx := testCtx(t)
@@ -34,6 +35,7 @@ func TestWatch_CountsAgainstLimitAndIsNeverLent(t *testing.T) {
 }
 
 func TestWatch_ClosesAnIdleSessionForRoom(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{PerAccount: 2})
 	ctx := testCtx(t)
@@ -55,6 +57,7 @@ func TestWatch_ClosesAnIdleSessionForRoom(t *testing.T) {
 }
 
 func TestWatch_AbortedByCloseAccount(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)

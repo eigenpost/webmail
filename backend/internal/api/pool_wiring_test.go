@@ -44,6 +44,7 @@ func poolResolver(t *testing.T, srv *imaptest.Server, cfg pool.Config) (ImapReso
 }
 
 func TestPoolWiring_HandlerCloseReturnsLease(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{
 		Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true,
 		Messages: []imaptest.Message{{UID: 1, Subject: "hello", Body: "Subject: hello\r\n\r\nhi\r\n"}},
@@ -69,6 +70,7 @@ func TestPoolWiring_HandlerCloseReturnsLease(t *testing.T) {
 }
 
 func TestPoolWiring_BodyErrorReturnsLease(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true}}))
 	defer srv.Close()
 	resolve, p := poolResolver(t, srv, pool.Config{PerAccount: 2})
@@ -95,6 +97,7 @@ func TestPoolWiring_BodyErrorReturnsLease(t *testing.T) {
 // test on real pooled sessions: several leases, one per request, still
 // serialize on the per-account draft lock.
 func TestPoolWiring_ConcurrentDraftReplaces(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
 		{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true},
 		{Name: "Drafts", Delimiter: "/", UIDValidity: 2, RealFetch: true, Attributes: []string{`\Drafts`}, Messages: []imaptest.Message{{
@@ -139,6 +142,7 @@ func TestPoolWiring_ConcurrentDraftReplaces(t *testing.T) {
 // session (the account's only one is leased elsewhere) must end as soon as
 // shutdown starts, not hold Shutdown until its timeout.
 func TestPoolWiring_ShutdownEndsBlockedPoolWait(t *testing.T) {
+	t.Parallel()
 	imapSrv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true}}))
 	defer imapSrv.Close()
 	resolve, _ := poolResolver(t, imapSrv, pool.Config{PerAccount: 1})

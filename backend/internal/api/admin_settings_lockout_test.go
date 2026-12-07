@@ -25,6 +25,7 @@ func (u oneUser) GetUser(_ context.Context, id string) (auth.User, error) {
 // with the list at fault, and nothing is kept; the bundled server's domains
 // are allowed as at sign-in.
 func TestSettingsSignInLocksYouOut(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, address, body, field string
 	}{

@@ -55,6 +55,7 @@ func checkReplyEntries(t *testing.T, got []conversationEntryView) {
 // the header section; the whole header is never asked for, nor a body.
 // The first message is fetched alone, as the probe.
 func TestConversationEntries_HeaderFields(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{replyFolder()}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -84,6 +85,7 @@ func TestConversationEntries_HeaderFields(t *testing.T) {
 // one message is asked for twice, and the session remembers and asks for
 // the whole header straight away next time.
 func TestConversationEntries_GreenmailFallback(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{replyFolder()}), imaptest.WithGreenmailHeaderQuirk())
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -114,6 +116,7 @@ func TestConversationEntries_GreenmailFallback(t *testing.T) {
 // A message without reply headers on a working server must not be taken
 // for the Greenmail quirk: its Subject line comes back.
 func TestConversationEntries_NoReplyHeadersIsNotQuirk(t *testing.T) {
+	t.Parallel()
 	f := replyFolder()
 	f.Messages = f.Messages[:1]
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{f}))
@@ -131,6 +134,7 @@ func TestConversationEntries_NoReplyHeadersIsNotQuirk(t *testing.T) {
 // Missing UIDs are left out; none asked means no FETCH; a stale
 // UIDVALIDITY is refused.
 func TestConversationEntries_MissingEmptyStale(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{replyFolder()}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -157,6 +161,7 @@ func TestConversationEntries_MissingEmptyStale(t *testing.T) {
 
 // MailboxState, FolderUIDs, MessageFlags and SpecialFolders.
 func TestConversationIndexReads(t *testing.T) {
+	t.Parallel()
 	sent := fakeFolder{Name: "Sent Items", Delimiter: "/", UIDValidity: 9, RealFetch: true, Attributes: []string{`\Sent`}}
 	trash := fakeFolder{Name: "Trash", Delimiter: "/", UIDValidity: 10, RealFetch: true, Attributes: []string{`\Trash`}}
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{replyFolder(), sent, trash}))

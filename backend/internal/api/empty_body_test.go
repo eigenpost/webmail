@@ -14,6 +14,7 @@ import (
 // it has an attachment or an attachOriginal (a forward as attachment),
 // and is still 400 with neither.
 func TestSendMessage_EmptyBody(t *testing.T) {
+	t.Parallel()
 	const send = "/api/v1/accounts/acct1/messages"
 	upload := base64.StdEncoding.EncodeToString([]byte("notes"))
 
@@ -84,6 +85,7 @@ func TestSendMessage_EmptyBody(t *testing.T) {
 // TestDrafts_EmptyBodyAttachOriginal: a draft with only attachOriginal saves
 // and carries the original.
 func TestDrafts_EmptyBodyAttachOriginal(t *testing.T) {
+	t.Parallel()
 	srv := attachOriginalServer(t, attachedOriginal)
 	defer srv.Close()
 	resolve, _ := poolResolver(t, srv, pool.Config{})

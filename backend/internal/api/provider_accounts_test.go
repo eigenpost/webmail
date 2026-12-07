@@ -22,6 +22,7 @@ func (providerAccountService) ChangeMailPassword(ctx context.Context, userID, ac
 }
 
 func TestAccountsList_SignInAndFeatures(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		ListAccountsFunc: func(string) ([]auth.AccountSummary, error) {
 			return []auth.AccountSummary{
@@ -58,6 +59,7 @@ func TestAccountsList_SignInAndFeatures(t *testing.T) {
 }
 
 func TestProviderAccount_PasswordRoutes400(t *testing.T) {
+	t.Parallel()
 	svc := providerAccountService{&fakeAuthService{
 		UpdateCredentialsFunc: func(string, string, auth.AccountConfig) error { return auth.ErrProviderAccount },
 	}}
@@ -75,6 +77,7 @@ func TestProviderAccount_PasswordRoutes400(t *testing.T) {
 }
 
 func TestNoPassword(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		NoPassword:         true,
 		ChangePasswordFunc: func(string, string, auth.PasswordChange) error { return auth.ErrNoPassword },
@@ -125,6 +128,7 @@ func TestNoPassword(t *testing.T) {
 
 // The password status keeps its shape for a person with a password.
 func TestPasswordStatus_HasPassword(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{PasswordChangeSupportedFunc: func(string) (bool, error) { return true, nil }}
 	rec := httptest.NewRecorder()
 	withUser(auth.User{ID: "user-1"}, NewAccountAccessHandlers(svc)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/password", nil))

@@ -187,6 +187,7 @@ func (s *captureSession) Logout() error { return nil }
 // copy carry the original byte for byte, and a stale or missing original
 // stops the send before any SMTP command.
 func TestSendMessage_AttachOriginal(t *testing.T) {
+	t.Parallel()
 	const send = "/api/v1/accounts/acct1/messages"
 
 	t.Run("delivered and Sent copy carry the original", func(t *testing.T) {
@@ -260,6 +261,7 @@ func TestSendMessage_AttachOriginal(t *testing.T) {
 // TestDrafts_AttachOriginal: a saved draft carries the original, a
 // replaced one keeps it, and a stale or missing original saves nothing.
 func TestDrafts_AttachOriginal(t *testing.T) {
+	t.Parallel()
 	srv := attachOriginalServer(t, attachedOriginal)
 	defer srv.Close()
 	resolve, _ := poolResolver(t, srv, pool.Config{})
@@ -318,6 +320,7 @@ func TestDrafts_AttachOriginal(t *testing.T) {
 // TestAttachOriginal_Invalid: attachOriginal is validated like origin, on
 // send and drafts, before any IMAP or SMTP work.
 func TestAttachOriginal_Invalid(t *testing.T) {
+	t.Parallel()
 	invalid := []struct{ name, ref string }{
 		{"missing folder", `{"uid":42,"uidValidity":7}`},
 		{"empty folder", `{"folder":"","uid":42,"uidValidity":7}`},
@@ -355,6 +358,7 @@ func TestAttachOriginal_Invalid(t *testing.T) {
 // is then the one whole copy (smtp TestComposeStored_RawAttachmentWritesThrough
 // shows compose adds none).
 func TestSendMessage_AttachOriginalStreams(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(18, 2026))
 	var b strings.Builder
 	b.WriteString("From: bob@example.org\r\nSubject: Re: Lunch / plans\r\nContent-Type: text/plain\r\n\r\n")
@@ -437,6 +441,7 @@ func TestSendMessage_AttachOriginalStreams(t *testing.T) {
 
 // TestOriginalFilename is the file name sanitisation table.
 func TestOriginalFilename(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 150)
 	tests := []struct{ subject, want string }{
 		{"Lunch", "Lunch.eml"},

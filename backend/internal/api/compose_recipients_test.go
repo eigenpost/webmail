@@ -11,6 +11,7 @@ import (
 // A reply's recipient arrives with the sender's display name; the draft
 // stores that name and address, not the whole string as an address.
 func TestSaveDraftHandler_RecipientDisplayName(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{SaveDraftFunc: func([]byte, string) (string, uint32, error) { return "Drafts", 1, nil }}
 	h := NewDraftHandlers(fixedImapResolver(engine), NewAccountLocks())
 	body := `{"from":"alice@example.com","to":["\"Release Bot\" <ci@builds.example.com>","Bob <bob@example.org>"]}`
@@ -35,6 +36,7 @@ func TestSaveDraftHandler_RecipientDisplayName(t *testing.T) {
 // An entry that is not an address is refused with the field named, and
 // nothing reaches the mail server.
 func TestComposeHandlers_InvalidRecipient(t *testing.T) {
+	t.Parallel()
 	body := `{"from":"alice@example.com","to":["bob@example.org"],"bcc":["\"Release Bot <ci\"@builds.example.com>>"],"textBody":"hi"}`
 	engine := &fakeEngine{}
 	drafts := NewDraftHandlers(fixedImapResolver(engine), NewAccountLocks())

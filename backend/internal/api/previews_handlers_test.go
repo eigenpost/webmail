@@ -33,6 +33,7 @@ func getMessages(t *testing.T, h http.Handler, query string) (*httptest.Response
 }
 
 func TestListMessages_DeferredPreviews(t *testing.T) {
+	t.Parallel()
 	engine := listEngine()
 	rec, body := getMessages(t, NewImapHandlers(fixedImapResolver(engine)), "?previews=deferred")
 	if rec.Code != http.StatusOK {
@@ -48,6 +49,7 @@ func TestListMessages_DeferredPreviews(t *testing.T) {
 }
 
 func TestListMessages_DefaultResponseUnchanged(t *testing.T) {
+	t.Parallel()
 	for _, query := range []string{"", "?previews=inline"} {
 		engine := listEngine()
 		rec, body := getMessages(t, NewImapHandlers(fixedImapResolver(engine)), query)
@@ -62,6 +64,7 @@ func TestListMessages_DefaultResponseUnchanged(t *testing.T) {
 }
 
 func TestListMessages_BadPreviewsValue(t *testing.T) {
+	t.Parallel()
 	rec, _ := getMessages(t, NewImapHandlers(fixedImapResolver(listEngine())), "?previews=later")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
@@ -86,6 +89,7 @@ func uidsJSON(n int) string {
 }
 
 func TestFetchPreviewsHandler_Validation(t *testing.T) {
+	t.Parallel()
 	h := NewImapHandlers(fixedImapResolver(&fakeEngine{}))
 	for name, body := range map[string]string{
 		"no uids":   `{"uids":[]}`,
@@ -104,6 +108,7 @@ func TestFetchPreviewsHandler_Validation(t *testing.T) {
 }
 
 func TestFetchPreviewsHandler_OK(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{FetchPreviewsFunc: func(folder string, uids []uint32) (map[uint32]string, error) {
 		if folder != "INBOX" {
 			t.Errorf("folder = %q", folder)
@@ -121,6 +126,7 @@ func TestFetchPreviewsHandler_OK(t *testing.T) {
 }
 
 func TestFetchPreviewsHandler_EngineError(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{FetchPreviewsFunc: func(string, []uint32) (map[uint32]string, error) {
 		return nil, &imap.ErrUnavailable{Err: fmt.Errorf("down")}
 	}}
@@ -133,6 +139,7 @@ func TestFetchPreviewsHandler_EngineError(t *testing.T) {
 // TestFetchPreviewsHandler_ParallelOverPool: with a pool-backed resolver, 50
 // UIDs are fetched over up to per-account - 1 leases at once.
 func TestFetchPreviewsHandler_ParallelOverPool(t *testing.T) {
+	t.Parallel()
 	msgs := make([]imaptest.Message, 0, 50)
 	for i := uint32(1); i <= 50; i++ {
 		msgs = append(msgs, imaptest.Message{UID: i, Subject: "s", Body: fmt.Sprintf("Subject: s\r\nContent-Type: text/plain\r\n\r\nbody %d\r\n", i)})
@@ -165,6 +172,7 @@ func TestFetchPreviewsHandler_ParallelOverPool(t *testing.T) {
 // windows-1252 quoted-printable body comes back as UTF-8 text, without
 // U+FFFD.
 func TestFetchPreviewsHandler_Charset(t *testing.T) {
+	t.Parallel()
 	// "“Quoted” – priced at €42 — it’s café time…" in windows-1252, QP.
 	body := "Subject: Charset: windows-1252\r\nMIME-Version: 1.0\r\n" +
 		"Content-Type: text/plain; charset=windows-1252\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n" +
@@ -194,6 +202,7 @@ func (f fakePoolStats) Config() pool.Config          { return pool.Config{PerAcc
 func (f fakePoolStats) Warm(_ string, n int)         { *f.warmed = n }
 
 func TestPoolPreviewParallelism(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ idle, perAccount, want int }{
 		{idle: 0, perAccount: 4, want: 1}, // nothing idle: one session
 		{idle: 1, perAccount: 4, want: 1}, // never waits on a new login
