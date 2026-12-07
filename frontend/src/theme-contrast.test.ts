@@ -126,7 +126,7 @@ describe('high contrast', () => {
     expect(resolve('light-high', '--muted-foreground')).toBe('oklch(0.42 0 0)')
     expect(resolve('dark-high', '--muted-foreground')).toBe('oklch(0.8 0 0)')
     for (const token of ['--border', '--input', '--sidebar-border']) {
-      expect(resolve('light-high', token)).toBe('oklch(0.62 0 0)')
+      expect(resolve('light-high', token)).toBe('oklch(0.6 0 0)')
       expect(resolve('dark-high', token)).toBe('oklch(0.56 0 0)')
     }
     for (const token of ['--background', '--muted', '--sidebar', '--foreground', '--ring']) {
@@ -140,10 +140,10 @@ describe('high contrast', () => {
     ['light-high', '--muted-foreground', '--background', 8.46],
     ['light-high', '--muted-foreground', '--muted', 7.76],
     ['light-high', '--muted-foreground', '--sidebar', 8.1],
-    ['light-high', '--border', '--background', 3.64],
-    ['light-high', '--border', '--muted', 3.34],
-    ['light-high', '--border', '--sidebar', 3.49],
-    ['light-high', '--input', '--background', 3.64],
+    ['light-high', '--border', '--background', 3.95],
+    ['light-high', '--border', '--muted', 3.62],
+    ['light-high', '--border', '--sidebar', 3.78],
+    ['light-high', '--input', '--background', 3.95],
     ['dark-high', '--muted-foreground', '--background', 10.59],
     ['dark-high', '--muted-foreground', '--muted', 8.09],
     ['dark-high', '--muted-foreground', '--sidebar', 9.59],

@@ -13,6 +13,7 @@ func inboxFolder() fakeFolder {
 // TestResolveSpecialFolder_DraftsAndSent covers the Drafts/Sent kinds:
 // SPECIAL-USE first, then names.
 func TestResolveSpecialFolder_DraftsAndSent(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		folders []fakeFolder
@@ -70,6 +71,7 @@ func TestResolveSpecialFolder_DraftsAndSent(t *testing.T) {
 }
 
 func TestEnsureSpecialFolder(t *testing.T) {
+	t.Parallel()
 	// Saving a draft or sending needs Drafts or Sent; archiving, deleting or reporting
 	// spam on an account without the folder makes it too.
 	t.Run("creates each missing special folder", func(t *testing.T) {
@@ -103,6 +105,7 @@ func folderExists(srv *fakeIMAPServer, name string) bool {
 }
 
 func TestSaveDraft(t *testing.T) {
+	t.Parallel()
 	t.Run("stores flagged draft in resolved drafts", func(t *testing.T) {
 		srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxFolder(), draftsFolder()}))
 		defer srv.Close()
@@ -147,6 +150,7 @@ func TestSaveDraft(t *testing.T) {
 }
 
 func TestReplaceDraft(t *testing.T) {
+	t.Parallel()
 	existing := fakeMessage{UID: 3, MessageID: "v1@x", Flags: []string{`\Draft`, `\Seen`}, Body: string(rawTestMessage("v1@x", "v1"))}
 
 	t.Run("replaces and removes the old copy", func(t *testing.T) {
@@ -228,6 +232,7 @@ func TestReplaceDraft(t *testing.T) {
 }
 
 func TestDeleteDraft(t *testing.T) {
+	t.Parallel()
 	draft := fakeMessage{UID: 3, MessageID: "v1@x", Flags: []string{`\Draft`}}
 	other := fakeMessage{UID: 4, MessageID: "v2@x", Flags: []string{`\Draft`}}
 	trash := fakeFolder{Name: "Trash", Delimiter: "/", UIDValidity: 1, RealFetch: true}
@@ -278,6 +283,7 @@ func TestDeleteDraft(t *testing.T) {
 // when RETURN (SPECIAL-USE) is requested. Without it, Drafts didn't resolve
 // and EnsureSpecialFolder created a stray top-level "Drafts" label.
 func TestResolveSpecialFolder_GmailRequiresReturnSpecialUse(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		inboxFolder(),
 		{Name: "[Gmail]", Delimiter: "/", Attributes: []string{`\Noselect`, `\HasChildren`}},

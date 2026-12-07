@@ -82,6 +82,7 @@ func openNotifications(t *testing.T, h http.Handler, token string) (*http.Respon
 }
 
 func TestNotifications_Refused(t *testing.T) {
+	t.Parallel()
 	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
@@ -112,6 +113,7 @@ func TestNotifications_Refused(t *testing.T) {
 }
 
 func TestNotifications_StreamsEvents(t *testing.T) {
+	t.Parallel()
 	fake := newFakeNotifications()
 	h, token := notificationsBehindToken(t, fake, time.Hour, time.Hour)
 	resp, r := openNotifications(t, h, token)
@@ -151,6 +153,7 @@ func TestNotifications_StreamsEvents(t *testing.T) {
 // TestNotifications_EndsWithOff: notifications turned off end the stream
 // after "off", and the subscription is let go.
 func TestNotifications_EndsWithOff(t *testing.T) {
+	t.Parallel()
 	fake := newFakeNotifications()
 	h, token := notificationsBehindToken(t, fake, time.Hour, time.Hour)
 	_, r := openNotifications(t, h, token)
@@ -170,6 +173,7 @@ func TestNotifications_EndsWithOff(t *testing.T) {
 }
 
 func TestNotifications_Heartbeat(t *testing.T) {
+	t.Parallel()
 	h, token := notificationsBehindToken(t, newFakeNotifications(), 20*time.Millisecond, time.Hour)
 	_, r := openNotifications(t, h, token)
 	if got := readBlock(t, r); got != ": heartbeat\n" {
@@ -178,6 +182,7 @@ func TestNotifications_Heartbeat(t *testing.T) {
 }
 
 func TestNotifications_TokenExpiry(t *testing.T) {
+	t.Parallel()
 	h, token := notificationsBehindToken(t, newFakeNotifications(), time.Hour, 1500*time.Millisecond)
 	_, r := openNotifications(t, h, token)
 	if got := readBlock(t, r); got != "event: token-expired\ndata: {}\n" {

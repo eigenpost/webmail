@@ -144,6 +144,7 @@ func (f *mailAdminFixture) list(path string) []any {
 }
 
 func TestMailAdminGate(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	none := NewMailAdminHandlers(MailAdmin{Auth: f.auth})
 	for _, pattern := range MailAdminRoutes() {
@@ -166,6 +167,7 @@ func TestMailAdminGate(t *testing.T) {
 }
 
 func TestMailAdminDomains(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	// Adding the domain starts its check; held until the list has been seen.
 	release := f.fake.SlowChecks()
@@ -251,6 +253,7 @@ func TestMailAdminDomains(t *testing.T) {
 }
 
 func TestMailAdminMailboxes(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	add := func(address, password string, status int, code string) {
@@ -319,6 +322,7 @@ func TestMailAdminMailboxes(t *testing.T) {
 }
 
 func TestMailAdminInvitation(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	got := f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "Carol@example.org", "invite": "carol@example.net"}, 201, "")
 	if got["address"] != "carol@example.org" || got["state"] != "pending" {
@@ -335,6 +339,7 @@ func TestMailAdminInvitation(t *testing.T) {
 }
 
 func TestMailAdminAliases(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	for _, who := range []string{"alice", "bob"} {
@@ -359,6 +364,7 @@ func TestMailAdminAliases(t *testing.T) {
 }
 
 func TestMailAdminServerDown(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.fake.SetDown(true)
 	f.expect("GET", "/api/v1/admin/domains", nil, 503, "mail_server_unavailable")
@@ -425,6 +431,7 @@ func TestMailAdminAudit(t *testing.T) {
 }
 
 func TestDNSRecords(t *testing.T) {
+	t.Parallel()
 	got := dnsRecords([]string{
 		"; a comment",
 		"$TTL 300",
@@ -446,6 +453,7 @@ func TestDNSRecords(t *testing.T) {
 // A domain added while a servers entry still routes it to another server
 // says so.
 func TestMailAdminDomainRoutedElsewhere(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.h.RoutedElsewhere = func(domain string) bool { return domain == "example.com" }
 	if got := f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "Example.COM"}, 201, ""); got["routedElsewhere"] != true {
@@ -459,6 +467,7 @@ func TestMailAdminDomainRoutedElsewhere(t *testing.T) {
 // Each domain names its own webmail address in force, "" when its people
 // sign in anywhere.
 func TestMailAdminDomainsSignInAt(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.h, f.handler = newMailAdminHandlers(MailAdmin{
 		Auth: f.auth, Server: f.h.Server, Background: t.Context(),

@@ -24,6 +24,7 @@ func partEngine(content string, meta imap.BodyPartMeta) *fakeEngine {
 }
 
 func TestFetchBodyPart_PartHeaders(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name            string
 		path            string
@@ -93,6 +94,7 @@ func TestFetchBodyPart_PartHeaders(t *testing.T) {
 }
 
 func TestFetchBodyPart_UIDValidityQuery(t *testing.T) {
+	t.Parallel()
 	engine := partEngine("bytes", imap.BodyPartMeta{MIMEType: "text/plain", Size: 5})
 	handler := NewImapHandlers(fixedImapResolver(engine))
 	rec := serveStructure(t, handler, "/api/v1/accounts/acct1/folders/INBOX/messages/7/parts/1.2?uidValidity=42")
@@ -111,6 +113,7 @@ func TestFetchBodyPart_UIDValidityQuery(t *testing.T) {
 }
 
 func TestFetchBodyPart_Errors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		err        error
@@ -141,6 +144,7 @@ func TestFetchBodyPart_Errors(t *testing.T) {
 // server through a pooled session: decoded bytes, the part's headers, 404
 // for a container and an unknown path, the message left unread.
 func TestFetchBodyPart_ThroughPool(t *testing.T) {
+	t.Parallel()
 	binary := make([]byte, 0, 512)
 	for c := range 256 {
 		binary = append(binary, byte(c), byte(255-c))

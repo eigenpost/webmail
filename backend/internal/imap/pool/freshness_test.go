@@ -26,6 +26,7 @@ func listUIDs(t *testing.T, ctx context.Context, l *Lease, folder string) map[ui
 // Stalwart: a kept-open session must see what another client changed between
 // two requests.
 func TestFreshness_ReusedSessionSeesOutsideChanges(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithSnapshotViews(), imaptest.WithFolders([]imaptest.Folder{inbox(
 		imaptest.Message{UID: 1, Subject: "one", Body: "a"},
 		imaptest.Message{UID: 2, Subject: "two", Body: "b"},
@@ -86,6 +87,7 @@ func TestFreshness_ReusedSessionSeesOutsideChanges(t *testing.T) {
 // INBOX while another lists INBOX over and over. Neither errors, and once
 // the move is done no later list contains the moved UID.
 func TestFreshness_ConcurrentMoveAndList(t *testing.T) {
+	t.Parallel()
 	msgs := make([]imaptest.Message, 0, 20)
 	for i := uint32(1); i <= 20; i++ {
 		msgs = append(msgs, imaptest.Message{UID: i, Subject: "m", Body: "b"})

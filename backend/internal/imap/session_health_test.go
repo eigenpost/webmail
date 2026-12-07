@@ -17,6 +17,7 @@ func inboxWithMessages(msgs ...fakeMessage) fakeFolder {
 }
 
 func TestSession_UsableAfterNoOrBad(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages()}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -37,6 +38,7 @@ func TestSession_UsableAfterNoOrBad(t *testing.T) {
 }
 
 func TestSession_BrokenAfterDroppedConnection(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages()}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -54,6 +56,7 @@ func TestSession_BrokenAfterDroppedConnection(t *testing.T) {
 }
 
 func TestSession_UnusableAfterCancellation(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withHangCommand("NOOP"))
 	defer srv.Close()
 	s, _ := connectFake(t, srv)
@@ -69,6 +72,7 @@ func TestSession_UnusableAfterCancellation(t *testing.T) {
 }
 
 func TestSession_ResetSelectionForcesSelect(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(fakeMessage{UID: 1, Subject: "one", Body: "x"})}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -92,6 +96,7 @@ func TestSession_ResetSelectionForcesSelect(t *testing.T) {
 }
 
 func TestSession_LastUsedAdvances(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t)
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)

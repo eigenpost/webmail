@@ -28,6 +28,7 @@ func storedMessage(uid uint32, messageID string, flags ...string) fakeMessage {
 }
 
 func TestFetchRaw(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxFolder(), scheduledFolder(storedMessage(4, "later@example.com", `\Seen`))}))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -58,6 +59,7 @@ func TestFetchRaw(t *testing.T) {
 }
 
 func TestEnsureFolder(t *testing.T) {
+	t.Parallel()
 	t.Run("finds an existing folder in another case", func(t *testing.T) {
 		srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxFolder(), {Name: "scheduled", Delimiter: "/", UIDValidity: 3}}))
 		defer srv.Close()
@@ -95,6 +97,7 @@ func TestEnsureFolder(t *testing.T) {
 }
 
 func TestAppendTo(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		caps []string
@@ -144,6 +147,7 @@ func TestAppendTo(t *testing.T) {
 }
 
 func TestMoveToDrafts(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		caps []string
@@ -224,6 +228,7 @@ func TestMoveToDrafts(t *testing.T) {
 }
 
 func TestDeleteUID(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxFolder(), scheduledFolder(
 		storedMessage(5, "later@example.com", `\Seen`, `\Flagged`),
 		storedMessage(6, "keep@example.com", `\Seen`, `\Deleted`),

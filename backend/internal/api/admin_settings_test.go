@@ -233,6 +233,7 @@ func (f *settingsFixture) expect(method, path, body string, status int, code str
 }
 
 func TestSettingsAdminGate(t *testing.T) {
+	t.Parallel()
 	f := newSettingsFixture(t)
 	for _, pattern := range SettingsAdminRoutes {
 		method, path, _ := strings.Cut(pattern, " ")
@@ -250,6 +251,7 @@ func TestSettingsAdminGate(t *testing.T) {
 }
 
 func TestSettingsAdminPutAndDelete(t *testing.T) {
+	t.Parallel()
 	f := newSettingsFixture(t)
 	all := f.expect("GET", "/api/v1/admin/settings", "", 200, "")
 	if got := all["signIn"].(map[string]any); got["source"] != "file" {
@@ -293,6 +295,7 @@ func TestSettingsAdminPutAndDelete(t *testing.T) {
 // During setup the sign-in list must name someone; after it, empty means
 // anyone.
 func TestSettingsAdminSetupAllowList(t *testing.T) {
+	t.Parallel()
 	f := newSettingsFixture(t)
 	f.inSetup = true
 	for _, body := range []string{`{"allow":[],"block":[]}`, `{"block":["bob@example.org"]}`} {
@@ -351,6 +354,7 @@ func TestSettingsAdminSecretNeverShown(t *testing.T) {
 // The admin hosts are setup's last step: keeping them finishes it, in the
 // activity log as such.
 func TestSettingsAdminHostsFinishSetup(t *testing.T) {
+	t.Parallel()
 	f := newSettingsFixture(t)
 	f.inSetup, f.finishesSetup = true, config.KeyAdminHosts
 	f.expect("PUT", "/api/v1/admin/settings/adminHosts", `{"hosts":["admin.example.com"]}`, 200, "")
@@ -360,6 +364,7 @@ func TestSettingsAdminHostsFinishSetup(t *testing.T) {
 // On the bundled server the admin hosts reach mox's web server before they
 // are kept; when mox doesn't answer, nothing is kept.
 func TestSettingsAdminHosts(t *testing.T) {
+	t.Parallel()
 	f := newSettingsFixture(t)
 	f.expect("PUT", "/api/v1/admin/settings/adminHosts", `{"hosts":["Admin.example.com","manage.example.org"]}`, 200, "")
 	if !f.cfg.IsAdminHost("manage.example.org") {
@@ -421,6 +426,7 @@ func TestSettingsAdminHosts(t *testing.T) {
 // code and a message of Eigenpost's, never the server's or Go's own words, and
 // nothing is kept.
 func TestSettingsAdminHostsFailures(t *testing.T) {
+	t.Parallel()
 	const detail = "comparing old/current config: config has changed"
 	for _, tc := range []struct {
 		err    error
@@ -452,6 +458,7 @@ func TestSettingsAdminHostsFailures(t *testing.T) {
 }
 
 func TestSettingsAdminTestServer(t *testing.T) {
+	t.Parallel()
 	f := newSettingsFixture(t)
 	server := func(smtp string) string {
 		return `{"imap":{"host":"imap.example.org","port":993,"tls":"tls"},"smtp":{"host":"` + smtp + `","port":465,"tls":"tls"},"sieve":null}`
@@ -468,6 +475,7 @@ func TestSettingsAdminTestServer(t *testing.T) {
 }
 
 func TestSettingsAdminKeys(t *testing.T) {
+	t.Parallel()
 	f := newSettingsFixture(t)
 	out := f.expect("GET", "/api/v1/admin/keys", "", 200, "")
 	keys := out["keys"].([]any)
@@ -490,6 +498,7 @@ func TestSettingsAdminKeys(t *testing.T) {
 // Each name answers what it resolves to, and whether that is this server;
 // one that doesn't answer in time costs the check no more than its limit.
 func TestSettingsAdminCheckHosts(t *testing.T) {
+	t.Parallel()
 	f := newSettingsFixture(t)
 	req := httptest.NewRequest("POST", "/api/v1/admin/settings/adminHosts/check",
 		strings.NewReader(`{"hosts":["Admin.example.com","admin.example.org","nowhere.example.net","slow.example.net","192.0.2.10","[2001:db8::5]"]}`))
@@ -536,6 +545,7 @@ func TestSettingsAdminCheckHosts(t *testing.T) {
 
 // A domain's servers are found as setup finds them, and tested.
 func TestSettingsAdminFindServer(t *testing.T) {
+	t.Parallel()
 	f := newSettingsFixture(t)
 	out := f.expect("POST", "/api/v1/admin/settings/mailServers/find", `{"domain":"Example.ORG"}`, 200, "")
 	want := map[string]any{

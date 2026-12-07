@@ -61,6 +61,7 @@ func wantSkipped(t *testing.T, what string, err error) {
 // silent 5 s, probe fails" in
 // docs/api/live-and-notifications.md#test-vectors-server-state).
 func TestEarlyProbe_FailingProbeFailsStalledRequest(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		breakServer func(srv *imaptest.Server)
@@ -100,6 +101,7 @@ func TestEarlyProbe_FailingProbeFailsStalledRequest(t *testing.T) {
 // TestEarlyProbe_AnsweringProbeLetsSlowRequestFinish: a slow but healthy
 // server answers the probe, and the slow command carries on to its result.
 func TestEarlyProbe_AnsweringProbeLetsSlowRequestFinish(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, probeConfig(Config{}))
 	ctx := testCtx(t)
@@ -126,6 +128,7 @@ func TestEarlyProbe_AnsweringProbeLetsSlowRequestFinish(t *testing.T) {
 // TestEarlyProbe_StallsShareOneProbe: two stalled requests on one account
 // start one probe between them.
 func TestEarlyProbe_StallsShareOneProbe(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, probeConfig(Config{ProbeTimeout: 2 * time.Second}))
 	ctx := testCtx(t)
@@ -155,6 +158,7 @@ func TestEarlyProbe_StallsShareOneProbe(t *testing.T) {
 // TestProbe_OneAtATimePerAccount: a probe asked for while one is running
 // for the same account is skipped; another account is not affected.
 func TestProbe_OneAtATimePerAccount(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, probeConfig(Config{ProbeTimeout: 2 * time.Second}))
 	ctx := testCtx(t)
@@ -181,6 +185,7 @@ func TestProbe_OneAtATimePerAccount(t *testing.T) {
 // TestProbe_RunsWithEverySlotLeased: a busy account is still checked, on
 // one connection beyond PerAccount, which is closed afterwards.
 func TestProbe_RunsWithEverySlotLeased(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, probeConfig(Config{PerAccount: 2}))
 	ctx := testCtx(t)
@@ -211,6 +216,7 @@ func TestProbe_RunsWithEverySlotLeased(t *testing.T) {
 // when there is one, and otherwise keeps its fresh connection as an idle
 // session while the account is under its limit.
 func TestProbe_IdleSessionOrFreshConnection(t *testing.T) {
+	t.Parallel()
 	t.Run("idle", func(t *testing.T) {
 		srv := newServer(t)
 		p := newTestPool(t, probeConfig(Config{}))
@@ -255,6 +261,7 @@ func TestProbe_IdleSessionOrFreshConnection(t *testing.T) {
 // success marks the account reachable, subscribers hear it, and leases go
 // through again at once.
 func TestProbe_DialsDuringConnectBackoffAndRecovers(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, probeConfig(Config{}))
 	ctx := testCtx(t)
@@ -287,6 +294,7 @@ func TestProbe_DialsDuringConnectBackoffAndRecovers(t *testing.T) {
 // gets no answer within its deadline (on its own connect or on an idle
 // session's NOOP), marks the account unreachable.
 func TestProbe_ServerFailuresMarkUnreachable(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(t *testing.T, ctx context.Context, p *Pool, cfg imap.SessionConfig, srv *imaptest.Server)
@@ -333,6 +341,7 @@ func TestProbe_ServerFailuresMarkUnreachable(t *testing.T) {
 // a closed pool or the caller's own cancellation is not a result: health
 // stays as it was, whichever it was.
 func TestProbe_EigenpostSideLimitsChangeNothing(t *testing.T) {
+	t.Parallel()
 	t.Run("max total while reachable", func(t *testing.T) {
 		srv := newServer(t)
 		p := newTestPool(t, probeConfig(Config{PerAccount: 2, MaxTotal: 2}))
@@ -399,6 +408,7 @@ func TestProbe_EigenpostSideLimitsChangeNothing(t *testing.T) {
 // TestEarlyProbe_NotForWatches: IDLE's wait on a watch session is not a
 // stalled command and starts no probe.
 func TestEarlyProbe_NotForWatches(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, probeConfig(Config{StallAfter: 50 * time.Millisecond}))
 	ctx := testCtx(t)
@@ -427,6 +437,7 @@ func TestEarlyProbe_NotForWatches(t *testing.T) {
 // that is neither the server going away nor rejecting the login) changes
 // nothing.
 func TestProbe_OnlyAnAnswerMarksReachable(t *testing.T) {
+	t.Parallel()
 	t.Run("no answer", func(t *testing.T) {
 		srv := newServer(t)
 		p := newTestPool(t, probeConfig(Config{}))

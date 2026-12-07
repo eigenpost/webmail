@@ -252,6 +252,7 @@ func (f *setupFixture) giveCode() {
 
 // Only the code opens setup; wrong codes count as failed sign-ins do.
 func TestSetupCodeGate(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t, true, &memSetupStore{})
 	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["needed"] != true || out["step"] != "code" || out["bundled"] != true ||
 		!reflect.DeepEqual(out["publicAddresses"], map[string]any{"ipv4": "192.0.2.10", "ipv6": nil}) || out["passwordMinLength"] != float64(8) {
@@ -292,6 +293,7 @@ func TestSetupCodeGate(t *testing.T) {
 // person signs in and becomes the first administrator; then the code stops
 // working, and setup ends with finish.
 func TestSetupBundled(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t, true, &memSetupStore{})
 	f.giveCode()
 	out := f.expect("POST", "/api/v1/setup/server", `{"kind":"bundled"}`, 200, "")
@@ -357,6 +359,7 @@ func TestSetupBundled(t *testing.T) {
 // A server Eigenpost didn't install: found from its domain or given outright,
 // tested, and made the default; the administrator signs in there.
 func TestSetupExisting(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t, false, &memSetupStore{})
 	if out := f.expect("GET", "/api/v1/setup", "", 200, ""); out["bundled"] != false || !reflect.DeepEqual(out["publicAddresses"], map[string]any{"ipv4": nil, "ipv6": nil}) ||
 		out["passwordMinLength"] != nil {
@@ -394,6 +397,7 @@ func TestSetupExisting(t *testing.T) {
 // Two people at the administrator step at once: one becomes the first
 // administrator, the other is told setup is done and signed in nowhere.
 func TestSetupRace(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t, false, &memSetupStore{})
 	f.giveCode()
 	f.expect("POST", "/api/v1/setup/server", `{"kind":"existing","domain":"example.org"}`, 200, "")
@@ -420,6 +424,7 @@ func TestSetupRace(t *testing.T) {
 // An install that had people before this version reports no setup, and its
 // routes answer as if there were none.
 func TestSetupExistingInstall(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t, true, &memSetupStore{users: true, admins: []string{"user-1"}})
 	if f.code != "" {
 		t.Error("a code was made")
@@ -435,6 +440,7 @@ func TestSetupExistingInstall(t *testing.T) {
 // Setup interrupted after the mailbox was made resumes: the mailbox is
 // signed in to as it is.
 func TestSetupResume(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t, true, &memSetupStore{})
 	f.giveCode()
 	f.expect("POST", "/api/v1/setup/server", `{"kind":"bundled"}`, 200, "")
@@ -462,6 +468,7 @@ func TestSetupResume(t *testing.T) {
 // The shortest password is the bundled server's while it's the one chosen;
 // another server's rule isn't known.
 func TestSetupPasswordMinLength(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t, true, &memSetupStore{})
 	f.giveCode()
 	f.expect("POST", "/api/v1/setup/server", `{"kind":"bundled"}`, 200, "")

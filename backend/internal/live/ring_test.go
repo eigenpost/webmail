@@ -6,6 +6,7 @@ import (
 )
 
 func TestRing(t *testing.T) {
+	t.Parallel()
 	start := time.Now()
 	r := newRing(time.Minute, 100)
 	for i, at := range []time.Duration{0, 10 * time.Second, 50 * time.Second} {

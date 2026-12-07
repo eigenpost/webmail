@@ -26,6 +26,7 @@ var (
 )
 
 func TestBuildArrived(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		data   live.ArrivedData
@@ -65,6 +66,7 @@ func TestBuildArrived(t *testing.T) {
 }
 
 func TestBuildArrived_Plural(t *testing.T) {
+	t.Parallel()
 	// The count, not how many messages are listed, decides: an arrival names
 	// at most a few of its messages.
 	for count, want := range map[int]string{2: "2 new messages", 12: "12 new messages"} {
@@ -84,12 +86,14 @@ func TestBuildArrived_Plural(t *testing.T) {
 }
 
 func TestBuildArrived_NoMessages(t *testing.T) {
+	t.Parallel()
 	if _, err := BuildArrived(live.ArrivedData{Count: 1}, DetailFull, "en", 0); err == nil {
 		t.Error("an arrival without messages built a payload")
 	}
 }
 
 func TestBuildArrived_FallsBackToEnglish(t *testing.T) {
+	t.Parallel()
 	got, err := BuildArrived(arrived(1, lunch), DetailNone, "xx", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +108,7 @@ func TestBuildArrived_FallsBackToEnglish(t *testing.T) {
 }
 
 func TestBuildReauth(t *testing.T) {
+	t.Parallel()
 	got, err := BuildReauth("a1", "alice@example.com", "en", 2)
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +124,7 @@ func assertJSON(t *testing.T, got []byte, want string) {
 }
 
 func TestBuildArrived_SeveralFolders(t *testing.T) {
+	t.Parallel()
 	data := live.ArrivedData{Count: 2, Messages: []live.ArrivedMessage{
 		{AccountID: "a1", Folder: "INBOX", UID: 9, UIDValidity: 1, From: live.Sender{Email: "bob@example.org"}},
 		{AccountID: "a1", Folder: "Work", UID: 3, UIDValidity: 1, From: live.Sender{Email: "carol@example.net"}},
@@ -137,6 +143,7 @@ func TestBuildArrived_SeveralFolders(t *testing.T) {
 }
 
 func TestBuildNotice(t *testing.T) {
+	t.Parallel()
 	n := Notice{AccountID: "a1", Folder: "Scheduled", UID: 12, UIDValidity: 3, Subject: "Lunch on Friday?"}
 	open := `"open":{"accountId":"a1","folder":"Scheduled","uid":12,"uidValidity":3}`
 	tests := []struct {

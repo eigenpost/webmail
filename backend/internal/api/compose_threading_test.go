@@ -47,6 +47,7 @@ func numberedIDs(prefix string, from, to int) []string {
 // invalid_request naming the field, on send and on both draft endpoints,
 // and nothing is sent or saved (the fakes panic if reached).
 func TestThreading_InvalidRejected(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, extra, field string
 	}{
@@ -112,6 +113,7 @@ func TestThreading_InvalidRejected(t *testing.T) {
 // references trimmed per docs/api/compose-and-drafts.md#test-vectors-reply-and-forward
 // (first + last 10 when more than 11), and without the fields nothing changes.
 func TestThreading_SendPassesHeaders(t *testing.T) {
+	t.Parallel()
 	sixteen := append(numberedIDs("r", 1, 15), "<a@x>")
 	trimmed := append(append([]string{"<r1@x>"}, numberedIDs("r", 7, 15)...), "<a@x>")
 
@@ -153,6 +155,7 @@ func TestThreading_SendPassesHeaders(t *testing.T) {
 // TestThreading_SentCopyCarriesHeaders: the Sent copy Eigenpost stores has the
 // same threading headers as the delivered message.
 func TestThreading_SentCopyCarriesHeaders(t *testing.T) {
+	t.Parallel()
 	var stored []byte
 	engine := &fakeEngine{
 		ServerFilesSentMailFunc: func() (bool, error) { return false, nil },
@@ -177,6 +180,7 @@ func TestThreading_SentCopyCarriesHeaders(t *testing.T) {
 // TestThreading_DraftRoundTrip: a draft saved with threading fields, loaded
 // back as the raw message, carries both headers; replacing it keeps them.
 func TestThreading_DraftRoundTrip(t *testing.T) {
+	t.Parallel()
 	refs := append(numberedIDs("r", 1, 15), "<a@x>")
 	wantRefs := append(append([]string{"r1@x"}, idsWithoutBrackets(numberedIDs("r", 7, 15))...), "a@x")
 

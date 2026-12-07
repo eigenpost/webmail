@@ -17,6 +17,7 @@ import (
 // that doesn't supply the option (they keep observing the harness's
 // original default set, which does NOT include CONDSTORE).
 func TestSession_Capabilities_ReflectsServerAdvertisement(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		serverCaps  []string // nil/empty => fake server's default set
@@ -103,6 +104,7 @@ func hasCapabilityFold(caps map[string]bool, name string) bool {
 // the Engine interface does not expose which internal fetch strategy was
 // used.
 func TestListMessages_CondstoreAbsent_DegradesWithoutError(t *testing.T) {
+	t.Parallel()
 	messages := []fakeMessage{
 		{UID: 2, Subject: "newer", Body: "newer-body", Flags: []string{`\Seen`}},
 		{UID: 1, Subject: "older", Body: "older-body"},
@@ -164,6 +166,7 @@ func TestListMessages_CondstoreAbsent_DegradesWithoutError(t *testing.T) {
 // optimization, not a behavior change), so this black-box test
 // cannot and should not assert which path was taken.
 func TestListMessages_CondstorePresent_NoError(t *testing.T) {
+	t.Parallel()
 	messages := []fakeMessage{
 		{UID: 2, Subject: "newer", Body: "newer-body", Flags: []string{`\Seen`}},
 		{UID: 1, Subject: "older", Body: "older-body"},

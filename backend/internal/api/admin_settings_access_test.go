@@ -72,6 +72,7 @@ const services = "service:google,service:microsoft,service:yahoo,service:icloud,
 // the lists without stored rules, with their source. PUT keeps them, DELETE
 // goes back to the lists.
 func TestSettingsAccessRoundTrip(t *testing.T) {
+	t.Parallel()
 	r := newAccessRig(t, bundledYAML+"signin: {allow: [\"example.com\"]}\n", "alice@example.org")
 	_, all := r.do(t, http.MethodGet, "")
 	entry := all["access"].(map[string]any)
@@ -104,6 +105,7 @@ func TestSettingsAccessRoundTrip(t *testing.T) {
 // Rules that don't pass are refused with the rule at fault, and nothing is
 // kept.
 func TestSettingsAccessRefused(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, yaml, body, field string
 	}{
@@ -128,6 +130,7 @@ func TestSettingsAccessRefused(t *testing.T) {
 // Rules that would refuse sign-in to the administrator saving them are
 // refused with the rule that decides, and nothing is kept.
 func TestSettingsAccessLocksYouOut(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, admin, body, field string
 	}{

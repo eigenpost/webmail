@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { build, defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -34,8 +34,15 @@ function serviceWorker(): Plugin {
     async closeBundle() {
       // Also called when the app's build failed; there's nothing to list then.
       if (shellFiles.length === 0) return
-      // Hashed names change with their content, so the list's hash changes whenever the app does.
-      const version = createHash('sha256').update(shellFiles.join('\n')).digest('hex').slice(0, 12)
+      // Hashed names change with their content, so the list's hash changes whenever the app does. The
+      // public files (the icon, theme-init.js) keep their names when they change, so their bytes count too:
+      // a new logo alone must still replace the stored one.
+      const hash = createHash('sha256').update(shellFiles.join('\n'))
+      for (const file of shellFiles) {
+        const source = publicDir && path.join(publicDir, file)
+        if (source && statSync(source, { throwIfNoEntry: false })?.isFile()) hash.update(readFileSync(source))
+      }
+      const version = hash.digest('hex').slice(0, 12)
       // A separate build: the worker is a classic script that must not share chunks with the app.
       await build({
         configFile: false,

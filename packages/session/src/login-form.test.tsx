@@ -76,7 +76,8 @@ describe('LoginForm', () => {
     stubSession()
     renderAt('/login')
 
-    expect(screen.getByText(brand.name)).toBeInTheDocument()
+    // Without a brand the name is Eigenpost's wordmark, an image named after it.
+    expect(screen.getByRole('img', { name: brand.name })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Theme/ })).not.toBeInTheDocument()
   })
 

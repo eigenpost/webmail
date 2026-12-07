@@ -51,6 +51,7 @@ const calendarsURL = "/api/v1/accounts/acc1/calendars"
 const eventsURL = "/api/v1/accounts/acc1/calendar/events"
 
 func TestCalendarNoServer(t *testing.T) {
+	t.Parallel()
 	h := NewCalendarHandlers(func(context.Context, string) (*calendar.Client, error) { return nil, calendar.ErrNoServer }, CalendarMail{})
 	code, body := calendarCall(t, h, http.MethodGet, calendarsURL, nil)
 	if code != http.StatusOK || body["available"] != false || body["reason"] != "no_calendar_server" {
@@ -59,6 +60,7 @@ func TestCalendarNoServer(t *testing.T) {
 }
 
 func TestCalendarUnavailable(t *testing.T) {
+	t.Parallel()
 	srv, h := calendarServer(t)
 	srv.SetDown(true)
 	code, body := calendarCall(t, h, http.MethodGet, calendarsURL, nil)
@@ -71,6 +73,7 @@ func TestCalendarUnavailable(t *testing.T) {
 }
 
 func TestCalendarRoutes(t *testing.T) {
+	t.Parallel()
 	_, h := calendarServer(t)
 	code, body := calendarCall(t, h, http.MethodGet, calendarsURL, nil)
 	if code != http.StatusOK || body["available"] != true {
@@ -90,6 +93,7 @@ func TestCalendarRoutes(t *testing.T) {
 }
 
 func TestCalendarCreateChangeDelete(t *testing.T) {
+	t.Parallel()
 	srv, h := calendarServer(t)
 	srv.AddCalendar("home", "Home", "#5AC8FAFF", false)
 	srv.AddCalendar("shared", "Shared", "", true)
@@ -150,6 +154,7 @@ func TestCalendarCreateChangeDelete(t *testing.T) {
 }
 
 func TestEventRoutes(t *testing.T) {
+	t.Parallel()
 	_, h := calendarServer(t)
 	_, body := calendarCall(t, h, http.MethodGet, calendarsURL, nil)
 	calID := body["calendars"].([]any)[0].(map[string]any)["id"].(string)

@@ -66,6 +66,7 @@ func bodyLimitRoutes() map[string]http.Handler {
 }
 
 func TestRequestBodyLimits(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		group      string
@@ -113,6 +114,7 @@ func TestRequestBodyLimits(t *testing.T) {
 
 // Malformed (not oversized) bodies keep each group's existing 400 code.
 func TestDecodeJSONMalformedKeepsErrorCode(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		group     string
@@ -144,6 +146,7 @@ func TestDecodeJSONMalformedKeepsErrorCode(t *testing.T) {
 }
 
 func TestParseUID(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		uid        string
@@ -189,6 +192,7 @@ func TestParseUID(t *testing.T) {
 }
 
 func TestWithEngine(t *testing.T) {
+	t.Parallel()
 	errResolve := errors.New("resolve failed")
 	errClose := errors.New("close failed")
 

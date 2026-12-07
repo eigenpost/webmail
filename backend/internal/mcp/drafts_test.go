@@ -79,6 +79,7 @@ func (f *fixture) hasDraft(uid uint32) bool {
 }
 
 func TestToolsList_DraftConnectionHasTheDraftTools(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, inbox())
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -96,6 +97,7 @@ func TestToolsList_DraftConnectionHasTheDraftTools(t *testing.T) {
 }
 
 func TestDraftTools_RefusedForARead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, draftFolders())
 	s := f.client(readSecret)
 	wantRefused(t, call(t, s, "create_draft", map[string]any{"account": accountA, "kind": "new", "text": "Hi"}, nil), reasonPermission)
@@ -106,6 +108,7 @@ func TestDraftTools_RefusedForARead(t *testing.T) {
 }
 
 func TestCreateDraft_New(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, draftFolders())
 	sig := "sig-1"
 	f.people.accounts[0].NewSignatureID = &sig
@@ -144,6 +147,7 @@ func TestCreateDraft_New(t *testing.T) {
 }
 
 func TestCreateDraft_RepliesAndForward(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		kind, to, cc, subject, text string
 	}{
@@ -196,6 +200,7 @@ func TestCreateDraft_RepliesAndForward(t *testing.T) {
 
 // Recipients the assistant gives replace the computed ones.
 func TestCreateDraft_ReplyWithGivenRecipients(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, draftFolders())
 	var out draftOut
 	call(t, f.client(draftSecret), "create_draft", map[string]any{
@@ -215,6 +220,7 @@ func TestCreateDraft_ReplyWithGivenRecipients(t *testing.T) {
 }
 
 func TestCreateDraft_Refusals(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, draftFolders())
 	s := f.client(draftSecret)
 	wantRefused(t, call(t, s, "create_draft", map[string]any{"account": accountA, "kind": "reply", "folder": "INBOX", "uid": 99}, nil), reasonNotFound)
@@ -233,6 +239,7 @@ func TestCreateDraft_Refusals(t *testing.T) {
 }
 
 func TestUpdateDraft_OwnDraftChangesInPlace(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, draftFolders())
 	s := f.client(draftSecret)
 	var created, updated draftOut
@@ -290,6 +297,7 @@ func (f *fixture) rest(method, path, body string) *httptest.ResponseRecorder {
 }
 
 func TestUpdateDraft_NotOwn(t *testing.T) {
+	t.Parallel()
 	t.Run("edited in the app since", func(t *testing.T) {
 		f := newFixture(t, draftFolders())
 		s := f.client(draftSecret)
@@ -347,6 +355,7 @@ func TestUpdateDraft_NotOwn(t *testing.T) {
 }
 
 func TestSearchMessages_SkippedIsAlwaysThere(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, inbox(msg(1, "Hi", "bob@example.org", false, plainBody("Hi", "hello"))))
 	var out struct {
 		Skipped []string `json:"skipped"`

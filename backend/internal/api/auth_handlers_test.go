@@ -373,6 +373,7 @@ func loginRequestJSON() string {
 }
 
 func TestHandleLogin_OK_SetsSessionCookie(t *testing.T) {
+	t.Parallel()
 	expires := time.Now().Add(time.Hour)
 	svc := &fakeAuthService{
 		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
@@ -426,6 +427,7 @@ func TestHandleLogin_OK_SetsSessionCookie(t *testing.T) {
 }
 
 func TestHandleLogin_TwoFactorRequired_NoCookieSet(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
 			return auth.LoginResult{}, &auth.ErrTwoFactorRequired{PendingLoginToken: "pending-token-123"}
@@ -458,6 +460,7 @@ func TestHandleLogin_TwoFactorRequired_NoCookieSet(t *testing.T) {
 }
 
 func TestHandleLogin_InvalidCredentials(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
 			return auth.LoginResult{}, auth.ErrInvalidCredentials
@@ -483,6 +486,7 @@ func TestHandleLogin_InvalidCredentials(t *testing.T) {
 }
 
 func TestHandleLogin_IMAPUnavailable(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
 			return auth.LoginResult{}, &imap.ErrUnavailable{Err: errors.New("dial tcp: connection refused")}
@@ -511,6 +515,7 @@ func TestHandleLogin_IMAPUnavailable(t *testing.T) {
 // the removed server fields, or any
 // other field, are a malformed request and never reach the service.
 func TestHandleLogin_RejectsOtherFields(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		body string
@@ -543,6 +548,7 @@ func TestHandleLogin_RejectsOtherFields(t *testing.T) {
 }
 
 func TestHandleLogout_NoContent_ClearsCookie(t *testing.T) {
+	t.Parallel()
 	var gotToken string
 	svc := &fakeAuthService{
 		LogoutFunc: func(token string) error {
@@ -579,6 +585,7 @@ func TestHandleLogout_NoContent_ClearsCookie(t *testing.T) {
 }
 
 func TestHandleLogout_Idempotent_NoCookiePresent(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		LogoutFunc: func(token string) error {
 			t.Fatalf("Logout should not be called when no session cookie is present")
@@ -597,6 +604,7 @@ func TestHandleLogout_Idempotent_NoCookiePresent(t *testing.T) {
 }
 
 func TestHandleGetSession_OK(t *testing.T) {
+	t.Parallel()
 	expires := time.Now().Add(auth.AccessTokenTTL)
 	svc := &fakeAuthService{
 		CurrentUserFunc: func(token string) (auth.User, error) {
@@ -645,6 +653,7 @@ func TestHandleGetSession_OK(t *testing.T) {
 }
 
 func TestHandleGetSession_Unauthenticated_NoCookie(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewAuthHandlers(svc, true)
 
@@ -666,6 +675,7 @@ func TestHandleGetSession_Unauthenticated_NoCookie(t *testing.T) {
 }
 
 func TestHandleGetSession_Unauthenticated_InvalidSession(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		CurrentUserFunc: func(token string) (auth.User, error) {
 			return auth.User{}, auth.ErrUnauthenticated

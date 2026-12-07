@@ -12,6 +12,7 @@ import (
 // UIDPLUS, and that the original
 // message is left in place in the source folder.
 func TestCopy_UIDPLUS(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -66,6 +67,7 @@ func TestCopy_UIDPLUS(t *testing.T) {
 // TestCopy_NoUIDPLUS proves Session.Copy still succeeds, but with ok == false
 // (newUID not guessed), when the connected server does not advertise UIDPLUS.
 func TestCopy_NoUIDPLUS(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -123,6 +125,7 @@ func TestCopy_NoUIDPLUS(t *testing.T) {
 // destFolder returns ErrNotFound for it (404 at the API), matching Move's
 // equivalent contract.
 func TestCopy_DestFolderNotFound(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",

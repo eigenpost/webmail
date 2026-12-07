@@ -156,6 +156,7 @@ var awayOn = sieve.AutoReply{On: true, Subject: "Away", Body: "Back on the 13th.
 
 // TestGetAutoReply is docs/api/filters-and-auto-reply.md#read-the-auto-reply.
 func TestGetAutoReply(t *testing.T) {
+	t.Parallel()
 	onBlock := func(start, end string) func(*testing.T) string {
 		return func(t *testing.T) string {
 			a := awayOn
@@ -266,6 +267,7 @@ func TestGetAutoReply(t *testing.T) {
 
 // TestGetAutoReply_Unavailable: `available: false` is the whole body.
 func TestGetAutoReply_Unavailable(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(*autoReplyEnv)
@@ -290,6 +292,7 @@ func TestGetAutoReply_Unavailable(t *testing.T) {
 // TestPutAutoReply_Block is the block table's Saved rows through the route:
 // where the block lands, what gets activated, and the GET shape as read back.
 func TestPutAutoReply_Block(t *testing.T) {
+	t.Parallel()
 	block := autoReplyBlock(t, awayOn)
 	tests := []struct {
 		name       string
@@ -383,6 +386,7 @@ func TestPutAutoReply_Block(t *testing.T) {
 // TestPutAutoReply_OffKeepsTheText is the table's "script with block, off"
 // row: `if false {`, the same text, and GET still returns it.
 func TestPutAutoReply_OffKeepsTheText(t *testing.T) {
+	t.Parallel()
 	e := newAutoReplyEnv()
 	e.m.scripts["mine"] = autoReplyBlock(t, awayOn) + "keep;\r\n"
 	e.m.active = "mine"
@@ -407,6 +411,7 @@ func TestPutAutoReply_OffKeepsTheText(t *testing.T) {
 
 // TestPutAutoReply_Dates: dates reach the block, and read back.
 func TestPutAutoReply_Dates(t *testing.T) {
+	t.Parallel()
 	e := newAutoReplyEnv()
 	rec := e.do(t, http.MethodPut, autoReplyPath, `{"on":true,"subject":"Away","body":"Back.","start":"2026-11-02","end":"2026-11-13","days":7}`)
 	if rec.Code != http.StatusOK {
@@ -427,6 +432,7 @@ func TestPutAutoReply_Dates(t *testing.T) {
 // TestPutAutoReply_Validation is §1's 400 list, with the values on each side
 // of every limit.
 func TestPutAutoReply_Validation(t *testing.T) {
+	t.Parallel()
 	put := func(subject, body string, days int, extra string) string {
 		s, err := json.Marshal(subject)
 		if err != nil {
@@ -506,6 +512,7 @@ func TestPutAutoReply_Validation(t *testing.T) {
 // TestPutAutoReply_Address: :from and :addresses are the account's address,
 // with the IMAP username as the fallback when it is an address.
 func TestPutAutoReply_Address(t *testing.T) {
+	t.Parallel()
 	bob := "bob@example.com"
 	tests := []struct {
 		name    string
@@ -554,6 +561,7 @@ func TestPutAutoReply_Address(t *testing.T) {
 // TestAutoReply_Errors: every failure's status, code and fixed message, on
 // both verbs where it can happen.
 func TestAutoReply_Errors(t *testing.T) {
+	t.Parallel()
 	dial := &sieve.ErrUnavailable{Err: errors.New("dial tcp 192.0.2.7:4190: connection refused")}
 	reauth := &sieve.ErrReauthRequired{Err: errors.New("NO [AUTHENTICATIONFAILED] mail.example.net rejected")}
 	refused := &sieve.ScriptRejected{Name: "imapio", Reason: "mail.example.net: quota exceeded"}
@@ -611,6 +619,7 @@ func TestAutoReply_Errors(t *testing.T) {
 }
 
 func TestPutAutoReply_NoUser(t *testing.T) {
+	t.Parallel()
 	handler := NewAutoReplyHandlers(newMemSieve(), fixedSieveConfigResolver(testAccountSieveConfig), fakeUserReader{})
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, autoReplyPath, strings.NewReader(okAutoReply)))
@@ -622,6 +631,7 @@ func TestPutAutoReply_NoUser(t *testing.T) {
 // TestScriptRoutes_Block is docs/api/filters-and-auto-reply.md#test-vectors-script-routes: the
 // Filters panel never sees the block, and it follows the active script.
 func TestScriptRoutes_Block(t *testing.T) {
+	t.Parallel()
 	block := autoReplyBlock(t, awayOn)
 	const mine = "require \"fileinto\";\r\nkeep;\r\n"
 	mineWithBlock := "require \"fileinto\";\r\n"

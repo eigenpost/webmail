@@ -18,6 +18,7 @@ func seenIn(srv *fakeIMAPServer, folder string) map[uint32]bool {
 }
 
 func TestMarkAllRead(t *testing.T) {
+	t.Parallel()
 	msg := func(uid uint32, flags ...string) fakeMessage {
 		return fakeMessage{UID: uid, Subject: "s", Body: "body", Flags: flags}
 	}
@@ -81,6 +82,7 @@ func TestMarkAllRead(t *testing.T) {
 }
 
 func TestSetFlagsUIDs(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{{
 		Name:        "INBOX",
 		Delimiter:   "/",
@@ -107,6 +109,7 @@ func TestSetFlagsUIDs(t *testing.T) {
 }
 
 func TestUIDRanges(t *testing.T) {
+	t.Parallel()
 	got := uidRanges([]imap.UID{7, 1, 3, 2, 5, 7})
 	want := []UIDRange{{First: 1, Last: 3}, {First: 5, Last: 5}, {First: 7, Last: 7}}
 	if !reflect.DeepEqual(got, want) {
@@ -118,6 +121,7 @@ func TestUIDRanges(t *testing.T) {
 }
 
 func TestBulkPermanentDelete(t *testing.T) {
+	t.Parallel()
 	msg := func(uid uint32) fakeMessage { return fakeMessage{UID: uid, Subject: "s", Body: "b"} }
 
 	t.Run("removes Trash targets; one elsewhere is not_in_trash", func(t *testing.T) {

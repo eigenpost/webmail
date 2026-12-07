@@ -140,6 +140,7 @@ func assertSetupGone(t *testing.T, name string, rec *httptest.ResponseRecorder) 
 }
 
 func TestPhoneLinkDevices(t *testing.T) {
+	t.Parallel()
 	f := newPhoneSetupFixture(t)
 	token := f.token(t, "alice", "acc1")
 
@@ -162,6 +163,7 @@ func TestPhoneLinkDevices(t *testing.T) {
 }
 
 func TestPhoneLinkTokenRefused(t *testing.T) {
+	t.Parallel()
 	f := newPhoneSetupFixture(t)
 	token := f.token(t, "alice", "acc1")
 
@@ -207,6 +209,7 @@ func TestPhoneLinkTokenRefused(t *testing.T) {
 
 // A link made before the keys rotate still opens while its key is in the keyring.
 func TestPhoneLinkAfterKeyRotation(t *testing.T) {
+	t.Parallel()
 	f := newPhoneSetupFixture(t)
 	token := f.token(t, "alice", "acc1")
 	m := keyset.NewManagerFromHandle(f.keyring.Handle())
@@ -227,6 +230,7 @@ func TestPhoneLinkAfterKeyRotation(t *testing.T) {
 
 // Only an account that offers phone setup gets a link; another's isn't found either.
 func TestPhoneLinkNotOffered(t *testing.T) {
+	t.Parallel()
 	f := newPhoneSetupFixture(t)
 	for _, tc := range []struct{ name, user, account string }{
 		{"Google keeps the calendars", "alice", "acc-google"},

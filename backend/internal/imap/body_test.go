@@ -15,6 +15,7 @@ import (
 // BODY.PEEK[] is requested, which is exactly the streaming behavior needed
 // to prove FetchBodyPart does not fully buffer the part before returning.
 func TestFetchBodyPart_Streaming(t *testing.T) {
+	t.Parallel()
 	// Body is long enough to span many 8-byte literal chunks (>40 chunks),
 	// giving the incremental-read assertion below plenty of margin against
 	// flakiness from a single lucky large read.
@@ -141,6 +142,7 @@ func TestFetchBodyPart_Streaming(t *testing.T) {
 // returns a non-nil error and a nil io.ReadCloser for an unknown UID; it
 // deliberately does NOT assert errors.As against any specific sentinel type.
 func TestFetchBodyPart_NotFound(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{
 		{
 			Name:        "INBOX",
@@ -211,6 +213,7 @@ const longBody = "Subject: fake\r\n\r\n" +
 // (not drain the rest of the literal) and leave the session unusable, so
 // the pool discards it instead of handing out a connection mid-literal.
 func TestFetchBodyPart_EarlyCloseOnStalledServer(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, bodyFolder(longBody), withStallMidBody())
 	s := &Session{}
 	// Deferred in this order so a failing run stops the server (unblocking
@@ -255,6 +258,7 @@ func TestFetchBodyPart_EarlyCloseOnStalledServer(t *testing.T) {
 // TestFetchBodyPart_FullReadKeepsSession: a body read to the end releases
 // the session cleanly for the next command.
 func TestFetchBodyPart_FullReadKeepsSession(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, bodyFolder(longBody))
 	defer srv.Close()
 

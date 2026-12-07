@@ -121,6 +121,7 @@ func readPart(t *testing.T, s *Session, path string) ([]byte, BodyPartMeta) {
 }
 
 func TestFetchBodyPart_Parts(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 7, Body: partsFixture()},
 	)}))
@@ -190,6 +191,7 @@ func TestFetchBodyPart_Parts(t *testing.T) {
 }
 
 func TestFetchBodyPart_UnknownOrContainerPath(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 7, Body: partsFixture()},
 	)}))
@@ -219,6 +221,7 @@ func TestFetchBodyPart_UnknownOrContainerPath(t *testing.T) {
 }
 
 func TestFetchBodyPart_WholeMessageUnchanged(t *testing.T) {
+	t.Parallel()
 	body := partsFixture()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 7, Body: body},
@@ -247,6 +250,7 @@ func TestFetchBodyPart_WholeMessageUnchanged(t *testing.T) {
 }
 
 func TestFetchBodyPart_UIDValidity(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 7, Body: partsFixture()},
 	)}))
@@ -278,6 +282,7 @@ func TestFetchBodyPart_UIDValidity(t *testing.T) {
 // point; the reader must hand out over a megabyte of decoded bytes before
 // the server sends the rest, so the part is never held whole in memory.
 func TestFetchBodyPart_LargePartStreams(t *testing.T) {
+	t.Parallel()
 	data := make([]byte, 5<<20)
 	rng := rand.New(rand.NewPCG(17, 2026))
 	for i := range data {
@@ -366,6 +371,7 @@ Content-Disposition: attachment; filename="big.bin"
 }
 
 func TestBase64Filter(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ name, in, want string }{
 		{"lines and spaces", "aGVs\r\nbG8g \t d29y\nbGQ=\r\n", "hello world"},
 		{"missing padding, two short", "aGVsbG8", "hello"},

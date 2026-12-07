@@ -3,6 +3,7 @@ package imap
 import "testing"
 
 func TestServerFilesSentMail(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		host string
@@ -43,6 +44,7 @@ func TestServerFilesSentMail(t *testing.T) {
 }
 
 func TestSaveSentCopy(t *testing.T) {
+	t.Parallel()
 	t.Run("appends to resolved sent as seen", func(t *testing.T) {
 		sent := fakeFolder{Name: "Sent Items", Delimiter: "/", UIDValidity: 1, RealFetch: true}
 		srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxFolder(), sent}))

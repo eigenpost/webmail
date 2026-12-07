@@ -100,6 +100,7 @@ func bob(subject string) imaptest.Message {
 // TestNotifier_Vectors runs the Vectors table of the notifications
 // contract on the fake server.
 func TestNotifier_Vectors(t *testing.T) {
+	t.Parallel()
 	forty := make([]imaptest.Message, 40)
 	for i := range forty {
 		forty[i] = bob(fmt.Sprintf("bulk %d", i+1))
@@ -190,6 +191,8 @@ func TestNotifier_Vectors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Each case runs on its own server and hub.
+			t.Parallel()
 			src := &choicesSource{}
 			e := newNotifyEnv(t, src)
 			choices := NotifyChoices{
@@ -302,6 +305,7 @@ func TestNotifier_Vectors(t *testing.T) {
 // TestNotifier_OffAtConnect: with notifications off a stream holds only
 // "off" and ends.
 func TestNotifier_OffAtConnect(t *testing.T) {
+	t.Parallel()
 	src := &choicesSource{}
 	e := newNotifyEnv(t, src)
 	sub := e.notifications(t)
@@ -322,6 +326,7 @@ func TestNotifier_OffAtConnect(t *testing.T) {
 // stream is open ends it with "off", and a new stream reads the choices
 // afresh.
 func TestNotifier_TurnedOffEndsStream(t *testing.T) {
+	t.Parallel()
 	src := &choicesSource{}
 	e := newNotifyEnv(t, src)
 	on := NotifyChoices{On: true, Accounts: []NotifyAccount{{Config: e.cfg, Folders: []string{"INBOX"}}}}
@@ -353,6 +358,7 @@ func TestNotifier_TurnedOffEndsStream(t *testing.T) {
 }
 
 func TestWatchedFolders(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		chosen []string
@@ -379,6 +385,7 @@ func TestWatchedFolders(t *testing.T) {
 }
 
 func TestNormalizeFolders(t *testing.T) {
+	t.Parallel()
 	got := normalizeFolders([]string{"inbox", "Work", "INBOX", "Inbox", "Work", "work"})
 	if want := []string{"INBOX", "Work", "work"}; !slices.Equal(got, want) {
 		t.Fatalf("normalizeFolders() = %v, want %v", got, want)
@@ -452,6 +459,7 @@ func collectArrived(t *testing.T, e *env, sub *Subscription) []ArrivedData {
 // mail that came since them, as one "arrived", and starts fresh where the
 // point no longer fits.
 func TestNotifier_Resume(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		resume FolderPosition
@@ -470,6 +478,8 @@ func TestNotifier_Resume(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Each case runs on its own server and hub.
+			t.Parallel()
 			src := &choicesSource{}
 			log := &progressLog{got: make(map[folderKey]FolderPosition)}
 			e := newResumeEnv(t, src, log)
@@ -514,10 +524,13 @@ func TestNotifier_Resume(t *testing.T) {
 // TestNotifier_ResumeNotOnReload: a reload's resume points are ignored;
 // only a starting notifier resumes.
 func TestNotifier_ResumeNotOnReload(t *testing.T) {
+	t.Parallel()
 	src := &choicesSource{}
 	log := &progressLog{got: make(map[folderKey]FolderPosition)}
 	e := newResumeEnv(t, src, log)
-	src.set(NotifyChoices{On: true, Accounts: []NotifyAccount{{Config: e.cfg, Folders: []string{"INBOX"}}}})
+	// acct-1 notifies Work only: mail put in the Inbox before the reload
+	// must not reach it through acct-1's own rounds.
+	src.set(NotifyChoices{On: true, Accounts: []NotifyAccount{{Config: e.cfg, Folders: []string{"Work"}}}})
 	sub := e.notifications(t)
 	if ev := next(t, sub); ev.Type != EventCounts {
 		t.Fatalf("first event = %+v, want counts", ev)
@@ -542,6 +555,7 @@ func TestNotifier_ResumeNotOnReload(t *testing.T) {
 // TestNotifier_Progress: the progress hook reports each folder's position
 // after a round, and moves on as mail is handled.
 func TestNotifier_Progress(t *testing.T) {
+	t.Parallel()
 	src := &choicesSource{}
 	log := &progressLog{got: make(map[folderKey]FolderPosition)}
 	e := newResumeEnv(t, src, log)

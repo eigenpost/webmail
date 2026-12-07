@@ -799,16 +799,30 @@ export function ComposeView({
       >
       <div
         {...chrome?.titleBarProps}
-        className={cn('flex items-center justify-between gap-2 border-b bg-muted/30 p-3', chrome?.titleBarProps.className)}
+        className={cn(
+          'flex items-center justify-between gap-2 border-b bg-muted/30 p-3',
+          // A tile's header is a size container: in a narrow tile the status and then the
+          // window buttons give way (here and in compose-window) so Send is never cut off.
+          chrome && '@container/compose-bar',
+          chrome?.titleBarProps.className,
+        )}
       >
         {/* h2: the page keeps one h1, and several composes can be open beside a message. */}
         <div className="flex min-w-0 items-center gap-2">
           <h2 dir="auto" className="min-w-0 truncate text-sm font-semibold">{title}</h2>
           {madeBy && <MadeByTag name={madeBy.name} />}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className={cn('flex items-center gap-1', chrome ? 'min-w-0' : 'shrink-0')}>
           {saveStatus && (
-            <span role="status" className="me-1 text-xs text-muted-foreground">
+            <span
+              role="status"
+              className={cn(
+                'me-1 text-xs text-muted-foreground',
+                // In a tile it truncates as space runs out, then leaves the row before the buttons
+                // fold; visually only, so a screen reader still hears it save.
+                chrome && 'min-w-0 truncate @max-[22rem]/compose-bar:sr-only',
+              )}
+            >
               {saveStatus}
             </span>
           )}
@@ -827,7 +841,7 @@ export function ComposeView({
             </Button>
           )}
           {/* Keeps Close from being the button right beside Send. */}
-          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+          <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
           <SendButton
             formId={formId}
             busy={status === 'sending' ? 'sending' : scheduleStatus === 'scheduling' ? 'scheduling' : null}

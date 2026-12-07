@@ -27,6 +27,7 @@ func (pt *providerTest) calendarAccess(account auth.MailAccount) (*httptest.Resp
 }
 
 func TestCalendarAccess(t *testing.T) {
+	t.Parallel()
 	pt := newProviderTest(t)
 	if rec, _ := pt.calendarAccess(auth.MailAccount{ID: "acct-2", SignInKind: auth.SignInMicrosoft}); rec.Code != http.StatusConflict {
 		t.Errorf("microsoft: %d %s", rec.Code, rec.Body)

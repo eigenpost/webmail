@@ -23,6 +23,7 @@ func doImap(t *testing.T, engine *fakeEngine, method, path, body string) (int, s
 // TestBulkSpamAction is docs/api/messages.md#bulk-actions' spam action at the route: the
 // destination it resolves, and the result items' shape.
 func TestBulkSpamAction(t *testing.T) {
+	t.Parallel()
 	const oneTarget = `"targets":[{"folder":"INBOX","uid":1,"uidValidity":1}]`
 	junk := func(imap.SpecialFolder) (string, error) { return "Spam", nil }
 	tests := []struct {
@@ -114,6 +115,7 @@ func TestBulkSpamAction(t *testing.T) {
 }
 
 func TestBulkSpamAction_JunkFolder(t *testing.T) {
+	t.Parallel()
 	const body = `{"action":"spam","targets":[{"folder":"INBOX","uid":1,"uidValidity":1}]}`
 
 	t.Run("no junk folder is 422 and nothing moves", func(t *testing.T) {
@@ -140,6 +142,7 @@ func TestBulkSpamAction_JunkFolder(t *testing.T) {
 
 // TestDeleteAllRoute is §3's delete-all at the route.
 func TestDeleteAllRoute(t *testing.T) {
+	t.Parallel()
 	const path = "/api/v1/accounts/acct1/folders/Work/delete-all"
 
 	bad := map[string]string{
@@ -217,6 +220,7 @@ func TestDeleteAllRoute(t *testing.T) {
 
 // TestMoveUIDsRoute is §3's move-uids, Undo of Delete all.
 func TestMoveUIDsRoute(t *testing.T) {
+	t.Parallel()
 	const path = "/api/v1/accounts/acct1/folders/Trash/move-uids"
 
 	ranges := func(n int) string {
@@ -296,6 +300,7 @@ func TestMoveUIDsRoute(t *testing.T) {
 
 // `POST .../trash/empty` is removed (§3).
 func TestTrashEmptyRouteIsGone(t *testing.T) {
+	t.Parallel()
 	status, body := doImap(t, &fakeEngine{}, http.MethodPost, "/api/v1/accounts/acct1/trash/empty", `{}`)
 	if status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
 		t.Fatalf("status %d body %s, want no such route", status, body)
@@ -304,6 +309,7 @@ func TestTrashEmptyRouteIsGone(t *testing.T) {
 
 // Each folder gains uidNext, 0 when the server didn't answer it (§4).
 func TestListFolders_UIDNext(t *testing.T) {
+	t.Parallel()
 	engine := &fakeEngine{ListFoldersFunc: func() ([]imap.Folder, error) {
 		return []imap.Folder{
 			{Name: "INBOX", Delimiter: "/", UIDValidity: 1, UIDNext: 42},

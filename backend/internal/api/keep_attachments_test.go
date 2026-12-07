@@ -164,6 +164,7 @@ func draftsHolding(t *testing.T, srv *imaptest.Server, want ...uint32) {
 // TestReplaceDraft_KeepAttachments covers the PUT /drafts/{uid}
 // keepAttachments vectors of the compose contract against imaptest.
 func TestReplaceDraft_KeepAttachments(t *testing.T) {
+	t.Parallel()
 	t.Run("kept part 2 is copied with the same bytes and listed", func(t *testing.T) {
 		srv := keepServer(t)
 		defer srv.Close()
@@ -306,6 +307,7 @@ func TestReplaceDraft_KeepAttachments(t *testing.T) {
 // field keepAttachments where there is no draft to keep from, before any
 // IMAP or SMTP work (the fakes panic on any call).
 func TestKeepAttachments_WrongEndpoint(t *testing.T) {
+	t.Parallel()
 	routes := []struct {
 		name, method, path string
 		handler            http.Handler
@@ -329,6 +331,7 @@ func TestKeepAttachments_WrongEndpoint(t *testing.T) {
 // keepAttachments ["2"] delivers plan.pdf, files it in the Sent copy and
 // removes the draft. A bad path sends nothing.
 func TestSendMessage_KeepAttachments(t *testing.T) {
+	t.Parallel()
 	const send = "/api/v1/accounts/acct1/messages"
 	body := func(keep string) string {
 		return `{"from":"alice@example.com","to":["bob@example.org"],"subject":"Plan","textBody":"See the plan.",` +
@@ -407,6 +410,7 @@ func TestSendMessage_KeepAttachments(t *testing.T) {
 // route, before any IMAP or SMTP work; a valid one is written as an
 // inline part.
 func TestComposeRequest_ContentID(t *testing.T) {
+	t.Parallel()
 	invalid := []struct{ name, cid string }{
 		{"angle brackets", `"<a@b>"`},
 		{"space", `"a b"`},

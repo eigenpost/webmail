@@ -12,8 +12,6 @@ servers:
     # auto-reply is saved and read back here but never fires.
     sieve: {host: "dovecot", port: 4190, tls: "none"}
     username: "localpart"
-    # Trying the Eigenpost theme: pine accent in light, warm charcoal with a vermilion highlight in dark.
-    brand: {name: "Eigenpost", accent: "#1F3D34", surfaces: {background: "#141514", card: "#1B1D1C", sidebar: "#111211", muted: "#232625", highlight: "#FF6B42", foreground: "#ECEAE5", mutedForeground: "#9C9F9B", sidebarForeground: "#C9CBC7", border: "#2A2D2B", input: "#333634"}}
   # The dev Stalwart, for changing a password: alice@example.org / Alice-dev-pass-1.
   - domains: ["example.org"]
     imap: {host: "stalwart", port: 143, tls: "none"}

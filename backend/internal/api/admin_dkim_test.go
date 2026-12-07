@@ -52,6 +52,7 @@ func (f *mailAdminFixture) dkimKeys(answer map[string]any) map[string]map[string
 }
 
 func TestDKIMList(t *testing.T) {
+	t.Parallel()
 	f, year := newDKIMFixture(t)
 	a, b := year+"a", year+"b"
 
@@ -84,6 +85,7 @@ func TestDKIMList(t *testing.T) {
 }
 
 func TestDKIMRotate(t *testing.T) {
+	t.Parallel()
 	f, year := newDKIMFixture(t)
 	a, b, c := year+"a", year+"b", year+"c"
 	const path = "/api/v1/admin/domains/example.org/dkim"
@@ -143,6 +145,7 @@ func TestDKIMRotate(t *testing.T) {
 // A domain with one key gets a spare first, and answers as for an
 // unpublished one.
 func TestDKIMRotateOneKey(t *testing.T) {
+	t.Parallel()
 	f, year := newDKIMFixture(t)
 	a, b := year+"a", year+"b"
 	const path = "/api/v1/admin/domains/example.org/dkim"
@@ -165,6 +168,7 @@ func TestDKIMRotateOneKey(t *testing.T) {
 }
 
 func TestDKIMRemove(t *testing.T) {
+	t.Parallel()
 	f, year := newDKIMFixture(t)
 	a, b := year+"a", year+"b"
 	const path = "/api/v1/admin/domains/example.org/dkim/"
@@ -185,6 +189,7 @@ func TestDKIMRemove(t *testing.T) {
 // The daily job removes the old key once its week is up, and keeps one that
 // signs again.
 func TestDKIMRetirement(t *testing.T) {
+	t.Parallel()
 	f, year := newDKIMFixture(t)
 	a, b := year+"a", year+"b"
 	f.seedDKIMCheck(time.Now())
@@ -223,6 +228,7 @@ func TestDKIMRetirement(t *testing.T) {
 }
 
 func TestNextDKIMSelector(t *testing.T) {
+	t.Parallel()
 	keys := func(names ...string) []mailadmin.MoxDKIMKey {
 		var out []mailadmin.MoxDKIMKey
 		for _, n := range names {

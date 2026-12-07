@@ -30,6 +30,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // Nothing but the checks routes waits on a domain's DNS check: with every
 // check held at the mail server, the pages still answer at once.
 func TestMailAdminChecksNeverBlock(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	release := f.fake.SlowChecks()
 	defer release()
@@ -79,6 +80,7 @@ func TestMailAdminChecksNeverBlock(t *testing.T) {
 // Requests for one domain share its check, and so does the listing that
 // started it.
 func TestMailAdminChecksShared(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	release := f.fake.SlowChecks()
 	defer release()
@@ -106,6 +108,7 @@ func TestMailAdminChecksShared(t *testing.T) {
 
 // A request that gives up waiting leaves the check running for the next.
 func TestMailAdminChecksOutliveTheirRequest(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	waitFor(t, "the first check", func() bool { return f.list("/api/v1/admin/domains")[0].(map[string]any)["checkedAt"] != nil })
@@ -126,6 +129,7 @@ func TestMailAdminChecksOutliveTheirRequest(t *testing.T) {
 }
 
 func TestMailAdminCatchAllAndDisabled(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "bob@example.org", "password": "Bob-password-1"}, 201, "")
@@ -191,6 +195,7 @@ func TestMailAdminCatchAllAndDisabled(t *testing.T) {
 }
 
 func TestClientSecurity(t *testing.T) {
+	t.Parallel()
 	for note, want := range map[string]string{
 		"with TLS": "tls", "STARTTLS optional": "starttls", "STARTTLS required": "starttls",
 		"plain text, no STARTTLS configured": "", "": "",
@@ -202,6 +207,7 @@ func TestClientSecurity(t *testing.T) {
 }
 
 func TestMailAdminMailboxDetail(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "alice@example.org", "password": "Alice-password-1"}, 201, "")
@@ -282,6 +288,7 @@ func TestMailAdminMailboxDetail(t *testing.T) {
 }
 
 func TestMailAdminQueue(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	queued := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
 	failing := f.fake.Enqueue(moxtest.Queued{From: "alice@example.org", To: "bob@example.net", Subject: "Hello", Size: 900, Queued: queued, Attempts: 2, LastError: "450 4.2.0 try again later"})
@@ -345,6 +352,7 @@ func TestMailAdminQueue(t *testing.T) {
 }
 
 func TestMailAdminQueueByDomain(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.fake.Enqueue(moxtest.Queued{From: "alice@example.org", To: "bob@example.net"})
 	f.fake.Enqueue(moxtest.Queued{From: "carol@Example.com", To: "alice@example.org"})
@@ -373,6 +381,7 @@ func TestMailAdminQueueByDomain(t *testing.T) {
 }
 
 func TestMailAdminQueueActions(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	var ids []int64
 	for _, to := range []string{"bob@example.net", "carol@example.net", "dave@example.net"} {
@@ -454,6 +463,7 @@ func TestMailAdminQueueActions(t *testing.T) {
 }
 
 func TestMailAdminDeliverability(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	if got := f.list("/api/v1/admin/deliverability/blocklists"); len(got) != 0 {
 		t.Errorf("blocklists without any = %v", got)
@@ -492,6 +502,7 @@ func TestMailAdminDeliverability(t *testing.T) {
 }
 
 func TestMailAdminOverview(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	// Nothing to report: counts only.
 	got := f.expect("GET", "/api/v1/admin/overview", nil, 200, "")
@@ -550,6 +561,7 @@ func TestMailAdminOverview(t *testing.T) {
 }
 
 func TestFailingAreas(t *testing.T) {
+	t.Parallel()
 	fail := func(area string) mailadmin.MoxCheck { return mailadmin.MoxCheck{Area: area, Errors: []string{"wrong"}} }
 	for _, tc := range []struct {
 		name   string

@@ -60,6 +60,7 @@ func novDay(d int) time.Time { return time.Date(2026, time.November, d, 0, 0, 0,
 // criteria it stands for, ANDed with the words when there are any, and
 // matches what it should.
 func TestSearch_Filters(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		keyword string
@@ -155,6 +156,7 @@ func TestSearch_Filters(t *testing.T) {
 // TestSearch_NothingToSearch: no words and no filter is the caller's
 // mistake; nothing is sent.
 func TestSearch_NothingToSearch(t *testing.T) {
+	t.Parallel()
 	srv := filterTestServer(t)
 	s, ctx := connectFake(t, srv)
 	if _, _, err := s.Search(ctx, "INBOX", SearchQuery{Scope: SearchScopeFolder}); err == nil {
@@ -169,6 +171,7 @@ func TestSearch_NothingToSearch(t *testing.T) {
 // value (Greenmail's FROM parser) has that filter dropped and reported;
 // the others still apply.
 func TestSearch_FilterRefused(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		keyword  string
@@ -217,6 +220,7 @@ func TestSearch_FilterRefused(t *testing.T) {
 // there is nothing left to search by, which is an error rather than the
 // whole folder.
 func TestSearch_EveryFilterRefused(t *testing.T) {
+	t.Parallel()
 	srv := filterTestServer(t, withGreenmailFromSearchQuirk())
 	s, ctx := connectFake(t, srv)
 	_, _, err := s.Search(ctx, "INBOX", SearchQuery{Filters: SearchFilters{From: "Alice Example"}, Scope: SearchScopeFolder})
@@ -229,6 +233,7 @@ func TestSearch_EveryFilterRefused(t *testing.T) {
 // TestSearch_AllFolders_FiltersPage: filters apply in every folder, and
 // paging with the folder:uid cursor visits each match once, in order.
 func TestSearch_AllFolders_FiltersPage(t *testing.T) {
+	t.Parallel()
 	mk := func(name string) fakeFolder {
 		var msgs []fakeMessage
 		for uid := uint32(1); uid <= 4; uid++ {
@@ -270,6 +275,7 @@ func TestSearch_AllFolders_FiltersPage(t *testing.T) {
 // TestSearch_AllFolders_RefusedFilterAskedOnce: a filter refused in the
 // first folder is reported once and left out of the later folders.
 func TestSearch_AllFolders_RefusedFilterAskedOnce(t *testing.T) {
+	t.Parallel()
 	msgs := filterTestMessages()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{
 		{Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: uint32(len(msgs)), Messages: msgs},

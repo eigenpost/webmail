@@ -72,6 +72,7 @@ func beginHandoff(t *testing.T, d Handoff, userID, requestHost, body string, edi
 }
 
 func TestHandoffBegin(t *testing.T) {
+	t.Parallel()
 	d, fake, _ := newHandoffFixture()
 
 	// The scheme and port are the request's own.
@@ -123,6 +124,7 @@ func TestHandoffBegin(t *testing.T) {
 }
 
 func TestHandoffRedeem(t *testing.T) {
+	t.Parallel()
 	d, fake, activity := newHandoffFixture()
 	fake.tokens["tok-u-alice"] = "u-alice"
 	redeem := func(host, token string) *httptest.ResponseRecorder {

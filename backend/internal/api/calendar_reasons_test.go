@@ -12,6 +12,7 @@ import (
 // Each kind of account without calendars here says why; a Google account's calendars are
 // managed there, and a phone isn't set up for them.
 func TestCalendarReasons(t *testing.T) {
+	t.Parallel()
 	for err, reason := range map[error]string{
 		calendar.ErrNoServer:            "no_calendar_server",
 		calendar.ErrAccessNeeded:        "calendar_access_needed",

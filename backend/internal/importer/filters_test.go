@@ -181,6 +181,7 @@ func sieveFixture(t *testing.T) (*fixture, *fakeSieve) {
 }
 
 func TestMailbox_CopiesFilters(t *testing.T) {
+	t.Parallel()
 	f, fs := sieveFixture(t)
 	p, err := f.run(t, context.Background(), Hooks{})
 	if err != nil {
@@ -230,6 +231,7 @@ func TestMailbox_CopiesFilters(t *testing.T) {
 }
 
 func TestMailbox_FilterRefusedByName(t *testing.T) {
+	t.Parallel()
 	f, fs := sieveFixture(t)
 	fs.refuse[targetSieve] = "editheader"
 	fs.put(sourceSieve, alice, map[string]string{"filters": filtersScript, "moved": editScript}, "moved")
@@ -247,6 +249,7 @@ func TestMailbox_FilterRefusedByName(t *testing.T) {
 }
 
 func TestMailbox_FiltersFailedKeepsTheMail(t *testing.T) {
+	t.Parallel()
 	t.Run("source refuses the sign-in", func(t *testing.T) {
 		f, fs := sieveFixture(t)
 		fs.refuseLogin[sourceSieve] = true
@@ -289,6 +292,7 @@ func namedSource(t *testing.T, f *fixture, host string) {
 }
 
 func TestMailbox_FiltersDiscovered(t *testing.T) {
+	t.Parallel()
 	t.Run("on the source host's 4190", func(t *testing.T) {
 		f, fs := sieveFixture(t)
 		f.req.Source.Sieve = nil
@@ -332,6 +336,7 @@ func TestMailbox_FiltersDiscovered(t *testing.T) {
 // A server moved to this machine is its own source: its 4190 is the bundled
 // server's ManageSieve, which must not be tried with the source's login.
 func TestMailbox_FiltersNotLookedForOnThisMachine(t *testing.T) {
+	t.Parallel()
 	notLooked := func(t *testing.T, f *fixture, fs *fakeSieve) {
 		t.Helper()
 		p, err := f.run(t, context.Background(), Hooks{})
@@ -372,6 +377,7 @@ func TestMailbox_FiltersNotLookedForOnThisMachine(t *testing.T) {
 }
 
 func TestMayLookFor(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		source  string
@@ -405,6 +411,7 @@ func TestMayLookFor(t *testing.T) {
 }
 
 func TestMailbox_FiltersMasterForms(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		form, username, authzid string
 	}{
@@ -432,6 +439,7 @@ func TestMailbox_FiltersMasterForms(t *testing.T) {
 }
 
 func TestNormalize_SourceSieve(t *testing.T) {
+	t.Parallel()
 	base := func(s *Endpoint) Request {
 		return Request{
 			Source: Source{Host: "mail.example.org", Port: 993, TLS: "tls", Sieve: s},

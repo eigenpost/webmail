@@ -26,6 +26,7 @@ type fakeStore struct {
 	cleared   []string
 	successes map[string]int
 	listErr   error
+	listFails int // UsersWithDevices calls that returned listErr
 }
 
 func newFakeStore() *fakeStore {
@@ -49,6 +50,7 @@ func (s *fakeStore) UsersWithDevices(ctx context.Context) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.listErr != nil {
+		s.listFails++
 		return nil, s.listErr
 	}
 	var users []string
@@ -333,6 +335,7 @@ func (h *harness) watching(userID string) bool {
 }
 
 func TestManager_ArrivalReachesEveryDevice(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for _, id := range []string{"d1", "d2", "d3"} {
 		h.store.addDevice("alice", id)
@@ -365,6 +368,7 @@ func TestManager_ArrivalReachesEveryDevice(t *testing.T) {
 }
 
 func TestManager_PreferencesApplyAtSendTime(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.store.addDevice("alice", "d1")
 	var detail atomic.Value
@@ -387,6 +391,7 @@ func TestManager_PreferencesApplyAtSendTime(t *testing.T) {
 }
 
 func TestManager_PreferencesUnreadableShowNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.store.addDevice("alice", "d1")
 	h.prefs = func(ctx context.Context, userID string) (string, string, error) {
@@ -402,6 +407,7 @@ func TestManager_PreferencesUnreadableShowNothing(t *testing.T) {
 }
 
 func TestManager_AtMostFourSendsAtOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for i := range 10 {
 		h.store.addDevice("alice", fmt.Sprintf("d%d", i))
@@ -417,6 +423,7 @@ func TestManager_AtMostFourSendsAtOnce(t *testing.T) {
 }
 
 func TestManager_GoneDeviceIsRemoved(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.store.addDevice("alice", "d1")
 	h.store.addDevice("alice", "d2")
@@ -436,6 +443,7 @@ func TestManager_GoneDeviceIsRemoved(t *testing.T) {
 }
 
 func TestManager_LastDeviceGoneStopsStream(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.store.addDevice("alice", "d1")
 	h.sender.gone["d1"] = true
@@ -449,6 +457,7 @@ func TestManager_LastDeviceGoneStopsStream(t *testing.T) {
 }
 
 func TestManager_DropAndEnsure(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.start()
 	// Nobody has a device yet: Ensure finds none and stops.
@@ -469,6 +478,7 @@ func TestManager_DropAndEnsure(t *testing.T) {
 }
 
 func TestManager_OffEndsStreamUntilEnsure(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.store.addDevice("alice", "d1")
 	h.start()
@@ -482,6 +492,7 @@ func TestManager_OffEndsStreamUntilEnsure(t *testing.T) {
 }
 
 func TestManager_RetriesAFailingStream(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.store.addDevice("alice", "d1")
 	h.streams.fail = 3
@@ -495,11 +506,16 @@ func TestManager_RetriesAFailingStream(t *testing.T) {
 }
 
 func TestManager_StartRetriesTheUserList(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.store.addDevice("alice", "d1")
 	h.store.listErr = errors.New("database starting")
 	h.start()
-	time.Sleep(20 * time.Millisecond)
+	eventually(t, "a failed user list", func() bool {
+		h.store.mu.Lock()
+		defer h.store.mu.Unlock()
+		return h.store.listFails > 0
+	})
 	h.store.mu.Lock()
 	h.store.listErr = nil
 	h.store.mu.Unlock()
@@ -507,6 +523,7 @@ func TestManager_StartRetriesTheUserList(t *testing.T) {
 }
 
 func TestManager_ReauthOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.store.addDevice("alice", "d1")
 	h.store.addDevice("alice", "d2")
@@ -540,6 +557,7 @@ func TestManager_ReauthOnce(t *testing.T) {
 }
 
 func TestManager_ReauthWithoutDevicesRecordsNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.start()
 	h.m.Reauth("bob", "acct-2", "bob@example.com")
@@ -550,6 +568,7 @@ func TestManager_ReauthWithoutDevicesRecordsNothing(t *testing.T) {
 }
 
 func TestManager_CloseEndsEverything(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.store.addDevice("alice", "d1")
 	h.store.addDevice("bob", "d2")
@@ -581,6 +600,7 @@ func TestManager_CloseEndsEverything(t *testing.T) {
 }
 
 func TestManager_ResumeAndProgress(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	var clock atomic.Int64
 	base := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
@@ -640,6 +660,7 @@ func TestManager_ResumeAndProgress(t *testing.T) {
 }
 
 func TestBuildArrivedFitting(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("<Résumé & more> ", 200)
 	data := live.ArrivedData{Count: 1, Messages: []live.ArrivedMessage{{
 		AccountID: "acct-1", Folder: "INBOX", UID: 1, UIDValidity: 1,
@@ -665,6 +686,7 @@ func TestBuildArrivedFitting(t *testing.T) {
 }
 
 func TestManager_NoticeReachesEveryDevice(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.store.addDevice("alice", "d1")
 	h.store.addDevice("alice", "d2")
@@ -683,6 +705,7 @@ func TestManager_NoticeReachesEveryDevice(t *testing.T) {
 }
 
 func TestManager_NoticeWithoutDevicesSendsNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.start()
 	h.m.Notice("bob", Notice{AccountID: "acct-2", Folder: "Scheduled", UID: 1, UIDValidity: 1})

@@ -42,6 +42,7 @@ func keywordsByFolder(t *testing.T, ctx context.Context, s *Session) map[string]
 // for every session to the server, so a folder another session already
 // selected costs no SELECT, and the next list none at all.
 func TestListFolders_Keywords(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", UIDValidity: 1},
 		{Name: "Work", Delimiter: "/", UIDValidity: 2},

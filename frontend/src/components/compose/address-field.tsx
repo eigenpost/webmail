@@ -193,8 +193,12 @@ export function AddressField({
               [{ id: 'remove', label: t('compose.address.remove'), icon: <XIcon />, run: () => update(chips.filter((other) => other !== chip), pending) }],
             ]}
           >
+          {/* Capped short of the full row so the empty input (min-w-8 plus the gap) still fits
+              beside a lone chip on a phone. The floor keeps a few characters of the name readable
+              in a narrow tile: a min-width beats the cap, so there the input wraps to its own line
+              instead of squeezing the chip. The floor never exceeds the row itself. */}
           <Combobox.Chip
-            className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pe-0.5 ps-2 text-xs"
+            className="flex min-w-[min(5rem,100%)] max-w-[calc(100%-2.25rem)] items-center gap-0.5 rounded-md bg-muted py-0.5 pe-0.5 ps-2 text-xs pointer-coarse:min-w-[min(6.5rem,100%)]"
             title={chipTitle ? chipTitle(chip) : chip.email}
           >
             {chipStart?.(chip)}
@@ -215,7 +219,12 @@ export function AddressField({
           onPaste={handlePaste}
           onBlur={() => commitPending()}
           dir="auto"
-          className="h-6 min-w-24 flex-1 bg-transparent px-1 outline-none pointer-coarse:h-11"
+          // Narrow while empty so it shares a line with the chips; once something is typed it
+          // needs room to show the address, so it moves to its own line if the chips leave too little.
+          className={cn(
+            'h-6 flex-1 bg-transparent px-1 outline-none pointer-coarse:h-11',
+            pending ? 'min-w-24' : 'min-w-8',
+          )}
         />
       </Combobox.Chips>
       <Combobox.Portal>

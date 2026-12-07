@@ -12,6 +12,7 @@ import (
 // against the fake IMAP server harness (fake_server_test.go's withFolders
 // option).
 func TestListFolders_Mapping(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		folders []fakeFolder
@@ -166,6 +167,7 @@ func TestListFolders_Mapping(t *testing.T) {
 // two ListFolders calls on the same Session and asserting the second call
 // observes the change.
 func TestListFolders_LiveRoundTripEveryCall(t *testing.T) {
+	t.Parallel()
 	initial := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1, Exists: 1, Unseen: 0},
 	}
@@ -266,6 +268,7 @@ func stringSlicesEqual(a, b []string) bool {
 // Archive ("Archive", "All Mail"), Sent ("Sent", "Sent Items"), Drafts
 // ("Drafts"), Junk ("Junk", "Spam").
 func TestIsProtectedFolder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		f    Folder
@@ -370,6 +373,7 @@ func TestIsProtectedFolder(t *testing.T) {
 // TestCreateFolder is a table-driven test for Session.CreateFolder against
 // the fake IMAP server harness.
 func TestCreateFolder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		initial     []fakeFolder
@@ -451,6 +455,7 @@ func TestCreateFolder(t *testing.T) {
 // TestRenameFolder is a table-driven test for Session.RenameFolder against
 // the fake IMAP server harness.
 func TestRenameFolder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name            string
 		initial         []fakeFolder
@@ -564,6 +569,7 @@ func TestRenameFolder(t *testing.T) {
 // TestDeleteFolder is a table-driven test for Session.DeleteFolder against
 // the fake IMAP server harness.
 func TestDeleteFolder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name          string
 		initial       []fakeFolder
@@ -661,6 +667,7 @@ func TestDeleteFolder(t *testing.T) {
 // degrade-gracefully path this test's capability override deliberately
 // steers around).
 func TestSubscribeUnsubscribeFolder(t *testing.T) {
+	t.Parallel()
 	initial := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 		{Name: "Newsletters", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
@@ -724,6 +731,7 @@ func TestSubscribeUnsubscribeFolder(t *testing.T) {
 // than requesting an option the server can't handle (capabilities.go's
 // listExtendedAvailable gate).
 func TestListFolders_NoListExtended_OmitsSubscribedAttribute(t *testing.T) {
+	t.Parallel()
 	initial := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1, Subscribed: true},
 	}
@@ -765,6 +773,7 @@ func folderHasAttr(folders []Folder, name, attr string) bool {
 // inline in the one LIST -- no per-folder STATUS round trips (Gmail's slow
 // folder pane), and resolving a special folder issues no STATUS at all.
 func TestListFolders_UsesListStatusWhenAvailable(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", UIDValidity: 3, Exists: 12, Unseen: 4},
 		{Name: "Drafts", Delimiter: "/", UIDValidity: 5, Exists: 2},
@@ -793,6 +802,7 @@ func TestListFolders_UsesListStatusWhenAvailable(t *testing.T) {
 // TestResolveSpecialFolder_NoStatusRoundTrips: even without LIST-STATUS,
 // resolving a special folder only LISTs (it runs on every draft autosave).
 func TestResolveSpecialFolder_NoStatusRoundTrips(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{
 		{Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 3},
 		{Name: "Drafts", Delimiter: "/", UIDValidity: 1, Exists: 1},
@@ -812,6 +822,7 @@ func TestResolveSpecialFolder_NoStatusRoundTrips(t *testing.T) {
 // under a parent check the folder name with one LIST, never a STATUS per
 // folder, on a server without LIST-STATUS.
 func TestFolderMutations_NoStatusWithoutListStatus(t *testing.T) {
+	t.Parallel()
 	folders := func() []fakeFolder {
 		return []fakeFolder{
 			{Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 1},
@@ -862,6 +873,7 @@ func TestFolderMutations_NoStatusWithoutListStatus(t *testing.T) {
 // i.e. when the server advertises LIST-EXTENDED; otherwise false with no
 // "\Subscribed" anywhere (Greenmail's case).
 func TestListFolders_SubscriptionKnown(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name           string
 		extraCaps      []string
@@ -909,6 +921,7 @@ func TestListFolders_SubscriptionKnown(t *testing.T) {
 // TestListFolders_UIDNext: UIDNEXT
 // from STATUS reaches the folder; 0 when the server didn't answer it.
 func TestListFolders_UIDNext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, s := connectFakeSession(t, ctx, withFolders([]fakeFolder{

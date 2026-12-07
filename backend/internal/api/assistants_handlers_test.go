@@ -266,6 +266,7 @@ func wantAssistantError(t *testing.T, rec *httptest.ResponseRecorder, status int
 }
 
 func TestAssistants_CreateThenList(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 
 	rec := f.do(t, aliceID, http.MethodPost, "/api/v1/assistants",
@@ -327,6 +328,7 @@ func TestAssistants_CreateThenList(t *testing.T) {
 }
 
 func TestAssistants_ListNewestFirst(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	first, second, third := f.create(t, "One"), f.create(t, "Two"), f.create(t, "Three")
 
@@ -346,6 +348,7 @@ func TestAssistants_ListNewestFirst(t *testing.T) {
 }
 
 func TestAssistants_EmptyList(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	rec := f.do(t, aliceID, http.MethodGet, "/api/v1/assistants", "")
 	wantStatus(t, rec, http.StatusOK)
@@ -355,6 +358,7 @@ func TestAssistants_EmptyList(t *testing.T) {
 }
 
 func TestAssistants_Validation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		body  string
@@ -423,6 +427,7 @@ func TestAssistants_Validation(t *testing.T) {
 }
 
 func TestAssistants_UpdateRevokeDelete(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	id := f.create(t, "Claude")
 	path := "/api/v1/assistants/" + id
@@ -495,6 +500,7 @@ func TestAssistants_UpdateRevokeDelete(t *testing.T) {
 }
 
 func TestAssistants_Activity(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	id := f.create(t, "Claude")
 	other := f.create(t, "Other")
@@ -578,6 +584,7 @@ func TestAssistants_Activity(t *testing.T) {
 }
 
 func TestAssistants_TurnedOff(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	id := f.create(t, "Claude")
 	f.off["alice@example.com"] = true
@@ -605,11 +612,13 @@ func TestAssistants_TurnedOff(t *testing.T) {
 }
 
 func TestAssistants_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	wantAssistantError(t, f.do(t, "", http.MethodGet, "/api/v1/assistants", ""), http.StatusUnauthorized, "unauthenticated")
 }
 
 func TestAssistants_StoredUserFails(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	rec := f.do(t, "10000000-0000-4000-8000-000000000009", http.MethodGet, "/api/v1/assistants", "")
 	body := wantAssistantError(t, rec, http.StatusInternalServerError, "internal_error")

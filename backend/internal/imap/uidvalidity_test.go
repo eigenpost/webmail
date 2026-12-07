@@ -23,6 +23,7 @@ func uidValidityFolders() []fakeFolder {
 }
 
 func TestSession_SelectRecordsUIDValidity(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, s := connectFakeSession(t, ctx, withFolders(uidValidityFolders()))
@@ -49,6 +50,7 @@ func TestSession_SelectRecordsUIDValidity(t *testing.T) {
 }
 
 func TestSession_ReselectRecordsChangedUIDValidity(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders(uidValidityFolders()))
@@ -74,6 +76,7 @@ func TestSession_ReselectRecordsChangedUIDValidity(t *testing.T) {
 }
 
 func TestSession_BodyFetchSelectRecordsUIDValidity(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	folders := uidValidityFolders()
@@ -99,6 +102,7 @@ func TestSession_BodyFetchSelectRecordsUIDValidity(t *testing.T) {
 }
 
 func TestSession_CheckUIDValidity(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, s := connectFakeSession(t, ctx, withFolders(uidValidityFolders()))

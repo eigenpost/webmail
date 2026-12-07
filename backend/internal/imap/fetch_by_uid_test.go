@@ -24,6 +24,7 @@ func byUIDFolder() fakeFolder {
 }
 
 func TestFetchMessagesByUID_Order(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		caps []string
@@ -68,6 +69,7 @@ func TestFetchMessagesByUID_Order(t *testing.T) {
 }
 
 func TestFetchMessagesByUID_DeferPreviews(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, s := connectFakeSession(t, ctx, withFolders([]fakeFolder{byUIDFolder()}))
@@ -87,6 +89,7 @@ func TestFetchMessagesByUID_DeferPreviews(t *testing.T) {
 }
 
 func TestFetchMessagesByUID_Limits(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders([]fakeFolder{byUIDFolder()}))
@@ -111,6 +114,7 @@ func TestFetchMessagesByUID_Limits(t *testing.T) {
 // the UIDVALIDITY still comes from the selection on record. ListMessages
 // reports it the same way.
 func TestFetchMessagesByUID_UIDValidityWhenAlreadySelected(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders([]fakeFolder{byUIDFolder()}))
@@ -136,6 +140,7 @@ func TestFetchMessagesByUID_UIDValidityWhenAlreadySelected(t *testing.T) {
 }
 
 func TestListMessages_EmptyFolderReportsUIDValidity(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, s := connectFakeSession(t, ctx, withFolders([]fakeFolder{{

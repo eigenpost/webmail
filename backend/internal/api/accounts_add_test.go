@@ -269,6 +269,7 @@ func wantError(t *testing.T, rec *httptest.ResponseRecorder, status int, code st
 }
 
 func TestAddAccountByAddress_StoresIMAPAndSMTP(t *testing.T) {
+	t.Parallel()
 	rig := newAddAccountRig(t)
 	rig.resolver.result.Username = "alice" // the resolver says: the local part
 
@@ -313,6 +314,7 @@ func TestAddAccountByAddress_StoresIMAPAndSMTP(t *testing.T) {
 }
 
 func TestAddAccountByAddress_WrongPasswordIsInvalidAccount(t *testing.T) {
+	t.Parallel()
 	rig := newAddAccountRig(t)
 	rig.imapSrv.SetPassword("right")
 
@@ -324,6 +326,7 @@ func TestAddAccountByAddress_WrongPasswordIsInvalidAccount(t *testing.T) {
 }
 
 func TestAddAccount_RefusedByListsBeforeAnyLookupOrDial(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		lists string
 		body  func(rig *addAccountRig) string
@@ -369,6 +372,7 @@ func TestAddAccount_RefusedByListsBeforeAnyLookupOrDial(t *testing.T) {
 }
 
 func TestAddAccount_NonAddressUsernameWithoutAllowList(t *testing.T) {
+	t.Parallel()
 	rig := newAddAccountRig(t)
 	rig.lists.set(t, "addAccount:\n  block: [\"biz.example\"]\n")
 
@@ -379,6 +383,7 @@ func TestAddAccount_NonAddressUsernameWithoutAllowList(t *testing.T) {
 }
 
 func TestAddAccountByAddress_NothingFoundIsDiscoveryFailed(t *testing.T) {
+	t.Parallel()
 	rig := newAddAccountRig(t)
 	rig.resolver.err = discovery.ErrNotFound
 
@@ -399,6 +404,7 @@ func TestAddAccountByAddress_NothingFoundIsDiscoveryFailed(t *testing.T) {
 // DNS points at a private address is refused before reaching it, whether it
 // was typed into the form or found by discovery.
 func TestAddAccount_PrivateHostRefusedByGuardedDialer(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(rig *addAccountRig) string{
 		"full shape, typed host": func(r *addAccountRig) string {
 			return r.fullShape("mail.example.org", r.imapPort, "alice@example.org")
@@ -433,6 +439,7 @@ func TestAddAccount_PrivateHostRefusedByGuardedDialer(t *testing.T) {
 // added before its domain was blocked is still listed and its credentials
 // can still be updated.
 func TestAddAccount_ExistingMailboxKeepsWorkingAfterBlock(t *testing.T) {
+	t.Parallel()
 	rig := newAddAccountRig(t)
 
 	rec := rig.do(t, http.MethodPost, "/api/v1/accounts", `{"email": "dave@biz.example", "password": "hunter3"}`)

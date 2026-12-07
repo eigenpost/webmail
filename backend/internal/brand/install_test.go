@@ -59,6 +59,7 @@ servers:
 }
 
 func TestManifest(t *testing.T) {
+	t.Parallel()
 	cfg, _, webDir := installSetup(t)
 	h := Handler(cfg, webDir)
 	iconURL := cfg.BrandFor("example.org").IconURL()
@@ -73,8 +74,8 @@ func TestManifest(t *testing.T) {
 	}{
 		{"branded host", "mail.example.org", "Example Co", "#0a66c2",
 			[]manifestIcon{{Src: iconURL, Sizes: "512x512", Type: "image/png", Purpose: "any"}}},
-		{"brand without an icon", "mail.example.com", "Plain Co", "#000000", eigenpost},
-		{"unbranded host", "mail.example.net", "Eigenpost", "#000000", eigenpost},
+		{"brand without an icon", "mail.example.com", "Plain Co", "#1F3D34", eigenpost},
+		{"unbranded host", "mail.example.net", "Eigenpost", "#1F3D34", eigenpost},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := get(h, tc.host, "/manifest.webmanifest")
@@ -93,7 +94,7 @@ func TestManifest(t *testing.T) {
 			}
 			want := manifest{
 				ID: "/", Name: tc.wantName, ShortName: tc.wantName, StartURL: "/mail", Scope: "/",
-				Display: "standalone", ThemeColor: tc.wantTheme, BackgroundColor: "#ffffff", Icons: tc.wantIcons,
+				Display: "standalone", ThemeColor: tc.wantTheme, BackgroundColor: "#F7F5F0", Icons: tc.wantIcons,
 				ProtocolHandlers: []protocolHandler{{Protocol: "mailto", URL: "/compose?mailto=%s"}},
 			}
 			if !reflect.DeepEqual(m, want) {
@@ -105,6 +106,7 @@ func TestManifest(t *testing.T) {
 
 // TestManifestFieldNames pins the names the browser reads, which a Go struct could drift from.
 func TestManifestFieldNames(t *testing.T) {
+	t.Parallel()
 	cfg, _, webDir := installSetup(t)
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(get(Handler(cfg, webDir), "mail.example.org", "/manifest.webmanifest").Body.Bytes(), &fields); err != nil {
@@ -121,6 +123,7 @@ func TestManifestFieldNames(t *testing.T) {
 }
 
 func TestBrandIconRoute(t *testing.T) {
+	t.Parallel()
 	cfg, icon, webDir := installSetup(t)
 	h := Handler(cfg, webDir)
 	w := get(h, "mail.example.net", cfg.BrandFor("example.org").IconURL())
@@ -142,6 +145,7 @@ func TestBrandIconRoute(t *testing.T) {
 }
 
 func TestAppleTouchIcon(t *testing.T) {
+	t.Parallel()
 	cfg, icon, webDir := installSetup(t)
 	for _, tc := range []struct {
 		name, host, webDir string

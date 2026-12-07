@@ -48,6 +48,7 @@ func get(h http.Handler, host, path string) *httptest.ResponseRecorder {
 }
 
 func TestBrandScript(t *testing.T) {
+	t.Parallel()
 	h := Handler(testConfig(t), "")
 	w := get(h, "mail.example.org", "/brand.js")
 	body := w.Body.String()
@@ -67,6 +68,7 @@ func TestBrandScript(t *testing.T) {
 }
 
 func TestLogo(t *testing.T) {
+	t.Parallel()
 	cfg := testConfig(t)
 	h := Handler(cfg, "")
 	w := get(h, "mail.example.net", cfg.BrandFor("example.org").LogoURL)
@@ -84,6 +86,7 @@ func TestLogo(t *testing.T) {
 // TestBrandForHost: a branded address gets its brand, in any case; another
 // address, and the same name with a port the webmail doesn't have, get none.
 func TestBrandForHost(t *testing.T) {
+	t.Parallel()
 	cfg := testConfig(t)
 	for _, host := range []string{"mail.example.org", "MAIL.Example.org"} {
 		if b := cfg.BrandForHost(host); b == nil || b.Name != "Example </script> Co" {
@@ -169,6 +172,7 @@ func runBrandScript(t *testing.T, h http.Handler, host, stored string) pageResul
 // stored is the person's, more specific than the address's, so the script
 // reads it first and falls back on the address's brand.
 func TestBrandScriptPrefersStored(t *testing.T) {
+	t.Parallel()
 	body := get(Handler(testConfig(t), ""), "mail.example.org", "/brand.js").Body.String()
 	if !strings.Contains(body, "localStorage.getItem('imapio-brand')") || !strings.Contains(body, "if(b==null)b=window.eigenpostHostBrand;") {
 		t.Errorf("the stored brand isn't read before the address's:\n%s", body)
@@ -182,6 +186,7 @@ func TestBrandScriptPrefersStored(t *testing.T) {
 // signed in yet: what an earlier sign-in stored shows, else the address's
 // brand, else the default. The script never changes what is stored.
 func TestBrandScriptVectors(t *testing.T) {
+	t.Parallel()
 	h := Handler(testConfig(t), "")
 	const other = `{"name":"Other Co"}`
 	for _, tc := range []struct {
@@ -218,6 +223,7 @@ func TestBrandScriptVectors(t *testing.T) {
 // icon, else Eigenpost's; never the wide logo. Each mode's surfaces go under that
 // mode's selector.
 func TestBrandScriptTabIcon(t *testing.T) {
+	t.Parallel()
 	h := Handler(testConfig(t), "")
 	for _, tc := range []struct {
 		name, host, stored, want string
@@ -249,6 +255,7 @@ func TestBrandScriptTabIcon(t *testing.T) {
 // TestBrandScriptLogoBackground: each mode's logo plate goes under that mode's
 // selector as --logo-background, and a mode without one gets none.
 func TestBrandScriptLogoBackground(t *testing.T) {
+	t.Parallel()
 	h := Handler(testConfig(t), "")
 	for _, tc := range []struct {
 		name, stored, light, dark string // the plate in each block, "" for none

@@ -34,6 +34,7 @@ func waitIdling(t *testing.T, srv *fakeIMAPServer) {
 }
 
 func TestWaitForChange_ReturnsOnExists(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(fakeMessage{UID: 1, Body: "x"})}))
 	defer srv.Close()
 	s, ctx := connectWatching(t, srv)
@@ -70,6 +71,7 @@ func TestWaitForChange_ReturnsOnExists(t *testing.T) {
 }
 
 func TestWaitForChange_ReissuesAfterRefresh(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t)
 	defer srv.Close()
 	s, ctx := connectWatching(t, srv)
@@ -89,6 +91,7 @@ func TestWaitForChange_ReissuesAfterRefresh(t *testing.T) {
 }
 
 func TestWaitForChange_ContextCancel(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t)
 	defer srv.Close()
 	s, ctx := connectWatching(t, srv)
@@ -103,6 +106,7 @@ func TestWaitForChange_ContextCancel(t *testing.T) {
 }
 
 func TestSupportsIdle_FalseWithoutCapability(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withCapabilities([]string{"IMAP4rev1", "AUTH=PLAIN", "UIDPLUS"}))
 	defer srv.Close()
 	s, _ := connectWatching(t, srv)
@@ -112,6 +116,7 @@ func TestSupportsIdle_FalseWithoutCapability(t *testing.T) {
 }
 
 func TestFolderDelta_NewAndRemoved(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 1, Body: "a"}, fakeMessage{UID: 2, Body: "b"},
 	)}))
@@ -145,6 +150,7 @@ func TestFolderDelta_NewAndRemoved(t *testing.T) {
 }
 
 func TestFolderDelta_CondstoreFlags(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t,
 		withCapabilities(append(append([]string{}, defaultFakeCapabilities...), "CONDSTORE")),
 		withFolders([]fakeFolder{inboxWithMessages(fakeMessage{UID: 1, Body: "a"}, fakeMessage{UID: 2, Body: "b"})}),
@@ -180,6 +186,7 @@ func TestFolderDelta_CondstoreFlags(t *testing.T) {
 }
 
 func TestFolderDelta_FolderGone(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(), {Name: "Work", Delimiter: "/", UIDValidity: 3, RealFetch: true}}))
 	defer srv.Close()
 	s, ctx := connectWatching(t, srv)
@@ -195,6 +202,7 @@ func TestFolderDelta_FolderGone(t *testing.T) {
 }
 
 func TestDiffUIDs(t *testing.T) {
+	t.Parallel()
 	added, removed := diffUIDs([]uint32{1, 3, 5, 7}, []uint32{3, 4, 7, 9})
 	if !reflect.DeepEqual(added, []uint32{4, 9}) || !reflect.DeepEqual(removed, []uint32{1, 5}) {
 		t.Fatalf("diffUIDs = %v, %v", added, removed)
@@ -202,6 +210,7 @@ func TestDiffUIDs(t *testing.T) {
 }
 
 func TestFolderStatus(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxWithMessages(
 		fakeMessage{UID: 1, Body: "a", Flags: []string{`\Seen`}}, fakeMessage{UID: 2, Body: "b"},
 	)}))

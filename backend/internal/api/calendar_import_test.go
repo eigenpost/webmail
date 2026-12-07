@@ -42,6 +42,7 @@ const importedFile = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Expor
 	"END:VCALENDAR\r\n"
 
 func TestCalendarImportExportRoutes(t *testing.T) {
+	t.Parallel()
 	_, h := calendarServer(t)
 	code, body := calendarCall(t, h, http.MethodGet, calendarsURL, nil)
 	if code != http.StatusOK || body["phoneSetup"] != true {

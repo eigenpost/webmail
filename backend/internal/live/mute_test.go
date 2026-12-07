@@ -56,6 +56,7 @@ func flagsOf(t *testing.T, srv *imaptest.Server, folder string, uid uint32) []st
 // message is muted exactly when its In-Reply-To or References names a
 // message carrying $Muted.
 func TestMuter_ContractVectors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		headers string
@@ -68,6 +69,7 @@ func TestMuter_ContractVectors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
 				folder("INBOX", 1, mutedMessage(1), reply(2, tt.headers)),
 			}))
@@ -95,6 +97,7 @@ func TestMuter_ContractVectors(t *testing.T) {
 // TestMuter_ParentInSent: a reply whose muted parent is in Sent (alice
 // wrote it) is muted too.
 func TestMuter_ParentInSent(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
 		folder("INBOX", 1, reply(1, "In-Reply-To: <a@example.com>\r\n")),
 		{Name: "Sent", Delimiter: "/", Attributes: []string{`\Sent`}, UIDValidity: 2, RealFetch: true, Messages: []imaptest.Message{mutedMessage(5)}},
@@ -116,6 +119,7 @@ func TestMuter_ParentInSent(t *testing.T) {
 // TestMuter_FolderWithoutKeywords: where the server keeps no keywords,
 // nothing is looked up or stored.
 func TestMuter_FolderWithoutKeywords(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
 		folder("INBOX", 1, mutedMessage(1), reply(2, "In-Reply-To: <a@example.com>\r\n")),
 	}))
@@ -143,6 +147,7 @@ func TestMuter_FolderWithoutKeywords(t *testing.T) {
 // TestMuter_ChecksOnce: a second check of the same folder reads no
 // headers again; mail that arrives after it is checked.
 func TestMuter_ChecksOnce(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
 		folder("INBOX", 1, mutedMessage(1), reply(2, "In-Reply-To: <b@example.com>\r\n")),
 	}))
@@ -188,6 +193,7 @@ func TestMuter_ChecksOnce(t *testing.T) {
 // TestMuteLookups: each message's parent comes before anyone's older
 // ancestors, without repeats, at most maxMuteIDs.
 func TestMuteLookups(t *testing.T) {
+	t.Parallel()
 	replies := map[uint32][]string{
 		1: {"p1@example.com", "g1@example.com"},
 		2: {"p2@example.com", "p1@example.com"},
@@ -210,6 +216,7 @@ func TestMuteLookups(t *testing.T) {
 // TestWatch_MutesBeforeNew: the folder watch marks a muted reply read
 // before it sends "new", so the screen shows it already read.
 func TestWatch_MutesBeforeNew(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, imaptest.WithFolders([]imaptest.Folder{folder("INBOX", 1, mutedMessage(1))}))
 	sub := e.subscribe(t, "INBOX", "")
 	e.waitIdle(t)

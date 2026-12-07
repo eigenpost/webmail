@@ -11,6 +11,7 @@ import (
 )
 
 func TestHandleAdminDisableTwoFactor_NoContent(t *testing.T) {
+	t.Parallel()
 	var gotAdminID, gotTargetID string
 	bob := "bob@example.org"
 	svc := &fakeAuthService{
@@ -39,6 +40,7 @@ func TestHandleAdminDisableTwoFactor_NoContent(t *testing.T) {
 }
 
 func TestHandleAdminDisableTwoFactor_NotAdministrator_403(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		AdminDisableTwoFactorFunc: func(adminUserID, targetUserID string) error {
 			return auth.ErrNotAdministrator
@@ -64,6 +66,7 @@ func TestHandleAdminDisableTwoFactor_NotAdministrator_403(t *testing.T) {
 }
 
 func TestHandleAdminDisableTwoFactor_TargetNotFound_404(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		AdminDisableTwoFactorFunc: func(adminUserID, targetUserID string) error {
 			return errNotOwned
@@ -89,6 +92,7 @@ func TestHandleAdminDisableTwoFactor_TargetNotFound_404(t *testing.T) {
 }
 
 func TestHandleAdminDisableTwoFactor_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewAdminHandlers(svc, nil) // no withUser wrapper -- no User in context
 
@@ -102,6 +106,7 @@ func TestHandleAdminDisableTwoFactor_Unauthenticated(t *testing.T) {
 }
 
 func TestHandleListRecoveryActions_OK(t *testing.T) {
+	t.Parallel()
 	createdAt := time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC)
 	svc := &fakeAuthService{
 		ListRecoveryActionsFunc: func(adminUserID string) ([]auth.RecoveryActionRecord, error) {
@@ -148,6 +153,7 @@ func TestHandleListRecoveryActions_OK(t *testing.T) {
 }
 
 func TestHandleListRecoveryActions_NotAdministrator_403(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{
 		ListRecoveryActionsFunc: func(adminUserID string) ([]auth.RecoveryActionRecord, error) {
 			return nil, auth.ErrNotAdministrator
@@ -173,6 +179,7 @@ func TestHandleListRecoveryActions_NotAdministrator_403(t *testing.T) {
 }
 
 func TestHandleListRecoveryActions_Unauthenticated(t *testing.T) {
+	t.Parallel()
 	svc := &fakeAuthService{}
 	handler := NewAdminHandlers(svc, nil)
 

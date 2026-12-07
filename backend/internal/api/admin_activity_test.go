@@ -63,6 +63,7 @@ func (m *memActivity) expect(t *testing.T, want ...string) {
 }
 
 func TestActivityPages(t *testing.T) {
+	t.Parallel()
 	activity := &memActivity{}
 	for i := range 150 {
 		who := adminID
@@ -96,6 +97,7 @@ func TestActivityPages(t *testing.T) {
 }
 
 func TestActivityByDomain(t *testing.T) {
+	t.Parallel()
 	activity := &memActivity{}
 	for _, target := range []string{"example.net", "alice@example.org", "Bob@Example.net", "carol@notexample.net", "7", "dave@example.net"} {
 		if err := activity.RecordAdminActivity(context.Background(), adminID, "mailbox.add", target); err != nil {

@@ -195,6 +195,7 @@ servers:
 `
 
 func TestBrandAdmin(t *testing.T) {
+	t.Parallel()
 	store := brand.NewStore(mustParseConfig(t, fileBrandConfig))
 	if err := store.Open(context.Background(), newMemoryBrandRows()); err != nil {
 		t.Fatal(err)
@@ -357,6 +358,7 @@ func (m *memoryProviderSettings) DeleteSetting(_ context.Context, name string) (
 }
 
 func TestProviderAdmin(t *testing.T) {
+	t.Parallel()
 	// Accepts one registration; names the secret as wrong otherwise. It
 	// keeps the directories it was asked in.
 	const directory = "11111111-2222-3333-4444-555555555555"
@@ -554,6 +556,7 @@ func brandFiles(t *testing.T, fields map[string]string, files map[string][]byte)
 // small square PNG, the logo's height has bounds, and each mode's text must
 // read on its background.
 func TestBrandAdminVariants(t *testing.T) {
+	t.Parallel()
 	store := brand.NewStore(mustParseConfig(t, ""))
 	if err := store.Open(context.Background(), newMemoryBrandRows()); err != nil {
 		t.Fatal(err)

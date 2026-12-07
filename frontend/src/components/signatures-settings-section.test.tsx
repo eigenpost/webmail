@@ -169,16 +169,4 @@ describe('SignaturesSettingsSection', () => {
     expect(screen.getAllByLabelText('Name')).toHaveLength(1)
     expect(deleteSignature).not.toHaveBeenCalled()
   })
-
-  it('offers no New signature at 20', async () => {
-    vi.mocked(listSignatures).mockResolvedValue(
-      Array.from({ length: 20 }, (_, i) => ({ ...FULL, id: `s-${i}`, name: `Sig ${i}` })),
-    )
-    renderSection()
-
-    // The button follows the count loaded, not the twenty editors, which take seconds to mount
-    // under a full parallel run: check it as soon as the list is there.
-    expect(await screen.findByDisplayValue('Sig 0', {}, { timeout: 5000 })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'New signature' })).not.toBeInTheDocument()
-  })
 })

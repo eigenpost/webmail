@@ -248,6 +248,7 @@ func newSendHarness(t *testing.T, svc http.Handler) (*sendHarness, *httptest.Ser
 }
 
 func TestSendHeadersAndBody(t *testing.T) {
+	t.Parallel()
 	svc := &fakePushService{}
 	h, _, decrypt := newSendHarness(t, svc)
 	payload := []byte(`{"kind":"arrived","title":"Alice"}`)
@@ -280,6 +281,7 @@ func TestSendHeadersAndBody(t *testing.T) {
 // An endpoint that isn't a push service is never contacted, whatever the
 // database says.
 func TestSendRefusedEndpoint(t *testing.T) {
+	t.Parallel()
 	svc := &fakePushService{}
 	h, _, _ := newSendHarness(t, svc)
 	h.sender.check = CheckEndpoint
@@ -295,6 +297,7 @@ func TestSendRefusedEndpoint(t *testing.T) {
 }
 
 func TestSendPayloadLimits(t *testing.T) {
+	t.Parallel()
 	svc := &fakePushService{}
 	h, _, decrypt := newSendHarness(t, svc)
 	full := bytes.Repeat([]byte("x"), MaxPayload)
@@ -315,6 +318,7 @@ func TestSendPayloadLimits(t *testing.T) {
 // One payload goes to several devices at once, so sending must not write
 // into it, not even past its length.
 func TestSendLeavesPayloadAlone(t *testing.T) {
+	t.Parallel()
 	svc := &fakePushService{}
 	h, _, _ := newSendHarness(t, svc)
 	buf := bytes.Repeat([]byte{0xAA}, 2048)
@@ -329,6 +333,7 @@ func TestSendLeavesPayloadAlone(t *testing.T) {
 }
 
 func TestSendStatuses(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		status int
 		want   error // nil for success; errGeneric for any other error
@@ -380,6 +385,7 @@ func TestSendStatuses(t *testing.T) {
 var errGeneric = errors.New("any error")
 
 func TestSendRetry(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		statuses   []int
@@ -426,6 +432,7 @@ func TestSendRetry(t *testing.T) {
 }
 
 func TestSendCancelledDuringBackoff(t *testing.T) {
+	t.Parallel()
 	svc := &fakePushService{statuses: []int{503}}
 	h, _, _ := newSendHarness(t, svc)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -442,6 +449,7 @@ func TestSendCancelledDuringBackoff(t *testing.T) {
 }
 
 func TestSendRealSleepHonoursContext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 	start := time.Now()
@@ -454,6 +462,7 @@ func TestSendRealSleepHonoursContext(t *testing.T) {
 }
 
 func TestSendTransportErrorHidesPath(t *testing.T) {
+	t.Parallel()
 	svc := &fakePushService{}
 	h, srv, _ := newSendHarness(t, svc)
 	srv.Close()
@@ -467,6 +476,7 @@ func TestSendTransportErrorHidesPath(t *testing.T) {
 }
 
 func TestSendBadDeviceKeys(t *testing.T) {
+	t.Parallel()
 	svc := &fakePushService{}
 	h, _, _ := newSendHarness(t, svc)
 	h.device.Auth = h.device.Auth[:8]
@@ -479,6 +489,7 @@ func TestSendBadDeviceKeys(t *testing.T) {
 }
 
 func TestSenderClient(t *testing.T) {
+	t.Parallel()
 	s := NewSender(nil)
 	if s.client.Timeout != 10*time.Second {
 		t.Fatalf("timeout = %v", s.client.Timeout)

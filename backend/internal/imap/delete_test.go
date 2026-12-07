@@ -19,6 +19,7 @@ import (
 // message via UID EXPUNGE when the server advertises UIDPLUS -- leaving
 // every other message (in Trash or elsewhere) untouched.
 func TestPermanentDelete_UIDExpunge(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -80,6 +81,7 @@ func noUIDPlusTrashFolders() []fakeFolder {
 // delete returns ErrUnsupported and removes nothing; it never sends a plain
 // EXPUNGE, which would also remove UID 11.
 func TestPermanentDelete_NoUIDPlus_ErrUnsupported(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx,
@@ -100,6 +102,7 @@ func TestPermanentDelete_NoUIDPlus_ErrUnsupported(t *testing.T) {
 // when no folder resolves to Trash, and never falls back to operating on any
 // other, caller-implied folder.
 func TestPermanentDelete_TrashUnresolved_ErrUnsupported(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 		{Name: "Random", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
@@ -130,6 +133,7 @@ func TestPermanentDelete_TrashUnresolved_ErrUnsupported(t *testing.T) {
 // outside Trash, every UID below uidNext moves to Trash and a later one
 // stays.
 func TestDeleteAll_MovesBelowUIDNextToTrash(t *testing.T) {
+	t.Parallel()
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -173,6 +177,7 @@ func TestDeleteAll_MovesBelowUIDNextToTrash(t *testing.T) {
 // uidNext are touched, Trash, Junk and accounts without Trash delete for
 // good, anything else moves to Trash, and the folder is never fetched.
 func TestDeleteAll(t *testing.T) {
+	t.Parallel()
 	msg := func(uid uint32, flags ...string) fakeMessage {
 		return fakeMessage{UID: uid, Subject: "s", Body: "body", Flags: flags}
 	}
@@ -323,6 +328,7 @@ func TestDeleteAll(t *testing.T) {
 }
 
 func TestDeleteAll_Errors(t *testing.T) {
+	t.Parallel()
 	msg := func(uid uint32) fakeMessage { return fakeMessage{UID: uid, Subject: "s", Body: "body"} }
 	inbox := fakeFolder{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 5, Messages: []fakeMessage{msg(1), msg(2)}}
 	trash := fakeFolder{Name: "Trash", Delimiter: "/", Attributes: []string{`\HasNoChildren`, `\Trash`}, UIDValidity: 7}
@@ -377,6 +383,7 @@ func TestDeleteAll_Errors(t *testing.T) {
 // TestMovedUIDsFromMoveData: moved is COPYUID's destination set as [first,
 // last] ranges, or nil when the server reported none.
 func TestMovedUIDsFromMoveData(t *testing.T) {
+	t.Parallel()
 	r := func(start, stop imapv2.UID) imapv2.UIDRange { return imapv2.UIDRange{Start: start, Stop: stop} }
 	tests := []struct {
 		name string
@@ -410,6 +417,7 @@ func TestMovedUIDsFromMoveData(t *testing.T) {
 
 // TestMoveUIDs covers Undo of Delete all.
 func TestMoveUIDs(t *testing.T) {
+	t.Parallel()
 	msg := func(uid uint32) fakeMessage { return fakeMessage{UID: uid, Subject: "s", Body: "body"} }
 	folders := func() []fakeFolder {
 		return []fakeFolder{

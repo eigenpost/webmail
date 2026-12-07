@@ -78,6 +78,7 @@ func serveInvitations(t *testing.T, h http.Handler, method, path, host, body str
 // The list carries the domains the form may offer, always as an array, so the
 // form never has to tell "none" from "missing".
 func TestListInvitations_Domains(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		domains func() []string
@@ -115,6 +116,7 @@ func TestListInvitations_Domains(t *testing.T) {
 // An administrator invites from whichever address they are at: the host
 // reaches neither the service nor the answer.
 func TestCreateInvitation_FromAnyHost(t *testing.T) {
+	t.Parallel()
 	for _, host := range []string{"mail.example.com", "mail.example.net", ""} {
 		t.Run(host, func(t *testing.T) {
 			svc := newInvitationService()
@@ -137,6 +139,7 @@ func TestCreateInvitation_FromAnyHost(t *testing.T) {
 
 // A domain invitations can't reach is still refused by name.
 func TestCreateInvitation_DomainNotAllowed(t *testing.T) {
+	t.Parallel()
 	svc := newInvitationService()
 	svc.createErr = auth.ErrDomainNotAllowed
 	rec := serveInvitations(t, NewInvitationHandlers(svc, nil, nil), http.MethodPost, "/api/v1/admin/invitations", "mail.example.net",
@@ -151,6 +154,7 @@ func TestCreateInvitation_DomainNotAllowed(t *testing.T) {
 }
 
 func TestResendInvitation_FromAnyHost(t *testing.T) {
+	t.Parallel()
 	for _, host := range []string{"mail.example.com", "mail.example.net"} {
 		t.Run(host, func(t *testing.T) {
 			svc := newInvitationService()

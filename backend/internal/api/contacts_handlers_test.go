@@ -67,6 +67,7 @@ func call(h http.Handler, method, target, body string) *httptest.ResponseRecorde
 }
 
 func TestContactsAddFindEditDelete(t *testing.T) {
+	t.Parallel()
 	book := &fakeBook{}
 	h := contactsServer(book, nil)
 
@@ -108,6 +109,7 @@ func TestContactsAddFindEditDelete(t *testing.T) {
 }
 
 func TestContactsImportExport(t *testing.T) {
+	t.Parallel()
 	book := &fakeBook{}
 	h := contactsServer(book, nil)
 	call(h, "POST", "/api/v1/contacts", `{"name":"Bob","addresses":["bob@example.net"]}`)
@@ -130,6 +132,7 @@ func TestContactsImportExport(t *testing.T) {
 }
 
 func TestContactsUnavailable(t *testing.T) {
+	t.Parallel()
 	h := contactsServer(nil, contacts.ErrUnavailable)
 	if w := call(h, "GET", "/api/v1/contacts", ""); w.Code != http.StatusBadGateway {
 		t.Errorf("list: %d", w.Code)

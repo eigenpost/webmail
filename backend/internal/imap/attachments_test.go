@@ -7,6 +7,7 @@ import (
 )
 
 func TestHasAttachment(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		bs   imap.BodyStructure

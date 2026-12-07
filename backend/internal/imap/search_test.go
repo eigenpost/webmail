@@ -14,6 +14,7 @@ import (
 // support). Covers subject/sender/body matching and the
 // empty-results case, all scoped to a single folder (SearchScopeFolder).
 func TestSearch_FolderScope(t *testing.T) {
+	t.Parallel()
 	messages := []fakeMessage{
 		{UID: 3, From: []string{"Carol <carol@example.com>"}, To: []string{"Bob <bob@example.com>"}, Subject: "Quarterly invoice", Body: "please find attached"},
 		{UID: 2, From: []string{"Alice <alice@example.com>"}, To: []string{"Bob <bob@example.com>"}, Subject: "Lunch plans", Body: "let's grab tacos tomorrow"},
@@ -100,6 +101,7 @@ func TestSearch_FolderScope(t *testing.T) {
 // selectable folder from ListFolders (tagging each result with the folder it
 // was found in) and skips \Noselect folders entirely.
 func TestSearch_AllFoldersScope(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{
 		{
 			Name:        "INBOX",
@@ -176,6 +178,7 @@ func TestSearch_AllFoldersScope(t *testing.T) {
 // of matches, not the full match set, even though every message here
 // matches the search keyword.
 func TestSearch_WindowAppliedBeforeFetch(t *testing.T) {
+	t.Parallel()
 	var messages []fakeMessage
 	for uid := uint32(10); uid >= 1; uid-- {
 		messages = append(messages, fakeMessage{
@@ -233,6 +236,7 @@ func TestSearch_WindowAppliedBeforeFetch(t *testing.T) {
 // TestSearch_WindowBeforeCursor confirms the Before UID cursor excludes
 // matches at or above it, mirroring ListMessages' own Before semantics.
 func TestSearch_WindowBeforeCursor(t *testing.T) {
+	t.Parallel()
 	var messages []fakeMessage
 	for uid := uint32(5); uid >= 1; uid-- {
 		messages = append(messages, fakeMessage{UID: uid, Subject: "shared", Body: "shared body"})
@@ -295,6 +299,7 @@ func assertUint32SlicesEqual(t *testing.T, got, want []uint32) {
 // keyword containing a space), each field is searched separately and the
 // results merged, skipping only the rejected field.
 func TestSearch_FallsBackToPerFieldOnBAD(t *testing.T) {
+	t.Parallel()
 	messages := []fakeMessage{
 		{UID: 1, Subject: "invoice march", From: []string{"a@example.com"}, Body: "x"},
 		{UID: 2, Subject: "other", From: []string{"b@example.com"}, Body: "see the invoice march totals"},
@@ -322,6 +327,7 @@ func TestSearch_FallsBackToPerFieldOnBAD(t *testing.T) {
 // TestSearch_SingleWordUnaffectedByFallback: keywords the server accepts
 // still use the single combined query.
 func TestSearch_SingleWordUnaffectedByFallback(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
 		Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 1,
 		Messages: []fakeMessage{{UID: 1, Subject: "invoice", Body: "x"}},
@@ -370,6 +376,7 @@ func searchPositions(results []SearchResult) []string {
 // limit caps the whole result, not each folder. Folders
 // are searched INBOX first, then by name; each newest UID first.
 func TestSearch_AllFolders_LimitAppliesToTotal(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders(searchTestFolders()))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
@@ -391,6 +398,7 @@ func TestSearch_AllFolders_LimitAppliesToTotal(t *testing.T) {
 // TestSearch_AllFolders_SkipsUnselectableFolder: a listed folder that
 // refuses SELECT is skipped; the other folders still return results.
 func TestSearch_AllFolders_SkipsUnselectableFolder(t *testing.T) {
+	t.Parallel()
 	folders := searchTestFolders()
 	folders[2].SelectFails = true // Archive
 	srv := newFakeIMAPServer(t, withFolders(folders))
@@ -411,6 +419,7 @@ func TestSearch_AllFolders_SkipsUnselectableFolder(t *testing.T) {
 // folder:uid cursor visits every match exactly once, in order, including
 // across folder boundaries.
 func TestSearch_AllFolders_CursorPages(t *testing.T) {
+	t.Parallel()
 	srv := newFakeIMAPServer(t, withFolders(searchTestFolders()))
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)

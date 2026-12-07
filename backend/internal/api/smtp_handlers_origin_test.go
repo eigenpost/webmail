@@ -44,6 +44,7 @@ func markingEngine(permanent []string, setErr error) (*fakeEngine, *int) {
 // TestSendMessage_Origin: the original of a
 // reply or forward is marked after delivery, best effort.
 func TestSendMessage_Origin(t *testing.T) {
+	t.Parallel()
 	const send = "/api/v1/accounts/acct1/messages"
 	withWildcard := []string{`\Seen`, `\Answered`, `\*`}
 
@@ -201,6 +202,7 @@ func TestSendMessage_Origin(t *testing.T) {
 // refused before any
 // IMAP work.
 func TestDrafts_RejectOrigin(t *testing.T) {
+	t.Parallel()
 	body := sendWithOrigin("reply")
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodPost, "/api/v1/accounts/acct1/drafts"},
@@ -221,6 +223,7 @@ func TestDrafts_RejectOrigin(t *testing.T) {
 // leaves it alone, a listed PERMANENTFLAGS without `\*` gets no
 // $Forwarded, and an empty list doesn't block it.
 func TestSendMessage_OriginOnServer(t *testing.T) {
+	t.Parallel()
 	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{
 		Name: "INBOX", Delimiter: "/", UIDValidity: 7,
 		Messages: []imaptest.Message{{UID: 42, Subject: "Lunch", Body: "Lunch?"}},

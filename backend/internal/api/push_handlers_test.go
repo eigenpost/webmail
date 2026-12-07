@@ -180,6 +180,7 @@ func wantPushError(t *testing.T, rec *httptest.ResponseRecorder, status int, cod
 }
 
 func TestPushKey(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		enabled bool
 		want    string
@@ -196,6 +197,7 @@ func TestPushKey(t *testing.T) {
 }
 
 func TestPushPutDevice(t *testing.T) {
+	t.Parallel()
 	e := newPushEnv(t, true)
 	p256dh, authSecret := subscriptionKeys(t)
 	rec := e.do(t, "alice", "alice-session", http.MethodPut, deviceBody(fcmEndpoint, p256dh, authSecret))
@@ -225,6 +227,7 @@ func TestPushPutDevice(t *testing.T) {
 }
 
 func TestPushPutDeviceOrigin(t *testing.T) {
+	t.Parallel()
 	e := newPushEnv(t, true)
 	p256dh, authSecret := subscriptionKeys(t)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/push/devices", strings.NewReader(deviceBody(fcmEndpoint, p256dh, authSecret)))
@@ -246,6 +249,7 @@ func TestPushPutDeviceOrigin(t *testing.T) {
 }
 
 func TestPushPutDeviceErrors(t *testing.T) {
+	t.Parallel()
 	p256dh, authSecret := subscriptionKeys(t)
 	short := base64.RawURLEncoding.EncodeToString(make([]byte, 64))
 	notPoint := base64.RawURLEncoding.EncodeToString(append([]byte{4}, make([]byte, 64)...))
@@ -281,6 +285,7 @@ func TestPushPutDeviceErrors(t *testing.T) {
 }
 
 func TestPushPutDeviceStoreFails(t *testing.T) {
+	t.Parallel()
 	e := newPushEnv(t, true)
 	e.devices.fail = true
 	p256dh, authSecret := subscriptionKeys(t)
@@ -291,6 +296,7 @@ func TestPushPutDeviceStoreFails(t *testing.T) {
 }
 
 func TestPushDeleteDevice(t *testing.T) {
+	t.Parallel()
 	e := newPushEnv(t, true)
 	e.devices.devices[fcmEndpoint] = pushDevice{userID: "alice"}
 	e.devices.devices[fcmEndpoint+"2"] = pushDevice{userID: "alice"}
@@ -330,6 +336,7 @@ func TestPushDeleteDevice(t *testing.T) {
 }
 
 func TestPushDeleteDeviceWithPushOff(t *testing.T) {
+	t.Parallel()
 	e := newPushEnv(t, false)
 	e.devices.devices[fcmEndpoint] = pushDevice{userID: "alice"}
 	if rec := e.do(t, "alice", "", http.MethodDelete, `{"endpoint":"`+fcmEndpoint+`"}`); rec.Code != http.StatusNoContent {

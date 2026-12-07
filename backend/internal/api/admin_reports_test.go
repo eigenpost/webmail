@@ -8,6 +8,7 @@ import (
 )
 
 func TestReportLists(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	at := time.Now().Add(-time.Hour).Truncate(time.Second).UTC()
 	older := f.fake.DMARCReport("example.org", "example.net", at.Add(-48*time.Hour), 40, 2)
@@ -46,6 +47,7 @@ func TestReportLists(t *testing.T) {
 }
 
 func TestReportDetail(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	at := time.Now().Add(-time.Hour).Truncate(time.Second).UTC()
 	dmarc := strconv.FormatInt(f.fake.DMARCReport("example.org", "example.net", at, 40, 2), 10)
@@ -92,6 +94,7 @@ func TestReportDetail(t *testing.T) {
 }
 
 func TestReportAddresses(t *testing.T) {
+	t.Parallel()
 	f := newMailAdminFixture(t)
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": "example.org"}, 201, "")
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": "bob@example.org", "password": "Bob-password-1"}, 201, "")

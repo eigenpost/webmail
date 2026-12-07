@@ -21,6 +21,7 @@ func newServer(t *testing.T, opts ...imaptest.Option) *imaptest.Server {
 }
 
 func TestLease_DroppedIdleSessionIsReplaced(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	p.cfg.LivenessAfter = 0 // check every lease
@@ -42,6 +43,7 @@ func TestLease_DroppedIdleSessionIsReplaced(t *testing.T) {
 }
 
 func TestLease_HalfOpenIdleSessionFailsPingAndIsReplaced(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	p.cfg.LivenessAfter = 0
@@ -69,6 +71,7 @@ func TestLease_HalfOpenIdleSessionFailsPingAndIsReplaced(t *testing.T) {
 }
 
 func TestLease_CancelledRequestDiscardsSession(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t, imaptest.WithHangCommand("LIST"))
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -88,6 +91,7 @@ func TestLease_CancelledRequestDiscardsSession(t *testing.T) {
 }
 
 func TestReaper_ClosesSessionsIdleTooLong(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{IdleTimeout: time.Minute})
 	ctx := testCtx(t)
@@ -121,6 +125,7 @@ func TestReaper_ClosesSessionsIdleTooLong(t *testing.T) {
 }
 
 func TestClose_ShutsDownAndRejectsLeases(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := New(Config{LivenessAfter: time.Hour})
 	ctx := testCtx(t)
@@ -211,6 +216,7 @@ func makeUnreachable(t *testing.T, ctx context.Context, p *Pool, srv *imaptest.S
 }
 
 func TestHealth_RequestsWhileUnreachableFailFastWithoutDialing(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -247,6 +253,7 @@ func TestHealth_RequestsWhileUnreachableFailFastWithoutDialing(t *testing.T) {
 }
 
 func TestHealth_DroppedConnectionOnLeaseMarksUnreachable(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -265,6 +272,7 @@ func TestHealth_DroppedConnectionOnLeaseMarksUnreachable(t *testing.T) {
 }
 
 func TestHealth_RejectionsAndAnswersLeaveReachable(t *testing.T) {
+	t.Parallel()
 	t.Run("NO", func(t *testing.T) {
 		srv := newServer(t, imaptest.WithFailCommand("CREATE"))
 		p := newTestPool(t, Config{})
@@ -294,6 +302,7 @@ func TestHealth_RejectionsAndAnswersLeaveReachable(t *testing.T) {
 }
 
 func TestHealth_RecoveryAndSubscribersSeeEachChangeOnce(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -344,6 +353,7 @@ func TestHealth_RecoveryAndSubscribersSeeEachChangeOnce(t *testing.T) {
 }
 
 func TestHealth_UnsubscribeStopsCalls(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -357,6 +367,7 @@ func TestHealth_UnsubscribeStopsCalls(t *testing.T) {
 }
 
 func TestHealth_InFlightLeaseFailsAtOnceOnTransition(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t, imaptest.WithHangCommand("LIST"))
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -394,10 +405,24 @@ func TestHealth_InFlightLeaseFailsAtOnceOnTransition(t *testing.T) {
 	wantNotAnswering(t, "ListFolders() on a lease after the transition", err)
 }
 
+// waitingLeases is how many leases of accountID wait for a free session.
+func waitingLeases(p *Pool, accountID string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for sl := range p.slots {
+		if sl.accountID == accountID {
+			n += len(sl.waiters)
+		}
+	}
+	return n
+}
+
 // TestHealth_WaitingLeaseFailsOnTransition: a lease waiting for a free
 // slot fails at once when the account goes unreachable, instead of waiting
 // for a session to come back.
 func TestHealth_WaitingLeaseFailsOnTransition(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{PerAccount: 2})
 	ctx := testCtx(t)
@@ -414,7 +439,9 @@ func TestHealth_WaitingLeaseFailsOnTransition(t *testing.T) {
 		}
 		result <- err
 	}()
-	time.Sleep(50 * time.Millisecond) // let it queue
+	if !waitFor(func() bool { return waitingLeases(p, "acct-1") == 1 }) {
+		t.Fatal("the third Lease() never queued")
+	}
 
 	srv.SetRefuseConnections(true)
 	srv.DropNextCommand("STATUS")
@@ -430,6 +457,7 @@ func TestHealth_WaitingLeaseFailsOnTransition(t *testing.T) {
 }
 
 func TestHealth_EigenpostSideFailuresLeaveReachable(t *testing.T) {
+	t.Parallel()
 	t.Run("caller cancels", func(t *testing.T) {
 		srv := newServer(t, imaptest.WithHangCommand("LIST"))
 		p := newTestPool(t, Config{})
@@ -499,6 +527,7 @@ func TestHealth_EigenpostSideFailuresLeaveReachable(t *testing.T) {
 }
 
 func TestHealth_Watch(t *testing.T) {
+	t.Parallel()
 	t.Run("lost connection marks unreachable", func(t *testing.T) {
 		srv := newServer(t)
 		p := newTestPool(t, Config{})
@@ -564,6 +593,7 @@ func TestHealth_Watch(t *testing.T) {
 // the mailbox open), a lease is let through once UnreachableRecheck after
 // the last failure, so the account recovers on its own.
 func TestHealth_UnwatchedAccountRetriesAfterRecheck(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{UnreachableRecheck: time.Minute})
 	ctx := testCtx(t)
@@ -595,6 +625,7 @@ func TestHealth_UnwatchedAccountRetriesAfterRecheck(t *testing.T) {
 // That holds for a probe that failed and for one that succeeded
 // just before a request found the server gone.
 func TestHealth_ProbedAccountGetsNoTrial(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		probe func(t *testing.T, ctx context.Context, p *Pool, srv *imaptest.Server, cfg imap.SessionConfig, clock *atomic.Int64)
@@ -650,6 +681,7 @@ func TestHealth_ProbedAccountGetsNoTrial(t *testing.T) {
 // default config an account nobody probes gets a trial lease 15 s after the
 // last failure.
 func TestHealth_NeverProbedAccountGetsTrialAfterDefaultRecheck(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -679,6 +711,7 @@ func TestHealth_NeverProbedAccountGetsTrialAfterDefaultRecheck(t *testing.T) {
 // ProbedRecently (the prober stopped: the mailbox was closed) the account
 // gets trial leases again.
 func TestHealth_StaleProbeAllowsTrialsAgain(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)
@@ -712,6 +745,7 @@ func TestHealth_StaleProbeAllowsTrialsAgain(t *testing.T) {
 // returns only afterwards, is old news and does not mark it reachable;
 // only an attempt started since can.
 func TestHealth_AnswerFromBeforeTheOutageKeepsItUnreachable(t *testing.T) {
+	t.Parallel()
 	srv := newServer(t)
 	p := newTestPool(t, Config{})
 	ctx := testCtx(t)

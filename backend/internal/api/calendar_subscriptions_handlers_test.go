@@ -123,6 +123,7 @@ func subscriptionServer(t *testing.T) (*httptest.Server, http.Handler) {
 }
 
 func TestCalendarSubscriptionLifecycle(t *testing.T) {
+	t.Parallel()
 	feed, h := subscriptionServer(t)
 	link := strings.Replace(feed.URL, "http://", "webcal://", 1) + "/h.ics"
 	// webcal is https, which the feed server doesn't speak; plain http is kept as it is.
@@ -163,6 +164,7 @@ func TestCalendarSubscriptionLifecycle(t *testing.T) {
 }
 
 func TestCalendarSubscriptionRefused(t *testing.T) {
+	t.Parallel()
 	feed, h := subscriptionServer(t)
 	for _, tc := range []struct {
 		body  map[string]any
