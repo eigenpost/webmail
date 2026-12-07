@@ -59,7 +59,14 @@ equals or ends with (`mail.example.com` gets `example.com`'s).
 - sets `window.eigenpostHostLanguage = "<code>" | null` (the brand's language, if set;
   [preferences.md](preferences.md#languages));
 - sets `window.eigenpostBrand` to the [brand object](#brand-object) or `null`;
-- adds a `<style>` setting `--brand` and `--brand-foreground` for light (`:root:not(.dark)`) and dark (`.dark.dark`).
+- adds a `<style>` setting `--brand` and `--brand-foreground` for light (`:root:not(.dark)`) and dark (`.dark.dark`),
+  and the brand's surfaces. `--muted-foreground`, `--border`, `--sidebar-border` and `--input` are set under
+  `:not([data-contrast=high])`, so high contrast's stronger values show under any brand.
+
+With no brand (`null`), the same `<style>` carries Eigenpost's own look, as if it were a brand: light accent `#1f3d34`
+on `#ffffff`, highlight `#e4572e` in light and `#ff6b42` in dark, and warm surfaces (light background `#f7f5f0`,
+dark `#141514`). The stylesheet's own values stay neutral, so a brand that sets only some colours keeps neutral ones
+for the rest, never Eigenpost's.
 
 With no match, it applies only a brand the app stored earlier under `imapio-brand` in `localStorage`, if any. Which
 brand wins is pinned by the [brand choice vectors](#test-vectors-brand-choice).
@@ -158,8 +165,8 @@ Reset links, codes, confirmations and invitations are sent from `systemMail.from
   "start_url": "/mail",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "<brand light accent, else #000000>",
-  "background_color": "#ffffff",
+  "theme_color": "<brand light accent, else #1F3D34>",
+  "background_color": "#F7F5F0",
   "icons": [
     { "src": "/brand/icon/<hash>", "sizes": "512x512", "type": "image/png", "purpose": "any" }
   ],
