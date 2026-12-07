@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // signInBurst is how many failed sign-ins in the last hour Overview flags.

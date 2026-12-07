@@ -10,9 +10,9 @@ import "sync"
 // draft_gone instead of a duplicate" hold.
 //
 // Limitation (documented, accepted): the lock lives in this process only. It
-// does not order Imapio against another mail client editing the same draft,
-// nor several Imapio replicas; ordering those would need CONDSTORE
-// (conditional STORE on the draft's mod-sequence) if Imapio is ever scaled out.
+// does not order Eigenpost against another mail client editing the same draft,
+// nor several Eigenpost replicas; ordering those would need CONDSTORE
+// (conditional STORE on the draft's mod-sequence) if Eigenpost is ever scaled out.
 //
 // The zero value is ready to use. Locks are created lazily and never
 // removed; one small mutex per account that has edited a draft is

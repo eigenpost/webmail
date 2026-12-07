@@ -13,7 +13,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 )
 
-// MaxRawMessageBytes caps what FetchRaw reads into memory. A message Imapio
+// MaxRawMessageBytes caps what FetchRaw reads into memory. A message Eigenpost
 // stored itself is at most the 35 MiB a composed message may be; the margin
 // covers headers a server adds on APPEND.
 const MaxRawMessageBytes = 40 << 20

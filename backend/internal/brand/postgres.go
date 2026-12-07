@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"

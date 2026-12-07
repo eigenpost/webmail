@@ -2,12 +2,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, adminDisableTwoFactor, getSession, listDomains, listUsers, setAdministrator, signOutUser } from '@imapio/api'
-import type { AdminUser } from '@imapio/api/types'
+import { ApiError, adminDisableTwoFactor, getSession, listDomains, listUsers, setAdministrator, signOutUser } from '@eigenpost/api'
+import type { AdminUser } from '@eigenpost/api/types'
 import { domain, pageLocation, renderPage } from '@/test-render'
 import { UsersSection } from '@/sections/users-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 const ALICE: AdminUser = { id: 'u1', address: 'alice@example.org', administrator: true, twoFactor: true, createdAt: '2026-01-05T00:00:00Z' }
 const BOB: AdminUser = { id: 'u2', address: 'bob@example.org', administrator: false, twoFactor: false, createdAt: '2026-02-05T00:00:00Z' }

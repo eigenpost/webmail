@@ -13,7 +13,7 @@ import { FilterLikeThisContext, type FilterLikeThisValue } from '@/context/filte
 import { useFilters } from '@/hooks/use-filters'
 import { useT } from '@/i18n'
 import { ApiError } from '@/lib/api'
-import type { Rule } from '@imapio/api/types'
+import type { Rule } from '@eigenpost/api/types'
 import { MAX_RULES, ruleFromMessage } from '@/lib/filter-rules'
 
 export function FilterLikeThisProvider({ accountId, children }: { accountId: string; children: ReactNode }) {

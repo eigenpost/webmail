@@ -1,12 +1,12 @@
 /** Overview: what needs attention, each linking to where it's fixed, then the counts. */
 import { screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getOverview, getPreferences, getSettings, listActivity, listBrands, listDomains, listProviders, listQueue, listSignIns, listUsers } from '@imapio/api'
-import type { AdminOverview } from '@imapio/api/types'
+import { ApiError, getOverview, getPreferences, getSettings, listActivity, listBrands, listDomains, listProviders, listQueue, listSignIns, listUsers } from '@eigenpost/api'
+import type { AdminOverview } from '@eigenpost/api/types'
 import { domain, renderPage, signedInAdmin } from '@/test-render'
 import { OverviewSection } from '@/sections/overview-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 const COUNTS = { domains: 2, mailboxes: 7, aliases: 3, administrators: 2, queued: 4 }
 

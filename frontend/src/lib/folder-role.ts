@@ -4,7 +4,7 @@
  * `specialFolders.rejects` names it, so `useFolders` marks it in the list it returns
  * (`REJECTS_MARK`), and callers holding a list from elsewhere pass that name. */
 import { t, type TranslationKey } from '@/i18n'
-import type { Folder, SpecialFolders } from '@imapio/api/types'
+import type { Folder, SpecialFolders } from '@eigenpost/api/types'
 
 export type FolderRole =
   | 'inbox'
@@ -32,8 +32,8 @@ const SPECIAL_USE: Record<string, FolderRole> = {
 /** Not IMAP attributes: the marks `markServerFolders` puts on the bundled server's Rejects folder
  * and its DMARC/TLS report folders, so every lookup through a folder's attributes finds their
  * roles. Never sent to the server. */
-export const REJECTS_MARK = 'imapio:rejects'
-export const REPORTS_MARK = 'imapio:reports'
+export const REJECTS_MARK = 'eigenpost:rejects'
+export const REPORTS_MARK = 'eigenpost:reports'
 
 /** `folders` with the server's Rejects folder (`specialFolders.rejects`) and report folders
  * (`specialFolders.reports`) marked. */
@@ -63,7 +63,7 @@ export function folderRole(name: string, attributes: string[], rejects: string |
     if (role) return role
   }
   if (name.toLowerCase() === 'inbox') return 'inbox'
-  // Imapio makes this one itself, at the top level; no special-use attribute names it.
+  // Eigenpost makes this one itself, at the top level; no special-use attribute names it.
   if (name.toLowerCase() === 'scheduled') return 'scheduled'
   // Whole words of the last path segment ("[Gmail]/Sent Mail" → sent, "Deleted Items"
   // → trash), so "Presentations" or "INBOX/Sent/Receipts" are not Sent.

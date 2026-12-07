@@ -353,9 +353,9 @@ export async function cancelInvitation(id: string, baseUrl: string = DEFAULT_BAS
 
 export interface PasswordStatus {
   supported: boolean
-  /** False when the user signs in through a provider and has no Imapio password. */
+  /** False when the user signs in through a provider and has no Eigenpost password. */
   hasPassword?: boolean
-  /** The last change through Imapio; null when there's no record. */
+  /** The last change through Eigenpost; null when there's no record. */
   changedAt: string | null
 }
 

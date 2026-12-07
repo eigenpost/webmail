@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
-	"github.com/imapio/webmail/backend/internal/publicaddr"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/publicaddr"
 )
 
 // peopleAuth is the auth service as the people routes see it: adminID

@@ -3,14 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { LoginScreen } from './login-screen'
 import { TwoFactorChallenge } from './two-factor-challenge'
-import { ApiError } from '@imapio/api'
+import { ApiError } from '@eigenpost/api'
 import type { SessionContextValue } from './session-context'
 
 vi.mock('./use-session', () => ({
   useSession: vi.fn(),
 }))
-vi.mock('@imapio/api', async () => {
-  const actual = await vi.importActual<typeof import('@imapio/api')>('@imapio/api')
+vi.mock('@eigenpost/api', async () => {
+  const actual = await vi.importActual<typeof import('@eigenpost/api')>('@eigenpost/api')
   return {
     ...actual,
     completeTwoFactorLogin: vi.fn(),
@@ -19,7 +19,7 @@ vi.mock('@imapio/api', async () => {
 })
 
 import { useSession } from './use-session'
-import { completeTwoFactorLogin, getSession } from '@imapio/api'
+import { completeTwoFactorLogin, getSession } from '@eigenpost/api'
 
 const mockedUseSession = vi.mocked(useSession)
 const mockedCompleteTwoFactorLogin = vi.mocked(completeTwoFactorLogin)

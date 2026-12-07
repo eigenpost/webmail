@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // mailboxDetail is a mailbox with its storage and limits.

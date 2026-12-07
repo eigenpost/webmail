@@ -4,8 +4,8 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
-import type { ConversationListResponse, ConversationRow, Folder, MessageSummary } from '@imapio/api/types'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
+import type { ConversationListResponse, ConversationRow, Folder, MessageSummary } from '@eigenpost/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')

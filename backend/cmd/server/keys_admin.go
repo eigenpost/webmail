@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tink-crypto/tink-go/v2/keyset"
@@ -51,7 +51,7 @@ func ensureKeyset(logger *slog.Logger) (string, error) {
 	return path, nil
 }
 
-// dataDir is where the server keeps its own files: IMAPIO_DATA_DIR, else the
+// dataDir is where the server keeps its own files: EIGENPOST_DATA_DIR, else the
 // keyset's folder.
 func dataDir(keysetPath string) string {
 	if dir := os.Getenv(secrets.DataDirEnvVar); dir != "" {

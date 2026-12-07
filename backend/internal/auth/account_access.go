@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // ErrPasswordChangeUnsupported means the operator named no way to change passwords
@@ -151,7 +151,7 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 // currentPassword is what the mail server needs as the current password: the one
 // typed to verify, already checked, else the stored copy. The copy is tried over
 // IMAP first, which states the client's address; a wrong one sent to the
-// management API would count against Imapio's own.
+// management API would count against Eigenpost's own.
 func (s *service) currentPassword(ctx context.Context, user User, account MailAccount, verified grant) (string, error) {
 	encrypted, ad := verified.password, grantAD(verified.userID)
 	if encrypted == nil {

@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // The grant keeps which scopes it holds: mail alone still signs in, and calendar access is

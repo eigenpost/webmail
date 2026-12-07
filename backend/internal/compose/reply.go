@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/i18n"
+	"github.com/eigenpost/webmail/backend/internal/i18n"
 )
 
 // The rules for a reply or forward written on the server, for the drafts an

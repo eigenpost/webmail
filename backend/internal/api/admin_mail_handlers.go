@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // MailAdminAuth is what the dashboard's mail routes need from the auth service.
@@ -47,7 +47,7 @@ type MailAdmin struct {
 	// SignInAt is a domain's own webmail address in force, "" when its
 	// people sign in anywhere. Nil answers "" for every domain.
 	SignInAt func(domain string) string
-	// DKIMKeys keeps when Imapio made each DKIM key and when a retired one is
+	// DKIMKeys keeps when Eigenpost made each DKIM key and when a retired one is
 	// removed; nil keeps them in memory only.
 	DKIMKeys DKIMKeyStore
 }

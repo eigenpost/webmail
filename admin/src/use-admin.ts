@@ -4,7 +4,7 @@
  * `404 not_found`.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError } from '@imapio/api'
+import { ApiError } from '@eigenpost/api'
 import { t as translate, type TranslationKey } from '@/i18n'
 
 /** The text for a failed admin call: the server's message for a refusal, else `fallback`. */

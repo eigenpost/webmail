@@ -11,8 +11,8 @@ package smtp
 // This file is guarded by the `integration` build tag (mirroring
 // backend/internal/imap/integration_test.go's pattern) so it is excluded from the
 // default `go test ./...` loop: running it requires a live Mailpit
-// container reachable at IMAPIO_TEST_SMTP_HOST/_PORT with its REST API at
-// IMAPIO_TEST_SMTP_API_PORT, which is not available in every dev/CI
+// container reachable at EIGENPOST_TEST_SMTP_HOST/_PORT with its REST API at
+// EIGENPOST_TEST_SMTP_API_PORT, which is not available in every dev/CI
 // environment. Each test skips cleanly (via integrationSMTPConfig's t.Skip)
 // rather than failing when those env vars are unset, so
 // `go test -tags integration ./...` is still safe to run without Docker/a
@@ -44,10 +44,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
-// integrationSMTPConfig reads the IMAPIO_TEST_SMTP_* env vars and returns
+// integrationSMTPConfig reads the EIGENPOST_TEST_SMTP_* env vars and returns
 // an SMTPConfig ready to pass to
 // Client.Send/Capabilities, plus the Mailpit REST API base URL. It skips the
 // calling test (rather than failing) when the required env vars aren't set,
@@ -56,17 +56,17 @@ import (
 func integrationSMTPConfig(t *testing.T) (SMTPConfig, string) {
 	t.Helper()
 
-	host := os.Getenv("IMAPIO_TEST_SMTP_HOST")
-	portStr := os.Getenv("IMAPIO_TEST_SMTP_PORT")
-	apiPortStr := os.Getenv("IMAPIO_TEST_SMTP_API_PORT")
+	host := os.Getenv("EIGENPOST_TEST_SMTP_HOST")
+	portStr := os.Getenv("EIGENPOST_TEST_SMTP_PORT")
+	apiPortStr := os.Getenv("EIGENPOST_TEST_SMTP_API_PORT")
 
 	if host == "" || portStr == "" || apiPortStr == "" {
-		t.Skip("set IMAPIO_TEST_SMTP_HOST/_PORT/_API_PORT to run integration tests against a real SMTP catcher (make test-integration sets them, see compose.test.yaml)")
+		t.Skip("set EIGENPOST_TEST_SMTP_HOST/_PORT/_API_PORT to run integration tests against a real SMTP catcher (make test-integration sets them, see compose.test.yaml)")
 	}
 
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
-		t.Fatalf("invalid IMAPIO_TEST_SMTP_PORT %q: %v", portStr, err)
+		t.Fatalf("invalid EIGENPOST_TEST_SMTP_PORT %q: %v", portStr, err)
 	}
 
 	cfg := SMTPConfig{
@@ -188,7 +188,7 @@ func TestClient_Integration_FullSend(t *testing.T) {
 
 	cfg, apiBase := integrationSMTPConfig(t)
 
-	subject := fmt.Sprintf("imapio-integration-full-send-%d", time.Now().UnixNano())
+	subject := fmt.Sprintf("eigenpost-integration-full-send-%d", time.Now().UnixNano())
 	attachmentContent := "hello from the integration attachment\n"
 
 	client := &Client{}
@@ -271,7 +271,7 @@ func TestClient_Integration_StreamedAttachment(t *testing.T) {
 	wantSum := sha256.Sum256(payload)
 	wantSumHex := hex.EncodeToString(wantSum[:])
 
-	subject := fmt.Sprintf("imapio-integration-streamed-attachment-%d", time.Now().UnixNano())
+	subject := fmt.Sprintf("eigenpost-integration-streamed-attachment-%d", time.Now().UnixNano())
 
 	sendStart := time.Now()
 	client := &Client{}

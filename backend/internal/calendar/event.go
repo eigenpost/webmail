@@ -21,8 +21,8 @@ const (
 	maxRepeatNumber = 999
 )
 
-// productID names Imapio as the writer of the objects it makes.
-const productID = "-//Imapio//Calendar//EN"
+// productID names Eigenpost as the writer of the objects it makes.
+const productID = "-//Eigenpost//Calendar//EN"
 
 // Draft is an event as a person writes it: the body of a create or a change.
 type Draft struct {
@@ -135,7 +135,7 @@ func (r *RepeatInput) check() (*Repeat, error) {
 	if r.Custom {
 		return &Repeat{Custom: true}, nil
 	}
-	bad := &FieldError{Field: "repeat", Reason: "not a repeat Imapio can write"}
+	bad := &FieldError{Field: "repeat", Reason: "not a repeat Eigenpost can write"}
 	freq, ok := map[string]string{"daily": "daily", "weekly": "weekly", "monthly": "monthly", "yearly": "yearly"}[r.Freq]
 	if !ok {
 		return nil, bad
@@ -238,7 +238,7 @@ func toEvent(calendarID, eventID, etag string, s *series, o occurrence, me strin
 	return e
 }
 
-// eventColor reads COLOR, nil when there's none Imapio draws.
+// eventColor reads COLOR, nil when there's none Eigenpost draws.
 func eventColor(comp *ical.Component) *string {
 	if c := knownColor(text(comp, ical.PropColor)); c != "" {
 		return &c
@@ -359,7 +359,7 @@ func apply(comp *ical.Component, c checked, withRule bool, me string, now time.T
 		default:
 			rule, err := ruleString(c.repeat.Freq, c.repeat.Interval, c.repeat.Count, c.repeat.Until, c.start)
 			if err != nil {
-				return &FieldError{Field: "repeat", Reason: "not a repeat Imapio can write"}
+				return &FieldError{Field: "repeat", Reason: "not a repeat Eigenpost can write"}
 			}
 			p := ical.NewProp(ical.PropRecurrenceRule)
 			p.Value = rule

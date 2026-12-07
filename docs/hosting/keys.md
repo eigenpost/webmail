@@ -15,17 +15,17 @@ line. Its output carries key ids and counts, never a key or a value.
 
 | Task | Command |
 |---|---|
-| Create the first keyset (once) | `imapio run --rm keys init --out /etc/imapio-keys/keyset.json` |
-| Add a key that seals from now on | `imapio run --rm keys add`, then `imapio restart backend` |
-| Re-seal everything under the primary | `imapio run --rm keys rotate` |
-| Remove an old key | `imapio run --rm keys retire <id>`, then `imapio restart backend` |
+| Create the first keyset (once) | `eigenpost run --rm keys init --out /etc/eigenpost-keys/keyset.json` |
+| Add a key that seals from now on | `eigenpost run --rm keys add`, then `eigenpost restart backend` |
+| Re-seal everything under the primary | `eigenpost run --rm keys rotate` |
+| Remove an old key | `eigenpost run --rm keys retire <id>`, then `eigenpost restart backend` |
 
 From a checkout, with Docker: `make keys-init PROD=1`, `make keys-add PROD=1`, `make keys-rotate PROD=1`,
 `make keys-retire ID=<id> PROD=1`.
 
 ## Init
 
-`init` writes a keyset of two keys, `IMAPIO_MASTER_KEY` as the old key and a new primary, and prints
+`init` writes a keyset of two keys, `EIGENPOST_MASTER_KEY` as the old key and a new primary, and prints
 both ids:
 
 ```
@@ -38,14 +38,14 @@ It refuses if the file exists. The `keys` folder must belong to the image's user
 
 ## Changing keys
 
-Do it while Imapio runs; nobody is signed out.
+Do it while Eigenpost runs; nobody is signed out.
 
-1. `imapio run --rm keys add`, and note the new primary id. Restart the backend, so new values use it.
-2. `imapio run --rm keys rotate`. It prints, per stored column, how many values it re-sealed and how
+1. `eigenpost run --rm keys add`, and note the new primary id. Restart the backend, so new values use it.
+2. `eigenpost run --rm keys rotate`. It prints, per stored column, how many values it re-sealed and how
    many were already current. A value changed meanwhile is counted, not overwritten; one no key opens
    is reported as unreadable and stays until that person enters their password again. Safe to run
    again.
-3. `imapio run --rm keys retire <old id>`, and restart the backend.
+3. `eigenpost run --rm keys retire <old id>`, and restart the backend.
 
 `retire` refuses the primary key, and any key a stored value still uses, and says where. Rotate first.
 The first keyset's `raw` key can be retired the same way once a rotation has re-sealed everything.

@@ -10,11 +10,11 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/i18n"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/i18n"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
-// SystemMessage is one of Imapio's own emails, before it's rendered.
+// SystemMessage is one of Eigenpost's own emails, before it's rendered.
 type SystemMessage struct {
 	Subject string
 	Lead    string
@@ -147,7 +147,7 @@ func (m SystemMessage) render(look MailLook) (string, error) {
 	return b.String(), nil
 }
 
-// SystemMailer sends Imapio's own mail: links and notices, never a person's mail.
+// SystemMailer sends Eigenpost's own mail: links and notices, never a person's mail.
 type SystemMailer interface {
 	SendSystemMail(ctx context.Context, to string, msg SystemMessage) error
 }
@@ -160,7 +160,7 @@ type SwitchableMailer interface {
 	MailOn() bool
 }
 
-// mailOn reports whether Imapio can send its own mail now.
+// mailOn reports whether Eigenpost can send its own mail now.
 func (s *service) mailOn() bool {
 	if s.mailer == nil {
 		return false

@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
 )
 
 // SieveTimeout bounds Sieve discovery as a whole.

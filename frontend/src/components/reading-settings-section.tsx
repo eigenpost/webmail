@@ -3,11 +3,11 @@
  * stores the choices; their effects are elsewhere.
  */
 import { useEffect, useId, useState } from 'react'
-import { Button } from '@imapio/ui/components/button'
+import { Button } from '@eigenpost/ui/components/button'
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Switch } from '@imapio/ui/components/switch'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Switch } from '@eigenpost/ui/components/switch'
 import { usePreferences } from '@/context/preferences-context'
 import { keepsMail, setKeepsMail } from '@/lib/mail-cache/db'
 import { cacheSize, emptyCache } from '@/lib/mail-cache/store'
@@ -15,8 +15,8 @@ import { clearOfflineSession } from '@/lib/offline-session'
 import { formatBytes } from '@/lib/mime'
 import { MARK_READ_SECONDS, preferenceOf } from '@/lib/preferences'
 import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
-import { cn } from '@imapio/ui/lib/utils'
-import { brand } from '@imapio/session/brand'
+import { cn } from '@eigenpost/ui/lib/utils'
+import { brand } from '@eigenpost/session/brand'
 import { useT } from '@/i18n'
 
 const AFTER_MOVE: Array<Choice<'afterMove'>> = [

@@ -1,4 +1,4 @@
-module github.com/imapio/webmail/backend
+module github.com/eigenpost/webmail/backend
 
 go 1.27.0
 

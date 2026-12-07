@@ -1,9 +1,9 @@
 /**
  * The colours an event can take. The server stores the name (iCalendar's COLOR is a CSS colour
- * name, so other apps show it too); Imapio draws each in its own shade: a default blue and seven
+ * name, so other apps show it too); Eigenpost draws each in its own shade: a default blue and seven
  * hues apart from it and from each other, each dark enough to show as a 3 px bar on either theme.
  */
-import type { EventColor } from '@imapio/api/types'
+import type { EventColor } from '@eigenpost/api/types'
 import type { TranslationKey } from '@/i18n'
 
 export const DEFAULT_EVENT_COLOUR = '#3b82f6'

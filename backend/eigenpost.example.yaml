@@ -1,8 +1,8 @@
-# Imapio operator configuration: docs/hosting/configuration.md#operator-file-configimapioyaml
+# Eigenpost operator configuration: docs/hosting/configuration.md#operator-file-configeigenpostyaml
 #
-# Point IMAPIO_CONFIG at a copy of this file. It is optional, and read once at
+# Point EIGENPOST_CONFIG at a copy of this file. It is optional, and read once at
 # start-up: edits apply on restart, and an invalid file stops the server with
-# the error. Unknown keys are an error. Without IMAPIO_CONFIG sign-in is open
+# the error. Unknown keys are an error. Without EIGENPOST_CONFIG sign-in is open
 # to anyone who can log in to a mail server (a warning is logged).
 #
 # The admin app's Settings page holds signin, addAccount, assistants (on or
@@ -34,7 +34,7 @@ addAccount:
 # matching entry overrides the account's stored server settings at sign-in,
 # so moving a domain to another mail server is an edit here plus a restart.
 # sieve (filters and auto-reply, ManageSieve) is optional and logs in with the
-# IMAP username and password. Without it, Imapio looks for the domain's
+# IMAP username and password. Without it, Eigenpost looks for the domain's
 # _sieve._tcp SRV record, then tries the IMAP host on port 4190 (starttls);
 # if neither answers, the account has no filters.
 servers:
@@ -44,7 +44,7 @@ servers:
     sieve: {host: "mail.example.com", port: 4190, tls: "starttls"}
     username: "email"        # log in with the full address, or "localpart"
     # Tell these hosts each connection's client address (PROXY protocol), so the mail server limits
-    # and bans that client instead of every Imapio user. The server must trust Imapio's network for
+    # and bans that client instead of every Eigenpost user. The server must trust Eigenpost's network for
     # it, and then refuses connections without it: the order is in
     # docs/hosting/network.md#the-clients-address-at-the-mail-server. Default false.
     # proxyProtocol: true
@@ -60,7 +60,7 @@ servers:
     # manage:
     #   type: stalwart
     #   url: "https://mail.example.com/jmap/"
-    #   invitations: true   # needs systemMail and IMAPIO_MAIL_ADMIN_KEY: docs/hosting/accounts.md#invitations
+    #   invitations: true   # needs systemMail and EIGENPOST_MAIL_ADMIN_KEY: docs/hosting/accounts.md#invitations
 
 # Used when no servers entry matches (optional). Without it, unmatched
 # domains are discovered automatically. Logs in with the full address.
@@ -76,7 +76,7 @@ limits:
   signin:    {attempts: 5, window: 15m}
   twoFactor: {attempts: 5, window: 15m}
 
-# Proxies in front of Imapio, as CIDR ranges (or single IPs). Forwarded
+# Proxies in front of Eigenpost, as CIDR ranges (or single IPs). Forwarded
 # client addresses are trusted only from these. Empty = use the connection's
 # address. Add Cloudflare's ranges only if you use Cloudflare.
 trustProxy: ["172.16.0.0/12"]
@@ -84,8 +84,8 @@ trustProxy: ["172.16.0.0/12"]
 # The default webmail address, for the links of domains without their own. Never taken from a request.
 # webmail: "https://mail.example.com"
 
-# The mailbox Imapio's own mail comes from: reset, confirmation and invitation links. Needs webmail. Its password
-# is IMAPIO_SYSTEM_MAIL_SECRET in the environment; leave username out to send without signing in.
+# The mailbox Eigenpost's own mail comes from: reset, confirmation and invitation links. Needs webmail. Its password
+# is EIGENPOST_SYSTEM_MAIL_SECRET in the environment; leave username out to send without signing in.
 # Without this section there is no "Forgot password?".
 # systemMail:
 #   from: "Mail <no-reply@example.com>"
@@ -104,7 +104,7 @@ assistants:
   keepActivity: 720h
 
 # Sign-in through Google and Microsoft (optional): people with a Gmail, Google Workspace, Outlook.com
-# or Microsoft 365 address sign in with the provider instead of a password. Register Imapio with each
+# or Microsoft 365 address sign in with the provider instead of a password. Register Eigenpost with each
 # provider first (docs/hosting/providers.md), with the redirect address
 # <webmail>/api/v1/auth/providers/<google|microsoft>/callback for every webmail address. The client
 # secret is read from its file at start, never from this one; a relative path is beside this file. A
@@ -119,7 +119,7 @@ assistants:
 #     clientSecretFile: /run/secrets/microsoft-client-secret
 #     tenant: common
 
-# The mail server installed beside Imapio (mox), reached only on the private network. Every domain it
+# The mail server installed beside Eigenpost (mox), reached only on the private network. Every domain it
 # serves is routed to it without a servers entry, after any servers entry for that domain. admin is its
 # administration interface, which must never face the internet; mox answers it only when it is addressed
 # by mox's own host name or an IP address. Its password is read from the file at start (a relative path

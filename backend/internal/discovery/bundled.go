@@ -7,15 +7,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
-// SourceBundled is the mail server installed beside Imapio, for a domain it
+// SourceBundled is the mail server installed beside Eigenpost, for a domain it
 // serves.
 const SourceBundled Source = "bundled"
 
 // BundledRefresh is how often the bundled server's domains are read again,
-// for domains added or removed outside Imapio.
+// for domains added or removed outside Eigenpost.
 const BundledRefresh = 5 * time.Minute
 
 // bundledTimeout bounds one reading of the bundled server's domains.
@@ -77,7 +77,7 @@ func (r *Resolver) BundledDomainList() []string {
 }
 
 // Refresh reads the bundled server's domains now, as after a change made
-// through Imapio. On failure the last list stays in use.
+// through Eigenpost. On failure the last list stays in use.
 func (r *Resolver) Refresh(ctx context.Context) error {
 	if r.bundledList == nil {
 		return nil

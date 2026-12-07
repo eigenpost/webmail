@@ -7,10 +7,10 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
-// ErrSystemMailOff means Imapio can't send mail, so nothing that needs a link works.
+// ErrSystemMailOff means Eigenpost can't send mail, so nothing that needs a link works.
 var ErrSystemMailOff = errors.New("auth: system mail is not configured")
 
 // ErrInvalidAddress means a recovery address is malformed or one of the person's own mailboxes.

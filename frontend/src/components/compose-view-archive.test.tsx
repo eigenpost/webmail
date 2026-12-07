@@ -4,10 +4,10 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ComposeView, type ComposeInitialValues, type ComposeViewProps } from '@/components/compose-view'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
-import type { SendMessageResponse } from '@imapio/api/types'
+import type { SendMessageResponse } from '@eigenpost/api/types'
 
 vi.mock('@/hooks/use-send-message', () => ({ useSendMessage: vi.fn() }))
 vi.mock('@/lib/api', async () => {

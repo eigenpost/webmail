@@ -17,9 +17,9 @@ import (
 	goimap "github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/live"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 // Mute on arrival on real servers: a reply to a muted message is marked read
@@ -35,9 +35,9 @@ func TestMuteOnArrival_Integration(t *testing.T) {
 // moxMailbox is mox's own mailbox, held by this test alone until it ends.
 func moxMailbox(t *testing.T) imap.SessionConfig {
 	t.Helper()
-	user, pass := os.Getenv("IMAPIO_TEST_MOX_USER"), os.Getenv("IMAPIO_TEST_MOX_PASS")
+	user, pass := os.Getenv("EIGENPOST_TEST_MOX_USER"), os.Getenv("EIGENPOST_TEST_MOX_PASS")
 	if user == "" || pass == "" {
-		t.Skip("set IMAPIO_TEST_MOX_USER and _PASS to run against mox (backend/compose.test.yaml)")
+		t.Skip("set EIGENPOST_TEST_MOX_USER and _PASS to run against mox (backend/compose.test.yaml)")
 	}
 	server := moxtest.Real(t)
 	return imap.SessionConfig{AccountID: "integration-mute-mox", Host: server.Host, Port: server.IMAPPort, TLSMode: imap.TLSModeNone, Username: user, Secret: pass}
@@ -47,14 +47,14 @@ func moxMailbox(t *testing.T) imap.SessionConfig {
 // same time; this one only looks at the messages it adds.
 func dovecotMailbox(t *testing.T) imap.SessionConfig {
 	t.Helper()
-	host, port := os.Getenv("IMAPIO_TEST_SIEVE_HOST"), os.Getenv("IMAPIO_TEST_DOVECOT_IMAP_PORT")
-	user, pass := os.Getenv("IMAPIO_TEST_SIEVE_USER"), os.Getenv("IMAPIO_TEST_SIEVE_PASS")
+	host, port := os.Getenv("EIGENPOST_TEST_SIEVE_HOST"), os.Getenv("EIGENPOST_TEST_DOVECOT_IMAP_PORT")
+	user, pass := os.Getenv("EIGENPOST_TEST_SIEVE_USER"), os.Getenv("EIGENPOST_TEST_SIEVE_PASS")
 	if host == "" || port == "" || user == "" || pass == "" {
-		t.Skip("set IMAPIO_TEST_SIEVE_HOST/_USER/_PASS and IMAPIO_TEST_DOVECOT_IMAP_PORT to run against Dovecot (backend/compose.test.yaml)")
+		t.Skip("set EIGENPOST_TEST_SIEVE_HOST/_USER/_PASS and EIGENPOST_TEST_DOVECOT_IMAP_PORT to run against Dovecot (backend/compose.test.yaml)")
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil {
-		t.Fatalf("invalid IMAPIO_TEST_DOVECOT_IMAP_PORT %q: %v", port, err)
+		t.Fatalf("invalid EIGENPOST_TEST_DOVECOT_IMAP_PORT %q: %v", port, err)
 	}
 	return imap.SessionConfig{AccountID: "integration-mute-dovecot", Host: host, Port: n, TLSMode: imap.TLSModeNone, Username: user, Secret: pass}
 }

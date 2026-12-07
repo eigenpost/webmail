@@ -4,13 +4,13 @@
  */
 import { useId, useMemo, useState } from 'react'
 import { BookUserIcon, CheckIcon } from 'lucide-react'
-import { Button } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@imapio/ui/components/popover'
-import type { Contact } from '@imapio/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@eigenpost/ui/components/popover'
+import type { Contact } from '@eigenpost/api/types'
 import type { Address } from '@/lib/reply'
-import { lowerText } from '@imapio/i18n/locale-text'
-import { cn } from '@imapio/ui/lib/utils'
+import { lowerText } from '@eigenpost/i18n/locale-text'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { useT } from '@/i18n'
 
 export interface ContactsPickerProps {

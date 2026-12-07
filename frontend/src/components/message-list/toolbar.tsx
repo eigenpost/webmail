@@ -21,9 +21,9 @@ import {
   Undo2Icon,
   XIcon,
 } from 'lucide-react'
-import type { Folder, SearchFilters, SearchScope, SpecialFolders } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Checkbox } from '@imapio/ui/components/checkbox'
+import type { Folder, SearchFilters, SearchScope, SpecialFolders } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Checkbox } from '@eigenpost/ui/components/checkbox'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,13 +32,13 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@imapio/ui/components/dropdown-menu'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Switch } from '@imapio/ui/components/switch'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
+} from '@eigenpost/ui/components/dropdown-menu'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Switch } from '@eigenpost/ui/components/switch'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@eigenpost/ui/components/tooltip'
 import { useOfflineReason } from '@/context/connection-context'
-import { useTouch } from '@imapio/ui/hooks/use-touch'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useT } from '@/i18n'
 import { formatCount } from '@/lib/format-count'
 import { hasFilters } from '@/lib/mail-route'
@@ -47,7 +47,7 @@ import { FilterPanel, type FilterPanelHandle } from './filter-panel'
 import { displayFolderName } from './helpers'
 import { PaneBottomBar, ToolbarIconButton } from '@/components/pane-toolbar'
 import { paneCommand, type PaneAction } from '@/components/pane-action'
-import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@imapio/ui/components/unavailable'
+import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
 import type { BulkActionKind } from './types'
 import type { FolderLink } from './list'
 

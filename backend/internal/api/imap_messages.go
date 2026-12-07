@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // addressResponse mirrors one parsed From/To/Cc entry. Name/Mailbox/Host are

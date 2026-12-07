@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // MaxLogo is the largest logo the dashboard takes.

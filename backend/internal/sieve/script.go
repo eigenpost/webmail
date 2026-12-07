@@ -5,27 +5,30 @@ import (
 	"strings"
 )
 
-// ScriptName is the script Imapio keeps its rules in, and creates and
+// ScriptName is the script Eigenpost keeps its rules in, and creates and
 // activates for the auto-reply when the account has no active script.
+// A stored name kept from before the rename: the script lives on people's mail servers.
 const ScriptName = "imapio"
 
-// Imapio owns marked blocks inside a script: a header comment line
+// Eigenpost owns marked blocks inside a script: a header comment line
 // `# imapio:<name> <json>`, Sieve text, and a footer `# imapio:<name> end`.
 // The JSON on the header is the block's source of truth; the text between is
 // regenerated on every save, and nothing outside a block is ever changed.
 const (
+	// A stored name kept from before the rename: saved scripts carry these markers.
 	markerPrefix   = "# imapio:"
 	blockAutoReply = "auto-reply"
 	blockRules     = "rules"
 )
 
-// blockOrder is the order Imapio's blocks run in. The auto-reply comes first
+// blockOrder is the order Eigenpost's blocks run in. The auto-reply comes first
 // so that a rule's stop can't skip it.
 var blockOrder = []string{blockAutoReply, blockRules}
 
-// requireMarker ends the one require line Imapio writes for its rules. Sieve
+// requireMarker ends the one require line Eigenpost writes for its rules. Sieve
 // accepts require only before every other command, so it can't live inside
-// the rules block, which follows the auto-reply's commands.
+// the rules block, which follows the auto-reply's commands. A stored name kept
+// from before the rename, like the block markers.
 const requireMarker = "# imapio:require"
 
 func blockHeaderPrefix(name string) string { return markerPrefix + name + " " }
@@ -38,7 +41,7 @@ func isBlockHeader(line, name string) bool {
 	return strings.HasPrefix(line, prefix) && strings.HasPrefix(strings.TrimSpace(line[len(prefix):]), "{")
 }
 
-// isAnyBlockHeader reports whether line starts one of Imapio's blocks.
+// isAnyBlockHeader reports whether line starts one of Eigenpost's blocks.
 func isAnyBlockHeader(line string) bool {
 	for _, name := range blockOrder {
 		if isBlockHeader(line, name) {
@@ -204,8 +207,8 @@ func replaceBlock(script, name, block string) (string, bool) {
 }
 
 // insertBlock adds name's block to a script that has none: right after the
-// last of Imapio's blocks that runs before it, else after the script's
-// leading require lines and comments (where it stays before any of Imapio's
+// last of Eigenpost's blocks that runs before it, else after the script's
+// leading require lines and comments (where it stays before any of Eigenpost's
 // later blocks).
 func insertBlock(script, name, block string) string {
 	pos := -1
@@ -224,7 +227,7 @@ func insertBlock(script, name, block string) string {
 	return head + block + script[pos:]
 }
 
-// findRequireLine returns the byte range of Imapio's require line, line
+// findRequireLine returns the byte range of Eigenpost's require line, line
 // break included.
 func findRequireLine(script string) (start, end int, ok bool) {
 	scanLines(script, func(pos, lineEnd int, line string, code bool) bool {
@@ -238,7 +241,7 @@ func findRequireLine(script string) (start, end int, ok bool) {
 	return start, end, ok
 }
 
-// setRequire makes Imapio's require line name exts: replaced where it is,
+// setRequire makes Eigenpost's require line name exts: replaced where it is,
 // added as the script's first line when missing, and removed when exts is
 // empty. Nothing else in script changes.
 func setRequire(script string, exts []string) string {
@@ -258,7 +261,7 @@ func setRequire(script string, exts []string) string {
 
 // insertionPoint returns the offset just after script's leading require
 // commands, comments and blank lines (RFC 5228 §3.2: require comes before
-// any other command), stopping early at one of Imapio's block headers.
+// any other command), stopping early at one of Eigenpost's block headers.
 func insertionPoint(script string) int {
 	last := 0
 	i := 0

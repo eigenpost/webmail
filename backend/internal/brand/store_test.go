@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // memoryRows is Rows in memory, with the database's rules: unique names in

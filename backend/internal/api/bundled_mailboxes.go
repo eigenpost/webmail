@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // BundledMailboxServer is what a person's own settings on the bundled mail
@@ -50,7 +50,7 @@ type bundledMailbox struct {
 
 const (
 	// mailboxKept is how long a mailbox's Rejects and report folders are
-	// remembered. They change in Imapio only through the junk settings, which
+	// remembered. They change in Eigenpost only through the junk settings, which
 	// forget them at once, or when the server's administrator changes them.
 	mailboxKept = time.Hour
 	// mailboxFailureKept is how long a failed reading stands before the
@@ -188,7 +188,7 @@ func (b *BundledMailboxes) lookup(ctx context.Context, a auth.MailAccount) (bund
 
 // read asks the server which of its accounts address delivers to, and
 // that account's Rejects and report mailboxes. An account's name need not be its
-// address: mailboxes made outside Imapio are often named otherwise.
+// address: mailboxes made outside Eigenpost are often named otherwise.
 func (b *BundledMailboxes) read(ctx context.Context, address string) (bundledMailbox, error) {
 	localPart, domain, ok := strings.Cut(address, "@")
 	if !ok {

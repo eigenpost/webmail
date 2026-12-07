@@ -13,15 +13,15 @@
 import { useId, useState, type ReactNode } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
 import { PersonMenu } from '@/components/person-menu'
-import { Avatar, AvatarFallback } from '@imapio/ui/components/avatar'
-import { Skeleton } from '@imapio/ui/components/skeleton'
+import { Avatar, AvatarFallback } from '@eigenpost/ui/components/avatar'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { useClock } from '@/hooks/use-clock'
 import { usePreference } from '@/hooks/use-preference'
 import { accountName, formatInitials } from '@/lib/format-address'
-import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
+import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
 import { useT, type Translate } from '@/i18n'
 import { decodeEncodedWords } from '@/lib/mime'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 /** One mailbox as the header shows it; `name` is decoded and empty when there was none. */
 export interface HeaderAddress {

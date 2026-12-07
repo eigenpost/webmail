@@ -1,4 +1,4 @@
-# Contributing to Imapio webmail
+# Contributing to Eigenpost webmail
 
 Thanks for wanting to help. This page covers how a change gets in: proposing it, the checks it has to pass,
 how commits are written, and the conventions the code keeps.
@@ -115,7 +115,7 @@ For maintainers.
 2. Merge it with a merge commit (not squash), so `main` and `development` share history.
 3. Tag the merge commit on `main`: `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`.
 4. Once the release workflow has published the image, rebuild the site so its docs follow:
-   `gh workflow run pages --repo imapio/imapio.github.io`.
+   `gh workflow run pages --repo eigenpost/eigenpost.github.io`.
 
 Versions follow [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor version may contain breaking
 changes.

@@ -48,11 +48,11 @@ const signedOut: SessionState = { status: 'unauthenticated' }
 interface Conditions {
   session?: SessionState
   offline?: boolean
-  imapioDown?: boolean
+  eigenpostDown?: boolean
 }
 
-function connectionValue({ offline = false, imapioDown = false }: Conditions): AppConnectionValue {
-  return { offline, imapioDown, mailDown: false, setImapioDown: vi.fn(), setMailDown: vi.fn() }
+function connectionValue({ offline = false, eigenpostDown = false }: Conditions): AppConnectionValue {
+  return { offline, eigenpostDown, mailDown: false, setEigenpostDown: vi.fn(), setMailDown: vi.fn() }
 }
 
 /** Shows the merged preferences and offers a few changes. */
@@ -283,11 +283,11 @@ describe('PreferencesProvider saving', () => {
     expect(stored().pending).toEqual({ clock: '24h' })
   })
 
-  it('keeps retrying on schedule while Imapio is down', async () => {
+  it('keeps retrying on schedule while Eigenpost is down', async () => {
     mockedGet.mockResolvedValue(reply({}))
     mockedPatch.mockRejectedValue(new ApiError({ status: 502, code: undefined, message: 'down' }))
 
-    renderProvider({ imapioDown: true })
+    renderProvider({ eigenpostDown: true })
     await settle()
     await click('clock 24h')
     expect(mockedPatch).toHaveBeenCalledTimes(1)
@@ -298,16 +298,16 @@ describe('PreferencesProvider saving', () => {
     expect(mockedPatch).toHaveBeenCalledTimes(3)
   })
 
-  it('retries at once when Imapio is back', async () => {
+  it('retries at once when Eigenpost is back', async () => {
     mockedGet.mockResolvedValue(reply({}))
     mockedPatch.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(reply({ clock: '24h' }))
 
-    const { update } = renderProvider({ imapioDown: true })
+    const { update } = renderProvider({ eigenpostDown: true })
     await settle()
     await click('clock 24h')
     expect(mockedPatch).toHaveBeenCalledTimes(1)
 
-    update({ imapioDown: false })
+    update({ eigenpostDown: false })
     await settle()
 
     expect(mockedPatch).toHaveBeenCalledTimes(2)

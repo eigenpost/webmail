@@ -1,8 +1,8 @@
 /**
- * Reminders while Imapio is open. The next 24 hours of events load at start, when the tab comes
+ * Reminders while Eigenpost is open. The next 24 hours of events load at start, when the tab comes
  * back into view and after each change; one timer waits for the next reminder. Each occurrence
  * reminds once per tab session, and never for an event that had already started when it loaded.
- * With Imapio closed nothing reminds: the phone's own calendar does that. Hidden calendars and
+ * With Eigenpost closed nothing reminds: the phone's own calendar does that. Hidden calendars and
  * subscriptions don't remind; with reminders turned off this isn't mounted at all.
  */
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -13,11 +13,11 @@ import { listEvents } from '@/lib/api'
 import { eventStart, occurrenceKey, type SourceEvent } from '@/lib/calendar-dates'
 import { formatTime } from '@/lib/calendar-format'
 import { notificationPermission } from '@/lib/notification-permission'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useHiddenCalendar } from './calendar-hooks'
 
 const WINDOW_MS = 24 * 60 * 60 * 1000
-const SHOWN_KEY = 'imapio-reminded'
+export const SHOWN_KEY = 'imapio-reminded' // Stored name, kept from before the rename.
 // setTimeout fires at once past about 24.8 days; nothing here waits that long, but a clock can jump.
 const LONGEST_WAIT_MS = 2 ** 31 - 1
 
@@ -145,7 +145,7 @@ export function Reminders() {
     dismissals.current.push(
       notify({ tone: 'neutral', text, persistent: true, action: { label: t('calendar.reminder.open'), onAction: open } }),
     )
-    void showDesktop(text, `imapio-reminder-${occurrenceKey(event)}`, open)
+    void showDesktop(text, `eigenpost-reminder-${occurrenceKey(event)}`, open)
   })
 
   // One timer, to the next reminder due.

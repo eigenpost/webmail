@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// The mailbox operations Imapio's own flows need on the bundled server:
+// The mailbox operations Eigenpost's own flows need on the bundled server:
 // invitations create mailboxes, and people change their own passwords.
 
 // MoxPasswordMinLength is the shortest password mox takes: it refuses one
@@ -94,7 +94,7 @@ func (m *Mox) CreateMailbox(ctx context.Context, address, password string) error
 	if err := m.AccountAdd(ctx, address, address); err != nil {
 		return err
 	}
-	// mox keeps copies of refused mail for every account it adds; Imapio's
+	// mox keeps copies of refused mail for every account it adds; Eigenpost's
 	// mailboxes start without them, as on other servers.
 	err := m.SetKeepRefused(ctx, address, false)
 	if err == nil {

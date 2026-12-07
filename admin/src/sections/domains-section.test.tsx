@@ -12,13 +12,13 @@ import {
   recheckDomain,
   setCatchAll,
   setDomainDisabled,
-} from '@imapio/api'
-import type { DomainChecks } from '@imapio/api/types'
+} from '@eigenpost/api'
+import type { DomainChecks } from '@eigenpost/api/types'
 import { currentUrl, domain, renderApp, renderPage, signedInAdmin } from '@/test-render'
 import { DomainChecksSection, DomainsSection } from '@/sections/domains-section'
 import { AddressesSection } from '@/sections/addresses-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 const FRESH = new Date().toISOString()
 

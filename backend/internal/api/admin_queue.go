@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // rfc3339 is t as the contract writes times.

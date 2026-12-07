@@ -6,14 +6,14 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/provider"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // mailCredentials opens what an account signs in to its mail servers with:

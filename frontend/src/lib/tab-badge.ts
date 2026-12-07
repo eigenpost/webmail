@@ -1,9 +1,9 @@
 /**
  * The tab's title and icon carry the unread total of the notified folders: "(N) Name", and
- * the tab's icon as `/brand.js` chose it (the brand's favicon, else its icon, else Imapio's) with a
+ * the tab's icon as `/brand.js` chose it (the brand's favicon, else its icon, else Eigenpost's) with a
  * small count drawn over it. At 0 both go back to what `/brand.js` sets.
  */
-import { brand } from '@imapio/session/brand'
+import { brand } from '@eigenpost/session/brand'
 
 const SIZE = 64
 const BADGE_FILL = '#e5484d'
@@ -17,7 +17,7 @@ function iconLink(): HTMLLinkElement | null {
   return document.querySelector<HTMLLinkElement>('link[rel="icon"]')
 }
 
-/** The icon `/brand.js` chose: the brand's favicon, else its icon, else Imapio's. */
+/** The icon `/brand.js` chose: the brand's favicon, else its icon, else Eigenpost's. */
 function baseIcon(): { href: string; type: string } {
   const href = brand.tabIconUrl
   return href === '/favicon.svg' ? { href, type: 'image/svg+xml' } : { href, type: '' }

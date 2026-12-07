@@ -1,6 +1,6 @@
 # Preferences
 
-One JSON document per signed-in Imapio user, not per mail account, so a person's choices follow them across devices.
+One JSON document per signed-in Eigenpost user, not per mail account, so a person's choices follow them across devices.
 Same authentication and error conventions as the rest of `/api/v1`.
 
 ## Read
@@ -132,7 +132,7 @@ it, as with every field. How it sorts the folder list is in
 - `[]` in `notifyFolders:<accountId>` means the account notifies for nothing. Folders that never notify (Spam, Trash,
   Sent, Drafts, `\All`, `\Flagged`, `\Important`) are dropped by the server when it watches, not refused, since a
   folder's role can change.
-- `notifySystem`: a system notification while Imapio isn't focused. `notifyBanner`: an in-app banner, focused or not.
+- `notifySystem`: a system notification while Eigenpost isn't focused. `notifyBanner`: an in-app banner, focused or not.
   With neither, there is no sound and only the tab's count.
 - `notifyDetail`: `full` shows sender and subject, `sender` the sender only, `none` "New mail" with the account.
 - Only a system notification needs the browser's permission. Turning notifications on asks for it when `notifySystem`
@@ -149,7 +149,7 @@ it, as with every field. How it sorts the folder list is in
 codes: `ar`. A language is shipped when both its frontend translation and its backend file exist.
 
 - Preferences: `"language": "<code>"`. A code that isn't shipped is kept as sent and treated as absent.
-- A brand may set a host language; `/brand.js` gives it as `window.imapioHostLanguage = "<code>" | null`
+- A brand may set a host language; `/brand.js` gives it as `window.eigenpostHostLanguage = "<code>" | null`
   ([pages-and-branding.md](pages-and-branding.md#brand-script)).
 
 ### Choosing the language

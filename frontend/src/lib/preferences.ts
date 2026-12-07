@@ -69,9 +69,9 @@ export interface KnownPreferences {
   notifications?: boolean
   /** A short sound with each new-mail notification. */
   notifySound?: boolean
-  /** A system notification while Imapio isn't focused. */
+  /** A system notification while Eigenpost isn't focused. */
   notifySystem?: boolean
-  /** A banner inside Imapio. With neither, only the tab's count shows. */
+  /** A banner inside Eigenpost. With neither, only the tab's count shows. */
   notifyBanner?: boolean
   notifyDetail?: NotifyDetail
   /** A shipped language code. Absent: the brand's language, else the browser's. */
@@ -372,11 +372,11 @@ export function languageOf(prefs: Preferences): string | null {
 // --- This device's copy ----------------------------------------------------------
 
 /** Keep in sync with the pre-paint script, `frontend/public/theme-init.js`. */
-export const LOCAL_KEY = 'imapio-preferences'
+export const LOCAL_KEY = 'imapio-preferences' // Stored name, kept from before the rename.
 /** Before preferences, the theme lived alone here. Read once into the copy, then removed. */
-export const LEGACY_THEME_KEY = 'imapio-theme'
+export const LEGACY_THEME_KEY = 'imapio-theme' // Stored name, kept from before the rename.
 /** Fired in this tab after the copy is written (other tabs get `storage`). */
-export const PREFERENCES_EVENT = 'imapio:preferences-change'
+export const PREFERENCES_EVENT = 'eigenpost:preferences-change'
 
 /** `prefs`: the last known server document; `pending`: changes not yet saved, merged
  * over `prefs` when read; `owner`: the user id who made them, `null` when made signed
@@ -498,7 +498,7 @@ export function followSystemTheme(): () => void {
 
 // --- Density on <html> -------------------------------------------------------------
 
-/** Sets `data-density` on `<html>`; the `compact:` variant in the shared theme (`@imapio/ui` styles.css) reads it. */
+/** Sets `data-density` on `<html>`; the `compact:` variant in the shared theme (`@eigenpost/ui` styles.css) reads it. */
 export function applyDensity(density: Density): void {
   document.documentElement.dataset.density = density
 }

@@ -1,6 +1,6 @@
 /**
  * The mail servers card of Settings: the servers for any other domain and any per domain, on the admin app's
- * list panel, each with Edit and a menu holding Remove. Beside the mail server Imapio installed, these are for the domains
+ * list panel, each with Edit and a menu holding Remove. Beside the mail server Eigenpost installed, these are for the domains
  * it doesn't serve, so the card is folded until one is set. A server is edited in a dialog:
  * Test first, which names the one that doesn't answer and keeps saying so until a test passes; Save
  * there applies the change at once. Find fills the fields from a domain, found as setup finds a server
@@ -8,21 +8,21 @@
  */
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { AsteriskIcon, GlobeIcon, PlusIcon } from 'lucide-react'
-import { ApiError, findMailServer, putSetting, testMailServer } from '@imapio/api'
-import type { MailServer, MailServerPart, MailServersSetting, ServerEndpoint, Setting } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Switch } from '@imapio/ui/components/switch'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { useNotify } from '@imapio/ui/lib/notify'
-import { useTouch } from '@imapio/ui/hooks/use-touch'
-import { cn } from '@imapio/ui/lib/utils'
+import { ApiError, findMailServer, putSetting, testMailServer } from '@eigenpost/api'
+import type { MailServer, MailServerPart, MailServersSetting, ServerEndpoint, Setting } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Switch } from '@eigenpost/ui/components/switch'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { useNotify } from '@eigenpost/ui/lib/notify'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { CancelButton, ConfirmDialog } from '@/sections/admin-shared'
 import { RowMenu } from '@/data-table'
-import { DropdownMenuItem } from '@imapio/ui/components/dropdown-menu'
+import { DropdownMenuItem } from '@eigenpost/ui/components/dropdown-menu'
 import { useBundled } from '@/app-info-state'
 import { SettingCard } from '@/sections/settings-card'
 import { EntryList, EntryName } from '@/sections/access-rows'

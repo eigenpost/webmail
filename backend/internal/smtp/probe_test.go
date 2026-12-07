@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 func probeAddr(t *testing.T, addr string) (string, int) {

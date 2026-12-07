@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-// ErrLastCalendar reports deleting the account's last calendar Imapio can write to: new
+// ErrLastCalendar reports deleting the account's last calendar Eigenpost can write to: new
 // events and accepted invitations would have nowhere to go.
 var ErrLastCalendar = errors.New("calendar: the account's last writable calendar")
 
@@ -81,7 +81,7 @@ func parseHex(s string) ([3]int, bool) {
 }
 
 // Sync is what a phone's calendar app needs to reach the account's calendars: the CalDAV
-// address a phone reaches (Account.PhoneURL, else the one Imapio uses) and the account's
+// address a phone reaches (Account.PhoneURL, else the one Eigenpost uses) and the account's
 // sign-in name. The password is the mail one.
 type Sync struct {
 	URL      string `json:"url"`
@@ -91,7 +91,7 @@ type Sync struct {
 // Sync returns where a phone finds the account's calendars.
 func (c *Client) Sync() Sync { return c.sync }
 
-// PhoneURL is where a phone reaches the calendars of a server Imapio reaches at private, an
+// PhoneURL is where a phone reaches the calendars of a server Eigenpost reaches at private, an
 // address on the private network such as http://mox:1080/dav/cal/ that no phone can reach.
 // The server answers CalDAV on its public HTTPS listener too, at its mail host, so the
 // address is https://, host on the default port, then private's path. "" when private
@@ -267,7 +267,7 @@ func (c *Client) UpdateCalendar(ctx context.Context, id string, change CalendarC
 	return find(list, id)
 }
 
-// multistatus is the part of a PROPPATCH answer Imapio reads: each property's status.
+// multistatus is the part of a PROPPATCH answer Eigenpost reads: each property's status.
 type multistatus struct {
 	Responses []struct {
 		Status    string `xml:"status"`

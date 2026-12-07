@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 // waitFor polls cond for up to five seconds.

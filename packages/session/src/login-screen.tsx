@@ -8,7 +8,7 @@
  * When the second step is cancelled server-side (429 `too_many_attempts`),
  * its message is carried back to the password step.
  *
- * A provider sign-in comes back here as `?pending=<token>` (the user has Imapio's
+ * A provider sign-in comes back here as `?pending=<token>` (the user has Eigenpost's
  * two-factor: straight to the second step) or `?error=<code>` (shown on the form).
  * Both are taken out of the address once read, so a reload or a cancelled second step
  * doesn't replay them.

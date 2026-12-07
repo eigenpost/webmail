@@ -8,11 +8,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
-	"github.com/imapio/webmail/backend/internal/imap/pool"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap/pool"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 // bundledHost is the bundled server's IMAP host in these tests.
@@ -23,7 +23,7 @@ const bundledHost = "mail.example.org"
 var aliceOnBundled = auth.MailAccount{ID: "acct1", IMAPHost: "Mail.Example.org.", IMAPUsername: "Alice@example.org"}
 
 // newBundledMailboxes is a fake bundled server with alice's mailbox, named
-// otherwise than her address as mailboxes made outside Imapio often are.
+// otherwise than her address as mailboxes made outside Eigenpost often are.
 func newBundledMailboxes(t *testing.T) (*moxtest.Server, *mailadmin.Mox, *BundledMailboxes) {
 	t.Helper()
 	fake := moxtest.New(t)
@@ -120,7 +120,7 @@ func TestJunk_GetAndPut(t *testing.T) {
 		t.Errorf("no Rejects mailbox = %+v, want no copies and keepRejects false", got)
 	}
 
-	// A threshold set outside Imapio reads as the nearer choice, and saving
+	// A threshold set outside Eigenpost reads as the nearer choice, and saving
 	// that choice again leaves it as it was.
 	for _, tt := range []struct {
 		threshold float64
@@ -322,7 +322,7 @@ func TestListFolders_RejectsAfterJunkSave(t *testing.T) {
 	if got := listRejects(t, srv, mailboxes, aliceOnBundled); got == nil || *got != "Rejects" {
 		t.Fatalf("before: rejects = %v, want Rejects", got)
 	}
-	// Renamed outside Imapio: the remembered answer stands.
+	// Renamed outside Eigenpost: the remembered answer stands.
 	fake.SetRejectsMailbox("alice", "Refused")
 	if got := listRejects(t, srv, mailboxes, aliceOnBundled); got == nil || *got != "Rejects" {
 		t.Fatalf("remembered: rejects = %v, want Rejects", got)

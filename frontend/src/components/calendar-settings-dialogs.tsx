@@ -11,14 +11,14 @@ import type {
   CalendarLink,
   CalendarSubscription,
   EventColor,
-} from '@imapio/api/types'
-import type { CalendarOwner } from '@imapio/api'
-import { Button } from '@imapio/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+} from '@eigenpost/api/types'
+import type { CalendarOwner } from '@eigenpost/api'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { SWATCHES } from '@/components/calendar/colours'
 import { useOfflineReason } from '@/context/connection-context'
 import { useT, type TranslationKey } from '@/i18n'

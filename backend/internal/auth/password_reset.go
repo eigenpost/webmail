@@ -8,14 +8,14 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // ErrResetCodeRequired means the reset also needs a two-factor or recovery code.
 var ErrResetCodeRequired = errors.New("auth: two-factor code required")
 
-// ErrResetUnavailable means this person can't reset here: the password Imapio
+// ErrResetUnavailable means this person can't reset here: the password Eigenpost
 // keeps is out of date, or the account can manage other accounts.
 var ErrResetUnavailable = errors.New("auth: password reset not available for this account")
 
@@ -123,18 +123,18 @@ func (s *service) sendResetLink(ctx context.Context, address string, clientIP ne
 	log.InfoContext(ctx, "auth: reset link sent")
 }
 
-// resetTarget checks that user may reset through Imapio and returns their
+// resetTarget checks that user may reset through Eigenpost and returns their
 // primary account and stored password. It refuses administrators, addresses the
 // lists refuse, a stored password the mail server no longer accepts, and any
 // account the mail server lets manage others. The password is tried over IMAP
 // first, which tells the mail server the client's address; a wrong one sent to
-// the management API would count against Imapio's own.
+// the management API would count against Eigenpost's own.
 func (s *service) resetTarget(ctx context.Context, user User) (MailAccount, string, error) {
 	subject := user.SignInSubject()
 	admin := s.adminFor(user)
 	switch {
 	case user.IsAdministrator:
-		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("an Imapio administrator"))
+		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("an Eigenpost administrator"))
 	case !s.signInAllowed(ctx, subject, ""):
 		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the rules refuse the address sign-in"))
 	case admin == nil:

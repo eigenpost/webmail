@@ -84,7 +84,7 @@ export async function putFilters(
   return (await response.json()) as FiltersResponse
 }
 
-/** POST /api/v1/accounts/{accountID}/filters/activate: makes Imapio's script the one that runs. */
+/** POST /api/v1/accounts/{accountID}/filters/activate: makes Eigenpost's script the one that runs. */
 export async function activateFilters(
   accountId: string,
   baseUrl: string = DEFAULT_BASE_URL,

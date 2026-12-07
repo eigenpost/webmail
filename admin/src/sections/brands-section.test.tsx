@@ -2,12 +2,12 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { listBrands, listDomains, updateBrand } from '@imapio/api'
-import type { AdminBrand } from '@imapio/api/types'
+import { listBrands, listDomains, updateBrand } from '@eigenpost/api'
+import type { AdminBrand } from '@eigenpost/api/types'
 import { domain, renderPage } from '@/test-render'
 import { BrandEditor } from '@/sections/brands-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 function brand(rest: Partial<AdminBrand> = {}): AdminBrand {
   return { id: 'b1', name: 'Example', accent: '#0a66c2', accentDark: null, radius: null, logoUrl: null, logoDarkUrl: null, iconUrl: null, faviconUrl: null, language: null, hosts: [], domains: ['example.org'], users: [], ...rest }

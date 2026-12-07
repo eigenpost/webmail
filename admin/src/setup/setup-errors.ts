@@ -1,5 +1,5 @@
 /** How setup reads a failed call. */
-import { ApiError } from '@imapio/api'
+import { ApiError } from '@eigenpost/api'
 import { t, type TranslationKey } from '@/i18n'
 
 /**

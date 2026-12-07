@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // assertNoServerName is the check in docs/api/errors.md#test-vectors-no-server-names: no response body

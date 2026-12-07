@@ -1,11 +1,11 @@
 /**
  * What the admin app needs to know about this install, loaded once for the shell: where the webmail
- * is, the mail server's version, and whether Imapio runs the mail server. Without one, the pages that
+ * is, the mail server's version, and whether Eigenpost runs the mail server. Without one, the pages that
  * manage it show as unavailable.
  */
 import { useEffect, useState, type ReactNode } from 'react'
-import { getAdminApp } from '@imapio/api'
-import type { AdminAppInfo } from '@imapio/api/types'
+import { getAdminApp } from '@eigenpost/api'
+import type { AdminAppInfo } from '@eigenpost/api/types'
 import { AppInfoContext } from '@/app-info-state'
 
 export function AppInfoProvider({ children }: { children: ReactNode }) {

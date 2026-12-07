@@ -1,7 +1,7 @@
 import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { SecuritySettings } from '@/components/security-settings'
 import { useSession } from '@/hooks/use-session'
 import {
@@ -195,7 +195,7 @@ describe('SecuritySettings', () => {
   })
 
   it('turns two-factor on inside the modal, showing only the key', async () => {
-    vi.mocked(enrollTwoFactor).mockResolvedValue({ provisioningUri: 'otpauth://totp/Imapio:a@example.com?secret=ABC234&issuer=Imapio' })
+    vi.mocked(enrollTwoFactor).mockResolvedValue({ provisioningUri: 'otpauth://totp/Eigenpost:a@example.com?secret=ABC234&issuer=Eigenpost' })
     vi.mocked(verifyTwoFactor).mockResolvedValue({ recoveryCodes: ['code-1', 'code-2'] })
     render(<SecuritySettings />)
     await open('Turn on', 'Two-factor authentication')

@@ -5,11 +5,11 @@
  */
 import { useRef, type CSSProperties, type ReactNode } from 'react'
 import { ChevronRightIcon, UploadIcon, XIcon } from 'lucide-react'
-import { Button } from '@imapio/ui/components/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { cn } from '@imapio/ui/lib/utils'
+import { Button } from '@eigenpost/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@eigenpost/ui/components/collapsible'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { useT, type Translate } from '@/i18n'
 import { DEFAULT_SURFACES, HEX, paletteFor, textOn, type BrandMode, type Palette } from '@/brand-colors'
 

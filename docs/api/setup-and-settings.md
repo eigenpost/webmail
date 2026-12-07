@@ -38,7 +38,7 @@ default. `400 invalid_request` with `field`. Changes apply within a second, no r
 | `webmail` | `{url}` (absolute `https`, `http` only for `localhost`) |
 | `systemMail` | `{address, smtp: {host, port, tls}, username, passwordSet}`; `PUT` takes `password` (omitted keeps the stored one), never answers it |
 | `POST settings/systemMail/test` | the same body as `PUT` (all optional: what is left out comes from the setting in force) → `204` once a test message to the signed-in administrator's address was accepted; `422 system_mail_failed` with `stage: "connect"\|"tls"\|"auth"\|"send"` and a plain `message`; `400 invalid_request` with `field` for a body that fails validation; `429 too_many_attempts` with `Retry-After` past 5 tests a minute per administrator (each sends real mail). Nothing is saved |
-| `adminHosts` | `{hosts: [name]}` (host names or IP addresses, the latter for reaching the admin app by address); on the bundled server each is added to mox's web server, which gets its certificate; a host mox already serves as another site (a handler that isn't Imapio's, or a domain redirect) is refused with `409 host_in_use` and `field: "hosts[i]"`; with no webmail site on mox to copy, `409 webmail_site_missing` and `field: "hosts"`; a save mox refuses, `409 web_server_refused`; mox not answering, `503 mail_server_unavailable`. Nothing is kept on any of them |
+| `adminHosts` | `{hosts: [name]}` (host names or IP addresses, the latter for reaching the admin app by address); on the bundled server each is added to mox's web server, which gets its certificate; a host mox already serves as another site (a handler that isn't Eigenpost's, or a domain redirect) is refused with `409 host_in_use` and `field: "hosts[i]"`; with no webmail site on mox to copy, `409 webmail_site_missing` and `field: "hosts"`; a save mox refuses, `409 web_server_refused`; mox not answering, `503 mail_server_unavailable`. Nothing is kept on any of them |
 
 `POST /api/v1/admin/settings/mailServers/test` with a server → `{ok, which: null\|"imap"\|"smtp"\|"sieve"}`.
 
@@ -62,7 +62,7 @@ bundled server.
 ## Answers in detail
 
 - **Who sees setup:** an install with no users at all on its first start with this version, and without
-  `IMAPIO_BOOTSTRAP_ADMIN_EMAIL`. Every other install starts with `step` `done`. An administrator appearing
+  `EIGENPOST_BOOTSTRAP_ADMIN_EMAIL`. Every other install starts with `step` `done`. An administrator appearing
   by any other route ends setup.
 - **The code** is sent as typed or pasted; case and dashes don't matter. The install's setup link carries it
   as `?code=`, which the page takes and removes from the address.
@@ -93,7 +93,7 @@ bundled server.
   host the file reaches with the PROXY header is refused here (`400`).
 - **An empty `signIn.allow` means anyone**, as in the file; setup requires at least one domain.
 - **`field`** in a `400` is a path into the value, as `allow[0]` or `domains[1].server.imap.host`.
-- **Key ids** are decimal strings; `createdAt` is when Imapio first saw the key. Rotating while resealing
+- **Key ids** are decimal strings; `createdAt` is when Eigenpost first saw the key. Rotating while resealing
   adds the key and queues another pass.
 - **Admin hosts on the bundled server** get a forward in mox's web server shaped as the install writes it;
   hosts no longer listed are removed from it. Without the install's forward to copy, `409
@@ -106,7 +106,7 @@ bundled server.
   with `which` when found but not answering, `404 not_found` when nothing is found.
 - **Password rules before submit:** `GET /api/v1/setup` carries `passwordMinLength`, the shortest password the
   first administrator's server takes (the bundled server's, else `null` when unknown).
-- **No sign-in for Imapio's sender:** `PUT settings/systemMail` with `username: ""` and `password: ""` means the
+- **No sign-in for Eigenpost's sender:** `PUT settings/systemMail` with `username: ""` and `password: ""` means the
   server takes mail without signing in; the stored password is removed. Leaving `password` out keeps it.
 - **Nothing found:** `POST setup/server` with a domain that discovery finds nothing for answers `404 not_found`,
   as `settings/mailServers/find` does; `422 mail_server_unreachable` is only for a server found but not

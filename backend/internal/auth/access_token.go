@@ -21,6 +21,7 @@ const AccessTokenTTL = 10 * time.Minute
 // uses the master key itself, which also sealed stored secrets before the
 // keyset existed (HMAC-SHA256(masterKey, accessTokenHMACInfo): domain
 // separation by a fixed label, not a second independently-managed secret).
+// A stored name kept from before the rename: changing it voids tokens in use.
 const accessTokenHMACInfo = "imapio-access-token-v1"
 
 // accessTokenSubkey derives the HMAC signing key for access tokens from

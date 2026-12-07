@@ -16,16 +16,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/access"
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
-	"github.com/imapio/webmail/backend/internal/provider"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/access"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // grantAccountStore keeps one provider account in memory: the parts of
@@ -311,7 +311,7 @@ func (s grantUserStore) GetMailAccount(ctx context.Context, ownerUserID, account
 	return s.account, nil
 }
 
-// A provider user's address book is Imapio's own: the server's would need
+// A provider user's address book is Eigenpost's own: the server's would need
 // the password the account doesn't have.
 func TestProviderAccountContacts(t *testing.T) {
 	operator, err := config.Parse([]byte(`
@@ -330,8 +330,8 @@ servers:
 		account: auth.MailAccount{ID: "acct-1", SignInKind: auth.SignInGoogle, ProviderGrantEncrypted: []byte{1}},
 	}
 	_, where, err := contactsSource(operator, store, secretstest.Keyring(t), nil)(context.Background(), auth.User{ID: "user-a"})
-	if err != nil || where != api.ContactsInImapio {
-		t.Fatalf("contacts: %q, %v; want Imapio's own", where, err)
+	if err != nil || where != api.ContactsInEigenpost {
+		t.Fatalf("contacts: %q, %v; want Eigenpost's own", where, err)
 	}
 }
 

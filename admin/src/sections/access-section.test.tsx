@@ -9,14 +9,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, deleteProvider, getSettings, listAccounts, listDomains, listProviders, putProvider, putSetting, testProvider } from '@imapio/api'
-import type { AccessSetting, AdminProvider, OperatorSettings } from '@imapio/api/types'
+import { ApiError, deleteProvider, getSettings, listAccounts, listDomains, listProviders, putProvider, putSetting, testProvider } from '@eigenpost/api'
+import type { AccessSetting, AdminProvider, OperatorSettings } from '@eigenpost/api/types'
 import { ADMIN_ADDRESS, access, domain, externalAccounts, renderPage } from '@/test-render'
 import { AccessSection } from '@/sections/access-section'
 import { BlocklistSection } from '@/sections/blocklist-section'
 import { SignInProvidersSection } from '@/sections/sign-in-providers-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 function provider(rest: Partial<AdminProvider> & Pick<AdminProvider, 'provider'>): AdminProvider {
   return {

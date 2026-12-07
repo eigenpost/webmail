@@ -3,11 +3,11 @@
  * security moves a port still at the usual one for the old choice to the usual one for the new.
  */
 import { useId } from 'react'
-import type { MailServerPart, ServerEndpoint, ServerSecurity } from '@imapio/api/types'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { cn } from '@imapio/ui/lib/utils'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
+import type { MailServerPart, ServerEndpoint, ServerSecurity } from '@eigenpost/api/types'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { cn } from '@eigenpost/ui/lib/utils'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
 import { useT } from '@/i18n'
 import { PART_NAME, USUAL_PORTS, useSecurityLabel } from '@/server-endpoint'
 

@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/settings"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/settings"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // SystemMailTester sends the system mail test: a short message through a
@@ -20,7 +20,7 @@ type SystemMailTester interface {
 	TestSystemMail(ctx context.Context, adminID string, mailer auth.SystemMailer) error
 }
 
-// SystemMailSenderFor makes a sender of Imapio's own mail from one to try.
+// SystemMailSenderFor makes a sender of Eigenpost's own mail from one to try.
 type SystemMailSenderFor func(trial settings.SystemMailTrial) auth.SystemMailer
 
 // systemMailTestLimit is how many tests one administrator may run: each one

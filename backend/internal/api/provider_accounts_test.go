@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // providerAccountService refuses passwords as the auth service does for a

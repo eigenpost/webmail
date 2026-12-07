@@ -337,7 +337,7 @@ func (s *Server) queueDrop(p params) (any, *refusal) {
 func (s *Server) queueSize(params) (any, *refusal) { return len(s.queue), nil }
 
 // retiredList filters on the sending account and the result, the parts of
-// mox's filter Imapio uses.
+// mox's filter Eigenpost uses.
 func (s *Server) retiredList(p params) (any, *refusal) {
 	var filter struct {
 		Account string

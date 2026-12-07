@@ -5,10 +5,10 @@
  * with its successes and failures.
  */
 import { useCallback, useState } from 'react'
-import { getDmarcReport, getTlsReport } from '@imapio/api'
-import type { DmarcReport, ReportKind, TlsReport } from '@imapio/api/types'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@imapio/ui/components/sheet'
-import { Skeleton } from '@imapio/ui/components/skeleton'
+import { getDmarcReport, getTlsReport } from '@eigenpost/api'
+import type { DmarcReport, ReportKind, TlsReport } from '@eigenpost/api/types'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@eigenpost/ui/components/sheet'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { AdminLoadError, EmptyLine, Facts, SectionHeading, StatusBadge, type StatusTone } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable } from '@/data-table'
 import { useAdminLoad } from '@/use-admin'

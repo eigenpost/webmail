@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/importer"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/importer"
 )
 
 // fakeImports runs no copy: it keeps the requests it was given and answers

@@ -1,5 +1,5 @@
 /**
- * `AppSidebar` is Imapio's one sidebar, shadcn's `collapsible="icon"`. From 768 px,
+ * `AppSidebar` is Eigenpost's one sidebar, shadcn's `collapsible="icon"`. From 768 px,
  * collapsed (the default) it is a slim icon rail whose buttons carry hover tooltips for
  * their names; expanded (the trigger at the bottom of the rail, or Ctrl/Cmd+B) it shows
  * each folder's name and unread count and the labels of the other entries, with no
@@ -11,10 +11,10 @@
  */
 import * as React from 'react'
 import { PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'
-import { BrandLogo } from '@imapio/session/brand-logo'
+import { BrandLogo } from '@eigenpost/session/brand-logo'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
 import { NavUser } from '@/components/nav-user'
-import { Unavailable } from '@imapio/ui/components/unavailable'
+import { Unavailable } from '@eigenpost/ui/components/unavailable'
 import {
   Sidebar,
   SidebarContent,
@@ -26,11 +26,11 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from '@imapio/ui/components/sidebar'
+} from '@eigenpost/ui/components/sidebar'
 import { useOfflineReason } from '@/context/connection-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useT } from '@/i18n'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   folders: FolderListProps['folders']

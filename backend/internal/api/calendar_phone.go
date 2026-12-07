@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
 )
 
 // The phone setup routes. The link is made for a signed-in person; it is opened on a phone

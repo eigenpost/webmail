@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/contacts"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
-	"github.com/imapio/webmail/backend/internal/importer"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/contacts"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/importer"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 func TestParseImportArgs(t *testing.T) {

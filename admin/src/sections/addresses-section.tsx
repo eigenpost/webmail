@@ -6,16 +6,16 @@
  */
 import { useCallback, useId, useState, type FormEvent } from 'react'
 import { AtSignIcon, PlusIcon } from 'lucide-react'
-import { ApiError, addAlias, addMailboxAddress, deleteAlias, listAliases, listMailboxes, removeMailboxAddress, updateAlias } from '@imapio/api'
-import type { AdminAlias, AdminMailbox } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { DropdownMenuItem, DropdownMenuSeparator } from '@imapio/ui/components/dropdown-menu'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Switch } from '@imapio/ui/components/switch'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { ApiError, addAlias, addMailboxAddress, deleteAlias, listAliases, listMailboxes, removeMailboxAddress, updateAlias } from '@eigenpost/api'
+import type { AdminAlias, AdminMailbox } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { DropdownMenuItem, DropdownMenuSeparator } from '@eigenpost/ui/components/dropdown-menu'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Switch } from '@eigenpost/ui/components/switch'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import {
   AdminListSkeleton,
   AdminLoadError,

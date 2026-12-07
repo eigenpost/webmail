@@ -37,7 +37,7 @@ Where a section works per account, pick the **Account** at its top.
 - **Unread counts**: show how many unread messages each folder has.
 - **Offline storage**: **Keep mail on this device** so it opens faster and works offline.
   **Empty** clears it. This one is per device, and is cleared when you sign out.
-- **Open mail links with Imapio**: makes Imapio open `mailto:` links, where the browser allows.
+- **Open mail links with Eigenpost**: makes Eigenpost open `mailto:` links, where the browser allows.
 
 ## Actions
 
@@ -88,7 +88,7 @@ each. See [Organising mail](organising.md#folders).
 
 **New mail notifications**, then for all accounts: **System notifications**, **In-app banner**,
 **Detail** and **Sound**; the **Folders** that notify, per account; and **Notify on this device**
-for notifications with Imapio closed. See [Notifications and the app](notifications-and-app.md).
+for notifications with Eigenpost closed. See [Notifications and the app](notifications-and-app.md).
 
 ## Contacts
 

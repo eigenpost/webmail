@@ -13,11 +13,11 @@
   "iconLibrary": "lucide",
   "rtl": false,
   "aliases": {
-    "components": "@imapio/ui/components",
-    "utils": "@imapio/ui/lib/utils",
-    "ui": "@imapio/ui/components",
-    "lib": "@imapio/ui/lib",
-    "hooks": "@imapio/ui/hooks"
+    "components": "@eigenpost/ui/components",
+    "utils": "@eigenpost/ui/lib/utils",
+    "ui": "@eigenpost/ui/components",
+    "lib": "@eigenpost/ui/lib",
+    "hooks": "@eigenpost/ui/hooks"
   },
   "menuColor": "default",
   "menuAccent": "subtle",

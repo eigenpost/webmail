@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { DownloadIcon, ExternalLinkIcon, FileArchiveIcon, FileIcon, FileTextIcon, ImageIcon, XIcon } from 'lucide-react'
 import { ActionMenu } from '@/components/action-menu'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useT } from '@/i18n'
 import { formatBytes } from '@/lib/mime'
 import { buildMailDocument, type MailTheme } from '@/lib/sanitize-mail'
@@ -20,11 +20,11 @@ import type { MessageContent } from '@/hooks/use-message-content'
 import { linkify } from '@/lib/linkify'
 import { quoteBlocks } from '@/lib/quote-blocks'
 import { splitHtmlQuote, splitPlainQuote } from '@/lib/quoted-history'
-import { Button } from '@imapio/ui/components/button'
-import { Notice } from '@imapio/ui/components/notice'
+import { Button } from '@eigenpost/ui/components/button'
+import { Notice } from '@eigenpost/ui/components/notice'
 import { useOfflineReason } from '@/context/connection-context'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { cn } from '@imapio/ui/lib/utils'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 /** A plain-text body with its URLs and addresses as links opening a new tab. Each line
  * takes the direction of its own first letter (`unicode-bidi: plaintext`), so a reply in
@@ -383,7 +383,7 @@ export function MessageBody({ content, foldQuote = false }: MessageBodyProps) {
                     >
                     <li className="flex w-56 items-center rounded-lg border bg-muted/40 hover:bg-muted/70">
                       {/* Buttons, not links: the part URL needs the `Authorization`
-                          header (see `downloadAuthorizedFile` in `@imapio/api`). The parts
+                          header (see `downloadAuthorizedFile` in `@eigenpost/api`). The parts
                           aren't kept on this device, so offline they wait. */}
                       <UnavailableIf reason={offlineReason}>
                         <button

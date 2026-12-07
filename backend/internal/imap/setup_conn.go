@@ -13,7 +13,7 @@ import (
 )
 
 // setupConn is the connection go-imap talks through. It feeds the bytes
-// read from the server to rec, and it holds the two deadlines Imapio adds
+// read from the server to rec, and it holds the two deadlines Eigenpost adds
 // to go-imap's own:
 //
 //   - During setup it caps every read and write deadline go-imap sets at

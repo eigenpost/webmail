@@ -4,11 +4,11 @@
  * provider an address belongs to (it also looks at the domain's MX hosts); this list only lets the
  * button show without waiting for it.
  */
-import { t } from '@imapio/i18n'
-import { providerStartUrl } from '@imapio/api'
-import type { AuthOptions, ProviderIntent, SignInProvider } from '@imapio/api/types'
+import { t } from '@eigenpost/i18n'
+import { providerStartUrl } from '@eigenpost/api'
+import type { AuthOptions, ProviderIntent, SignInProvider } from '@eigenpost/api/types'
 
-/** Every provider Imapio can sign in through, in the order their buttons show. */
+/** Every provider Eigenpost can sign in through, in the order their buttons show. */
 export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = ['google', 'microsoft']
 
 // Microsoft's consumer domains come in many country forms (hotmail.co.uk, live.nl).

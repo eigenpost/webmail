@@ -14,9 +14,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Button } from '@imapio/ui/components/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@eigenpost/ui/components/collapsible'
 import {
   Combobox,
   ComboboxContent,
@@ -24,15 +24,15 @@ import {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
-} from '@imapio/ui/components/combobox'
-import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
-import { cn } from '@imapio/ui/lib/utils'
-import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
+} from '@eigenpost/ui/components/combobox'
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
+import { cn } from '@eigenpost/ui/lib/utils'
+import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
 import { adminErrorText, isMailServerDown, isNoServer } from '@/use-admin'
 import { formatAge, formatCount } from '@/format'
 import { useT, type TranslationKey } from '@/i18n'
@@ -172,7 +172,7 @@ export function EmptyLine({ children, action }: { children: ReactNode; action?: 
   )
 }
 
-export { StatusBadge, type StatusTone } from '@imapio/ui/components/status-badge'
+export { StatusBadge, type StatusTone } from '@eigenpost/ui/components/status-badge'
 
 /**
  * A few choices of which one holds (Failed / All, 1 / 7 / 30 days), as a radio group: one tab stop, the

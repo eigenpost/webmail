@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/brand"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/provider"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/brand"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
 )
 
 // memoryBrandRows is brand.Rows in memory, with the database's rules: unique

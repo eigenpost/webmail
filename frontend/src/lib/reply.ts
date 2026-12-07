@@ -5,8 +5,8 @@
  * RFC 2047 decoded.
  */
 
-import type { MessageStructureHeaders } from '@imapio/api/types'
-import { type Clock, timeOptions } from '@imapio/i18n/format-date'
+import type { MessageStructureHeaders } from '@eigenpost/api/types'
+import { type Clock, timeOptions } from '@eigenpost/i18n/format-date'
 import { t, type TranslationKey } from '@/i18n'
 
 /** One mailbox from an address header. `name` is empty when the header had none. */

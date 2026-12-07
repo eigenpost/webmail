@@ -1,4 +1,4 @@
-# A version tag publishes ghcr.io/imapio/webmail, which carries its own database migrations, for x86
+# A version tag publishes ghcr.io/eigenpost/webmail, which carries its own database migrations, for x86
 # and ARM, tagged with the version and latest. The tag goes on main, after the checks passed there.
 name: release
 

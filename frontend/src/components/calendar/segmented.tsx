@@ -4,9 +4,9 @@
  */
 import type { ReactNode } from 'react'
 import { ToggleGroup } from '@base-ui/react/toggle-group'
-import { Button } from '@imapio/ui/components/button'
-import { Toggle } from '@imapio/ui/components/toggle'
-import { Unavailable } from '@imapio/ui/components/unavailable'
+import { Button } from '@eigenpost/ui/components/button'
+import { Toggle } from '@eigenpost/ui/components/toggle'
+import { Unavailable } from '@eigenpost/ui/components/unavailable'
 
 export interface SegmentedItem<V extends string> {
   value: V

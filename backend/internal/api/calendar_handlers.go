@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // maxEventRange is the longest range of events one request may ask for.

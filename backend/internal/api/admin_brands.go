@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/brand"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/brand"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/provider"
 )
 
 // AdminCheck confirms the caller is an administrator now.
@@ -241,7 +241,7 @@ func brandForm(w http.ResponseWriter, r *http.Request, keep brand.Row) (brand.Ro
 	}
 	language, ok := config.LanguageValid(r.FormValue("language"))
 	if !ok {
-		writeInvalid(w, "language", "Use the code of a language Imapio has, such as en or de.")
+		writeInvalid(w, "language", "Use the code of a language Eigenpost has, such as en or de.")
 		return brand.Row{}, false
 	}
 	logoHeight := 0
@@ -383,7 +383,7 @@ func (d BrandAdmin) assign(w http.ResponseWriter, r *http.Request, adminID strin
 		for _, raw := range body.Users {
 			address := strings.ToLower(strings.TrimSpace(raw))
 			if !known[address] {
-				writeInvalid(w, "users", "Give the brand to people who sign in to Imapio.")
+				writeInvalid(w, "users", "Give the brand to people who sign in to Eigenpost.")
 				return
 			}
 			users = append(users, address)

@@ -16,16 +16,16 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/importer"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/importer"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 const importUsage = `usage:
-  imapio import --domain <domain> --host <host> --port <port> --tls tls|starttls|none \
+  eigenpost import --domain <domain> --host <host> --port <port> --tls tls|starttls|none \
     --master-user <user> [--form 'target%master'|'target*master'|authzid|auto] --mailboxes <address,...> \
     [--password-file <file>] [--contacts <url>] [--sieve-host <host> --sieve-port <port> --sieve-tls <tls>]
-  imapio import --domain <domain> --host <host> --port <port> --tls tls|starttls|none \
+  eigenpost import --domain <domain> --host <host> --port <port> --tls tls|starttls|none \
     --passwords <file> [--contacts <url>] [--sieve-host <host> --sieve-port <port> --sieve-tls <tls>]
 
 The master's password is read from --password-file, else from standard input. A --passwords file
@@ -59,7 +59,7 @@ func importRunner(background context.Context, im *importer.Importer) *importer.R
 	return importer.NewRunner(background, im)
 }
 
-// runImportCommand runs `imapio import`: the admin app's import, on the
+// runImportCommand runs `eigenpost import`: the admin app's import, on the
 // server, for a maintenance window.
 func runImportCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	req, ok := parseImportArgs(args, stdin, stderr)
@@ -67,7 +67,7 @@ func runImportCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		return 2
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	cfg, err := loadOperatorConfig(logger, os.Getenv("IMAPIO_CONFIG"))
+	cfg, err := loadOperatorConfig(logger, os.Getenv("EIGENPOST_CONFIG"))
 	if err != nil {
 		fmt.Fprintf(stderr, "invalid operator configuration: %v\n", err)
 		return 1
@@ -88,9 +88,9 @@ func runImportCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	dbURL := os.Getenv("IMAPIO_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_DATABASE_URL")
 	if dbURL == "" {
-		fmt.Fprintln(stderr, "IMAPIO_DATABASE_URL is not set")
+		fmt.Fprintln(stderr, "EIGENPOST_DATABASE_URL is not set")
 		return 1
 	}
 	connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)

@@ -19,30 +19,30 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 // integrationSieveServers runs test once per ManageSieve server of
 // backend/compose.test.yaml, each a subtest that skips without that server's
-// settings: Dovecot Pigeonhole (IMAPIO_TEST_SIEVE_*) and mox
-// (IMAPIO_TEST_MOX_*), whose one mailbox is held by one test at a time.
+// settings: Dovecot Pigeonhole (EIGENPOST_TEST_SIEVE_*) and mox
+// (EIGENPOST_TEST_MOX_*), whose one mailbox is held by one test at a time.
 func integrationSieveServers(t *testing.T, test func(t *testing.T, cfg SieveConfig)) {
 	t.Run("dovecot", func(t *testing.T) {
-		host := os.Getenv("IMAPIO_TEST_SIEVE_HOST")
-		portStr := os.Getenv("IMAPIO_TEST_SIEVE_PORT")
-		user := os.Getenv("IMAPIO_TEST_SIEVE_USER")
-		pass := os.Getenv("IMAPIO_TEST_SIEVE_PASS")
+		host := os.Getenv("EIGENPOST_TEST_SIEVE_HOST")
+		portStr := os.Getenv("EIGENPOST_TEST_SIEVE_PORT")
+		user := os.Getenv("EIGENPOST_TEST_SIEVE_USER")
+		pass := os.Getenv("EIGENPOST_TEST_SIEVE_PASS")
 		if host == "" || portStr == "" || user == "" || pass == "" {
-			t.Skip("set IMAPIO_TEST_SIEVE_HOST/_PORT/_USER/_PASS to run integration tests against a real ManageSieve server (make test-integration sets them, see compose.test.yaml)")
+			t.Skip("set EIGENPOST_TEST_SIEVE_HOST/_PORT/_USER/_PASS to run integration tests against a real ManageSieve server (make test-integration sets them, see compose.test.yaml)")
 		}
 		test(t, integrationSieveConfig(t, host, portStr, user, pass))
 	})
 	t.Run("mox", func(t *testing.T) {
-		portStr := os.Getenv("IMAPIO_TEST_MOX_SIEVE_PORT")
-		user, pass := os.Getenv("IMAPIO_TEST_MOX_USER"), os.Getenv("IMAPIO_TEST_MOX_PASS")
+		portStr := os.Getenv("EIGENPOST_TEST_MOX_SIEVE_PORT")
+		user, pass := os.Getenv("EIGENPOST_TEST_MOX_USER"), os.Getenv("EIGENPOST_TEST_MOX_PASS")
 		if portStr == "" || user == "" || pass == "" {
-			t.Skip("set IMAPIO_TEST_MOX_SIEVE_PORT, _USER and _PASS to run against mox (make test-integration sets them, see compose.test.yaml)")
+			t.Skip("set EIGENPOST_TEST_MOX_SIEVE_PORT, _USER and _PASS to run against mox (make test-integration sets them, see compose.test.yaml)")
 		}
 		live := moxtest.Real(t)
 		test(t, integrationSieveConfig(t, live.Host, portStr, user, pass))
@@ -86,7 +86,7 @@ func testManager(t *testing.T, cfg SieveConfig) {
 
 	client := &Client{}
 
-	name := fmt.Sprintf("imapio-integration-%d", time.Now().UnixNano())
+	name := fmt.Sprintf("eigenpost-integration-%d", time.Now().UnixNano())
 	content := "require [\"fileinto\"];\nif header :contains \"subject\" \"spam\" {\n  fileinto \"Junk\";\n}\n"
 
 	// Upload.

@@ -9,7 +9,7 @@ import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { MessageBody } from '@/components/message-content'
 import { MessageHeader, type HeaderAddress } from '@/components/message-header'
 import type { MessageContent } from '@/hooks/use-message-content'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 export interface MessageItemProps {
   content: MessageContent

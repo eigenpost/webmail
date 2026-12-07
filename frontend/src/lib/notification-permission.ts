@@ -7,10 +7,10 @@ import { useSyncExternalStore } from 'react'
 
 export type PermissionState = NotificationPermission | 'unsupported'
 
-const PERMISSION_EVENT = 'imapio:notification-permission'
-const OFFER_DISMISSED_KEY = 'imapio.notifyOfferDismissed'
+const PERMISSION_EVENT = 'eigenpost:notification-permission'
+const OFFER_DISMISSED_KEY = 'imapio.notifyOfferDismissed' // Stored name, kept from before the rename.
 /** The old per-browser switch, carried into the preference once. */
-const LEGACY_KEY = 'imapio.notifications'
+const LEGACY_KEY = 'imapio.notifications' // Stored name, kept from before the rename.
 
 export function notificationsSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window

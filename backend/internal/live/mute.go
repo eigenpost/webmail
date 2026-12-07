@@ -7,7 +7,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // Mute on arrival: new mail replying to a conversation the person muted is

@@ -26,19 +26,19 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Button } from '@imapio/ui/components/button'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
 import type { MenuAction } from '@/components/action-menu'
-import { NotifyContext } from '@imapio/ui/lib/notify'
+import { NotifyContext } from '@eigenpost/ui/lib/notify'
 import { ApiError } from '@/lib/api'
 import type { UseFolderActionsResult } from '@/hooks/use-folder-actions'
 import { folderDisplayName, folderEmpties, folderRole, ignoresReadState, isOwnFolder, type FolderRole } from '@/lib/folder-role'
 import { useFolderOrder, type FolderOrder } from '@/hooks/use-folder-order'
-import type { Folder, SpecialFolders } from '@imapio/api/types'
+import type { Folder, SpecialFolders } from '@eigenpost/api/types'
 import { t, useT } from '@/i18n'
 
 const SYSTEM_ROLES: ReadonlySet<FolderRole> = new Set(['inbox', 'sent', 'drafts', 'scheduled', 'trash', 'junk', 'archive'])

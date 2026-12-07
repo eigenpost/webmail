@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 func moxWithDomain(t *testing.T) (*moxtest.Server, *mailadmin.Mox) {
@@ -57,7 +57,7 @@ func TestMoxCreateMailbox(t *testing.T) {
 }
 
 // mox keeps copies of refused mail for every account it adds; the mailboxes
-// Imapio adds start without them, the domain's own included, and an existing
+// Eigenpost adds start without them, the domain's own included, and an existing
 // account given a domain keeps its choice.
 func TestMoxNewMailboxesKeepNoRefusedCopies(t *testing.T) {
 	fake, m := moxWithDomain(t)

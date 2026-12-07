@@ -7,9 +7,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
-	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // TestListFolders_Keywords: each folder says whether it keeps keywords,

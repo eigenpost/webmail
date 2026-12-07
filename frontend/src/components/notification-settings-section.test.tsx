@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { ApiError } from '@/lib/api'
-import type { AccountListItem, Folder } from '@imapio/api/types'
+import type { AccountListItem, Folder } from '@eigenpost/api/types'
 import { notifyFoldersKey, type Preferences } from '@/lib/preferences'
 
 const accountsState = vi.hoisted(() => ({
@@ -29,8 +29,8 @@ const push = vi.hoisted(() => ({
   turnOff: vi.fn<() => Promise<void>>(),
 }))
 
-vi.mock('@imapio/ui/lib/notify', async () => ({
-  ...(await vi.importActual<typeof import('@imapio/ui/lib/notify')>('@imapio/ui/lib/notify')),
+vi.mock('@eigenpost/ui/lib/notify', async () => ({
+  ...(await vi.importActual<typeof import('@eigenpost/ui/lib/notify')>('@eigenpost/ui/lib/notify')),
   useNotify: () => notify,
 }))
 vi.mock('@/lib/push', () => ({
@@ -286,10 +286,10 @@ describe('NotificationSettingsSection', () => {
 
     it('is unavailable with the reason written under it', async () => {
       push.state = 'unavailable'
-      push.reason = 'Add Imapio to your home screen first'
+      push.reason = 'Add Eigenpost to your home screen first'
       renderSection({})
       expect(deviceSwitch()).toHaveAttribute('aria-disabled', 'true')
-      expect(screen.getByText('Add Imapio to your home screen first')).toBeInTheDocument()
+      expect(screen.getByText('Add Eigenpost to your home screen first')).toBeInTheDocument()
       await act(async () => fireEvent.click(deviceSwitch()))
       expect(push.turnOn).not.toHaveBeenCalled()
     })

@@ -380,7 +380,7 @@ var functions = map[string]function{
 	"QueueHoldRuleList":        {0, (*Server).queueHoldRuleList},
 	"QueueHoldRuleAdd":         {1, (*Server).queueHoldRuleAdd},
 	"QueueHoldRuleRemove":      {1, (*Server).queueHoldRuleRemove},
-	// Calls only Imapio's fork of mox has.
+	// Calls only Eigenpost's fork of mox has.
 	"AccountSuppressionList":        {1, (*Server).accountSuppressionList},
 	"AccountSuppressionRemove":      {2, (*Server).accountSuppressionRemove},
 	"AccountJunkFilterSave":         {2, (*Server).accountJunkFilterSave},
@@ -929,9 +929,9 @@ const IMAPPort = 1143
 // mox is given as its service name.
 func Real(t *testing.T) *Mox {
 	t.Helper()
-	host, password := os.Getenv("IMAPIO_TEST_MOX_HOST"), os.Getenv("IMAPIO_TEST_MOX_ADMIN_PASSWORD")
+	host, password := os.Getenv("EIGENPOST_TEST_MOX_HOST"), os.Getenv("EIGENPOST_TEST_MOX_ADMIN_PASSWORD")
 	if host == "" || password == "" {
-		t.Skip("IMAPIO_TEST_MOX_HOST and IMAPIO_TEST_MOX_ADMIN_PASSWORD not set")
+		t.Skip("EIGENPOST_TEST_MOX_HOST and EIGENPOST_TEST_MOX_ADMIN_PASSWORD not set")
 	}
 	exclusive(t)
 	return &Mox{AdminURL: "http://" + net.JoinHostPort(host, "1080") + "/admin/", AdminPassword: password, Host: host, IMAPPort: IMAPPort}

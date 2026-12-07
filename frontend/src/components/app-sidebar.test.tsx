@@ -2,10 +2,10 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppSidebar } from '@/components/app-sidebar'
-import { SidebarProvider, SidebarTrigger } from '@imapio/ui/components/sidebar'
-import type { Folder } from '@imapio/api/types'
+import { SidebarProvider, SidebarTrigger } from '@eigenpost/ui/components/sidebar'
+import type { Folder } from '@eigenpost/api/types'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
-import sidebarSource from '@imapio/ui/components/sidebar?raw'
+import sidebarSource from '@eigenpost/ui/components/sidebar?raw'
 
 // The account menu fetches its own data; it isn't under test.
 vi.mock('@/components/nav-user', () => ({ NavUser: () => <button type="button">Account</button> }))

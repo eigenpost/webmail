@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // User is one distinct logged-in identity.
@@ -410,7 +410,7 @@ type Store interface {
 	// userID not already revoked, as a password change ends every session.
 	RevokeAllAssistantConnections(ctx context.Context, userID string, at time.Time) error
 
-	// PasswordChangedAt returns when the password last changed through Imapio, nil for no record.
+	// PasswordChangedAt returns when the password last changed through Eigenpost, nil for no record.
 	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
 	// SetPasswordChangedAt records that time.
 	SetPasswordChangedAt(ctx context.Context, userID string, at time.Time) error
@@ -453,7 +453,7 @@ type Store interface {
 	// PromoteAdministratorByAddress sets IsAdministrator = true for the User
 	// who signs in with exactly this normalised address; sign-in addresses are
 	// unique, and a login name isn't (two domains can both have an "alice").
-	// It is cmd/server/main.go's IMAPIO_BOOTSTRAP_ADMIN_EMAIL startup mechanism,
+	// It is cmd/server/main.go's EIGENPOST_BOOTSTRAP_ADMIN_EMAIL startup mechanism,
 	// deliberately absent from Service's interface so no HTTP-reachable path can
 	// grant the role. Idempotent. Returns promoted=false (no error) if nobody
 	// has signed in with this address yet.

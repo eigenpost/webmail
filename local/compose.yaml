@@ -44,7 +44,7 @@ services:
   # mox as the install runs it: its public side on 192.0.2.10, the webmail's side (plain IMAP, submission,
   # ManageSieve and the admin interface) on every address, which only the dev network reaches.
   mox:
-    image: ${IMAPIO_MOX_IMAGE:-imapio-mox:sieve}
+    image: ${EIGENPOST_MOX_IMAGE:-eigenpost-mox:sieve}
     working_dir: /mox
     entrypoint: ["sh", "/local/mox-start.sh"]
     environment:

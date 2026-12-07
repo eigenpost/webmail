@@ -12,16 +12,16 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/i18n"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/i18n"
 )
 
 // apply is shared with the app, which calls it again once it knows who signed in. It writes each
 // mode's colours under that mode's selector, and the tab shows the brand's favicon, else its app
 // icon, never the wide logo. Nulls fall back to the default look. A file rather than inline because the page's policy allows only scripts
-// from Imapio.
-const apply = `window.imapioApplyBrand=function(b){
-var id='imapio-brand-style',s=document.getElementById(id);
+// from Eigenpost.
+const apply = `window.eigenpostApplyBrand=function(b){
+var id='eigenpost-brand-style',s=document.getElementById(id);
 if(s)s.remove();
 var block=function(sel,o){var v='';for(var k in o)if(o[k])v+='--'+k+':'+o[k]+';';return v?sel+'{'+v+'}':''};
 var mode=function(p,t,f){t=t||{};var h=t.highlight,tint=h&&'color-mix(in oklch,'+h+' 12%,transparent)';p=p||{};
@@ -34,25 +34,27 @@ var css=b?block(':root:not(.dark)',mode(b.light,b.surfacesLight))+block('.dark.d
 if(css){s=document.createElement('style');s.id=id;s.textContent=css;document.head.appendChild(s)}
 var icon=document.querySelector('link[rel="icon"]');
 if(icon){var mark=b&&(b.faviconUrl||b.iconUrl);icon.type=mark?'':'image/svg+xml';icon.href=mark||'/favicon.svg'}
-document.title=b?b.name:'Imapio';
-window.imapioBrand=b};
+document.title=b?b.name:'Eigenpost';
+window.eigenpostBrand=b};
 `
 
 // load shows the brand the last sign-in at this address stored, which is the person's own or
 // their domain's and so more specific than the address's; without one, the address's brand. The
 // browser keeps the stored brand per address, and the app changes it, never this script.
+// Its storage key, imapio-brand, is a stored name kept from before the rename.
 const load = `(function(){var b=null;
 try{var k=localStorage.getItem('imapio-brand');if(k)b=JSON.parse(k)}catch(e){b=null}
-if(b==null)b=window.imapioHostBrand;
-window.imapioApplyBrand(b)})();
+if(b==null)b=window.eigenpostHostBrand;
+window.eigenpostApplyBrand(b)})();
 `
 
 // language sets the page's language and direction before the app starts, so a right-to-left page
 // paints that way from the first frame. The order is the person's choice in this device's copy of
 // their preferences (unsaved changes over the saved ones), the address's language, the browser's,
 // then English. It is called with the shipped codes (c) and the right-to-left ones (r), so the list
-// of languages lives only in the locale files.
-const language = `(function(c,r){var h=window.imapioHostLanguage,l,i,n=navigator,b=n.languages||[n.language];
+// of languages lives only in the locale files. The storage key imapio-preferences is a stored name
+// kept from before the rename.
+const language = `(function(c,r){var h=window.eigenpostHostLanguage,l,i,n=navigator,b=n.languages||[n.language];
 function e(t){if(typeof t!='string')return null;t=t.toLowerCase();for(var i=0;i<c.length;i++)if(c[i].toLowerCase()==t)return c[i];return null}
 function m(t){if(typeof t!='string')return null;t=t.replace(/_/g,'-').toLowerCase();var p=t.split('-')[0];if(e(t))return e(t);
 if(p=='zh'){if(t!='zh'&&t!='zh-cn'&&t!='zh-sg'&&t.indexOf('zh-hans-')!=0)return null;p='zh-hans'}else if(p=='pt')p='pt-br';return e(p)}
@@ -87,24 +89,24 @@ type protocolHandler struct {
 	URL      string `json:"url"`
 }
 
-// imapioIcons are the frontend's own icons, used by an address without a brand icon.
-var imapioIcons = []manifestIcon{
+// eigenpostIcons are the frontend's own icons, used by an address without a brand icon.
+var eigenpostIcons = []manifestIcon{
 	{Src: "/icons/icon-192.png", Sizes: "192x192", Type: "image/png", Purpose: "any"},
 	{Src: "/icons/icon-512.png", Sizes: "512x512", Type: "image/png", Purpose: "any"},
 	{Src: "/icons/icon-maskable-512.png", Sizes: "512x512", Type: "image/png", Purpose: "maskable"},
 }
 
-// manifestFor is the manifest of an address with brand b, or Imapio's for nil.
+// manifestFor is the manifest of an address with brand b, or Eigenpost's for nil.
 func manifestFor(b *config.Brand) manifest {
 	m := manifest{
 		ID:               "/",
-		Name:             "Imapio",
+		Name:             "Eigenpost",
 		StartURL:         "/mail",
 		Scope:            "/",
 		Display:          "standalone",
 		ThemeColor:       "#000000",
 		BackgroundColor:  "#ffffff",
-		Icons:            imapioIcons,
+		Icons:            eigenpostIcons,
 		ProtocolHandlers: []protocolHandler{{Protocol: "mailto", URL: "/compose?mailto=%s"}},
 	}
 	if b != nil {
@@ -172,7 +174,7 @@ func Handler(cfg Source, webDir string) http.Handler {
 		// Not no-cache: a proxy that caches by file extension turns that into hours in the
 		// browser, and a brand must change as soon as it is saved.
 		w.Header().Set("Cache-Control", "no-store")
-		fmt.Fprintf(w, "window.imapioHostLanguage=%s;\n%swindow.imapioHostBrand=%s;\n%s%s", hostLanguage, setLanguage, host, apply, load)
+		fmt.Fprintf(w, "window.eigenpostHostLanguage=%s;\n%swindow.eigenpostHostBrand=%s;\n%s%s", hostLanguage, setLanguage, host, apply, load)
 	})
 	serveImage := func(w http.ResponseWriter, r *http.Request, data []byte, contentType string, ok bool) {
 		if !ok {

@@ -37,7 +37,7 @@ import {
 import type { Editor } from '@tiptap/react'
 import { useNavigate } from 'react-router'
 import { FileIcon, MailIcon, PaperclipIcon, SignatureIcon, SaveIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { Button } from '@imapio/ui/components/button'
+import { Button } from '@eigenpost/ui/components/button'
 import { ActionMenu } from '@/components/action-menu'
 import {
   DropdownMenu,
@@ -45,14 +45,14 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '@imapio/ui/components/dropdown-menu'
-import { cn } from '@imapio/ui/lib/utils'
-import { Input } from '@imapio/ui/components/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Textarea } from '@imapio/ui/components/textarea'
-import { useNotify } from '@imapio/ui/lib/notify'
+} from '@eigenpost/ui/components/dropdown-menu'
+import { cn } from '@eigenpost/ui/lib/utils'
+import { Input } from '@eigenpost/ui/components/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Textarea } from '@eigenpost/ui/components/textarea'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useT } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
@@ -62,14 +62,14 @@ import { useOfflineReason } from '@/context/connection-context'
 import { SendButton } from '@/components/compose/send-button'
 import { archiveAfterSend, unarchiveAfterSend } from '@/components/compose/archive-after-send'
 import { describeActionError } from '@/components/message-list/helpers'
-import { formatSendTime } from '@imapio/i18n/format-date'
+import { formatSendTime } from '@eigenpost/i18n/format-date'
 import { useCorrespondents } from '@/hooks/use-correspondents'
 import { useContacts, withContactsFirst } from '@/hooks/use-contacts'
 import { AddressField } from '@/components/compose/address-field'
 import type { ComposeChrome } from '@/components/compose/compose-window'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
 import { cancelScheduled, deleteDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
-import type { BulkTarget, MadeBy, MessageOrigin, MessageRef, Signature } from '@imapio/api/types'
+import type { BulkTarget, MadeBy, MessageOrigin, MessageRef, Signature } from '@eigenpost/api/types'
 import { MadeByTag } from '@/components/made-by-tag'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { dataUrlBytes } from '@/lib/mime'
@@ -689,7 +689,7 @@ export function ComposeView({
         const name = `picture-${hashText(src)}`
         part = {
           file: new File([dataUrlBytes(src)], `${name}.${match[2] === 'jpeg' ? 'jpg' : match[2]}`, { type: match[1] }),
-          contentId: `${name}@imapio`,
+          contentId: `${name}@eigenpost`,
         }
         pictureParts.current.set(src, part)
       }

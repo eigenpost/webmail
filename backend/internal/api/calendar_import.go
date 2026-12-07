@@ -7,8 +7,8 @@ import (
 	"mime"
 	"net/http"
 
+	"github.com/eigenpost/webmail/backend/internal/calendar"
 	"github.com/emersion/go-ical"
-	"github.com/imapio/webmail/backend/internal/calendar"
 )
 
 // importOverhead is room in an import's request for the multipart framing around the file.

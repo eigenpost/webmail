@@ -1,5 +1,5 @@
 /** A server's host, port and security: their usual ports, names and how one is written out. */
-import type { MailServer, MailServerPart, ServerEndpoint, ServerSecurity } from '@imapio/api/types'
+import type { MailServer, MailServerPart, ServerEndpoint, ServerSecurity } from '@eigenpost/api/types'
 import { useT, type TranslationKey } from '@/i18n'
 
 export const USUAL_PORTS: Record<MailServerPart, Record<ServerSecurity, number>> = {

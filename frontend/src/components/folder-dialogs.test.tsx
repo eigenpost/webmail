@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { folderMenuGroups, type FolderDialogs } from '@/components/folder-dialogs'
-import type { Folder } from '@imapio/api/types'
+import type { Folder } from '@eigenpost/api/types'
 
 const dialogs: FolderDialogs = { create: vi.fn(), createIn: vi.fn(), rename: vi.fn(), remove: vi.fn(), deleteAll: vi.fn(), dialogs: null,
   moveTargets: () => [], move: vi.fn(), setSubscribed: vi.fn(),

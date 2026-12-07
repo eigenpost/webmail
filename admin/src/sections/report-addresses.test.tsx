@@ -2,11 +2,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getReportAddresses, listDomains, listMailboxes, setReportAddresses } from '@imapio/api'
+import { ApiError, getReportAddresses, listDomains, listMailboxes, setReportAddresses } from '@eigenpost/api'
 import { domain, renderPage } from '@/test-render'
 import { ReportAddressesCard } from '@/sections/report-addresses'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 const setup = () => userEvent.setup({ pointerEventsCheck: 0 })
 

@@ -4,7 +4,7 @@
  * `sessionStorage["imapio-last-mail-url"]`, so it lasts for the tab only. Storage is
  * guarded: blocked or malformed storage reads as nothing remembered.
  */
-const STORAGE_KEY = 'imapio-last-mail-url'
+const STORAGE_KEY = 'imapio-last-mail-url' // Stored name, kept from before the rename.
 
 interface LastMailUrl {
   userId: string

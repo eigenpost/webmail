@@ -28,7 +28,7 @@ const discoveryTTL = time.Hour
 // requestTimeout bounds each request to a calendar server.
 const requestTimeout = 20 * time.Second
 
-// maxResponseBytes caps a response Imapio reads itself (PROPPATCH's).
+// maxResponseBytes caps a response Eigenpost reads itself (PROPPATCH's).
 const maxResponseBytes = 1 << 20
 
 // DialFunc opens a connection, as net.Dialer.DialContext does.
@@ -41,8 +41,8 @@ type Account struct {
 	// URL is the CalDAV address the configuration names for the account, "" for none:
 	// then the IMAP host's /.well-known/caldav is tried.
 	URL string
-	// PhoneURL is where phones reach the calendars when that isn't where Imapio does (a
-	// server Imapio reaches on a private network); "" means the same address.
+	// PhoneURL is where phones reach the calendars when that isn't where Eigenpost does (a
+	// server Eigenpost reaches on a private network); "" means the same address.
 	PhoneURL string
 	IMAPHost string
 	// Username and Password are the account's IMAP sign-in.
@@ -410,7 +410,7 @@ type Client struct {
 	noMail    bool
 }
 
-// Managed names who keeps the account's calendars ("google"), "" when Imapio manages them.
+// Managed names who keeps the account's calendars ("google"), "" when Eigenpost manages them.
 func (c *Client) Managed() string { return c.managed }
 
 // fail turns a server error into the package's: missing things are ErrNotFound, a refused
@@ -479,7 +479,7 @@ func find(list []Calendar, id string) (Calendar, error) {
 	return Calendar{}, ErrNotFound
 }
 
-// send makes a request Imapio writes itself, for what go-webdav's client lacks.
+// send makes a request Eigenpost writes itself, for what go-webdav's client lacks.
 func (c *Client) send(ctx context.Context, method, p, body string) (*http.Response, error) {
 	u := c.base.ResolveReference(&url.URL{Path: p})
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), strings.NewReader(body))

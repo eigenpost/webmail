@@ -3,7 +3,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Calendar, CalendarEvent } from '@imapio/api/types'
+import type { Calendar, CalendarEvent } from '@eigenpost/api/types'
 import { CalendarPanel } from '@/components/calendar/calendar-panel'
 import { CalendarContext, type CalendarSource, type CalendarValue } from '@/context/calendar-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'

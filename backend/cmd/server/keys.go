@@ -11,12 +11,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/importer"
-	"github.com/imapio/webmail/backend/internal/provider"
-	"github.com/imapio/webmail/backend/internal/push"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/settings"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/importer"
+	"github.com/eigenpost/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/push"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/settings"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tink-crypto/tink-go/v2/keyset"
@@ -28,8 +28,8 @@ import (
 const rotateBatch = 500
 
 const keysUsage = `usage:
-  server keys init --out <file>   write a keyset holding IMAPIO_MASTER_KEY and a new primary key
-  server keys add                 add a new primary key to the keyset (IMAPIO_KEYSET_FILE)
+  server keys init --out <file>   write a keyset holding EIGENPOST_MASTER_KEY and a new primary key
+  server keys add                 add a new primary key to the keyset (EIGENPOST_KEYSET_FILE)
   server keys rotate              re-seal every stored secret under the primary key
   server keys retire <id>         remove a key no stored secret uses any more`
 
@@ -150,9 +150,9 @@ func withKeysDatabase(ctx context.Context, run func(pool *pgxpool.Pool, path str
 	if err != nil {
 		return err
 	}
-	dbURL := os.Getenv("IMAPIO_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_DATABASE_URL")
 	if dbURL == "" {
-		return errors.New("IMAPIO_DATABASE_URL is not set")
+		return errors.New("EIGENPOST_DATABASE_URL is not set")
 	}
 	connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

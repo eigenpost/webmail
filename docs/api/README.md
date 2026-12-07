@@ -1,8 +1,8 @@
-# Imapio REST API
+# Eigenpost REST API
 
 The webmail's frontend talks to its backend only through the API described here. The mail servers stay the
 source of truth: almost every mail route is a live IMAP, SMTP or ManageSieve operation on the account's own
-server, and the backend keeps only Imapio's users, sessions, encrypted account credentials and a few
+server, and the backend keeps only Eigenpost's users, sessions, encrypted account credentials and a few
 per-person settings.
 
 Every route lives under `/api/v1` unless noted. A handful of page-level routes outside it (the brand script,
@@ -42,9 +42,10 @@ what each side's tests run. Change a rule by changing its vectors first.
 
 ## Authentication and sessions
 
-Imapio uses two credentials:
+Eigenpost uses two credentials:
 
-- **The session cookie** `imapio_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` behind HTTPS). It is
+- **The session cookie** `imapio_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` behind HTTPS), a
+  stored name kept from before the rename so nobody is signed out. It is
   set by a successful `POST /api/v1/auth/login`, `POST /api/v1/auth/login/2fa` or
   `POST /api/v1/auth/invitations/accept`, and cleared by `POST /api/v1/auth/logout`. On its own it authorizes
   only `GET /api/v1/auth/session`.
@@ -57,7 +58,7 @@ as long as the cookie is valid. There is no separate refresh endpoint.
 
 A missing, malformed, expired or invalid token is `401 unauthenticated`, and it is the only code a client
 should answer by refreshing its token. `409 reauth_required` means the *mail server* refused the stored
-password; the Imapio session is fine (see [accounts.md](accounts.md#a-mail-password-changed-elsewhere)).
+password; the Eigenpost session is fine (see [accounts.md](accounts.md#a-mail-password-changed-elsewhere)).
 
 Routes that are open without either credential: `POST /api/v1/auth/login`, `POST /api/v1/auth/login/2fa`,
 `POST /api/v1/auth/logout`, `GET /api/v1/auth/options`, `POST /api/v1/auth/password/forgot`,
@@ -76,7 +77,7 @@ doesn't exist and one that belongs to someone else both answer `404 not_found`, 
 ids exist.
 
 Preferences, signatures, trusted senders, contacts, push devices and notifications belong to the signed-in
-Imapio user, not to one mail account.
+Eigenpost user, not to one mail account.
 
 ## Requests and responses
 

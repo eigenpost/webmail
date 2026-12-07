@@ -7,11 +7,11 @@ import type { ReactNode } from 'react'
 import { render } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { vi } from 'vitest'
-import { getAdminApp, getSession, getSetup, listAccounts, listDomains } from '@imapio/api'
-import type { AccessRule, AccessSetting, AdminAppInfo, AdminDomain, ExternalAccountsSetting, ExternalServiceRule, Setting } from '@imapio/api/types'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
-import { TooltipProvider } from '@imapio/ui/components/tooltip'
-import { SessionProvider } from '@imapio/session/session-context'
+import { getAdminApp, getSession, getSetup, listAccounts, listDomains } from '@eigenpost/api'
+import type { AccessRule, AccessSetting, AdminAppInfo, AdminDomain, ExternalAccountsSetting, ExternalServiceRule, Setting } from '@eigenpost/api/types'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
+import { TooltipProvider } from '@eigenpost/ui/components/tooltip'
+import { SessionProvider } from '@eigenpost/session/session-context'
 import { App } from '@/App'
 import { AppInfoContext } from '@/app-info-state'
 import { DomainsProvider } from '@/domains-provider'
@@ -91,7 +91,7 @@ export function pageLocation(): URL {
 
 /**
  * One page at `path`, in the frame it needs (router, notices, tooltips, the app's information and the
- * shared domain list); `bundled` is whether Imapio runs the mail server, `route` the page's route pattern
+ * shared domain list); `bundled` is whether Eigenpost runs the mail server, `route` the page's route pattern
  * (`/domains/:domain/mailboxes`) where it reads from the address.
  */
 export function renderPage(

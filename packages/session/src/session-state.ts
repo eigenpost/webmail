@@ -17,7 +17,7 @@ export type SessionState =
   | { status: 'two-factor-pending'; pendingLoginToken: string }
   | (SignedInUser & {
       status: 'authenticated'
-      /** Opened from the last check's record because Imapio didn't answer: the app paints
+      /** Opened from the last check's record because Eigenpost didn't answer: the app paints
        * from its local copy until a check succeeds. */
       offline?: true
     })
@@ -41,7 +41,7 @@ export interface SessionContextValue {
 export interface SessionHooks {
   /** Someone is signed in: a session check answered, or a sign-in finished. */
   onSignedIn?: (user: SignedInUser) => void
-  /** Imapio didn't answer the session check at all: the last check's record, to open on, or null. */
+  /** Eigenpost didn't answer the session check at all: the last check's record, to open on, or null. */
   readOfflineRecord?: () => SignedInUser | null
   /** The app opened from `readOfflineRecord`'s record. */
   onOfflineOpen?: (user: SignedInUser) => void

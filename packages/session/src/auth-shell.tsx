@@ -4,7 +4,7 @@
  */
 import { type ReactNode } from 'react'
 import { BrandLogo } from './brand-logo'
-import { Card, CardContent, CardHeader, CardTitle } from '@imapio/ui/components/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@eigenpost/ui/components/card'
 
 export interface AuthShellProps {
   title: string

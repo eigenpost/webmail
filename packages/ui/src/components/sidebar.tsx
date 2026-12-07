@@ -20,7 +20,7 @@ import {
   TooltipTrigger,
 } from "./tooltip"
 import { PanelLeftIcon } from "lucide-react"
-import { useT } from "@imapio/i18n"
+import { useT } from "@eigenpost/i18n"
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7

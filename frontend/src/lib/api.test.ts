@@ -42,7 +42,7 @@ import {
   sendMessage,
   setAccessToken,
   setConnectionReporter,
-  setImapioReporter,
+  setEigenpostReporter,
   setMessageFlags,
   setSessionRefreshHandlers,
   trustSender,
@@ -68,7 +68,7 @@ import type {
   SendMessageResponse,
   SessionResponse,
   SieveScript,
-} from '@imapio/api/types'
+} from '@eigenpost/api/types'
 
 const BASE_URL = 'http://localhost:8080'
 
@@ -938,7 +938,7 @@ describe('api.ts', () => {
       return {
         accepted: ['them@example.com'],
         rejected: {},
-        messageId: '<abc@imapio>',
+        messageId: '<abc@eigenpost>',
         sentCopy: 'saved',
         draftRemoved: null,
       }
@@ -948,7 +948,7 @@ describe('api.ts', () => {
       return {
         accepted: ['good@example.com'],
         rejected: { 'bad@example.com': '550 no such user' },
-        messageId: '<def@imapio>',
+        messageId: '<def@eigenpost>',
         sentCopy: 'saved',
         draftRemoved: null,
       }
@@ -1631,7 +1631,7 @@ describe('api.ts', () => {
 
   describe('enrollTwoFactor', () => {
     it('POSTs and parses provisioningUri from a 200 response', async () => {
-      const provisioningUri = 'otpauth://totp/Imapio:alice@example.com?secret=ABC&issuer=Imapio'
+      const provisioningUri = 'otpauth://totp/Eigenpost:alice@example.com?secret=ABC&issuer=Eigenpost'
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { provisioningUri }))
 
       const result = await enrollTwoFactor('testpass', BASE_URL)
@@ -2209,22 +2209,22 @@ describe('api.ts', () => {
     })
   })
 
-  describe('Imapio reporter', () => {
+  describe('Eigenpost reporter', () => {
     let reporter: ReturnType<typeof vi.fn<(down: boolean) => void>>
     let onLine: ReturnType<typeof vi.spyOn>
 
     beforeEach(() => {
       reporter = vi.fn<(down: boolean) => void>()
-      setImapioReporter(reporter)
+      setEigenpostReporter(reporter)
       onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
     })
 
     afterEach(() => {
-      setImapioReporter(null)
+      setEigenpostReporter(null)
       onLine.mockRestore()
     })
 
-    it('reports Imapio down on a network failure while online, and up on any later response', async () => {
+    it('reports Eigenpost down on a network failure while online, and up on any later response', async () => {
       vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
       await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(TypeError)
       expect(reporter).toHaveBeenLastCalledWith(true)
@@ -2234,14 +2234,14 @@ describe('api.ts', () => {
       expect(reporter).toHaveBeenLastCalledWith(false)
     })
 
-    it('does not report Imapio down on a network failure while offline', async () => {
+    it('does not report Eigenpost down on a network failure while offline', async () => {
       onLine.mockReturnValue(false)
       vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
       await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(TypeError)
       expect(reporter).not.toHaveBeenCalledWith(true)
     })
 
-    it('does not report an abort as Imapio down', async () => {
+    it('does not report an abort as Eigenpost down', async () => {
       vi.mocked(fetch).mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))
       await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ name: 'AbortError' })
       expect(reporter).not.toHaveBeenCalled()
@@ -2253,7 +2253,7 @@ describe('api.ts', () => {
       expect(reporter).toHaveBeenLastCalledWith(true)
     })
 
-    it('counts a JSON 5xx as Imapio answering, but not a proxy error page', async () => {
+    it('counts a JSON 5xx as Eigenpost answering, but not a proxy error page', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(
         new Response('<html>Bad Gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }),
       )

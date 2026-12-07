@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // TestMarkAllReadRoute: the folder's uidValidity and uidNext go to the engine, and

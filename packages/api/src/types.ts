@@ -367,7 +367,7 @@ export type ApiErrorCode =
   | 'setup_code_invalid'
   | 'setup_done'
   | 'mail_server_unreachable'
-  // Imapio's own sender
+  // Eigenpost's own sender
   | 'system_mail_failed'
   // Moving mailboxes in
   | 'import_running'
@@ -387,7 +387,7 @@ export interface ApiErrorBody {
   field?: string
   /** On `mail_server_unreachable`: which server didn't answer. */
   which?: MailServerPart
-  /** On `system_mail_failed`: where the test of Imapio's sender stopped. */
+  /** On `system_mail_failed`: where the test of Eigenpost's sender stopped. */
   stage?: SystemMailTestStage
   /** On `external_account_off`: the external service turned off for adding. */
   service?: string
@@ -489,8 +489,8 @@ export type SentCopyOutcome = 'saved' | 'server' | 'failed'
 export interface ScriptSummary {
   name: string
   active: boolean
-  /** Imapio's own script, which holds its rules: shown as the rules, not as a script. */
-  imapio?: boolean
+  /** Eigenpost's own script, which holds its rules: shown as the rules, not as a script. */
+  imapio?: boolean // Contract name, kept from before the rename.
 }
 
 /** Mirrors the `GET .../sieve/scripts/{name}` response (docs/api/filters-and-auto-reply.md#read-a-script). */
@@ -545,9 +545,9 @@ export interface FilterExtensions {
 export interface FiltersResponse {
   rules: Rule[]
   extensions: FilterExtensions
-  /** Imapio's script is the active one. */
+  /** Eigenpost's script is the active one. */
   active: boolean
-  /** Another script is active instead, so Imapio's rules don't run. */
+  /** Another script is active instead, so Eigenpost's rules don't run. */
   otherActive: string | null
 }
 
@@ -561,7 +561,7 @@ export interface SessionResponse {
   /** Short-lived (10-minute) signed bearer token, presented as `Authorization: Bearer
    * <accessToken>` on every resource endpoint (folders/messages/sieve, accounts CRUD,
    * 2FA management, admin) — see backend/internal/auth/access_token.go. Held only in
-   * the client's (`@imapio/api`) in-memory token store, never persisted client-side. */
+   * the client's (`@eigenpost/api`) in-memory token store, never persisted client-side. */
   accessToken: string
   /** RFC3339 timestamp of `accessToken`'s expiry. */
   accessTokenExpiresAt: string
@@ -631,7 +631,7 @@ export interface AccountListItem {
   credentialStatus: 'ok' | 'needs_update'
   /** How the account signs in to its mail server: a stored password or a provider's grant. */
   signIn?: AccountSignIn
-  /** What the account's mail server lets Imapio manage; both false for provider accounts. */
+  /** What the account's mail server lets Eigenpost manage; both false for provider accounts. */
   features?: AccountFeatures
   /** The account's default signature for new messages, `null` for none. */
   newSignatureId?: string | null
@@ -849,7 +849,7 @@ export type AutoReply =
       available: true
       /** First and last days are supported. */
       dates: boolean
-      /** On, but its last day has passed (UTC, Imapio's clock). */
+      /** On, but its last day has passed (UTC, Eigenpost's clock). */
       ended: boolean
       /** On, but its first day is still ahead. */
       scheduled: boolean
@@ -865,7 +865,7 @@ export interface Contact {
 
 /** Where the person's contacts are kept, and whether they can be reached now. */
 export interface ContactsSource {
-  kind: 'server' | 'imapio'
+  kind: 'server' | 'imapio' // Contract value, kept from before the rename.
   available: boolean
   reason?: 'server_unreachable'
 }
@@ -1270,7 +1270,7 @@ export interface AdminAppInfo {
   webmailUrl: string | null
   /** The mail server's version; `null` without a bundled one. */
   version: string | null
-  /** Imapio runs the mail server: the pages that manage it work. */
+  /** Eigenpost runs the mail server: the pages that manage it work. */
   bundled: boolean
   /** The server's own public addresses, for the records an admin host needs; absent from older servers. */
   publicAddresses?: PublicAddresses
@@ -1438,7 +1438,7 @@ export interface Brand {
   logoDarkUrl?: string
   /** The square mark: app icon, and where there is no room for the logo. */
   iconUrl?: string
-  /** The browser tab's icon; without it the icon, else Imapio's. */
+  /** The browser tab's icon; without it the icon, else Eigenpost's. */
   faviconUrl?: string
   light: BrandPair | null
   dark: BrandPair | null
@@ -1498,7 +1498,7 @@ export interface ServerEndpoint {
   tls: ServerSecurity
 }
 
-/** The servers mail goes through for a server Imapio didn't install. */
+/** The servers mail goes through for a server Eigenpost didn't install. */
 export interface MailServer {
   imap: ServerEndpoint
   smtp: ServerEndpoint
@@ -1516,7 +1516,7 @@ export interface WebmailSetting {
   url: string
 }
 
-/** The sender of Imapio's own mail; its password is never answered. */
+/** The sender of Eigenpost's own mail; its password is never answered. */
 export interface SystemMailSetting {
   address: string
   smtp: ServerEndpoint
@@ -1532,7 +1532,7 @@ export interface SystemMailUpdate {
   password?: string
 }
 
-/** Where a test of Imapio's sender stopped: reaching the server, TLS, signing in, or the message itself. */
+/** Where a test of Eigenpost's sender stopped: reaching the server, TLS, signing in, or the message itself. */
 export type SystemMailTestStage = 'connect' | 'tls' | 'auth' | 'send'
 
 export interface AdminHostsSetting {
@@ -1652,7 +1652,7 @@ export type SetupStep = 'code' | 'server' | 'administrator' | 'signin' | 'hosts'
 export interface SetupState {
   needed: boolean
   step: SetupStep
-  /** A mail server Imapio installed was found. */
+  /** A mail server Eigenpost installed was found. */
   bundled: boolean
   /** As `GET /api/v1/admin/app` has them; absent from older servers. */
   publicAddresses?: PublicAddresses
@@ -1863,7 +1863,7 @@ export interface CalendarPerson {
   name: string
 }
 
-/** How an event repeats; `custom` is a rule Imapio shows but can't edit, kept as it is on save. */
+/** How an event repeats; `custom` is a rule Eigenpost shows but can't edit, kept as it is on save. */
 export type Repeat =
   | {
       freq: 'daily' | 'weekly' | 'monthly' | 'yearly'

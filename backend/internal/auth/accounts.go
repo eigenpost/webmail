@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/sieve"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // fillSieve gives accountID Sieve settings when it has none, as
@@ -445,7 +445,7 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 
 // mailPasswordLimit counts refused passwords per account on
 // ChangeMailPassword: each is a failed login at the mail server, which may
-// ban Imapio's address after too many.
+// ban Eigenpost's address after too many.
 var mailPasswordLimit = config.Limit{Attempts: 5, Window: 15 * time.Minute}
 
 // ChangeMailPassword implements Service.ChangeMailPassword.

@@ -12,7 +12,7 @@ From an open message's bar, a row's right-click menu, or the keys in brackets:
 - **Mark as read** / **Mark as unread** (**U**).
 - **Flag** / **Unflag**.
 
-If your account has no Archive, Trash or Spam folder yet, Imapio makes one the first time you
+If your account has no Archive, Trash or Spam folder yet, Eigenpost makes one the first time you
 use it.
 
 After you archive or delete the open message, the next one opens. Change that in
@@ -84,7 +84,7 @@ can't be renamed or deleted.
 
 ## Filters
 
-Filters are rules your mail server runs on new mail, so they work with Imapio closed.
+Filters are rules your mail server runs on new mail, so they work with Eigenpost closed.
 
 1. Go to **Settings** → **Filters**, pick the **Account**, and select **New filter**.
 2. Give it a **Name**.
@@ -103,8 +103,8 @@ To make one from a message, choose **Filter mail like this** in its **More** men
 is filled in.
 
 If your server has filter scripts made elsewhere, they're under **Other filter scripts**: you
-can **View** them, **Make active**, or delete them. If one of those is active, Imapio's filters
-aren't running; select **Use Imapio's filters** to switch back.
+can **View** them, **Make active**, or delete them. If one of those is active, Eigenpost's filters
+aren't running; select **Use Eigenpost's filters** to switch back.
 
 ## Auto-reply
 

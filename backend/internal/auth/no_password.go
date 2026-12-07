@@ -6,7 +6,7 @@ import (
 )
 
 // HasPassword implements Service.HasPassword: a User whose primary account
-// signs in through Google or Microsoft has no Imapio password; the provider
+// signs in through Google or Microsoft has no Eigenpost password; the provider
 // holds it.
 func (s *service) HasPassword(ctx context.Context, userID string) (bool, error) {
 	user, err := s.store.GetUserByID(ctx, userID)

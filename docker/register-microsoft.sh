@@ -1,13 +1,13 @@
 #!/bin/sh
-# Registers Imapio with Microsoft, so people sign in to Outlook.com and Microsoft 365 mail through Microsoft.
-# Runs inside the Azure CLI image as `imapio run --rm microsoft <webmail URL>...`; see docs/hosting/providers.md.
+# Registers Eigenpost with Microsoft, so people sign in to Outlook.com and Microsoft 365 mail through Microsoft.
+# Runs inside the Azure CLI image as `eigenpost run --rm microsoft <webmail URL>...`; see docs/hosting/providers.md.
 # It writes the client secret to config/microsoft-client-secret and adds the providers entry to
-# config/imapio.yaml when the file has none yet.
+# config/eigenpost.yaml when the file has none yet.
 set -eu
 
 usage() {
 	cat >&2 <<'EOF'
-Usage: imapio run --rm microsoft [--tenant common|organizations|single] <webmail URL>...
+Usage: eigenpost run --rm microsoft [--tenant common|organizations|single] <webmail URL>...
 
   <webmail URL>   each address people open the webmail at, such as https://mail.example.com
   --tenant        who may sign in (default common):
@@ -18,7 +18,7 @@ EOF
 	exit 2
 }
 
-config=/etc/imapio
+config=/etc/eigenpost
 tenant=common
 urls=
 while [ $# -gt 0 ]; do
@@ -69,7 +69,7 @@ set --
 for u in $urls; do
 	set -- "$@" "$u/api/v1/auth/providers/microsoft/callback"
 done
-app=$(az ad app create --display-name "Imapio ($host)" --sign-in-audience AzureADMyOrg \
+app=$(az ad app create --display-name "Eigenpost ($host)" --sign-in-audience AzureADMyOrg \
 	--web-redirect-uris "$@" --required-resource-accesses @/tmp/access.json \
 	--query appId --output tsv)
 echo "Created app $app"
@@ -79,7 +79,7 @@ if [ "$audience" != AzureADMyOrg ]; then
 fi
 
 expires=$(date -u -d '+2 years' +%Y-%m-%d)
-secret=$(az ad app credential reset --id "$app" --display-name imapio --end-date "$expires" \
+secret=$(az ad app credential reset --id "$app" --display-name eigenpost --end-date "$expires" \
 	--query password --output tsv)
 umask 077
 printf '%s' "$secret" >"$config/microsoft-client-secret"
@@ -92,11 +92,11 @@ if [ "$tenant" = single ]; then
 fi
 
 block=$(printf 'providers:\n  microsoft:\n    clientId: "%s"\n    clientSecretFile: microsoft-client-secret\n    tenant: %s\n' "$app" "$tenant")
-if [ -f "$config/imapio.yaml" ] && ! grep -q '^providers:' "$config/imapio.yaml"; then
-	printf '\n%s\n' "$block" >>"$config/imapio.yaml"
-	echo "Added the providers entry to config/imapio.yaml."
+if [ -f "$config/eigenpost.yaml" ] && ! grep -q '^providers:' "$config/eigenpost.yaml"; then
+	printf '\n%s\n' "$block" >>"$config/eigenpost.yaml"
+	echo "Added the providers entry to config/eigenpost.yaml."
 else
-	echo "config/imapio.yaml already has providers (or doesn't exist). Put this under it:"
+	echo "config/eigenpost.yaml already has providers (or doesn't exist). Put this under it:"
 	echo "$block"
 fi
 az logout
@@ -104,7 +104,7 @@ az logout
 cat <<EOF
 
 Done. The secret is in config/microsoft-client-secret and expires on $expires; run this again before then.
-Restart the backend:  imapio restart backend
+Restart the backend:  eigenpost restart backend
 Allow the addresses that will use the button in signin.allow, for example:
-  imapio run --rm config domain-add outlook.com
+  eigenpost run --rm config domain-add outlook.com
 EOF

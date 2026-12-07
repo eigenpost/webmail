@@ -1,6 +1,6 @@
 /**
  * Settings → Contacts: the person's address book. It lives on their mail server
- * where that has one, else in Imapio; the page says so only when it can't be reached.
+ * where that has one, else in Eigenpost; the page says so only when it can't be reached.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { CopyIcon, Trash2Icon, UserPenIcon } from 'lucide-react'
@@ -13,16 +13,16 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Button } from '@imapio/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { Textarea } from '@imapio/ui/components/textarea'
-import { useNotify } from '@imapio/ui/lib/notify'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { Textarea } from '@eigenpost/ui/components/textarea'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { contactsChanged } from '@/hooks/use-contacts'
-import { useCopyText } from '@imapio/ui/hooks/use-copy-text'
+import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
 import {
   ApiError,
   addContact,
@@ -33,10 +33,10 @@ import {
   listContacts,
   updateContact,
 } from '@/lib/api'
-import type { Contact, ContactsSource } from '@imapio/api/types'
-import { lowerText } from '@imapio/i18n/locale-text'
+import type { Contact, ContactsSource } from '@eigenpost/api/types'
+import { lowerText } from '@eigenpost/i18n/locale-text'
 import { t as translate, useT } from '@/i18n'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 
 export type Editing = { contact: Contact | null } | null

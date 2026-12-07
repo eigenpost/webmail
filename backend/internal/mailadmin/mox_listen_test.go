@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 // moxConf is mox.conf as the install writes it: a public listener behind NAT

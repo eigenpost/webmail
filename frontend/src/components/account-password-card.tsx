@@ -8,21 +8,21 @@
  * provider withdrew its grant, the card offers that provider's sign-in again instead.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { AuthShell } from '@imapio/session/auth-shell'
-import { ProviderButton } from '@imapio/session/provider-buttons'
-import { Button } from '@imapio/ui/components/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@imapio/ui/components/dropdown-menu'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Separator } from '@imapio/ui/components/separator'
+import { AuthShell } from '@eigenpost/session/auth-shell'
+import { ProviderButton } from '@eigenpost/session/provider-buttons'
+import { Button } from '@eigenpost/ui/components/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@eigenpost/ui/components/dropdown-menu'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Separator } from '@eigenpost/ui/components/separator'
 import { useAccountSwitch } from '@/context/account-switch-context'
 import { useSession } from '@/hooks/use-session'
 import { useT, type Translate } from '@/i18n'
 import { accountAddress } from '@/lib/account-address'
 import { ApiError, logout, updateAccountPassword } from '@/lib/api'
-import type { AccountListItem, SignInProvider } from '@imapio/api/types'
-import { tooManyAttemptsText } from '@imapio/session/sign-in-messages'
+import type { AccountListItem, SignInProvider } from '@eigenpost/api/types'
+import { tooManyAttemptsText } from '@eigenpost/session/sign-in-messages'
 
 export interface AccountPasswordCardProps {
   accountId: string
@@ -41,7 +41,7 @@ function errorText(err: unknown, t: Translate): string {
     if (err.code === 'imap_unavailable') return t('auth.accountPassword.mailServerUnreachable')
     if (err.code === 'too_many_attempts') return tooManyAttemptsText(err.retryAfterSeconds)
   }
-  // `fetch` got no answer: Imapio itself is down or the device is offline.
+  // `fetch` got no answer: Eigenpost itself is down or the device is offline.
   if (err instanceof TypeError) return t('auth.errors.serverUnreachable')
   console.error('Password update failed', err)
   return t('auth.errors.signInFailed')

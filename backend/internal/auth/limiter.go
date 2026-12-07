@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // DefaultLimiterMaxKeys bounds how many keys one Limiter tracks. Past it the

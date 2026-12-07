@@ -14,7 +14,7 @@ import (
 	"github.com/emersion/go-message/charset"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 const (

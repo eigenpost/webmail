@@ -1,6 +1,6 @@
 // Package importer moves mailboxes from another IMAP server into the bundled
 // one: every folder, message, flag and internal date, the address books when
-// the source offers CardDAV, and the passwords Imapio holds. A run can stop
+// the source offers CardDAV, and the passwords Eigenpost holds. A run can stop
 // anywhere and the next carries on; a run over what is already there copies
 // nothing. Passwords are never logged or kept in the clear.
 package importer
@@ -16,8 +16,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/contacts"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/contacts"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // MaxMailboxes is the most mailboxes one import takes.
@@ -280,7 +280,7 @@ type Store interface {
 	// webmail with it, while it last worked.
 	HeldPassword(ctx context.Context, address string) (string, bool, error)
 	// ImportPassword is the password an earlier import gave a mailbox it
-	// created, when Imapio held none.
+	// created, when Eigenpost held none.
 	ImportPassword(ctx context.Context, address string) (string, bool, error)
 	SaveImportPassword(ctx context.Context, address, password string) error
 	ContactsCopied(ctx context.Context, address string) (bool, error)

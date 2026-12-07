@@ -5,8 +5,8 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
-import type { ConversationListResponse, ConversationRow, Folder, SpecialFolders } from '@imapio/api/types'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
+import type { ConversationListResponse, ConversationRow, Folder, SpecialFolders } from '@eigenpost/api/types'
 import { markServerFolders } from '@/lib/folder-role'
 
 vi.mock('@/lib/api', async () => {

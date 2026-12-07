@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 func TestHandleAdminDisableTwoFactor_NoContent(t *testing.T) {

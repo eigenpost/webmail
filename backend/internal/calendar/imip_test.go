@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/calendar/caldavtest"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar/caldavtest"
 )
 
 // invite is a calendar message about the event "planning", organised by bob, with alice (the

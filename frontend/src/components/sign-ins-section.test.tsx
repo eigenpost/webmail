@@ -2,8 +2,8 @@
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyProvider } from '@imapio/ui/components/notice-host'
-import type { MySignIn } from '@imapio/api/types'
+import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
+import type { MySignIn } from '@eigenpost/api/types'
 import { SignInsSection } from '@/components/sign-ins-section'
 import { endOtherSessions, listMySignIns } from '@/lib/api'
 

@@ -8,7 +8,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // The values as the API shows and takes them.
@@ -55,7 +55,7 @@ type Webmail struct {
 	URL string `json:"url"`
 }
 
-// SystemMail is the sender of Imapio's own mail. Its password is never
+// SystemMail is the sender of Eigenpost's own mail. Its password is never
 // shown, only whether one is set.
 type SystemMail struct {
 	Address     string   `json:"address"`

@@ -4,8 +4,8 @@
  * also asks DNS for Google's and Microsoft's hosted domains, which a page can't.
  * The services, by name and the addresses they are known by, are here for the card too.
  */
-import type { AccessRule, ExternalService, SignInProvider } from '@imapio/api/types'
-import { SIGN_IN_PROVIDERS } from '@imapio/session/provider-sign-in'
+import type { AccessRule, ExternalService, SignInProvider } from '@eigenpost/api/types'
+import { SIGN_IN_PROVIDERS } from '@eigenpost/session/provider-sign-in'
 import { domainOf, isPattern, patternMatches } from '@/patterns'
 
 /** The order the settings answer them in. */

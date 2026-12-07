@@ -3,7 +3,7 @@
  * someone else organises). The editable guests use the compose address field with this icon.
  */
 import { CircleCheckIcon, CircleHelpIcon, CircleXIcon, ClockIcon } from 'lucide-react'
-import type { Attendee, AttendeeStatus } from '@imapio/api/types'
+import type { Attendee, AttendeeStatus } from '@eigenpost/api/types'
 import { useT } from '@/i18n'
 import { ANSWER_LABELS, useGuestTitle } from './guest-title'
 

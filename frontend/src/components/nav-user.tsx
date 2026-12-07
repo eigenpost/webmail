@@ -1,5 +1,5 @@
 /**
- * `NavUser` is Imapio's account switcher, modeled on GitHub's account menu: the
+ * `NavUser` is Eigenpost's account switcher, modeled on GitHub's account menu: the
  * trigger shows the currently active mailbox; the menu opens on a card for that
  * account (which opens that account's row in Settings → Accounts,
  * `/settings/accounts/:id`) plus a nested "Switch account" submenu — GitHub's own pattern for this
@@ -10,7 +10,7 @@
  * lived in its own rail icon/`Sheet` (`account-switcher.tsx`, now deleted) separate
  * from this menu.
  *
- * Imapio's `User` identity has no display name (data-model.md: `User.ID` is an
+ * Eigenpost's `User` identity has no display name (data-model.md: `User.ID` is an
  * opaque UUID, "never derived from mailbox address") — there is no backend field to
  * show as a GitHub-style bold "name" over a muted email. `accountName` derives a
  * cosmetic, readable label from the mail account's address (`accountAddress`) local-part purely
@@ -40,8 +40,8 @@ import {
   UserPlusIcon,
 } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
-import { Avatar, AvatarFallback } from '@imapio/ui/components/avatar'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
+import { Avatar, AvatarFallback } from '@eigenpost/ui/components/avatar'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@eigenpost/ui/components/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,31 +51,31 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '@imapio/ui/components/dropdown-menu'
-import { Separator } from '@imapio/ui/components/separator'
+} from '@eigenpost/ui/components/dropdown-menu'
+import { Separator } from '@eigenpost/ui/components/separator'
 import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from '@imapio/ui/components/sidebar'
+} from '@eigenpost/ui/components/sidebar'
 import { useAccountSwitch, useTabAccount } from '@/context/account-switch-context'
 import { useShowShortcuts } from '@/context/shortcuts-context'
 import { CalendarContext, useSheet } from '@/context/calendar-context'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
-import { Unavailable, UnavailableMenuItem } from '@imapio/ui/components/unavailable'
+import { Unavailable, UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
-import { useTouch } from '@imapio/ui/hooks/use-touch'
+import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'
 import { accountName, formatInitials } from '@/lib/format-address'
 import { useInstallPrompt } from '@/lib/install-prompt'
 import { accountAddress } from '@/lib/account-address'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { logout } from '@/lib/api'
 import { signOutDevice } from '@/lib/push'
-import type { AccountListItem } from '@imapio/api/types'
+import type { AccountListItem } from '@eigenpost/api/types'
 
 export function NavUser() {
   const t = useT()

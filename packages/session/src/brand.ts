@@ -3,26 +3,26 @@
  * `/brand.js` before the app starts, then the signed-in person's once the session says.
  */
 import { useSyncExternalStore } from 'react'
-import type { Brand } from '@imapio/api/types'
+import type { Brand } from '@eigenpost/api/types'
 
-export type { Brand, BrandPair } from '@imapio/api/types'
+export type { Brand, BrandPair } from '@eigenpost/api/types'
 
 declare global {
   interface Window {
-    imapioBrand?: Brand | null
-    imapioHostBrand?: Brand | null
-    imapioApplyBrand?: (brand: Brand | null) => void
+    eigenpostBrand?: Brand | null
+    eigenpostHostBrand?: Brand | null
+    eigenpostApplyBrand?: (brand: Brand | null) => void
   }
 }
 
-const DEFAULT_NAME = 'Imapio'
+const DEFAULT_NAME = 'Eigenpost'
 /** Keep in step with `/brand.js`, which reads it before the app starts. */
-const STORAGE_KEY = 'imapio-brand'
+const STORAGE_KEY = 'imapio-brand' // Stored name, kept from before the rename.
 
 const listeners = new Set<() => void>()
 
 function currentBrand(): Brand | null {
-  return window.imapioBrand ?? null
+  return window.eigenpostBrand ?? null
 }
 
 export const brand = {
@@ -43,15 +43,15 @@ export const brand = {
   get iconUrl(): string | undefined {
     return currentBrand()?.iconUrl
   },
-  /** The browser tab's icon as `/brand.js` sets it: the favicon, else the icon, else Imapio's. */
+  /** The browser tab's icon as `/brand.js` sets it: the favicon, else the icon, else Eigenpost's. */
   get tabIconUrl(): string {
     return currentBrand()?.faviconUrl ?? currentBrand()?.iconUrl ?? '/favicon.svg'
   },
 }
 
 function show(next: Brand | null) {
-  if (window.imapioApplyBrand) window.imapioApplyBrand(next)
-  else window.imapioBrand = next
+  if (window.eigenpostApplyBrand) window.eigenpostApplyBrand(next)
+  else window.eigenpostBrand = next
   listeners.forEach((listener) => listener())
 }
 
@@ -70,7 +70,7 @@ function store(update: (storage: Storage) => void) {
  * brand shows and nothing is kept, so no one else's brand flashes up there.
  */
 export function setSignedInBrand(next: Brand | null) {
-  const host = window.imapioHostBrand ?? null
+  const host = window.eigenpostHostBrand ?? null
   store((storage) => {
     if (next) storage.setItem(STORAGE_KEY, JSON.stringify(next))
     else storage.removeItem(STORAGE_KEY)

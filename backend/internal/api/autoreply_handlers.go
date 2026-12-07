@@ -10,9 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
 )
 
 // AutoReplyManager is what the auto-reply routes need from ManageSieve: the
@@ -47,7 +47,7 @@ type autoReplyHandlers struct {
 }
 
 // NewAutoReplyHandlers serves GET and PUT
-// /api/v1/accounts/{accountID}/auto-reply. The auto-reply is a block Imapio
+// /api/v1/accounts/{accountID}/auto-reply. The auto-reply is a block Eigenpost
 // owns in the account's active Sieve script, so the rest of the script is
 // left as the user or another client wrote it.
 func NewAutoReplyHandlers(manager AutoReplyManager, resolve SieveConfigResolver, users UserReader, opts ...AutoReplyOption) http.Handler {
@@ -282,7 +282,7 @@ func (h *autoReplyHandlers) address(ctx context.Context, user auth.User) (string
 }
 
 // save writes block into the active script, replacing any block there. With
-// no active script it writes Imapio's own script (keeping anything else
+// no active script it writes Eigenpost's own script (keeping anything else
 // already in it) and activates it.
 func (h *autoReplyHandlers) save(ctx context.Context, cfg sieve.SieveConfig, block string) error {
 	scripts, err := h.manager.ListScripts(ctx, cfg)

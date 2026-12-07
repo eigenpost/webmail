@@ -1,5 +1,5 @@
 /**
- * What the last session check said, kept so the app can open signed in when Imapio
+ * What the last session check said, kept so the app can open signed in when Eigenpost
  * doesn't answer at all and paint mail from the local cache. It holds only ids and
  * flags; the addresses live in the cache. It lives in localStorage rather than the cache
  * because the cache database is named by the user id, which has to be known first.
@@ -8,7 +8,7 @@
  */
 import { keepsMail } from '@/lib/mail-cache/db'
 
-const OFFLINE_SESSION_KEY = 'imapio-offline-session'
+const OFFLINE_SESSION_KEY = 'imapio-offline-session' // Stored name, kept from before the rename.
 /** Writing on every answer would be wasted work: a minute's precision is plenty. */
 const ANSWER_INTERVAL_MS = 60_000
 
@@ -16,7 +16,7 @@ export interface OfflineSession {
   userId: string
   isAdministrator: boolean
   twoFactorEnabled: boolean
-  /** ISO time of the last answer from Imapio. */
+  /** ISO time of the last answer from Eigenpost. */
   lastAnswerAt: string
 }
 
@@ -95,7 +95,7 @@ export function clearOfflineSession(): void {
   }
 }
 
-/** Imapio answered a request: moves the record's last-answer time on. */
+/** Eigenpost answered a request: moves the record's last-answer time on. */
 export function noteAnswer(): void {
   const now = Date.now()
   if (now - lastNoted < ANSWER_INTERVAL_MS) return

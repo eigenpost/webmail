@@ -8,15 +8,16 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/contacts"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/contacts"
 )
 
 // Where a person's contacts are kept, as the source route reports it.
 const (
 	ContactsOnServer = "server"
-	ContactsInImapio = "imapio"
+	// A stored name kept from before the rename: the API and the address book it names still say imapio.
+	ContactsInEigenpost = "imapio"
 )
 
 const (

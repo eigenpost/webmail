@@ -16,7 +16,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/imapio/webmail/backend/internal/i18n"
+	"github.com/eigenpost/webmail/backend/internal/i18n"
 )
 
 const (

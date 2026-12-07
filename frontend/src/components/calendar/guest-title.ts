@@ -1,4 +1,4 @@
-import type { AttendeeStatus } from '@imapio/api/types'
+import type { AttendeeStatus } from '@eigenpost/api/types'
 import { useT, type TranslationKey } from '@/i18n'
 
 /** Each answer's words, named in full so the catalog checks can find them. */

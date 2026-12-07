@@ -5,15 +5,15 @@ import { useConnection, useMailConnection } from '@/context/connection-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 
 function Controls() {
-  const { setImapioDown } = useConnection()
+  const { setEigenpostDown } = useConnection()
   const { setMailDown } = useMailConnection()
   return (
     <>
-      <button type="button" onClick={() => setImapioDown(true)}>
-        imapio down
+      <button type="button" onClick={() => setEigenpostDown(true)}>
+        eigenpost down
       </button>
-      <button type="button" onClick={() => setImapioDown(false)}>
-        imapio up
+      <button type="button" onClick={() => setEigenpostDown(false)}>
+        eigenpost up
       </button>
       <button type="button" onClick={() => setMailDown(true)}>
         mail down
@@ -79,11 +79,11 @@ describe('ConnectionBanner', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/^You're offline$/)
   })
 
-  it('shows "Server not responding" while Imapio is down', () => {
+  it('shows "Server not responding" while Eigenpost is down', () => {
     renderBanner()
-    fireEvent.click(screen.getByRole('button', { name: 'imapio down' }))
+    fireEvent.click(screen.getByRole('button', { name: 'eigenpost down' }))
     expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
-    fireEvent.click(screen.getByRole('button', { name: 'imapio up' }))
+    fireEvent.click(screen.getByRole('button', { name: 'eigenpost up' }))
     expect(screen.getByRole('status')).toHaveTextContent(/^Back online$/)
   })
 
@@ -119,7 +119,7 @@ describe('ConnectionBanner', () => {
 
   it('is in flow, not fixed over the app, and red for a down server', () => {
     renderBanner()
-    fireEvent.click(screen.getByRole('button', { name: 'imapio down' }))
+    fireEvent.click(screen.getByRole('button', { name: 'eigenpost down' }))
     const banner = screen.getByRole('status')
     expect(banner).toHaveAttribute('data-tone', 'danger')
     expect(banner).not.toHaveClass('fixed')
@@ -128,7 +128,7 @@ describe('ConnectionBanner', () => {
 
   it('offline wins over a down server', () => {
     renderBanner()
-    fireEvent.click(screen.getByRole('button', { name: 'imapio down' }))
+    fireEvent.click(screen.getByRole('button', { name: 'eigenpost down' }))
     fireEvent.click(screen.getByRole('button', { name: 'mail down' }))
     goOffline()
     expect(screen.getAllByRole('status')).toHaveLength(1)
@@ -171,8 +171,8 @@ describe('ConnectionBanner', () => {
   it('a new outage within 3 s replaces "Back online"', () => {
     vi.useFakeTimers()
     renderBanner()
-    fireEvent.click(screen.getByRole('button', { name: 'imapio down' }))
-    fireEvent.click(screen.getByRole('button', { name: 'imapio up' }))
+    fireEvent.click(screen.getByRole('button', { name: 'eigenpost down' }))
+    fireEvent.click(screen.getByRole('button', { name: 'eigenpost up' }))
     expect(screen.getByRole('status')).toHaveTextContent(/^Back online$/)
 
     act(() => {

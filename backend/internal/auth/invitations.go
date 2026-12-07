@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/i18n"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/i18n"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 var (
@@ -22,7 +22,7 @@ var (
 	// ErrAddressTaken means the mailbox already exists.
 	ErrAddressTaken = errors.New("auth: address taken")
 	// ErrMailAdminKeyTooPowerful means the configured key could change other
-	// accounts' passwords, so Imapio won't use it.
+	// accounts' passwords, so Eigenpost won't use it.
 	ErrMailAdminKeyTooPowerful = errors.New("auth: the mail server key can change passwords; give it only the permissions in docs/hosting/accounts.md#preparing-stalwart")
 )
 
@@ -51,7 +51,7 @@ type InvitationFinder func(domain string) MailAdmin
 
 // WithInvitations lets administrators invite people to the domains find names,
 // creating mailboxes with key. The key must be able to create mailboxes and
-// nothing more; Imapio checks before each use.
+// nothing more; Eigenpost checks before each use.
 func WithInvitations(key string, find InvitationFinder) ServiceOption {
 	return func(s *service) {
 		s.inviteKey = key
@@ -60,7 +60,7 @@ func WithInvitations(key string, find InvitationFinder) ServiceOption {
 }
 
 // invitationTarget is where an invitation creates its mailbox: the bundled
-// server, which Imapio administers itself, or an operator's adapter, used with
+// server, which Eigenpost administers itself, or an operator's adapter, used with
 // the invitations key.
 type invitationTarget struct {
 	bundled BundledServer

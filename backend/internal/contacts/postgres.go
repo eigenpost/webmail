@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// PostgresBook is the address book Imapio keeps for a person whose mail server has none.
+// PostgresBook is the address book Eigenpost keeps for a person whose mail server has none.
 type PostgresBook struct {
 	pool   *pgxpool.Pool
 	userID string

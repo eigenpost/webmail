@@ -1,6 +1,6 @@
 // The address book.
 import type { Contact, ContactInput, ContactsSource } from './types'
-import { compareText } from '@imapio/i18n/locale-text'
+import { compareText } from '@eigenpost/i18n/locale-text'
 import { DEFAULT_BASE_URL, authorizedFetch, throwApiError } from './core'
 
 /** GET /api/v1/contacts/source */

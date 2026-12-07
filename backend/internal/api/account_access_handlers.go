@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"net/netip"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // NewAccountAccessHandlers serves a person's own password endpoints, which need
@@ -24,7 +24,7 @@ func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) 
 }
 
 // NewAccountRecoveryHandlers serves the signed-out side: forgetting a password and
-// following the links Imapio mails. A link's token travels in the body, never the URL.
+// following the links Eigenpost mails. A link's token travels in the body, never the URL.
 // providers returns the sign-in providers set up now, listed by
 // GET /api/v1/auth/options; nil for none. An administrator can change them
 // at any time, so they are read on every request. rules narrows them to

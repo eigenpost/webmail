@@ -89,7 +89,7 @@ func Normalized(card vcard.Card) vcard.Card {
 	return out
 }
 
-// HoldImported keeps cards for address until its owner next opens the address book Imapio keeps
+// HoldImported keeps cards for address until its owner next opens the address book Eigenpost keeps
 // (ClaimImported). A card already held under the same id is replaced.
 func HoldImported(ctx context.Context, pool *pgxpool.Pool, address string, cards []Imported) error {
 	batch := &pgx.Batch{}

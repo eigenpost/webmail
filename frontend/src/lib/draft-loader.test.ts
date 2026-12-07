@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadDraft } from '@/lib/draft-loader'
-import type { MessageStructure } from '@imapio/api/types'
+import type { MessageStructure } from '@eigenpost/api/types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
@@ -16,7 +16,7 @@ const QUOTE_STYLE = 'margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1
 
 const HTML_BODY =
   '<p>Hi Bob</p>' +
-  '<div class="imapio-signature"><p>Alice<br><img src="cid:logo@imapio" width="160"></p></div>' +
+  '<div class="imapio-signature"><p>Alice<br><img src="cid:logo@eigenpost" width="160"></p></div>' +
   '<p>On Monday, Bob wrote:</p>' +
   `<blockquote type="cite" class="imapio-quote" style="${QUOTE_STYLE}"><p style="color:red">Original</p><img src="cid:chart@example.org"></blockquote>`
 
@@ -37,7 +37,7 @@ function structure(overrides: Partial<MessageStructure> = {}): MessageStructure 
     parts: [
       { path: '1.1', type: 'text/plain', charset: 'utf-8', size: 40, role: 'text' },
       { path: '1.2.1', type: 'text/html', charset: 'utf-8', size: 400, role: 'html' },
-      { path: '1.2.2', type: 'image/png', size: 4, disposition: 'inline', filename: 'logo.png', contentId: 'logo@imapio', role: 'inline' },
+      { path: '1.2.2', type: 'image/png', size: 4, disposition: 'inline', filename: 'logo.png', contentId: 'logo@eigenpost', role: 'inline' },
       { path: '1.2.3', type: 'image/png', size: 4, disposition: 'inline', filename: 'chart.png', contentId: 'chart@example.org', role: 'inline' },
       { path: '2', type: 'application/pdf', size: 48213, disposition: 'attachment', filename: 'plan.pdf', role: 'attachment' },
     ],
@@ -81,8 +81,8 @@ describe('loadDraft', () => {
       {
         filename: 'logo.png',
         mimeType: 'image/png',
-        contentId: 'logo@imapio',
-        kept: { path: '1.2.2', filename: 'logo.png', mimeType: 'image/png', size: 4, contentId: 'logo@imapio' },
+        contentId: 'logo@eigenpost',
+        kept: { path: '1.2.2', filename: 'logo.png', mimeType: 'image/png', size: 4, contentId: 'logo@eigenpost' },
       },
       {
         filename: 'chart.png',
@@ -112,11 +112,11 @@ describe('loadDraft', () => {
     const doc = new DOMParser().parseFromString(values.html ?? '', 'text/html')
     const img = doc.querySelector('.imapio-signature img')
     expect(img?.getAttribute('src')).toBe(PNG_DATA_URL)
-    expect(img?.getAttribute('data-cid')).toBe('logo@imapio')
+    expect(img?.getAttribute('data-cid')).toBe('logo@eigenpost')
     expect(doc.querySelector('blockquote')).toBeNull()
     expect(values.html).toBe(
       '<p>Hi Bob</p>' +
-        `<div class="imapio-signature"><p>Alice<br><img src="${PNG_DATA_URL}" width="160" data-cid="logo@imapio"></p></div>` +
+        `<div class="imapio-signature"><p>Alice<br><img src="${PNG_DATA_URL}" width="160" data-cid="logo@eigenpost"></p></div>` +
         '<p>On Monday, Bob wrote:</p><div data-imapio-quote=""></div>',
     )
     // The quote keeps its own markup and its cid: pictures, shown from cidImages.

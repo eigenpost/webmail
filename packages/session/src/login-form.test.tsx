@@ -2,15 +2,15 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { LoginForm } from './login-form'
-import { ApiError } from '@imapio/api'
+import { ApiError } from '@eigenpost/api'
 import { brand } from './brand'
 import type { SessionContextValue } from './session-context'
 
 vi.mock('./use-session', () => ({
   useSession: vi.fn(),
 }))
-vi.mock('@imapio/api', async () => {
-  const actual = await vi.importActual<typeof import('@imapio/api')>('@imapio/api')
+vi.mock('@eigenpost/api', async () => {
+  const actual = await vi.importActual<typeof import('@eigenpost/api')>('@eigenpost/api')
   return {
     ...actual,
     login: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock('@imapio/api', async () => {
 })
 
 import { useSession } from './use-session'
-import { getSession, login } from '@imapio/api'
+import { getSession, login } from '@eigenpost/api'
 
 const mockedUseSession = vi.mocked(useSession)
 const mockedLogin = vi.mocked(login)
@@ -81,14 +81,14 @@ describe('LoginForm', () => {
   })
 
   it("shows the brand's logo when one is set", () => {
-    window.imapioBrand = { name: brand.name, logoUrl: 'https://example.com/logo.svg', light: null, dark: null }
+    window.eigenpostBrand = { name: brand.name, logoUrl: 'https://example.com/logo.svg', light: null, dark: null }
     try {
       stubSession()
       renderAt('/login')
 
       expect(screen.getByRole('img', { name: brand.name })).toHaveAttribute('src', 'https://example.com/logo.svg')
     } finally {
-      window.imapioBrand = null
+      window.eigenpostBrand = null
     }
   })
 

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AddressField } from '@/components/compose/address-field'
 import { suggest } from '@/hooks/use-correspondents'
-import type { Correspondent } from '@imapio/api/types'
+import type { Correspondent } from '@eigenpost/api/types'
 
 // Ten people whose names start with "Bo", in the server's order (sent, then received).
 const PEOPLE: Correspondent[] = Array.from({ length: 10 }, (_, i) => ({

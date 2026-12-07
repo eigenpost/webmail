@@ -1,11 +1,11 @@
 /** Deliverability: blocklists, listed first; every domain's DMARC and TLS reports, newest first. */
 import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { listBlocklists, listDomains, listReports } from '@imapio/api'
+import { listBlocklists, listDomains, listReports } from '@eigenpost/api'
 import { domain, renderPage } from '@/test-render'
 import { DeliverabilitySection } from '@/sections/deliverability-section'
 
-vi.mock('@imapio/api', () => import('@/test-api').then((m) => m.mockedApi()))
+vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
 beforeEach(() => {
   vi.clearAllMocks()

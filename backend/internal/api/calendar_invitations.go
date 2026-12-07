@@ -8,8 +8,8 @@ import (
 	"net/mail"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // WithInvitations lets message structures carry the invitation a message holds, placed in
@@ -31,7 +31,7 @@ func calendarPart(st imap.MessageStructure) string {
 }
 
 // readInvitation reads the invitation in the message's calendar part, nil when it has none
-// Imapio acts on. Only a message with a text/calendar part costs a fetch.
+// Eigenpost acts on. Only a message with a text/calendar part costs a fetch.
 func readInvitation(ctx context.Context, engine imap.Engine, folder string, uid, uidValidity uint32, st imap.MessageStructure) (*calendar.IMIP, error) {
 	path := calendarPart(st)
 	if path == "" {

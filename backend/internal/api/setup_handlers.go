@@ -9,12 +9,12 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/publicaddr"
-	"github.com/imapio/webmail/backend/internal/settings"
-	"github.com/imapio/webmail/backend/internal/setup"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/publicaddr"
+	"github.com/eigenpost/webmail/backend/internal/settings"
+	"github.com/eigenpost/webmail/backend/internal/setup"
 )
 
 // SetupBundled is what setup asks of the bundled mail server.
@@ -107,7 +107,7 @@ func (d Setup) get(w http.ResponseWriter, r *http.Request) {
 	if (step == setup.StepServer || step == setup.StepAdministrator) && !d.hasCookie(r) {
 		step = setup.StepCode
 	}
-	// Only the bundled server's rule is known; a server Imapio didn't
+	// Only the bundled server's rule is known; a server Eigenpost didn't
 	// install says no to a short password only when it is tried.
 	var minLength any
 	if d.Bundled != nil && st.Server != setup.ServerExisting {
@@ -225,7 +225,7 @@ func (d Setup) server(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, serverJSON(server))
 }
 
-// existing finds or checks the server Imapio didn't install, tests it and
+// existing finds or checks the server Eigenpost didn't install, tests it and
 // makes it the default; false after answering.
 func (d Setup) existing(w http.ResponseWriter, r *http.Request, domain string, imap, smtp *settings.Endpoint) (config.Server, bool) {
 	var server config.Server

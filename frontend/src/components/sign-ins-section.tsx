@@ -11,14 +11,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Button } from '@imapio/ui/components/button'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { StatusBadge } from '@imapio/ui/components/status-badge'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { useNotify } from '@imapio/ui/lib/notify'
-import { formatFullDate, formatMessageDate } from '@imapio/i18n/format-date'
-import type { MySignIn } from '@imapio/api/types'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { StatusBadge } from '@eigenpost/ui/components/status-badge'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { useNotify } from '@eigenpost/ui/lib/notify'
+import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
+import type { MySignIn } from '@eigenpost/api/types'
 import { ApiError, endOtherSessions, listMySignIns } from '@/lib/api'
 import { useOfflineReason } from '@/context/connection-context'
 import { useClock } from '@/hooks/use-clock'

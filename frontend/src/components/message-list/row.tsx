@@ -15,20 +15,20 @@ import {
   Trash2Icon,
 } from 'lucide-react'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
-import { Button } from '@imapio/ui/components/button'
-import { Unavailable } from '@imapio/ui/components/unavailable'
+import { Button } from '@eigenpost/ui/components/button'
+import { Unavailable } from '@eigenpost/ui/components/unavailable'
 import { MadeByTag } from '@/components/made-by-tag'
-import { Checkbox } from '@imapio/ui/components/checkbox'
+import { Checkbox } from '@eigenpost/ui/components/checkbox'
 import { useClock } from '@/hooks/use-clock'
 import { useTimePassed } from '@/hooks/use-time-passed'
 import { usePreference } from '@/hooks/use-preference'
-import { formatSendTime } from '@imapio/i18n/format-date'
+import { formatSendTime } from '@eigenpost/i18n/format-date'
 import { formatRowDate } from '@/lib/row-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
-import type { EnvelopeAddress, MessageSummary, ScheduledItem } from '@imapio/api/types'
+import type { EnvelopeAddress, MessageSummary, ScheduledItem } from '@eigenpost/api/types'
 import { decodeEncodedWords } from '@/lib/mime'
 import type { SwipeAction } from '@/lib/preferences'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { dragsWith } from '@/lib/drag'
 import { useT, type Translate } from '@/i18n'
 import { formatMessages } from '@/lib/format-count'
@@ -155,7 +155,7 @@ export function MessageRow({
   const hasAttachments = conversation ? conversation.hasAttachments : message.hasAttachments
   const flags = message.flags.map((flag) => flag.toLowerCase())
   const isAnswered = flags.includes('\\answered')
-  // Imapio sets `$Forwarded`; other clients use either keyword.
+  // Eigenpost sets `$Forwarded`; other clients use either keyword.
   const isForwarded = flags.includes('$forwarded') || flags.includes('forwarded')
   const isMuted = conversation ? conversation.muted : hasKeyword(flags, MUTED)
   const recipients = showsRecipients && !conversation ? recipientsOf(message) : null

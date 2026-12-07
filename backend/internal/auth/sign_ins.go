@@ -26,7 +26,7 @@ const MaxSignIns = 100
 // it, and only its browser and system are ever shown.
 const maxUserAgent = 512
 
-// SignIn is one sign-in to Imapio of a User's address.
+// SignIn is one sign-in to Eigenpost of a User's address.
 type SignIn struct {
 	UserID        string
 	At            time.Time

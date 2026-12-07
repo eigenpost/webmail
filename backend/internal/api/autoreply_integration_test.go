@@ -4,9 +4,9 @@ package api
 
 // Integration tests for the auto-reply against the ManageSieve servers of
 // backend/compose.test.yaml, Dovecot with Pigeonhole and mox: that the scripts
-// Imapio writes compile on a real server, that the block stays with the active
+// Eigenpost writes compile on a real server, that the block stays with the active
 // script through the script routes, and that a real vacation answers once per
-// interval. On Dovecot they use their own user, IMAPIO_TEST_AUTOREPLY_USER,
+// interval. On Dovecot they use their own user, EIGENPOST_TEST_AUTOREPLY_USER,
 // since internal/sieve's integration test changes the active script of the
 // shared one at the same time; mox's one mailbox is held by one test at a
 // time. Each server's cases skip without its settings, like the other
@@ -32,10 +32,10 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 	gosmtp "github.com/emersion/go-smtp"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
-	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
 )
 
 const autoReplyTestAddress = "alice@example.com"
@@ -71,25 +71,25 @@ func forEachSieveServer(t *testing.T, test func(t *testing.T, s sieveServer)) {
 // replies go out to Mailpit. It has no IMAP here.
 func dovecotServer(t *testing.T) sieveServer {
 	t.Helper()
-	host := os.Getenv("IMAPIO_TEST_SIEVE_HOST")
-	portStr := os.Getenv("IMAPIO_TEST_SIEVE_PORT")
-	user := os.Getenv("IMAPIO_TEST_AUTOREPLY_USER")
-	pass := os.Getenv("IMAPIO_TEST_SIEVE_PASS")
+	host := os.Getenv("EIGENPOST_TEST_SIEVE_HOST")
+	portStr := os.Getenv("EIGENPOST_TEST_SIEVE_PORT")
+	user := os.Getenv("EIGENPOST_TEST_AUTOREPLY_USER")
+	pass := os.Getenv("EIGENPOST_TEST_SIEVE_PASS")
 	if host == "" || portStr == "" || user == "" || pass == "" {
-		t.Skip("set IMAPIO_TEST_SIEVE_HOST/_PORT/_PASS and IMAPIO_TEST_AUTOREPLY_USER to run against Dovecot (backend/compose.test.yaml)")
+		t.Skip("set EIGENPOST_TEST_SIEVE_HOST/_PORT/_PASS and EIGENPOST_TEST_AUTOREPLY_USER to run against Dovecot (backend/compose.test.yaml)")
 	}
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
-		t.Fatalf("invalid IMAPIO_TEST_SIEVE_PORT %q: %v", portStr, err)
+		t.Fatalf("invalid EIGENPOST_TEST_SIEVE_PORT %q: %v", portStr, err)
 	}
 	s := sieveServer{
 		cfg:          sieve.SieveConfig{AccountID: "integration-auto-reply", Host: host, Port: port, TLSMode: imap.TLSModeNone, Username: user, Secret: pass},
 		address:      autoReplyTestAddress,
 		senderDomain: "example.com",
 	}
-	lmtpPort := os.Getenv("IMAPIO_TEST_LMTP_PORT")
-	smtpHost := os.Getenv("IMAPIO_TEST_SMTP_HOST")
-	apiPort := os.Getenv("IMAPIO_TEST_SMTP_API_PORT")
+	lmtpPort := os.Getenv("EIGENPOST_TEST_LMTP_PORT")
+	smtpHost := os.Getenv("EIGENPOST_TEST_SMTP_HOST")
+	apiPort := os.Getenv("EIGENPOST_TEST_SMTP_API_PORT")
 	if lmtpPort != "" && smtpHost != "" && apiPort != "" {
 		apiBase := "http://" + net.JoinHostPort(smtpHost, apiPort)
 		s.deliver = func(t *testing.T, sender, subject, extraHeaders string) {
@@ -109,15 +109,15 @@ func dovecotServer(t *testing.T) sieveServer {
 // its own mailbox, where IMAP reads the replies.
 func moxServer(t *testing.T) sieveServer {
 	t.Helper()
-	sievePort, smtpPort := os.Getenv("IMAPIO_TEST_MOX_SIEVE_PORT"), os.Getenv("IMAPIO_TEST_MOX_SMTP_PORT")
-	user, pass := os.Getenv("IMAPIO_TEST_MOX_USER"), os.Getenv("IMAPIO_TEST_MOX_PASS")
+	sievePort, smtpPort := os.Getenv("EIGENPOST_TEST_MOX_SIEVE_PORT"), os.Getenv("EIGENPOST_TEST_MOX_SMTP_PORT")
+	user, pass := os.Getenv("EIGENPOST_TEST_MOX_USER"), os.Getenv("EIGENPOST_TEST_MOX_PASS")
 	if sievePort == "" || smtpPort == "" || user == "" || pass == "" {
-		t.Skip("set IMAPIO_TEST_MOX_SIEVE_PORT, _SMTP_PORT, _USER and _PASS to run against mox (backend/compose.test.yaml)")
+		t.Skip("set EIGENPOST_TEST_MOX_SIEVE_PORT, _SMTP_PORT, _USER and _PASS to run against mox (backend/compose.test.yaml)")
 	}
 	live := moxtest.Real(t)
 	port, err := strconv.Atoi(sievePort)
 	if err != nil {
-		t.Fatalf("invalid IMAPIO_TEST_MOX_SIEVE_PORT %q: %v", sievePort, err)
+		t.Fatalf("invalid EIGENPOST_TEST_MOX_SIEVE_PORT %q: %v", sievePort, err)
 	}
 	m := &moxMailbox{host: live.Host, imapPort: live.IMAPPort, user: user, pass: pass}
 	m.session(t)
@@ -468,7 +468,7 @@ func waitForReply(t *testing.T, s sieveServer, address string) []mailpitReply {
 }
 
 // TestAutoReply_Integration_AnswersOncePerInterval delivers real mail, so the
-// server's Sieve runs the block Imapio wrote: one sender gets one reply
+// server's Sieve runs the block Eigenpost wrote: one sender gets one reply
 // however much they send, and each case that must not answer is checked
 // against a later delivery that must.
 func TestAutoReply_Integration_AnswersOncePerInterval(t *testing.T) {
@@ -477,7 +477,7 @@ func TestAutoReply_Integration_AnswersOncePerInterval(t *testing.T) {
 
 func testAutoReplyAnswersOncePerInterval(t *testing.T, s sieveServer) {
 	if s.deliver == nil || s.replies == nil {
-		t.Skip("set IMAPIO_TEST_LMTP_PORT, IMAPIO_TEST_SMTP_HOST and IMAPIO_TEST_SMTP_API_PORT (backend/compose.test.yaml)")
+		t.Skip("set EIGENPOST_TEST_LMTP_PORT, EIGENPOST_TEST_SMTP_HOST and EIGENPOST_TEST_SMTP_API_PORT (backend/compose.test.yaml)")
 	}
 	r := newSieveRoutes(t, s)
 	run := time.Now().UnixNano()

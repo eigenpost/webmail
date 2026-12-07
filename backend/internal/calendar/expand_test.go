@@ -120,7 +120,7 @@ func TestRepeatRuleVectors(t *testing.T) {
 	}
 }
 
-// What Imapio writes reads back as the same repeat.
+// What Eigenpost writes reads back as the same repeat.
 func TestRuleStringRoundTrip(t *testing.T) {
 	paris, err := time.LoadLocation("Europe/Paris")
 	if err != nil {

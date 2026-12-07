@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 	"golang.org/x/oauth2"
 )
 
@@ -293,7 +293,7 @@ func (p *Provider) checkScopes(tok *oauth2.Token) error {
 	return nil
 }
 
-// idClaims are the ID token claims Imapio reads.
+// idClaims are the ID token claims Eigenpost reads.
 type idClaims struct {
 	Email             string          `json:"email"`
 	EmailVerified     json.RawMessage `json:"email_verified"`

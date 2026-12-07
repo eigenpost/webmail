@@ -3,6 +3,6 @@ import type admin from './locales/en/admin.json'
 
 type AdminEnglish = typeof admin
 
-declare module '@imapio/i18n/keys' {
+declare module '@eigenpost/i18n/keys' {
   interface AppPhrases extends AdminEnglish {}
 }

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/calendar/caldavtest"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar/caldavtest"
 )
 
 func account(url string) calendar.Account {
@@ -154,7 +154,7 @@ func TestEventsWriteAndConflict(t *testing.T) {
 	}
 }
 
-// A change made elsewhere survives Imapio's edit: properties it doesn't show are kept.
+// A change made elsewhere survives Eigenpost's edit: properties it doesn't show are kept.
 func TestForeignPropertiesKept(t *testing.T) {
 	srv := caldavtest.New(t)
 	p := srv.AddCalendar("work", "Work", "", false)

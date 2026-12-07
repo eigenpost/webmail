@@ -19,11 +19,11 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Notice } from '@imapio/ui/components/notice'
-import { useNotify } from '@imapio/ui/lib/notify'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { deleteAll, isUidValidityChanged, moveUids } from '@/lib/api'
-import type { Folder, MovedUids, SpecialFolders } from '@imapio/api/types'
+import type { Folder, MovedUids, SpecialFolders } from '@eigenpost/api/types'
 import { folderDisplayName, folderEmpties, folderRole } from '@/lib/folder-role'
 import { useT } from '@/i18n'
 import { describeActionError } from '@/components/message-list/helpers'

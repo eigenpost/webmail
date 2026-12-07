@@ -1,6 +1,6 @@
 // The shared request path: base URL, errors, the in-memory access token and its refresh, and the
-// reporters that tell the app when Imapio or a mail server stops answering.
-import { getLanguage, SOURCE_LANGUAGE, t, type TranslationKey } from '@imapio/i18n'
+// reporters that tell the app when Eigenpost or a mail server stops answering.
+import { getLanguage, SOURCE_LANGUAGE, t, type TranslationKey } from '@eigenpost/i18n'
 import type { ApiErrorBody, ApiErrorCode, CalendarEvent, MailServerPart, ProviderProblem, SessionResponse, SystemMailTestStage } from './types'
 
 export const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
@@ -21,7 +21,7 @@ export class ApiError extends Error {
   readonly field: string | undefined
   /** On `mail_server_unreachable`, which server didn't answer. */
   readonly which: MailServerPart | undefined
-  /** On `system_mail_failed`, where the test of Imapio's sender stopped. */
+  /** On `system_mail_failed`, where the test of Eigenpost's sender stopped. */
   readonly stage: SystemMailTestStage | undefined
   /** On `external_account_off`, the external service turned off for adding (`google`, `yahoo`…). */
   readonly service: string | undefined
@@ -79,7 +79,7 @@ export class ApiError extends Error {
 export interface RequestHooks {
   /** A mail request someone waits on started; the answer is called once it has finished. */
   onMailRequest?: () => () => void
-  /** Imapio answered a request. */
+  /** Eigenpost answered a request. */
   onAnswer?: () => void
   /** A session answer arrived. */
   onSession?: (session: SessionResponse) => void
@@ -167,12 +167,12 @@ function withAuthHeader(init: RequestInit): RequestInit {
  *   user signed in, so the caller can retry.
  *
  * Only a `401` triggers the refresh. Any other status, including `409 reauth_required`
- * (the mail server rejected the account's stored credentials, not an Imapio session
+ * (the mail server rejected the account's stored credentials, not an Eigenpost session
  * problem), is returned to the caller untouched.
  *
  * Every final response is shown to the connection reporter (`setConnectionReporter`),
  * which marks an account's mail server down or up from its mail routes,
- * and to the Imapio reporter (`setImapioReporter`) through `send`.
+ * and to the Eigenpost reporter (`setEigenpostReporter`) through `send`.
  *
  * `baseUrl` is only used for the internal refresh's `getSession()` call (so it hits
  * the same origin as `url` — mirroring every other wrapper's per-call `baseUrl`
@@ -216,37 +216,37 @@ async function fetchWithRefresh(url: string, init: RequestInit, baseUrl: string)
 }
 
 /**
- * Whether Imapio itself answers: `true` for down. The app's
+ * Whether Eigenpost itself answers: `true` for down. The app's
  * `ConnectionProvider` registers one; `null` unregisters. The event stream reports
- * through `reportImapio` too.
+ * through `reportEigenpost` too.
  */
-export type ImapioReporter = (down: boolean) => void
+export type EigenpostReporter = (down: boolean) => void
 
-let imapioReporter: ImapioReporter | null = null
+let eigenpostReporter: EigenpostReporter | null = null
 
-export function setImapioReporter(reporter: ImapioReporter | null): void {
-  imapioReporter = reporter
+export function setEigenpostReporter(reporter: EigenpostReporter | null): void {
+  eigenpostReporter = reporter
 }
 
-export function reportImapio(down: boolean): void {
-  imapioReporter?.(down)
+export function reportEigenpost(down: boolean): void {
+  eigenpostReporter?.(down)
 }
 
 /**
  * `fetch` for every request in this module. A network failure while the browser is
- * online reports Imapio down; a response reports it up, except a 5xx that isn't
- * Imapio's JSON error (a proxy's error page says nothing of Imapio).
+ * online reports Eigenpost down; a response reports it up, except a 5xx that isn't
+ * Eigenpost's JSON error (a proxy's error page says nothing of Eigenpost).
  */
 export async function send(url: string, init: RequestInit): Promise<Response> {
   let response: Response
   try {
     response = await fetch(url, init)
   } catch (err) {
-    if (err instanceof TypeError && navigator.onLine) reportImapio(true)
+    if (err instanceof TypeError && navigator.onLine) reportEigenpost(true)
     throw err
   }
   if (response.status < 500 || (response.headers.get('Content-Type') ?? '').includes('application/json')) {
-    reportImapio(false)
+    reportEigenpost(false)
   }
   return response
 }

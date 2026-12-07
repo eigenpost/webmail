@@ -1,5 +1,5 @@
 /**
- * Formatting helpers for `EnvelopeAddress` (`@imapio/api/types`), the backend's parsed
+ * Formatting helpers for `EnvelopeAddress` (`@eigenpost/api/types`), the backend's parsed
  * `{name, mailbox, host, email}` shape for one From/To/Cc entry. `name` is the RFC 5322
  * display-name and, like Subject, may still be RFC 2047 encoded-word (the server doesn't
  * decode it) — every helper here decodes it before returning, matching how `message-view.tsx`
@@ -10,7 +10,7 @@
  */
 
 import { decodeEncodedWords } from '@/lib/mime'
-import type { EnvelopeAddress } from '@imapio/api/types'
+import type { EnvelopeAddress } from '@eigenpost/api/types'
 
 /** The human-facing label for one address: its decoded display name, or the bare email if it had none. */
 export function formatAddressName(addr: EnvelopeAddress): string {

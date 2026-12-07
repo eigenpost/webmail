@@ -247,7 +247,7 @@ func (f *Feeds) fetch(ctx context.Context, link string) ([]*series, error) {
 		return nil, fmt.Errorf("%w: %w", ErrFeedUnreachable, err)
 	}
 	req.Header.Set("Accept", "text/calendar, */*;q=0.5")
-	req.Header.Set("User-Agent", "Imapio-Calendar")
+	req.Header.Set("User-Agent", "Eigenpost-Calendar")
 	resp, err := f.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrFeedUnreachable, err)

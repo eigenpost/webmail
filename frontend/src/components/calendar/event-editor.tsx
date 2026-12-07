@@ -14,7 +14,7 @@ import type {
   EventColor,
   EventScope,
   Repeat,
-} from '@imapio/api/types'
+} from '@eigenpost/api/types'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,8 +23,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Button } from '@imapio/ui/components/button'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button } from '@eigenpost/ui/components/button'
 import {
   Combobox,
   ComboboxContent,
@@ -32,16 +32,16 @@ import {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
-} from '@imapio/ui/components/combobox'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
-import { Sheet, SheetContent, SheetTitle } from '@imapio/ui/components/sheet'
-import { Switch } from '@imapio/ui/components/switch'
-import { Textarea } from '@imapio/ui/components/textarea'
-import { Unavailable } from '@imapio/ui/components/unavailable'
+} from '@eigenpost/ui/components/combobox'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { Sheet, SheetContent, SheetTitle } from '@eigenpost/ui/components/sheet'
+import { Switch } from '@eigenpost/ui/components/switch'
+import { Textarea } from '@eigenpost/ui/components/textarea'
+import { Unavailable } from '@eigenpost/ui/components/unavailable'
 import { AddressField } from '@/components/compose/address-field'
 import { ownerOf, useCalendar, type EditorRequest } from '@/context/calendar-context'
 import { useClock } from '@/hooks/use-clock'
@@ -70,7 +70,7 @@ import { eventColour, SWATCHES } from './colours'
 import { GuestList, GuestStatusIcon } from './guest-status'
 import { useGuestTitle } from './guest-title'
 
-const LAST_CALENDAR_KEY = 'imapio-last-calendar'
+export const LAST_CALENDAR_KEY = 'imapio-last-calendar' // Stored name, kept from before the rename.
 const REMINDERS = [null, 0, 5, 10, 30, 60, 1440] as const
 
 type RepeatChoice = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom' | 'kept'

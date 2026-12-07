@@ -1,4 +1,4 @@
-/** The cookie `@imapio/ui` sidebar writes on every toggle. The primitive only
+/** The cookie `@eigenpost/ui` sidebar writes on every toggle. The primitive only
  * writes it (shadcn expects a server to read it back), so the client reads it here. */
 const SIDEBAR_COOKIE_NAME = 'sidebar_state'
 

@@ -4,9 +4,9 @@
  * On a phone the card sits near the top, where the keyboard leaves it in view.
  */
 import { useEffect, type ReactNode } from 'react'
-import { BrandLogo } from '@imapio/session/brand-logo'
-import { brand, useBrand } from '@imapio/session/brand'
-import { Card, CardContent } from '@imapio/ui/components/card'
+import { BrandLogo } from '@eigenpost/session/brand-logo'
+import { brand, useBrand } from '@eigenpost/session/brand'
+import { Card, CardContent } from '@eigenpost/ui/components/card'
 import { Wizard, WizardActions } from '@/wizard'
 import { useT, type TranslationKey } from '@/i18n'
 import { SETUP_STEPS, type SetupScreen } from '@/setup/setup-steps'

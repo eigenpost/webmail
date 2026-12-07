@@ -47,7 +47,8 @@ const (
 // CodeFile is the file in the data directory the code is written to.
 const CodeFile = "setup-code"
 
-// CookieName is the cookie a browser that gave the code carries.
+// CookieName is the cookie a browser that gave the code carries. A stored name
+// kept from before the rename.
 const CookieName = "imapio_setup"
 
 // CookieLife is how long the cookie lasts.
@@ -115,7 +116,7 @@ type Option func(*Service)
 func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
 
 // WithBootstrapAdmin says the operator named the first administrator
-// outright (IMAPIO_BOOTSTRAP_ADMIN_EMAIL), as an unattended install does: a
+// outright (EIGENPOST_BOOTSTRAP_ADMIN_EMAIL), as an unattended install does: a
 // new install then starts with setup done.
 func WithBootstrapAdmin() Option { return func(s *Service) { s.bootstrap = true } }
 
@@ -184,7 +185,7 @@ func (s *Service) finishOldBrandStep(ctx context.Context) error {
 }
 
 // finishIfAdministrator ends a setup that hasn't made an administrator
-// when one exists anyway, as when IMAPIO_BOOTSTRAP_ADMIN_EMAIL signed in.
+// when one exists anyway, as when EIGENPOST_BOOTSTRAP_ADMIN_EMAIL signed in.
 func (s *Service) finishIfAdministrator(ctx context.Context, admins bool) error {
 	if !admins || !beforeAdministrator(s.current().Step) {
 		return nil
@@ -291,7 +292,7 @@ func (s *Service) codePath() string {
 func (s *Service) writeCodeFile(code string) error {
 	path := s.codePath()
 	if path == "" {
-		return errors.New("no data directory (IMAPIO_DATA_DIR)")
+		return errors.New("no data directory (EIGENPOST_DATA_DIR)")
 	}
 	tmp, err := os.CreateTemp(s.codeDir, ".setup-code-*")
 	if err != nil {

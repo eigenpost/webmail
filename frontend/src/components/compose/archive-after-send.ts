@@ -1,7 +1,7 @@
 /** Send and archive's second half: once the message is sent, the conversation it answers leaves the
  * folder it was read in for Archive. The send stands whatever happens here. */
 import { bulkMessageAction, ensureSpecialFolder } from '@/lib/api'
-import type { BulkTarget } from '@imapio/api/types'
+import type { BulkTarget } from '@eigenpost/api/types'
 import { buildBulkRequest, describeActionError } from '@/components/message-list/helpers'
 import { rowKey } from '@/components/message-list/list-state'
 

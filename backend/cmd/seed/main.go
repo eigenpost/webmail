@@ -1,7 +1,7 @@
 // Command seed provisions the disposable dev Greenmail server
 // (mail/compose.yaml) with the folder set and sample messages
 // used for manually clicking through the frontend during development —
-// Imapio's own backend has no IMAP-folder/message-creation capability by
+// Eigenpost's own backend has no IMAP-folder/message-creation capability by
 // design (it only ever shows whatever a real account's server actually
 // has), so this talks raw IMAP directly, from outside the app, using the
 // same go-imap/v2 client backend/internal/imap already depends on (no
@@ -33,11 +33,11 @@
 // Env vars (all optional, defaults match mail/compose.yaml's greenmail
 // service):
 //
-//	IMAPIO_SEED_IMAP_HOST (default: localhost)
-//	IMAPIO_SEED_IMAP_PORT (default: 3143)
-//	IMAPIO_SEED_IMAP_USER (default: test)
-//	IMAPIO_SEED_IMAP_PASS (default: testpass)
-//	IMAPIO_SEED_ADDRESS   (default: test@example.com, the mailbox owner in the messages)
+//	EIGENPOST_SEED_IMAP_HOST (default: localhost)
+//	EIGENPOST_SEED_IMAP_PORT (default: 3143)
+//	EIGENPOST_SEED_IMAP_USER (default: test)
+//	EIGENPOST_SEED_IMAP_PASS (default: testpass)
+//	EIGENPOST_SEED_ADDRESS   (default: test@example.com, the mailbox owner in the messages)
 //
 // On a server that marks its folders (SPECIAL-USE), mail meant for Sent, Trash, Junk and
 // the rest goes to the folder marked for it, "Sent Items" say, rather than a second one.
@@ -83,7 +83,7 @@ func folderName(folder string) string {
 	return folder
 }
 
-// seedOwner is the mailbox owner's address the messages use (IMAPIO_SEED_ADDRESS).
+// seedOwner is the mailbox owner's address the messages use (EIGENPOST_SEED_ADDRESS).
 const defaultOwner = "test@example.com"
 
 var seedOwner = defaultOwner
@@ -97,11 +97,11 @@ func main() {
 		log.Fatal("-new needs -only=023")
 	}
 
-	host := getenv("IMAPIO_SEED_IMAP_HOST", "localhost")
-	port := getenv("IMAPIO_SEED_IMAP_PORT", "3143")
-	user := getenv("IMAPIO_SEED_IMAP_USER", "test")
-	pass := getenv("IMAPIO_SEED_IMAP_PASS", "testpass")
-	seedOwner = getenv("IMAPIO_SEED_ADDRESS", defaultOwner)
+	host := getenv("EIGENPOST_SEED_IMAP_HOST", "localhost")
+	port := getenv("EIGENPOST_SEED_IMAP_PORT", "3143")
+	user := getenv("EIGENPOST_SEED_IMAP_USER", "test")
+	pass := getenv("EIGENPOST_SEED_IMAP_PASS", "testpass")
+	seedOwner = getenv("EIGENPOST_SEED_ADDRESS", defaultOwner)
 
 	addr := host + ":" + port
 	c, err := imapclient.DialInsecure(addr, nil)
@@ -459,19 +459,19 @@ func quotedPrintableString(s string) string {
 // no encoding/charset tricks.
 func msgWelcome(now time.Time) []byte {
 	return []byte(
-		"From: Imapio Team <team@example.com>" + crlf +
+		"From: Eigenpost Team <team@example.com>" + crlf +
 			"To: test@example.com" + crlf +
-			"Subject: Welcome to Imapio" + crlf +
+			"Subject: Welcome to Eigenpost" + crlf +
 			"Date: " + rfc2822Date(now.Add(-2*time.Hour)) + crlf +
 			"Content-Type: text/plain; charset=utf-8" + crlf +
 			crlf +
 			"Hi there," + crlf +
 			crlf +
-			"Welcome to Imapio — your mailbox is connected and ready to go. This is a" + crlf +
+			"Welcome to Eigenpost — your mailbox is connected and ready to go. This is a" + crlf +
 			"plain-text message with nothing fancy going on: no attachments, no HTML," + crlf +
 			"just a bare text/plain body." + crlf +
 			crlf +
-			"— The Imapio Team" + crlf,
+			"— The Eigenpost Team" + crlf,
 	)
 }
 
@@ -507,16 +507,16 @@ func msgCafeMeeting(now time.Time) []byte {
 // sanitization).
 func msgNewsletterHTML(now time.Time) []byte {
 	boundary := "NEWSLETTER-BOUNDARY-0001"
-	text := "Imapio Weekly — HTML version not showing? Here's the plain-text copy.\r\n\r\nThis week: message actions shipped (mark read/unread, archive, delete, reply).\r\n"
+	text := "Eigenpost Weekly — HTML version not showing? Here's the plain-text copy.\r\n\r\nThis week: message actions shipped (mark read/unread, archive, delete, reply).\r\n"
 	html := "<html><head><style>.hl { color: #2563eb; font-weight: 600; } body { font-family: sans-serif; }</style></head>" +
-		"<body><p>Imapio <span class=\"hl\">Weekly</span></p>" +
+		"<body><p>Eigenpost <span class=\"hl\">Weekly</span></p>" +
 		"<p style=\"color: #16a34a;\">This week: message actions shipped — mark read/unread, archive, delete, and reply.</p>" +
 		"<p>Thanks for reading!</p></body></html>"
 
 	var buf bytes.Buffer
-	buf.WriteString("From: Imapio Newsletter <newsletter@example.com>" + crlf)
+	buf.WriteString("From: Eigenpost Newsletter <newsletter@example.com>" + crlf)
 	buf.WriteString("To: test@example.com" + crlf)
-	buf.WriteString("Subject: Your Weekly Imapio Newsletter" + crlf)
+	buf.WriteString("Subject: Your Weekly Eigenpost Newsletter" + crlf)
 	buf.WriteString("Date: " + rfc2822Date(now.Add(-26*time.Hour)) + crlf)
 	buf.WriteString("Content-Type: multipart/alternative; boundary=\"" + boundary + "\"" + crlf)
 	buf.WriteString(crlf)
@@ -581,7 +581,7 @@ func msgRoadmapQuestion(now time.Time) []byte {
 	)
 }
 
-// msgDraftBudget is an unfinished draft, shaped like the drafts Imapio
+// msgDraftBudget is an unfinished draft, shaped like the drafts Eigenpost
 // itself stores: a
 // Bcc header and a Message-Id, flagged \Draft \Seen by the caller.
 func msgDraftBudget(now time.Time) []byte {
@@ -592,7 +592,7 @@ func msgDraftBudget(now time.Time) []byte {
 			"Bcc: manager@example.com" + crlf +
 			"Subject: Budget proposal (draft)" + crlf +
 			"Date: " + rfc2822Date(now.Add(-2*time.Hour)) + crlf +
-			"Message-Id: <seed-draft-budget@imapio.local>" + crlf +
+			"Message-Id: <seed-draft-budget@eigenpost.local>" + crlf +
 			"Content-Type: text/plain; charset=utf-8" + crlf +
 			crlf +
 			"Hi all, here is a first pass at next quarter's numbers. Still to do:" + crlf +

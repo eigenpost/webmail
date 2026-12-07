@@ -1,5 +1,5 @@
 # Vite dev server. The browser gets the page and its modules through the backend on :8080
-# (IMAPIO_DEV_FRONTEND), so open that. :5173 is published only for the hot reload socket.
+# (EIGENPOST_DEV_FRONTEND), so open that. :5173 is published only for the hot reload socket.
 name: imapio-frontend
 
 services:
@@ -36,7 +36,7 @@ services:
     networks: [imapio]
 
   # The admin app's Vite dev server. The backend proxies the admin hosts to it
-  # (IMAPIO_DEV_ADMIN_FRONTEND, http://admin:5174): open http://admin.localhost:8080. :5174 is
+  # (EIGENPOST_DEV_ADMIN_FRONTEND, http://admin:5174): open http://admin.localhost:8080. :5174 is
   # published only for its hot reload socket. The frontend service installs the workspace; this
   # one only starts once that has finished.
   admin:

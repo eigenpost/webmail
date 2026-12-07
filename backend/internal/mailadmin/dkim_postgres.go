@@ -9,10 +9,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// DKIMKeyDates is what Imapio remembers of one of a domain's DKIM keys, which
+// DKIMKeyDates is what Eigenpost remembers of one of a domain's DKIM keys, which
 // mox keeps no dates for. A zero time is one not known.
 type DKIMKeyDates struct {
-	// Added is when Imapio made the key: a domain check from before then
+	// Added is when Eigenpost made the key: a domain check from before then
 	// can't have seen its DNS record.
 	Added time.Time
 	// RemoveAt is when the key, no longer signing, is to be removed.

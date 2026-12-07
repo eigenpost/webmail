@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 // MXResolver looks up a domain's mail exchangers. *net.Resolver implements

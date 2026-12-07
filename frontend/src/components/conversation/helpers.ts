@@ -1,6 +1,6 @@
 // The conversation pane's pieces that need no React: member keys, threading ids and the fold of
 // earlier messages.
-import type { ConversationMember, Envelope, MessageRef } from '@imapio/api/types'
+import type { ConversationMember, Envelope, MessageRef } from '@eigenpost/api/types'
 import { rowKey } from '@/components/message-list/list-state'
 
 /** Past this many messages, the folded ones between the second and the last fold into one

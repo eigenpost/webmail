@@ -36,7 +36,7 @@ export async function saveOpenDraftsForUpdate(): Promise<SavedForUpdate> {
   return { saved: true, reopen }
 }
 
-const REOPEN_KEY = 'imapio-reopen-drafts'
+const REOPEN_KEY = 'imapio-reopen-drafts' // Stored name, kept from before the rename.
 
 /** Remembers the drafts to reopen across the reload. Storage can be refused (private modes); the
  * drafts are saved either way and stay in Drafts. */

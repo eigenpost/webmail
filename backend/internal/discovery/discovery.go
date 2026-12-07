@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // ErrNotFound reports that no step found both an IMAP and an SMTP server
@@ -234,7 +234,7 @@ func (r *Resolver) Resolve(ctx context.Context, address string) (Result, error) 
 
 // Discover finds a domain's servers by discovery alone (autoconfig, SRV
 // records, the usual host names), without the configuration or the cache:
-// what setup offers for a mail server Imapio didn't install. Like every
+// what setup offers for a mail server Eigenpost didn't install. Like every
 // discovery connection, it reaches only public addresses.
 func (r *Resolver) Discover(ctx context.Context, domain string) (Result, error) {
 	domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")

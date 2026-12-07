@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 	"golang.org/x/oauth2"
 )
 

@@ -4,20 +4,20 @@
  * before unsaved changes go.
  */
 import { useId, useState, type ReactNode } from 'react'
-import { useAnswerQuestion } from '@imapio/ui/hooks/use-answer-question'
+import { useAnswerQuestion } from '@eigenpost/ui/hooks/use-answer-question'
 import { useNavigate } from 'react-router'
 import { XIcon, type LucideIcon } from 'lucide-react'
-import type { ExternalService } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { cn } from '@imapio/ui/lib/utils'
-import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@imapio/ui/components/combobox'
+import type { ExternalService } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { cn } from '@eigenpost/ui/lib/utils'
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@eigenpost/ui/components/combobox'
 import { ConfirmDialog } from '@/sections/admin-shared'
 import { SERVICE_ADDRESSES, SERVICE_NAME, isSignInProvider } from '@/access-rules'
 import { useLeaveGuard } from '@/use-leave-guard'
 import { useT } from '@/i18n'
 import { FRAME } from '@/frame'
 
-export { AnswerGroup } from '@imapio/ui/components/answer-group'
+export { AnswerGroup } from '@eigenpost/ui/components/answer-group'
 
 /** One entry on a list: a mark for its kind, its name, what it covers, and its Remove (or what stands in for it); under it, why it can't stay, if so. */
 export interface ListEntry {

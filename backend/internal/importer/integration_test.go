@@ -18,13 +18,13 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/imapio/webmail/backend/internal/contacts"
-	imapengine "github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
-	"github.com/imapio/webmail/backend/internal/mailadmin/stalwarttest"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
-	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/eigenpost/webmail/backend/internal/contacts"
+	imapengine "github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/stalwarttest"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/sieve"
 )
 
 // integrationSource is a real server to copy from, with a mailbox on it and
@@ -61,23 +61,23 @@ func TestImport_StalwartToMox_Integration(t *testing.T) {
 }
 
 // The same from Dovecot with a master user, when the test network's Dovecot
-// serves IMAP and names one: IMAPIO_TEST_DOVECOT_IMAP_PORT,
-// IMAPIO_TEST_DOVECOT_MASTER as user:password, and IMAPIO_TEST_IMPORT_USER,
+// serves IMAP and names one: EIGENPOST_TEST_DOVECOT_IMAP_PORT,
+// EIGENPOST_TEST_DOVECOT_MASTER as user:password, and EIGENPOST_TEST_IMPORT_USER,
 // a mailbox no other test delivers to, since the copy is checked against
 // the source's counts while other packages' tests run.
 func TestImport_DovecotToMox_Integration(t *testing.T) {
-	host, port := os.Getenv("IMAPIO_TEST_SIEVE_HOST"), os.Getenv("IMAPIO_TEST_DOVECOT_IMAP_PORT")
-	user, password, ok := cutEnv("IMAPIO_TEST_DOVECOT_MASTER")
-	source := os.Getenv("IMAPIO_TEST_IMPORT_USER")
+	host, port := os.Getenv("EIGENPOST_TEST_SIEVE_HOST"), os.Getenv("EIGENPOST_TEST_DOVECOT_IMAP_PORT")
+	user, password, ok := cutEnv("EIGENPOST_TEST_DOVECOT_MASTER")
+	source := os.Getenv("EIGENPOST_TEST_IMPORT_USER")
 	if host == "" || port == "" || !ok || source == "" {
-		t.Skip("IMAPIO_TEST_SIEVE_HOST, IMAPIO_TEST_DOVECOT_IMAP_PORT, IMAPIO_TEST_DOVECOT_MASTER and IMAPIO_TEST_IMPORT_USER not set")
+		t.Skip("EIGENPOST_TEST_SIEVE_HOST, EIGENPOST_TEST_DOVECOT_IMAP_PORT, EIGENPOST_TEST_DOVECOT_MASTER and EIGENPOST_TEST_IMPORT_USER not set")
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sievePort := 0
-	if p := os.Getenv("IMAPIO_TEST_SIEVE_PORT"); p != "" {
+	if p := os.Getenv("EIGENPOST_TEST_SIEVE_PORT"); p != "" {
 		if sievePort, err = strconv.Atoi(p); err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +87,7 @@ func TestImport_DovecotToMox_Integration(t *testing.T) {
 		t.Run(form, func(t *testing.T) {
 			runImport(t, integrationSource{
 				endpoint: Endpoint{Host: host, Port: n, TLS: "none"},
-				address:  address, password: os.Getenv("IMAPIO_TEST_SIEVE_PASS"),
+				address:  address, password: os.Getenv("EIGENPOST_TEST_SIEVE_PASS"),
 				login:     Login{Kind: KindMaster, User: user, Password: password, Form: form, Mailboxes: []string{address}},
 				sievePort: sievePort,
 			})
@@ -107,9 +107,9 @@ func cutEnv(name string) (string, string, bool) {
 
 func runImport(t *testing.T, src integrationSource) {
 	server := moxtest.Real(t)
-	url := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	url := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if url == "" {
-		t.Skip("IMAPIO_TEST_DATABASE_URL not set")
+		t.Skip("EIGENPOST_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, url)
@@ -161,7 +161,7 @@ func runImport(t *testing.T, src integrationSource) {
 
 	store := &Postgres{Pool: pool, Keyring: secretstest.Keyring(t)}
 	im := &Importer{Store: store, Bundled: admin, Target: Endpoint{Host: server.Host, Port: server.IMAPPort, TLS: "none"}}
-	if port := os.Getenv("IMAPIO_TEST_MOX_SIEVE_PORT"); port != "" {
+	if port := os.Getenv("EIGENPOST_TEST_MOX_SIEVE_PORT"); port != "" {
 		n, err := strconv.Atoi(port)
 		if err != nil {
 			t.Fatal(err)
@@ -375,7 +375,7 @@ func seedScripts(t *testing.T, src integrationSource, moxHost string) *seededScr
 		t.Fatal(err)
 	}
 
-	if port := os.Getenv("IMAPIO_TEST_MOX_SIEVE_PORT"); port != "" {
+	if port := os.Getenv("EIGENPOST_TEST_MOX_SIEVE_PORT"); port != "" {
 		n, err := strconv.Atoi(port)
 		if err != nil {
 			t.Fatal(err)

@@ -1,6 +1,6 @@
 /**
  * A domain's Import mail page: copies the domain's mailboxes from another IMAP server into the one
- * Imapio runs. An import starts from a wizard: the old server, asked on Next what it is (Stalwart,
+ * Eigenpost runs. An import starts from a wizard: the old server, asked on Next what it is (Stalwart,
  * Dovecot) and whether it has filters and contacts; how to sign in there, as its administrator or with
  * each mailbox's own password, asking the server type only when it couldn't be told; the mailboxes; the
  * contacts and filters (optional, filled from what was found); then a review and Start. The wizard opens
@@ -14,17 +14,17 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ChevronRightIcon, ImportIcon, LoaderCircleIcon, PlusIcon, XIcon } from 'lucide-react'
-import { ApiError, listImports, probeImport, startImport, stopImport } from '@imapio/api'
-import type { ImportForm, ImportJob, ImportJobState, ImportMailbox, ImportMailboxState, ImportProbe, ImportRequest, ServerEndpoint } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@imapio/ui/components/collapsible'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Textarea } from '@imapio/ui/components/textarea'
-import { Unavailable, UnavailableIf } from '@imapio/ui/components/unavailable'
-import { useNotify } from '@imapio/ui/lib/notify'
-import { cn } from '@imapio/ui/lib/utils'
+import { ApiError, listImports, probeImport, startImport, stopImport } from '@eigenpost/api'
+import type { ImportForm, ImportJob, ImportJobState, ImportMailbox, ImportMailboxState, ImportProbe, ImportRequest, ServerEndpoint } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@eigenpost/ui/components/collapsible'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Textarea } from '@eigenpost/ui/components/textarea'
+import { Unavailable, UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { useNotify } from '@eigenpost/ui/lib/notify'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, Facts, Page, PageHeader, SectionHeading, Segmented, StatusBadge, Time, type StatusTone } from '@/sections/admin-shared'
 import { DataCell, DataRow, DataTable, RefreshButton } from '@/data-table'
 import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
@@ -117,7 +117,7 @@ interface Remembered {
   contacts: string
 }
 
-const REMEMBERED_KEY = 'imapio-admin-import:'
+export const REMEMBERED_KEY = 'imapio-admin-import:' // Stored name, kept from before the rename.
 
 function recall(domain: string): Remembered | undefined {
   try {

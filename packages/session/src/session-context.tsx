@@ -5,7 +5,7 @@
  * transitions (`unauthenticated -> two-factor-pending`, `-> authenticated`, `authenticated ->
  * unauthenticated`, etc.).
  *
- * It also keeps the API client's (`@imapio/api`) access-token store in step with this state: it calls
+ * It also keeps the API client's (`@eigenpost/api`) access-token store in step with this state: it calls
  * `setAccessToken` on every bootstrap answer and on `setUnauthenticated`, and registers with
  * `setSessionRefreshHandlers` so a silent refresh-on-401 inside the client updates this state too.
  *
@@ -13,7 +13,7 @@
  * `hooks`.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ApiError, getSession, setAccessToken, setSessionRefreshHandlers } from '@imapio/api'
+import { ApiError, getSession, setAccessToken, setSessionRefreshHandlers } from '@eigenpost/api'
 import { clearSignedInBrand } from './brand'
 import { SessionContext, type SessionContextValue, type SessionHooks, type SessionState } from './session-state'
 
@@ -107,7 +107,7 @@ export function SessionProvider({ children, hooks }: { children: ReactNode; hook
         }
         // Any other failure (5xx) says nothing about the session: protected content stays
         // closed, but the person is offered a retry instead of being sent to sign in. An app
-        // already open on its local copy stays so: the network is back but Imapio isn't yet.
+        // already open on its local copy stays so: the network is back but Eigenpost isn't yet.
         setSession((previous) =>
           previous.status === 'authenticated' && previous.offline === true
             ? previous

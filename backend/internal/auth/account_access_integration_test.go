@@ -8,10 +8,10 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/discovery"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/stalwarttest"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/stalwarttest"
 )
 
 // The whole path on a real server: the current password checked over IMAP, the
@@ -66,7 +66,7 @@ func TestChangePassword_Integration(t *testing.T) {
 	}
 }
 
-// A reset uses only the password Imapio keeps, and the mail server's
+// A reset uses only the password Eigenpost keeps, and the mail server's
 // administrator gets no link however their recovery address is set.
 func TestReset_Integration(t *testing.T) {
 	server := stalwarttest.Start(t)

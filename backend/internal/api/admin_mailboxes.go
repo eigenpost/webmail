@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // mailboxJSON is one mailbox as the contract shows it.

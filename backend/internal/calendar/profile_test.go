@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/calendar/caldavtest"
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar/caldavtest"
 )
 
 // plistValue is a property list value as the test reads it: a string, an int, a bool, a
@@ -142,6 +142,15 @@ func TestAppleProfile(t *testing.T) {
 	if top["PayloadType"] != "Configuration" || top["PayloadVersion"] != 1 {
 		t.Errorf("profile = %v", top)
 	}
+	// The identifiers are stored names kept from before the rename: a phone replaces an
+	// installed profile only when they match.
+	if top["PayloadIdentifier"] != "imapio.calendar.acc1" || p["PayloadIdentifier"] != "imapio.calendar.acc1.caldav" {
+		t.Errorf("identifiers %q and %q, want imapio.calendar.acc1 and imapio.calendar.acc1.caldav", top["PayloadIdentifier"], p["PayloadIdentifier"])
+	}
+	// The UUIDs come from a stored seed too, so a reinstalled profile replaces the old one.
+	if top["PayloadUUID"] != "F711CC3A-BE8A-5442-B84A-DEB05FAF89EE" {
+		t.Errorf("profile UUID %q changed", top["PayloadUUID"])
+	}
 	uuid := strings.ToUpper(p["PayloadUUID"].(string))
 	if len(uuid) != 36 || uuid == top["PayloadUUID"] {
 		t.Errorf("payload UUID %q, profile UUID %q", uuid, top["PayloadUUID"])
@@ -222,7 +231,7 @@ func TestAppleProfilePhoneURL(t *testing.T) {
 		}
 	}
 
-	// Without a phone address, phones get the address Imapio uses.
+	// Without a phone address, phones get the address Eigenpost uses.
 	plain, err := svc.Open(context.Background(), account(srv.Endpoint()))
 	if err != nil {
 		t.Fatal(err)

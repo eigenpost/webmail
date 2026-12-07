@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // AssistantPeople is the part of auth.Service the assistant routes use: the

@@ -2,7 +2,7 @@
 
 package main
 
-// Key rotation against a real PostgreSQL named by IMAPIO_TEST_DATABASE_URL.
+// Key rotation against a real PostgreSQL named by EIGENPOST_TEST_DATABASE_URL.
 // Each test gets a schema of its own with the migrations applied, because
 // rotate and retire read whole tables and other packages' tests share the
 // database at the same time.
@@ -22,14 +22,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/importer"
-	"github.com/imapio/webmail/backend/internal/provider"
-	"github.com/imapio/webmail/backend/internal/push"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
-	"github.com/imapio/webmail/backend/internal/settings"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/importer"
+	"github.com/eigenpost/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/push"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/settings"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -37,9 +37,9 @@ import (
 // keysDatabase is a pool on a fresh, migrated schema, dropped afterwards.
 func keysDatabase(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to a PostgreSQL to run the key rotation tests")
+		t.Skip("set EIGENPOST_TEST_DATABASE_URL to a PostgreSQL to run the key rotation tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -189,7 +189,7 @@ func storeLegacyData(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring,
 const calendarLinkID = "7f2a3c1e-5b6d-4e8f-9a0b-1c2d3e4f5a6b"
 
 // initKeyset runs `keys init` for master into a temporary file and points
-// IMAPIO_KEYSET_FILE at it.
+// EIGENPOST_KEYSET_FILE at it.
 func initKeyset(t *testing.T) (path string, master []byte, ids map[string]string) {
 	t.Helper()
 	master = withMasterKey(t)
@@ -310,13 +310,13 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 // greenmail is the test IMAP server's login, when the suite has one.
 func greenmail(t *testing.T) (host string, port int, user, pass string) {
 	t.Helper()
-	host, user, pass = os.Getenv("IMAPIO_TEST_IMAP_HOST"), os.Getenv("IMAPIO_TEST_IMAP_USER"), os.Getenv("IMAPIO_TEST_IMAP_PASS")
+	host, user, pass = os.Getenv("EIGENPOST_TEST_IMAP_HOST"), os.Getenv("EIGENPOST_TEST_IMAP_USER"), os.Getenv("EIGENPOST_TEST_IMAP_PASS")
 	if host == "" {
 		return "", 0, "", ""
 	}
-	port, err := strconv.Atoi(os.Getenv("IMAPIO_TEST_IMAP_PORT"))
+	port, err := strconv.Atoi(os.Getenv("EIGENPOST_TEST_IMAP_PORT"))
 	if err != nil {
-		t.Fatalf("IMAPIO_TEST_IMAP_PORT: %v", err)
+		t.Fatalf("EIGENPOST_TEST_IMAP_PORT: %v", err)
 	}
 	return host, port, user, pass
 }
@@ -345,7 +345,7 @@ func TestKeys_Integration_RotateThenRetireRaw(t *testing.T) {
 	if imapHost != "" {
 		connectAccount(t, pool, keyring, d, "the password stored before the keyset")
 	} else {
-		t.Log("IMAPIO_TEST_IMAP_HOST not set: the connect checks are skipped")
+		t.Log("EIGENPOST_TEST_IMAP_HOST not set: the connect checks are skipped")
 	}
 	report, err := rotate(t, ctx, pool, keyring, rotateBatch, nil)
 	if err != nil {

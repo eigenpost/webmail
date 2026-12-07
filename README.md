@@ -1,15 +1,15 @@
-# Imapio webmail
+# Eigenpost webmail
 
 A self-hosted webmail for the mail accounts people already have, on any IMAP server. One install serves
 several domains, each with its own name, logo and colours. AI assistants can read your mail and draft
-replies; you send. Free software under the AGPL.
+replies; you send. Free software under the AGPL. Formerly Imapio.
 
 <p>
   <img src="docs/images/desktop-light.png" alt="The inbox with a conversation open, light theme" width="100%">
 </p>
 
-**[imapio.github.io](https://imapio.github.io)** · [Documentation](https://imapio.github.io/docs/) ·
-[Install](https://imapio.github.io/docs/hosting/install/) · [User's guide](https://imapio.github.io/docs/guide/)
+**[eigenpost.github.io](https://eigenpost.github.io)** · [Documentation](https://eigenpost.github.io/docs/) ·
+[Install](https://eigenpost.github.io/docs/hosting/install/) · [User's guide](https://eigenpost.github.io/docs/guide/)
 
 ## Develop
 

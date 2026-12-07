@@ -24,7 +24,7 @@
  * own cursor comes first. A different UIDVALIDITY in that page drops the cached rows and
  * whatever was selected among them.
  */
-import type { BulkTarget, ConversationRow, MessageRef, MessageSummary } from '@imapio/api/types'
+import type { BulkTarget, ConversationRow, MessageRef, MessageSummary } from '@eigenpost/api/types'
 import type { AfterMove } from '@/lib/preferences'
 import type { MessageSelection } from './types'
 import { MUTED, hasKeyword, withoutKeywords } from '@/lib/keywords'

@@ -3,7 +3,7 @@
  * (`YYYY-MM-DD`), as a person reads them on their own clock; timed events arrive in UTC and all-day
  * ones as days with an exclusive end (docs/api/calendar.md).
  */
-import type { CalendarEvent } from '@imapio/api/types'
+import type { CalendarEvent } from '@eigenpost/api/types'
 
 /** A local calendar day, `YYYY-MM-DD`. */
 export type DayKey = string

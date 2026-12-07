@@ -23,14 +23,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/api"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/pool"
-	"github.com/imapio/webmail/backend/internal/live"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/api"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/pool"
+	"github.com/eigenpost/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
-// provider is one real mail account, read from IMAPIO_PROVIDER_<NAME>_*
+// provider is one real mail account, read from EIGENPOST_PROVIDER_<NAME>_*
 // (see backend/providers.env.example).
 type provider struct {
 	name    string
@@ -50,7 +50,7 @@ type provider struct {
 
 func loadProviders(t *testing.T) []provider {
 	t.Helper()
-	names := os.Getenv("IMAPIO_PROVIDERS")
+	names := os.Getenv("EIGENPOST_PROVIDERS")
 	if names == "" {
 		names = "GMAIL,STALWART"
 	}
@@ -59,20 +59,20 @@ func loadProviders(t *testing.T) []provider {
 	for _, name := range strings.Split(names, ",") {
 		name = strings.ToUpper(strings.TrimSpace(name))
 		env := func(key, fallback string) string {
-			if v := os.Getenv("IMAPIO_PROVIDER_" + name + "_" + key); v != "" {
+			if v := os.Getenv("EIGENPOST_PROVIDER_" + name + "_" + key); v != "" {
 				return v
 			}
 			return fallback
 		}
 		host := env("IMAP_HOST", "")
 		if host == "" {
-			t.Logf("provider %s: IMAPIO_PROVIDER_%s_IMAP_HOST not set, skipping", name, name)
+			t.Logf("provider %s: EIGENPOST_PROVIDER_%s_IMAP_HOST not set, skipping", name, name)
 			continue
 		}
 
 		user, pass := env("USER", ""), env("PASS", "")
 		if user == "" || pass == "" {
-			t.Fatalf("provider %s: IMAPIO_PROVIDER_%s_USER and _PASS are required", name, name)
+			t.Fatalf("provider %s: EIGENPOST_PROVIDER_%s_USER and _PASS are required", name, name)
 		}
 		address := env("ADDRESS", user)
 
@@ -95,7 +95,7 @@ func loadProviders(t *testing.T) []provider {
 				Secret:    env("SMTP_PASS", pass),
 			},
 			address:               address,
-			bcc:                   env("BCC", plusAddress(address, "imapio-bcc")),
+			bcc:                   env("BCC", plusAddress(address, "eigenpost-bcc")),
 			expectServerFilesSent: env("EXPECT_SERVER_FILES_SENT", "false") == "true",
 			checkInbox:            env("CHECK_INBOX", "true") == "true",
 		})
@@ -161,7 +161,7 @@ type harness struct {
 	recipient provider // whose mailbox receives test sends; p itself when only one provider is configured
 	srv       *httptest.Server
 	// pool lends the handlers' sessions, as in cmd/server; nil with
-	// IMAPIO_IMAP_POOL=off (one connection per request).
+	// EIGENPOST_IMAP_POOL=off (one connection per request).
 	pool     *pool.Pool
 	observer *imap.Session
 	runTag   string
@@ -201,7 +201,7 @@ func newHarness(t *testing.T, p, recipient provider) *harness {
 	}
 	resolveSMTP := func(context.Context, string) (smtp.SMTPConfig, error) {
 		if p.smtp.Host == "" {
-			return smtp.SMTPConfig{}, fmt.Errorf("IMAPIO_PROVIDER_%s_SMTP_HOST not set", strings.ToUpper(p.name))
+			return smtp.SMTPConfig{}, fmt.Errorf("EIGENPOST_PROVIDER_%s_SMTP_HOST not set", strings.ToUpper(p.name))
 		}
 		return p.smtp, nil
 	}
@@ -243,7 +243,7 @@ func newHarness(t *testing.T, p, recipient provider) *harness {
 
 	var b [4]byte
 	_, _ = rand.Read(b[:])
-	h := &harness{p: p, recipient: recipient, srv: srv, pool: imapPool, observer: observer, runTag: "imapio-provider-test-" + hex.EncodeToString(b[:]), ctx: ctx}
+	h := &harness{p: p, recipient: recipient, srv: srv, pool: imapPool, observer: observer, runTag: "eigenpost-provider-test-" + hex.EncodeToString(b[:]), ctx: ctx}
 	t.Logf("run tag %s", h.runTag)
 	t.Cleanup(func() { h.cleanup(t) })
 	return h
@@ -434,7 +434,7 @@ func (h *harness) testSentMailDetection(t *testing.T) {
 		t.Fatalf("ServerFilesSentMail: %v", err)
 	}
 	if got != h.p.expectServerFilesSent {
-		t.Fatalf("ServerFilesSentMail = %v, want %v (IMAPIO_PROVIDER_%s_EXPECT_SERVER_FILES_SENT)", got, h.p.expectServerFilesSent, strings.ToUpper(h.p.name))
+		t.Fatalf("ServerFilesSentMail = %v, want %v (EIGENPOST_PROVIDER_%s_EXPECT_SERVER_FILES_SENT)", got, h.p.expectServerFilesSent, strings.ToUpper(h.p.name))
 	}
 }
 
@@ -557,7 +557,7 @@ func (h *harness) testConcurrentAutosave(t *testing.T) {
 }
 
 // testSendResumedDraft: send a saved draft with a Bcc. The draft goes away,
-// Sent holds exactly one copy (whether Imapio or the provider files it), and
+// Sent holds exactly one copy (whether Eigenpost or the provider files it), and
 // no delivered copy exposes the Bcc.
 func (h *harness) testSendResumedDraft(t *testing.T) {
 	if h.p.smtp.Host == "" {
@@ -597,7 +597,7 @@ func (h *harness) testSendResumedDraft(t *testing.T) {
 	h.expectCount(t, sentFolder, subject, 1)
 	if wantCopy == "saved" {
 		if raw := h.rawMessage(t, sentFolder, copies[0].UID); !strings.Contains(raw, "Bcc: <"+h.p.bcc+">") {
-			t.Errorf("Imapio's Sent copy is missing the Bcc header")
+			t.Errorf("Eigenpost's Sent copy is missing the Bcc header")
 		}
 	}
 
@@ -632,8 +632,8 @@ func (h *harness) draftBody(subject string) map[string]any {
 		"to":       []string{h.p.address},
 		"bcc":      []string{h.p.bcc},
 		"subject":  subject,
-		"textBody": "Imapio provider test. Safe to delete.",
-		"htmlBody": "<p>Imapio provider test. Safe to delete.</p>",
+		"textBody": "Eigenpost provider test. Safe to delete.",
+		"htmlBody": "<p>Eigenpost provider test. Safe to delete.</p>",
 		"attachments": []map[string]string{{
 			"filename": "notes.txt", "mimeType": "text/plain",
 			"contentBase64": base64.StdEncoding.EncodeToString([]byte("attached notes")),
@@ -683,7 +683,7 @@ func (h *harness) rawMessage(t *testing.T, folder string, uid uint32) string {
 
 // find returns the messages in folder whose subject contains subject.
 //
-// Each call uses a fresh IMAP session, like every Imapio request does: a
+// Each call uses a fresh IMAP session, like every Eigenpost request does: a
 // long-lived session may keep a stale view of a folder other sessions just
 // wrote to (seen live on Stalwart). It uses search, which is fast on large
 // real mailboxes, and falls back to listing the newest 100 messages when
@@ -927,10 +927,10 @@ func (h *harness) testFreshAfterOutsideChange(t *testing.T) {
 	list() // the pooled session now has Drafts selected
 
 	subject := h.runTag + " outside"
-	messageID := strings.TrimPrefix(h.runTag, "imapio-provider-test-") + ".outside@imapio.test"
+	messageID := strings.TrimPrefix(h.runTag, "eigenpost-provider-test-") + ".outside@eigenpost.test"
 	raw := "From: <" + h.p.address + ">\r\nTo: <" + h.p.address + ">\r\nSubject: " + subject +
 		"\r\nMessage-Id: <" + messageID + ">\r\nDate: " + time.Now().Format(time.RFC1123Z) +
-		"\r\nContent-Type: text/plain\r\n\r\nImapio provider test. Safe to delete.\r\n"
+		"\r\nContent-Type: text/plain\r\n\r\nEigenpost provider test. Safe to delete.\r\n"
 	_, uid, err := h.observer.SaveDraft(h.ctx, []byte(raw), messageID)
 	if err != nil {
 		t.Fatalf("save draft through the observer: %v", err)
@@ -1143,7 +1143,7 @@ func (h *harness) testLiveNewMail(t *testing.T) {
 		From:     h.recipient.address,
 		To:       []string{h.p.address},
 		Subject:  subject,
-		TextBody: "Imapio provider test. Safe to delete.",
+		TextBody: "Eigenpost provider test. Safe to delete.",
 	}); err != nil {
 		t.Fatalf("send from %s: %v", h.recipient.name, err)
 	}
@@ -1188,10 +1188,10 @@ func (h *harness) saveOutsideDraft(t *testing.T, label string) (string, uint32) 
 	if err != nil {
 		t.Fatalf("resolve Drafts: %v", err)
 	}
-	messageID := strings.TrimPrefix(h.runTag, "imapio-provider-test-") + "." + strings.ReplaceAll(label, " ", "-") + "@imapio.test"
+	messageID := strings.TrimPrefix(h.runTag, "eigenpost-provider-test-") + "." + strings.ReplaceAll(label, " ", "-") + "@eigenpost.test"
 	raw := "From: <" + h.p.address + ">\r\nSubject: " + h.runTag + " " + label +
 		"\r\nMessage-Id: <" + messageID + ">\r\nDate: " + time.Now().Format(time.RFC1123Z) +
-		"\r\nContent-Type: text/plain\r\n\r\nImapio provider test. Safe to delete.\r\n"
+		"\r\nContent-Type: text/plain\r\n\r\nEigenpost provider test. Safe to delete.\r\n"
 	_, uid, err := h.observer.SaveDraft(h.ctx, []byte(raw), messageID)
 	if err != nil {
 		t.Fatalf("save draft through the observer: %v", err)

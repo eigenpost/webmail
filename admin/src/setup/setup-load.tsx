@@ -1,7 +1,7 @@
 /** What the steps after the first administrator share: the settings as loaded, and its loading and failed states. */
-import { Button } from '@imapio/ui/components/button'
-import { Notice } from '@imapio/ui/components/notice'
-import { Skeleton } from '@imapio/ui/components/skeleton'
+import { Button } from '@eigenpost/ui/components/button'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { setupErrorText } from '@/setup/setup-errors'
 import { useT } from '@/i18n'
 

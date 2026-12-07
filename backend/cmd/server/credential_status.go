@@ -8,15 +8,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // errStoredPasswordRefused answers a request for an account whose stored
 // password the mail server refused: it isn't tried again until a new one is
 // stored, since a server that bans an address after repeated failures would
-// otherwise ban Imapio's own.
+// otherwise ban Eigenpost's own.
 var errStoredPasswordRefused = &imap.ErrReauthRequired{Err: errors.New("the mail server refused the stored password; waiting for a new one")}
 
 // credentialStatuses keeps each Mail Account's credential status in step

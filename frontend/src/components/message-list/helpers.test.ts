@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/lib/api'
-import type { Folder, ScheduledItem } from '@imapio/api/types'
+import type { Folder, ScheduledItem } from '@eigenpost/api/types'
 import { describeActionError, isComposeOnlyFolder, orderBySendAt } from './helpers'
 
 describe('describeActionError', () => {

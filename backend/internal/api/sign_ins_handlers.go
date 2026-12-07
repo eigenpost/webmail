@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // SignInsRoutes are the person's own sign-in history and the way to sign

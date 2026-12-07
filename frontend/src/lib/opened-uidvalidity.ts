@@ -5,7 +5,7 @@
  * capped, oldest dropped first.
  */
 
-const OPENED_KEY = 'imapio-opened-uidvalidity'
+export const OPENED_KEY = 'imapio-opened-uidvalidity' // Stored name, kept from before the rename.
 const OPENED_MAX = 100
 
 function openedKey(accountId: string, folder: string, uid: number): string {

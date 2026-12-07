@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
 )
 
 // memorySettings is Settings in memory.
@@ -135,10 +135,10 @@ func newStoreFixture(t *testing.T, yaml string) *storeFixture {
 	if err := os.WriteFile(filepath.Join(dir, "secret"), []byte("file-secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "imapio.yaml"), []byte(yaml), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "eigenpost.yaml"), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	file, err := config.Load(filepath.Join(dir, "imapio.yaml"))
+	file, err := config.Load(filepath.Join(dir, "eigenpost.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

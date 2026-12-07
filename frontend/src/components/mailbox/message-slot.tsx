@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { useTileMotion } from '@/hooks/use-tile-motion'
 import { whileDragging } from '@/lib/drag-cancel'
 import type { Rect } from '@/lib/tiling'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import type { TileCarry, TileOwner } from './tiles'
 
 /** A tile this close to the reading area's top is along it: its bar lines up with the list's. */

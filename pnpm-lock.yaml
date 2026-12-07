@@ -11,16 +11,16 @@ importers:
       '@base-ui/react':
         specifier: ^1.6.0
         version: 1.6.0(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@imapio/api':
+      '@eigenpost/api':
         specifier: workspace:*
         version: link:../packages/api
-      '@imapio/i18n':
+      '@eigenpost/i18n':
         specifier: workspace:*
         version: link:../packages/i18n
-      '@imapio/session':
+      '@eigenpost/session':
         specifier: workspace:*
         version: link:../packages/session
-      '@imapio/ui':
+      '@eigenpost/ui':
         specifier: workspace:*
         version: link:../packages/ui
       '@tailwindcss/vite':
@@ -84,16 +84,16 @@ importers:
       '@base-ui/react':
         specifier: ^1.6.0
         version: 1.6.0(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@imapio/api':
+      '@eigenpost/api':
         specifier: workspace:*
         version: link:../packages/api
-      '@imapio/i18n':
+      '@eigenpost/i18n':
         specifier: workspace:*
         version: link:../packages/i18n
-      '@imapio/session':
+      '@eigenpost/session':
         specifier: workspace:*
         version: link:../packages/session
-      '@imapio/ui':
+      '@eigenpost/ui':
         specifier: workspace:*
         version: link:../packages/ui
       '@tailwindcss/vite':
@@ -178,7 +178,7 @@ importers:
 
   packages/api:
     dependencies:
-      '@imapio/i18n':
+      '@eigenpost/i18n':
         specifier: workspace:*
         version: link:../i18n
     devDependencies:
@@ -225,13 +225,13 @@ importers:
 
   packages/session:
     dependencies:
-      '@imapio/api':
+      '@eigenpost/api':
         specifier: workspace:*
         version: link:../api
-      '@imapio/i18n':
+      '@eigenpost/i18n':
         specifier: workspace:*
         version: link:../i18n
-      '@imapio/ui':
+      '@eigenpost/ui':
         specifier: workspace:*
         version: link:../ui
       lucide-react:
@@ -280,12 +280,12 @@ importers:
       '@base-ui/react':
         specifier: ^1.6.0
         version: 1.6.0(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@eigenpost/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@fontsource-variable/geist':
         specifier: ^5.3.0
         version: 5.3.0
-      '@imapio/i18n':
-        specifier: workspace:*
-        version: link:../i18n
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1

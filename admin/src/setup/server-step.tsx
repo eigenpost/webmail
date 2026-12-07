@@ -1,17 +1,17 @@
 /**
- * Which mail server Imapio works with. The one Imapio installed is found on its own and taken with
+ * Which mail server Eigenpost works with. The one Eigenpost installed is found on its own and taken with
  * one click. Otherwise an existing server, found from its mail domain as the webmail finds servers,
  * or by its IMAP and SMTP addresses; either way it is reached before setup goes on, and the one that
  * can't be reached is named.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { CircleCheckIcon, ServerIcon } from 'lucide-react'
-import { ApiError, setupServer } from '@imapio/api'
-import type { MailServerPart, SetupServerRequest, SetupServerResult, ServerEndpoint } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
+import { ApiError, setupServer } from '@eigenpost/api'
+import type { MailServerPart, SetupServerRequest, SetupServerResult, ServerEndpoint } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
 import { Segmented, StatusBadge } from '@/sections/admin-shared'
 import { EndpointFields, EndpointText } from '@/server-fields'
 import { PART_NAME, emptyEndpoint, endpointComplete } from '@/server-endpoint'

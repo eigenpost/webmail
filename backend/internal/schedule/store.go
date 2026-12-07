@@ -35,7 +35,7 @@ const (
 	FailureAuth Failure = "auth"
 	// FailureUnreachable: the server stayed unreachable for too long.
 	FailureUnreachable Failure = "unreachable"
-	// FailureUncertain: Imapio stopped mid-send, so the message may have
+	// FailureUncertain: Eigenpost stopped mid-send, so the message may have
 	// gone out. It is never retried by itself.
 	FailureUncertain Failure = "uncertain"
 )

@@ -8,17 +8,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/push"
-	"github.com/imapio/webmail/backend/internal/secrets"
-	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/push"
+	"github.com/eigenpost/webmail/backend/internal/secrets"
+	"github.com/eigenpost/webmail/backend/internal/secrets/secretstest"
 )
 
-// withMasterKey sets IMAPIO_MASTER_KEY to a fresh test-only key and returns it.
+// withMasterKey sets EIGENPOST_MASTER_KEY to a fresh test-only key and returns it.
 func withMasterKey(t *testing.T) []byte {
 	t.Helper()
 	master := secretstest.MasterKey(t)
-	t.Setenv("IMAPIO_MASTER_KEY", base64.StdEncoding.EncodeToString(master))
+	t.Setenv("EIGENPOST_MASTER_KEY", base64.StdEncoding.EncodeToString(master))
 	return master
 }
 
@@ -83,7 +83,7 @@ func TestKeysInit(t *testing.T) {
 }
 
 func TestKeysInitNeedsMasterKey(t *testing.T) {
-	t.Setenv("IMAPIO_MASTER_KEY", "")
+	t.Setenv("EIGENPOST_MASTER_KEY", "")
 	path := filepath.Join(t.TempDir(), "keyset.json")
 	var stdout, stderr bytes.Buffer
 	if code := runKeysCommand([]string{"init", "--out", path}, &stdout, &stderr); code != 1 {

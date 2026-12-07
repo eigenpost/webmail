@@ -1,12 +1,12 @@
 /**
  * The local mail cache's database: one IndexedDB database
- * per Imapio user, deleted whole on sign-out. The cache is disposable, so all access goes
+ * per Eigenpost user, deleted whole on sign-out. The cache is disposable, so all access goes
  * through `withCache`: without IndexedDB, without a user, with keeping turned off on this
  * device, or on any failure, the caller gets its fallback (a miss or a no-op), and the
  * failure is logged once.
  */
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { AccountListItem, ConversationResponse, FoldersResponse, MessageStructure } from '@imapio/api/types'
+import type { AccountListItem, ConversationResponse, FoldersResponse, MessageStructure } from '@eigenpost/api/types'
 import type { ListRow } from '@/components/message-list/list-state'
 
 /** The two kinds of first page a folder has. */
@@ -84,10 +84,10 @@ export interface CacheSchema extends DBSchema {
 
 export type CacheDatabase = IDBPDatabase<CacheSchema>
 
-const DATABASE_PREFIX = 'imapio-cache-'
+export const DATABASE_PREFIX = 'imapio-cache-' // Stored name, kept from before the rename.
 const DATABASE_VERSION = 2
 /** Per device, not a synced preference: a shared computer's choice stays on that computer. */
-const KEEP_MAIL_KEY = 'imapio.keepMail'
+const KEEP_MAIL_KEY = 'imapio.keepMail' // Stored name, kept from before the rename.
 /** A read slower than this counts as a miss, so a stuck database can't hold up mail. */
 const READ_TIMEOUT_MS = 1000
 /** Sign-out waits this long at most for the wipe before showing the sign-in screen. */

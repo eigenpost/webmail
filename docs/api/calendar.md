@@ -1,6 +1,6 @@
 # Calendar
 
-The person's calendars, kept on each account's own mail server over CalDAV. Imapio stores nothing about events: every
+The person's calendars, kept on each account's own mail server over CalDAV. Eigenpost stores nothing about events: every
 route is a live CalDAV operation. Every route needs the access token and acts only on the caller's own accounts
 ([account ownership](README.md#account-ownership)).
 
@@ -24,7 +24,7 @@ Which CalDAV server an account uses is found as described in
 - `sync` is what a phone's calendar app needs: the address a phone reaches the calendars at, and the account's
   sign-in name. The password is the mail password. For the bundled server it is `https://`, the bundled IMAP
   host, then the path of its CalDAV listener (`http://mox:1080/dav/cal/` gives `https://mail.example.com/dav/cal/`):
-  mox serves CalDAV on its public HTTPS listener too, while Imapio itself uses the private one. Otherwise it is the
+  mox serves CalDAV on its public HTTPS listener too, while Eigenpost itself uses the private one. Otherwise it is the
   address discovery found or the operator file names. The Apple profile and the Android link use the same.
 - When the account has no calendar server: `200 {"available": false, "reason": "no_calendar_server"}`. Also:
   - `reason: "calendar_access_needed"`: a Google account that hasn't allowed calendar access
@@ -115,7 +115,7 @@ kinds; the preferences `calendarDefault:<id>` and `calendarHidden:<id>` take any
 ## Phone setup
 
 One way in for every phone: a setup link, shown as a QR code to scan and opened directly by "Download" on the
-device itself. The phone needn't be signed in to Imapio, so the link carries its own short-lived proof.
+device itself. The phone needn't be signed in to Eigenpost, so the link carries its own short-lived proof.
 
 - `POST /api/v1/accounts/{accountID}/calendar/phone-link` → `200 {"url": "https://mail.example.com/calendar-setup/<token>",
   "expiresAt": "…"}`. The token is the account and the user sealed with an expiry 15 minutes ahead; nothing is
@@ -150,7 +150,7 @@ Setting up by hand uses `sync`: the address, the user name, and the mail passwor
 
 ## Linked calendar accounts
 
-A calendar account without mail (iCloud with an app password, Fastmail, Nextcloud…), kept per Imapio user with its
+A calendar account without mail (iCloud with an app password, Fastmail, Nextcloud…), kept per Eigenpost user with its
 password encrypted.
 
 - `GET /api/v1/calendar-links` → `200 {"links": [{"id": "…", "address": "alice@example.org", "url":
@@ -173,7 +173,7 @@ password encrypted.
 
 ## Subscriptions
 
-Calendar links to `.ics` feeds (holidays, a published team calendar), read-only, kept per Imapio user. Phones don't
+Calendar links to `.ics` feeds (holidays, a published team calendar), read-only, kept per Eigenpost user. Phones don't
 see them.
 
 - `GET /api/v1/calendar-subscriptions` → `200 {"subscriptions": [{"id": "…", "url": "https://example.org/h.ics",
@@ -265,7 +265,7 @@ calendar_read_only`; and the calendar errors above.
   so a 09:00 Paris meeting stays at 09:00 across the summer-time change.
 - `reminderMinutes` is minutes before `start` of the first display alarm, `null` without one.
 - `repeat` is `null`, `{"freq": "daily|weekly|monthly|yearly", "interval": n}` plus at most one of `"until"` (a
-  date, `YYYY-MM-DD`) or `"count"`, or `{"custom": true}` for a rule Imapio can't edit (several rules, `BYDAY` lists
+  date, `YYYY-MM-DD`) or `"count"`, or `{"custom": true}` for a rule Eigenpost can't edit (several rules, `BYDAY` lists
   other than the start's weekday, `BYSETPOS` and the like). A custom rule is kept as it is when the event is saved
   with `{"custom": true}`.
 - `attendees` is `[]` without any. `status` is `needs_action`, `accepted`, `tentative` or `declined`.
@@ -287,7 +287,7 @@ The body for create and change:
  "attendees": [{"address": "bob@example.org", "name": "Bob"}]}
 ```
 
-`start`, `end` and `allDay` follow the Event's rules. Attendees' `status` is ignored on input: Imapio keeps what the
+`start`, `end` and `allDay` follow the Event's rules. Attendees' `status` is ignored on input: Eigenpost keeps what the
 server holds and starts new attendees at `needs_action`.
 
 ### Create
@@ -336,7 +336,7 @@ with the Event.
 ## Invitations
 
 Invitations arrive and leave as mail (iMIP). A message carrying one gains `invitation` on its
-[structure](messages.md#structure); answering it is in [messages.md](messages.md#invitations). Invitations Imapio
+[structure](messages.md#structure); answering it is in [messages.md](messages.md#invitations). Invitations Eigenpost
 sends go through the account's normal send, so Sent keeps a copy.
 
 ## Test vectors: repeats expanded

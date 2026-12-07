@@ -1,19 +1,19 @@
 /**
  * The admin app's Sign-in providers page: the services people can sign in through on the service's own page
- * (OAuth), so Imapio never keeps their password. One row each, saying what mail it covers, with its set-up,
+ * (OAuth), so Eigenpost never keeps their password. One row each, saying what mail it covers, with its set-up,
  * change and removal. A provider this server doesn't offer shows, disabled, with why.
  * Who may sign in or be added is Accounts' question, not this page's.
  */
 import { useId } from 'react'
 import { useLocation } from 'react-router'
-import { listProviders } from '@imapio/api'
-import type { AdminProvider, SignInProvider } from '@imapio/api/types'
-import { Skeleton } from '@imapio/ui/components/skeleton'
+import { listProviders } from '@eigenpost/api'
+import type { AdminProvider, SignInProvider } from '@eigenpost/api/types'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { Building2Icon } from 'lucide-react'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { FRAME } from '@/frame'
 import { ProviderCard, ProviderUnavailable } from '@/sections/outside-accounts'
-import { SIGN_IN_PROVIDERS } from '@imapio/session/provider-sign-in'
+import { SIGN_IN_PROVIDERS } from '@eigenpost/session/provider-sign-in'
 import { SERVICE_NAME } from '@/access-rules'
 import { useAdminLoad } from '@/use-admin'
 import { useT } from '@/i18n'

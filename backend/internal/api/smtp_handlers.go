@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/schedule"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/schedule"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // SmtpConfigResolver maps an {accountID} to the smtp.SMTPConfig to send

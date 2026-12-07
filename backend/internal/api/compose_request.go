@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/compose"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/compose"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // maxComposeRequestBytes caps the JSON body of the send and draft endpoints:

@@ -5,9 +5,9 @@
  * menu instead.
  */
 import { PanelRightIcon } from 'lucide-react'
-import { Button } from '@imapio/ui/components/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@imapio/ui/components/tooltip'
-import { Unavailable } from '@imapio/ui/components/unavailable'
+import { Button } from '@eigenpost/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@eigenpost/ui/components/tooltip'
+import { Unavailable } from '@eigenpost/ui/components/unavailable'
 import { useContext } from 'react'
 import { CalendarContext, useSheet } from '@/context/calendar-context'
 import { useLayoutMode } from '@/hooks/use-layout-mode'

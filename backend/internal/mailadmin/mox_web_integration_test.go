@@ -10,7 +10,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 // asSaved is a configuration as mox read it back, ready to save again: its
@@ -27,7 +27,7 @@ func asSaved(t *testing.T, read json.RawMessage) map[string]json.RawMessage {
 	return conf
 }
 
-// The admin hosts against a real mox: it takes the handlers as Imapio writes
+// The admin hosts against a real mox: it takes the handlers as Eigenpost writes
 // them, keeps the whole-domain redirects, refuses a redirected host, and the
 // configuration goes back as it was when the test ends.
 func TestMoxAdminHosts_Real(t *testing.T) {

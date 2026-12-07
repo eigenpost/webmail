@@ -8,17 +8,17 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // What the dashboard checks before asking the bundled mail server, so a
-// mistake is answered in Imapio's words on the field it is in, and what it
+// mistake is answered in Eigenpost's words on the field it is in, and what it
 // says when the server refuses anyway. The server's refusals are about its
 // own parsing and configuration files, worded for its log, so they go to the
 // log and never to the screen.
 
 // refusedMessage is what the dashboard is told when the mail server refuses
-// a change Imapio let through.
+// a change Eigenpost let through.
 const refusedMessage = "The mail server refused the change."
 
 // writeMailServerRefusal answers a refusal from the mail server as

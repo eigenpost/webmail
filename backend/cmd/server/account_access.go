@@ -6,11 +6,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/settings"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/settings"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // adapters makes one adapter per mail server. A new kind of server is a new
@@ -83,16 +83,16 @@ func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *s
 }
 
 // mailAdminKey is the key invitations create mailboxes with, from
-// IMAPIO_MAIL_ADMIN_KEY or the file IMAPIO_MAIL_ADMIN_KEY_FILE names; "" for none.
+// EIGENPOST_MAIL_ADMIN_KEY or the file EIGENPOST_MAIL_ADMIN_KEY_FILE names; "" for none.
 func mailAdminKey() (string, error) {
-	if path := os.Getenv("IMAPIO_MAIL_ADMIN_KEY_FILE"); path != "" {
+	if path := os.Getenv("EIGENPOST_MAIL_ADMIN_KEY_FILE"); path != "" {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return "", err
 		}
 		return strings.TrimSpace(string(data)), nil
 	}
-	return os.Getenv("IMAPIO_MAIL_ADMIN_KEY"), nil
+	return os.Getenv("EIGENPOST_MAIL_ADMIN_KEY"), nil
 }
 
 // mailLook is what a brand changes in system mail.

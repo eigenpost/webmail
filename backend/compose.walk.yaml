@@ -1,22 +1,22 @@
-# A throwaway, never-set-up Imapio for walking first-run setup: its own empty database (imapio_walk on the
+# A throwaway, never-set-up Eigenpost for walking first-run setup: its own empty database (eigenpost_walk on the
 # dev Postgres) and its own data folder, the dev page servers and the dev mox. `make walk-setup` starts it
 # fresh at http://localhost:8081 and prints the setup code; `make walk-setup-down` removes it.
-name: imapio-walk
+name: eigenpost-walk
 
 services:
   walk:
-    image: imapio-go
+    image: eigenpost-go
     environment:
-      IMAPIO_ADDR: ":8080"
-      IMAPIO_DATABASE_URL: postgres://imapio:imapio@postgres:5432/imapio_walk?sslmode=disable
-      IMAPIO_DATA_DIR: /data
+      EIGENPOST_ADDR: ":8080"
+      EIGENPOST_DATABASE_URL: postgres://imapio:imapio@postgres:5432/eigenpost_walk?sslmode=disable
+      EIGENPOST_DATA_DIR: /data
       # Throwaway, like the dev stack's.
-      IMAPIO_MASTER_KEY: n5GnWrxpKgbQa+8Yr4ji9sCI3LucCFTRj2IibUNGvOU=
-      IMAPIO_KEYSET_FILE: /data/keyset.json
-      IMAPIO_COOKIE_SECURE: "false"
-      IMAPIO_CONFIG: /src/imapio.walk.yaml
-      IMAPIO_DEV_FRONTEND: http://frontend:5173
-      IMAPIO_DEV_ADMIN_FRONTEND: http://admin:5174
+      EIGENPOST_MASTER_KEY: n5GnWrxpKgbQa+8Yr4ji9sCI3LucCFTRj2IibUNGvOU=
+      EIGENPOST_KEYSET_FILE: /data/keyset.json
+      EIGENPOST_COOKIE_SECURE: "false"
+      EIGENPOST_CONFIG: /src/eigenpost.walk.yaml
+      EIGENPOST_DEV_FRONTEND: http://frontend:5173
+      EIGENPOST_DEV_ADMIN_FRONTEND: http://admin:5174
     volumes:
       - .:/src:ro
       - go-mod:/go/pkg/mod

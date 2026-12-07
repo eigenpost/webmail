@@ -5,9 +5,9 @@
  * with the same pieces.
  */
 import { useId, useState } from 'react'
-import { getSettings } from '@imapio/api'
-import type { AccessSetting, Setting } from '@imapio/api/types'
-import { Skeleton } from '@imapio/ui/components/skeleton'
+import { getSettings } from '@eigenpost/api'
+import type { AccessSetting, Setting } from '@eigenpost/api/types'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'

@@ -20,29 +20,29 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@imapio/ui/components/alert-dialog'
-import { Button, buttonVariants } from '@imapio/ui/components/button'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@imapio/ui/components/select'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
+} from '@eigenpost/ui/components/alert-dialog'
+import { Button, buttonVariants } from '@eigenpost/ui/components/button'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useOfflineReason } from '@/offline'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { adminErrorText } from '@/use-admin'
 import {
   ApiError,
   deleteProvider,
   putProvider,
   testProvider,
-} from '@imapio/api'
+} from '@eigenpost/api'
 import type {
   AdminProvider,
   ProviderProblem,
   ProviderSettings,
   SignInProvider,
-} from '@imapio/api/types'
-import { formatFullDate } from '@imapio/i18n/format-date'
+} from '@eigenpost/api/types'
+import { formatFullDate } from '@eigenpost/i18n/format-date'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
 
 const PROVIDER_NAME: Record<SignInProvider, TranslationKey> = {
@@ -390,7 +390,7 @@ export function ProviderCard({
   const say = (key: TranslationKey) => <Say text={t(key)} />
   const copyValue = (value: string) => t('admin.providers.copyValue', { value })
   const origins = webmailOrigins(shownRedirects(settings.redirectUris))
-  const command = `imapio run --rm microsoft ${origins.length > 0 ? origins.join(' ') : 'https://mail.example.com'}`
+  const command = `eigenpost run --rm microsoft ${origins.length > 0 ? origins.join(' ') : 'https://mail.example.com'}`
 
   const already = (
     <Button type="button" variant="secondary" size="sm" className="self-start" onClick={() => jumpToSave()}>

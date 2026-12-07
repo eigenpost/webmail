@@ -6,7 +6,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/config"
 )
 
 type fakeMX map[string][]*net.MX

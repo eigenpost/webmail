@@ -4,10 +4,10 @@ import (
 	"context"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
-// BundledServer is the mail server installed beside Imapio, which Imapio
+// BundledServer is the mail server installed beside Eigenpost, which Eigenpost
 // administers with a password of its own rather than a key from the operator.
 // internal/mailadmin's *Mox is the one.
 type BundledServer interface {
@@ -83,7 +83,7 @@ type passwordAdmin interface {
 type bundledPasswords struct{ BundledServer }
 
 // HasAccountPower is always false: a mailbox on the bundled server can't
-// administer it, which takes a password of its own that only Imapio holds.
+// administer it, which takes a password of its own that only Eigenpost holds.
 func (bundledPasswords) HasAccountPower(context.Context, mailadmin.Credential) (bool, error) {
 	return false, nil
 }

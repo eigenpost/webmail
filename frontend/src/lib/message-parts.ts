@@ -4,7 +4,7 @@
  * embedded images the HTML references.
  */
 import { t } from '@/i18n'
-import type { MessagePart, MessageStructure } from '@imapio/api/types'
+import type { MessagePart, MessageStructure } from '@eigenpost/api/types'
 import { normalizeCid } from '@/lib/sanitize-mail'
 
 /** Embedded images per message, and their total encoded size. */
@@ -78,7 +78,7 @@ const VIEWABLE = /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp)|application\/pdf|tex
 
 /**
  * The type to open `type` with in a new tab, or null when it must be downloaded: only raster images, PDF, plain text, audio and video can't run as
- * Imapio. HTML, SVG, XML and anything unknown download.
+ * Eigenpost. HTML, SVG, XML and anything unknown download.
  */
 export function viewableType(type: string): string | null {
   const base = type.split(';')[0].trim().toLowerCase()

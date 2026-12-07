@@ -56,7 +56,7 @@ export function openMessageWindow(target: WindowTarget, inThisTab: (path: string
   rememberUidValidity(accountId, folder, uid, uidValidity)
   const path = readPath(folder, uid)
   // The account is in the name: the same folder and UID in two accounts are different messages.
-  const name = `imapio-read-${encodeURIComponent(accountId)}-${encodeURIComponent(folder)}-${uid}`
+  const name = `eigenpost-read-${encodeURIComponent(accountId)}-${encodeURIComponent(folder)}-${uid}`
   if (!openNamedWindow(name, path)) inThisTab(path)
 }
 
@@ -92,7 +92,7 @@ export function parseComposePath(pathname: string): ComposeRoute | null {
  * browser blocks it, `inThisTab` gets the address instead.
  */
 export function openNewComposeWindow(accountId: string, inThisTab: (path: string) => void): void {
-  const name = `imapio-compose-${encodeURIComponent(accountId)}-new-${Date.now()}`
+  const name = `eigenpost-compose-${encodeURIComponent(accountId)}-new-${Date.now()}`
   if (!openNamedWindow(name, COMPOSE_PATH)) inThisTab(COMPOSE_PATH)
 }
 
@@ -152,7 +152,7 @@ export function openPendingComposeWindow(provisionalName: string): PendingCompos
 }
 
 export function composeWindowName(accountId: string, uid: number): string {
-  return `imapio-compose-${encodeURIComponent(accountId)}-${uid}`
+  return `eigenpost-compose-${encodeURIComponent(accountId)}-${uid}`
 }
 
 /**

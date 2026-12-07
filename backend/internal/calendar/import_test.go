@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eigenpost/webmail/backend/internal/calendar"
+	"github.com/eigenpost/webmail/backend/internal/calendar/caldavtest"
 	"github.com/emersion/go-ical"
-	"github.com/imapio/webmail/backend/internal/calendar"
-	"github.com/imapio/webmail/backend/internal/calendar/caldavtest"
 )
 
 func vcalendar(parts ...string) string {

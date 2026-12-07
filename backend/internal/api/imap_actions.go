@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 func handleSetFlags(resolve ImapResolver) http.HandlerFunc {

@@ -3,7 +3,7 @@
  * added here: the provider isn't set up, or an administrator turned adding it off.
  */
 import { t } from '@/i18n'
-import type { AuthOptions, SignInProvider } from '@imapio/api/types'
+import type { AuthOptions, SignInProvider } from '@eigenpost/api/types'
 
 // The services' own names, as the server's `service` codes name them; not translated.
 const SERVICE_NAMES: Readonly<Record<string, string>> = {

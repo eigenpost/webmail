@@ -4,7 +4,7 @@ import { paneCommand, type PaneAction } from '@/components/pane-action'
 import { PaneBottomBar, PaneToolbar } from '@/components/pane-toolbar'
 
 // The bar sits on a phone, so its menus are the touch ones.
-vi.mock('@imapio/ui/hooks/use-touch', () => ({ useTouch: () => true }))
+vi.mock('@eigenpost/ui/hooks/use-touch', () => ({ useTouch: () => true }))
 
 function move(onPick: (value: string) => void = () => {}): PaneAction {
   return {

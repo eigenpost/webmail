@@ -21,8 +21,8 @@ import (
 	gosmtp "github.com/emersion/go-smtp"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
 
 // moxSubmissionPort is localserve's submission port without TLS: the usual
@@ -246,12 +246,12 @@ func dkimKeys(t *testing.T, m *mailadmin.Mox, domain string) map[string]bool {
 	return out
 }
 
-// What Imapio keeps of DKIM keys in Postgres, since mox keeps no dates: saved
+// What Eigenpost keeps of DKIM keys in Postgres, since mox keeps no dates: saved
 // and replaced, the keys due for removal, and forgotten one or all at once.
 func TestPostgresDKIM_Integration(t *testing.T) {
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to run against a real PostgreSQL (backend/compose.test.yaml)")
+		t.Skip("set EIGENPOST_TEST_DATABASE_URL to run against a real PostgreSQL (backend/compose.test.yaml)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -331,7 +331,7 @@ func TestMoxJunkSettings_Real(t *testing.T) {
 	before, err := m.Account(ctx, mb.account)
 	must(t, "account", err)
 	// mox makes every account with Rejects and its junk filter on; the
-	// mailboxes Imapio makes keep no copies of refused mail.
+	// mailboxes Eigenpost makes keep no copies of refused mail.
 	if before.RejectsMailbox != "" || before.KeepRejects || before.JunkThreshold == 0 {
 		t.Errorf("a new account = %+v", before)
 	}

@@ -15,9 +15,9 @@ import (
 // Cards an import held for an address join its owner's book once, leaving
 // a contact the book already has as it is.
 func TestClaimImported_Integration(t *testing.T) {
-	url := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	url := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if url == "" {
-		t.Skip("IMAPIO_TEST_DATABASE_URL not set")
+		t.Skip("EIGENPOST_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, url)

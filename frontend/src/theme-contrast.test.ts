@@ -1,9 +1,9 @@
 /**
  * The design's contrast table, computed from the token values in
- * @imapio/ui styles.css (both themes): WCAG 2 contrast from each oklch value's relative luminance.
+ * @eigenpost/ui styles.css (both themes): WCAG 2 contrast from each oklch value's relative luminance.
  */
 import { describe, expect, it } from 'vitest'
-import css from '@imapio/ui/styles.css?raw'
+import css from '@eigenpost/ui/styles.css?raw'
 
 /** `-high`: with `data-contrast="high"` on <html>. */
 type Theme = 'light' | 'dark' | 'light-high' | 'dark-high'
@@ -11,7 +11,7 @@ type Theme = 'light' | 'dark' | 'light-high' | 'dark-high'
 /** The custom properties declared directly in the block opened by `selector {`. */
 function declarations(selector: string): Map<string, string> {
   const start = css.indexOf(`${selector} {`)
-  if (start === -1) throw new Error(`no ${selector} block in @imapio/ui styles.css`)
+  if (start === -1) throw new Error(`no ${selector} block in @eigenpost/ui styles.css`)
   const end = css.indexOf('}', start)
   const tokens = new Map<string, string>()
   for (const match of css.slice(start, end).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {

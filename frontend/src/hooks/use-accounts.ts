@@ -2,11 +2,11 @@
  * `useAccounts` fetches the caller's own Mail Account list via `listAccounts` from
  * `@/lib/api`, mirroring `use-folders.ts`'s fetch-on-mount + `refetch()` shape.
  * Each mount/`refetch()` call issues a fresh live request. Until a list has loaded, the
- * local cache's copy paints first, so the account list shows while Imapio can't answer.
+ * local cache's copy paints first, so the account list shows while Eigenpost can't answer.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { listAccounts } from '@/lib/api'
-import type { AccountListItem } from '@imapio/api/types'
+import type { AccountListItem } from '@eigenpost/api/types'
 import { ApiError } from '@/lib/api'
 import { readAccounts, saveAccounts } from '@/lib/mail-cache/store'
 

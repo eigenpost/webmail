@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/config"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // NewAccountsHandlers builds an http.Handler serving the account-management
@@ -488,7 +488,7 @@ func handleUpdateCredentials(service auth.Service) http.HandlerFunc {
 
 // handleChangeMailPassword serves PUT /api/v1/accounts/{accountID}/password:
 // the account's new mailbox password, after it was changed outside
-// Imapio. The password is never logged or echoed.
+// Eigenpost. The password is never logged or echoed.
 func handleChangeMailPassword(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())

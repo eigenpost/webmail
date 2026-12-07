@@ -1,12 +1,12 @@
 # Server configuration that shapes the API
 
 Several API answers depend on the operator's settings: who may sign in, where each domain's mail servers are, the
-limits, and what the mail server lets Imapio do. This page covers those settings as far as the API is concerned and
+limits, and what the mail server lets Eigenpost do. This page covers those settings as far as the API is concerned and
 holds their test vectors. The full reference for every key is the hosting guide's
 [configuration reference](../hosting/configuration.md); key handling in practice is in [keys](../hosting/keys.md).
 
-The operator file is YAML, named by `IMAPIO_CONFIG`. It is read once at start; edits apply on restart. An invalid file
-stops start-up with the error and its line. Imapio makes no mail server call at start-up. Secrets never go in it; they
+The operator file is YAML, named by `EIGENPOST_CONFIG`. It is read once at start; edits apply on restart. An invalid file
+stops start-up with the error and its line. Eigenpost makes no mail server call at start-up. Secrets never go in it; they
 come from the environment.
 
 ## Sign-in lists
@@ -106,7 +106,7 @@ server is looked for. Invitations on its domains need no administrator key; pass
 go through the mail server's own account interface. The [administration](administration.md) routes need it.
 
 A domain added in the dashboard signs in at once: routing and the sign-in lists both read the bundled server's
-domain list. `IMAPIO_BOOTSTRAP_ADMIN_EMAIL` is made an administrator at its first sign-in, so a fresh install
+domain list. `EIGENPOST_BOOTSTRAP_ADMIN_EMAIL` is made an administrator at its first sign-in, so a fresh install
 needs no restart.
 
 ### Test vectors: bundled domains in the sign-in lists
@@ -150,7 +150,7 @@ install suggests `admin.<domain>`; the dev config uses `admin.localhost`. The ad
 ### Removing a carried `servers` entry
 
 A `servers` entry for a domain the bundled server now serves keeps routing it to the old server.
-`imapio config server-remove <domain>`, run as the other `imapio config` commands, removes the domain from
+`eigenpost config server-remove <domain>`, run as the other `eigenpost config` commands, removes the domain from
 every `servers` entry that lists it exactly (case aside) and drops an entry left with no domains, keeping the
 rest of the file's text and comments. It prints each change, `Removed example.com from servers[0] (imap
 old.example.net).` or `Removed servers[1] (imap old.example.net): example.com was its only domain.`, and
@@ -233,7 +233,7 @@ The client-IP key is the address for IPv4 (and IPv4-mapped IPv6), and the /64 pr
 
 ## Client address at the mail server
 
-So the mail server sees (and can rate-limit or ban) the real client rather than Imapio, Imapio can open each connection
+So the mail server sees (and can rate-limit or ban) the real client rather than Eigenpost, Eigenpost can open each connection
 with a PROXY protocol v2 header.
 
 `servers[]` and `default` take `proxyProtocol: true|false` (default false). It covers that entry's IMAP, SMTP and Sieve
@@ -289,7 +289,7 @@ systemMail:                             # no section: no reset, no invitations, 
 servers:
   - domains: ["example.org"]
     webmail: "https://mail.example.org"   # this domain's own address; its links use it, and its mailboxes sign in only there
-    manage:                               # what Imapio may ask this mail server
+    manage:                               # what Eigenpost may ask this mail server
       type: stalwart                      # the only type so far
       url: "https://mail.example.org/jmap/"   # enables change password
       invitations: true                   # needs the administrator key below
@@ -302,8 +302,8 @@ servers:
   `GET /api/v1/auth/options` says `forgotPassword: false` and the routes that need mail answer `404 unsupported`.
 - **`manage`** is the adapter for the mail server's own account API. `url` enables changing the password
   (`GET /api/v1/auth/password` says `supported`); `invitations: true` enables invitations.
-- **Secrets**, environment only: `IMAPIO_SYSTEM_MAIL_SECRET`, and `IMAPIO_MAIL_ADMIN_KEY` or the file
-  `IMAPIO_MAIL_ADMIN_KEY_FILE` names.
+- **Secrets**, environment only: `EIGENPOST_SYSTEM_MAIL_SECRET`, and `EIGENPOST_MAIL_ADMIN_KEY` or the file
+  `EIGENPOST_MAIL_ADMIN_KEY_FILE` names.
 
 ### Mail server calls (Stalwart)
 
@@ -320,11 +320,11 @@ refuses the action with `500` and logs that the key is too powerful; with the pe
 
 ## Invitation commands
 
-Run in the backend's container, as `imapio config` is:
+Run in the backend's container, as `eigenpost config` is:
 
-- `imapio invite <address> <current-email>`: as `POST /api/v1/admin/invitations`, for any domain the operator allows.
-- `imapio invites`: the list.
-- `imapio invite-resend <id>`, `imapio invite-cancel <id>`.
+- `eigenpost invite <address> <current-email>`: as `POST /api/v1/admin/invitations`, for any domain the operator allows.
+- `eigenpost invites`: the list.
+- `eigenpost invite-resend <id>`, `eigenpost invite-cancel <id>`.
 
 The repository's `Makefile` wraps them: `make invite ADDRESS=... EMAIL=...`, `make invites`, `make invite-resend ID=...`,
 `make invite-cancel ID=...` (add `PROD=1` for the production stack).
@@ -348,9 +348,9 @@ Stored secrets (mail passwords, two-factor secrets, the push key) are sealed wit
 
 | Setting | Meaning |
 |---|---|
-| `IMAPIO_KEYSET_FILE` | Path to the cleartext Tink keyset (JSON). Required. When the file doesn't exist, the server creates it (mode 0600) on first start; its folder must be writable for that and for rotating from the admin app. |
-| `IMAPIO_DATA_DIR` | Where the server keeps files of its own, such as the one-time setup code. Default: the keyset's folder. |
-| `IMAPIO_MASTER_KEY` | Still required. It signs access tokens, and `keys init` reads it. It no longer encrypts anything new. |
+| `EIGENPOST_KEYSET_FILE` | Path to the cleartext Tink keyset (JSON). Required. When the file doesn't exist, the server creates it (mode 0600) on first start; its folder must be writable for that and for rotating from the admin app. |
+| `EIGENPOST_DATA_DIR` | Where the server keeps files of its own, such as the one-time setup code. Default: the keyset's folder. |
+| `EIGENPOST_MASTER_KEY` | Still required. It signs access tokens, and `keys init` reads it. It no longer encrypts anything new. |
 
 ### Commands
 
@@ -365,7 +365,7 @@ All four run as `server keys <command>` in the backend image, against the config
 
 Exit status is 0 on success and 1 on refusal or error. Output carries counts only, never values.
 
-**Rotation is safe while Imapio runs.** Each value is re-sealed compare-and-set: the update applies only where the
+**Rotation is safe while Eigenpost runs.** Each value is re-sealed compare-and-set: the update applies only where the
 column still holds the value that was read. A password changed meanwhile is skipped, because it is already sealed under
 the server's primary key, and it's counted as current on the next run.
 

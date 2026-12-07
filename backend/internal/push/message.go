@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/imapio/webmail/backend/internal/i18n"
-	"github.com/imapio/webmail/backend/internal/live"
+	"github.com/eigenpost/webmail/backend/internal/i18n"
+	"github.com/eigenpost/webmail/backend/internal/live"
 )
 
 // Payload kinds.

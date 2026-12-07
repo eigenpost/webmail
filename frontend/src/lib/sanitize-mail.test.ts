@@ -20,7 +20,7 @@ function remoteLeft(html: string): string[] {
   for (const el of doc.querySelectorAll('*')) {
     const tag = el.nodeName.toLowerCase()
     for (const attr of el.attributes) {
-      if (attr.name.startsWith('data-imapio-')) continue
+      if (attr.name.startsWith('data-eigenpost-')) continue
       // Following a link is navigation, not a load.
       if ((tag === 'a' || tag === 'area') && (attr.name === 'href' || attr.name === 'xlink:href')) continue
       if (remote.test(attr.value)) found.push(`<${tag} ${attr.name}="${attr.value}">`)
@@ -75,7 +75,7 @@ interface RemoteCase {
   held: Held[]
 }
 
-const heldName = (attr: string) => `data-imapio-${attr.replace(':', '-')}`
+const heldName = (attr: string) => `data-eigenpost-${attr.replace(':', '-')}`
 
 const REMOTE_CASES: RemoteCase[] = [
   {
@@ -170,7 +170,7 @@ describe('remote references', () => {
       const result = sanitizeMail(c.html, { allowRemote: true })
       // The count is what was found; the view hides the bar once remote is allowed.
       expect(result.blockedCount).toBe(c.count)
-      expect(result.html).not.toContain('data-imapio-')
+      expect(result.html).not.toContain('data-eigenpost-')
       const doc = parse(result.html)
       for (const [selector, attr, value] of c.held) {
         expect(doc.querySelector(selector)?.getAttribute(attr)).toBe(value.trim())
@@ -183,7 +183,7 @@ describe('remote references', () => {
     const img = parse(blocked.html).querySelector('img')
     expect(img?.getAttribute('src')).toMatch(/^data:image\/gif;base64,/)
     expect(img?.hasAttribute('alt')).toBe(false)
-    expect(img?.getAttribute('data-imapio-alt')).toBe('Logo')
+    expect(img?.getAttribute('data-eigenpost-alt')).toBe('Logo')
     expect(img?.getAttribute('width')).toBe('10')
     expect(blocked.blockedCount).toBe(1)
 
@@ -195,7 +195,7 @@ describe('remote references', () => {
     const srcset = 'https://example.com/a.png 1x, data:image/png;base64,QQ== 2x'
     const blocked = sanitizeMail(`<img srcset="${srcset}">`)
     expect(blocked.blockedCount).toBe(1)
-    expect(parse(blocked.html).querySelector('img')?.getAttribute('data-imapio-srcset')).toBe(srcset)
+    expect(parse(blocked.html).querySelector('img')?.getAttribute('data-eigenpost-srcset')).toBe(srcset)
 
     const allowed = sanitizeMail(`<img srcset="${srcset}">`, { allowRemote: true })
     expect(parse(allowed.html).querySelector('img')?.getAttribute('srcset')).toBe(srcset)
@@ -207,12 +207,12 @@ describe('remote references', () => {
     expect(parse(result.html).querySelector('img')?.hasAttribute('srcset')).toBe(false)
   })
 
-  it('the sender cannot plant its own data-imapio-* attributes', () => {
+  it('the sender cannot plant its own data-eigenpost-* attributes', () => {
     const result = sanitizeMail(
-      '<img data-imapio-src="https://example.com/planted.png"><div data-imapio-style="background:url(https://example.com/p.png)">x</div>',
+      '<img data-eigenpost-src="https://example.com/planted.png"><div data-eigenpost-style="background:url(https://example.com/p.png)">x</div>',
     )
     expect(result.html).not.toContain('planted')
-    expect(result.html).not.toContain('data-imapio-')
+    expect(result.html).not.toContain('data-eigenpost-')
     expect(result.blockedCount).toBe(0)
   })
 })
@@ -225,12 +225,12 @@ describe('remote references in CSS', () => {
     expect(remoteLeft(blocked.html)).toEqual([])
     const div = parse(blocked.html).querySelector('div')
     expect(div?.getAttribute('style')).toBe('background:none no-repeat; color:red')
-    expect(div?.getAttribute('data-imapio-style')).toBe(style)
+    expect(div?.getAttribute('data-eigenpost-style')).toBe(style)
 
     const allowed = sanitizeMail(`<div style="${style}">x</div>`, { allowRemote: true })
     expect(allowed.blockedCount).toBe(1)
     expect(parse(allowed.html).querySelector('div')?.getAttribute('style')).toBe(style)
-    expect(allowed.html).not.toContain('data-imapio-')
+    expect(allowed.html).not.toContain('data-eigenpost-')
   })
 
   const css = [
@@ -320,7 +320,7 @@ describe('data: and cid:', () => {
     const doc = parse(result.html)
     const img = doc.querySelector('img')
     expect(img?.hasAttribute('src')).toBe(false)
-    expect(img?.hasAttribute('data-imapio-missing')).toBe(true)
+    expect(img?.hasAttribute('data-eigenpost-missing')).toBe(true)
     expect(doc.querySelector('#s')?.hasAttribute('srcset')).toBe(false)
     expect(doc.querySelector('div')?.getAttribute('style')).toBe('background:none')
   })
@@ -390,7 +390,7 @@ describe('removed outright, not counted', () => {
   it('<noscript> goes; its content stays, with remote references held and counted', () => {
     const result = sanitizeMail('<noscript><img src="https://example.com/n.png"></noscript>')
     expect(parse(result.html).querySelector('noscript')).toBeNull()
-    expect(parse(result.html).querySelector('img')?.getAttribute('data-imapio-src')).toBe('https://example.com/n.png')
+    expect(parse(result.html).querySelector('img')?.getAttribute('data-eigenpost-src')).toBe('https://example.com/n.png')
     expect(result.blockedCount).toBe(1)
     expect(remoteLeft(result.html)).toEqual([])
   })
@@ -553,7 +553,7 @@ describe('setsColours', () => {
 
   it.each([
     ['plain paragraphs and links', '<p>Hi <a href="https://example.com/">there</a></p>'],
-    ["Imapio's quote bar (a border colour only)", '<blockquote type="cite" class="imapio-quote" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex"><p>x</p></blockquote>'],
+    ["Eigenpost's quote bar (a border colour only)", '<blockquote type="cite" class="imapio-quote" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex"><p>x</p></blockquote>'],
     ['layout styles', '<div style="font-size:14px;margin:0 auto;max-width:600px">Hi</div>'],
     ['a <style> without colours', '<style>p{margin:0;font-family:sans-serif}</style><p>Hi</p>'],
   ])('%s is uncoloured', (_name, html) => {

@@ -15,7 +15,7 @@ import (
 // is shared because every package runs in the same tests container.
 func exclusive(t *testing.T) {
 	t.Helper()
-	f, err := os.OpenFile(filepath.Join(os.TempDir(), "imapio-moxtest.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(filepath.Join(os.TempDir(), "eigenpost-moxtest.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		t.Fatalf("mox lock: %v", err)
 	}

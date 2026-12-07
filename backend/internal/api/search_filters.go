@@ -3,8 +3,8 @@ package api
 import (
 	"net/url"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/searchfilter"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/searchfilter"
 )
 
 // searchFilterError is a search filter parameter the request got wrong.

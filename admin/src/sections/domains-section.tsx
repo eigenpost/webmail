@@ -17,18 +17,18 @@ import {
   listBrands,
   removeDomain,
   setDomainDisabled,
-} from '@imapio/api'
-import type { AddedDomain, AdminBrand, AdminDomain, ClientEndpoint } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { DropdownMenuItem, DropdownMenuSeparator } from '@imapio/ui/components/dropdown-menu'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { Skeleton } from '@imapio/ui/components/skeleton'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { useNotify } from '@imapio/ui/lib/notify'
-import { cn } from '@imapio/ui/lib/utils'
+} from '@eigenpost/api'
+import type { AddedDomain, AdminBrand, AdminDomain, ClientEndpoint } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { DropdownMenuItem, DropdownMenuSeparator } from '@eigenpost/ui/components/dropdown-menu'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { useNotify } from '@eigenpost/ui/lib/notify'
+import { cn } from '@eigenpost/ui/lib/utils'
 import {
   Age,
   AdminListSkeleton,

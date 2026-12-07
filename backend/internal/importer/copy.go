@@ -15,8 +15,8 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
-	"github.com/imapio/webmail/backend/internal/contacts"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/contacts"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // Mailbox copies one mailbox of req, telling hooks how far it has got, and
@@ -349,7 +349,7 @@ func (r *run) contacts(ctx context.Context) error {
 }
 
 // password readies the mailbox on the bundled server and returns the
-// password to sign in to it with, as the contract's table says: Imapio's
+// password to sign in to it with, as the contract's table says: Eigenpost's
 // held one, else the one an earlier import gave it (earlier), else a new one
 // on a mailbox created now.
 func (im *Importer) password(ctx context.Context, domain, address string) (password, kind string, earlier bool, err error) {
@@ -380,7 +380,7 @@ func (im *Importer) password(ctx context.Context, domain, address string) (passw
 			return held, PasswordKept, false, nil
 		case errors.As(err, &rejected):
 			// The bundled server won't take it (too short for it, say): the
-			// mailbox is given its own, as if Imapio held none.
+			// mailbox is given its own, as if Eigenpost held none.
 			im.logger().Info("import: the bundled server refused the held password", "mailbox", address)
 		default:
 			return "", "", false, bundledErr(ctx, err)
@@ -392,7 +392,7 @@ func (im *Importer) password(ctx context.Context, domain, address string) (passw
 			return "", "", false, fail(ErrInternal, err)
 		}
 		if !ok {
-			return "", "", false, fail(ErrNoPassword, errors.New("the mailbox is there and Imapio holds no password for it"))
+			return "", "", false, fail(ErrNoPassword, errors.New("the mailbox is there and Eigenpost holds no password for it"))
 		}
 		return earlierPassword, PasswordReset, true, nil
 	}

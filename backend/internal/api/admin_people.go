@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/mailadmin"
-	"github.com/imapio/webmail/backend/internal/publicaddr"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/publicaddr"
 )
 
 // PeopleAdminAuth is what the admin app's people routes need from the auth
@@ -142,7 +142,7 @@ const versionWait = 3 * time.Second
 
 // app answers what the admin app's frame needs: where the webmail is, the
 // mail server's version (null when there is no mail server or it doesn't
-// answer), whether Imapio installed that server, and the server's public
+// answer), whether Eigenpost installed that server, and the server's public
 // addresses for the records an admin host needs.
 func (d PeopleAdmin) app(w http.ResponseWriter, r *http.Request, _ string) {
 	var version any

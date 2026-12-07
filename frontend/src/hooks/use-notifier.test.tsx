@@ -5,11 +5,11 @@
 import { act, render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyContext, type NotifyInput } from '@imapio/ui/lib/notify'
+import { NotifyContext, type NotifyInput } from '@eigenpost/ui/lib/notify'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { SessionContext, type SessionContextValue } from '@/context/session-context'
 import { useNotifier } from '@/hooks/use-notifier'
-import type { AccountListItem } from '@imapio/api/types'
+import type { AccountListItem } from '@eigenpost/api/types'
 import { registerMailOpener } from '@/lib/mail-opener'
 import type { Arrived, ArrivedMessage, NotificationStreamOptions } from '@/lib/notification-stream'
 import { notifyFoldersKey, type NotifyDetail, type Preferences } from '@/lib/preferences'
@@ -90,7 +90,7 @@ let holder: boolean
 let lockRequests: number
 let focused: boolean
 let notify: ReturnType<typeof vi.fn<(input: NotifyInput) => () => void>>
-/** Stands for another Imapio tab of the same person. */
+/** Stands for another Eigenpost tab of the same person. */
 let peer: FakeChannel
 
 function bob(uid: number, extra: Partial<ArrivedMessage> = {}): ArrivedMessage {
@@ -192,7 +192,7 @@ describe('useNotifier', () => {
     vi.spyOn(document, 'hasFocus').mockImplementation(() => focused)
     // jsdom doesn't implement it; clicking a notification calls it.
     vi.spyOn(window, 'focus').mockImplementation(() => {})
-    peer = new FakeChannel('imapio-notifier')
+    peer = new FakeChannel('eigenpost-notifier')
   })
 
   afterEach(() => {
@@ -213,7 +213,7 @@ describe('useNotifier', () => {
         { accountId: 'a2', folder: 'Work', unseen: 1 },
       ]),
     )
-    expect(document.title).toBe('(3) Imapio')
+    expect(document.title).toBe('(3) Eigenpost')
     expect(peer.received).toContainEqual({ type: 'total', userId: USER, total: 3 })
   })
 
@@ -227,9 +227,9 @@ describe('useNotifier', () => {
     )
     act(() => stream().onOpen?.())
     act(() => stream().onCounts([{ accountId: 'a1', folder: 'INBOX', unseen: 1 }]))
-    expect(document.title).toBe('(1) Imapio')
+    expect(document.title).toBe('(1) Eigenpost')
     act(() => stream().onCounts([{ accountId: 'a2', folder: 'inbox', unseen: 4 }]))
-    expect(document.title).toBe('(5) Imapio')
+    expect(document.title).toBe('(5) Eigenpost')
   })
 
   it('shows a system notification while no tab is focused, which opens the message', async () => {
@@ -240,7 +240,7 @@ describe('useNotifier', () => {
     expect(FakeNotification.shown).toHaveLength(1)
     const [shown] = FakeNotification.shown
     expect(shown.title).toBe('Bob')
-    expect(shown.options).toEqual({ body: 'Hello\nalice@example.org', tag: 'imapio-new-mail-a1-INBOX-7' })
+    expect(shown.options).toEqual({ body: 'Hello\nalice@example.org', tag: 'eigenpost-new-mail-a1-INBOX-7' })
     expect(mocks.playChime).not.toHaveBeenCalled()
     shown.onclick?.()
     expect(shown.close).toHaveBeenCalled()
@@ -312,7 +312,7 @@ describe('useNotifier', () => {
     expect(FakeNotification.shown).toHaveLength(0)
     expect(notify).not.toHaveBeenCalled()
     expect(mocks.playChime).not.toHaveBeenCalled()
-    expect(document.title).toBe('(1) Imapio')
+    expect(document.title).toBe('(1) Eigenpost')
   })
 
   it('sends the banner to the tab the person is looking at', async () => {
@@ -353,7 +353,7 @@ describe('useNotifier', () => {
     expect(mocks.streams).toHaveLength(0)
     const ask = peer.received.find((m) => (m as { type: string }).type === 'ask') as { tab: string }
     fromPeer({ type: 'total', total: 4 })
-    expect(document.title).toBe('(4) Imapio')
+    expect(document.title).toBe('(4) Eigenpost')
     fromPeer({ type: 'banner', tab: 'someone-else', banners: [{ text: 'x', count: 1, target: null }] })
     expect(notify).not.toHaveBeenCalled()
     fromPeer({ type: 'banner', tab: ask.tab, banners: [{ text: 'Bob · Hello', count: 1, target: null }] })
@@ -364,7 +364,7 @@ describe('useNotifier', () => {
     holder = false
     renderNotifier({ notifications: true })
     act(() => peer.postMessage({ type: 'total', userId: 'u2', total: 9 }))
-    expect(document.title).toBe('Imapio')
+    expect(document.title).toBe('Eigenpost')
   })
 
   it("with notifications off takes no lock and shows the open account's Inbox unread", () => {
@@ -372,9 +372,9 @@ describe('useNotifier', () => {
     expect(lockRequests).toBe(0)
     expect(mocks.streams).toHaveLength(0)
     act(() => setInboxUnread(2))
-    expect(document.title).toBe('(2) Imapio')
+    expect(document.title).toBe('(2) Eigenpost')
     act(() => setInboxUnread(0))
-    expect(document.title).toBe('Imapio')
+    expect(document.title).toBe('Eigenpost')
   })
 
   it('carries the old per-browser switch into the preference', () => {
@@ -388,7 +388,7 @@ describe('useNotifier', () => {
     act(() => stream().onCounts([{ accountId: 'a1', folder: 'INBOX', unseen: 3 }]))
     unmount()
     expect(mocks.streams[0].close).toHaveBeenCalled()
-    expect(document.title).toBe('Imapio')
+    expect(document.title).toBe('Eigenpost')
   })
 
   describe('through the service worker', () => {
@@ -412,7 +412,7 @@ describe('useNotifier', () => {
       await waitFor(() => expect(showNotification).toHaveBeenCalledTimes(1))
       expect(showNotification).toHaveBeenCalledWith('Bob', {
         body: 'Hello\nalice@example.org',
-        tag: 'imapio-new-mail-a1-INBOX-7',
+        tag: 'eigenpost-new-mail-a1-INBOX-7',
         data: { open: { accountId: 'a1', folder: 'INBOX', uid: 7, uidValidity: 1 } },
       })
       expect(FakeNotification.shown).toHaveLength(0)

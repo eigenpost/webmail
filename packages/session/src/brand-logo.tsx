@@ -12,8 +12,8 @@
  */
 import { brand as currentBrand, useBrand } from './brand'
 import type { CSSProperties, ReactNode } from 'react'
-import type { BrandSurfaces } from '@imapio/api/types'
-import { cn } from '@imapio/ui/lib/utils'
+import type { BrandSurfaces } from '@eigenpost/api/types'
+import { cn } from '@eigenpost/ui/lib/utils'
 
 const HEX = /^#[0-9a-f]{6}$/i
 

@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { searchMessages } from '@/lib/api'
 import { ApiError } from '@/lib/api'
-import type { SearchFilters, SearchResult, SearchScope } from '@imapio/api/types'
+import type { SearchFilters, SearchResult, SearchScope } from '@eigenpost/api/types'
 import { searchOf, withSearch } from '@/lib/mail-route'
 
 /** ~300ms: long enough that ordinary

@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/provider"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/provider"
 )
 
 // calendarAccess runs POST .../calendar/access as alice on account.

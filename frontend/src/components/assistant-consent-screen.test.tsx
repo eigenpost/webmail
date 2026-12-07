@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AssistantConsentScreen } from '@/components/assistant-consent-screen'
 import { ApiError } from '@/lib/api'
-import type { AccountListItem, ConsentRequest } from '@imapio/api/types'
+import type { AccountListItem, ConsentRequest } from '@eigenpost/api/types'
 import type { SessionContextValue } from '@/context/session-context'
 import type { UseAccountsResult } from '@/hooks/use-accounts'
 

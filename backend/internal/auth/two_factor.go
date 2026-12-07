@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // pendingLogin is the ephemeral, in-memory record backing a

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
 // withTestUser wraps h with a static context.WithValue matching
@@ -32,7 +32,7 @@ func TestHandleEnrollTwoFactor_OK(t *testing.T) {
 			if userID != "user-1" {
 				t.Errorf("EnrollTwoFactor got userID = %q, want %q", userID, "user-1")
 			}
-			return auth.TwoFactorEnrollment{ProvisioningURI: "otpauth://totp/Imapio:alice@example.com?secret=ABC&issuer=Imapio"}, nil
+			return auth.TwoFactorEnrollment{ProvisioningURI: "otpauth://totp/Eigenpost:alice@example.com?secret=ABC&issuer=Eigenpost"}, nil
 		},
 	}
 	handler := withTestUser(NewTwoFactorHandlers(svc), auth.User{ID: "user-1"})

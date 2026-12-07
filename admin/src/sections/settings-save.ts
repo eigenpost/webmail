@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { ApiError, putSetting } from '@imapio/api'
-import type { OperatorSettingKey, OperatorSettings, OperatorSettingUpdates } from '@imapio/api/types'
-import { useNotify } from '@imapio/ui/lib/notify'
+import { ApiError, putSetting } from '@eigenpost/api'
+import type { OperatorSettingKey, OperatorSettings, OperatorSettingUpdates } from '@eigenpost/api/types'
+import { useNotify } from '@eigenpost/ui/lib/notify'
 import { adminErrorText } from '@/use-admin'
 import { useT } from '@/i18n'
 

@@ -1,7 +1,7 @@
 # Upgrading
 
-Each release publishes `ghcr.io/imapio/webmail:<version>` and moves `latest`. Pin the version in
-`IMAPIO_VERSION`, so the machine changes only when you say. Read the release notes first.
+Each release publishes `ghcr.io/eigenpost/webmail:<version>` and moves `latest`. Pin the version in
+`EIGENPOST_VERSION`, so the machine changes only when you say. Read the release notes first.
 
 ## Upgrade
 
@@ -9,31 +9,45 @@ Each release publishes `ghcr.io/imapio/webmail:<version>` and moves `latest`. Pi
    for a while. It is the only way back.
 2. If the release notes say `compose.prod.yaml` or `.env.prod.example` changed, download the new
    `compose.prod.yaml` from the release tag, as in [Install](install.md#1-get-the-files), and compare
-   the new `.env.prod.example` and `imapio.example.yaml` with your copies for new settings.
-3. Set `IMAPIO_VERSION=0.5.1` in `.env.prod`.
+   the new `.env.prod.example` and `eigenpost.example.yaml` with your copies for new settings.
+3. Set `EIGENPOST_VERSION=0.5.1` in `.env.prod`.
 4. Pull and start:
 
    ```sh
-   imapio pull
-   imapio up -d
+   eigenpost pull
+   eigenpost up -d
    ```
 
 `migrate` runs that version's migrations before the backend starts. If one fails, the backend doesn't
-start, and `imapio logs migrate` says why. Sessions survive, so people stay signed in. A tab left open
+start, and `eigenpost logs migrate` says why. Sessions survive, so people stay signed in. A tab left open
 across the upgrade keeps working, and asks for a reload when it needs a file the upgrade replaced.
+
+## From Imapio
+
+The first release named Eigenpost reads only the new names, so an install from before the rename changes
+three things in the same upgrade:
+
+1. In `.env.prod`, rename every `IMAPIO_` variable to `EIGENPOST_`, keeping its value. Keep the database,
+   its user and `POSTGRES_*` as they are; only the variable that points at them is renamed.
+2. Rename `config/imapio.yaml` to `config/eigenpost.yaml`.
+3. Take the release's `compose.prod.yaml`: it runs `ghcr.io/eigenpost/webmail` and mounts the new file.
+   Its project name stays `imapio-prod`, so the certificate volumes carry over.
+
+Cookies, assistant tokens and saved preferences keep their old names, so people stay signed in. Older images
+moved to `ghcr.io/eigenpost/webmail` under their old tags, which is where going back finds them.
 
 ## Going back
 
 Migrations only move forward, and an older version's `migrate` refuses a database a newer one has changed,
 so the stack won't start on the old version alone. Go back with the dump from step 1:
 
-1. Set `IMAPIO_VERSION` back to the release you came from in `.env.prod`, and put back that release's `compose.prod.yaml` if you
+1. Set `EIGENPOST_VERSION` back to the release you came from in `.env.prod`, and put back that release's `compose.prod.yaml` if you
    replaced it.
 2. [Restore](backup.md#restore) the dump. Restoring drops the database first, which also removes what
    the newer migrations added.
-3. `imapio pull` and `imapio up -d`.
+3. `eigenpost pull` and `eigenpost up -d`.
 
-Mail is untouched. What changed in Imapio since the dump is lost, such as new settings, contacts or
+Mail is untouched. What changed in Eigenpost since the dump is lost, such as new settings, contacts or
 sign-ins; people who signed in since may need to sign in again.
 
 A migration that fails halfway leaves the database marked dirty, and `migrate` refuses to run again.

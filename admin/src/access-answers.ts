@@ -3,7 +3,7 @@
  * the organization row (`own`) and Everything else (`*`) say. Every other row, a service or an address or domain, is
  * on a question's list only while it says something other than Everything else for that question; a row that says
  * the same follows Everything else when an answer changes it, so the lists keep only what differs.
- */import type { AccessAddRule, AccessRule } from '@imapio/api/types'
+ */import type { AccessAddRule, AccessRule } from '@eigenpost/api/types'
 
 /** Who may sign in. */
 export type SignInAnswer = 'organization' | 'listed' | 'anyone'

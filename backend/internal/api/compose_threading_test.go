@@ -12,9 +12,9 @@ import (
 
 	"github.com/emersion/go-message/mail"
 
-	"github.com/imapio/webmail/backend/internal/compose"
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/smtp"
+	"github.com/eigenpost/webmail/backend/internal/compose"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // threadingBody is a minimal valid send/draft body with the given threading
@@ -150,7 +150,7 @@ func TestThreading_SendPassesHeaders(t *testing.T) {
 	}
 }
 
-// TestThreading_SentCopyCarriesHeaders: the Sent copy Imapio stores has the
+// TestThreading_SentCopyCarriesHeaders: the Sent copy Eigenpost stores has the
 // same threading headers as the delivered message.
 func TestThreading_SentCopyCarriesHeaders(t *testing.T) {
 	var stored []byte

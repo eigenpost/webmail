@@ -4,7 +4,7 @@ package api
 
 // Integration test for the preferences routes over the real
 // PostgresStore. Like internal/auth's integration suite it needs a migrated
-// PostgreSQL reachable via IMAPIO_TEST_DATABASE_URL and skips without it.
+// PostgreSQL reachable via EIGENPOST_TEST_DATABASE_URL and skips without it.
 
 import (
 	"context"
@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/auth"
-	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/imap"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestPreferences_Integration_PatchThenGet(t *testing.T) {
-	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	dbURL := os.Getenv("EIGENPOST_TEST_DATABASE_URL")
 	if dbURL == "" {
-		t.Skip("set IMAPIO_TEST_DATABASE_URL to run integration tests against a migrated PostgreSQL database")
+		t.Skip("set EIGENPOST_TEST_DATABASE_URL to run integration tests against a migrated PostgreSQL database")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

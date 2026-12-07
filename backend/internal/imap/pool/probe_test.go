@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/webmail/backend/internal/imap"
-	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/imap/imaptest"
 )
 
 // Short probe timings for tests (production: 5 s stall, 10 s probe).
@@ -329,10 +329,10 @@ func TestProbe_ServerFailuresMarkUnreachable(t *testing.T) {
 	}
 }
 
-// TestProbe_ImapioSideLimitsChangeNothing: a probe skipped for MaxTotal,
+// TestProbe_EigenpostSideLimitsChangeNothing: a probe skipped for MaxTotal,
 // a closed pool or the caller's own cancellation is not a result: health
 // stays as it was, whichever it was.
-func TestProbe_ImapioSideLimitsChangeNothing(t *testing.T) {
+func TestProbe_EigenpostSideLimitsChangeNothing(t *testing.T) {
 	t.Run("max total while reachable", func(t *testing.T) {
 		srv := newServer(t)
 		p := newTestPool(t, probeConfig(Config{PerAccount: 2, MaxTotal: 2}))

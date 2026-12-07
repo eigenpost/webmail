@@ -8,7 +8,7 @@
  * says so, ahead is muted.
  */
 import { CheckIcon, MinusIcon } from 'lucide-react'
-import { cn } from '@imapio/ui/lib/utils'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { useT } from '@/i18n'
 
 export type StepState = 'done' | 'skipped' | 'current' | 'ahead'

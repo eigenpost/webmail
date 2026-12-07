@@ -1,4 +1,4 @@
-# Imapio frontend
+# Eigenpost frontend
 
 Mailbox-viewing UI for User Story 1 (live folder/message viewing), compose-and-send
 UI for User Story 2, and Sieve filter management UI for User Story 3, consuming the

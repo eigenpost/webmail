@@ -20,18 +20,18 @@ import {
   setMailboxDisabled,
   setMailboxPassword,
   type Invitation,
-} from '@imapio/api'
-import type { AdminMailbox } from '@imapio/api/types'
-import { Button } from '@imapio/ui/components/button'
-import { Checkbox } from '@imapio/ui/components/checkbox'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@imapio/ui/components/dialog'
-import { DropdownMenuItem, DropdownMenuSeparator } from '@imapio/ui/components/dropdown-menu'
-import { Input } from '@imapio/ui/components/input'
-import { Label } from '@imapio/ui/components/label'
-import { Notice } from '@imapio/ui/components/notice'
-import { UnavailableIf } from '@imapio/ui/components/unavailable'
-import { useNotify } from '@imapio/ui/lib/notify'
-import { cn } from '@imapio/ui/lib/utils'
+} from '@eigenpost/api'
+import type { AdminMailbox } from '@eigenpost/api/types'
+import { Button } from '@eigenpost/ui/components/button'
+import { Checkbox } from '@eigenpost/ui/components/checkbox'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { DropdownMenuItem, DropdownMenuSeparator } from '@eigenpost/ui/components/dropdown-menu'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { useNotify } from '@eigenpost/ui/lib/notify'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { MailboxDetailSheet } from '@/sections/mailbox-detail'
 import {
   AdminListSkeleton,

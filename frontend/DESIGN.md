@@ -1,14 +1,14 @@
 ---
-name: Imapio
+name: Eigenpost
 description: A self-hosted IMAP webmail client.
 ---
 
-# Design System: Imapio
+# Design System: Eigenpost
 
 ## Overview
 
 One look across the whole app, including the signed-out screens: shadcn/ui (`base-nova`
-style, neutral base colour) on its default tokens from `packages/ui/src/styles.css` (`@imapio/ui`). Light and dark
+style, neutral base colour) on its default tokens from `packages/ui/src/styles.css` (`@eigenpost/ui`). Light and dark
 follow `use-theme.ts` / `theme-toggle.tsx` everywhere. No per-screen token overrides.
 
 ## Colours
@@ -31,7 +31,7 @@ optionally dark-mode surfaces, text, borders, a highlight and the radius. It rea
   `--background` and `--muted` (it is the focus ring).
 - **The logo slot**: `src/lib/brand.ts` (`name`, optional `logoUrl`, set at run time), shown only by
   `BrandLogo` (sidebar header; the rail shows the logo or the name's first letter).
-- **The tab icon**: `public/favicon.svg`, Imapio's neutral mark (black on light, white on dark
+- **The tab icon**: `public/favicon.svg`, Eigenpost's neutral mark (black on light, white on dark
   tab bars); a set `logoUrl` replaces it.
 - **`--brand-text`**: the brand as text. Use `text-brand-text`, never `text-primary`: an accent can reach
   3:1 as a button and still be unreadable as small text.
@@ -90,7 +90,7 @@ Monospace only for values the user reads as codes (2FA codes, recovery codes).
 
 ## Rules
 
-- Compose from `@imapio/ui` (`packages/ui/src/components/`); no reskinned controls or decorative ornaments.
+- Compose from `@eigenpost/ui` (`packages/ui/src/components/`); no reskinned controls or decorative ornaments.
 - Full-height screens use `h-app` / `min-h-app`, not `h-svh` (connection banner offset).
 
 ## Pane bars

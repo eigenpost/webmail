@@ -497,7 +497,7 @@ export async function getAdminApp(baseUrl: string = DEFAULT_BASE_URL): Promise<A
   return (await response.json()) as AdminAppInfo
 }
 
-/** GET /api/v1/admin/users: everyone with an Imapio sign-in, administrators first. */
+/** GET /api/v1/admin/users: everyone with an Eigenpost sign-in, administrators first. */
 export async function listUsers(baseUrl: string = DEFAULT_BASE_URL): Promise<AdminUser[]> {
   const response = await call('/users', { method: 'GET' }, baseUrl)
   return (await response.json()) as AdminUser[]
