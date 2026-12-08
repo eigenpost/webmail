@@ -299,6 +299,15 @@ Traps:
   notices move to the mail server once it can send them.
 - Features that can't be used stay visible with the reason. Administrator-only screens stay hidden from
   others.
+- Set-password links (bundled mox only) are a fourth link kind, `set_password`: the administrator sends one to
+  an outside address and never sees the password. Using it calls mox's `SetPassword` through the admin
+  interface, never signs in and keeps no copy; whoever holds that mailbox in Eigenpost is signed out, so the
+  next sign-in stores the new password. The link is spent only after mox took the password, so a mail server
+  that didn't answer leaves it usable.
+- System mailboxes and send keys live in Eigenpost's build of mox: a system account refuses every sign-in,
+  and sends only with a send key (`epsk_…`, stored hashed by mox, shown once). The webmail only switches them
+  and lists keys through the admin interface; an upstream mox answers an unknown function, which becomes
+  `409 not_supported`.
 
 ## Branding
 

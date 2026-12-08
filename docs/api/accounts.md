@@ -438,7 +438,8 @@ for mailboxes on the bundled mail server.
 
 - `204`: the mail server has the new password. Every Eigenpost session holding that mailbox ends and its assistant
   connections are revoked, as after a reset; the next sign-in stores the new password.
-- `410 link_invalid`: expired, used, superseded or unknown, all alike.
+- `410 link_invalid`: expired, used, superseded or unknown, all alike; also when the mailbox is gone, its domain
+  has left the bundled server, or it has become a system mailbox since the link was sent.
 - `422 password_rejected`: under 8 characters, or refused by the mail server; `message` is the reason. The link
   stays valid.
 - `502 imap_unavailable`: the mail server didn't answer. The link stays valid.

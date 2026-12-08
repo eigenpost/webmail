@@ -131,7 +131,7 @@ Times are RFC 3339 UTC strings. Every change is written to the activity log (bel
 | `GET mailboxes/{address}/sign-ins` | `[sign-in]`, newest first, at most 50 |
 | `POST mailboxes/{address}/set-password-link` | `{sendTo}` → 202 |
 | `PUT mailboxes/{address}/system` | `{system: bool}` → 204 |
-| `GET mailboxes/{address}/send-keys` | `[{id, name, createdAt, lastUsedAt}]`, oldest first |
+| `GET mailboxes/{address}/send-keys` | `[{id, name, createdAt, lastUsedAt}]`, oldest first; `id` a string |
 | `POST mailboxes/{address}/send-keys` | `{name}` → 201 `{id, name, createdAt, lastUsedAt: null, key}` |
 | `DELETE mailboxes/{address}/send-keys/{id}` | → 204 |
 
