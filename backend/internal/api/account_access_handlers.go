@@ -72,6 +72,8 @@ func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, provid
 	mux.HandleFunc("POST /api/v1/auth/password/reset", handleResetPassword(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/recovery-address/confirm", handleConfirmRecoveryAddress(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/invitations/accept", handleAcceptInvitation(service, secureCookies, trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/set-password", handleSetPassword(service, trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/set-password/check", handleCheckSetPasswordLink(service, trustProxy))
 	return mux
 }
 
@@ -264,6 +266,47 @@ func handleConfirmRecoveryAddress(service auth.Service, trustProxy []netip.Prefi
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+type setPasswordBody struct {
+	Token    string `json:"token"`    // never logged
+	Password string `json:"password"` // never logged
+}
+
+// handleSetPassword sets a mailbox's password from a set-password link. It
+// signs nobody in: the person signs in afterwards like anyone else.
+func handleSetPassword(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req setPasswordBody
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		err := service.SetPasswordFromLink(r.Context(), auth.SetPassword{
+			Token: req.Token, Password: req.Password, ClientIP: ClientIP(r, trustProxy),
+		})
+		if err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleCheckSetPasswordLink names the mailbox a set-password link is for,
+// so the page can show it before anyone types a password.
+func handleCheckSetPasswordLink(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req linkBody
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		address, err := service.SetPasswordLinkAddress(r.Context(), req.Token, ClientIP(r, trustProxy))
+		if err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"address": address})
 	}
 }
 

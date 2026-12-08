@@ -410,6 +410,11 @@ type Store interface {
 	// userID not already revoked, as a password change ends every session.
 	RevokeAllAssistantConnections(ctx context.Context, userID string, at time.Time) error
 
+	// UsersHoldingMailbox returns the users with a mail account signing in as
+	// username at imapHost, compared without case and a trailing dot: whoever
+	// keeps that mailbox's password, as their own mailbox or an added one.
+	UsersHoldingMailbox(ctx context.Context, imapHost, username string) ([]string, error)
+
 	// PasswordChangedAt returns when the password last changed through Eigenpost, nil for no record.
 	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
 	// SetPasswordChangedAt records that time.

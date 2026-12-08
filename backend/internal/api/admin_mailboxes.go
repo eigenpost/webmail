@@ -18,6 +18,8 @@ type mailboxJSON struct {
 	Address   string   `json:"address"`
 	Addresses []string `json:"addresses"`
 	Disabled  bool     `json:"disabled"`
+	// System is a mailbox used by software, which sends only with send keys.
+	System bool `json:"system"`
 }
 
 // toMailbox names a mailbox by its own address: the account's name, which the
@@ -46,7 +48,7 @@ func toMailbox(a mailadmin.MoxAccount) mailboxJSON {
 			extra = append(extra, address)
 		}
 	}
-	return mailboxJSON{Address: strings.ToLower(main), Addresses: extra, Disabled: a.LoginDisabled != ""}
+	return mailboxJSON{Address: strings.ToLower(main), Addresses: extra, Disabled: a.LoginDisabled != "", System: a.System}
 }
 
 // splitAddress returns an address's local part and domain, lower-cased, or false.

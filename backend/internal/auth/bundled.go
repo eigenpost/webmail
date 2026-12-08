@@ -16,6 +16,10 @@ type BundledServer interface {
 	ChangePassword(ctx context.Context, username, current, next string) error
 	MailboxExists(ctx context.Context, address string) (bool, error)
 	CreateMailbox(ctx context.Context, address, password string) error
+	// SetMailboxPassword replaces the password of the mailbox address
+	// delivers to, as its administrator: mailadmin.ErrNotFound when there is
+	// none.
+	SetMailboxPassword(ctx context.Context, address, password string) error
 }
 
 // BundledFinder returns the bundled server when it serves domain, nil when

@@ -1,12 +1,15 @@
 package mailadmin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
+	"time"
 )
 
 // The mailbox operations Eigenpost's own flows need on the bundled server:
@@ -160,4 +163,118 @@ func (m *Mox) ChangePassword(ctx context.Context, username, current, next string
 		return moxRefusal("SetPassword", refusal, secrets)
 	}
 	return nil
+}
+
+// AccountOf returns the name of the account address delivers to, or
+// ErrNotFound when no mailbox has it.
+func (m *Mox) AccountOf(ctx context.Context, address string) (string, error) {
+	localPart, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(address)), "@")
+	if !ok || localPart == "" || domain == "" {
+		return "", ErrNotFound
+	}
+	accounts, _, err := m.DomainLocalparts(ctx, domain)
+	if err != nil {
+		return "", err
+	}
+	for lp, account := range accounts {
+		if strings.EqualFold(lp, localPart) {
+			return account, nil
+		}
+	}
+	return "", ErrNotFound
+}
+
+// SetMailboxPassword replaces the password of the mailbox address delivers
+// to, as its administrator. It returns ErrNotFound, *ErrRejected for a
+// password the server refuses, or *ErrUnavailable.
+func (m *Mox) SetMailboxPassword(ctx context.Context, address, password string) error {
+	account, err := m.AccountOf(ctx, address)
+	if err != nil {
+		return err
+	}
+	acc, err := m.Account(ctx, account)
+	if err != nil {
+		return err
+	}
+	if acc.System {
+		return ErrSystemMailbox
+	}
+	return m.SetPassword(ctx, account, password)
+}
+
+// SetSystem makes the account a system mailbox, which refuses every sign-in
+// and sends only with a send key, or a normal one again. Its password is kept
+// either way. ErrNotSupported on a mox without system mailboxes.
+func (m *Mox) SetSystem(ctx context.Context, name string, system bool) error {
+	return m.call(ctx, "AccountSystemSave", []any{name, system}, nil)
+}
+
+// SendKey is one of an account's send keys, without the key: mox keeps only
+// its hash.
+type SendKey struct {
+	ID      int64
+	Name    string
+	Created time.Time
+	// LastUsed is zero until the key is first used.
+	LastUsed time.Time
+}
+
+// moxSendKey is a send key as mox's admin API answers it.
+type moxSendKey struct {
+	ID       int64
+	Name     string
+	Created  time.Time
+	LastUsed time.Time
+}
+
+func (k moxSendKey) sendKey() SendKey {
+	return SendKey{ID: k.ID, Name: k.Name, Created: k.Created, LastUsed: k.LastUsed}
+}
+
+// CreateSendKey adds a send key named keyName to the account and returns the
+// key, which mox shows only this once. ErrAddressTaken when the account has a
+// key with that name, *ErrRejected for a name mox refuses, ErrNotSupported
+// on a mox without send keys.
+func (m *Mox) CreateSendKey(ctx context.Context, name, keyName string) (string, SendKey, error) {
+	var answer [2]json.RawMessage
+	if err := m.call(ctx, "SendKeyCreate", []any{name, keyName}, &answer); err != nil {
+		return "", SendKey{}, err
+	}
+	var key string
+	var info moxSendKey
+	if err := decodeNullable(answer[0], &key); err != nil {
+		return "", SendKey{}, err
+	}
+	if err := decodeNullable(answer[1], &info); err != nil {
+		return "", SendKey{}, err
+	}
+	if key == "" {
+		return "", SendKey{}, &ErrUnavailable{Err: errors.New("SendKeyCreate gave no key")}
+	}
+	return key, info.sendKey(), nil
+}
+
+// SendKeys lists the account's send keys, oldest first. ErrNotSupported on a
+// mox without send keys.
+func (m *Mox) SendKeys(ctx context.Context, name string) ([]SendKey, error) {
+	var answer []moxSendKey
+	if err := m.call(ctx, "SendKeys", []any{name}, &answer); err != nil {
+		return nil, err
+	}
+	out := make([]SendKey, 0, len(answer))
+	for _, k := range answer {
+		out = append(out, k.sendKey())
+	}
+	// mox lists them by name; the oldest is first here, as people made them.
+	slices.SortFunc(out, func(a, b SendKey) int {
+		return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID))
+	})
+	return out, nil
+}
+
+// RemoveSendKey removes one of the account's send keys; it stops working at
+// once. ErrNotFound for a key the account doesn't have, ErrNotSupported on a
+// mox without send keys.
+func (m *Mox) RemoveSendKey(ctx context.Context, name string, id int64) error {
+	return m.call(ctx, "SendKeyRemove", []any{name, id}, nil)
 }

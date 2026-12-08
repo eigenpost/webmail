@@ -341,6 +341,8 @@ func main() {
 		mux.Handle("POST /api/v1/auth/password/reset", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/recovery-address/confirm", accountRecoveryHandler)
 		mux.Handle("POST /api/v1/auth/invitations/accept", accountRecoveryHandler)
+		mux.Handle("POST /api/v1/auth/set-password", accountRecoveryHandler)
+		mux.Handle("POST /api/v1/auth/set-password/check", accountRecoveryHandler)
 
 		// --- Account management wiring ---
 		//

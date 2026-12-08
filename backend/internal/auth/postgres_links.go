@@ -141,6 +141,29 @@ func (s *PostgresStore) DeleteAccountLink(ctx context.Context, id string, kind L
 	return nil
 }
 
+func (s *PostgresStore) UsersHoldingMailbox(ctx context.Context, imapHost, username string) ([]string, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT DISTINCT owner_user_id::text FROM mail_accounts
+		 WHERE lower(rtrim(imap_host, '.')) = lower(rtrim($1, '.')) AND lower(imap_username) = lower($2)`,
+		imapHost, username)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: users holding mailbox: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("auth: postgres: users holding mailbox: %w", err)
+		}
+		out = append(out, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: users holding mailbox: %w", err)
+	}
+	return out, nil
+}
+
 func (s *PostgresStore) PendingRecoveryAddress(ctx context.Context, userID string, now time.Time) (string, bool, error) {
 	var address string
 	err := s.pool.QueryRow(ctx,
