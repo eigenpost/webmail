@@ -29,6 +29,26 @@ and to the shared code first.
   (Mail servers) are not part of it.
 - Every setting says what it is for in one line under its heading (`description`). A brand's sections
   (Identity, Applies to, Dark mode…) are laid out the same way: plain headings, folds with a chevron, no cards.
+  A section that isn't a setting says it too, under its `SectionHeading` (`description`).
+
+## One thing's page
+
+Something with enough to it (a domain, a mailbox) has its own page, its tab in the address, so a link lands
+on the tab that deals with it.
+
+- `PageTabs` sit under the header, one `border-b` with the open tab underlined, every tab of equal weight.
+  On a phone they scroll sideways. A domain's pages and a mailbox's tabs are both `PageTabs`.
+- `PageHeader` carries the thing's state as `StatusBadge`s beside the title (`badges`) and its name as the
+  `lead`. One or two actions show; the rest, the ones that stop or destroy, go in the header's `RowMenu` (⋯).
+  `StepButtons` (previous, next) step through the list the page was opened from; on a phone they and the ⋯
+  stay on the title's line and the actions take the row under it.
+- A `StatusBand` sits under the header, always visible: a few facts (a label, the value, one quiet line) in one
+  `FRAME`, hairlines between them, each a link to the tab where it is dealt with. Four across on a wide page,
+  two in a narrow panel, one under another on a phone. No big numbers, charts or icons; a meter only where a
+  limit is being filled, in the meter's own colours. A fact that needs attention says so with a `StatusBadge`.
+- A list's quick look is a side sheet: the address and badges, the `StatusBand`, the everyday actions, and
+  "Open …" as its primary button to the page. Nothing else. In the list the name links to the page, as a
+  domain's does; "Quick look" is first in the row's ⋯.
 
 ## Surfaces
 
@@ -58,6 +78,8 @@ Every list someone edits is `EntryList` with `EntryField` on top:
   `labelledBy`). It is never named twice.
 - A list picked from what the install knows (domains, users, web addresses) is `PickList`.
 - No chips, no textareas of comma-separated values, and no list with its own Add button and footer.
+- A list whose entries are made, not picked (send keys), offers the typed name as the new entry ("New send
+  key"); picking it makes the entry, and anything shown only once (the key) opens in a dialog with Copy.
 
 Tables are `DataTable` with `SearchField` above and `Pager` below; row actions go in `RowMenu` (⋯). A list of
 things to set up (Sign-in providers) is rows in a `FRAME`, each with its mark, as a list panel's rows are.
@@ -69,7 +91,8 @@ box, never centred text.
 ## Questions
 
 A setting that is a choice is a plain question with `AnswerGroup`: one line per answer, with what it means under
-it. A list the answer needs opens under that answer (`ListOption`).
+it. A list the answer needs opens under that answer (`ListOption`). A choice that stops something working
+(a system mailbox) asks first in both directions: the answer moves only once confirmed.
 
 - Questions say "can", never "may": "Who can sign in?", "What accounts can be added?".
 - No "people", "they" or "person": name the thing (users, accounts, addresses).

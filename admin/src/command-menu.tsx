@@ -22,7 +22,7 @@ import {
 } from '@eigenpost/ui/components/command'
 import type { LucideIcon } from 'lucide-react'
 import { DOMAIN_PAGES, SECTION_GROUPS } from '@/section-list'
-import { DOMAIN_HOME, domainPath, useDomains } from '@/domains-state'
+import { DOMAIN_HOME, domainPath, mailboxPath, useDomains } from '@/domains-state'
 import { useT } from '@/i18n'
 import { useBundled } from '@/app-info-state'
 
@@ -63,7 +63,7 @@ function useAllMailboxes(wanted: boolean, domains: string[]): Entry[] {
           next.push({
             id: `mailbox:${mailbox.address}`,
             label: mailbox.address,
-            to: `${domainPath(result.value.domain, 'mailboxes')}?mailbox=${encodeURIComponent(mailbox.address)}`,
+            to: mailboxPath(mailbox.address),
             icon: InboxIcon,
           })
         }

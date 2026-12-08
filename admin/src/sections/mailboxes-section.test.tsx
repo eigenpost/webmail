@@ -20,6 +20,7 @@ import {
 } from '@eigenpost/api'
 import type { AdminMailbox, AdminMailboxDetail } from '@eigenpost/api/types'
 import { MailboxesSection } from '@/sections/mailboxes-section'
+import { MailboxPage } from '@/sections/mailbox-page'
 import { pageLocation, renderPage } from '@/test-render'
 
 vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
@@ -138,8 +139,8 @@ describe('Mailboxes: the list', () => {
     renderAt('/domains/example.org/mailboxes')
     const list = await table()
     await user.type(screen.getByRole('searchbox', { name: 'Search mailboxes' }), 'hello')
-    expect(within(list).getByRole('button', { name: 'alice@example.org' })).toBeInTheDocument()
-    expect(within(list).queryByRole('button', { name: 'bob@example.org' })).not.toBeInTheDocument()
+    expect(within(list).getByRole('link', { name: 'alice@example.org' })).toBeInTheDocument()
+    expect(within(list).queryByRole('link', { name: 'bob@example.org' })).not.toBeInTheDocument()
   })
 
   it('shows pages of 50', async () => {
@@ -154,7 +155,7 @@ describe('Mailboxes: the list', () => {
     expect(pages.getByRole('button', { name: 'Previous page' })).toBeDisabled()
     await user.click(pages.getByRole('button', { name: 'Next page' }))
     expect(screen.getByText('51–100 of 120')).toBeInTheDocument()
-    expect(within(list).getByRole('button', { name: 'user050@example.org' })).toBeInTheDocument()
+    expect(within(list).getByRole('link', { name: 'user050@example.org' })).toBeInTheDocument()
   })
 
   it('turns ticked mailboxes off together, after asking', async () => {
@@ -187,21 +188,23 @@ describe('Mailboxes: the list', () => {
   })
 })
 
-describe('Mailboxes: the detail panel', () => {
+describe('Mailboxes: the quick look', () => {
   beforeEach(() => {
     vi.mocked(listMailboxes).mockResolvedValue([mailbox('alice@example.org'), mailbox('bob@example.org')])
     vi.mocked(getMailbox).mockImplementation(async (address) => detail(address, { name: 'Bob', addresses: ['hello@example.org'] }))
     vi.mocked(listMailboxSignIns).mockResolvedValue([])
+    vi.mocked(listSuppressed).mockResolvedValue([])
   })
 
-  it('opens from the row and is kept in the address', async () => {
+  it('opens from the row menu and is kept in the address', async () => {
     const user = setup()
     renderAt('/domains/example.org/mailboxes')
-    await user.click(within(await table()).getByRole('button', { name: 'bob@example.org' }))
+    await user.click(within(await table()).getByRole('button', { name: 'Actions for bob@example.org' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Quick look' }))
     const sheet = await screen.findByRole('dialog', { name: 'bob@example.org' })
     expect(pageLocation().searchParams.get('mailbox')).toBe('bob@example.org')
     expect(await within(sheet).findByText('250 MB of 1 GB')).toBeInTheDocument()
-    expect(within(sheet).getByText('hello@example.org')).toBeInTheDocument()
+    expect(within(sheet).getByRole('link', { name: 'Open mailbox' })).toHaveAttribute('href', '/domains/example.org/mailboxes/bob%40example.org')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(pageLocation().searchParams.has('mailbox')).toBe(false))
   })
@@ -212,59 +215,74 @@ describe('Mailboxes: the detail panel', () => {
     expect(getMailbox).toHaveBeenCalledWith('bob@example.org')
   })
 
-  it('saves the limits it changed', async () => {
-    const user = setup()
-    vi.mocked(patchMailbox).mockImplementation(async (address, limits) => detail(address, limits))
-    renderAt('/domains/example.org/mailboxes?mailbox=bob%40example.org')
-    const sheet = await screen.findByRole('dialog', { name: 'bob@example.org' })
-    const storage = await within(sheet).findByLabelText('Storage limit')
-    await user.clear(storage)
-    await user.type(storage, '2')
-    await user.type(within(sheet).getByLabelText('Messages per day'), '200')
-    await user.click(within(sheet).getByRole('button', { name: 'Save limits' }))
-    await waitFor(() => expect(patchMailbox).toHaveBeenCalledWith('bob@example.org', { storageLimit: 2e9, sendLimit: 200 }))
-  })
-
   it('carries the actions: reset password', async () => {
     const user = setup()
     vi.mocked(setMailboxPassword).mockResolvedValue(undefined)
     renderAt('/domains/example.org/mailboxes?mailbox=bob%40example.org')
     const sheet = await screen.findByRole('dialog', { name: 'bob@example.org' })
-    await user.click(await within(sheet).findByRole('button', { name: 'Reset password…' }))
+    await within(sheet).findByText('250 MB of 1 GB')
+    await user.click(within(sheet).getByRole('button', { name: 'Reset password…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Reset password for bob@example.org' })
     await user.type(within(dialog).getByLabelText('New password'), 'correct horse battery')
     await user.click(within(dialog).getByRole('button', { name: 'Reset password' }))
     await waitFor(() => expect(setMailboxPassword).toHaveBeenCalledWith('bob@example.org', 'correct horse battery'))
   })
+})
+
+function renderMailbox(tab: string) {
+  return renderPage(<MailboxPage />, `/domains/example.org/mailboxes/bob%40example.org/${tab}`, { route: '/domains/:domain/mailboxes/:address/:tab?' })
+}
+
+describe('Mailbox page', () => {
+  beforeEach(() => {
+    vi.mocked(listMailboxes).mockResolvedValue([mailbox('alice@example.org'), mailbox('bob@example.org')])
+    vi.mocked(getMailbox).mockImplementation(async (address) => detail(address, { name: 'Bob', addresses: ['hello@example.org'] }))
+    vi.mocked(listMailboxSignIns).mockResolvedValue([])
+    vi.mocked(listSuppressed).mockResolvedValue([])
+  })
+
+  it('saves the limits it changed', async () => {
+    const user = setup()
+    vi.mocked(patchMailbox).mockImplementation(async (address, limits) => detail(address, limits))
+    renderMailbox('delivery')
+    const storage = await screen.findByLabelText('Storage limit')
+    await user.clear(storage)
+    await user.type(storage, '2')
+    await user.type(screen.getByLabelText('Messages per day'), '200')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patchMailbox).toHaveBeenCalledWith('bob@example.org', { storageLimit: 2e9, sendLimit: 200 }))
+  })
 
   it('carries the actions: turn off, confirmed', async () => {
     const user = setup()
     vi.mocked(setMailboxDisabled).mockResolvedValue(undefined)
-    renderAt('/domains/example.org/mailboxes?mailbox=bob%40example.org')
-    const sheet = await screen.findByRole('dialog', { name: 'bob@example.org' })
-    await user.click(await within(sheet).findByRole('button', { name: 'Turn off…' }))
+    renderMailbox('addresses')
+    await screen.findByText('hello@example.org')
+    await user.click(screen.getByRole('button', { name: 'Actions for bob@example.org' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Turn off…' }))
     const confirm = await screen.findByRole('alertdialog', { name: 'Turn off bob@example.org?' })
     await user.click(within(confirm).getByRole('button', { name: 'Turn off' }))
     await waitFor(() => expect(setMailboxDisabled).toHaveBeenCalledWith('bob@example.org', true))
   })
 
-  it('carries the actions: delete with the address typed, closing the panel', async () => {
+  it('carries the actions: delete with the address typed, back to the list', async () => {
     const user = setup()
     vi.mocked(deleteMailbox).mockResolvedValue(undefined)
-    renderAt('/domains/example.org/mailboxes?mailbox=bob%40example.org')
-    const sheet = await screen.findByRole('dialog', { name: 'bob@example.org' })
-    await user.click(await within(sheet).findByRole('button', { name: 'Delete…' }))
+    renderMailbox('addresses')
+    await screen.findByText('hello@example.org')
+    await user.click(screen.getByRole('button', { name: 'Actions for bob@example.org' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Delete bob@example.org?' })
     const confirm = within(dialog).getByRole('button', { name: 'Delete mailbox' })
     expect(confirm).toBeDisabled()
     await user.type(within(dialog).getByLabelText('Type the address to confirm'), 'bob@example.org')
     await user.click(confirm)
     await waitFor(() => expect(deleteMailbox).toHaveBeenCalledWith('bob@example.org', 'bob@example.org'))
-    await waitFor(() => expect(pageLocation().searchParams.has('mailbox')).toBe(false))
+    await waitFor(() => expect(pageLocation().pathname).toBe('/domains/example.org/mailboxes'))
   })
 })
 
-describe('Mailboxes: suppressed addresses', () => {
+describe('Mailbox page: suppressed addresses', () => {
   let offline: ReturnType<typeof vi.spyOn> | null = null
 
   beforeEach(() => {
@@ -283,32 +301,31 @@ describe('Mailboxes: suppressed addresses', () => {
   })
 
   async function panel() {
-    renderAt('/domains/example.org/mailboxes?mailbox=bob%40example.org')
-    const sheet = await screen.findByRole('dialog', { name: 'bob@example.org' })
-    await within(sheet).findByText('carol@example.net')
-    return sheet
+    renderMailbox('delivery')
+    await screen.findByText('carol@example.net')
   }
 
   it('lists each address with why it was suppressed', async () => {
-    const sheet = await panel()
+    await panel()
     expect(listSuppressed).toHaveBeenCalledWith('bob@example.org')
-    expect(within(sheet).getByText(/^550 5\.1\.1 user unknown ·/)).toBeInTheDocument()
-    expect(within(sheet).getByText(/^Added by hand ·/)).toBeInTheDocument()
+    expect(screen.getByText(/^Unknown user ·/)).toBeInTheDocument()
+    expect(screen.getByText('550 5.1.1 user unknown')).toBeInTheDocument()
+    expect(screen.getByText(/^Added by hand ·/)).toBeInTheDocument()
   })
 
   it('removes an address and lists again', async () => {
     const user = setup()
     vi.mocked(removeSuppressed).mockResolvedValue(undefined)
-    const sheet = await panel()
-    await user.click(within(sheet).getByRole('button', { name: 'Remove carol@example.net' }))
+    await panel()
+    await user.click(screen.getByRole('button', { name: 'Remove carol@example.net' }))
     await waitFor(() => expect(removeSuppressed).toHaveBeenCalledWith('bob@example.org', 'carol@example.net'))
     await waitFor(() => expect(listSuppressed).toHaveBeenCalledTimes(2))
   })
 
   it('holds Remove while offline, the list described by why', async () => {
     offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    const sheet = await panel()
-    const remove = within(sheet).getByRole('button', { name: 'Remove carol@example.net' })
+    await panel()
+    const remove = screen.getByRole('button', { name: 'Remove carol@example.net' })
     expect(remove).toBeDisabled()
     expect(remove.closest('section')).toHaveAccessibleDescription('Offline')
   })

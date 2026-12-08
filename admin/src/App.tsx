@@ -19,6 +19,7 @@ import { AdminShell, NotAdministrator } from '@/shell'
 import { DOMAIN_PAGES, SECTIONS } from '@/section-list'
 import { BrandEditor } from '@/sections/brands-section'
 import { DomainLayout } from '@/sections/domains-section'
+import { MailboxPage } from '@/sections/mailbox-page'
 import { DOMAIN_HOME } from '@/domains-state'
 import { applyTheme, useTheme } from '@/device-prefs'
 import { BundledOnly } from '@/bundled-only'
@@ -93,6 +94,7 @@ export function App() {
                         />
                       ),
                     )}
+                    <Route path="domains/:domain/mailboxes/:address/:tab?" element={<MailboxPage />} />
                     <Route path="domains/:domain" element={<DomainLayout pages={DOMAIN_PAGES} />}>
                       <Route index element={<Navigate to={DOMAIN_HOME} replace />} />
                       {DOMAIN_PAGES.map((page) => (

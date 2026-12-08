@@ -178,11 +178,19 @@ export function BulkBar({ count, onClear, children }: { count: number; onClear: 
   )
 }
 
-/** A row's further actions, behind one button. */
-export function RowMenu({ label, children }: { label: string; children: ReactNode }) {
+/** A row's further actions, behind one button; in a page's header (`header`) it matches the header's buttons. */
+export function RowMenu({ label, header = false, children }: { label: string; header?: boolean; children: ReactNode }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} className="pointer-coarse:size-11" />}>
+      <DropdownMenuTrigger
+        render={
+          header ? (
+            <Button type="button" variant="outline" size="icon" aria-label={label} />
+          ) : (
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={label} className="pointer-coarse:size-11" />
+          )
+        }
+      >
         <EllipsisIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">

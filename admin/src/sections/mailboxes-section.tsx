@@ -1,24 +1,23 @@
 /**
  * A domain's Mailboxes page: its mailboxes and the invitations still waiting for
  * one, as one table. A mailbox is made with a password, or by an invitation mailed to the person's
- * current address; it opens in a panel (`?mailbox=`) that holds its settings and actions. Ticked
+ * current address. Its address opens its page; "Quick look" in its ⋯ opens a panel (`?mailbox=`) with how
+ * it stands and the everyday actions. Ticked
  * mailboxes can be turned off or on together. Anything that stops mail asks first; deleting asks for
  * the address typed.
  */
 import { useCallback, useId, useMemo, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { PlusIcon } from 'lucide-react'
 import {
   ApiError,
   addMailbox,
   cancelInvitation,
-  deleteMailbox,
   inviteMailbox,
   listInvitations,
   listMailboxes,
   resendInvitation,
   setMailboxDisabled,
-  setMailboxPassword,
   type Invitation,
 } from '@eigenpost/api'
 import type { AdminMailbox } from '@eigenpost/api/types'
@@ -28,11 +27,12 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { DropdownMenuItem, DropdownMenuSeparator } from '@eigenpost/ui/components/dropdown-menu'
 import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
-import { Notice } from '@eigenpost/ui/components/notice'
 import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { cn } from '@eigenpost/ui/lib/utils'
-import { MailboxDetailSheet } from '@/sections/mailbox-detail'
+import { MailboxQuickLook } from '@/sections/mailbox-detail'
+import { MailboxBadges, MailboxDialogs } from '@/sections/mailbox-actions'
+import { useTurnOn, type MailboxAction } from '@/sections/mailbox-state'
 import {
   AdminListSkeleton,
   AdminLoadError,
@@ -43,12 +43,11 @@ import {
   PageHeader,
   Segmented,
   StatusBadge,
-  TypeToConfirmDialog,
 } from '@/sections/admin-shared'
 import { BulkBar, DataCell, DataRow, DataTable, Pager, RowMenu, SearchField, SelectAll } from '@/data-table'
 import { matches, usePaged, useSelection } from '@/list-state'
 import { adminErrorText, isNoServer, useAdminLoad } from '@/use-admin'
-import { useDomains, useRouteDomain } from '@/domains-state'
+import { mailboxPath, useDomains, useRouteDomain } from '@/domains-state'
 import { useOfflineReason } from '@/offline'
 import { formatDay } from '@/format'
 import { useT } from '@/i18n'
@@ -62,9 +61,6 @@ function validLocalPart(name: string): boolean {
 
 type Show = 'all' | 'active' | 'off' | 'invited'
 const SHOWS: readonly Show[] = ['all', 'active', 'off', 'invited']
-
-/** What a mailbox action asks first, by kind. */
-export type MailboxAction = { kind: 'reset' | 'turnOff' | 'delete'; mailbox: AdminMailbox } | { kind: 'turnOffMany'; addresses: string[] }
 
 type Row = { kind: 'mailbox'; mailbox: AdminMailbox } | { kind: 'invitation'; invitation: Invitation }
 
@@ -252,7 +248,7 @@ export function MailboxesSection() {
           onAdded={reloadAll}
         />
       )}
-      <MailboxDetailSheet address={open} round={round} onClose={() => setParam('mailbox', null)} onChanged={reloadAll} onAct={setAction} />
+      <MailboxQuickLook address={open} round={round} onClose={() => setParam('mailbox', null)} onAct={setAction} />
       <MailboxDialogs
         action={action}
         onClose={() => setAction(null)}
@@ -285,17 +281,7 @@ function MailboxRow({
   onChanged: () => void
 }) {
   const t = useT()
-  const notify = useNotify()
-
-  async function turnOn() {
-    const startedAt = Date.now()
-    try {
-      await setMailboxDisabled(mailbox.address, false)
-      onChanged()
-    } catch (err) {
-      notify({ tone: 'danger', text: adminErrorText(err, 'admin.mailboxes.updateFailed'), startedAt })
-    }
-  }
+  const turnOn = useTurnOn(onChanged)
 
   return (
     <DataRow columns={COLUMNS} selected={selected}>
@@ -303,26 +289,19 @@ function MailboxRow({
         <Checkbox aria-label={t('admin.selectRow', { name: mailbox.address })} checked={selected} onCheckedChange={(on) => onSelect(on)} />
       </DataCell>
       <DataCell kind="main">
-        <button
-          type="button"
-          aria-haspopup="dialog"
+        <Link
+          to={mailboxPath(mailbox.address)}
           className={cn(
-            'inline-flex min-h-6 max-w-full items-center rounded-sm text-start font-medium break-all underline decoration-foreground/25 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
+            'inline-flex min-h-6 max-w-full items-center rounded-sm font-medium break-all underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
             mailbox.disabled && 'text-muted-foreground',
           )}
-          onClick={onOpen}
         >
           {mailbox.address}
-        </button>
+        </Link>
       </DataCell>
       <DataCell label={t('admin.status')}>
         <span className="flex flex-wrap gap-1.5">
-          {mailbox.disabled ? (
-            <StatusBadge tone="warning">{t('admin.mailboxes.off')}</StatusBadge>
-          ) : (
-            <StatusBadge tone="good">{t('admin.mailboxes.active')}</StatusBadge>
-          )}
-          {mailbox.system && <StatusBadge tone="neutral">{t('admin.mailboxes.system')}</StatusBadge>}
+          <MailboxBadges mailbox={mailbox} />
         </span>
       </DataCell>
       <DataCell label={t('admin.extra.title')}>
@@ -336,10 +315,12 @@ function MailboxRow({
       </DataCell>
       <DataCell kind="actions">
         <RowMenu label={t('admin.actionsFor', { name: mailbox.address })}>
-          <DropdownMenuItem onClick={onOpen}>{t('admin.open')}</DropdownMenuItem>
+          <DropdownMenuItem onClick={onOpen}>{t('admin.mailboxes.quickLook')}</DropdownMenuItem>
+          <DropdownMenuItem render={<Link to={mailboxPath(mailbox.address)} />}>{t('admin.open')}</DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => onAct({ kind: 'reset', mailbox })}>{t('admin.mailboxes.resetPassword')}</DropdownMenuItem>
           {mailbox.disabled ? (
-            <DropdownMenuItem onClick={() => void turnOn()}>{t('admin.turnOn')}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void turnOn(mailbox.address)}>{t('admin.turnOn')}</DropdownMenuItem>
           ) : (
             <DropdownMenuItem onClick={() => onAct({ kind: 'turnOff', mailbox })}>{t('admin.turnOffEllipsis')}</DropdownMenuItem>
           )}
@@ -417,73 +398,6 @@ function InvitationRow({ invitation, onChanged }: { invitation: Invitation; onCh
         />
       </DataCell>
     </DataRow>
-  )
-}
-
-/** The dialogs behind a mailbox's actions, from its row, its panel or the bar over the ticked rows. */
-function MailboxDialogs({
-  action,
-  onClose,
-  onDone,
-  onDeleted,
-  reportMany,
-}: {
-  action: MailboxAction | null
-  onClose: () => void
-  onDone: () => void
-  onDeleted: (address: string) => void
-  reportMany: (results: PromiseSettledResult<unknown>[], startedAt: number) => void
-}) {
-  const t = useT()
-  const mailbox = action !== null && action.kind !== 'turnOffMany' ? action.mailbox : null
-  const many = action?.kind === 'turnOffMany' ? action.addresses : []
-  return (
-    <>
-      <ResetPasswordDialog mailbox={action?.kind === 'reset' ? mailbox : null} onClose={onClose} />
-      <ConfirmDialog
-        open={action?.kind === 'turnOff'}
-        title={t('admin.mailboxes.turnOffTitle', { address: mailbox?.address ?? '' })}
-        body={t('admin.mailboxes.turnOffWarning')}
-        confirm={t('admin.turnOff')}
-        failed="admin.mailboxes.updateFailed"
-        onConfirm={async () => {
-          if (mailbox === null) return
-          await setMailboxDisabled(mailbox.address, true)
-          onDone()
-        }}
-        onClose={onClose}
-      />
-      <ConfirmDialog
-        open={action?.kind === 'turnOffMany'}
-        title={t('admin.mailboxes.turnOffManyTitle', { count: many.length })}
-        body={t('admin.mailboxes.turnOffWarning')}
-        confirm={t('admin.turnOff')}
-        failed="admin.mailboxes.updateFailed"
-        onConfirm={async () => {
-          const startedAt = Date.now()
-          const results = await Promise.allSettled(many.map((address) => setMailboxDisabled(address, true)))
-          reportMany(results, startedAt)
-          onDone()
-        }}
-        onClose={onClose}
-      />
-      <TypeToConfirmDialog
-        open={action?.kind === 'delete'}
-        title={t('admin.deleteConfirm', { name: mailbox?.address ?? '' })}
-        body={t('admin.mailboxes.deleteWarning')}
-        expected={mailbox?.address ?? ''}
-        typeLabel={t('admin.mailboxes.typeAddress')}
-        confirm={t('admin.mailboxes.delete')}
-        failed="admin.mailboxes.deleteFailed"
-        onConfirm={async (typed) => {
-          if (mailbox === null) return
-          await deleteMailbox(mailbox.address, typed)
-          onDeleted(mailbox.address)
-          onDone()
-        }}
-        onClose={onClose}
-      />
-    </>
   )
 }
 
@@ -671,73 +585,6 @@ function AddMailboxDialog({
           <CancelButton disabled={busy} />
           <Button type="submit" form={`${id}-form`} disabled={busy}>
             {invitation ? t('admin.invitations.send') : t('admin.mailboxes.add')}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function ResetPasswordDialog({ mailbox, onClose }: { mailbox: AdminMailbox | null; onClose: () => void }) {
-  const t = useT()
-  const id = useId()
-  const notify = useNotify()
-  const [password, setPassword] = useState('')
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [kept, setKept] = useState(mailbox)
-  if (mailbox !== null && mailbox !== kept) {
-    setKept(mailbox)
-    setPassword('')
-    setError(null)
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (mailbox === null) return
-    const startedAt = Date.now()
-    setPending(true)
-    setError(null)
-    try {
-      await setMailboxPassword(mailbox.address, password)
-      onClose()
-      notify({ tone: 'success', text: t('admin.mailboxes.passwordReset'), startedAt })
-    } catch (err) {
-      setError(adminErrorText(err, 'admin.mailboxes.resetFailed'))
-    } finally {
-      setPending(false)
-    }
-  }
-
-  return (
-    <Dialog
-      open={mailbox !== null}
-      onOpenChange={(open) => {
-        if (!open && !pending) onClose()
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="break-all">{t('admin.mailboxes.resetTitle', { address: kept?.address ?? '' })}</DialogTitle>
-        </DialogHeader>
-        {error && <Notice tone="danger">{error}</Notice>}
-        <form id={`${id}-form`} className="flex flex-col gap-1.5" onSubmit={(event) => void handleSubmit(event)}>
-          <Label htmlFor={`${id}-password`}>{t('admin.mailboxes.newPassword')}</Label>
-          <Input
-            id={`${id}-password`}
-            type="password"
-            required
-            autoFocus
-            autoComplete="new-password"
-            value={password}
-            disabled={pending}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </form>
-        <DialogFooter>
-          <CancelButton disabled={pending} />
-          <Button type="submit" form={`${id}-form`} disabled={pending}>
-            {t('admin.mailboxes.reset')}
           </Button>
         </DialogFooter>
       </DialogContent>

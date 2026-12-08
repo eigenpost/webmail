@@ -1,8 +1,7 @@
 /**
  * The admin app's Sign-ins page: the mail server's recent sign-in attempts, failed ones first, with the
  * address, where from and how, in plain words. Attempts come grouped as the server groups them, so one
- * row can stand for several. The stacked
- * list is shared with a mailbox's panel.
+ * row can stand for several. The table is shared with a mailbox's page.
  */
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -13,12 +12,17 @@ import { DataCell, DataRow, DataTable, Pager, RefreshButton, SearchField } from 
 import { matches, usePaged } from '@/list-state'
 import { useAdminLoad } from '@/use-admin'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
-import { FRAME } from '@/frame'
 
+/** Every result the mail server records, in words; one it may add later reads as a plain failure. */
 const RESULTS: Record<string, TranslationKey> = {
   ok: 'admin.signIns.result.ok',
+  baduser: 'admin.signIns.result.baduser',
+  badpassword: 'admin.signIns.result.badcreds',
   badcreds: 'admin.signIns.result.badcreds',
+  badchanbind: 'admin.signIns.result.badchanbind',
   badprotocol: 'admin.signIns.result.badprotocol',
+  logindisabled: 'admin.signIns.result.logindisabled',
+  system: 'admin.signIns.result.system',
   ratelimited: 'admin.signIns.result.ratelimited',
   aborted: 'admin.signIns.result.aborted',
   error: 'admin.signIns.result.error',
@@ -63,8 +67,12 @@ function agentName(signIn: AdminSignIn, t: Translate): string {
 
 export function ResultBadge({ result }: { result: string }) {
   const t = useT()
-  const key = RESULTS[result]
-  return <StatusBadge tone={result === 'ok' ? 'good' : 'bad'}>{key === undefined ? result : t(key)}</StatusBadge>
+  // Wraps instead of running into the next column when a translated label is longer than the column.
+  return (
+    <StatusBadge tone={result === 'ok' ? 'good' : 'bad'} className="max-w-full whitespace-normal">
+      {t(RESULTS[result] ?? 'admin.signIns.result.failed')}
+    </StatusBadge>
+  )
 }
 
 function Count({ signIn }: { signIn: AdminSignIn }) {
@@ -73,32 +81,48 @@ function Count({ signIn }: { signIn: AdminSignIn }) {
   return <span className="text-xs text-muted-foreground tabular-nums">{t('admin.signIns.times', { count: signIn.count })}</span>
 }
 
-/** Sign-ins as a stacked list, for a narrow panel. */
-export function SignInList({ signIns }: { signIns: AdminSignIn[] }) {
+const COLUMNS = '@3xl:grid-cols-[minmax(0,2fr)_9rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_8rem]'
+const MAILBOX_COLUMNS = '@3xl:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_8rem]'
+
+/** Sign-ins as a table: the result, how, the app, from where and when; with the address on the server's list. */
+export function SignInTable({ signIns, withAddress = false }: { signIns: readonly AdminSignIn[]; withAddress?: boolean }) {
   const t = useT()
+  const columns = withAddress ? COLUMNS : MAILBOX_COLUMNS
+  const heads = [t('admin.signIns.result'), t('admin.signIns.how'), t('admin.signIns.agent'), t('admin.signIns.from'), t('admin.signIns.when')]
   return (
-    <ul className={`${FRAME} flex flex-col divide-y`}>
+    <DataTable label={t('admin.section.signIns')} columns={columns} heads={withAddress ? [t('admin.address'), ...heads] : heads}>
       {signIns.map((signIn, index) => (
-        <li key={`${signIn.at}-${index}`} className="flex flex-col gap-1 px-3 py-2 text-sm">
-          <span className="flex flex-wrap items-center gap-1.5">
-            <ResultBadge result={signIn.result} />
-            <Count signIn={signIn} />
-            <Time at={signIn.at} className="ms-auto text-xs text-muted-foreground" />
-          </span>
-          <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-            <span>{protocolName(signIn.protocol, t)}</span>
-            <span title={signIn.userAgent || undefined}>{agentName(signIn, t)}</span>
-            <code dir="ltr" className="font-mono break-all">
+        <DataRow key={`${signIn.address}-${signIn.at}-${index}`} columns={columns}>
+          {withAddress && (
+            <DataCell kind="main">
+              <span className="break-all">{signIn.address || <span className="text-muted-foreground">–</span>}</span>
+            </DataCell>
+          )}
+          <DataCell kind={withAddress ? undefined : 'main'} label={withAddress ? t('admin.signIns.result') : undefined}>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <ResultBadge result={signIn.result} />
+              <Count signIn={signIn} />
+            </span>
+          </DataCell>
+          <DataCell label={t('admin.signIns.how')}>{protocolName(signIn.protocol, t)}</DataCell>
+          <DataCell label={t('admin.signIns.agent')}>
+            <span className="block truncate" title={signIn.userAgent || undefined}>
+              {agentName(signIn, t)}
+            </span>
+          </DataCell>
+          <DataCell label={t('admin.signIns.from')}>
+            <code dir="ltr" className="font-mono text-xs break-all">
               {signIn.remoteIp}
             </code>
-          </span>
-        </li>
+          </DataCell>
+          <DataCell label={t('admin.signIns.when')}>
+            <Time at={signIn.at} className="text-xs" />
+          </DataCell>
+        </DataRow>
       ))}
-    </ul>
+    </DataTable>
   )
 }
-
-const COLUMNS = '@3xl:grid-cols-[minmax(0,2fr)_9rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_8rem]'
 
 export function SignInsSection() {
   const t = useT()
@@ -144,39 +168,7 @@ export function SignInsSection() {
       )}
       {rows.length > 0 && (
         <div className="flex flex-col gap-3">
-          <DataTable
-            label={t('admin.section.signIns')}
-            columns={COLUMNS}
-            heads={[t('admin.address'), t('admin.signIns.result'), t('admin.signIns.how'), t('admin.signIns.agent'), t('admin.signIns.from'), t('admin.signIns.when')]}
-          >
-            {page.map((signIn, index) => (
-              <DataRow key={`${signIn.address}-${signIn.at}-${index}`} columns={COLUMNS}>
-                <DataCell kind="main">
-                  <span className="break-all">{signIn.address || <span className="text-muted-foreground">–</span>}</span>
-                </DataCell>
-                <DataCell label={t('admin.signIns.result')}>
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    <ResultBadge result={signIn.result} />
-                    <Count signIn={signIn} />
-                  </span>
-                </DataCell>
-                <DataCell label={t('admin.signIns.how')}>{protocolName(signIn.protocol, t)}</DataCell>
-                <DataCell label={t('admin.signIns.agent')}>
-                  <span className="block truncate" title={signIn.userAgent || undefined}>
-                    {agentName(signIn, t)}
-                  </span>
-                </DataCell>
-                <DataCell label={t('admin.signIns.from')}>
-                  <code dir="ltr" className="font-mono text-xs break-all">
-                    {signIn.remoteIp}
-                  </code>
-                </DataCell>
-                <DataCell label={t('admin.signIns.when')}>
-                  <Time at={signIn.at} className="text-xs" />
-                </DataCell>
-              </DataRow>
-            ))}
-          </DataTable>
+          <SignInTable signIns={page} withAddress />
           <Pager state={pager} />
         </div>
       )}
