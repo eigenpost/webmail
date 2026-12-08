@@ -103,7 +103,12 @@ func (h *mailAdminHandlers) setMailboxSystem(w http.ResponseWriter, r *http.Requ
 		writeMailAdminError(w, r, err)
 		return
 	}
-	audit(r, h.Activity, adminID, "mailbox.system", address, "system", *body.System)
+	// Two actions, not one with a flag: the activity log keeps only the action and the address.
+	action := "mailbox.system.off"
+	if *body.System {
+		action = "mailbox.system.on"
+	}
+	audit(r, h.Activity, adminID, action, address)
 	w.WriteHeader(http.StatusNoContent)
 }
 

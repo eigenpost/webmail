@@ -55,6 +55,14 @@ export function useLinkReason(mailbox: AdminMailboxDetail | null, noSystemMail: 
   return undefined
 }
 
+/** Why its password can't be reset, or undefined when it can: a system mailbox has none. */
+export function useResetReason(mailbox: { system: boolean } | null): string | undefined {
+  const t = useT()
+  const offlineReason = useOfflineReason()
+  if (offlineReason !== undefined) return offlineReason
+  return mailbox?.system === true ? t('admin.mailboxes.linkSystem') : undefined
+}
+
 /** Turns a mailbox back on at once: nothing to ask, since it stops nothing. */
 export function useTurnOn(onChanged: () => void) {
   const notify = useNotify()

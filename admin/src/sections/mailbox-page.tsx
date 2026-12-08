@@ -14,7 +14,7 @@ import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { AdminLoadError, EmptyLine, Page, PageHeader } from '@/sections/admin-shared'
 import { RowMenu, UnavailableItem } from '@/data-table'
 import { MailboxBadges, MailboxDialogs, SetPasswordLinkDialog } from '@/sections/mailbox-actions'
-import { useLinkReason, useMailboxFacts, useTurnOn, type MailboxAction } from '@/sections/mailbox-state'
+import { useLinkReason, useMailboxFacts, useResetReason, useTurnOn, type MailboxAction } from '@/sections/mailbox-state'
 import { MailboxStatusBand } from '@/sections/mailbox-status'
 import { MailboxAccessTab, MailboxAddressesTab, MailboxDeliveryTab, type MailboxTabProps } from '@/sections/mailbox-tabs'
 import { PageTabs, StepButtons } from '@/sections/page-parts'
@@ -76,6 +76,7 @@ function MailboxView({ domain, address, tab }: { domain: string; address: string
   const [sendingLink, setSendingLink] = useState(false)
   const [noSystemMail, setNoSystemMail] = useState(false)
   const linkReason = useLinkReason(mailbox, noSystemMail)
+  const resetReason = useResetReason(mailbox)
   const summary: AdminMailbox | null =
     mailbox === null ? null : { address: mailbox.address, addresses: mailbox.addresses, disabled: mailbox.disabled, system: mailbox.system }
 
@@ -138,7 +139,7 @@ function MailboxView({ domain, address, tab }: { domain: string; address: string
             </>
           }
         >
-          <UnavailableIf reason={offlineReason}>
+          <UnavailableIf reason={resetReason}>
             <Button type="button" variant="outline" disabled={summary === null} onClick={() => summary !== null && setAction({ kind: 'reset', mailbox: summary })}>
               {t('admin.mailboxes.resetPassword')}
             </Button>

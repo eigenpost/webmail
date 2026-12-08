@@ -44,7 +44,7 @@ import {
   Segmented,
   StatusBadge,
 } from '@/sections/admin-shared'
-import { BulkBar, DataCell, DataRow, DataTable, Pager, RowMenu, SearchField, SelectAll } from '@/data-table'
+import { BulkBar, DataCell, DataRow, DataTable, Pager, RowMenu, SearchField, SelectAll, UnavailableItem } from '@/data-table'
 import { matches, usePaged, useSelection } from '@/list-state'
 import { adminErrorText, isNoServer, useAdminLoad } from '@/use-admin'
 import { mailboxPath, useDomains, useRouteDomain } from '@/domains-state'
@@ -318,7 +318,11 @@ function MailboxRow({
           <DropdownMenuItem onClick={onOpen}>{t('admin.mailboxes.quickLook')}</DropdownMenuItem>
           <DropdownMenuItem render={<Link to={mailboxPath(mailbox.address)} />}>{t('admin.open')}</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => onAct({ kind: 'reset', mailbox })}>{t('admin.mailboxes.resetPassword')}</DropdownMenuItem>
+          {mailbox.system ? (
+            <UnavailableItem reason={t('admin.mailboxes.linkSystem')}>{t('admin.mailboxes.resetPassword')}</UnavailableItem>
+          ) : (
+            <DropdownMenuItem onClick={() => onAct({ kind: 'reset', mailbox })}>{t('admin.mailboxes.resetPassword')}</DropdownMenuItem>
+          )}
           {mailbox.disabled ? (
             <DropdownMenuItem onClick={() => void turnOn(mailbox.address)}>{t('admin.turnOn')}</DropdownMenuItem>
           ) : (

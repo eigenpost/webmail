@@ -89,8 +89,11 @@ func TestMailAdminSystemMailbox(t *testing.T) {
 		t.Errorf("missing system names %v", got["field"])
 	}
 	f.expect("PUT", "/api/v1/admin/mailboxes/nobody@example.org/system", map[string]bool{"system": true}, 404, "not_found")
-	if got := f.activity.lines(); !strings.Contains(strings.Join(got, "\n"), adminID+" mailbox.system bob@example.org") {
-		t.Errorf("activity = %v", got)
+	got := strings.Join(f.activity.lines(), "\n")
+	for _, want := range []string{adminID + " mailbox.system.on bob@example.org", adminID + " mailbox.system.off bob@example.org"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("activity = %v, want %q", got, want)
+		}
 	}
 }
 

@@ -13,10 +13,9 @@ import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { cn } from '@eigenpost/ui/lib/utils'
 import { AdminLoadError } from '@/sections/admin-shared'
 import { MailboxBadges, SetPasswordLinkDialog } from '@/sections/mailbox-actions'
-import { useLinkReason, useMailboxFacts, type MailboxAction } from '@/sections/mailbox-state'
+import { useLinkReason, useMailboxFacts, useResetReason, type MailboxAction } from '@/sections/mailbox-state'
 import { MailboxStatusBand } from '@/sections/mailbox-status'
 import { mailboxPath } from '@/domains-state'
-import { useOfflineReason } from '@/offline'
 import { useT } from '@/i18n'
 
 export function MailboxQuickLook({
@@ -51,12 +50,12 @@ export function MailboxQuickLook({
 
 function QuickLook({ address, onAct }: { address: string; onAct: (action: MailboxAction) => void }) {
   const t = useT()
-  const offlineReason = useOfflineReason()
   const facts = useMailboxFacts(address)
   const { mailbox, detail } = facts
   const [sendingLink, setSendingLink] = useState(false)
   const [noSystemMail, setNoSystemMail] = useState(false)
   const linkReason = useLinkReason(mailbox, noSystemMail)
+  const resetReason = useResetReason(mailbox)
   const summary: AdminMailbox | null =
     mailbox === null ? null : { address: mailbox.address, addresses: mailbox.addresses, disabled: mailbox.disabled, system: mailbox.system }
 
@@ -78,7 +77,7 @@ function QuickLook({ address, onAct }: { address: string; onAct: (action: Mailbo
           <Link to={mailboxPath(address)} className={buttonVariants()}>
             {t('admin.mailboxes.openMailbox')}
           </Link>
-          <UnavailableIf reason={offlineReason}>
+          <UnavailableIf reason={resetReason}>
             <Button type="button" variant="outline" disabled={summary === null} onClick={() => summary !== null && onAct({ kind: 'reset', mailbox: summary })}>
               {t('admin.mailboxes.resetPassword')}
             </Button>

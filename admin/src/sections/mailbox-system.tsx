@@ -1,6 +1,6 @@
 /**
- * A mailbox used by a system, as Eigenpost's own system mail: the question that makes it one (asked
- * before either change), and while it is, the send keys it sends with. A system mailbox refuses every
+ * A mailbox used by a system, as Eigenpost's own system mail: the action that makes it one (the address
+ * typed first) or back, and while it is, the send keys it sends with. A system mailbox refuses every
  * sign-in, its password included; it only sends, through submission, with a send key as the password.
  * Only the Eigenpost build of mox knows either.
  */
@@ -13,8 +13,9 @@ import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
 import { KeyRoundIcon } from 'lucide-react'
-import { AdminListSkeleton, AdminLoadError, ConfirmDialog, CopyButton } from '@/sections/admin-shared'
-import { AnswerGroup, EntryField, EntryList, type ListEntry } from '@/sections/access-rows'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { AdminListSkeleton, AdminLoadError, ConfirmDialog, CopyButton, SectionHeading, TypeToConfirmDialog } from '@/sections/admin-shared'
+import { EntryField, EntryList, type ListEntry } from '@/sections/access-rows'
 import { adminErrorText, useAdminLoad, type Loaded } from '@/use-admin'
 import { useOfflineReason } from '@/offline'
 import { formatDay } from '@/format'
@@ -23,8 +24,6 @@ import { useT } from '@/i18n'
 function isNotSupported(err: unknown): boolean {
   return err instanceof ApiError && err.code === 'not_supported'
 }
-
-type Use = 'password' | 'system'
 
 /** The longest name a send key takes. */
 const KEY_NAME_MAX = 64
@@ -39,66 +38,64 @@ export function SystemMailbox({
   onChanged: (system: boolean) => void
 }) {
   const t = useT()
+  const id = useId()
   const offlineReason = useOfflineReason()
   // Keys are listed even while it isn't one: the answer also says whether the mail server knows system mailboxes.
   const load = useCallback(() => listSendKeys(address), [address])
   const keys = useAdminLoad(load)
   const [refused, setRefused] = useState(false)
-  const [asking, setAsking] = useState<Use | null>(null)
+  const [asking, setAsking] = useState(false)
   const notSupported = refused || isNotSupported(keys.error)
   const reason = notSupported ? t('admin.system.notSupported') : offlineReason
 
-  async function change(to: Use) {
+  async function change(to: boolean) {
     try {
-      await setMailboxSystem(address, to === 'system')
+      await setMailboxSystem(address, to)
     } catch (err) {
       if (isNotSupported(err)) setRefused(true)
       throw err
     }
-    onChanged(to === 'system')
+    onChanged(to)
   }
 
   return (
-    <>
-      <AnswerGroup<Use>
-        question={t('admin.system.question')}
-        hint={reason}
-        value={system ? 'system' : 'password'}
-        disabled={reason !== undefined}
-        options={[
-          { value: 'password', label: t('admin.system.password'), detail: t('admin.system.passwordMeaning') },
-          {
-            value: 'system',
-            label: t('admin.system.title'),
-            detail: t('admin.system.meaning'),
-            content: notSupported ? undefined : <SendKeys address={address} keys={keys} />,
-          },
-        ]}
-        // The answer moves only once the change is confirmed and made.
-        onChoose={(answer) => {
-          if (answer !== (system ? 'system' : 'password')) setAsking(answer)
-        }}
+    <section className="flex flex-col gap-3" aria-labelledby={`${id}-title`}>
+      <SectionHeading
+        id={`${id}-title`}
+        title={t('admin.system.title')}
+        description={system ? t('admin.system.meaning') : t('admin.system.offer')}
       />
-      <ConfirmDialog
-        open={asking === 'system'}
+      {system && !notSupported && <SendKeys address={address} keys={keys} />}
+      <div className="flex flex-wrap gap-2">
+        <UnavailableIf reason={reason}>
+          <Button type="button" variant="outline" onClick={() => setAsking(true)}>
+            {system ? t('admin.system.turnOffAction') : t('admin.system.turnOnAction')}
+          </Button>
+        </UnavailableIf>
+      </div>
+      {/* Hard to undo by accident: the mailbox's owner loses every sign-in, so the address is typed. */}
+      <TypeToConfirmDialog
+        open={asking && !system}
         title={t('admin.system.turnOnTitle', { address })}
         body={t('admin.system.turnOnWarning')}
+        expected={address}
+        typeLabel={t('admin.mailboxes.typeAddress')}
         confirm={t('admin.system.turnOn')}
         failed="admin.system.failed"
-        onConfirm={() => change('system')}
-        onClose={() => setAsking(null)}
+        onConfirm={() => change(true)}
+        onClose={() => setAsking(false)}
       />
       <ConfirmDialog
-        open={asking === 'password'}
+        open={asking && system}
         title={t('admin.system.turnOffTitle', { address })}
         body={t('admin.system.turnOffWarning')}
         confirm={t('admin.system.turnOff')}
         destructive={false}
         failed="admin.system.failed"
-        onConfirm={() => change('password')}
-        onClose={() => setAsking(null)}
+        onConfirm={() => change(false)}
+        onClose={() => setAsking(false)}
       />
-    </>
+    </section>
   )
 }
 

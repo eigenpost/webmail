@@ -18,7 +18,7 @@ import { AtSignIcon, MailXIcon } from 'lucide-react'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, SectionHeading, Time } from '@/sections/admin-shared'
 import { EntryField, EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
-import type { MailboxAction, MailboxFacts } from '@/sections/mailbox-state'
+import { useResetReason, type MailboxAction, type MailboxFacts } from '@/sections/mailbox-state'
 import { SystemMailbox } from '@/sections/mailbox-system'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { SignInTable } from '@/sections/sign-ins-section'
@@ -414,12 +414,12 @@ function Password({
 }) {
   const t = useT()
   const id = useId()
-  const offlineReason = useOfflineReason()
+  const resetReason = useResetReason(mailbox)
   return (
     <section className="flex flex-col gap-3" aria-labelledby={`${id}-title`}>
       <SectionHeading id={`${id}-title`} title={t('admin.mailboxes.password')} description={t('admin.mailboxes.passwordDescription')} />
       <div className="flex flex-wrap gap-2">
-        <UnavailableIf reason={offlineReason}>
+        <UnavailableIf reason={resetReason}>
           <Button type="button" variant="outline" onClick={() => onAct({ kind: 'reset', mailbox: summaryOf(mailbox) })}>
             {t('admin.mailboxes.resetPassword')}
           </Button>
