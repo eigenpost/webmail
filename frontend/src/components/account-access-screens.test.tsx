@@ -1,4 +1,4 @@
-import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -100,6 +100,39 @@ describe('Forgot password', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send link' }))
     expect(await screen.findByText('Check your recovery email. No mail? Ask your provider.')).toBeInTheDocument()
     expect(requestPasswordReset).toHaveBeenCalledWith('alice@example.com')
+  })
+
+  it('sends the human check token when the check is on', async () => {
+    vi.mocked(getAuthOptions).mockResolvedValue({
+      forgotPassword: true,
+      providers: [],
+      signIn: [],
+      addAccount: [],
+      turnstile: { siteKey: 'site-key' },
+    })
+    vi.mocked(requestPasswordReset).mockResolvedValue(undefined)
+    let solve: (token: string) => void = () => {}
+    const turnstile = {
+      render: vi.fn((_el: HTMLElement, options: { action: string; callback: (token: string) => void }) => {
+        solve = options.callback
+        return 'widget-1'
+      }),
+      reset: vi.fn(),
+      remove: vi.fn(),
+    }
+    window.turnstile = turnstile
+    try {
+      render(<ForgotPasswordScreen />)
+      fill('Email', 'alice@example.com')
+      await waitFor(() => expect(turnstile.render).toHaveBeenCalled())
+      expect(turnstile.render.mock.calls[0][1].action).toBe('forgot-password')
+      act(() => solve('token-1'))
+      fireEvent.click(screen.getByRole('button', { name: 'Send link' }))
+      expect(await screen.findByText('Check your recovery email. No mail? Ask your provider.')).toBeInTheDocument()
+      expect(requestPasswordReset).toHaveBeenCalledWith('alice@example.com', 'token-1')
+    } finally {
+      delete window.turnstile
+    }
   })
 
   it('stays, unusable, when reset is not set up', async () => {
