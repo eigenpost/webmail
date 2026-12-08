@@ -27,12 +27,13 @@ servers:
 # The local mox (local/compose.yaml, `make local-up`) as the bundled server: mox in real mode at
 # mail.example.test, with DNS and certificates, so the dashboard's domain checks run as on a real server.
 # Every domain added to it is served from it, unless a servers entry above names the domain. The password
-# file holds the dev admin password moxadmin: nothing secret.
+# file holds the dev admin password moxadmin: nothing secret. Encrypted as on a real install: STARTTLS on
+# mail, HTTPS for the admin interface and calendars, checked against the local CA.
 bundled:
-  imap: {host: "mail.example.test", port: 143, tls: "none"}
-  smtp: {host: "mail.example.test", port: 587, tls: "none"}
-  sieve: {host: "mail.example.test", port: 4190, tls: "none"}
-  admin: "http://mail.example.test:1080/admin/"
+  imap: {host: "mail.example.test", port: 143, tls: "starttls"}
+  smtp: {host: "mail.example.test", port: 587, tls: "starttls"}
+  sieve: {host: "mail.example.test", port: 4190, tls: "starttls"}
+  admin: "https://mail.example.test:1443/admin/"
   adminPasswordFile: dev-mox-admin-password
 
 # The admin app, at https://admin.example.test through the machine's own web server, and still at
