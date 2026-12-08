@@ -8,7 +8,8 @@
  *
  * Errors stay inline (an open dialog, docs/architecture.md "Telling the user something"):
  * 422 `discovery_failed` opens Advanced; 403 `account_not_allowed`; 403 `external_account_off`
- * names the service; 422 `invalid_account` keeps the server's message. The dialog never closes on an error.
+ * names the service; 422 `invalid_account` keeps the server's message; 429 `too_many_attempts` says when to try
+ * again. The dialog never closes on an error.
  *
  * The password lives only in this component's state and the outgoing request body.
  *
@@ -34,6 +35,7 @@ import { Notice } from '@eigenpost/ui/components/notice'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
 import { useProviderMatch, useSignInProviders } from '@eigenpost/session/use-sign-in-providers'
 import { startProviderFlow } from '@eigenpost/session/provider-sign-in'
+import { tooManyAttemptsText } from '@eigenpost/session/sign-in-messages'
 import { addAccount, addAccountByEmail, ApiError } from '@/lib/api'
 import { addAccountReason, externalAccountOffText } from '@/lib/external-accounts'
 import type { AccountConfigRequest, AccountListItem } from '@eigenpost/api/types'
@@ -114,6 +116,8 @@ function addErrorText(err: unknown): string {
     switch (err.code) {
       case 'discovery_failed':
         return t('shell.addAccount.discoveryFailed')
+      case 'too_many_attempts':
+        return tooManyAttemptsText(err.retryAfterSeconds)
       case 'account_not_allowed':
         return t('shell.addAccount.notAllowed')
       case 'external_account_off':

@@ -49,7 +49,10 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 	result, err := s.login(ctx, addr, req.Password)
 	switch {
 	case errors.Is(err, ErrInvalidCredentials):
-		// A failure: the attempt stays counted.
+		// A failure: the attempt stays counted. One line with the client, so
+		// an operator's tools (fail2ban, say) can block whoever keeps failing;
+		// the mail server only ever sees this server.
+		slog.Default().InfoContext(ctx, "auth: sign-in failed", "event", "sign_in_failed", "domain", domainOf(addr), "clientIP", req.ClientIP)
 	case err == nil, errors.As(err, new(*ErrTwoFactorRequired)):
 		// The password was right: the address starts over; the client's
 		// count only loses this attempt.
