@@ -17,7 +17,10 @@ hooks:
 # --- Dev stacks, one compose project each, on the shared `imapio` network ---
 # http://localhost:8080; Greenmail test/testpass on :3143.
 
+# The folders the stacks mount from .dev, made as you first: a folder Docker makes for a mount is root's,
+# and the scripts that write there later can't.
 up:
+	mkdir -p .dev/keys .dev/stalwart .dev/local/ca
 	$(GO_CACHES)
 	$(DB) up --detach --wait
 	$(MAIL) up --detach --wait

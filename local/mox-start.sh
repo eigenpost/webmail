@@ -17,12 +17,16 @@ mkdir -p "$CONF/dkim" /mox/state/data
 
 # The listener the webmail uses, encrypted although it never leaves the machine: STARTTLS required on IMAP,
 # submission and ManageSieve, and the account, admin and calendar interfaces over HTTPS only, with the
-# certificate the public listener has. Port 1443, since the public listener holds 443.
+# certificate the public listener has. Port 1443, since the public listener holds 443. Its own addresses, as
+# loopback is on a real install: the address on the webmail's network, found at each start since Docker may
+# change it, and loopback for the health check. Not 0.0.0.0, which would take the public address's port 443
+# for the certificate challenge.
 internal_listener() {
 	cat <<EOF
 ${T}internal:
 ${T}${T}IPs:
-${T}${T}${T}- 0.0.0.0
+${T}${T}${T}- 127.0.0.1
+${T}${T}${T}- $WEBMAIL_IP
 ${T}${T}TLS:
 ${T}${T}${T}ACME: acme
 ${T}${T}IMAP:
@@ -43,6 +47,9 @@ ${T}${T}${T}Enabled: true
 ${T}${T}${T}Port: 1443
 EOF
 }
+
+WEBMAIL_IP=$(ip -4 -o addr show | awk '{ sub(/\/.*/, "", $4); print $4 }' | grep -v -e '^127\.' -e '^192\.0\.2\.' | head -n 1)
+[ -n "$WEBMAIL_IP" ] || { echo "mox-start: no address on the webmail's network" >&2; exit 1; }
 
 if ! [ -f "$CONF/mox.conf" ]; then
 	year=$(date +%Y)
@@ -156,17 +163,16 @@ if ! grep -q "^${T}${T}CalDAVHTTPS:" "$CONF/mox.conf"; then
 	mv "$CONF/mox.conf.new" "$CONF/mox.conf"
 fi
 
-# A configuration written while the internal listener was plain gets the encrypted one.
-if grep -q NoRequireSTARTTLS "$CONF/mox.conf"; then
-	internal_listener >"$CONF/internal.new"
-	awk -v T="$T" -v new="$CONF/internal.new" '
-		$0 == T "internal:" { while ((getline line < new) > 0) print line; skip = 1; next }
-		skip && /^[^\t]/ { skip = 0 }
-		!skip { print }
-	' "$CONF/mox.conf" >"$CONF/mox.conf.new"
-	mv "$CONF/mox.conf.new" "$CONF/mox.conf"
-	rm "$CONF/internal.new"
-fi
+# The internal listener is written afresh at each start: a configuration from when it was plain gets the
+# encrypted one, and its address follows Docker's.
+internal_listener >"$CONF/internal.new"
+awk -v T="$T" -v new="$CONF/internal.new" '
+	$0 == T "internal:" { while ((getline line < new) > 0) print line; skip = 1; next }
+	skip && /^[^\t]/ { skip = 0 }
+	!skip { print }
+' "$CONF/mox.conf" >"$CONF/mox.conf.new"
+mv "$CONF/mox.conf.new" "$CONF/mox.conf"
+rm "$CONF/internal.new"
 
 # mox runs as its own user and rewrites domains.conf when the dashboard changes it.
 chown -R "$MOX_UID" /mox/state
