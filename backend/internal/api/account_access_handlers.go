@@ -7,6 +7,7 @@ import (
 
 	"github.com/eigenpost/webmail/backend/internal/auth"
 	"github.com/eigenpost/webmail/backend/internal/mailadmin"
+	"github.com/eigenpost/webmail/backend/internal/turnstile"
 )
 
 // NewAccountAccessHandlers serves a person's own password endpoints, which need
@@ -31,8 +32,9 @@ func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) 
 // those through which someone may sign in and those through which someone
 // may be added; nil narrows nothing. isAdminHost tells the admin app's hosts, which take only
 // password sign-in, so no provider signs in there; nil means there is no
-// admin app.
-func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers func() []string, rules ProviderRules, isAdminHost func(host string) bool, trustProxy ...netip.Prefix) http.Handler {
+// admin app. humanCheck, nil for none, is the human check asking for a reset
+// link needs, and whose site key the options give the pages.
+func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, providers func() []string, rules ProviderRules, isAdminHost func(host string) bool, humanCheck *turnstile.Verifier, trustProxy ...netip.Prefix) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/auth/options", func(w http.ResponseWriter, r *http.Request) {
 		listed := []string{}
@@ -57,11 +59,16 @@ func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, provid
 				addAccount = append(addAccount, name)
 			}
 		}
+		var check any
+		if humanCheck != nil {
+			check = map[string]any{"siteKey": humanCheck.SiteKey()}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"forgotPassword": service.PasswordResetAvailable(), "providers": listed, "signIn": signIn, "addAccount": addAccount,
+			"turnstile": check,
 		})
 	})
-	mux.HandleFunc("POST /api/v1/auth/password/forgot", handleForgotPassword(service, trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/password/forgot", handleForgotPassword(service, humanCheck, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/password/reset", handleResetPassword(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/recovery-address/confirm", handleConfirmRecoveryAddress(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/invitations/accept", handleAcceptInvitation(service, secureCookies, trustProxy))
@@ -198,12 +205,17 @@ func handleSetRecoveryAddress(service auth.Service, trustProxy []netip.Prefix) h
 
 type forgotPasswordBody struct {
 	Email string `json:"email"`
+	// TurnstileToken is the human check's token, read only when the check is on.
+	TurnstileToken string `json:"turnstileToken"`
 }
 
-func handleForgotPassword(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+func handleForgotPassword(service auth.Service, humanCheck *turnstile.Verifier, trustProxy []netip.Prefix) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req forgotPasswordBody
 		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		if !checkHuman(w, r, humanCheck, req.TurnstileToken, turnstile.ActionForgotPassword, trustProxy) {
 			return
 		}
 		if err := service.RequestPasswordReset(r.Context(), req.Email, ClientIP(r, trustProxy)); err != nil {

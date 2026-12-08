@@ -231,6 +231,23 @@ The client-IP key is the address for IPv4 (and IPv4-mapped IPv6), and the /64 pr
 | `2001:db8:1:2:bbbb::9` | `2001:db8:1:2::/64` |
 | `2001:db8:1:3::1` | `2001:db8:1:3::/64` |
 
+## Human check
+
+```yaml
+turnstile:                     # optional; off when absent
+  siteKey: 0x4AAAAAAA...       # the Turnstile widget's site key (Cloudflare dashboard)
+```
+
+The widget's secret key comes from the environment, `EIGENPOST_TURNSTILE_SECRET`; a site key without it, or a secret
+without a site key, stops the server at start. With both, sign-in and the forgotten-password form need a Turnstile
+token ([accounts.md](accounts.md#human-check)), and the page policy adds `https://challenges.cloudflare.com` to
+`script-src` and `frame-src`. Without them the policy is unchanged. The widget's hostnames in the Cloudflare
+dashboard must include every webmail and admin host.
+
+Development and tests use Cloudflare's test keys: site key `1x00000000000000000000AA`; secret
+`1x0000000000000000000000000000000AA` always passes, `2x0000000000000000000000000000000AA` always fails. Test keys
+don't answer the real host or action, so with a test secret (`1x…`, `2x…`, `3x…`) the server skips those two checks.
+
 ## Client address at the mail server
 
 So the mail server sees (and can rate-limit or ban) the real client rather than Eigenpost, Eigenpost can open each connection

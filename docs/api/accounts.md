@@ -15,9 +15,10 @@ mistakes them for an expired session. Limits answer `429 too_many_attempts` with
 `POST /api/v1/auth/login`, no credentials needed.
 
 ```json
-{"email": "alice@example.com", "password": "…"}
+{"email": "alice@example.com", "password": "…", "turnstileToken": "…"}
 ```
 
+`turnstileToken` is needed only when the sign-in options carry `turnstile` ([Human check](#human-check)).
 The servers are found from the address ([server-config.md](server-config.md#servers-and-discovery)).
 
 **200 OK**, signed in: sets the session cookie and returns the first access token.
@@ -37,6 +38,8 @@ The servers are found from the address ([server-config.md](server-config.md#serv
 - `401 invalid_credentials`: a wrong password, an address the sign-in lists refuse, or a domain with no servers found.
   One generic message; the server log says which.
 - `429 too_many_attempts`, `Retry-After: <seconds>`: the sign-in limit for this address or client is reached.
+- `403 human_check_failed`: the human check is on and the token is missing or Cloudflare refused it. Checked first,
+  before the limits; not counted.
 - `403 wrong_address`, with `"signInAt": "https://mail.example.org"`: the mailbox's domain signs in at its own address
   ([Sign-in address](#test-vectors-sign-in-address)). Decided before the password is checked.
 - `502 imap_unavailable`: the server was found but didn't answer.
@@ -91,10 +94,26 @@ this one stays.
 ### Sign-in options
 
 `GET /api/v1/auth/options`, no credentials needed → `200 {"forgotPassword": true, "providers": ["google", "microsoft"],
-"signIn": ["google"], "addAccount": ["google", "microsoft"]}`.
+"signIn": ["google"], "addAccount": ["google", "microsoft"], "turnstile": {"siteKey": "1x00000000000000000000AA"}}`.
+`turnstile` is `null` when the human check is off.
 `forgotPassword: false` means password reset isn't set up on this server. `providers` lists the sign-in providers the
 operator configured ([Google and Microsoft sign-in](#google-and-microsoft-sign-in)); `[]` when none. `signIn` and
 `addAccount` narrow it for this host as [external-accounts.md](external-accounts.md#where-it-applies) says.
+
+### Human check
+
+When the operator turns it on ([server-config.md](server-config.md#human-check)), signing in and asking for a reset link
+carry a Cloudflare Turnstile token. The page renders the widget with the options' `siteKey`, `appearance:
+"interaction-only"` (invisible unless Cloudflare wants a click), the page's language and theme, and `action`
+`"sign-in"` or `"forgot-password"`. The token is sent once: after any answer the page resets the widget for a fresh
+one. The submit button stays disabled, with the reason, while there is no token; a widget that fails to load says so.
+
+The server checks the token with Cloudflare's `siteverify`, with the client address, before anything else. It
+accepts it only when Cloudflare says `success`, the `action` is the route's, and the `hostname` is the host the
+request was sent to. If Cloudflare can't be reached in 5 seconds or answers 5xx, the check is skipped and a warning
+logged: an outage at Cloudflare locks no one out, and the limits still apply.
+
+The second factor, provider sign-in and every route with a session are not checked.
 
 ### Google and Microsoft sign-in
 
@@ -391,9 +410,10 @@ Both routes need no credentials.
 
 ### Ask for a reset link
 
-`POST /api/v1/auth/password/forgot` with `{"email": "alice@example.com"}` → **202**, always, for any address, without
-waiting. A reset link goes to the address's confirmed recovery address, if it has one. Only limits answer otherwise:
-3 an hour per address and 20 an hour per client, every request counted.
+`POST /api/v1/auth/password/forgot` with `{"email": "alice@example.com", "turnstileToken": "…"}` → **202**, always, for
+any address, without waiting. A reset link goes to the address's confirmed recovery address, if it has one. Only limits
+and the human check answer otherwise: 3 an hour per address and 20 an hour per client, every request counted;
+`403 human_check_failed` as for signing in, checked first and not counted.
 
 ### Reset
 

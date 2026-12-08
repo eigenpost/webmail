@@ -331,6 +331,7 @@ addAccount:
 servers:
   example.com
 default: none
+turnstile: none
 `
 	if out != want {
 		t.Errorf("show:\n%s\nwant:\n%s", out, want)

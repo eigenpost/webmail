@@ -62,3 +62,4 @@ Three things on the machine belong to you and are never in the image:
 7. [Upgrading](upgrading.md), and going back.
 8. [Mail servers](mail-servers.md): which ones are tested, and what works on each.
 9. [Google and Microsoft sign-in](providers.md): registering Eigenpost with each provider.
+10. [Protecting sign-in](security.md): the limits, a human check, and bans for password guessers.
