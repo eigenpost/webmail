@@ -316,11 +316,14 @@ function MailboxRow({
         </button>
       </DataCell>
       <DataCell label={t('admin.status')}>
-        {mailbox.disabled ? (
-          <StatusBadge tone="warning">{t('admin.mailboxes.off')}</StatusBadge>
-        ) : (
-          <StatusBadge tone="good">{t('admin.mailboxes.active')}</StatusBadge>
-        )}
+        <span className="flex flex-wrap gap-1.5">
+          {mailbox.disabled ? (
+            <StatusBadge tone="warning">{t('admin.mailboxes.off')}</StatusBadge>
+          ) : (
+            <StatusBadge tone="good">{t('admin.mailboxes.active')}</StatusBadge>
+          )}
+          {mailbox.system && <StatusBadge tone="neutral">{t('admin.mailboxes.system')}</StatusBadge>}
+        </span>
       </DataCell>
       <DataCell label={t('admin.extra.title')}>
         {mailbox.addresses.length === 0 ? (

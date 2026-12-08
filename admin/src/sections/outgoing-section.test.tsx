@@ -133,7 +133,7 @@ describe('Outgoing mail: finished', () => {
 describe('Outgoing mail: hold rules', () => {
   beforeEach(() => {
     vi.mocked(listHoldRules).mockResolvedValue([])
-    vi.mocked(listMailboxes).mockResolvedValue([{ address: 'alice@example.org', addresses: [], disabled: false }])
+    vi.mocked(listMailboxes).mockResolvedValue([{ address: 'alice@example.org', addresses: [], disabled: false, system: false }])
   })
 
   async function openDialog(user: ReturnType<typeof setup>) {

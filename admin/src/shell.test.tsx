@@ -137,7 +137,7 @@ describe('Admin shell: the command menu', () => {
   it('finds a mailbox by its address and opens its detail', async () => {
     const user = userEvent.setup()
     vi.mocked(listMailboxes).mockImplementation(async (name) =>
-      name === 'example.net' ? [{ address: 'bob@example.net', addresses: [], disabled: false }] : [],
+      name === 'example.net' ? [{ address: 'bob@example.net', addresses: [], disabled: false, system: false }] : [],
     )
     renderApp('/')
     await user.click(await screen.findByRole('button', { name: 'Search pages, domains and mailboxes' }))

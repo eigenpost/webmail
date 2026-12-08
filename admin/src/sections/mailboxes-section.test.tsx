@@ -110,11 +110,11 @@ describe('Mailboxes: invitations', () => {
 })
 
 function mailbox(address: string, rest: Partial<AdminMailbox> = {}): AdminMailbox {
-  return { address, addresses: [], disabled: false, ...rest }
+  return { address, addresses: [], disabled: false, system: false, ...rest }
 }
 
 function detail(address: string, rest: Partial<AdminMailboxDetail> = {}): AdminMailboxDetail {
-  return { address, addresses: [], disabled: false, name: '', storageUsed: 250e6, storageLimit: 1e9, sendLimit: 0, newRecipientLimit: 0, ...rest }
+  return { address, addresses: [], disabled: false, system: false, setPasswordLinks: true, name: '', storageUsed: 250e6, storageLimit: 1e9, sendLimit: 0, newRecipientLimit: 0, ...rest }
 }
 
 // Menus and dialogs animate in; jsdom never ends the animation's pointer-events: none.

@@ -44,8 +44,8 @@ beforeEach(() => {
     smtp: { host: 'mail.example.org', port: 465, security: 'tls' },
   })
   vi.mocked(listMailboxes).mockResolvedValue([
-    { address: 'alice@example.org', addresses: [], disabled: false },
-    { address: 'bob@example.org', addresses: [], disabled: false },
+    { address: 'alice@example.org', addresses: [], disabled: false, system: false },
+    { address: 'bob@example.org', addresses: [], disabled: false, system: false },
   ])
 })
 

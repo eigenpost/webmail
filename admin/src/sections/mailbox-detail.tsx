@@ -6,6 +6,7 @@
  */
 import { useCallback, useId, useState, type FormEvent } from 'react'
 import {
+  ApiError,
   addMailboxAddress,
   getMailbox,
   listMailboxSignIns,
@@ -13,10 +14,12 @@ import {
   patchMailbox,
   removeMailboxAddress,
   removeSuppressed,
+  sendSetPasswordLink,
   setMailboxDisabled,
 } from '@eigenpost/api'
 import type { AdminMailbox, AdminMailboxDetail, MailboxLimits } from '@eigenpost/api/types'
 import { Button } from '@eigenpost/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
 import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
@@ -27,7 +30,8 @@ import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { AtSignIcon, MailXIcon } from 'lucide-react'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { cn } from '@eigenpost/ui/lib/utils'
-import { AdminLoadError, ConfirmDialog, EmptyLine, StatusBadge, Time } from '@/sections/admin-shared'
+import { AdminLoadError, CancelButton, ConfirmDialog, EmptyLine, StatusBadge, Time } from '@/sections/admin-shared'
+import { SystemMailbox } from '@/sections/mailbox-system'
 import type { MailboxAction } from '@/sections/mailboxes-section'
 import { SignInList } from '@/sections/sign-ins-section'
 import { adminErrorText, mailChangeErrorText, useAdminLoad } from '@/use-admin'
@@ -78,7 +82,20 @@ function MailboxDetail({ address, onChanged, onAct }: { address: string; onChang
   const { data, error, reload } = useAdminLoad(load)
   const [saved, setSaved] = useState<AdminMailboxDetail | null>(null)
   const mailbox = saved ?? data
-  const summary: AdminMailbox | null = mailbox === null ? null : { address: mailbox.address, addresses: mailbox.addresses, disabled: mailbox.disabled }
+  const summary: AdminMailbox | null =
+    mailbox === null ? null : { address: mailbox.address, addresses: mailbox.addresses, disabled: mailbox.disabled, system: mailbox.system }
+  const [sendingLink, setSendingLink] = useState(false)
+  // The mailbox says whether a link can go; the link's own `404 unsupported` still counts, should that change meanwhile.
+  const [noSystemMail, setNoSystemMail] = useState(false)
+  const linkReason =
+    offlineReason ??
+    (mailbox === null
+      ? undefined
+      : mailbox.system
+        ? t('admin.mailboxes.linkSystem')
+        : noSystemMail || !mailbox.setPasswordLinks
+          ? t('admin.mailboxes.linkNoSystemMail')
+          : undefined)
 
   function changed() {
     onChanged()
@@ -106,10 +123,16 @@ function MailboxDetail({ address, onChanged, onAct }: { address: string; onChang
             ) : (
               <StatusBadge tone="good">{t('admin.mailboxes.active')}</StatusBadge>
             )}
+            {summary.system && <StatusBadge tone="neutral">{t('admin.mailboxes.system')}</StatusBadge>}
             <span className="ms-auto flex flex-wrap gap-1.5">
               <UnavailableIf reason={offlineReason}>
                 <Button type="button" variant="outline" size="sm" onClick={() => onAct({ kind: 'reset', mailbox: summary })}>
                   {t('admin.mailboxes.resetPassword')}
+                </Button>
+              </UnavailableIf>
+              <UnavailableIf reason={linkReason}>
+                <Button type="button" variant="outline" size="sm" onClick={() => setSendingLink(true)}>
+                  {t('admin.mailboxes.sendLink')}
                 </Button>
               </UnavailableIf>
               <UnavailableIf reason={offlineReason}>
@@ -151,13 +174,123 @@ function MailboxDetail({ address, onChanged, onAct }: { address: string; onChang
                 onChanged()
               }}
             />
+            <SystemMailbox
+              address={mailbox.address}
+              system={mailbox.system}
+              onChanged={(system) => {
+                setSaved({ ...mailbox, system })
+                onChanged()
+              }}
+            />
             <SuppressedAddresses address={mailbox.address} />
             <ExtraAddresses mailbox={mailbox} onChanged={changed} />
           </>
         )}
         <RecentSignIns address={address} />
       </div>
+      <SetPasswordLinkDialog
+        open={sendingLink}
+        address={address}
+        onUnsupported={() => setNoSystemMail(true)}
+        onClose={() => setSendingLink(false)}
+      />
     </>
+  )
+}
+
+/** Mails a link to an address outside the mailbox, where its owner chooses the password; the administrator never sees it. */
+function SetPasswordLinkDialog({
+  open,
+  address,
+  onUnsupported,
+  onClose,
+}: {
+  open: boolean
+  address: string
+  onUnsupported: () => void
+  onClose: () => void
+}) {
+  const t = useT()
+  const id = useId()
+  const notify = useNotify()
+  const [sendTo, setSendTo] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<{ field: boolean; text: string } | null>(null)
+
+  function close() {
+    if (busy) return
+    setSendTo('')
+    setError(null)
+    onClose()
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const to = sendTo.trim()
+    const startedAt = Date.now()
+    setBusy(true)
+    setError(null)
+    try {
+      await sendSetPasswordLink(address, to)
+      setSendTo('')
+      onClose()
+      notify({ tone: 'success', text: t('admin.mailboxes.sendLinkSent', { address: to }), startedAt })
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : undefined
+      if (code === 'unsupported') {
+        onUnsupported()
+        setError({ field: false, text: t('admin.mailboxes.linkNoSystemMail') })
+      } else if (code === 'system_mailbox') {
+        setError({ field: false, text: t('admin.mailboxes.linkSystem') })
+      } else {
+        setError({ field: code === 'invalid_address', text: adminErrorText(err, 'admin.mailboxes.sendLinkFailed') })
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) close()
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="break-all">{t('admin.mailboxes.sendLinkTitle', { address })}</DialogTitle>
+        </DialogHeader>
+        {error !== null && !error.field && <Notice tone="danger">{error.text}</Notice>}
+        <form id={`${id}-form`} className="flex flex-col gap-1.5" onSubmit={(event) => void handleSubmit(event)}>
+          <Label htmlFor={`${id}-to`}>{t('admin.mailboxes.sendLinkTo')}</Label>
+          <Input
+            id={`${id}-to`}
+            type="email"
+            required
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            value={sendTo}
+            disabled={busy}
+            aria-invalid={error?.field === true}
+            aria-describedby={error?.field === true ? `${id}-error` : undefined}
+            onChange={(event) => setSendTo(event.target.value)}
+          />
+          {error?.field === true && (
+            <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+              {error.text}
+            </p>
+          )}
+        </form>
+        <DialogFooter>
+          <CancelButton disabled={busy} />
+          <Button type="submit" form={`${id}-form`} disabled={busy}>
+            {t('admin.mailboxes.sendLinkSubmit')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

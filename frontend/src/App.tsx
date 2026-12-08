@@ -17,6 +17,7 @@ import { AssistantConsentScreen } from '@/components/assistant-consent-screen'
 import { ConfirmRecoveryScreen } from '@/components/confirm-recovery-screen'
 import { ForgotPasswordScreen } from '@/components/forgot-password-screen'
 import { ResetPasswordScreen } from '@/components/reset-password-screen'
+import { SetPasswordScreen } from '@/components/set-password-screen'
 import { ProtectedRoute } from '@eigenpost/session/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { ShortcutsProvider } from '@/components/shortcuts-dialog'
@@ -267,6 +268,7 @@ function App() {
                       <Route path="/login" element={<LoginRoute />} />
                       <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
                       <Route path="/reset-password" element={<ResetPasswordScreen />} />
+                      <Route path="/set-password" element={<SetPasswordScreen />} />
                       <Route path="/confirm-recovery" element={<ConfirmRecoveryScreen />} />
                       <Route path="/invite" element={<AcceptInvitationScreen />} />
                       {/* A web assistant's sign-in lands here; signed out, the route signs in first and comes back. */}

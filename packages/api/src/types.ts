@@ -364,6 +364,8 @@ export type ApiErrorCode =
   | 'signing_key'
   | 'confirm_mismatch'
   | 'provider_test_failed'
+  | 'system_mailbox'
+  | 'not_supported'
   // Setup in the browser
   | 'setup_code_invalid'
   | 'setup_done'
@@ -1060,10 +1062,14 @@ export interface AdminMailbox {
   /** Its extra addresses. */
   addresses: string[]
   disabled: boolean
+  /** Refuses every sign-in and sends only through submission with a send key; always false off the Eigenpost build of mox. */
+  system: boolean
 }
 
 /** `GET /api/v1/admin/mailboxes/{address}`. Sizes in bytes; a limit of `0` is none. */
 export interface AdminMailboxDetail extends AdminMailbox {
+  /** A set-password link can be sent: false without system mail or for a system mailbox. */
+  setPasswordLinks: boolean
   /** `""` when unset. */
   name: string
   storageUsed: number
@@ -1072,6 +1078,21 @@ export interface AdminMailboxDetail extends AdminMailbox {
   sendLimit: number
   /** First-time recipients per day. */
   newRecipientLimit: number
+}
+
+/** `GET /api/v1/admin/mailboxes/{address}/send-keys`, one entry: a system mailbox's password for submission. */
+export interface SendKey {
+  id: string
+  /** 1–64 characters, unique per mailbox; shows as the client in the mailbox's sign-ins. */
+  name: string
+  createdAt: string
+  /** `null` until first used. */
+  lastUsedAt: string | null
+}
+
+/** `POST /api/v1/admin/mailboxes/{address}/send-keys`: `key` (`epsk_…`) is in this answer only, never again. */
+export interface CreatedSendKey extends SendKey {
+  key: string
 }
 
 /** The body of `PATCH /api/v1/admin/mailboxes/{address}`: only what changes. */
