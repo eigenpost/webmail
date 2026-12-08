@@ -168,10 +168,10 @@ describe('Mailboxes: the list', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Select bob@example.org' }))
     const bar = screen.getByRole('toolbar', { name: 'Selected rows' })
     expect(within(bar).getByText('2 selected')).toBeInTheDocument()
-    await user.click(within(bar).getByRole('button', { name: 'Turn off…' }))
-    const dialog = await screen.findByRole('alertdialog', { name: 'Turn off 2 mailboxes?' })
+    await user.click(within(bar).getByRole('button', { name: 'Suspend…' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Suspend 2 mailboxes?' })
     expect(setMailboxDisabled).not.toHaveBeenCalled()
-    await user.click(within(dialog).getByRole('button', { name: 'Turn off' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Suspend' }))
     await waitFor(() => expect(setMailboxDisabled).toHaveBeenCalledTimes(2))
     expect(setMailboxDisabled).toHaveBeenCalledWith('alice@example.org', true)
     expect(setMailboxDisabled).toHaveBeenCalledWith('bob@example.org', true)
@@ -188,40 +188,22 @@ describe('Mailboxes: the list', () => {
   })
 })
 
-describe('Mailboxes: the quick look', () => {
+describe('Mailboxes: a mailbox from the list', () => {
   beforeEach(() => {
     vi.mocked(listMailboxes).mockResolvedValue([mailbox('alice@example.org'), mailbox('bob@example.org')])
-    vi.mocked(getMailbox).mockImplementation(async (address) => detail(address, { name: 'Bob', addresses: ['hello@example.org'] }))
-    vi.mocked(listMailboxSignIns).mockResolvedValue([])
-    vi.mocked(listSuppressed).mockResolvedValue([])
   })
 
-  it('opens from the row menu and is kept in the address', async () => {
-    const user = setup()
-    renderAt('/domains/example.org/mailboxes')
-    await user.click(within(await table()).getByRole('button', { name: 'Actions for bob@example.org' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'Quick look' }))
-    const sheet = await screen.findByRole('dialog', { name: 'bob@example.org' })
-    expect(pageLocation().searchParams.get('mailbox')).toBe('bob@example.org')
-    expect(await within(sheet).findByText('250 MB of 1 GB')).toBeInTheDocument()
-    expect(within(sheet).getByRole('link', { name: 'Open mailbox' })).toHaveAttribute('href', '/domains/example.org/mailboxes/bob%40example.org')
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(pageLocation().searchParams.has('mailbox')).toBe(false))
-  })
-
-  it('opens straight from a link with ?mailbox=', async () => {
+  it('sends a link from before the mailbox page, ?mailbox=, to the page', async () => {
     renderAt('/domains/example.org/mailboxes?mailbox=bob%40example.org')
-    expect(await screen.findByRole('dialog', { name: 'bob@example.org' })).toBeInTheDocument()
-    expect(getMailbox).toHaveBeenCalledWith('bob@example.org')
+    await waitFor(() => expect(pageLocation().pathname).toBe('/domains/example.org/mailboxes/bob%40example.org'))
   })
 
-  it('carries the actions: reset password', async () => {
+  it('resets a password from the row menu', async () => {
     const user = setup()
     vi.mocked(setMailboxPassword).mockResolvedValue(undefined)
-    renderAt('/domains/example.org/mailboxes?mailbox=bob%40example.org')
-    const sheet = await screen.findByRole('dialog', { name: 'bob@example.org' })
-    await within(sheet).findByText('250 MB of 1 GB')
-    await user.click(within(sheet).getByRole('button', { name: 'Reset password…' }))
+    renderAt('/domains/example.org/mailboxes')
+    await user.click(within(await table()).getByRole('button', { name: 'Actions for bob@example.org' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset password…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Reset password for bob@example.org' })
     await user.type(within(dialog).getByLabelText('New password'), 'correct horse battery')
     await user.click(within(dialog).getByRole('button', { name: 'Reset password' }))
@@ -259,9 +241,9 @@ describe('Mailbox page', () => {
     renderMailbox('addresses')
     await screen.findByText('hello@example.org')
     await user.click(screen.getByRole('button', { name: 'Actions for bob@example.org' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'Turn off…' }))
-    const confirm = await screen.findByRole('alertdialog', { name: 'Turn off bob@example.org?' })
-    await user.click(within(confirm).getByRole('button', { name: 'Turn off' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Suspend…' }))
+    const confirm = await screen.findByRole('alertdialog', { name: 'Suspend bob@example.org?' })
+    await user.click(within(confirm).getByRole('button', { name: 'Suspend' }))
     await waitFor(() => expect(setMailboxDisabled).toHaveBeenCalledWith('bob@example.org', true))
   })
 

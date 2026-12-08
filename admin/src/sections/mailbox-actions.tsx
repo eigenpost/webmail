@@ -42,7 +42,7 @@ export function MailboxDialogs({
   action: MailboxAction | null
   onClose: () => void
   onDone: () => void
-  onDeleted: (address: string) => void
+  onDeleted?: (address: string) => void
   reportMany?: (results: PromiseSettledResult<unknown>[], startedAt: number) => void
 }) {
   const t = useT()
@@ -89,7 +89,7 @@ export function MailboxDialogs({
         onConfirm={async (typed) => {
           if (mailbox === null) return
           await deleteMailbox(mailbox.address, typed)
-          onDeleted(mailbox.address)
+          onDeleted?.(mailbox.address)
           onDone()
         }}
         onClose={onClose}

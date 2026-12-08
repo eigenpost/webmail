@@ -7,7 +7,7 @@
  * the address typed.
  */
 import { useCallback, useId, useMemo, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, Navigate, useSearchParams } from 'react-router'
 import { PlusIcon } from 'lucide-react'
 import {
   ApiError,
@@ -30,7 +30,6 @@ import { Label } from '@eigenpost/ui/components/label'
 import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { cn } from '@eigenpost/ui/lib/utils'
-import { MailboxQuickLook } from '@/sections/mailbox-detail'
 import { MailboxBadges, MailboxDialogs } from '@/sections/mailbox-actions'
 import { useTurnOn, type MailboxAction } from '@/sections/mailbox-state'
 import {
@@ -81,12 +80,11 @@ export function MailboxesSection() {
   const domains = useDomains()
   const [params, setParams] = useSearchParams()
   const show: Show = SHOWS.find((item) => item === params.get('show')) ?? 'all'
-  const open = params.get('mailbox')
+  // Links from before mailboxes had their own page opened a panel with ?mailbox=; they now go to the page.
+  const old = params.get('mailbox')
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
   const [action, setAction] = useState<MailboxAction | null>(null)
-  // Bumped after every change, so the open panel shows the mailbox as it now is.
-  const [round, setRound] = useState(0)
   const offlineReason = useOfflineReason()
   const notify = useNotify()
 
@@ -129,7 +127,6 @@ export function MailboxesSection() {
   }
 
   function reloadAll() {
-    setRound((value) => value + 1)
     mailboxes.reload()
     invites.reload()
     domains.reload()
@@ -155,6 +152,8 @@ export function MailboxesSection() {
     off: (mailboxes.data ?? []).filter((mailbox) => mailbox.disabled).length,
     invited: invites.invitations.length,
   }
+
+  if (old !== null) return <Navigate to={mailboxPath(old)} replace />
 
   return (
     <Page width="wide">
@@ -225,7 +224,6 @@ export function MailboxesSection() {
                     mailbox={row.mailbox}
                     selected={selection.selected.has(row.mailbox.address)}
                     onSelect={(on) => selection.toggle(row.mailbox.address, on)}
-                    onOpen={() => setParam('mailbox', row.mailbox.address)}
                     onAct={setAction}
                     onChanged={reloadAll}
                   />
@@ -248,16 +246,12 @@ export function MailboxesSection() {
           onAdded={reloadAll}
         />
       )}
-      <MailboxQuickLook address={open} round={round} onClose={() => setParam('mailbox', null)} onAct={setAction} />
       <MailboxDialogs
         action={action}
         onClose={() => setAction(null)}
         onDone={() => {
           selection.clear()
           reloadAll()
-        }}
-        onDeleted={(address) => {
-          if (open === address) setParam('mailbox', null)
         }}
         reportMany={reportMany}
       />
@@ -269,14 +263,12 @@ function MailboxRow({
   mailbox,
   selected,
   onSelect,
-  onOpen,
   onAct,
   onChanged,
 }: {
   mailbox: AdminMailbox
   selected: boolean
   onSelect: (on: boolean) => void
-  onOpen: () => void
   onAct: (action: MailboxAction) => void
   onChanged: () => void
 }) {
@@ -315,7 +307,6 @@ function MailboxRow({
       </DataCell>
       <DataCell kind="actions">
         <RowMenu label={t('admin.actionsFor', { name: mailbox.address })}>
-          <DropdownMenuItem onClick={onOpen}>{t('admin.mailboxes.quickLook')}</DropdownMenuItem>
           <DropdownMenuItem render={<Link to={mailboxPath(mailbox.address)} />}>{t('admin.open')}</DropdownMenuItem>
           <DropdownMenuSeparator />
           {mailbox.system ? (
