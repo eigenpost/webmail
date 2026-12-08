@@ -521,7 +521,7 @@ func TestProviderMatch(t *testing.T) {
 func TestOptionsListProviders(t *testing.T) {
 	t.Parallel()
 	for _, providers := range [][]string{nil, {"google", "microsoft"}} {
-		handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return providers }, nil, nil)
+		handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return providers }, nil, nil, nil)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/options", nil))
 		var body struct {

@@ -14,6 +14,7 @@ import (
 	"github.com/eigenpost/webmail/backend/internal/auth"
 	"github.com/eigenpost/webmail/backend/internal/config"
 	"github.com/eigenpost/webmail/backend/internal/imap"
+	"github.com/eigenpost/webmail/backend/internal/turnstile"
 )
 
 // NewAuthHandlers builds an http.Handler serving the login/logout/session
@@ -29,7 +30,7 @@ func NewAuthHandlers(service auth.Service, secureCookies bool, opts ...AuthHandl
 	}
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /api/v1/auth/login", o.adminOnlyOnAdminHost(handleLogin(service, secureCookies, o.trustProxy)))
+	mux.HandleFunc("POST /api/v1/auth/login", o.adminOnlyOnAdminHost(handleLogin(service, secureCookies, o.humanCheck, o.trustProxy)))
 	mux.HandleFunc("POST /api/v1/auth/login/2fa", o.adminOnlyOnAdminHost(handleCompleteTwoFactorLogin(service, secureCookies, o.trustProxy)))
 	mux.HandleFunc("POST /api/v1/auth/logout", handleLogout(service, secureCookies))
 	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service, secureCookies, o.brandFor))
@@ -44,6 +45,30 @@ type authHandlerOptions struct {
 	trustProxy  []netip.Prefix
 	brandFor    func(address string) *config.Brand
 	isAdminHost func(host string) bool
+	humanCheck  *turnstile.Verifier
+}
+
+// WithHumanCheck makes signing in with a password need a human-check token
+// that v accepts. Without it the token is ignored.
+func WithHumanCheck(v *turnstile.Verifier) AuthHandlerOption {
+	return func(o *authHandlerOptions) { o.humanCheck = v }
+}
+
+// checkHuman checks a human-check token before anything else about the
+// request is looked at, and answers 403 human_check_failed when it fails.
+// A request refused here never reaches the limits, so a bot can't use up a
+// real person's attempts. v nil is no check.
+func checkHuman(w http.ResponseWriter, r *http.Request, v *turnstile.Verifier, token, action string, trustProxy []netip.Prefix) bool {
+	if v == nil {
+		return true
+	}
+	if err := v.Verify(r.Context(), token, action, ClientIP(r, trustProxy), r.Host); err != nil {
+		// Refused, or the caller left while Cloudflare was asked: either way
+		// nothing more is done for this request.
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "human_check_failed", "message": "The human check failed. Try again."})
+		return false
+	}
+	return true
 }
 
 // WithAdminHost names the admin app's host: sign-in there admits
@@ -95,19 +120,25 @@ func writeTooManyAttempts(w http.ResponseWriter, e *auth.ErrTooManyAttempts) {
 	})
 }
 
-// loginRequestBody is POST /api/v1/auth/login's request: an address and a
-// password, nothing else; the servers are never taken from the client.
+// loginRequestBody is POST /api/v1/auth/login's request: an address, a
+// password and the human check's token, nothing else; the servers are never
+// taken from the client.
 type loginRequestBody struct {
 	Email    string `json:"email"`
 	Password string `json:"password"` // never logged
+	// TurnstileToken is the human check's token, read only when the check is on.
+	TurnstileToken string `json:"turnstileToken"` // never logged
 }
 
-func handleLogin(service auth.Service, secureCookies bool, trustProxy []netip.Prefix) http.HandlerFunc {
+func handleLogin(service auth.Service, secureCookies bool, humanCheck *turnstile.Verifier, trustProxy []netip.Prefix) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req loginRequestBody
 		// Unknown fields (the removed server fields among them) are a
 		// malformed request, not silently ignored.
 		if !decodeStrictJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		if !checkHuman(w, r, humanCheck, req.TurnstileToken, turnstile.ActionSignIn, trustProxy) {
 			return
 		}
 

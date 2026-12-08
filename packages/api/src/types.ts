@@ -331,6 +331,7 @@ export type ApiErrorCode =
   | 'unauthenticated'
   | 'primary_account_immutable'
   | 'too_many_attempts'
+  | 'human_check_failed'
   | 'account_not_allowed'
   | 'external_account_off'
   | 'discovery_failed'
@@ -578,6 +579,8 @@ export interface SessionResponse {
 export interface LoginRequest {
   email: string
   password: string
+  /** The Turnstile token; only when the sign-in options carry `turnstile`. */
+  turnstileToken?: string
 }
 
 /**
@@ -615,6 +618,8 @@ export interface AuthOptions {
   signIn: SignInProvider[]
   /** Those of `providers` that may be added as another account. */
   addAccount: SignInProvider[]
+  /** The human check's Cloudflare Turnstile site key; null when the check is off. */
+  turnstile: { siteKey: string } | null
 }
 
 /**

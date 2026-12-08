@@ -197,8 +197,8 @@ func listKey(s string) (string, error) {
 	}
 }
 
-// show prints the access lists and the servers' domain patterns of a valid
-// file.
+// show prints the access lists, the servers' domain patterns and the human
+// check's site key of a valid file.
 func show(path string, w io.Writer) error {
 	c, err := Load(path)
 	if err != nil {
@@ -220,6 +220,11 @@ func show(path string, w io.Writer) error {
 		b.WriteString("default: set\n")
 	} else {
 		b.WriteString("default: none\n")
+	}
+	if c.turnstileSiteKey != "" {
+		fmt.Fprintf(&b, "turnstile: site key %s (needs EIGENPOST_TURNSTILE_SECRET)\n", c.turnstileSiteKey)
+	} else {
+		b.WriteString("turnstile: none\n")
 	}
 	_, err = io.WriteString(w, b.String())
 	return err
