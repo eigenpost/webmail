@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -539,8 +540,17 @@ func WithLimits(l config.Limits) ServiceOption {
 }
 
 // addressKey and ipKey are the limiters' keys for an address and a client
-// IP; an unknown IP has no key.
-func addressKey(addr string) string { return "address:" + addr }
+// IP; an unknown IP has no key. A "+tag" is left out of the address: mail
+// servers deliver local+tag@domain to local@domain's mailbox and accept it as
+// that mailbox's login, so with the tag every new tag would start a fresh count.
+func addressKey(addr string) string {
+	if local, domain, ok := strings.Cut(addr, "@"); ok {
+		if base, _, tagged := strings.Cut(local, "+"); tagged && base != "" {
+			addr = base + "@" + domain
+		}
+	}
+	return "address:" + addr
+}
 
 // ClientKey is the key a failure limit counts a client under: its address,
 // or its /64 for IPv6.

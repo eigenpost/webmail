@@ -142,6 +142,7 @@ When the browser is closed, Web Push delivers new-mail notifications instead. Al
 
 ## Rate limits
 
-Sign-in, two-factor codes, the forgotten-password form and password checks are limited per address and per
-client. Over a limit is `429 too_many_attempts` with `Retry-After: <seconds>`. The limits are operator
+Sign-in, adding a mailbox, two-factor codes, the forgotten-password form and password checks are limited per address
+and per client. An address counts without its `+tag` (`alice+news@example.org` is `alice@example.org`). Over a limit
+is `429 too_many_attempts` with `Retry-After: <seconds>`. The limits are operator
 settings ([server-config.md](server-config.md#limits)).
