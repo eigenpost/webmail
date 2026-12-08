@@ -273,6 +273,9 @@ with the servers found as at sign-in (under the add-account lists), or the full 
   off for adding ([external-accounts.md](external-accounts.md)). Checked before any connection.
 - `422 discovery_failed`: no servers were found; the client asks for the server settings and sends the full shape.
 - `422 invalid_account`: the connection details failed the live check.
+- `429 too_many_attempts`, `Retry-After: <seconds>`: the sign-in limit for the mailbox or for the person adding it is
+  reached. Adding checks the mailbox's password as signing in does, so it counts under the same limit; a refused
+  check (`403 account_not_allowed`, `422 invalid_account`) counts as a failure.
 
 ### Remove an account
 

@@ -156,15 +156,41 @@ func (s *service) AddAccount(ctx context.Context, userID string, cfg AccountConf
 	if addr, err := config.NormalizeAddress(mailbox); err == nil {
 		mailbox = addr
 	}
-	if err := s.addRefused(ctx, userID, mailbox, ""); err != nil {
-		return AccountSummary{}, err
+	return s.addLimited(ctx, userID, mailbox, func() (AccountSummary, error) {
+		if err := s.addRefused(ctx, userID, mailbox, ""); err != nil {
+			return AccountSummary{}, err
+		}
+		return s.addAccount(ctx, userID, cfg, true, mailbox)
+	})
+}
+
+// addLimited runs add under the sign-in failure limit, counted against the
+// mailbox and the signed-in user. Adding a mailbox checks its password with
+// the mail server just as signing in does, so without the limit anyone signed
+// in could guess other mailboxes' passwords; the mail server can't count
+// them, all of them come from this server. A refused check stays counted, as
+// a refused sign-in does; success, or a fault that isn't the password's,
+// hands the attempt back.
+func (s *service) addLimited(ctx context.Context, userID, mailbox string, add func() (AccountSummary, error)) (AccountSummary, error) {
+	attempt, wait, ok := s.signInLimit.Acquire(addressKey(mailbox), "user:"+userID)
+	if !ok {
+		return AccountSummary{}, s.tooManyAttempts(ctx, "add-account", mailbox, wait)
 	}
-	return s.addAccount(ctx, userID, cfg, true, mailbox)
+	summary, err := add()
+	var invalid *ErrInvalidAccount
+	switch {
+	case err == nil:
+		attempt.Release()
+		s.signInLimit.Reset(addressKey(mailbox))
+	case errors.As(err, &invalid), errors.Is(err, ErrAccountNotAllowed):
+		// Refused: the attempt stays counted.
+	default:
+		attempt.Release()
+	}
+	return summary, err
 }
 
 // AddAccountByAddress implements Service.AddAccountByAddress.
-// Attempts are not counted by the sign-in limiter: the caller is
-// already signed in.
 func (s *service) AddAccountByAddress(ctx context.Context, userID string, email, password string) (AccountSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return AccountSummary{}, err
@@ -173,6 +199,13 @@ func (s *service) AddAccountByAddress(ctx context.Context, userID string, email,
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
 	}
+	return s.addLimited(ctx, userID, addr, func() (AccountSummary, error) {
+		return s.addByAddress(ctx, userID, addr, password)
+	})
+}
+
+// addByAddress is AddAccountByAddress after normalisation and the limit.
+func (s *service) addByAddress(ctx context.Context, userID, addr, password string) (AccountSummary, error) {
 	// The rules come before any resolve or connection.
 	if err := s.addRefused(ctx, userID, addr, ""); err != nil {
 		return AccountSummary{}, err
