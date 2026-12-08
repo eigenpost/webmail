@@ -410,7 +410,10 @@ func (b addAccountRequestBody) accountConfigRequestBody() accountConfigRequestBo
 func writeAddAccountError(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *auth.ErrInvalidAccount
 	var off *auth.ErrExternalAccountOff
+	var tooMany *auth.ErrTooManyAttempts
 	switch {
+	case errors.As(err, &tooMany):
+		writeTooManyAttempts(w, tooMany)
 	case errors.Is(err, auth.ErrAccountNotAllowed):
 		writeJSON(w, http.StatusForbidden, map[string]any{
 			"error":   "account_not_allowed",
