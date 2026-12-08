@@ -155,7 +155,9 @@ type Config struct {
 	bundled *Bundled
 	// adminHosts are the admin app's hosts, none for no admin app.
 	adminHosts []string
-	warnings   []string
+	// turnstileSiteKey is the human check's site key, "" for no check.
+	turnstileSiteKey string
+	warnings         []string
 	// fileKeys are the settings the admin app can change that the file sets,
 	// by their API names.
 	fileKeys map[string]bool
@@ -675,6 +677,7 @@ type rawConfig struct {
 	Providers  *rawProviders        `yaml:"providers"`
 	Bundled    *rawBundled          `yaml:"bundled"`
 	Admin      *rawAdmin            `yaml:"admin"`
+	Turnstile  *rawTurnstile        `yaml:"turnstile"`
 }
 
 type rawAssistants struct {
@@ -829,6 +832,9 @@ func (r rawConfig) build() (*Config, error) {
 		return nil, err
 	}
 	if c.adminHosts, err = buildAdmin(r.Admin); err != nil {
+		return nil, err
+	}
+	if c.turnstileSiteKey, err = buildTurnstile(r.Turnstile); err != nil {
 		return nil, err
 	}
 

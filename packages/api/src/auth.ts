@@ -21,7 +21,8 @@ import { DEFAULT_BASE_URL, authorizedFetch, send, throwApiError } from './core'
  * with either `{status: 'ok', userId}` or `{status: 'two_factor_required',
  * pendingLoginToken}` — both are documented success outcomes, not thrown errors.
  * Throws `ApiError{status: 401, code: 'invalid_credentials'}`,
- * `ApiError{status: 429, code: 'too_many_attempts', retryAfterSeconds}` or
+ * `ApiError{status: 429, code: 'too_many_attempts', retryAfterSeconds}`,
+ * `ApiError{status: 403, code: 'human_check_failed'}` or
  * `ApiError{status: 502, code: 'imap_unavailable'}`, as the sign-in contract has it.
  */
 export async function login(req: LoginRequest, baseUrl: string = DEFAULT_BASE_URL): Promise<LoginResult> {
@@ -185,7 +186,15 @@ export async function getAuthOptions(baseUrl: string = DEFAULT_BASE_URL): Promis
     providers,
     signIn: knownProviders(body.signIn).filter((p) => providers.includes(p)),
     addAccount: knownProviders(body.addAccount).filter((p) => providers.includes(p)),
+    turnstile: turnstileOption(body.turnstile),
   }
+}
+
+/** A missing or malformed `turnstile` reads as the check being off. */
+function turnstileOption(value: unknown): { siteKey: string } | null {
+  if (typeof value !== 'object' || value === null || !('siteKey' in value)) return null
+  const { siteKey } = value
+  return typeof siteKey === 'string' && siteKey !== '' ? { siteKey } : null
 }
 
 function knownProviders(value: unknown): SignInProvider[] {
@@ -241,9 +250,16 @@ async function postAuth(path: string, body: unknown, baseUrl: string): Promise<v
   }
 }
 
-/** POST /api/v1/auth/password/forgot: answers the same for every address. */
-export function requestPasswordReset(email: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
-  return postAuth('/api/v1/auth/password/forgot', { email }, baseUrl)
+/**
+ * POST /api/v1/auth/password/forgot: answers the same for every address. `turnstileToken` only when
+ * the sign-in options carry `turnstile`; a missing or refused one is 403 `human_check_failed`.
+ */
+export function requestPasswordReset(
+  email: string,
+  turnstileToken?: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  return postAuth('/api/v1/auth/password/forgot', turnstileToken === undefined ? { email } : { email, turnstileToken }, baseUrl)
 }
 
 /** POST /api/v1/auth/password/reset, from a reset link. `code` only once asked for. */

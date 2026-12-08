@@ -154,3 +154,56 @@ func TestPagePolicyAllowsInstalling(t *testing.T) {
 		}
 	}
 }
+
+// directives splits a policy into its directives by name.
+func directives(policy string) map[string]string {
+	out := map[string]string{}
+	for d := range strings.SplitSeq(policy, ";") {
+		d = strings.TrimSpace(d)
+		name, _, _ := strings.Cut(d, " ")
+		out[name] = d
+	}
+	return out
+}
+
+// TestHumanCheckPolicy: with the human check on, the page may load Cloudflare's script and frame
+// and nothing else changes; off, the page keeps PagePolicy.
+func TestHumanCheckPolicy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("app"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		opts []Option
+		want string
+	}{
+		{name: "off", want: PagePolicy},
+		{name: "on", opts: []Option{WithHumanCheck()}, want: HumanCheckPolicy},
+	} {
+		h, err := Handler(dir, tc.opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := get(h, http.MethodGet, "/", "").Header().Get("Content-Security-Policy"); got != tc.want {
+			t.Errorf("%s: policy %q", tc.name, got)
+		}
+	}
+
+	off, on := directives(PagePolicy), directives(HumanCheckPolicy)
+	if len(off) != len(on) {
+		t.Fatalf("%d directives with the check, %d without", len(on), len(off))
+	}
+	for name, d := range off {
+		want := d
+		if name == "script-src" || name == "frame-src" {
+			want = d + " https://challenges.cloudflare.com"
+		}
+		if on[name] != want {
+			t.Errorf("with the check %q, want %q", on[name], want)
+		}
+	}
+	if strings.Contains(PagePolicy, "cloudflare") {
+		t.Error("the policy without the check names Cloudflare")
+	}
+}

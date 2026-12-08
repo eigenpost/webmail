@@ -13,6 +13,9 @@
  * on this host) disabled with the reason. An address that belongs to a provider that may sign in here
  * (`useProviderMatch`) swaps the password field for that provider's button, and submitting the form
  * then starts that provider's sign-in.
+ *
+ * When the operator turns the human check on, the password sign-in waits for a Turnstile token and
+ * sends it; every answer spends it, so the widget is reset after each.
  */
 import { safeReturnTo } from './return-to'
 import { useId, useState, type FormEvent } from 'react'
@@ -30,6 +33,8 @@ import { useT, type Translate } from '@eigenpost/i18n'
 import { ApiError, getSession, login, setAccessToken } from '@eigenpost/api'
 import type { LoginRequest } from '@eigenpost/api/types'
 import { tooManyAttemptsText } from './sign-in-messages'
+import { HumanCheck, HumanCheckStatus } from './human-check'
+import { useHumanCheck } from './use-human-check'
 
 const initialFormState = { email: '', password: '' }
 
@@ -44,6 +49,8 @@ function loginErrorText(err: unknown, t: Translate): string {
         return t('auth.errors.serverUnreachable')
       case 'administrator_required':
         return t('auth.errors.administratorRequired')
+      case 'human_check_failed':
+        return t('auth.humanCheck.failed')
     }
   }
   return t('auth.errors.signInFailed')
@@ -91,6 +98,8 @@ export function LoginForm({
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError)
   const [signInAt, setSignInAt] = useState<string | null>(initialSignInAt)
   const options = useSignInProviders()
+  const siteKey = options?.turnstile?.siteKey ?? null
+  const humanCheck = useHumanCheck(siteKey)
   // Only a provider that may sign in here takes over; one that can't leaves the password, its button disabled.
   const match = useProviderMatch(form.email, options?.providers ?? null)
   const matched =
@@ -102,11 +111,14 @@ export function LoginForm({
       startProviderFlow(matched, { intent: 'signin', email: form.email })
       return
     }
+    // Enter in a field submits even while the button waits for the check.
+    if (humanCheck.waiting) return
     setErrorMessage(null)
     setSignInAt(null)
     setSubmitting(true)
 
     const request: LoginRequest = { email: form.email.trim(), password: form.password }
+    if (humanCheck.token !== undefined) request.turnstileToken = humanCheck.token
 
     try {
       const result = await login(request)
@@ -126,6 +138,7 @@ export function LoginForm({
       if (err instanceof ApiError && err.code === 'wrong_address' && err.signInAt) setSignInAt(err.signInAt)
       else setErrorMessage(loginErrorText(err, t))
     } finally {
+      humanCheck.renew()
       setSubmitting(false)
     }
   }
@@ -179,9 +192,16 @@ export function LoginForm({
               />
             </div>
 
-            <Button type="submit" disabled={submitting} className="mt-2 w-full">
+            {siteKey !== null && <HumanCheck siteKey={siteKey} action="sign-in" {...humanCheck.widget} />}
+            <Button
+              type="submit"
+              disabled={submitting || humanCheck.waiting}
+              aria-describedby={humanCheck.waiting ? `${formId}-check` : undefined}
+              className="mt-2 w-full"
+            >
               {submitting ? t('auth.actions.signingIn') : t('auth.actions.signIn')}
             </Button>
+            <HumanCheckStatus id={`${formId}-check`} state={humanCheck} />
           </>
         )}
       </form>

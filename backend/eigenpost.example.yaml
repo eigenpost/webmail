@@ -137,3 +137,11 @@ assistants:
 # host needs a DNS record and a certificate. Empty or absent: no admin app.
 # admin:
 #   hosts: ["admin.example.com", "manage.example.org"]
+
+# A human check (Cloudflare Turnstile) on sign-in, in the webmail and the admin app, and on the
+# forgotten-password form (optional; off when absent). The secret key is EIGENPOST_TURNSTILE_SECRET in the
+# environment; a site key without it, or the reverse, stops start-up. The widget's hostnames in the
+# Cloudflare dashboard must include every webmail and admin host. These are Cloudflare's test keys,
+# which always pass and skip the host and action checks; never use them in production.
+# turnstile:
+#   siteKey: 1x00000000000000000000AA

@@ -22,6 +22,26 @@ const PagePolicy = "default-src 'none'; script-src 'self'; connect-src 'self'; "
 	"font-src 'self' data: https: http:; frame-src 'self' blob:; object-src 'none'; " +
 	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'"
 
+// humanCheckOrigin serves the human check's script and the frame it runs in.
+const humanCheckOrigin = "https://challenges.cloudflare.com"
+
+// HumanCheckPolicy is PagePolicy with the human check's script and frame
+// allowed, used only while the check is on.
+const HumanCheckPolicy = "default-src 'none'; script-src 'self' " + humanCheckOrigin + "; connect-src 'self'; " +
+	"style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: https: http:; " +
+	"font-src 'self' data: https: http:; frame-src 'self' blob: " + humanCheckOrigin + "; object-src 'none'; " +
+	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'"
+
+// Option changes what Handler serves.
+type Option func(*options)
+
+type options struct {
+	policy string
+}
+
+// WithHumanCheck serves HumanCheckPolicy in place of PagePolicy.
+func WithHumanCheck() Option { return func(o *options) { o.policy = HumanCheckPolicy } }
+
 const (
 	immutable = "public, max-age=31536000, immutable"
 	noCache   = "no-cache"
@@ -32,7 +52,11 @@ const (
 // index.html, which a browser would then keep for a year under that name), any other existing
 // file, and index.html for every other path so the app's own routes load. /api/* never reaches it
 // from the server's mux except for unknown API paths, which get a 404.
-func Handler(dir string) (http.Handler, error) {
+func Handler(dir string, opts ...Option) (http.Handler, error) {
+	o := options{policy: PagePolicy}
+	for _, opt := range opts {
+		opt(&o)
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -50,7 +74,7 @@ func Handler(dir string) (http.Handler, error) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		w.Header().Set("Content-Security-Policy", PagePolicy)
+		w.Header().Set("Content-Security-Policy", o.policy)
 
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if strings.HasPrefix(name, "assets/") {

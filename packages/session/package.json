@@ -8,6 +8,7 @@
     "./auth-shell": "./src/auth-shell.tsx",
     "./brand": "./src/brand.ts",
     "./brand-logo": "./src/brand-logo.tsx",
+    "./human-check": "./src/human-check.tsx",
     "./login-form": "./src/login-form.tsx",
     "./login-screen": "./src/login-screen.tsx",
     "./protected-route": "./src/protected-route.tsx",
@@ -18,6 +19,7 @@
     "./session-state": "./src/session-state.ts",
     "./sign-in-messages": "./src/sign-in-messages.ts",
     "./two-factor-challenge": "./src/two-factor-challenge.tsx",
+    "./use-human-check": "./src/use-human-check.ts",
     "./use-session": "./src/use-session.ts",
     "./use-sign-in-providers": "./src/use-sign-in-providers.ts"
   },
