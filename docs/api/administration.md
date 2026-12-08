@@ -126,12 +126,32 @@ Times are RFC 3339 UTC strings. Every change is written to the activity log (bel
 | Method and path | Body / answer |
 |---|---|
 | `GET mailboxes?domain=&q=` | as 047; `q` filters by any address containing it, case-insensitive |
-| `GET mailboxes/{address}` | `{address, addresses[], disabled, name, storageUsed, storageLimit, sendLimit, newRecipientLimit}` |
+| `GET mailboxes/{address}` | `{address, addresses[], disabled, system, name, storageUsed, storageLimit, sendLimit, newRecipientLimit}` |
 | `PATCH mailboxes/{address}` | `{storageLimit?, sendLimit?, newRecipientLimit?}` → the mailbox |
 | `GET mailboxes/{address}/sign-ins` | `[sign-in]`, newest first, at most 50 |
+| `POST mailboxes/{address}/set-password-link` | `{sendTo}` → 202 |
+| `PUT mailboxes/{address}/system` | `{system: bool}` → 204 |
+| `GET mailboxes/{address}/send-keys` | `[{id, name, createdAt, lastUsedAt}]`, oldest first |
+| `POST mailboxes/{address}/send-keys` | `{name}` → 201 `{id, name, createdAt, lastUsedAt: null, key}` |
+| `DELETE mailboxes/{address}/send-keys/{id}` | → 204 |
 
 - Sizes in bytes. `storageLimit` `0` is none; `sendLimit` is messages per day, `newRecipientLimit` first-time
   recipients per day, `0` none. `name` is `""` when unset (read-only here).
+- `system` (also in each `GET mailboxes` item): a mailbox used by a system, such as Eigenpost's own system mail. It
+  refuses every sign-in, its password included, on every protocol and on the web; it only sends, through submission,
+  with a send key as the password (PLAIN or LOGIN). Turning it off makes the password work again. `disabled` still
+  wins: a disabled system mailbox refuses its send keys too.
+- Set-password link: emails `sendTo`, an address outside the mailbox, a link to choose the mailbox's password
+  ([accounts.md](accounts.md#set-password-links)). The administrator never sees or types the password. Valid 72
+  hours, used once; sending another cancels the open one. `409 system_mailbox` for a system mailbox (it has no
+  password to set); `422 invalid_address` when `sendTo` is malformed or one of the mailbox's own addresses;
+  `404 unsupported` when Eigenpost can't send mail (no `systemMail`); `404 not_found` for an unknown mailbox.
+- Send keys: `key` is `epsk_` followed by 43 characters, in the `POST` answer only, never again and never logged.
+  `name` is 1–64 characters, unique per mailbox (`409 exists`); it shows as the client in the mailbox's sign-ins.
+  `lastUsedAt` is `null` until first used and updated at most once a minute. A key works only while the mailbox is
+  a system mailbox; keys are kept when it is turned off. `404 not_found` for an unknown key.
+- `system` and send keys need the Eigenpost build of mox; another mail server answers `409 not_supported` on the
+  three routes and leaves `system` `false`.
 
 ## Sign-ins
 

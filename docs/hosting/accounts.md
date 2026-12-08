@@ -129,6 +129,31 @@ From a checkout, with Docker: `make invite ADDRESS=... EMAIL=... PROD=1`, `make 
 Or as an administrator, in Settings → Invitations: pick the domain, type the user name. The inviting
 administrator gets an email when it's accepted; the command's invitations send none.
 
+## Set-password links
+
+With the bundled mail server and `systemMail` set up, an administrator can give someone a mailbox's password
+without ever knowing it: on the mailbox's page in the admin app, **Send set-password link** emails a link to an
+address outside the mailbox. The person opens it and chooses the password. The link works for 72 hours and once;
+sending another cancels the first. Anyone signed in to Eigenpost with that mailbox is signed out and signs in again
+with the new password.
+
+## Mailboxes used by systems
+
+A mailbox that only sends, such as the one behind `systemMail`, shouldn't have a password anyone can sign in with.
+On its page in the admin app, turn on **System mailbox**: it then refuses every sign-in, on every protocol and on
+the web, and sends only with a **send key**. Create one under **Send keys**, give it a name (the program that uses
+it), and copy it: it is shown once. A send key works only for sending (SMTP submission, PLAIN or LOGIN inside
+TLS), only from that mailbox's own addresses, and can be removed on its own. Its last use is shown next to it, and
+its name appears in the mailbox's sign-ins.
+
+For `systemMail`, put the key in `.env.prod` as `EIGENPOST_SYSTEM_MAIL_SECRET`, with `auth` left at `password`,
+and restart. Without the admin app, mox's own commands in its container do the same:
+`mox config account system <account> on`, `mox config sendkey add <account> <name>`, `mox config sendkey list
+<account>`, `mox config sendkey rm <account> <id>`. Turning **System mailbox** off makes the password work again; disabling the mailbox stops its
+send keys too.
+
+This needs the Eigenpost build of mox; another mail server shows the switch disabled.
+
 ## A webmail address per domain
 
 One Eigenpost can serve each client domain at its own address. Point that name's DNS at the machine, have

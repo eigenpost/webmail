@@ -15,7 +15,7 @@ code where it has one, else `message`.
 | `invalid_request` | 400 | A send, draft, schedule, signature, preference, filter, auto-reply, contact or push body fails validation; usually with `field` |
 | `not_found` | 404 | Folder, message UID, part, Sieve script, schedule, signature or contact does not exist, or the account isn't the caller's. **Only** for these |
 | `mail_server_unavailable` | 503 | The bundled mail server didn't answer an administration call; nothing is known to have changed |
-| `exists` | 409 | A domain, mailbox, address or alias being added is already there |
+| `exists` | 409 | A domain, mailbox, address, alias or send key name being added is already there |
 | `domain_not_empty` | 409 | Removing a domain that still has mailboxes |
 | `last_administrator` | 409 | Deleting the caller's own mailbox when it is the last administrator's |
 | `confirm_mismatch` | 400 | Deleting a mailbox without its address typed as `confirm` |
@@ -61,7 +61,7 @@ Bulk actions answer `200` with one result per target. A failed target's `error` 
 |---|---|---|
 | `unauthenticated` | 401 | Missing, expired or invalid session or access token, or a user the sign-in lists now refuse (their session is deleted). The only code that should trigger a token refresh |
 | `invalid_credentials` | 401 | Sign-in or its second step failed; one generic answer for a wrong password, an unknown address, a refused address and a domain with no servers. `422` on `PUT .../accounts/{accountID}/password` |
-| `too_many_attempts` | 429 | A sign-in, two-factor, forgotten-password or password-check limit is reached; with `Retry-After` |
+| `too_many_attempts` | 429 | A sign-in, two-factor, forgotten-password, set-password or password-check limit is reached; with `Retry-After` |
 | `wrong_address` | 403 | The mailbox's domain signs in at its own address; carries `signInAt` |
 | `administrator_required` | 403 | An administrator route called by someone else |
 | `account_not_allowed` | 403 | Adding a mailbox the add-account lists, or the [access rules](access.md), refuse |
@@ -76,13 +76,15 @@ Bulk actions answer `200` with one result per target. A failed target's `error` 
 | `password_needed` | 422 | A password change verified without the password while Eigenpost's stored copy is out of date |
 | `password_rejected` | 422 | The mail server refused the new password; `message` is its reason |
 | `two_factor_required` | 422 | A password reset that needs the person's two-factor code |
-| `invalid_address` | 422 | A recovery or invitation address that is empty, malformed or one of the person's own mailboxes |
+| `invalid_address` | 422 | A recovery, invitation or set-password address that is empty, malformed or one of the person's (or the mailbox's) own addresses |
 | `domain_not_allowed` | 422 | An invitation for a domain that isn't on the mail server or that the sign-in lists refuse |
 | `no_recovery_address` | 409 | An emailed code asked for with no confirmed recovery address |
 | `reset_unavailable` | 409 | A reset whose stored password is out of date, or whose credential has administrator power |
 | `address_taken` | 409 | An invitation or acceptance for a mailbox that already exists |
 | `link_invalid` | 410 | An emailed link that is expired, used, superseded or unknown, all alike |
 | `unsupported` | 404 | The server can't do this here: no system mail, no password change for this mailbox, no invitations set up |
+| `system_mailbox` | 409 | A set-password link for a system mailbox, which signs in only with send keys |
+| `not_supported` | 409 | System mailboxes and send keys on a mail server that isn't the Eigenpost build of mox |
 
 `two_factor_required` is also a login `status` value, and `needs_update` an account's `credentialStatus`; neither
 is an error code there.
