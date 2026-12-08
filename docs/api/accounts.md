@@ -445,8 +445,9 @@ for mailboxes on the bundled mail server.
 - `502 imap_unavailable`: the mail server didn't answer. The link stays valid.
 
 The page first shows which mailbox the link is for: `POST /api/v1/auth/set-password/check` with `{"token": "..."}` →
-`200 {"address": "alice@example.org"}` or `410 link_invalid`, without using the link. Both routes count every
-request under the per-client sign-in limit: `429 too_many_attempts` with `Retry-After`.
+`200 {"address": "alice@example.org"}` or `410 link_invalid`, without using the link. Both routes count links that
+didn't work against the client, as the other emailed links do (10 in 15 minutes): `429 too_many_attempts` with
+`Retry-After`. A working link costs nothing, however often the person retries.
 
 ## Invitations
 

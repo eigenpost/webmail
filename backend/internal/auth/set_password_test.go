@@ -224,22 +224,27 @@ func TestSendSetPasswordLink_Refusals(t *testing.T) {
 	}
 }
 
-// Both routes count every request, right or wrong, under the per-client
-// sign-in limit.
-func TestSetPasswordLink_CountsEveryRequest(t *testing.T) {
+// Both routes count only links that didn't work: a person retyping a
+// password with a working link is never slowed down, a client guessing
+// tokens is, and only that client.
+func TestSetPasswordLink_CountsLinksThatDidntWork(t *testing.T) {
 	f := newSetPasswordFixture(t)
-	f.svc.signInLimit = NewLimiter(config.Limit{Attempts: 3, Window: time.Hour})
+	f.svc.linkLimit = NewLimiter(config.Limit{Attempts: 2, Window: time.Hour})
 	token := f.send(t)
 	ctx := context.Background()
 	client := netip.MustParseAddr("192.0.2.7")
-	if _, err := f.svc.SetPasswordLinkAddress(ctx, token, client); err != nil {
-		t.Fatal(err)
+	for i := 0; i < 5; i++ {
+		if _, err := f.svc.SetPasswordLinkAddress(ctx, token, client); err != nil {
+			t.Fatalf("check %d with a working link: %v", i, err)
+		}
+		if err := f.svc.SetPasswordFromLink(ctx, SetPassword{Token: token, Password: "short", ClientIP: client}); errors.As(err, new(*ErrTooManyAttempts)) || err == nil {
+			t.Fatalf("short password %d: %v", i, err)
+		}
 	}
-	if _, err := f.svc.SetPasswordLinkAddress(ctx, "wrong", client); !errors.Is(err, ErrLinkInvalid) {
-		t.Fatal(err)
-	}
-	if err := f.svc.SetPasswordFromLink(ctx, SetPassword{Token: token, Password: "short", ClientIP: client}); err == nil {
-		t.Fatal("short password taken")
+	for i := 0; i < 2; i++ {
+		if _, err := f.svc.SetPasswordLinkAddress(ctx, "wrong", client); !errors.Is(err, ErrLinkInvalid) {
+			t.Fatalf("wrong token %d: %v", i, err)
+		}
 	}
 	var tooMany *ErrTooManyAttempts
 	if _, err := f.svc.SetPasswordLinkAddress(ctx, token, client); !errors.As(err, &tooMany) || tooMany.RetryAfter <= 0 {

@@ -71,22 +71,26 @@ func (s *service) SendSetPasswordLink(ctx context.Context, adminUserID, mailbox,
 	return nil
 }
 
-// countSetPasswordRequest counts a request from a set-password link under the
-// per-client sign-in limit. Every one counts, as a guess at a token or a
-// password would.
-func (s *service) countSetPasswordRequest(ctx context.Context, clientIP netip.Addr) error {
-	if _, wait, ok := s.signInLimit.Acquire(ipKey(clientIP)); !ok {
-		return s.tooManyAttempts(ctx, "set-password", "", wait)
+// findSetPasswordLink finds an open set-password link, counting the attempt
+// against the client's limit on links that didn't work, as the other emailed
+// links do: a working link gives its attempt back, so a person retyping a
+// password is never slowed down, while guessing tokens is.
+func (s *service) findSetPasswordLink(ctx context.Context, token string, clientIP netip.Addr) (AccountLink, error) {
+	attempt, wait, ok := s.linkLimit.Acquire(ipKey(clientIP))
+	if !ok {
+		return AccountLink{}, s.tooManyAttempts(ctx, "link", "", wait)
 	}
-	return nil
+	link, err := s.store.FindAccountLink(ctx, token, LinkSetPassword, s.now())
+	if err != nil {
+		return AccountLink{}, err // A failure: the attempt stays counted.
+	}
+	attempt.Release()
+	return link, nil
 }
 
 // SetPasswordLinkAddress implements Service.SetPasswordLinkAddress.
 func (s *service) SetPasswordLinkAddress(ctx context.Context, token string, clientIP netip.Addr) (string, error) {
-	if err := s.countSetPasswordRequest(ctx, clientIP); err != nil {
-		return "", err
-	}
-	link, err := s.store.FindAccountLink(ctx, token, LinkSetPassword, s.now())
+	link, err := s.findSetPasswordLink(ctx, token, clientIP)
 	if err != nil {
 		return "", err
 	}
@@ -95,10 +99,7 @@ func (s *service) SetPasswordLinkAddress(ctx context.Context, token string, clie
 
 // SetPasswordFromLink implements Service.SetPasswordFromLink.
 func (s *service) SetPasswordFromLink(ctx context.Context, req SetPassword) error {
-	if err := s.countSetPasswordRequest(ctx, req.ClientIP); err != nil {
-		return err
-	}
-	link, err := s.store.FindAccountLink(ctx, req.Token, LinkSetPassword, s.now())
+	link, err := s.findSetPasswordLink(ctx, req.Token, req.ClientIP)
 	if err != nil {
 		return err
 	}

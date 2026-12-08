@@ -61,7 +61,7 @@ Bulk actions answer `200` with one result per target. A failed target's `error` 
 |---|---|---|
 | `unauthenticated` | 401 | Missing, expired or invalid session or access token, or a user the sign-in lists now refuse (their session is deleted). The only code that should trigger a token refresh |
 | `invalid_credentials` | 401 | Sign-in or its second step failed; one generic answer for a wrong password, an unknown address, a refused address and a domain with no servers. `422` on `PUT .../accounts/{accountID}/password` |
-| `too_many_attempts` | 429 | A sign-in, two-factor, forgotten-password, set-password or password-check limit is reached; with `Retry-After` |
+| `too_many_attempts` | 429 | A sign-in, two-factor, forgotten-password, emailed-link or password-check limit is reached; with `Retry-After` |
 | `wrong_address` | 403 | The mailbox's domain signs in at its own address; carries `signInAt` |
 | `administrator_required` | 403 | An administrator route called by someone else |
 | `account_not_allowed` | 403 | Adding a mailbox the add-account lists, or the [access rules](access.md), refuse |
