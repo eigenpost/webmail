@@ -40,7 +40,7 @@ func moxMailbox(t *testing.T) imap.SessionConfig {
 		t.Skip("set EIGENPOST_TEST_MOX_USER and _PASS to run against mox (backend/compose.test.yaml)")
 	}
 	server := moxtest.Real(t)
-	return imap.SessionConfig{AccountID: "integration-mute-mox", Host: server.Host, Port: server.IMAPPort, TLSMode: imap.TLSModeNone, Username: user, Secret: pass}
+	return imap.SessionConfig{AccountID: "integration-mute-mox", Host: server.Host, Port: server.IMAPPort, TLSMode: imap.TLSModeStartTLS, Username: user, Secret: pass}
 }
 
 // dovecotMailbox is Dovecot's test user. Other tests deliver to it at the
@@ -153,7 +153,12 @@ func muteOnArrival(t *testing.T, cfg imap.SessionConfig) {
 // what the server stored is read rather than what the session remembers.
 func flagsOf(t *testing.T, cfg imap.SessionConfig, uids ...uint32) map[uint32][]goimap.Flag {
 	t.Helper()
-	c, err := imapclient.DialInsecure(net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)), nil)
+	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
+	dial := imapclient.DialInsecure
+	if cfg.TLSMode == imap.TLSModeStartTLS {
+		dial = imapclient.DialStartTLS
+	}
+	c, err := dial(addr, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

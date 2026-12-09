@@ -11,10 +11,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -1064,33 +1062,6 @@ func (s *Server) aliasAddressesRemove(p params) (any, *refusal) {
 func (s *Server) logout(params) (any, *refusal) {
 	s.sessions = map[string]string{}
 	return nil, nil
-}
-
-// Mox is the real mox of backend/compose.test.yaml.
-type Mox struct {
-	// AdminURL is its administration interface, ending in /admin/.
-	AdminURL      string
-	AdminPassword string
-	// Host serves IMAP on IMAPPort without TLS.
-	Host     string
-	IMAPPort int
-}
-
-// IMAPPort is localserve's plain IMAP port: the usual one plus 1000.
-const IMAPPort = 1143
-
-// Real returns the test network's mox for this test alone until it ends,
-// skipping the test without one. mox
-// answers its interfaces only to its own host name, which the test network's
-// mox is given as its service name.
-func Real(t *testing.T) *Mox {
-	t.Helper()
-	host, password := os.Getenv("EIGENPOST_TEST_MOX_HOST"), os.Getenv("EIGENPOST_TEST_MOX_ADMIN_PASSWORD")
-	if host == "" || password == "" {
-		t.Skip("EIGENPOST_TEST_MOX_HOST and EIGENPOST_TEST_MOX_ADMIN_PASSWORD not set")
-	}
-	exclusive(t)
-	return &Mox{AdminURL: "http://" + net.JoinHostPort(host, "1080") + "/admin/", AdminPassword: password, Host: host, IMAPPort: IMAPPort}
 }
 
 // Unique returns name with a suffix no other test run uses, since the real mox

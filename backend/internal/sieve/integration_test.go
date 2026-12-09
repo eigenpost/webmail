@@ -36,7 +36,7 @@ func integrationSieveServers(t *testing.T, test func(t *testing.T, cfg SieveConf
 		if host == "" || portStr == "" || user == "" || pass == "" {
 			t.Skip("set EIGENPOST_TEST_SIEVE_HOST/_PORT/_USER/_PASS to run integration tests against a real ManageSieve server (make test-integration sets them, see compose.test.yaml)")
 		}
-		test(t, integrationSieveConfig(t, host, portStr, user, pass))
+		test(t, integrationSieveConfig(t, host, portStr, imap.TLSModeNone, user, pass))
 	})
 	t.Run("mox", func(t *testing.T) {
 		portStr := os.Getenv("EIGENPOST_TEST_MOX_SIEVE_PORT")
@@ -45,13 +45,13 @@ func integrationSieveServers(t *testing.T, test func(t *testing.T, cfg SieveConf
 			t.Skip("set EIGENPOST_TEST_MOX_SIEVE_PORT, _USER and _PASS to run against mox (make test-integration sets them, see compose.test.yaml)")
 		}
 		live := moxtest.Real(t)
-		test(t, integrationSieveConfig(t, live.Host, portStr, user, pass))
+		test(t, integrationSieveConfig(t, live.Host, portStr, imap.TLSModeStartTLS, user, pass))
 	})
 }
 
 // integrationSieveConfig returns a SieveConfig ready to pass to Client
 // methods.
-func integrationSieveConfig(t *testing.T, host, portStr, user, pass string) SieveConfig {
+func integrationSieveConfig(t *testing.T, host, portStr string, mode imap.TLSMode, user, pass string) SieveConfig {
 	t.Helper()
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
@@ -61,11 +61,10 @@ func integrationSieveConfig(t *testing.T, host, portStr, user, pass string) Siev
 		AccountID: "integration-test",
 		Host:      host,
 		Port:      port,
-		// Both test servers' ManageSieve listeners offer no TLS on the test
-		// network; TLSModeNone is dev/local-test only, same caveat as the
-		// IMAP/SMTP integration suites' TLSModeNone use against
-		// Greenmail/Mailpit.
-		TLSMode:  imap.TLSModeNone,
+		// mox requires STARTTLS, as the webmail reaches it; the test Dovecot
+		// offers no TLS, which is dev/local-test only, as with Greenmail and
+		// Mailpit.
+		TLSMode:  mode,
 		Username: user,
 		Secret:   pass,
 	}
