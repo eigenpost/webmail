@@ -38,7 +38,7 @@ import type {
   ImportRequest,
   KeysState,
   MailServer,
-  SystemMailUpdate,
+  SystemMailTest,
   MailServerTestResult,
   OperatorSettingKey,
   OperatorSettings,
@@ -650,7 +650,7 @@ export async function testMailServer(server: MailServer, baseUrl: string = DEFAU
 
 /** POST /api/v1/admin/settings/systemMail/test: sends a test message to the signed-in administrator, nothing
  * saved; what the body leaves out comes from the setting in force. `422 system_mail_failed` names the `stage`. */
-export async function testSystemMail(update: Partial<SystemMailUpdate>, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+export async function testSystemMail(update: SystemMailTest, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call('/settings/systemMail/test', json('POST', update), baseUrl)
 }
 

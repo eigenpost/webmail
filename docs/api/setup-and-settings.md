@@ -36,8 +36,8 @@ default. `400 invalid_request` with `field`. Changes apply within a second, no r
 | `externalAccounts` | `{services: {<service>: {signIn, addAccount}}}` (booleans), as in [external-accounts.md](external-accounts.md#the-setting) |
 | `access` | `{rules: [{match, signIn, addAccount}]}`, as in [access.md](access.md); once stored it alone decides who may sign in and be added, over `signIn`, `addAccount` and `externalAccounts` |
 | `webmail` | `{url}` (absolute `https`, `http` only for `localhost`) |
-| `systemMail` | `{address, smtp: {host, port, tls}, username, passwordSet}`; `PUT` takes `password` (omitted keeps the stored one), never answers it |
-| `POST settings/systemMail/test` | the same body as `PUT` (all optional: what is left out comes from the setting in force) → `204` once a test message to the signed-in administrator's address was accepted; `422 system_mail_failed` with `stage: "connect"\|"tls"\|"auth"\|"send"` and a plain `message`; `400 invalid_request` with `field` for a body that fails validation; `429 too_many_attempts` with `Retry-After` past 5 tests a minute per administrator (each sends real mail). Nothing is saved |
+| `systemMail` | `{address, smtp: {host, port, tls}, username, passwordSet, invitations: {address, username, passwordSet}}`; `PUT` takes `password` and `invitations.password` (each omitted keeps the stored one), never answers them. `invitations` is the sender of invitation mail, on the same `smtp`; `invitations.address: ""` turns it off, and invitations then come from `address` |
+| `POST settings/systemMail/test` | the same body as `PUT` plus `which: "system" \| "invitations"` (default `"system"`; all optional: what is left out comes from the setting in force) → `204` once a test message from that sender to the signed-in administrator's address was accepted; `422 system_mail_failed` with `stage: "connect"\|"tls"\|"auth"\|"send"` and a plain `message`; `400 invalid_request` with `field` for a body that fails validation; `429 too_many_attempts` with `Retry-After` past 5 tests a minute per administrator (each sends real mail). Nothing is saved |
 | `adminHosts` | `{hosts: [name]}` (host names or IP addresses, the latter for reaching the admin app by address); on the bundled server each is added to mox's web server, which gets its certificate; a host mox already serves as another site (a handler that isn't Eigenpost's, or a domain redirect) is refused with `409 host_in_use` and `field: "hosts[i]"`; with no webmail site on mox to copy, `409 webmail_site_missing` and `field: "hosts"`; a save mox refuses, `409 web_server_refused`; mox not answering, `503 mail_server_unavailable`. Nothing is kept on any of them |
 
 `POST /api/v1/admin/settings/mailServers/test` with a server → `{ok, which: null\|"imap"\|"smtp"\|"sieve"}`.
@@ -87,7 +87,11 @@ bundled server.
   a server that wants only the local part is set up in Settings afterwards.
 - **`DELETE settings/{key}`** answers `200` with the value now in force and its `source`.
 - **Unset values keep their shape:** `webmail` is `{url: ""}`; `systemMail` is `{address: "", smtp: {host:
-  "", port: 0, tls: "tls"}, username: "", passwordSet: false}`.
+  "", port: 0, tls: "tls"}, username: "", passwordSet: false, invitations: {address: "", username: "",
+  passwordSet: false}}`.
+- **The invitation sender** needs `systemMail` set (`400 invalid_request`, `field: "invitations.address"`
+  otherwise). `invitations.username: ""` with no password sends without signing in, like `systemMail`. A send
+  that fails from it is reported as failed; it is never retried from `systemMail`'s address.
 - **`mailServers`** from the admin app are merged with the file's `servers` per domain, the admin app's
   first; a domain in both keeps the file's other fields. The admin app's `default` replaces the file's. A
   host the file reaches with the PROXY header is refused here (`400`).

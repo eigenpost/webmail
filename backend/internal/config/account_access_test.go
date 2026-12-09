@@ -22,6 +22,10 @@ systemMail:
   tls: "tls"
   username: "no-reply@example.com"
 `
+	invitationSender := `  invitations:
+    from: "Invitations <invites@example.com>"
+    username: "invites@example.com"
+`
 	for _, tc := range []struct {
 		name, yaml, wantErr string
 	}{
@@ -39,6 +43,15 @@ systemMail:
 		{name: "system mail token without a username", yaml: `webmail: "https://mail.example.com"` + strings.Replace(strings.Replace(systemMail, `tls: "tls"`, `tls: "tls"`+"\n  auth: token", 1), `username: "no-reply@example.com"`, "", 1), wantErr: "systemMail.username"},
 		{name: "system mail with another auth", yaml: `webmail: "https://mail.example.com"` + strings.Replace(systemMail, `tls: "tls"`, `tls: "tls"`+"\n  auth: magic", 1), wantErr: "systemMail.auth"},
 		{name: "system mail with no host", yaml: `webmail: "https://mail.example.com"` + strings.Replace(systemMail, `host: "mail.example.com"`, "", 1), wantErr: "systemMail.host"},
+		{name: "invitation sender", yaml: `webmail: "https://mail.example.com"` + systemMail + invitationSender},
+		{name: "invitation sender without signing in", yaml: `webmail: "https://mail.example.com"` + systemMail + `  invitations: {from: "invites@example.com"}`},
+		{name: "invitation sender by token", yaml: `webmail: "https://mail.example.com"` + systemMail + invitationSender + "    auth: token\n"},
+		{name: "invitation sender without an address", yaml: `webmail: "https://mail.example.com"` + systemMail + `  invitations: {username: "invites@example.com"}`, wantErr: "systemMail.invitations.from"},
+		{name: "invitation sender with a bad address", yaml: `webmail: "https://mail.example.com"` + systemMail + `  invitations: {from: "nobody"}`, wantErr: "systemMail.invitations.from"},
+		{name: "invitation sender token without a username", yaml: `webmail: "https://mail.example.com"` + systemMail + `  invitations: {from: "invites@example.com", auth: token}`, wantErr: "systemMail.invitations.username"},
+		{name: "invitation sender with another auth", yaml: `webmail: "https://mail.example.com"` + systemMail + `  invitations: {from: "invites@example.com", auth: magic}`, wantErr: "systemMail.invitations.auth"},
+		// The same server as systemMail: it has no host of its own.
+		{name: "invitation sender with its own server", yaml: `webmail: "https://mail.example.com"` + systemMail + `  invitations: {from: "invites@example.com", host: "smtp.example.org"}`, wantErr: "host"},
 		{name: "invitations without system mail", yaml: "servers:" + mailServers + `    manage: {type: stalwart, url: "https://mail.example.com/jmap/", invitations: true}`, wantErr: "needs systemMail"},
 		{name: "adapter of an unknown kind", yaml: "servers:" + mailServers + `    manage: {type: mox, url: "https://mail.example.com/jmap/"}`, wantErr: "manage.type"},
 		{name: "adapter with no address", yaml: "servers:" + mailServers + `    manage: {type: stalwart}`, wantErr: "manage.url"},
@@ -61,6 +74,47 @@ default:
 				t.Fatalf("Parse: got %v, want an error naming %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// The invitation sender goes out through systemMail's server with its own
+// address and login; without one, invitations have no sender of their own.
+func TestInvitationSender(t *testing.T) {
+	cfg, err := Parse([]byte(`webmail: "https://mail.example.com"
+systemMail:
+  from: "Mail <no-reply@example.com>"
+  host: "mail.example.com"
+  port: 465
+  tls: "tls"
+  username: "no-reply@example.com"
+  invitations:
+    from: "Invitations <invites@example.com>"
+    username: "invites@example.com"
+    auth: token
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, ok := cfg.SystemMailbox()
+	if !ok {
+		t.Fatal("no system mail")
+	}
+	sender, ok := m.InvitationSender()
+	want := SystemMail{From: "Invitations <invites@example.com>", Server: m.Server, Username: "invites@example.com", Token: true}
+	if !ok || sender != want {
+		t.Errorf("invitation sender = %+v, %v; want %+v", sender, ok, want)
+	}
+	if m.From != "Mail <no-reply@example.com>" || m.Username != "no-reply@example.com" || m.Token {
+		t.Errorf("system mail = %+v", m)
+	}
+
+	cfg, err = Parse([]byte(invitationsSetUp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ = cfg.SystemMailbox()
+	if _, ok := m.InvitationSender(); ok {
+		t.Error("an invitation sender without one set")
 	}
 }
 

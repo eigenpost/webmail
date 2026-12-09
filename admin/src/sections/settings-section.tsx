@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
-import { ApiError, getSettings, testSystemMail } from '@eigenpost/api'
+import { getSettings } from '@eigenpost/api'
 import type {
   AssistantsSetting,
   OperatorSettingKey,
@@ -16,20 +16,26 @@ import type {
   SystemMailSetting,
   SystemMailUpdate,
 } from '@eigenpost/api/types'
-import { Button } from '@eigenpost/ui/components/button'
 import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
-import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
 import { SaveBar, SaveButton, SettingCard } from '@/sections/settings-card'
+import { InvitationsGroup, SenderCredentials, SenderTest } from '@/sections/settings-sender'
+import {
+  NO_INVITATION_SENDER,
+  invitationsDirty,
+  invitationsDraft,
+  invitationsUpdate,
+  signInModeOf,
+  type InvitationsDraft,
+  type SignInMode,
+} from '@/sections/settings-sender-draft'
 import { same, useSettingSave } from '@/sections/settings-save'
 import { EndpointFields } from '@/server-fields'
 import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
-import { useAdministratorAddress } from '@/setup/setup-address'
-import { adminErrorText } from '@/use-admin'
 import { AnswerGroup, LeaveGuard } from '@/sections/access-rows'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
 import { hostOf, hostsErrorText, leftOutHost, type HostRules } from '@/admin-host-rules'
@@ -323,18 +329,6 @@ function WebmailCard({
   )
 }
 
-type SignInMode = 'password' | 'none'
-
-/** What a test of the sender answered, for the form values it was sent with. */
-type SenderTest = { sent: string; ok: true } | { sent: string; ok: false; text: string }
-
-const STAGE_TEXT = {
-  connect: 'admin.settings.systemMail.stage.connect',
-  tls: 'admin.settings.systemMail.stage.tls',
-  auth: 'admin.settings.systemMail.stage.auth',
-  send: 'admin.settings.systemMail.stage.send',
-} as const satisfies Record<string, TranslationKey>
-
 function SystemMailCard({
   setting,
   onSaved,
@@ -347,18 +341,16 @@ function SystemMailCard({
   const t = useT()
   const id = useId()
   const offlineReason = useOfflineReason()
-  const administrator = useAdministratorAddress(null)
   const stored = setting.value
-  // Without a user name the server sends without signing in, whatever password may still be stored.
-  const storedMode: SignInMode = (stored.username ?? '') === '' ? 'none' : 'password'
+  const storedInvitations = stored.invitations ?? NO_INVITATION_SENDER
+  const storedMode = signInModeOf(stored.username)
   const [from, setFrom] = useState(stored.address ?? '')
   const [smtp, setSmtp] = useState<ServerEndpoint>(stored.smtp?.host ? stored.smtp : emptyEndpoint('smtp'))
   const [mode, setMode] = useState<SignInMode>(storedMode)
   const [username, setUsername] = useState(stored.username ?? '')
   const [password, setPassword] = useState('')
   const [replacing, setReplacing] = useState(!stored.passwordSet)
-  const [testing, setTesting] = useState(false)
-  const [test, setTest] = useState<SenderTest | null>(null)
+  const [invitations, setInvitations] = useState<InvitationsDraft>(() => invitationsDraft(storedInvitations))
   // Set by Enter on an incomplete form: the fields still missing are marked from then on.
   const [showMissing, setShowMissing] = useState(false)
   const title = t('admin.settings.systemMail.title')
@@ -368,7 +360,8 @@ function SystemMailCard({
     from.trim() !== (stored.address ?? '') ||
     !same(smtp, stored.smtp) ||
     mode !== storedMode ||
-    (mode === 'password' && (username.trim() !== (stored.username ?? '') || password !== ''))
+    (mode === 'password' && (username.trim() !== (stored.username ?? '') || password !== '')) ||
+    invitationsDirty(invitations, storedInvitations)
   const missingFrom = from.trim() === ''
   const missingHost = smtp.host.trim() === ''
   const incomplete: TranslationKey | null =
@@ -387,22 +380,20 @@ function SystemMailCard({
   const portMissing = !missingHost && !endpointPortValid(smtp)
   const fromMarked = showMissing && missingFrom
   const smtpMarked: 'host' | 'port' | undefined = !showMissing ? undefined : missingHost ? 'host' : portMissing ? 'port' : undefined
-  // Signing in over a plain connection sends the password as it is.
-  const plainPassword = mode === 'password' && smtp.tls === 'none' && (password !== '' || (stored.passwordSet && !replacing))
+  // Signing in over a plain connection sends the password as it is, for either sender.
+  const invitationsSignIn = invitations.from.trim() !== '' && invitations.mode === 'password'
+  const plainPassword =
+    smtp.tls === 'none' &&
+    ((mode === 'password' && (password !== '' || (stored.passwordSet && !replacing))) ||
+      (invitationsSignIn && (invitations.password !== '' || (storedInvitations.passwordSet && !invitations.replacing))))
 
-  /** The form as `PUT` and the test take it: no sign-in sends no user name and drops any password. */
-  function body(): SystemMailUpdate {
-    if (mode === 'none') return { address: from.trim(), smtp, username: '', password: '' }
-    return {
-      address: from.trim(),
-      smtp,
-      username: username.trim(),
-      ...(replacing && password !== '' ? { password } : {}),
-    }
-  }
-  // A test speaks for the values it was sent with; a change hides its answer.
-  const current = JSON.stringify(body())
-  const shownTest = test !== null && test.sent === current ? test : null
+  // The form as `PUT` takes it: no sign-in sends no user name and drops any password. The test of the
+  // sender above leaves the invitation sender out, so changing that one keeps its answer.
+  const sender: Omit<SystemMailUpdate, 'invitations'> =
+    mode === 'none'
+      ? { address: from.trim(), smtp, username: '', password: '' }
+      : { address: from.trim(), smtp, username: username.trim(), ...(replacing && password !== '' ? { password } : {}) }
+  const sent: SystemMailUpdate = { ...sender, invitations: invitationsUpdate(invitations) }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -413,28 +404,10 @@ function SystemMailCard({
       document.getElementById(first)?.focus()
       return
     }
-    void save(body())
+    void save(sent)
   }
 
-  async function runTest() {
-    const sent = body()
-    const key = JSON.stringify(sent)
-    setTesting(true)
-    setTest(null)
-    try {
-      await testSystemMail(sent)
-      setTest({ sent: key, ok: true })
-    } catch (err) {
-      const text =
-        err instanceof ApiError && err.code === 'system_mail_failed' && err.stage !== undefined
-          ? t(STAGE_TEXT[err.stage])
-          : adminErrorText(err, 'admin.settings.systemMail.testFailed')
-      setTest({ sent: key, ok: false, text })
-    } finally {
-      setTesting(false)
-    }
-  }
-
+  const testReason = offlineReason ?? heldBy
   const fields: Record<string, string> = {
     address: `${id}-from`,
     smtp: `${id}-smtp-host`,
@@ -442,6 +415,10 @@ function SystemMailCard({
     'smtp.port': `${id}-smtp-port`,
     username: `${id}-username`,
     password: `${id}-password`,
+    invitations: `${id}-invitations-from`,
+    'invitations.address': `${id}-invitations-from`,
+    'invitations.username': `${id}-invitations-username`,
+    'invitations.password': `${id}-invitations-password`,
   }
 
   return (
@@ -508,83 +485,36 @@ function SystemMailCard({
           />
         </div>
         {mode === 'password' && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Label htmlFor={`${id}-username`}>{t('auth.credentials.username')}</Label>
-              <Input
-                id={`${id}-username`}
-                dir="ltr"
-                autoComplete="off"
-                spellCheck={false}
-                value={username}
-                disabled={busy}
-                onChange={(event) => setUsername(event.target.value)}
-              />
-            </div>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Label htmlFor={`${id}-password`}>{t('auth.fields.password')}</Label>
-              {replacing ? (
-                <div className="flex gap-2">
-                  <Input
-                    id={`${id}-password`}
-                    type="password"
-                    autoComplete="new-password"
-                    className="min-w-0 flex-1"
-                    value={password}
-                    disabled={busy}
-                    onChange={(event) => setPassword(event.target.value)}
-                  />
-                  {stored.passwordSet && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        setReplacing(false)
-                        setPassword('')
-                      }}
-                    >
-                      {t('common.cancel')}
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <div className="flex h-8 items-center gap-3 pointer-coarse:h-11">
-                  <span id={`${id}-password`} className="flex-1 text-sm text-muted-foreground">
-                    {t('admin.settings.passwordSet')}
-                  </span>
-                  <Button type="button" variant="outline" size="sm" onClick={() => setReplacing(true)}>
-                    {t('admin.providers.replace')}
-                  </Button>
-                </div>
-              )}
-            </div>
-          </div>
+          <SenderCredentials
+            id={id}
+            username={username}
+            onUsername={setUsername}
+            password={password}
+            onPassword={setPassword}
+            passwordSet={stored.passwordSet}
+            replacing={replacing}
+            onReplacing={setReplacing}
+            disabled={busy}
+          />
         )}
+        <SenderTest body={{ ...sender, which: 'system' }} reason={testReason} />
+        <InvitationsGroup
+          id={`${id}-invitations`}
+          draft={invitations}
+          onChange={setInvitations}
+          passwordSet={storedInvitations.passwordSet}
+          heldBy={missingFrom ? t('admin.settings.systemMail.invitations.needSystem') : undefined}
+          testBody={{ ...sent, which: 'invitations' }}
+          testReason={
+            testReason ?? (invitations.from.trim() === '' ? t('admin.settings.systemMail.needFrom') : undefined)
+          }
+          busy={busy}
+        />
         {plainPassword && (
           <Notice tone="warning" role="status">
             {t('admin.settings.systemMail.plainPassword')}
           </Notice>
         )}
-        {/* Send test tries the sender as typed, before or after saving. */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <UnavailableIf reason={offlineReason ?? (incomplete === null ? undefined : t(incomplete))}>
-                <Button type="button" variant="outline" disabled={testing} onClick={() => void runTest()}>
-                  {testing ? t('admin.settings.systemMail.sending') : t('admin.settings.systemMail.sendTest')}
-                </Button>
-              </UnavailableIf>
-              {shownTest?.ok === true && (
-                <p role="status" className="basis-full text-sm break-words text-success">
-                  {administrator
-                    ? t('admin.settings.systemMail.testSent', { address: administrator })
-                    : t('admin.settings.systemMail.testSentAnywhere')}
-                </p>
-              )}
-              {shownTest?.ok === false && (
-                <Notice tone="danger" className="basis-full">
-                  {shownTest.text}
-                </Notice>
-              )}
-        </div>
       </SettingCard>
     </form>
   )
