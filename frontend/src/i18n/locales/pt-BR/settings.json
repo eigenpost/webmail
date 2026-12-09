@@ -383,6 +383,8 @@
   "settings.factors.none": "Nenhum ainda",
   "settings.factors.addApp": "Adicionar app autenticador",
   "settings.factors.addPasskey": "Adicionar chave de acesso",
+  "settings.factors.passkeys": "Chaves de acesso",
+  "settings.factors.passkeysUnavailable": "Indisponível para esta caixa",
   "settings.factors.added": "{{name}} adicionado",
   "settings.factors.remove": "Remover",
   "settings.factors.removeNamed": "Remover {{name}}",

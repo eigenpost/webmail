@@ -432,6 +432,8 @@
   "settings.factors.none": "Ninguno todavía",
   "settings.factors.addApp": "Añadir aplicación de autenticación",
   "settings.factors.addPasskey": "Añadir llave de acceso",
+  "settings.factors.passkeys": "Llaves de acceso",
+  "settings.factors.passkeysUnavailable": "No disponible para este buzón",
   "settings.factors.added": "{{name}} añadido",
   "settings.factors.remove": "Quitar",
   "settings.factors.removeNamed": "Quitar {{name}}",

@@ -365,6 +365,8 @@
   "settings.factors.none": "Aucun pour l’instant",
   "settings.factors.addApp": "Ajouter une application d’authentification",
   "settings.factors.addPasskey": "Ajouter une clé d’accès",
+  "settings.factors.passkeys": "Clés d’accès",
+  "settings.factors.passkeysUnavailable": "Indisponible pour cette boîte mail",
   "settings.factors.added": "{{name}} ajouté",
   "settings.factors.remove": "Supprimer",
   "settings.factors.removeNamed": "Supprimer {{name}}",

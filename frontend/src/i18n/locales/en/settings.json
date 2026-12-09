@@ -444,6 +444,8 @@
   "settings.factors.none": "None yet",
   "settings.factors.addApp": "Add authenticator app",
   "settings.factors.addPasskey": "Add passkey",
+  "settings.factors.passkeys": "Passkeys",
+  "settings.factors.passkeysUnavailable": "Not available for this mailbox",
   "settings.factors.added": "{{name}} added",
   "settings.factors.remove": "Remove",
   "settings.factors.removeNamed": "Remove {{name}}",

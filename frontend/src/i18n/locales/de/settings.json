@@ -387,6 +387,8 @@
   "settings.factors.none": "Noch keiner",
   "settings.factors.addApp": "Authenticator-App hinzufügen",
   "settings.factors.addPasskey": "Passkey hinzufügen",
+  "settings.factors.passkeys": "Passkeys",
+  "settings.factors.passkeysUnavailable": "Für dieses Postfach nicht verfügbar",
   "settings.factors.added": "{{name}} hinzugefügt",
   "settings.factors.remove": "Entfernen",
   "settings.factors.removeNamed": "{{name}} entfernen",

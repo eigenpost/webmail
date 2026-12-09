@@ -424,6 +424,8 @@
   "settings.factors.none": "まだありません",
   "settings.factors.addApp": "認証アプリを追加",
   "settings.factors.addPasskey": "パスキーを追加",
+  "settings.factors.passkeys": "パスキー",
+  "settings.factors.passkeysUnavailable": "このメールボックスでは利用できません",
   "settings.factors.added": "{{name}}を追加しました",
   "settings.factors.remove": "削除",
   "settings.factors.removeNamed": "{{name}}を削除",
