@@ -39,7 +39,7 @@ function settings(): OperatorSettings {
     mailServers: { value: { default: null, domains: [{ domain: 'example.net', server: SERVER }] }, source: 'dashboard', fileSet: false },
     webmail: { value: { url: 'https://mail.example.org' }, source: 'file', fileSet: true },
     systemMail: {
-      value: { address: 'eigenpost@example.org', smtp: { host: 'smtp.example.org', port: 587, tls: 'starttls' }, username: 'eigenpost@example.org', passwordSet: true },
+      value: { address: 'eigenpost@example.org', smtp: { host: 'smtp.example.org', port: 587, tls: 'starttls' }, username: 'eigenpost@example.org', passwordSet: true, invitations: { address: '', username: '', passwordSet: false } },
       source: 'dashboard',
       fileSet: true,
     },
@@ -223,7 +223,8 @@ describe('Settings: the sender and the webmail address', () => {
     render({ page: 'mail' })
     const sender = await card('Emails Eigenpost sends')
     expect(within(sender).getByText('Password saved')).toBeInTheDocument()
-    await user.click(within(sender).getByRole('radio', { name: 'No sign-in' }))
+    // The first sign-in choice is the sender's own; the invitation sender's follows.
+    await user.click(within(sender).getAllByRole('radio', { name: 'No sign-in' })[0])
     expect(within(sender).queryByLabelText('Username')).not.toBeInTheDocument()
     // The Mail page saves its sections together, from one Save.
     await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -233,6 +234,7 @@ describe('Settings: the sender and the webmail address', () => {
         smtp: { host: 'smtp.example.org', port: 587, tls: 'starttls' },
         username: '',
         password: '',
+        invitations: { address: '', username: '', password: '' },
       }),
     )
   })

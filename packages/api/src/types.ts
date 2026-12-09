@@ -1548,15 +1548,39 @@ export interface SystemMailSetting {
   smtp: ServerEndpoint
   username: string
   passwordSet: boolean
+  invitations: InvitationMailSetting
 }
 
-/** `PUT settings/systemMail`: `password` left out keeps the stored one. */
+/**
+ * The sender of invitation mail, on `systemMail`'s server; `address: ""` is off, and invitations then come
+ * from `systemMail`'s own address.
+ */
+export interface InvitationMailSetting {
+  address: string
+  username: string
+  passwordSet: boolean
+}
+
+/** `PUT settings/systemMail`: `password` and `invitations.password` left out keep the stored ones. */
 export interface SystemMailUpdate {
   address: string
   smtp: ServerEndpoint
   username: string
   password?: string
+  invitations: InvitationMailUpdate
 }
+
+export interface InvitationMailUpdate {
+  address: string
+  username: string
+  password?: string
+}
+
+/** Which sender `settings/systemMail/test` tries. */
+export type SystemMailTestSender = 'system' | 'invitations'
+
+/** `POST settings/systemMail/test`: what is left out comes from the setting in force. */
+export type SystemMailTest = Partial<SystemMailUpdate> & { which?: SystemMailTestSender }
 
 /** Where a test of Eigenpost's sender stopped: reaching the server, TLS, signing in, or the message itself. */
 export type SystemMailTestStage = 'connect' | 'tls' | 'auth' | 'send'
