@@ -79,7 +79,7 @@ Bulk actions answer `200` with one result per target. A failed target's `error` 
 | `invalid_address` | 422 | A recovery, invitation or set-password address that is empty, malformed or one of the person's (or the mailbox's) own addresses |
 | `domain_not_allowed` | 422 | An invitation for a domain that isn't on the mail server or that the sign-in lists refuse |
 | `no_recovery_address` | 409 | An emailed code asked for with no confirmed recovery address |
-| `reset_unavailable` | 409 | A reset whose stored password is out of date, or whose credential has administrator power |
+| `reset_unavailable` | 409 | A reset on a server other than the bundled one whose stored password is out of date, or whose credential has administrator power |
 | `address_taken` | 409 | An invitation or acceptance for a mailbox that already exists |
 | `link_invalid` | 410 | An emailed link that is expired, used, superseded or unknown, all alike |
 | `unsupported` | 404 | The server can't do this here: no system mail, no password change for this mailbox, no invitations set up |

@@ -42,6 +42,7 @@ Compose reads these from `--env-file .env.prod` to build the stack; the backend 
 |---|---|---|
 | `EIGENPOST_MASTER_KEY` | none | 32 random bytes, base64 (`openssl rand -base64 32`). Signs the short-lived access tokens, and is the old key `keys init` copies into the first keyset. Without a valid one the backend runs without sign-in and logs why. Set it once; a new value makes every access token in flight invalid. |
 | `EIGENPOST_SYSTEM_MAIL_SECRET` | unset | The password, or API key with `auth: token`, of the `systemMail` mailbox. |
+| `EIGENPOST_IDENTITY_CLIENT_SECRET` | unset | The webmail's client secret at the bundled mail server's identity service (`epcs_…`, from `mox config identity client add`), for `bundled.identity`. |
 | `EIGENPOST_MAIL_ADMIN_KEY` | unset | The mail server key invitations create mailboxes with. It must be able to do nothing else ([Accounts](accounts.md#invitations)). |
 | `EIGENPOST_MAIL_ADMIN_KEY_FILE` | unset | A file holding that key instead, such as a container secret. Wins over `EIGENPOST_MAIL_ADMIN_KEY`. |
 | `EIGENPOST_TURNSTILE_SECRET` | unset | The Cloudflare Turnstile widget's secret key. Needs [`turnstile`](#turnstile) set too ([Protecting sign-in](security.md#human-check)). |

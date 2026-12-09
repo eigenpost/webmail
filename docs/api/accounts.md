@@ -227,9 +227,11 @@ mailbox in without a `Host` check.
 }
 ```
 
-- `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password, or the provider withdrew
-  its grant).
-- `signIn` is `password`, `google` or `microsoft`. `features` is `{"filters": bool, "autoReply": bool, "reason"?:
+- `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password, the provider withdrew
+  its grant, or the mail server's identity service ended the account's session).
+- `signIn` is `password`, `eigenpost`, `google` or `microsoft`. `eigenpost` is a mailbox on the bundled mail
+  server signed in with tokens ([server-config.md](server-config.md#the-bundled-mail-server)): Eigenpost holds no
+  password for it, and it answers every route as a `password` account does. `features` is `{"filters": bool, "autoReply": bool, "reason"?:
   "server"}`. Accounts on a bundled mail server whose `bundled` block names no `sieve`
   ([server-config.md](server-config.md#the-bundled-mail-server)) answer `{"filters": false, "autoReply": false,
   "reason": "server"}` (shown disabled as "Not available on this server"); with `sieve` they answer like any
@@ -298,7 +300,8 @@ with the servers found as at sign-in (under the add-account lists), or the full 
 
 ### Remove an account
 
-`DELETE /api/v1/accounts/{accountID}`. **204 No Content**.
+`DELETE /api/v1/accounts/{accountID}`. **204 No Content**. For an `eigenpost` account, its session at the identity
+service is ended too.
 
 **Errors**: `400 primary_account_immutable` for the primary account; `404 not_found`.
 
@@ -311,6 +314,11 @@ request, each checked live against the stored host, port and username. **204 No 
 `404 not_found`.
 
 ### A mail password changed elsewhere
+
+For an `eigenpost` account the same happens when the identity service refuses its refresh token (the session was
+ended, or the password changed elsewhere): `credentialStatus` becomes `needs_update`, requests answer
+`409 reauth_required`, and signing in again or the route below trades the password for new tokens. Drafts and
+everything else the account holds stay.
 
 When the mail server refuses an account's stored password (a refused login, not a network or server error), the
 account's `credentialStatus` becomes `needs_update` at once. A later successful login with the stored password (the
@@ -325,6 +333,8 @@ route below.
 
 `PUT /api/v1/accounts/{accountID}/password` with `{"password": "…"}`. Tries an IMAP login with the account's stored
 servers and username and the new password, then stores it as signing in does. The password is never logged or echoed.
+For an `eigenpost` account it trades the password for new tokens at the identity service instead (`502
+imap_unavailable` when that service can't be reached).
 
 | Case | Answer |
 |---|---|
@@ -365,9 +375,11 @@ last change made through Eigenpost.
 `POST /api/v1/auth/password` with `{"grant": "...", "newPassword": "..."}`, for the primary mailbox. The mail server
 makes the change ([server-config.md](server-config.md#system-mail-and-the-mail-server-adapter)).
 
-- `204`: changed. The person's other sessions end; this one continues.
+- `204`: changed. The person's other sessions end; this one continues. For an `eigenpost` mailbox the change is made
+  as the bundled server's administrator, so no stored password is needed, and the mail server ends the mailbox's
+  other token sessions; Eigenpost's own account gets new tokens.
 - `422 password_needed`: verified without the password while the copy Eigenpost keeps is out of date; verify with the
-  password.
+  password. Never for an `eigenpost` mailbox.
 - `422 password_rejected`: the server refused the new password; `message` is its reason.
 - `404 unsupported`: this mailbox's server doesn't support it.
 - `403 verification_required`.
@@ -420,12 +432,14 @@ and the human check answer otherwise: 3 an hour per address and 20 an hour per c
 `POST /api/v1/auth/password/reset` with `{"token": "...", "newPassword": "...", "code": "123456"}`, `code` only when the
 first attempt asked for it.
 
-- `204`: done. All the person's sessions end; they sign in normally.
+- `204`: done. All the person's sessions end; they sign in normally. On the bundled mail server the new password is
+  set as its administrator, with no stored password involved, every token session of the mailbox ends, and anyone
+  else holding that mailbox in Eigenpost is signed out of it.
 - `422 two_factor_required`: ask for a code. The link stays valid.
 - `422 invalid_code` or `422 password_rejected`. The link stays valid.
 - `410 link_invalid`: expired, used, superseded or unknown, all alike.
-- `409 reset_unavailable`: the stored password is out of date, or the configured credential has administrator power.
-  The person must ask their provider.
+- `409 reset_unavailable`: on a server other than the bundled one, the stored password is out of date, or the
+  configured credential has administrator power. The person must ask their provider.
 
 ## Set-password links
 
