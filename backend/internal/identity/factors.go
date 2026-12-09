@@ -13,10 +13,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/eigenpost/webmail/backend/internal/proxyproto"
 )
 
 // Second factors are kept by the identity service: authenticator apps and
-// passkeys, several of each, and ten one-use recovery codes. A password sign-in
+// passkeys, several of each, and one-use recovery codes. A password sign-in
 // of an account with one continues with FactorGrant; a passkey alone signs in
 // with PasskeyOptions and PasskeyGrant. The person manages their own with their
 // access token, as for app passwords.
@@ -408,8 +410,10 @@ func (c *Client) ImportFactor(ctx context.Context, accessToken, secret string, r
 }
 
 // accountCall posts form with the person's access token to endpoint and
-// decodes a want answer into result, nil for none. The errors never hold the
-// form, the token or the answer's body.
+// decodes a want answer into result, nil for none. The person's address goes
+// along, so what the mail server records and puts in its alerts is where they
+// are, not this server. The errors never hold the form, the token or the
+// answer's body.
 func (c *Client) accountCall(ctx context.Context, step, endpoint, accessToken string, form url.Values, want int, result any) error {
 	if accessToken == "" {
 		return fmt.Errorf("identity: %s: %w", step, ErrInvalidToken)
@@ -418,6 +422,9 @@ func (c *Client) accountCall(ctx context.Context, step, endpoint, accessToken st
 		form = url.Values{}
 	}
 	form.Set("access_token", accessToken)
+	if ip := proxyproto.ClientFrom(ctx); ip.IsValid() && form.Get("client_ip") == "" {
+		form.Set("client_ip", ip.String())
+	}
 	resp, err := c.post(ctx, endpoint, form)
 	if err != nil {
 		return c.failed(ctx, step, err)

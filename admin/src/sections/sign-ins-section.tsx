@@ -11,6 +11,7 @@ import { AdminListSkeleton, AdminLoadError, EmptyLine, Page, PageHeader, Segment
 import { DataCell, DataRow, DataTable, Pager, RefreshButton, SearchField } from '@/data-table'
 import { matches, usePaged } from '@/list-state'
 import { useAdminLoad } from '@/use-admin'
+import { signInFailed } from '@/sign-in-result'
 import { useT, type Translate, type TranslationKey } from '@/i18n'
 
 /** Every result the mail server records, in words; one it may add later reads as a plain failure. */
@@ -23,6 +24,9 @@ const RESULTS: Record<string, TranslationKey> = {
   badprotocol: 'admin.signIns.result.badprotocol',
   logindisabled: 'admin.signIns.result.logindisabled',
   system: 'admin.signIns.result.system',
+  badfactor: 'admin.signIns.result.badfactor',
+  factorasked: 'admin.signIns.result.factorasked',
+  factorrequired: 'admin.signIns.result.factorrequired',
   ratelimited: 'admin.signIns.result.ratelimited',
   aborted: 'admin.signIns.result.aborted',
   error: 'admin.signIns.result.error',
@@ -69,7 +73,7 @@ export function ResultBadge({ result }: { result: string }) {
   const t = useT()
   // Wraps instead of running into the next column when a translated label is longer than the column.
   return (
-    <StatusBadge tone={result === 'ok' ? 'good' : 'bad'} className="max-w-full whitespace-normal">
+    <StatusBadge tone={signInFailed(result) ? 'bad' : 'good'} className="max-w-full whitespace-normal">
       {t(RESULTS[result] ?? 'admin.signIns.result.failed')}
     </StatusBadge>
   )

@@ -33,6 +33,7 @@ import { useClock } from '@/hooks/use-clock'
 import { t as translate, useT } from '@/i18n'
 import { Unavailable, UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
+import { FactorUseContext } from '@/lib/factor-use'
 
 interface RowProps {
   title: string
@@ -95,47 +96,49 @@ export function SecuritySettings() {
   const hasPassword = status === null || status === 'unknown' || status.hasPassword !== false
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">{t('settings.section.security')}</h2>
-      <ul className="flex max-w-2xl flex-col divide-y rounded-lg border">
-        {hasPassword ? (
-          <>
-            <PasswordRow status={status} onChanged={loadStatus} />
-            <RecoveryAddressRow />
-          </>
-        ) : (
-          <ManagedPasswordRows />
-        )}
-        {factors === null && (
-          <li className="p-4" role="status">
-            <span className="sr-only">{t('common.loading')}</span>
-            <Skeleton className="h-9 w-full" />
-          </li>
-        )}
-        {factors?.kind === 'own' && (
-          <>
-            <TwoFactorRow />
-            <Row title={t('settings.factors.passkeys')}>
-              <UnavailableIf reason={t('settings.factors.passkeysUnavailable')}>
-                <Button type="button" variant="outline" size="sm" disabled>
-                  {t('settings.factors.addPasskey')}
-                </Button>
-              </UnavailableIf>
+    <FactorUseContext value={loadFactors}>
+      <div className="flex flex-col gap-4">
+        <h2 className="text-lg font-semibold">{t('settings.section.security')}</h2>
+        <ul className="flex max-w-2xl flex-col divide-y rounded-lg border">
+          {hasPassword ? (
+            <>
+              <PasswordRow status={status} onChanged={loadStatus} />
+              <RecoveryAddressRow />
+            </>
+          ) : (
+            <ManagedPasswordRows />
+          )}
+          {factors === null && (
+            <li className="p-4" role="status">
+              <span className="sr-only">{t('common.loading')}</span>
+              <Skeleton className="h-9 w-full" />
+            </li>
+          )}
+          {factors?.kind === 'own' && (
+            <>
+              <TwoFactorRow />
+              <Row title={t('settings.factors.passkeys')}>
+                <UnavailableIf reason={t('settings.factors.passkeysUnavailable')}>
+                  <Button type="button" variant="outline" size="sm" disabled>
+                    {t('settings.factors.addPasskey')}
+                  </Button>
+                </UnavailableIf>
+              </Row>
+            </>
+          )}
+          {factors?.kind === 'error' && (
+            <Row title={t('settings.factors.title')} detail={t('settings.security.unavailable')}>
+              <Button type="button" variant="outline" size="sm" onClick={loadFactors}>
+                {t('settings.shared.retry')}
+              </Button>
             </Row>
-          </>
-        )}
-        {factors?.kind === 'error' && (
-          <Row title={t('settings.factors.title')} detail={t('settings.security.unavailable')}>
-            <Button type="button" variant="outline" size="sm" onClick={loadFactors}>
-              {t('settings.shared.retry')}
-            </Button>
-          </Row>
-        )}
-      </ul>
-      {factors?.kind === 'server' && <SecondFactorsSection list={factors.list} onChanged={loadFactors} />}
-      <AppPasswordsSection />
-      <SessionsSection />
-    </div>
+          )}
+        </ul>
+        {factors?.kind === 'server' && <SecondFactorsSection list={factors.list} onChanged={loadFactors} />}
+        <AppPasswordsSection />
+        <SessionsSection />
+      </div>
+    </FactorUseContext>
   )
 }
 

@@ -117,7 +117,7 @@ Changes here ask you to confirm it's you first. See [Accounts and signing in](ac
 ## Invitations (administrators)
 
 Invite someone to a new mailbox: enter the user name under **New mailbox**, choose the
-**Domain**, enter **Their current email**, and select **Send invitation**. Each invitation shows
+**Domain**, enter the address to **Send to**, and select **Send invitation**. Each invitation shows
 as **Waiting**, **Accepted** or **Expired**, with **Resend** and **Cancel**.
 
 ## Recovery (administrators)

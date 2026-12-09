@@ -65,6 +65,8 @@ type fakeService struct {
 	imports []map[string]string
 	// verifies are the forms of the factor checks asked.
 	verifies []map[string]string
+	// factorCalls are the forms of every call to the factor endpoints.
+	factorCalls []map[string]string
 }
 
 type fakeAppPassword struct {
@@ -288,6 +290,11 @@ func (f *fakeService) factor(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	call := map[string]string{}
+	for k := range r.PostForm {
+		call[k] = r.PostForm.Get(k)
+	}
+	f.factorCalls = append(f.factorCalls, call)
 	token := r.PostForm.Get("access_token")
 	sid, ok := f.access[token]
 	if !ok || f.refused[token] || f.sessions[sid].ended {
