@@ -175,5 +175,12 @@
   "shell.shortcuts.openFold": "Apri o comprimi il messaggio",
   "shell.shortcuts.sendAndArchive": "Invia e archivia",
   "shell.shortcuts.mute": "Silenzia o riattiva",
-  "shell.shortcuts.toggleSheet": "Mostra o nascondi il pannello laterale"
+  "shell.shortcuts.toggleSheet": "Mostra o nascondi il pannello laterale",
+  "shell.setPassword.title": "Scegli una password",
+  "shell.setPassword.checking": "Controllo del link…",
+  "shell.setPassword.checkFailed": "Impossibile aprire il link.",
+  "shell.setPassword.submit": "Imposta password",
+  "shell.setPassword.done": "Password impostata.",
+  "shell.setPassword.mailServerDown": "Il server di posta non ha risposto. Riprova.",
+  "shell.setPassword.failed": "Impossibile impostare la password. Riprova."
 }

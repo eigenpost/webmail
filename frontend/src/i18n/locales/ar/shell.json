@@ -196,5 +196,12 @@
   "shell.mailbox.messageNotFound": "الرسالة غير موجودة",
   "shell.mailbox.draftNotSaved": "لم تُحفظ المسودة",
   "shell.mailbox.serverUnreachable": "تعذّر الوصول إلى الخادم",
-  "shell.mailbox.messageNotLoaded": "لم يتم تحميل الرسالة"
+  "shell.mailbox.messageNotLoaded": "لم يتم تحميل الرسالة",
+  "shell.setPassword.title": "اختر كلمة مرور",
+  "shell.setPassword.checking": "جارٍ التحقق من الرابط…",
+  "shell.setPassword.checkFailed": "تعذّر فتح الرابط.",
+  "shell.setPassword.submit": "تعيين كلمة المرور",
+  "shell.setPassword.done": "تم تعيين كلمة المرور.",
+  "shell.setPassword.mailServerDown": "لم يستجب خادم البريد. حاول مرة أخرى.",
+  "shell.setPassword.failed": "تعذّر تعيين كلمة المرور. حاول مرة أخرى."
 }

@@ -168,5 +168,12 @@
   "shell.shortcuts.openFold": "İletiyi aç veya daralt",
   "shell.shortcuts.sendAndArchive": "Gönder ve arşivle",
   "shell.shortcuts.mute": "Sessize al veya sessizden çıkar",
-  "shell.shortcuts.toggleSheet": "Yan paneli göster veya gizle"
+  "shell.shortcuts.toggleSheet": "Yan paneli göster veya gizle",
+  "shell.setPassword.title": "Parola seçin",
+  "shell.setPassword.checking": "Bağlantı denetleniyor…",
+  "shell.setPassword.checkFailed": "Bağlantı açılamadı.",
+  "shell.setPassword.submit": "Parolayı belirle",
+  "shell.setPassword.done": "Parola belirlendi.",
+  "shell.setPassword.mailServerDown": "Posta sunucusu yanıt vermedi. Tekrar deneyin.",
+  "shell.setPassword.failed": "Parola belirlenemedi. Tekrar deneyin."
 }
