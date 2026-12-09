@@ -245,6 +245,8 @@ are `null` when not applicable. Overview never waits on DNS: domain items come f
 | `PUT users/{id}/administrator` | `{administrator: bool}` → 204; `409 last_administrator` when it would leave none |
 | `POST users/{id}/2fa/disable` | as today |
 | `POST users/{id}/sign-out` | → 204, ends every session of that person; on oneself, this session too |
+| `GET users/{id}/sessions` | `[{id, device, lastAddress, lastActiveAt, createdAt, current}]` as in [accounts.md](accounts.md#signed-in-now); `current` marks the administrator's own |
+| `DELETE users/{id}/sessions/{sid}` | → 204, ends that session; `404 not_found` for an unknown or ended one; the administrator's own current session: `400 invalid_request` |
 
 ## Activity
 
@@ -259,7 +261,7 @@ first, 100 a page. `id` is a string; `next` is the `before` value for the next p
 `brand.create`, `brand.set`, `brand.assign`, `brand.remove`, `auth.handoff` (target: the host signed in at), `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
 `queue.release`, `queue.remove`, `hold_rule.add`, `hold_rule.remove`, `suppressed.remove` (target: the mailbox),
 `dkim.rotate`, `dkim.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,
-`user.sign_out`, `invitation.add`, `invitation.resend`, `invitation.remove`, `settings.<key>` (the
+`user.sign_out`, `user.end_session` (target: the person's address), `invitation.add`, `invitation.resend`, `invitation.remove`, `settings.<key>` (the
 settings key, as `settings.signIn`), `settings.systemMail.test` (a test of the sender, sent or not), `keys.rotate`, `setup.finish`, `import.start`, `import.stop` ([moving-in.md](moving-in.md)). `target` is the address,
 domain, provider, queue id or person's address. Never a password, secret or message content.
 
