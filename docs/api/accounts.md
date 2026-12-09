@@ -396,12 +396,14 @@ tokens); for any other account `GET` answers `appPasswords: false` and the other
   `lastUsedAt` `null` until first used, updated at most once a minute; `lastAddress` `""` until then.
 - `POST /api/v1/accounts/{accountID}/app-passwords` with `{"grant", "name", "scope"}` → `201 {…item, "password":
   "epap_…", "settings": {imap: {host, port, tls}, smtp: {host, port, tls}, caldav: {url} | null, username}}`: the
-  value appears here only, never again and never logged; `settings` is what to type into the device (`caldav`
-  `null` when the server has no calendars). `name` 1–64 characters, unique per mailbox (`409 exists`); `400
+  value appears here only, never again and never logged; `settings` is what to type into the device: the mail host
+  with the bundled server's public listeners, `imap` port 993 and `smtp` 465, `tls: true` meaning TLS from the start
+  (never the private link Eigenpost itself uses); `caldav` the address phones reach, `null` when the server has no
+  calendars. `name` 1–64 characters, unique per mailbox (`409 exists`); `400
   invalid_request` (field `name` or `scope`). Needs a `grant` for `app_password` (`403 verification_required`).
 - `DELETE /api/v1/accounts/{accountID}/app-passwords/{id}` → `204`; `404 not_found` for an unknown one.
-- A password change or reset removes them all. The mail server needing the person to sign in again
-  (`reauth_required`) answers `409 reauth_required` here too.
+- A password change or reset removes them all. The mail server needing the person to sign in again answers
+  `409 reauth_required` here too; the identity service unreachable, `502 imap_unavailable`.
 
 ## Two-factor authentication
 
