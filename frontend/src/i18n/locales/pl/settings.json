@@ -417,6 +417,8 @@
   "settings.factors.none": "Jeszcze brak",
   "settings.factors.addApp": "Dodaj aplikację uwierzytelniającą",
   "settings.factors.addPasskey": "Dodaj klucz dostępu",
+  "settings.factors.passkeys": "Klucze dostępu",
+  "settings.factors.passkeysUnavailable": "Niedostępne dla tej skrzynki",
   "settings.factors.added": "Dodano {{name}}",
   "settings.factors.remove": "Usuń",
   "settings.factors.removeNamed": "Usuń {{name}}",

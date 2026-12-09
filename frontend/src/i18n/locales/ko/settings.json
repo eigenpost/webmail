@@ -377,6 +377,8 @@
   "settings.factors.none": "아직 없음",
   "settings.factors.addApp": "인증 앱 추가",
   "settings.factors.addPasskey": "패스키 추가",
+  "settings.factors.passkeys": "패스키",
+  "settings.factors.passkeysUnavailable": "이 메일함에서는 사용할 수 없습니다",
   "settings.factors.added": "{{name}} 추가됨",
   "settings.factors.remove": "제거",
   "settings.factors.removeNamed": "{{name}} 제거",

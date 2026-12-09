@@ -298,6 +298,8 @@
   "settings.factors.none": "Пока нет",
   "settings.factors.addApp": "Добавить приложение-аутентификатор",
   "settings.factors.addPasskey": "Добавить ключ доступа",
+  "settings.factors.passkeys": "Ключи доступа",
+  "settings.factors.passkeysUnavailable": "Недоступно для этого ящика",
   "settings.factors.added": "{{name}} добавлен",
   "settings.factors.remove": "Удалить",
   "settings.factors.removeNamed": "Удалить {{name}}",

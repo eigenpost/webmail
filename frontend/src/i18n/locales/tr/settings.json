@@ -427,6 +427,8 @@
   "settings.factors.none": "Henüz yok",
   "settings.factors.addApp": "Kimlik doğrulayıcı uygulama ekle",
   "settings.factors.addPasskey": "Geçiş anahtarı ekle",
+  "settings.factors.passkeys": "Geçiş anahtarları",
+  "settings.factors.passkeysUnavailable": "Bu posta kutusu için kullanılamıyor",
   "settings.factors.added": "{{name}} eklendi",
   "settings.factors.remove": "Kaldır",
   "settings.factors.removeNamed": "{{name}} öğesini kaldır",

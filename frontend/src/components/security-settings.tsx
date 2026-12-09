@@ -112,7 +112,18 @@ export function SecuritySettings() {
             <Skeleton className="h-9 w-full" />
           </li>
         )}
-        {factors?.kind === 'own' && <TwoFactorRow />}
+        {factors?.kind === 'own' && (
+          <>
+            <TwoFactorRow />
+            <Row title={t('settings.factors.passkeys')}>
+              <UnavailableIf reason={t('settings.factors.passkeysUnavailable')}>
+                <Button type="button" variant="outline" size="sm" disabled>
+                  {t('settings.factors.addPasskey')}
+                </Button>
+              </UnavailableIf>
+            </Row>
+          </>
+        )}
         {factors?.kind === 'error' && (
           <Row title={t('settings.factors.title')} detail={t('settings.security.unavailable')}>
             <Button type="button" variant="outline" size="sm" onClick={loadFactors}>

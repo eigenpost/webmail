@@ -431,6 +431,8 @@
   "settings.factors.none": "Ancora nessuno",
   "settings.factors.addApp": "Aggiungi app di autenticazione",
   "settings.factors.addPasskey": "Aggiungi passkey",
+  "settings.factors.passkeys": "Passkey",
+  "settings.factors.passkeysUnavailable": "Non disponibile per questa casella",
   "settings.factors.added": "{{name}} aggiunto",
   "settings.factors.remove": "Rimuovi",
   "settings.factors.removeNamed": "Rimuovi {{name}}",

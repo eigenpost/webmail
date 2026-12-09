@@ -392,6 +392,8 @@
   "settings.factors.none": "لا شيء بعد",
   "settings.factors.addApp": "إضافة تطبيق مصادقة",
   "settings.factors.addPasskey": "إضافة مفتاح مرور",
+  "settings.factors.passkeys": "مفاتيح المرور",
+  "settings.factors.passkeysUnavailable": "غير متاح لصندوق البريد هذا",
   "settings.factors.added": "أُضيف {{name}}",
   "settings.factors.remove": "إزالة",
   "settings.factors.removeNamed": "إزالة {{name}}",

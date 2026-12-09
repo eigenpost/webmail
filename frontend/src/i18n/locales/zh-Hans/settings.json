@@ -378,6 +378,8 @@
   "settings.factors.none": "尚未添加",
   "settings.factors.addApp": "添加验证器应用",
   "settings.factors.addPasskey": "添加通行密钥",
+  "settings.factors.passkeys": "通行密钥",
+  "settings.factors.passkeysUnavailable": "此邮箱不可用",
   "settings.factors.added": "已添加 {{name}}",
   "settings.factors.remove": "移除",
   "settings.factors.removeNamed": "移除 {{name}}",
