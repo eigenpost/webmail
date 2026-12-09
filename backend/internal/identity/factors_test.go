@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/eigenpost/webmail/backend/internal/proxyproto"
 )
 
 func TestPasswordGrantAsksForTheFactor(t *testing.T) {
@@ -338,5 +340,29 @@ func TestVerifyFactor(t *testing.T) {
 	}
 	if passkey["code"] != "" || passkey["verify_token"] != "vt_1" || passkey["origin"] != "https://mail.example.org" {
 		t.Errorf("passkey check sent %v", passkey)
+	}
+}
+
+// Account calls made for a visitor carry their address, so the mail server's
+// records and alerts name where the person is, not this server; work with no
+// visitor sends none.
+func TestAccountCallsNameTheVisitor(t *testing.T) {
+	f, srv := newFakeService(t)
+	c := f.client(t, srv)
+	g, err := c.PasswordGrant(context.Background(), PasswordRequest{Username: "alice@example.org", Password: "correct horse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	visitor := proxyproto.WithClient(context.Background(), netip.MustParseAddr("203.0.113.9"))
+	if _, err := c.BeginTOTP(visitor, g.AccessToken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ListFactors(context.Background(), g.AccessToken); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.factorCalls) != 2 || f.factorCalls[0]["client_ip"] != "203.0.113.9" || f.factorCalls[1]["client_ip"] != "" {
+		t.Fatalf("factor calls sent %v", f.factorCalls)
 	}
 }
