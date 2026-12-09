@@ -171,6 +171,10 @@ func writeLoginOutcome(w http.ResponseWriter, result auth.LoginResult, err error
 			})
 		case errors.As(err, &tooMany):
 			writeTooManyAttempts(w, tooMany)
+		case errors.Is(err, auth.ErrNoFactorHere):
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error": "no_factor_here", "message": "Your passkey can't be used at this address.",
+			})
 		case errors.As(err, &twoFactor):
 			// Still 200 OK (docs/api/accounts.md#sign-in) -- this is a
 			// normal, expected step of the login flow, not an error.

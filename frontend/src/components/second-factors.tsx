@@ -71,7 +71,7 @@ export function SecondFactorsSection({ list, onChanged }: { list: FactorList; on
           <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-sm font-medium">{t('settings.factors.recoveryCodes')}</span>
-              <span className="text-xs text-muted-foreground">{t('settings.factors.codesLeft', { count: list.recoveryCodesLeft })}</span>
+              <span className="text-xs text-muted-foreground">{list.recoveryCodesLeft > 0 ? t('settings.factors.codesLeft', { count: list.recoveryCodesLeft }) : t('settings.factors.none')}</span>
             </div>
             <div className="shrink-0">
               <UnavailableIf reason={offlineReason}>

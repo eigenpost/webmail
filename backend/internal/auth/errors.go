@@ -42,6 +42,11 @@ var ErrManagedByServer = errors.New("auth: the second factor is kept by the mail
 // for it.
 var ErrFactorsNotOnServer = errors.New("auth: the mailbox's second factor isn't kept by the mail server")
 
+// ErrNoFactorHere means the password was right but none of the account's
+// second factors can be used from here: it has only passkeys, made for another
+// address, and no recovery codes.
+var ErrNoFactorHere = errors.New("auth: none of the account's second factors can be used here")
+
 // ErrPasskeysOff means signing in with a passkey isn't set up: there is no
 // bundled server with an identity service.
 var ErrPasskeysOff = errors.New("auth: passkey sign-in isn't set up")

@@ -75,6 +75,11 @@ func (s *service) addPendingLogin(p pendingLogin) (string, error) {
 // accepted and that needs the server's own second factor, and returns the
 // answer asking for it. The factor token stays here, never with the client.
 func (s *service) beginServerFactor(addr string, target signIn, origin string, need *identity.FactorRequiredError) error {
+	if len(need.Factors) == 0 {
+		// A code screen here could never succeed: say why at once.
+		slog.Default().Warn("auth: login refused: no second factor of the account can be used from this address", "domain", domainOf(addr), "origin", origin)
+		return ErrNoFactorHere
+	}
 	subject := addr
 	if target.exists {
 		subject = target.user.SignInSubject()
