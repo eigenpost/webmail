@@ -216,7 +216,12 @@ func writeAppPasswordError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, auth.ErrVerificationRequired):
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "verification_required", "message": "Verify again to continue."})
-	case errors.Is(err, identity.ErrInvalidGrant), errors.Is(err, identity.ErrInvalidToken), errors.Is(err, errIdentityOff):
+	case errors.Is(err, identity.ErrSetupRequired):
+		writeSetupRequired(w)
+	case errors.Is(err, identity.ErrInvalidGrant), errors.Is(err, identity.ErrInvalidToken), errors.Is(err, errIdentityOff),
+		// A session from before the domain required a second factor: signing
+		// in again, with the factor, lets it make app passwords.
+		errors.Is(err, identity.ErrFactorNeeded):
 		// 409, not 401: the Eigenpost session is fine; the mail server wants
 		// the person to sign in to the mailbox again.
 		writeMailError(w, r, http.StatusConflict, "reauth_required", msgMailSignIn, err)

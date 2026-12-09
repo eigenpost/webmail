@@ -38,6 +38,10 @@ var (
 	ErrSystem = fmt.Errorf("%w: a system mailbox", ErrInvalidGrant)
 	// ErrDisabled is an account whose sign-in is disabled.
 	ErrDisabled = fmt.Errorf("%w: sign-in is disabled for the account", ErrInvalidGrant)
+	// ErrFactor is a wrong second factor: an authenticator or recovery code,
+	// or a passkey assertion, the service refused. The factor token still
+	// works, until the service ends it after too many.
+	ErrFactor = fmt.Errorf("%w: wrong second factor", ErrInvalidGrant)
 
 	// ErrUnavailable means the service couldn't be reached or answered
 	// something unexpected: nothing is known about the password or token.
@@ -56,6 +60,27 @@ type TooManyAttemptsError struct {
 func (e *TooManyAttemptsError) Error() string {
 	return fmt.Sprintf("identity: too many attempts; retry after %s", e.RetryAfter)
 }
+
+// FactorRequiredError is a right password for an account with a second
+// factor: the sign-in continues with FactorGrant and the factor token. It
+// unwraps to ErrInvalidGrant, so a stored password traded where no one can
+// give the factor reads as a sign-in the person must make again.
+type FactorRequiredError struct {
+	// FactorToken continues the sign-in, once, for 5 minutes; never logged.
+	FactorToken string
+	// Factors are what the account can use: "totp", "passkey", "recovery".
+	Factors []string
+	// PasskeyOptions are the WebAuthn request options when the account has a
+	// passkey and the request named a relying party, else nil. They are passed
+	// to the browser as they are.
+	PasskeyOptions json.RawMessage
+}
+
+func (e *FactorRequiredError) Error() string {
+	return "identity: the account needs its second factor"
+}
+
+func (e *FactorRequiredError) Unwrap() error { return ErrInvalidGrant }
 
 const (
 	// requestTimeout bounds one request, so a service that stops answering
@@ -76,6 +101,9 @@ const (
 // Client makes requests to one identity service as one client.
 type Client struct {
 	token, revoke string
+	// factors is where the person's second factors are listed, added and
+	// removed, one path below it each.
+	factors string
 	// appPasswords is where the person's app passwords are listed, made and
 	// removed, one path below it each.
 	appPasswords string
@@ -110,6 +138,7 @@ func NewClient(baseURL, clientID, secret string, opts ...Option) (*Client, error
 	c := &Client{
 		token:        u.JoinPath("token").String(),
 		revoke:       u.JoinPath("revoke").String(),
+		factors:      u.JoinPath("factors").String(),
 		appPasswords: u.JoinPath("app-passwords").String(),
 		clientID:     clientID,
 		secret:       secret,
@@ -132,6 +161,11 @@ type PasswordRequest struct {
 	ClientIP netip.Addr
 	// UserAgent is the visitor's browser, kept with the session.
 	UserAgent string
+	// RPID and Origin name the page signing in (the host and
+	// https://host[:port]), so an account with a passkey gets the options to
+	// use it; empty asks for none.
+	RPID   string
+	Origin string
 }
 
 // Grant is what a password or refresh token was traded for.
@@ -144,9 +178,13 @@ type Grant struct {
 	// in with.
 	Account string
 	Email   string
+	// Setup means the account's domain requires a second factor and it has
+	// none: the tokens work only to set one up.
+	Setup bool
 }
 
-// PasswordGrant trades a password for tokens. A refused one is
+// PasswordGrant trades a password for tokens. A right password for an
+// account with a second factor is *FactorRequiredError. A refused one is
 // ErrInvalidGrant (ErrCredentials, ErrSystem or ErrDisabled); a visitor over
 // the service's limit *TooManyAttemptsError; anything else ErrUnavailable.
 func (c *Client) PasswordGrant(ctx context.Context, req PasswordRequest) (Grant, error) {
@@ -165,6 +203,10 @@ func (c *Client) PasswordGrant(ctx context.Context, req PasswordRequest) (Grant,
 	}
 	if ua := truncate(req.UserAgent, maxUserAgent); ua != "" {
 		form.Set("user_agent", ua)
+	}
+	if req.RPID != "" && req.Origin != "" {
+		form.Set("rp_id", req.RPID)
+		form.Set("origin", req.Origin)
 	}
 	return c.grant(ctx, "password grant", form)
 }
@@ -210,12 +252,22 @@ type tokenAnswer struct {
 	SessionID    string `json:"session_id"`
 	Account      string `json:"account"`
 	Email        string `json:"email"`
+	Setup        bool   `json:"setup"`
 }
 
 // errorAnswer is the token endpoint's refusal.
 type errorAnswer struct {
 	Error  string `json:"error"`
 	Reason string `json:"reason"`
+}
+
+// factorRequiredAnswer is the password grant's answer for an account with a
+// second factor.
+type factorRequiredAnswer struct {
+	Error          string          `json:"error"`
+	FactorToken    string          `json:"factor_token"`
+	Factors        []string        `json:"factors"`
+	PasskeyOptions json.RawMessage `json:"passkey_options"`
 }
 
 func (c *Client) grant(ctx context.Context, step string, form url.Values) (Grant, error) {
@@ -249,8 +301,17 @@ func (c *Client) grant(ctx context.Context, step string, form url.Values) (Grant
 			SessionID:    a.SessionID,
 			Account:      a.Account,
 			Email:        a.Email,
+			Setup:        a.Setup,
 		}, nil
 	case http.StatusUnauthorized:
+		var a factorRequiredAnswer
+		if err := json.Unmarshal(body, &a); err == nil && a.Error == "factor_required" && a.FactorToken != "" {
+			options := a.PasskeyOptions
+			if string(options) == "null" {
+				options = nil
+			}
+			return Grant{}, &FactorRequiredError{FactorToken: a.FactorToken, Factors: a.Factors, PasskeyOptions: options}
+		}
 		return Grant{}, fmt.Errorf("identity: %s: %w", step, ErrInvalidClient)
 	case http.StatusTooManyRequests:
 		return Grant{}, &TooManyAttemptsError{RetryAfter: retryAfter(resp.Header.Get("Retry-After"))}
@@ -273,6 +334,8 @@ func (c *Client) grant(ctx context.Context, step string, form url.Values) (Grant
 			return Grant{}, fmt.Errorf("identity: %s: %w", step, ErrSystem)
 		case "disabled":
 			return Grant{}, fmt.Errorf("identity: %s: %w", step, ErrDisabled)
+		case "factor":
+			return Grant{}, fmt.Errorf("identity: %s: %w", step, ErrFactor)
 		default:
 			return Grant{}, fmt.Errorf("identity: %s: refused (%s): %w", step, safeCode(a.Reason), ErrInvalidGrant)
 		}

@@ -68,6 +68,7 @@ type Server struct {
 	upstream        bool
 	lastSendKey     int64
 	lastAppPassword int64
+	lastFactor      int64
 }
 
 type domain struct {
@@ -79,6 +80,8 @@ type domain struct {
 	// dkim are the domain's DKIM selectors, sign those it signs with.
 	dkim map[string]selector
 	sign []string
+	// secondFactor is the domain's SecondFactor: "required", "optional" or "".
+	secondFactor string
 }
 
 type alias struct {
@@ -114,6 +117,17 @@ type account struct {
 	// appPasswords are made by the person at the identity service; the
 	// administrator only lists and removes them.
 	appPasswords []AppPassword
+	// factors are the person's second factors, added at the identity service.
+	factors []Factor
+}
+
+// Factor is one of an account's second factors as mox's admin API answers it.
+type Factor struct {
+	ID       int64
+	Type     string
+	Name     string
+	Created  time.Time
+	LastUsed *time.Time
 }
 
 // AppPassword is one of an account's app passwords as mox's admin API answers
@@ -218,6 +232,77 @@ func (s *Server) AddAppPassword(accountName, name, scope string, created time.Ti
 	s.lastAppPassword++
 	a.appPasswords = append(a.appPasswords, AppPassword{ID: s.lastAppPassword, Name: name, Scope: scope, Created: created.UTC()})
 	return s.lastAppPassword
+}
+
+// AddFactor gives the account a second factor, as the person would add one at
+// the identity service, and returns its id; 0 for an unknown account.
+func (s *Server) AddFactor(accountName, typ, name string, created time.Time) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.accounts[accountName]
+	if a == nil {
+		return 0
+	}
+	s.lastFactor++
+	a.factors = append(a.factors, Factor{ID: s.lastFactor, Type: typ, Name: name, Created: created.UTC()})
+	return s.lastFactor
+}
+
+// FactorCount returns how many second factors the account has.
+func (s *Server) FactorCount(accountName string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.accounts[accountName]
+	if a == nil {
+		return 0
+	}
+	return len(a.factors)
+}
+
+// SecondFactor returns the domain's SecondFactor setting.
+func (s *Server) SecondFactor(domainName string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.domains[domainName]
+	if d == nil {
+		return ""
+	}
+	return d.secondFactor
+}
+
+func (s *Server) factorList(p params) (any, *refusal) {
+	a := s.accounts[p.str(0)]
+	if a == nil {
+		return nil, noSuchAccount()
+	}
+	out := slices.Clone(a.factors)
+	if out == nil {
+		out = []Factor{}
+	}
+	return out, nil
+}
+
+// factorsReset removes every factor, and as mox does, the app passwords.
+func (s *Server) factorsReset(p params) (any, *refusal) {
+	a := s.accounts[p.str(0)]
+	if a == nil {
+		return nil, noSuchAccount()
+	}
+	a.factors, a.appPasswords = nil, nil
+	return nil, nil
+}
+
+func (s *Server) domainSecondFactorSave(p params) (any, *refusal) {
+	d := s.domains[strings.ToLower(p.str(0))]
+	if d == nil {
+		return nil, userError("saving second factor setting: domain does not exist")
+	}
+	setting := p.str(1)
+	if setting != "required" && setting != "optional" {
+		return nil, userError("second factor must be required or optional")
+	}
+	d.secondFactor = setting
+	return nil, nil
 }
 
 // AppPasswordCount returns how many app passwords the account has.
@@ -503,12 +588,16 @@ var functions = map[string]function{
 	"SendKeyRemove":                 {2, (*Server).sendKeyRemove},
 	"AppPasswords":                  {1, (*Server).appPasswordList},
 	"AppPasswordRemove":             {2, (*Server).appPasswordRemove},
+	"Factors":                       {1, (*Server).factorList},
+	"FactorsReset":                  {1, (*Server).factorsReset},
+	"DomainSecondFactorSave":        {2, (*Server).domainSecondFactorSave},
 }
 
 // forkOnly are the calls SetUpstream makes unknown.
 var forkOnly = map[string]bool{
 	"AccountSystemSave": true, "SendKeyCreate": true, "SendKeys": true, "SendKeyRemove": true,
 	"AppPasswords": true, "AppPasswordRemove": true,
+	"Factors": true, "FactorsReset": true, "DomainSecondFactorSave": true,
 }
 
 // noSuchAccount is how the fork's system and send key calls refuse an

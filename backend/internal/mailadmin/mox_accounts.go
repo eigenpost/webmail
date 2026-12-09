@@ -350,3 +350,53 @@ func (m *Mox) AppPasswords(ctx context.Context, name string) ([]AppPassword, err
 func (m *Mox) RemoveAppPassword(ctx context.Context, name string, id int64) error {
 	return m.call(ctx, "AppPasswordRemove", []any{name, id}, nil)
 }
+
+// Factor is one of an account's second factors: an authenticator app or a
+// passkey, by name, never its secret.
+type Factor struct {
+	ID int64
+	// Type is "totp" or "passkey".
+	Type string
+	Name string
+	// Created is when it was added; LastUsed is zero until first used.
+	Created  time.Time
+	LastUsed time.Time
+}
+
+// moxFactor is a factor as mox's admin API answers it.
+type moxFactor struct {
+	ID       int64
+	Type     string
+	Name     string
+	Created  time.Time
+	LastUsed *time.Time
+}
+
+// Factors lists the account's second factors, oldest first. ErrNotSupported on
+// a mox without them.
+func (m *Mox) Factors(ctx context.Context, name string) ([]Factor, error) {
+	var answer []moxFactor
+	if err := m.call(ctx, "Factors", []any{name}, &answer); err != nil {
+		return nil, err
+	}
+	out := make([]Factor, 0, len(answer))
+	for _, f := range answer {
+		factor := Factor{ID: f.ID, Type: f.Type, Name: f.Name, Created: f.Created}
+		if f.LastUsed != nil {
+			factor.LastUsed = *f.LastUsed
+		}
+		out = append(out, factor)
+	}
+	slices.SortFunc(out, func(a, b Factor) int {
+		return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID))
+	})
+	return out, nil
+}
+
+// ResetFactors removes every second factor and recovery code of the account,
+// for a person who lost them; the mail server also ends every session of the
+// account, removes its app passwords and tells the person. ErrNotSupported on
+// a mox without second factors.
+func (m *Mox) ResetFactors(ctx context.Context, name string) error {
+	return m.call(ctx, "FactorsReset", []any{name}, nil)
+}

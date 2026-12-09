@@ -2,9 +2,11 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -23,6 +25,31 @@ type fakeIdentity struct {
 	asked   []identity.PasswordRequest
 	revoked []string
 	kept    map[string]identity.Grant
+	// setup is each account's setup state, as its tokens carry it; setupFor
+	// the addresses whose grants carry it, needFactor those the password
+	// grant asks a second factor of.
+	setup      map[string]bool
+	setupFor   map[string]bool
+	needFactor map[string]bool
+	// factorGrant and passkeyGrant answer those grants when set.
+	factorGrant  func(req identity.FactorRequest) (identity.Grant, error)
+	passkeyGrant func(req identity.PasskeyRequest) (identity.Grant, error)
+	passkeyAsked []string
+	// imported are the factors moved in; importErr refuses them.
+	imported  []importedFactor
+	importErr error
+	// factors is what the mail server keeps for every account, listErr
+	// fails listing them; checks are the factor checks asked, the right
+	// code 123456 and passkey {"id":"good"} from https://mail.example.org.
+	factors           identity.FactorList
+	passkeyOptionsErr error
+	listErr           error
+	checks            []identity.FactorCheck
+}
+
+type importedFactor struct {
+	accountID, secret string
+	hashes            []string
 }
 
 func (f *fakeIdentity) PasswordGrant(ctx context.Context, req identity.PasswordRequest) (identity.Grant, error) {
@@ -35,6 +62,13 @@ func (f *fakeIdentity) PasswordGrant(ctx context.Context, req identity.PasswordR
 	if !f.check(req.Username, req.Password) {
 		return identity.Grant{}, fmt.Errorf("fake: %w", identity.ErrCredentials)
 	}
+	if f.needFactor[req.Username] {
+		need := &identity.FactorRequiredError{FactorToken: "ft-" + req.Username, Factors: []string{"totp", "passkey", "recovery"}}
+		if req.Origin != "" {
+			need.PasskeyOptions = json.RawMessage(`{"publicKey":{"rpId":"` + req.RPID + `"}}`)
+		}
+		return identity.Grant{}, need
+	}
 	f.next++
 	return identity.Grant{
 		AccessToken:  fmt.Sprintf("access-%d", f.next),
@@ -42,7 +76,22 @@ func (f *fakeIdentity) PasswordGrant(ctx context.Context, req identity.PasswordR
 		RefreshToken: fmt.Sprintf("eprt_%d", f.next),
 		SessionID:    fmt.Sprintf("sid-%d", f.next),
 		Email:        req.Username,
+		Setup:        f.setupFor[req.Username],
 	}, nil
+}
+
+// grantFor is a grant as the fake gives one, for the factor and passkey
+// grants.
+func (f *fakeIdentity) grantFor(email string) identity.Grant {
+	f.next++
+	return identity.Grant{
+		AccessToken:  fmt.Sprintf("access-%d", f.next),
+		Expiry:       time.Now().Add(15 * time.Minute),
+		RefreshToken: fmt.Sprintf("eprt_%d", f.next),
+		SessionID:    fmt.Sprintf("sid-%d", f.next),
+		Email:        email,
+		Setup:        f.setupFor[email],
+	}
 }
 
 func (f *fakeIdentity) Revoke(ctx context.Context, sessionID string) error {
@@ -59,6 +108,92 @@ func (f *fakeIdentity) Keep(accountID string, g identity.Grant) {
 		f.kept = map[string]identity.Grant{}
 	}
 	f.kept[accountID] = g
+	if f.setup == nil {
+		f.setup = map[string]bool{}
+	}
+	f.setup[accountID] = g.Setup
+}
+
+func (f *fakeIdentity) FactorGrant(ctx context.Context, req identity.FactorRequest) (identity.Grant, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.factorGrant == nil {
+		return identity.Grant{}, fmt.Errorf("fake: no factor grant expected: %w", identity.ErrUnavailable)
+	}
+	return f.factorGrant(req)
+}
+
+func (f *fakeIdentity) PasskeyOptions(ctx context.Context, rpID, origin string) (identity.PasskeyChallenge, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.passkeyAsked = append(f.passkeyAsked, rpID+" "+origin)
+	if f.passkeyOptionsErr != nil {
+		return identity.PasskeyChallenge{}, f.passkeyOptionsErr
+	}
+	return identity.PasskeyChallenge{Options: json.RawMessage(`{"publicKey":{"challenge":"c"}}`), Token: "pk-token"}, nil
+}
+
+func (f *fakeIdentity) PasskeyGrant(ctx context.Context, req identity.PasskeyRequest) (identity.Grant, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.passkeyGrant == nil {
+		return identity.Grant{}, fmt.Errorf("fake: %w", identity.ErrCredentials)
+	}
+	return f.passkeyGrant(req)
+}
+
+func (f *fakeIdentity) SetupRequired(ctx context.Context, userID, accountID string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.setup[accountID], nil
+}
+
+func (f *fakeIdentity) ImportFactor(ctx context.Context, userID, accountID, secret string, recoveryHashes []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.importErr != nil {
+		return f.importErr
+	}
+	f.imported = append(f.imported, importedFactor{accountID: accountID, secret: secret, hashes: recoveryHashes})
+	if f.setup != nil {
+		f.setup[accountID] = false
+	}
+	return nil
+}
+
+func (f *fakeIdentity) ListFactors(ctx context.Context, userID, accountID string) (identity.FactorList, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.factors, f.listErr
+}
+
+func (f *fakeIdentity) BeginVerify(ctx context.Context, userID, accountID, rpID, origin string) (identity.PasskeyChallenge, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, factor := range f.factors.Factors {
+		if factor.Type == identity.MethodPasskey {
+			return identity.PasskeyChallenge{Token: "vt-" + accountID, Options: json.RawMessage(`{"publicKey":{"rpId":"` + rpID + `"}}`)}, nil
+		}
+	}
+	return identity.PasskeyChallenge{}, fmt.Errorf("fake: %w", identity.ErrNoPasskey)
+}
+
+func (f *fakeIdentity) VerifyFactor(ctx context.Context, userID, accountID string, check identity.FactorCheck) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checks = append(f.checks, check)
+	switch {
+	case check.Code == "429":
+		return &identity.TooManyAttemptsError{RetryAfter: time.Minute}
+	case check.Code == "123456":
+		return nil
+	case check.Code != "":
+		return fmt.Errorf("fake: %w", identity.ErrInvalidCode)
+	case check.VerifyToken == "vt-"+accountID && string(check.Assertion) == `{"id":"good"}` && check.Origin == "https://mail.example.org":
+		return nil
+	default:
+		return fmt.Errorf("fake: %w", identity.ErrInvalidCredential)
+	}
 }
 
 func (f *fakeIdentity) revokedSessions() []string {
@@ -337,7 +472,13 @@ func TestIdentityPasswordChange(t *testing.T) {
 	if f.mox.Calls("SetPassword") != 2 || f.mox.Calls("account.SetPassword") != 0 {
 		t.Errorf("admin SetPassword %d, account SetPassword %d; want the administrator's", f.mox.Calls("SetPassword"), f.mox.Calls("account.SetPassword"))
 	}
-	f.assertSession(t, f.primary(t, userID), "sid-2")
+	// Verifying with the password checked it at the identity service (sid-2,
+	// ended at once), where IMAP may refuse it once the domain requires a
+	// second factor; the change then signed the account in again.
+	f.assertSession(t, f.primary(t, userID), "sid-3")
+	if revoked := f.id.revokedSessions(); !slices.Contains(revoked, "sid-2") {
+		t.Errorf("revoked %v; the password check's session must end", revoked)
+	}
 }
 
 // A reset on the bundled server sets the password as its administrator even

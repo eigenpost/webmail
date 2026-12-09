@@ -219,6 +219,9 @@ func main() {
 	// before the server starts; the pool's login hook only runs during
 	// requests.
 	statuses := newCredentialStatuses(logger)
+	if idTokens != nil {
+		statuses.setup = idTokens.SetupRequired
+	}
 	if poolCfg.Enabled {
 		poolCfg.Logger = logger
 		// Every login the pool performs -- for a request, a watch, a probe,
@@ -332,6 +335,16 @@ func main() {
 		mux.Handle("POST /api/v1/auth/2fa/verify", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/disable", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/recovery-codes/regenerate", twoFactorHandler)
+		// A primary mailbox on the bundled server keeps its second factors
+		// there; these routes are the only ones open while one must be set up.
+		factors := api.Factors{Auth: authService, Required: bundled.secondFactorRequired(), SecureCookies: secureCookies()}
+		if idTokens != nil {
+			factors.Service = idTokens
+		}
+		factorHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewFactorHandlers(factors))
+		for _, route := range api.FactorRoutes {
+			mux.Handle(route, factorHandler)
+		}
 
 		// Changing a password is the caller's own, like two-factor above.
 		accountAccessHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewAccountAccessHandlers(authService, operatorConfig.TrustedProxies()...))

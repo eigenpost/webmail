@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -106,6 +107,29 @@ func (b *bundledServer) server() *mailadmin.Mox {
 		return nil
 	}
 	return b.mox
+}
+
+// secondFactorRequired reports whether an address's domain on the bundled
+// server requires a second factor; nil without one. A domain the server
+// doesn't serve requires none.
+func (b *bundledServer) secondFactorRequired() func(ctx context.Context, address string) (bool, error) {
+	if b == nil {
+		return nil
+	}
+	return func(ctx context.Context, address string) (bool, error) {
+		_, domain, ok := strings.Cut(address, "@")
+		if !ok {
+			return false, nil
+		}
+		conf, err := b.mox.DomainConfig(ctx, strings.ToLower(domain))
+		if errors.Is(err, mailadmin.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return conf.SecondFactorRequired, nil
+	}
 }
 
 // listening reads where the bundled server takes connections, for its public

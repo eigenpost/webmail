@@ -197,6 +197,12 @@ func (h *ProviderHandlers) start(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/login?error=expired", http.StatusFound)
 			return
 		}
+		// The session alone signs this in, so the bearer routes' gate
+		// doesn't see it: nothing but the second factor comes first.
+		if user.SecondFactorSetup {
+			writeSetupRequired(w)
+			return
+		}
 		flow.User, flow.Person = user.ID, user.SignInSubject()
 		if flow.Intent != intentAdd {
 			account, ok, err := h.ownAccount(r.Context(), user.ID, flow.Account)

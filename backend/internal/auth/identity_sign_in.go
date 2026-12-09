@@ -20,6 +20,23 @@ type IdentityService interface {
 	Revoke(ctx context.Context, sessionID string) error
 	// Keep caches the access token of a grant just stored for accountID.
 	Keep(accountID string, g identity.Grant)
+	// FactorGrant finishes a password sign-in with its second factor.
+	FactorGrant(ctx context.Context, req identity.FactorRequest) (identity.Grant, error)
+	// PasskeyOptions and PasskeyGrant sign in with a passkey alone.
+	PasskeyOptions(ctx context.Context, rpID, origin string) (identity.PasskeyChallenge, error)
+	PasskeyGrant(ctx context.Context, req identity.PasskeyRequest) (identity.Grant, error)
+	// SetupRequired reports whether accountID's tokens work only to set up a
+	// second factor.
+	SetupRequired(ctx context.Context, userID, accountID string) (bool, error)
+	// ImportFactor moves an authenticator app and its unused recovery codes
+	// to an account without factors.
+	ImportFactor(ctx context.Context, userID, accountID, secret string, recoveryHashes []string) error
+	// ListFactors lists accountID's second factors.
+	ListFactors(ctx context.Context, userID, accountID string) (identity.FactorList, error)
+	// BeginVerify and VerifyFactor check that the person holds one of
+	// accountID's factors now.
+	BeginVerify(ctx context.Context, userID, accountID, rpID, origin string) (identity.PasskeyChallenge, error)
+	VerifyFactor(ctx context.Context, userID, accountID string, check identity.FactorCheck) error
 }
 
 // WithIdentity has mailboxes on the bundled server sign in with tokens from
@@ -45,13 +62,23 @@ func (s *service) identityFor(a MailAccount) bool {
 // tradePassword trades password for a session as username, naming the
 // request's visitor to the identity service.
 func (s *service) tradePassword(ctx context.Context, username, password string) (identity.Grant, error) {
+	return s.tradePasswordAt(ctx, username, password, "")
+}
+
+// tradePasswordAt is tradePassword from the page at origin, so an account with
+// a passkey gets the options to use it; "" names no page.
+func (s *service) tradePasswordAt(ctx context.Context, username, password, origin string) (identity.Grant, error) {
 	client := SignInClientFrom(ctx)
-	return s.identity.PasswordGrant(ctx, identity.PasswordRequest{
+	req := identity.PasswordRequest{
 		Username:  username,
 		Password:  password,
 		ClientIP:  client.Address,
 		UserAgent: client.UserAgent,
-	})
+	}
+	if rpID, ok := relyingParty(origin); ok {
+		req.RPID, req.Origin = rpID, origin
+	}
+	return s.identity.PasswordGrant(ctx, req)
 }
 
 // signInRefusal is a failed trade as signing in answers it: a refused

@@ -1,12 +1,10 @@
 package identity
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,10 +20,11 @@ var (
 	// ErrInvalidToken is the service refusing the access token sent: it has
 	// lapsed or its session ended, though it hadn't expired here.
 	ErrInvalidToken = errors.New("identity: the access token was refused")
-	// ErrExists is an app password name the account already has.
-	ErrExists = errors.New("identity: the account has an app password with that name")
-	// ErrNotFound is an app password the account doesn't have.
-	ErrNotFound = errors.New("identity: no such app password")
+	// ErrExists is an app password name the account already has, or a factor
+	// imported into an account that has one.
+	ErrExists = errors.New("identity: the account has that already")
+	// ErrNotFound is an app password or factor the account doesn't have.
+	ErrNotFound = errors.New("identity: the account has no such app password or factor")
 	// ErrInvalidRequest is a name or scope the service refused.
 	ErrInvalidRequest = errors.New("identity: the service refused the name or scope")
 )
@@ -141,54 +140,9 @@ func (c *Client) RemoveAppPassword(ctx context.Context, accessToken string, id i
 	return c.appPasswordCall(ctx, "removing an app password", "remove", accessToken, form, http.StatusNoContent, nil)
 }
 
-// appPasswordCall posts form with the access token to the app passwords'
-// endpoint action and decodes a want answer into result, nil for none. The
-// errors never hold the form, the token or the answer's body.
+// appPasswordCall is accountCall at the app passwords' endpoint action.
 func (c *Client) appPasswordCall(ctx context.Context, step, action, accessToken string, form url.Values, want int, result any) error {
-	if accessToken == "" {
-		return fmt.Errorf("identity: %s: %w", step, ErrInvalidToken)
-	}
-	if form == nil {
-		form = url.Values{}
-	}
-	form.Set("access_token", accessToken)
-	resp, err := c.post(ctx, c.appPasswords+"/"+action, form)
-	if err != nil {
-		return c.failed(ctx, step, err)
-	}
-	defer closeBody(resp)
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
-	if err != nil {
-		return c.failed(ctx, step, err)
-	}
-	if resp.StatusCode == want {
-		if result == nil {
-			return nil
-		}
-		if err := json.NewDecoder(bytes.NewReader(body)).Decode(result); err != nil {
-			return fmt.Errorf("identity: %s: unreadable answer: %w", step, ErrUnavailable)
-		}
-		return nil
-	}
-
-	var refusal errorAnswer
-	if err := json.Unmarshal(body, &refusal); err != nil {
-		refusal.Error = ""
-	}
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized && refusal.Error == "invalid_token":
-		return fmt.Errorf("identity: %s: %w", step, ErrInvalidToken)
-	case resp.StatusCode == http.StatusUnauthorized:
-		return fmt.Errorf("identity: %s: %w", step, ErrInvalidClient)
-	case resp.StatusCode == http.StatusConflict && refusal.Error == "exists":
-		return fmt.Errorf("identity: %s: %w", step, ErrExists)
-	case resp.StatusCode == http.StatusNotFound && refusal.Error == "not_found":
-		return fmt.Errorf("identity: %s: %w", step, ErrNotFound)
-	case resp.StatusCode == http.StatusBadRequest && refusal.Error == "invalid_request":
-		return fmt.Errorf("identity: %s: %w", step, ErrInvalidRequest)
-	default:
-		return fmt.Errorf("identity: %s: status %d (%s): %w", step, resp.StatusCode, safeCode(refusal.Error), ErrUnavailable)
-	}
+	return c.accountCall(ctx, step, c.appPasswords+"/"+action, accessToken, form, want, result)
 }
 
 // ListAppPasswords is Client.ListAppPasswords with accountID's access token.

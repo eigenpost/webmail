@@ -36,25 +36,36 @@ type fakeAuthService struct {
 	ChangePasswordFunc          func(userID, keepSession string, change auth.PasswordChange) error
 	LoginFunc                   func(req auth.LoginRequest) (auth.LoginResult, error)
 	CompleteTwoFactorLoginFunc  func(pendingLoginToken, code string, clientIP netip.Addr) (auth.LoginResult, error)
-	LogoutFunc                  func(token string) error
-	CurrentUserFunc             func(token string) (auth.User, error)
-	GetUserFunc                 func(userID string) (auth.User, error)
-	ListAccountsFunc            func(userID string) ([]auth.AccountSummary, error)
-	AddAccountFunc              func(userID string, cfg auth.AccountConfig) (auth.AccountSummary, error)
-	AddAccountByAddressFunc     func(userID, email, password string) (auth.AccountSummary, error)
-	RemoveAccountFunc           func(userID string, accountID string) error
-	UpdateCredentialsFunc       func(userID string, accountID string, cfg auth.AccountConfig) error
-	EnrollTwoFactorFunc         func(userID string) (auth.TwoFactorEnrollment, error)
-	VerifyTwoFactorFunc         func(userID string, code string) ([]string, error)
-	DisableTwoFactorFunc        func(userID string) error
-	RegenerateRecoveryCodesFunc func(userID string) ([]string, error)
-	AdminDisableTwoFactorFunc   func(adminUserID, targetUserID string) error
-	ListRecoveryActionsFunc     func(adminUserID string) ([]auth.RecoveryActionRecord, error)
-	MintAccessTokenFunc         func(user auth.User) (string, time.Time, error)
-	EndSessionsFunc             func(userID string) error
-	ListUsersFunc               func(adminUserID string) ([]auth.UserSummary, error)
-	SetAdministratorFunc        func(adminUserID, targetUserID string, administrator bool) (auth.User, error)
-	SetSignatureDefaultsFunc    func(userID, accountID string, newID, replyID *string) (auth.AccountSummary, error)
+	// The second factor kept by the bundled server, and passkey sign-in.
+	CompleteTwoFactorPasskeyFunc func(pendingLoginToken string, assertion json.RawMessage, clientIP netip.Addr) (auth.LoginResult, error)
+	PasskeysOn                   bool
+	PasskeyOptionsFunc           func(origin string) (auth.PasskeyChallenge, error)
+	PasskeyLoginFunc             func(req auth.PasskeyLogin) (auth.LoginResult, error)
+	SecondFactorAccountFunc      func(userID string) (auth.MailAccount, error)
+	SecondFactorSetupFunc        func(userID string) (bool, error)
+	SignOutMailboxFunc           func(adminUserID, mailbox string) error
+	LogoutFunc                   func(token string) error
+	CurrentUserFunc              func(token string) (auth.User, error)
+	GetUserFunc                  func(userID string) (auth.User, error)
+	ListAccountsFunc             func(userID string) ([]auth.AccountSummary, error)
+	AddAccountFunc               func(userID string, cfg auth.AccountConfig) (auth.AccountSummary, error)
+	AddAccountByAddressFunc      func(userID, email, password string) (auth.AccountSummary, error)
+	RemoveAccountFunc            func(userID string, accountID string) error
+	UpdateCredentialsFunc        func(userID string, accountID string, cfg auth.AccountConfig) error
+	EnrollTwoFactorFunc          func(userID string) (auth.TwoFactorEnrollment, error)
+	VerifyFunc                   func(userID string, req auth.VerifyRequest) (string, error)
+	VerifyPasskeyOptionsFunc     func(userID string, action auth.VerifyAction, origin string) (json.RawMessage, error)
+	WithGrantFunc                func(userID, token string, action auth.VerifyAction, do func(ctx context.Context) error) error
+	VerifyTwoFactorFunc          func(userID string, code string) ([]string, error)
+	DisableTwoFactorFunc         func(userID string) error
+	RegenerateRecoveryCodesFunc  func(userID string) ([]string, error)
+	AdminDisableTwoFactorFunc    func(adminUserID, targetUserID string) error
+	ListRecoveryActionsFunc      func(adminUserID string) ([]auth.RecoveryActionRecord, error)
+	MintAccessTokenFunc          func(user auth.User) (string, time.Time, error)
+	EndSessionsFunc              func(userID string) error
+	ListUsersFunc                func(adminUserID string) ([]auth.UserSummary, error)
+	SetAdministratorFunc         func(adminUserID, targetUserID string, administrator bool) (auth.User, error)
+	SetSignatureDefaultsFunc     func(userID, accountID string, newID, replyID *string) (auth.AccountSummary, error)
 	// NoPassword makes HasPassword answer false, as for a provider user.
 	NoPassword               bool
 	ProviderSignInFunc       func(p auth.ProviderLogin) (auth.LoginResult, error)
@@ -234,10 +245,23 @@ func (f *fakeAuthService) SendVerificationCode(ctx context.Context, userID strin
 }
 
 func (f *fakeAuthService) Verify(ctx context.Context, userID string, req auth.VerifyRequest) (string, error) {
+	if f.VerifyFunc != nil {
+		return f.VerifyFunc(userID, req)
+	}
 	panic("fakeAuthService: Verify not set")
 }
 
+func (f *fakeAuthService) VerifyPasskeyOptions(ctx context.Context, userID string, action auth.VerifyAction, origin string) (json.RawMessage, error) {
+	if f.VerifyPasskeyOptionsFunc != nil {
+		return f.VerifyPasskeyOptionsFunc(userID, action, origin)
+	}
+	panic("fakeAuthService: VerifyPasskeyOptions not set")
+}
+
 func (f *fakeAuthService) WithGrant(ctx context.Context, userID, token string, action auth.VerifyAction, do func(ctx context.Context) error) error {
+	if f.WithGrantFunc != nil {
+		return f.WithGrantFunc(userID, token, action, do)
+	}
 	panic("fakeAuthService: WithGrant not set")
 }
 
@@ -392,6 +416,50 @@ func (f *fakeAuthService) SetPasswordFromLink(ctx context.Context, req auth.SetP
 		return f.SetPasswordFromLinkFunc(req)
 	}
 	panic("fakeAuthService: SetPasswordFromLinkFunc not set")
+}
+
+func (f *fakeAuthService) CompleteTwoFactorPasskey(ctx context.Context, pendingLoginToken string, assertion json.RawMessage, clientIP netip.Addr) (auth.LoginResult, error) {
+	if f.CompleteTwoFactorPasskeyFunc != nil {
+		return f.CompleteTwoFactorPasskeyFunc(pendingLoginToken, assertion, clientIP)
+	}
+	panic("fakeAuthService: CompleteTwoFactorPasskeyFunc not set")
+}
+
+func (f *fakeAuthService) PasskeysAvailable() bool { return f.PasskeysOn }
+
+func (f *fakeAuthService) PasskeyOptions(ctx context.Context, origin string) (auth.PasskeyChallenge, error) {
+	if f.PasskeyOptionsFunc != nil {
+		return f.PasskeyOptionsFunc(origin)
+	}
+	panic("fakeAuthService: PasskeyOptionsFunc not set")
+}
+
+func (f *fakeAuthService) PasskeyLogin(ctx context.Context, req auth.PasskeyLogin) (auth.LoginResult, error) {
+	if f.PasskeyLoginFunc != nil {
+		return f.PasskeyLoginFunc(req)
+	}
+	panic("fakeAuthService: PasskeyLoginFunc not set")
+}
+
+func (f *fakeAuthService) SecondFactorAccount(ctx context.Context, userID string) (auth.MailAccount, error) {
+	if f.SecondFactorAccountFunc != nil {
+		return f.SecondFactorAccountFunc(userID)
+	}
+	panic("fakeAuthService: SecondFactorAccountFunc not set")
+}
+
+func (f *fakeAuthService) SecondFactorSetup(ctx context.Context, userID string) (bool, error) {
+	if f.SecondFactorSetupFunc != nil {
+		return f.SecondFactorSetupFunc(userID)
+	}
+	panic("fakeAuthService: SecondFactorSetupFunc not set")
+}
+
+func (f *fakeAuthService) SignOutMailbox(ctx context.Context, adminUserID, mailbox string) error {
+	if f.SignOutMailboxFunc != nil {
+		return f.SignOutMailboxFunc(adminUserID, mailbox)
+	}
+	panic("fakeAuthService: SignOutMailboxFunc not set")
 }
 
 var _ auth.Service = (*fakeAuthService)(nil)

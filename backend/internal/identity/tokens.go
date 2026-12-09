@@ -73,10 +73,16 @@ type accountTokens struct {
 	mu     sync.Mutex
 	token  string
 	expiry time.Time
+	// setup is the token's setup state: it works only to set up a second
+	// factor.
+	setup  bool
 	flight *renewal
 	// generation counts Keep and Forget, so a renewal that started before
 	// either doesn't put back a token for a sign-in that was replaced.
 	generation uint64
+	// epoch counts Renew, so a renewal that started before one doesn't put
+	// back a token from before the change it was for.
+	epoch uint64
 	// refused fingerprints the refresh token or password the service last
 	// refused: it isn't sent again until another is stored.
 	refused string
@@ -90,7 +96,10 @@ type accountTokens struct {
 type renewal struct {
 	done  chan struct{}
 	token string
+	setup bool
 	err   error
+	// epoch is the account's when the renewal started.
+	epoch uint64
 }
 
 // TokensOption changes a Tokens.
@@ -135,31 +144,64 @@ func (t *Tokens) Source(userID, accountID string) func(ctx context.Context) (str
 // A refused refresh token or password is ErrInvalidGrant; a service that
 // couldn't be reached, ErrUnavailable.
 func (t *Tokens) Token(ctx context.Context, userID, accountID string) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
+	token, _, err := t.current(ctx, userID, accountID)
+	return token, err
+}
+
+// SetupRequired reports whether accountID's tokens work only to set up a
+// second factor: its domain requires one and it has none. It renews the token
+// as Token does, with the same errors.
+func (t *Tokens) SetupRequired(ctx context.Context, userID, accountID string) (bool, error) {
+	_, setup, err := t.current(ctx, userID, accountID)
+	return setup, err
+}
+
+// Renew drops accountID's access token, so the next use gets a new one: after
+// a change the token carries, such as the account's first second factor. The
+// refresh token and the session stay.
+func (t *Tokens) Renew(accountID string) {
 	a := t.account(accountID)
 	a.mu.Lock()
-	if a.token != "" && t.now().Add(renewEarly).Before(a.expiry) {
-		token := a.token
-		a.mu.Unlock()
-		return token, nil
-	}
-	f := a.flight
-	if f == nil {
-		f = &renewal{done: make(chan struct{})}
-		a.flight = f
-		// The renewal runs apart from this caller's cancellation, bounded by
-		// its own timeout, and ends by clearing a.flight.
-		go t.renew(context.WithoutCancel(ctx), userID, accountID, a, f, a.generation)
-	}
+	a.token, a.expiry, a.setup = "", time.Time{}, false
+	a.epoch++
 	a.mu.Unlock()
+}
 
-	select {
-	case <-f.done:
-		return f.token, f.err
-	case <-ctx.Done():
-		return "", ctx.Err()
+// current is Token with the token's setup state.
+func (t *Tokens) current(ctx context.Context, userID, accountID string) (string, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	a := t.account(accountID)
+	for {
+		a.mu.Lock()
+		if a.token != "" && t.now().Add(renewEarly).Before(a.expiry) {
+			token, setup := a.token, a.setup
+			a.mu.Unlock()
+			return token, setup, nil
+		}
+		f := a.flight
+		// A renewal from before Renew is waited out, never run beside:
+		// two at once would spend the refresh token twice, and the
+		// service would end the session.
+		stale := f != nil && f.epoch != a.epoch
+		if f == nil {
+			f = &renewal{done: make(chan struct{}), epoch: a.epoch}
+			a.flight = f
+			// The renewal runs apart from this caller's cancellation, bounded by
+			// its own timeout, and ends by clearing a.flight.
+			go t.renew(context.WithoutCancel(ctx), userID, accountID, a, f, a.generation)
+		}
+		a.mu.Unlock()
+
+		select {
+		case <-f.done:
+			if !stale {
+				return f.token, f.setup, f.err
+			}
+		case <-ctx.Done():
+			return "", false, ctx.Err()
+		}
 	}
 }
 
@@ -179,7 +221,7 @@ func (t *Tokens) account(accountID string) *accountTokens {
 func (t *Tokens) Forget(accountID string) {
 	a := t.account(accountID)
 	a.mu.Lock()
-	a.token, a.expiry = "", time.Time{}
+	a.token, a.expiry, a.setup = "", time.Time{}, false
 	a.refused, a.spent, a.latest = "", "", ""
 	a.generation++
 	a.mu.Unlock()
@@ -190,7 +232,7 @@ func (t *Tokens) Forget(accountID string) {
 func (t *Tokens) Keep(accountID string, g Grant) {
 	a := t.account(accountID)
 	a.mu.Lock()
-	a.token, a.expiry = g.AccessToken, g.Expiry
+	a.token, a.expiry, a.setup = g.AccessToken, g.Expiry, g.Setup
 	a.refused, a.spent, a.latest = "", "", ""
 	a.generation++
 	a.mu.Unlock()
@@ -213,24 +255,24 @@ func (t *Tokens) Revoke(ctx context.Context, sessionID string) error {
 func (t *Tokens) renew(ctx context.Context, userID, accountID string, a *accountTokens, f *renewal, generation uint64) {
 	ctx, cancel := context.WithTimeout(ctx, renewTimeout)
 	defer cancel()
-	token, expiry, err := t.fetch(ctx, userID, accountID, a, generation)
+	token, expiry, setup, err := t.fetch(ctx, userID, accountID, a, generation)
 
 	a.mu.Lock()
-	if err == nil && a.generation == generation {
-		a.token, a.expiry = token, expiry
+	if err == nil && a.generation == generation && a.epoch == f.epoch {
+		a.token, a.expiry, a.setup = token, expiry, setup
 	}
 	a.flight = nil
 	a.mu.Unlock()
-	f.token, f.err = token, err
+	f.token, f.setup, f.err = token, setup, err
 	close(f.done)
 }
 
 // fetch renews from what the account holds and saves the outcome. Logs name
 // the account and what happened, never a token or password.
-func (t *Tokens) fetch(ctx context.Context, userID, accountID string, a *accountTokens, generation uint64) (string, time.Time, error) {
+func (t *Tokens) fetch(ctx context.Context, userID, accountID string, a *accountTokens, generation uint64) (string, time.Time, bool, error) {
 	held, err := t.store.Load(ctx, userID, accountID)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("identity: reading the account's sign-in: %w: %w", ErrUnavailable, err)
+		return "", time.Time{}, false, fmt.Errorf("identity: reading the account's sign-in: %w: %w", ErrUnavailable, err)
 	}
 
 	a.mu.Lock()
@@ -241,7 +283,7 @@ func (t *Tokens) fetch(ctx context.Context, userID, accountID string, a *account
 	refused := key != "" && a.refused == key
 	a.mu.Unlock()
 	if refused {
-		return "", time.Time{}, fmt.Errorf("identity: this sign-in was refused before: %w", ErrInvalidGrant)
+		return "", time.Time{}, false, fmt.Errorf("identity: this sign-in was refused before: %w", ErrInvalidGrant)
 	}
 
 	var g Grant
@@ -254,7 +296,7 @@ func (t *Tokens) fetch(ctx context.Context, userID, accountID string, a *account
 	case held.Password != "":
 		g, err = t.PasswordGrant(ctx, PasswordRequest{Username: held.Username, Password: held.Password})
 	default:
-		return "", time.Time{}, fmt.Errorf("identity: the account has nothing to sign in with: %w", ErrInvalidGrant)
+		return "", time.Time{}, false, fmt.Errorf("identity: the account has nothing to sign in with: %w", ErrInvalidGrant)
 	}
 	if err != nil {
 		if errors.Is(err, ErrInvalidGrant) {
@@ -267,7 +309,7 @@ func (t *Tokens) fetch(ctx context.Context, userID, accountID string, a *account
 		} else {
 			t.logger.Warn("identity: renewing an access token failed", "accountId", accountID, "trade", trade, "error", err)
 		}
-		return "", time.Time{}, err
+		return "", time.Time{}, false, err
 	}
 
 	if err := t.store.Save(ctx, userID, accountID, held, g); err != nil {
@@ -278,7 +320,7 @@ func (t *Tokens) fetch(ctx context.Context, userID, accountID string, a *account
 			if rerr := t.client.Revoke(ctx, g.SessionID); rerr != nil {
 				t.logger.Warn("identity: ending a session nobody holds failed", "accountId", accountID, "error", rerr)
 			}
-			return "", time.Time{}, fmt.Errorf("identity: %w: %w", ErrUnavailable, err)
+			return "", time.Time{}, false, fmt.Errorf("identity: %w: %w", ErrUnavailable, err)
 		}
 		// The access token still works. A replaced refresh token that wasn't
 		// stored is kept here, so the next renewal sends it rather than the
@@ -302,7 +344,7 @@ func (t *Tokens) fetch(ctx context.Context, userID, accountID string, a *account
 		}
 	}
 	t.logger.Debug("identity: access token renewed", "accountId", accountID, "trade", trade, "expiresIn", g.Expiry.Sub(t.now()).Round(time.Second).String())
-	return g.AccessToken, g.Expiry, nil
+	return g.AccessToken, g.Expiry, g.Setup, nil
 }
 
 // fingerprint names what held signs in with, without keeping it: a hash of

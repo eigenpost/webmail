@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -29,6 +30,9 @@ type LoginRequest struct {
 	// Host is the address the request came to, such as mail.example.org, for
 	// domains that sign in only at their own. Empty when not from a browser.
 	Host string
+	// Origin is the page's origin (https://host[:port]), whose host is the
+	// passkey relying party; empty asks for no passkey.
+	Origin string
 }
 
 // LoginResult is returned by a successful (non-2FA-pending) Login, and by
@@ -41,6 +45,9 @@ type LoginResult struct {
 	Session              Session
 	AccessToken          string
 	AccessTokenExpiresAt time.Time
+	// SetupRequired means the person must set up a second factor before
+	// anything else (User.SecondFactorSetup).
+	SetupRequired bool
 }
 
 // AccountSummary is the caller-facing view of a Mail Account -- never
@@ -150,6 +157,36 @@ type Service interface {
 	// either has reached it, the pending login is cancelled and
 	// *ErrTooManyAttempts returned.
 	CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string, clientIP netip.Addr) (LoginResult, error)
+
+	// CompleteTwoFactorPasskey finishes a login that returned
+	// ErrTwoFactorRequired with a passkey (the browser's PublicKeyCredential
+	// as JSON), for a mailbox whose second factor the bundled server keeps.
+	// Errors as CompleteTwoFactorLogin.
+	CompleteTwoFactorPasskey(ctx context.Context, pendingLoginToken string, assertion json.RawMessage, clientIP netip.Addr) (LoginResult, error)
+
+	// PasskeysAvailable reports whether people may sign in with a passkey:
+	// the bundled server's identity service is set up.
+	PasskeysAvailable() bool
+	// PasskeyOptions starts a sign-in with a passkey alone from the page at
+	// origin. ErrPasskeysOff when passkeys aren't set up or origin isn't a
+	// page's; *ErrTooManyAttempts; *imap.ErrUnavailable.
+	PasskeyOptions(ctx context.Context, origin string) (PasskeyChallenge, error)
+	// PasskeyLogin signs in with a passkey alone, as Login does with a
+	// password: the client's sign-in limit, the address's own webmail
+	// (*ErrWrongAddress) and the access rules once the mail server named the
+	// mailbox. Every refusal is ErrInvalidCredentials.
+	PasskeyLogin(ctx context.Context, req PasskeyLogin) (LoginResult, error)
+
+	// SecondFactorAccount returns userID's primary account when the bundled
+	// server keeps its second factor, else ErrFactorsNotOnServer.
+	SecondFactorAccount(ctx context.Context, userID string) (MailAccount, error)
+	// SecondFactorSetup reports whether userID must set up a second factor
+	// before anything else.
+	SecondFactorSetup(ctx context.Context, userID string) (bool, error)
+	// SignOutMailbox ends the sessions and assistant connections of everyone
+	// holding mailbox on the bundled server, after an administrator reset its
+	// factors. ErrNotAdministrator unless adminUserID is one.
+	SignOutMailbox(ctx context.Context, adminUserID, mailbox string) error
 
 	// Logout deletes the Session identified by token, if any (idempotent).
 	Logout(ctx context.Context, token string) error
@@ -346,6 +383,11 @@ type Service interface {
 	SendVerificationCode(ctx context.Context, userID string, clientIP netip.Addr) error
 	// Verify checks a proof and returns a grant for that one action.
 	Verify(ctx context.Context, userID string, req VerifyRequest) (string, error)
+	// VerifyPasskeyOptions starts verifying action with a passkey the mail
+	// server keeps, for the page at origin: the WebAuthn request options. The
+	// assertion then goes to Verify with MethodPasskey. ErrNoPasskey without
+	// one.
+	VerifyPasskeyOptions(ctx context.Context, userID string, action VerifyAction, origin string) (json.RawMessage, error)
 	// WithGrant runs do once token is a waiting grant of this person for
 	// action, else answers ErrVerificationRequired. The grant is used up only
 	// when do succeeds: a change the server refuses leaves it usable.

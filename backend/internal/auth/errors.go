@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -20,11 +22,37 @@ type ErrTwoFactorRequired struct {
 	// PendingLoginToken must be presented to CompleteTwoFactorLogin along
 	// with a TOTP or recovery code to finish the login.
 	PendingLoginToken string
+	// Factors are what the person can use: "totp", "passkey", "recovery".
+	Factors []string
+	// Passkey is the WebAuthn request options when one of the factors is a
+	// passkey, else nil; passed to the browser as they are.
+	Passkey json.RawMessage
 }
 
 func (e *ErrTwoFactorRequired) Error() string {
 	return "auth: two-factor authentication required"
 }
+
+// ErrManagedByServer means the person's second factor is kept by the
+// bundled mail server, not by Eigenpost: its own two-factor routes don't apply.
+var ErrManagedByServer = errors.New("auth: the second factor is kept by the mail server")
+
+// ErrFactorsNotOnServer means the person's primary mailbox isn't on the
+// bundled server signed in with tokens, so the mail server keeps no factor
+// for it.
+var ErrFactorsNotOnServer = errors.New("auth: the mailbox's second factor isn't kept by the mail server")
+
+// ErrPasskeysOff means signing in with a passkey isn't set up: there is no
+// bundled server with an identity service.
+var ErrPasskeysOff = errors.New("auth: passkey sign-in isn't set up")
+
+// ErrNoPasskey means a passkey check of someone without a passkey at the
+// mail server.
+var ErrNoPasskey = errors.New("auth: no passkey to check")
+
+// ErrPasskeyRefused is a passkey the mail server didn't accept as proof, or
+// one with no check started for it.
+var ErrPasskeyRefused = errors.New("auth: the passkey was refused")
 
 // ErrProviderAccount means the account signs in through Google or
 // Microsoft, so it has no password to set.

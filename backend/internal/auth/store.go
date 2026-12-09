@@ -35,6 +35,11 @@ type User struct {
 	// GET /api/v1/auth/session response can report it without a second
 	// round trip at the handler layer.
 	TwoFactorEnabled bool
+
+	// SecondFactorSetup is computed, not stored: the User's primary mailbox
+	// is on the bundled server, its domain requires a second factor and it
+	// has none yet. Until it has, the User reaches only the factor routes.
+	SecondFactorSetup bool
 }
 
 // UserSummary is one person in the administrators' list.

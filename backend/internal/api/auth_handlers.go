@@ -1,12 +1,14 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +34,8 @@ func NewAuthHandlers(service auth.Service, secureCookies bool, opts ...AuthHandl
 
 	mux.HandleFunc("POST /api/v1/auth/login", o.adminOnlyOnAdminHost(handleLogin(service, secureCookies, o.humanCheck, o.trustProxy)))
 	mux.HandleFunc("POST /api/v1/auth/login/2fa", o.adminOnlyOnAdminHost(handleCompleteTwoFactorLogin(service, secureCookies, o.trustProxy)))
+	mux.HandleFunc("POST /api/v1/auth/login/passkey/options", handlePasskeyOptions(service, secureCookies))
+	mux.HandleFunc("POST /api/v1/auth/login/passkey", o.adminOnlyOnAdminHost(handlePasskeyLogin(service, secureCookies, o.trustProxy)))
 	mux.HandleFunc("POST /api/v1/auth/logout", handleLogout(service, secureCookies))
 	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service, secureCookies, o.brandFor))
 
@@ -142,7 +146,10 @@ func handleLogin(service auth.Service, secureCookies bool, humanCheck *turnstile
 			return
 		}
 
-		result, err := service.Login(r.Context(), auth.LoginRequest{Email: req.Email, Password: req.Password, ClientIP: ClientIP(r, trustProxy), Host: r.Host})
+		result, err := service.Login(r.Context(), auth.LoginRequest{
+			Email: req.Email, Password: req.Password, ClientIP: ClientIP(r, trustProxy), Host: r.Host,
+			Origin: pageOrigin(r, secureCookies),
+		})
 		writeLoginOutcome(w, result, err, secureCookies)
 	}
 }
@@ -167,9 +174,19 @@ func writeLoginOutcome(w http.ResponseWriter, result auth.LoginResult, err error
 		case errors.As(err, &twoFactor):
 			// Still 200 OK (docs/api/accounts.md#sign-in) -- this is a
 			// normal, expected step of the login flow, not an error.
+			factors := twoFactor.Factors
+			if factors == nil {
+				factors = []string{}
+			}
+			var passkey any
+			if len(twoFactor.Passkey) > 0 {
+				passkey = twoFactor.Passkey
+			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"status":            "two_factor_required",
 				"pendingLoginToken": twoFactor.PendingLoginToken,
+				"factors":           factors,
+				"passkey":           passkey,
 			})
 		case errors.As(err, &unavailable):
 			writeJSON(w, http.StatusBadGateway, map[string]any{
@@ -188,20 +205,32 @@ func writeLoginOutcome(w http.ResponseWriter, result auth.LoginResult, err error
 		return
 	}
 
+	writeSignedIn(w, result, secureCookies)
+}
+
+// writeSignedIn sets the session cookie and answers the first access token;
+// setupRequired says a second factor must be set up before anything else.
+func writeSignedIn(w http.ResponseWriter, result auth.LoginResult, secureCookies bool) {
 	http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt, secureCookies))
-	writeJSON(w, http.StatusOK, map[string]any{
+	body := map[string]any{
 		"status":               "ok",
 		"userId":               result.Session.UserID,
 		"accessToken":          result.AccessToken,
 		"accessTokenExpiresAt": result.AccessTokenExpiresAt.Format(time.RFC3339),
-	})
+	}
+	if result.SetupRequired {
+		body["setupRequired"] = true
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 // completeTwoFactorLoginRequestBody mirrors the
-// POST /api/v1/auth/login/2fa request shape.
+// POST /api/v1/auth/login/2fa request shape: a code, or a passkey (the
+// browser's PublicKeyCredential as JSON).
 type completeTwoFactorLoginRequestBody struct {
-	PendingLoginToken string `json:"pendingLoginToken"`
-	Code              string `json:"code"`
+	PendingLoginToken string          `json:"pendingLoginToken"`
+	Code              string          `json:"code"` // never logged
+	Passkey           json.RawMessage `json:"passkey"`
 }
 
 // handleCompleteTwoFactorLogin implements POST /api/v1/auth/login/2fa
@@ -217,7 +246,13 @@ func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool, trus
 			return
 		}
 
-		result, err := service.CompleteTwoFactorLogin(r.Context(), req.PendingLoginToken, req.Code, ClientIP(r, trustProxy))
+		var result auth.LoginResult
+		var err error
+		if hasJSON(req.Passkey) {
+			result, err = service.CompleteTwoFactorPasskey(r.Context(), req.PendingLoginToken, req.Passkey, ClientIP(r, trustProxy))
+		} else {
+			result, err = service.CompleteTwoFactorLogin(r.Context(), req.PendingLoginToken, req.Code, ClientIP(r, trustProxy))
+		}
 		var tooMany *auth.ErrTooManyAttempts
 		if errors.As(err, &tooMany) {
 			writeTooManyAttempts(w, tooMany)
@@ -238,13 +273,80 @@ func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool, trus
 			return
 		}
 
-		http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt, secureCookies))
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":               "ok",
-			"userId":               result.Session.UserID,
-			"accessToken":          result.AccessToken,
-			"accessTokenExpiresAt": result.AccessTokenExpiresAt.Format(time.RFC3339),
+		writeSignedIn(w, result, secureCookies)
+	}
+}
+
+// hasJSON reports whether a raw JSON field was sent with a value.
+func hasJSON(v json.RawMessage) bool {
+	return len(v) > 0 && string(v) != "null"
+}
+
+// pageOrigin is the origin of the page a request comes from: the Origin
+// header when it names the host the request was sent to, else that host with
+// the scheme the deployment serves. It is the passkey relying party's.
+func pageOrigin(r *http.Request, secure bool) string {
+	if o := r.Header.Get("Origin"); o != "" {
+		if u, err := url.Parse(o); err == nil && (u.Scheme == "https" || u.Scheme == "http") && strings.EqualFold(u.Host, r.Host) {
+			return u.Scheme + "://" + u.Host
+		}
+	}
+	if r.Host == "" {
+		return ""
+	}
+	scheme := "https"
+	if !secure && r.TLS == nil {
+		scheme = "http"
+	}
+	return scheme + "://" + r.Host
+}
+
+// handlePasskeyOptions starts a sign-in with a passkey alone, for mailboxes on
+// the bundled server.
+func handlePasskeyOptions(service auth.Service, secureCookies bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		challenge, err := service.PasskeyOptions(r.Context(), pageOrigin(r, secureCookies))
+		var tooMany *auth.ErrTooManyAttempts
+		var unavailable *imap.ErrUnavailable
+		switch {
+		case errors.Is(err, auth.ErrPasskeysOff):
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_supported", "message": "Passkeys aren't available here."})
+		case errors.As(err, &tooMany):
+			writeTooManyAttempts(w, tooMany)
+		case errors.As(err, &unavailable):
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "imap_unavailable", "message": "The mail server didn't answer."})
+		case err != nil:
+			writeInternalError(w, r, err)
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"options": challenge.Options, "passkeyToken": challenge.Token})
+		}
+	}
+}
+
+// passkeyLoginRequestBody is POST /api/v1/auth/login/passkey's request.
+type passkeyLoginRequestBody struct {
+	PasskeyToken string          `json:"passkeyToken"` // never logged
+	Passkey      json.RawMessage `json:"passkey"`
+}
+
+// handlePasskeyLogin signs in with a passkey alone; it answers as a sign-in
+// with the password does.
+func handlePasskeyLogin(service auth.Service, secureCookies bool, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req passkeyLoginRequestBody
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		if req.PasskeyToken == "" || !hasJSON(req.Passkey) {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_credentials", "message": "invalid credentials"})
+			return
+		}
+		result, err := service.PasskeyLogin(r.Context(), auth.PasskeyLogin{
+			Token: req.PasskeyToken, Passkey: req.Passkey, Origin: pageOrigin(r, secureCookies),
+			ClientIP: ClientIP(r, trustProxy), Host: r.Host,
 		})
+		writeLoginOutcome(w, result, err, secureCookies)
 	}
 }
 

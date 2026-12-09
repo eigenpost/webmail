@@ -49,6 +49,9 @@ type AccessTokenClaims struct {
 	UserID          string
 	IsAdministrator bool
 	ExpiresAt       time.Time
+	// SecondFactorSetup means the User must set up a second factor before
+	// anything but the factor routes.
+	SecondFactorSetup bool
 	// SignIn is the User's SignInSubject when the token was minted, so
 	// every request can be checked against the sign-in lists without a
 	// database query. It is the last field of the
@@ -59,7 +62,7 @@ type AccessTokenClaims struct {
 // encodeAccessTokenPayload renders claims into the compact, deterministic
 // form MintAccessToken signs and VerifyAccessToken parses back.
 func encodeAccessTokenPayload(claims AccessTokenClaims) []byte {
-	payload := claims.UserID + "|" + strconv.FormatBool(claims.IsAdministrator) + "|" + strconv.FormatInt(claims.ExpiresAt.Unix(), 10) + "|" + claims.SignIn
+	payload := claims.UserID + "|" + strconv.FormatBool(claims.IsAdministrator) + "|" + strconv.FormatInt(claims.ExpiresAt.Unix(), 10) + "|" + strconv.FormatBool(claims.SecondFactorSetup) + "|" + claims.SignIn
 	return []byte(payload)
 }
 
@@ -117,10 +120,11 @@ func (e *TokenSigner) VerifyAccessToken(token string, now time.Time) (AccessToke
 
 // parseAccessTokenPayload reverses encodeAccessTokenPayload.
 func parseAccessTokenPayload(payload string) (AccessTokenClaims, bool) {
-	// A token minted before the SignIn field (three parts) is invalid: the
-	// client refreshes it through GET /auth/session, which checks the lists.
-	parts := strings.SplitN(payload, "|", 4)
-	if len(parts) != 4 {
+	// A token minted before the SignIn or SecondFactorSetup field is
+	// invalid: the client refreshes it through GET /auth/session, which
+	// checks the lists and the second factor.
+	parts := strings.SplitN(payload, "|", 5)
+	if len(parts) != 5 {
 		return AccessTokenClaims{}, false
 	}
 
@@ -139,10 +143,16 @@ func parseAccessTokenPayload(payload string) (AccessTokenClaims, bool) {
 		return AccessTokenClaims{}, false
 	}
 
+	setup, err := strconv.ParseBool(parts[3])
+	if err != nil {
+		return AccessTokenClaims{}, false
+	}
+
 	return AccessTokenClaims{
-		UserID:          userID,
-		IsAdministrator: isAdministrator,
-		ExpiresAt:       time.Unix(expiresAtUnix, 0),
-		SignIn:          parts[3],
+		UserID:            userID,
+		IsAdministrator:   isAdministrator,
+		ExpiresAt:         time.Unix(expiresAtUnix, 0),
+		SecondFactorSetup: setup,
+		SignIn:            parts[4],
 	}, true
 }

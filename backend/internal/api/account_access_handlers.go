@@ -19,6 +19,7 @@ func NewAccountAccessHandlers(service auth.Service, trustProxy ...netip.Prefix) 
 	mux.HandleFunc("GET /api/v1/auth/verify", handleVerifyOptions(service))
 	mux.HandleFunc("POST /api/v1/auth/verify", handleVerify(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/verify/email", handleSendVerificationCode(service, trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/verify/passkey", handleVerifyPasskeyOptions(service))
 	mux.HandleFunc("GET /api/v1/auth/recovery-address", handleGetRecoveryAddress(service))
 	mux.HandleFunc("PUT /api/v1/auth/recovery-address", handleSetRecoveryAddress(service, trustProxy))
 	return mux
@@ -65,7 +66,7 @@ func NewAccountRecoveryHandlers(service auth.Service, secureCookies bool, provid
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"forgotPassword": service.PasswordResetAvailable(), "providers": listed, "signIn": signIn, "addAccount": addAccount,
-			"turnstile": check,
+			"turnstile": check, "passkeys": service.PasskeysAvailable(),
 		})
 	})
 	mux.HandleFunc("POST /api/v1/auth/password/forgot", handleForgotPassword(service, humanCheck, trustProxy))
@@ -162,6 +163,33 @@ func handleVerify(service auth.Service, trustProxy []netip.Prefix) http.HandlerF
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"grant": grant})
+	}
+}
+
+// handleVerifyPasskeyOptions starts verifying with a passkey the mail server
+// keeps. The page's origin is its Origin header, which a browser's POST
+// always carries; without one the page is taken to be https, as it is
+// everywhere but a developer's machine.
+func handleVerifyPasskeyOptions(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		var req struct {
+			Action string `json:"action"`
+		}
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		options, err := service.VerifyPasskeyOptions(r.Context(), user.ID, auth.VerifyAction(req.Action), pageOrigin(r, true))
+		if err != nil {
+			writeAccountAccessError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"options": options})
 	}
 }
 
@@ -322,6 +350,10 @@ func writeAccountAccessError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "password_needed", "message": "Verify with your current password."})
 	case errors.Is(err, auth.ErrNoRecoveryAddress):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "no_recovery_address", "message": "No recovery address to send a code to."})
+	case errors.Is(err, auth.ErrNoPasskey):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "no_passkey", "message": "No passkey to verify with."})
+	case errors.Is(err, auth.ErrPasskeyRefused):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_credential", "message": "That passkey didn't work."})
 	case errors.Is(err, auth.ErrMethodNotAllowed):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_request", "message": "That can't verify this."})
 	case errors.Is(err, auth.ErrLinkInvalid):

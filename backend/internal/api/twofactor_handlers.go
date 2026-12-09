@@ -55,6 +55,8 @@ func writeTwoFactorProofError(w http.ResponseWriter, err error) {
 	var tooMany *auth.ErrTooManyAttempts
 	var unavailable *imap.ErrUnavailable
 	switch {
+	case errors.Is(err, auth.ErrManagedByServer):
+		writeManagedByServer(w)
 	case errors.Is(err, auth.ErrVerificationRequired):
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "verification_required", "message": "Verify again to continue."})
 	case errors.As(err, &tooMany):
@@ -68,6 +70,12 @@ func writeTwoFactorProofError(w http.ResponseWriter, err error) {
 	default:
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
 	}
+}
+
+// writeManagedByServer answers Eigenpost's own two-factor routes for a mailbox
+// whose second factor the bundled server keeps (the factor routes).
+func writeManagedByServer(w http.ResponseWriter) {
+	writeJSON(w, http.StatusConflict, map[string]any{"error": "managed_by_server", "message": "Your second factor is kept by the mail server."})
 }
 
 func handleEnrollTwoFactor(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
@@ -115,6 +123,10 @@ func handleVerifyTwoFactor(service auth.Service) http.HandlerFunc {
 
 		recoveryCodes, err := service.VerifyTwoFactor(r.Context(), user.ID, req.Code)
 		if err != nil {
+			if errors.Is(err, auth.ErrManagedByServer) {
+				writeManagedByServer(w)
+				return
+			}
 			if errors.Is(err, auth.ErrInvalidCode) {
 				writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 					"error":   "invalid_code",

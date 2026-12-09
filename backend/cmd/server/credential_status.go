@@ -13,6 +13,12 @@ import (
 	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
+// errSetupPending answers a login for a mailbox whose person must set up a
+// second factor first: the mail server would refuse its tokens. It is no
+// refusal of what is stored, so background work just finds the account not
+// ready yet and tries again later.
+var errSetupPending = errors.New("the mailbox must set up a second factor before its mail can be reached")
+
 // errStoredPasswordRefused answers a request for an account whose stored
 // password the mail server refused: it isn't tried again until a new one is
 // stored, since a server that bans an address after repeated failures would
@@ -40,6 +46,10 @@ type credentialStatuses struct {
 	// the server refused and of one that works again, so a person's devices
 	// are told to sign in again once.
 	push pushNotifier
+	// setup, when set before the server starts, reports whether an account
+	// signing in with tokens must set up a second factor first: its tokens
+	// then work on no mail protocol, which says nothing about what is stored.
+	setup func(ctx context.Context, userID, accountID string) (bool, error)
 
 	mu    sync.Mutex
 	known map[string]*accountStatus
@@ -89,6 +99,9 @@ func (c *credentialStatuses) seed(accountID, status string) {
 // needs_update; otherwise done records the login's result.
 func (c *credentialStatuses) start(userID string, cfg imap.SessionConfig) (done func(error), err error) {
 	noop := func(error) {}
+	if c.settingUp(userID, cfg) {
+		return nil, errSetupPending
+	}
 	if c.store == nil {
 		return noop, nil
 	}
@@ -118,6 +131,9 @@ func (c *credentialStatuses) record(userID string, cfg imap.SessionConfig, gener
 	var want string
 	var reauth *imap.ErrReauthRequired
 	switch {
+	case errors.As(loginErr, &reauth) && c.settingUp(userID, cfg):
+		// The factor became required while the login ran.
+		return
 	case errors.As(loginErr, &reauth):
 		want = auth.CredentialStatusNeedsUpdate
 	case loginErr == nil:
@@ -173,6 +189,26 @@ func (c *credentialStatuses) record(userID string, cfg imap.SessionConfig, gener
 			c.push.Restored(accountID)
 		}
 	}
+}
+
+// settingUp reports whether cfg, a login with tokens, is for a mailbox whose
+// person must set up a second factor first. A failure to find out is no:
+// the login goes ahead and its result decides, as before.
+func (c *credentialStatuses) settingUp(userID string, cfg imap.SessionConfig) bool {
+	if c.setup == nil || cfg.Token == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	setup, err := c.setup(ctx, userID, cfg.AccountID)
+	if err != nil {
+		c.logger.Debug("could not tell whether a mailbox must set up a second factor", "accountId", cfg.AccountID, "error", err)
+		return false
+	}
+	if setup {
+		c.logger.Debug("mailbox not ready: a second factor must be set up first", "accountId", cfg.AccountID)
+	}
+	return setup
 }
 
 // address is the account's address for the sign-in-again push: the User's

@@ -22,6 +22,7 @@ type MailAdminAuth interface {
 	ListUsers(ctx context.Context, adminUserID string) ([]auth.UserSummary, error)
 	SendSetPasswordLink(ctx context.Context, adminUserID, mailbox, sendTo string) error
 	SetPasswordLinksAvailable(mailbox string) bool
+	SignOutMailbox(ctx context.Context, adminUserID, mailbox string) error
 }
 
 // MailAdmin is what the dashboard's mail routes act on.
@@ -149,6 +150,8 @@ var mailAdminRoutes = []struct {
 	{"GET /api/v1/admin/domains", func(h *mailAdminHandlers) adminHandlerFunc { return h.listDomains }},
 	{"POST /api/v1/admin/domains", func(h *mailAdminHandlers) adminHandlerFunc { return h.addDomain }},
 	{"DELETE /api/v1/admin/domains/{domain}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeDomain }},
+	{"GET /api/v1/admin/domains/{domain}/second-factor", func(h *mailAdminHandlers) adminHandlerFunc { return h.getDomainSecondFactor }},
+	{"PUT /api/v1/admin/domains/{domain}/second-factor", func(h *mailAdminHandlers) adminHandlerFunc { return h.setDomainSecondFactor }},
 	{"GET /api/v1/admin/domains/{domain}/records", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainRecords }},
 	{"GET /api/v1/admin/domains/{domain}/checks", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainChecks(false) }},
 	{"POST /api/v1/admin/domains/{domain}/checks", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainChecks(true) }},
@@ -169,6 +172,8 @@ var mailAdminRoutes = []struct {
 	{"DELETE /api/v1/admin/mailboxes/{address}/send-keys/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeSendKey }},
 	{"GET /api/v1/admin/mailboxes/{address}/app-passwords", func(h *mailAdminHandlers) adminHandlerFunc { return h.listAppPasswords }},
 	{"DELETE /api/v1/admin/mailboxes/{address}/app-passwords/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeAppPassword }},
+	{"GET /api/v1/admin/mailboxes/{address}/factors", func(h *mailAdminHandlers) adminHandlerFunc { return h.listFactors }},
+	{"POST /api/v1/admin/mailboxes/{address}/factors/reset", func(h *mailAdminHandlers) adminHandlerFunc { return h.resetFactors }},
 	{"GET /api/v1/admin/sign-ins", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSignIns }},
 	{"GET /api/v1/admin/queue", func(h *mailAdminHandlers) adminHandlerFunc { return h.listQueue }},
 	{"POST /api/v1/admin/queue/{id}/retry", func(h *mailAdminHandlers) adminHandlerFunc { return h.retryQueued }},

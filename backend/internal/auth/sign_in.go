@@ -47,7 +47,7 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		}
 		return LoginResult{}, err
 	}
-	result, err := s.login(ctx, addr, req.Password)
+	result, err := s.login(ctx, addr, req.Password, req.Origin)
 	switch {
 	case errors.Is(err, ErrInvalidCredentials):
 		// A failure: the attempt stays counted. One line with the client, so
@@ -72,8 +72,9 @@ func (s *service) tooManyAttempts(ctx context.Context, limit, addr string, wait 
 	return &ErrTooManyAttempts{RetryAfter: wait}
 }
 
-// login is Login after normalisation and the failure limit.
-func (s *service) login(ctx context.Context, addr, password string) (LoginResult, error) {
+// login is Login after normalisation and the failure limit. origin is the
+// page signing in, for a passkey as the second factor; "" for none.
+func (s *service) login(ctx context.Context, addr, password, origin string) (LoginResult, error) {
 	// The rules come before any resolve or connection: a refused domain
 	// never reaches discovery.
 	if !s.signInAllowed(ctx, addr, "") {
@@ -90,7 +91,13 @@ func (s *service) login(ctx context.Context, addr, password string) (LoginResult
 	// the identity service, which checks it as IMAP would.
 	var grant *identity.Grant
 	if s.identityHost(target.imap.host) {
-		g, err := s.tradePassword(ctx, target.imap.username, password)
+		g, err := s.tradePasswordAt(ctx, target.imap.username, password, origin)
+		var needFactor *identity.FactorRequiredError
+		if errors.As(err, &needFactor) {
+			// The password was right; the mail server asks for its own
+			// second factor before anything is stored.
+			return LoginResult{}, s.beginServerFactor(addr, target, origin, needFactor)
+		}
 		if err != nil {
 			err = signInRefusal(ctx, err)
 			if errors.Is(err, ErrInvalidCredentials) {
@@ -138,6 +145,13 @@ func (s *service) login(ctx context.Context, addr, password string) (LoginResult
 // two-factor login when the User has two-factor on, else a session and an
 // access token.
 func (s *service) finishSignIn(ctx context.Context, user User) (LoginResult, error) {
+	return s.finish(ctx, user, false)
+}
+
+// finish is finishSignIn; factorDone means the mail server already checked
+// its own second factor, so Eigenpost's isn't asked, and moves to the mail
+// server if it is still kept here.
+func (s *service) finish(ctx context.Context, user User, factorDone bool) (LoginResult, error) {
 	user, err := s.promoteBootstrapAdmin(ctx, user)
 	if err != nil {
 		return LoginResult{}, err
@@ -147,23 +161,33 @@ func (s *service) finishSignIn(ctx context.Context, user User) (LoginResult, err
 		return LoginResult{}, ErrNotAdministrator
 	}
 	s.refreshSieve(ctx, user)
-	cred, hasCred, err := s.store.GetTwoFactorCredential(ctx, user.ID)
-	if err != nil {
-		return LoginResult{}, fmt.Errorf("auth: login: %w", err)
-	}
-	if hasCred && len(cred.TOTPSecretEncrypted) > 0 {
-		token, err := s.beginPendingLogin(user.ID, user.SignInSubject())
+	if factorDone {
+		s.moveTwoFactor(ctx, user)
+	} else {
+		cred, hasCred, err := s.store.GetTwoFactorCredential(ctx, user.ID)
 		if err != nil {
 			return LoginResult{}, fmt.Errorf("auth: login: %w", err)
 		}
-		return LoginResult{}, &ErrTwoFactorRequired{PendingLoginToken: token}
+		if hasCred && len(cred.TOTPSecretEncrypted) > 0 {
+			token, err := s.beginPendingLogin(user.ID, user.SignInSubject())
+			if err != nil {
+				return LoginResult{}, fmt.Errorf("auth: login: %w", err)
+			}
+			return LoginResult{}, &ErrTwoFactorRequired{PendingLoginToken: token, Factors: []string{"totp", "recovery"}}
+		}
 	}
+	return s.signedIn(ctx, user)
+}
 
+// signedIn issues a session and an access token to user, whose sign-in is
+// complete, telling whether a second factor must be set up first.
+func (s *service) signedIn(ctx context.Context, user User) (LoginResult, error) {
 	session, err := s.issueSession(ctx, user.ID)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: login: issue session: %w", err)
 	}
 
+	user.SecondFactorSetup = s.secondFactorSetup(ctx, user)
 	accessToken, accessTokenExpiresAt, err := s.mintAccessToken(user)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: login: mint access token: %w", err)
@@ -173,6 +197,7 @@ func (s *service) finishSignIn(ctx context.Context, user User) (LoginResult, err
 		Session:              session,
 		AccessToken:          accessToken,
 		AccessTokenExpiresAt: accessTokenExpiresAt,
+		SetupRequired:        user.SecondFactorSetup,
 	}, nil
 }
 
@@ -451,10 +476,11 @@ func domainOf(addr string) string {
 func (s *service) mintAccessToken(user User) (token string, expiresAt time.Time, err error) {
 	expiresAt = s.now().Add(AccessTokenTTL)
 	claims := AccessTokenClaims{
-		UserID:          user.ID,
-		IsAdministrator: user.IsAdministrator,
-		ExpiresAt:       expiresAt,
-		SignIn:          user.SignInSubject(),
+		UserID:            user.ID,
+		IsAdministrator:   user.IsAdministrator,
+		ExpiresAt:         expiresAt,
+		SecondFactorSetup: user.SecondFactorSetup,
+		SignIn:            user.SignInSubject(),
 	}
 	token, err = s.tokens.MintAccessToken(claims)
 	if err != nil {
@@ -562,6 +588,10 @@ func (s *service) CurrentUser(ctx context.Context, token string) (User, error) {
 
 	if cred, ok, err := s.store.GetTwoFactorCredential(ctx, user.ID); err == nil && ok && len(cred.TOTPSecretEncrypted) > 0 {
 		user.TwoFactorEnabled = true
+	}
+	user.SecondFactorSetup = s.secondFactorSetup(ctx, user)
+	if !user.TwoFactorEnabled {
+		user.TwoFactorEnabled = s.serverHasFactor(ctx, user)
 	}
 
 	return user, nil
