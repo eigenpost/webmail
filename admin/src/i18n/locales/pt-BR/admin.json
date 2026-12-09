@@ -1196,6 +1196,7 @@
   "admin.activity.mailbox.systemOff": "Login com senha permitido",
   "admin.activity.mailbox.sendKeyAdd": "Chave de envio criada",
   "admin.activity.mailbox.sendKeyRemove": "Chave de envio removida",
+  "admin.activity.mailbox.appPasswordRemove": "Senha de app removida",
   "admin.mailboxes.system": "Sistema",
   "admin.mailboxes.sendLink": "Enviar link para definir senha…",
   "admin.mailboxes.sendLinkTitle": "Link para definir a senha de {{address}}",
@@ -1292,5 +1293,18 @@
   "admin.system.turnOff": "Permitir senha",
   "admin.sendKeys.newDetail": "Nova chave de envio",
   "admin.sendKeys.typeName": "Digite um nome para a chave",
-  "admin.sendKeys.tooLong": "Até {{count}} caracteres"
+  "admin.sendKeys.tooLong": "Até {{count}} caracteres",
+  "admin.appPasswords.title": "Senhas de app",
+  "admin.appPasswords.scope.mail": "E-mail",
+  "admin.appPasswords.scope.calendar": "Agenda",
+  "admin.appPasswords.scope.both": "E-mail e agenda",
+  "admin.appPasswords.created": "criada em {{date}}",
+  "admin.appPasswords.lastUsed": "último uso em {{date}}",
+  "admin.appPasswords.lastUsedFrom": "último uso em {{date}} de {{address}}",
+  "admin.appPasswords.neverUsed": "nunca usada",
+  "admin.appPasswords.none": "Nenhuma senha de app",
+  "admin.appPasswords.loadFailed": "Não foi possível carregar as senhas de app.",
+  "admin.appPasswords.removeTitle": "Remover {{name}}?",
+  "admin.appPasswords.removeWarning": "O dispositivo que a usa é desconectado na hora.",
+  "admin.appPasswords.removeFailed": "Não foi possível remover a senha de app."
 }

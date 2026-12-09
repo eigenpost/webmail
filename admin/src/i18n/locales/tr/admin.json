@@ -1168,6 +1168,7 @@
   "admin.activity.mailbox.systemOff": "Parolayla oturum açmaya izin verildi",
   "admin.activity.mailbox.sendKeyAdd": "Gönderme anahtarı oluşturuldu",
   "admin.activity.mailbox.sendKeyRemove": "Gönderme anahtarı kaldırıldı",
+  "admin.activity.mailbox.appPasswordRemove": "Uygulama parolası kaldırıldı",
   "admin.mailboxes.system": "Sistem",
   "admin.mailboxes.sendLink": "Parola belirleme bağlantısı gönder…",
   "admin.mailboxes.sendLinkTitle": "{{address}} için parola belirleme bağlantısı",
@@ -1260,5 +1261,18 @@
   "admin.system.turnOff": "Parolaya izin ver",
   "admin.sendKeys.newDetail": "Yeni gönderme anahtarı",
   "admin.sendKeys.typeName": "Anahtar için bir ad yazın",
-  "admin.sendKeys.tooLong": "En fazla {{count}} karakter"
+  "admin.sendKeys.tooLong": "En fazla {{count}} karakter",
+  "admin.appPasswords.title": "Uygulama parolaları",
+  "admin.appPasswords.scope.mail": "Posta",
+  "admin.appPasswords.scope.calendar": "Takvim",
+  "admin.appPasswords.scope.both": "Posta ve takvim",
+  "admin.appPasswords.created": "{{date}} tarihinde oluşturuldu",
+  "admin.appPasswords.lastUsed": "son kullanım {{date}}",
+  "admin.appPasswords.lastUsedFrom": "son kullanım {{date}}, {{address}} adresinden",
+  "admin.appPasswords.neverUsed": "hiç kullanılmadı",
+  "admin.appPasswords.none": "Uygulama parolası yok",
+  "admin.appPasswords.loadFailed": "Uygulama parolaları yüklenemedi.",
+  "admin.appPasswords.removeTitle": "{{name}} kaldırılsın mı?",
+  "admin.appPasswords.removeWarning": "Onu kullanan cihazın oturumu hemen kapatılır.",
+  "admin.appPasswords.removeFailed": "Uygulama parolası kaldırılamadı."
 }

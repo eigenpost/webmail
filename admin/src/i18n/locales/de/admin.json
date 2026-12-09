@@ -359,6 +359,7 @@
   "admin.activity.mailbox.systemOff": "Anmeldung mit Passwort erlaubt",
   "admin.activity.mailbox.sendKeyAdd": "Sendeschlüssel erstellt",
   "admin.activity.mailbox.sendKeyRemove": "Sendeschlüssel entfernt",
+  "admin.activity.mailbox.appPasswordRemove": "App-Passwort entfernt",
   "admin.activity.address.add": "Adresse hinzugefügt",
   "admin.activity.address.remove": "Adresse entfernt",
   "admin.activity.alias.add": "Alias erstellt",
@@ -1260,5 +1261,18 @@
   "admin.system.turnOff": "Passwort erlauben",
   "admin.sendKeys.newDetail": "Neuer Sendeschlüssel",
   "admin.sendKeys.typeName": "Einen Namen für den Schlüssel eingeben",
-  "admin.sendKeys.tooLong": "Bis zu {{count}} Zeichen"
+  "admin.sendKeys.tooLong": "Bis zu {{count}} Zeichen",
+  "admin.appPasswords.title": "App-Passwörter",
+  "admin.appPasswords.scope.mail": "E-Mail",
+  "admin.appPasswords.scope.calendar": "Kalender",
+  "admin.appPasswords.scope.both": "E-Mail und Kalender",
+  "admin.appPasswords.created": "erstellt am {{date}}",
+  "admin.appPasswords.lastUsed": "zuletzt verwendet am {{date}}",
+  "admin.appPasswords.lastUsedFrom": "zuletzt verwendet am {{date}} von {{address}}",
+  "admin.appPasswords.neverUsed": "nie verwendet",
+  "admin.appPasswords.none": "Keine App-Passwörter",
+  "admin.appPasswords.loadFailed": "Die App-Passwörter konnten nicht geladen werden.",
+  "admin.appPasswords.removeTitle": "{{name}} entfernen?",
+  "admin.appPasswords.removeWarning": "Das Gerät, das es verwendet, wird sofort abgemeldet.",
+  "admin.appPasswords.removeFailed": "Das App-Passwort konnte nicht entfernt werden."
 }

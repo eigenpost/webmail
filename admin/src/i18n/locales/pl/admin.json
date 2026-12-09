@@ -1224,6 +1224,7 @@
   "admin.activity.mailbox.systemOff": "Zezwolono na logowanie hasłem",
   "admin.activity.mailbox.sendKeyAdd": "Utworzono klucz wysyłania",
   "admin.activity.mailbox.sendKeyRemove": "Usunięto klucz wysyłania",
+  "admin.activity.mailbox.appPasswordRemove": "Usunięto hasło aplikacji",
   "admin.mailboxes.system": "Systemowa",
   "admin.mailboxes.sendLink": "Wyślij link do ustawienia hasła…",
   "admin.mailboxes.sendLinkTitle": "Link do ustawienia hasła dla {{address}}",
@@ -1324,5 +1325,18 @@
   "admin.system.turnOff": "Zezwól na hasło",
   "admin.sendKeys.newDetail": "Nowy klucz wysyłania",
   "admin.sendKeys.typeName": "Wpisz nazwę klucza",
-  "admin.sendKeys.tooLong": "Do {{count}} znaków"
+  "admin.sendKeys.tooLong": "Do {{count}} znaków",
+  "admin.appPasswords.title": "Hasła aplikacji",
+  "admin.appPasswords.scope.mail": "Poczta",
+  "admin.appPasswords.scope.calendar": "Kalendarz",
+  "admin.appPasswords.scope.both": "Poczta i kalendarz",
+  "admin.appPasswords.created": "utworzono {{date}}",
+  "admin.appPasswords.lastUsed": "ostatnio użyte {{date}}",
+  "admin.appPasswords.lastUsedFrom": "ostatnio użyte {{date}} z {{address}}",
+  "admin.appPasswords.neverUsed": "nigdy nieużywane",
+  "admin.appPasswords.none": "Brak haseł aplikacji",
+  "admin.appPasswords.loadFailed": "Nie udało się wczytać haseł aplikacji.",
+  "admin.appPasswords.removeTitle": "Usunąć {{name}}?",
+  "admin.appPasswords.removeWarning": "Urządzenie, które go używa, zostanie natychmiast wylogowane.",
+  "admin.appPasswords.removeFailed": "Nie udało się usunąć hasła aplikacji."
 }

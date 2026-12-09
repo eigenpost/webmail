@@ -353,6 +353,7 @@
   "admin.activity.mailbox.systemOff": "비밀번호 로그인 허용",
   "admin.activity.mailbox.sendKeyAdd": "전송 키 생성",
   "admin.activity.mailbox.sendKeyRemove": "전송 키 삭제",
+  "admin.activity.mailbox.appPasswordRemove": "앱 비밀번호 삭제",
   "admin.activity.address.add": "주소 추가",
   "admin.activity.address.remove": "주소 제거",
   "admin.activity.alias.add": "별칭 만듦",
@@ -1228,5 +1229,18 @@
   "admin.system.turnOff": "비밀번호 허용",
   "admin.sendKeys.newDetail": "새 전송 키",
   "admin.sendKeys.typeName": "키 이름을 입력하세요",
-  "admin.sendKeys.tooLong": "최대 {{count}}자"
+  "admin.sendKeys.tooLong": "최대 {{count}}자",
+  "admin.appPasswords.title": "앱 비밀번호",
+  "admin.appPasswords.scope.mail": "메일",
+  "admin.appPasswords.scope.calendar": "캘린더",
+  "admin.appPasswords.scope.both": "메일 및 캘린더",
+  "admin.appPasswords.created": "{{date}} 생성",
+  "admin.appPasswords.lastUsed": "마지막 사용 {{date}}",
+  "admin.appPasswords.lastUsedFrom": "마지막 사용 {{date}} ({{address}})",
+  "admin.appPasswords.neverUsed": "사용 안 함",
+  "admin.appPasswords.none": "앱 비밀번호 없음",
+  "admin.appPasswords.loadFailed": "앱 비밀번호를 불러오지 못했습니다.",
+  "admin.appPasswords.removeTitle": "{{name}}을(를) 삭제하시겠습니까?",
+  "admin.appPasswords.removeWarning": "이 비밀번호를 사용하는 기기는 즉시 로그아웃됩니다.",
+  "admin.appPasswords.removeFailed": "앱 비밀번호를 삭제하지 못했습니다."
 }

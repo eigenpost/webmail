@@ -371,6 +371,7 @@
   "admin.activity.mailbox.systemOff": "Вход по паролю разрешён",
   "admin.activity.mailbox.sendKeyAdd": "Создан ключ отправки",
   "admin.activity.mailbox.sendKeyRemove": "Удалён ключ отправки",
+  "admin.activity.mailbox.appPasswordRemove": "Удалён пароль приложения",
   "admin.activity.address.add": "Адрес добавлен",
   "admin.activity.address.remove": "Адрес удалён",
   "admin.activity.alias.add": "Псевдоним создан",
@@ -1324,5 +1325,18 @@
   "admin.system.turnOff": "Разрешить пароль",
   "admin.sendKeys.newDetail": "Новый ключ отправки",
   "admin.sendKeys.typeName": "Введите название ключа",
-  "admin.sendKeys.tooLong": "Не более {{count}} символов"
+  "admin.sendKeys.tooLong": "Не более {{count}} символов",
+  "admin.appPasswords.title": "Пароли приложений",
+  "admin.appPasswords.scope.mail": "Почта",
+  "admin.appPasswords.scope.calendar": "Календарь",
+  "admin.appPasswords.scope.both": "Почта и календарь",
+  "admin.appPasswords.created": "создан {{date}}",
+  "admin.appPasswords.lastUsed": "использован {{date}}",
+  "admin.appPasswords.lastUsedFrom": "использован {{date}} с {{address}}",
+  "admin.appPasswords.neverUsed": "не использовался",
+  "admin.appPasswords.none": "Нет паролей приложений",
+  "admin.appPasswords.loadFailed": "Не удалось загрузить пароли приложений.",
+  "admin.appPasswords.removeTitle": "Удалить {{name}}?",
+  "admin.appPasswords.removeWarning": "Устройство, которое его использует, сразу выйдет из системы.",
+  "admin.appPasswords.removeFailed": "Не удалось удалить пароль приложения."
 }

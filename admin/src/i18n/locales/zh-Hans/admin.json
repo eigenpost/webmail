@@ -353,6 +353,7 @@
   "admin.activity.mailbox.systemOff": "允许了密码登录",
   "admin.activity.mailbox.sendKeyAdd": "创建了发送密钥",
   "admin.activity.mailbox.sendKeyRemove": "移除了发送密钥",
+  "admin.activity.mailbox.appPasswordRemove": "移除了应用专用密码",
   "admin.activity.address.add": "添加了地址",
   "admin.activity.address.remove": "移除了地址",
   "admin.activity.alias.add": "创建了别名",
@@ -1228,5 +1229,18 @@
   "admin.system.turnOff": "允许密码",
   "admin.sendKeys.newDetail": "新建发送密钥",
   "admin.sendKeys.typeName": "输入密钥名称",
-  "admin.sendKeys.tooLong": "最多 {{count}} 个字符"
+  "admin.sendKeys.tooLong": "最多 {{count}} 个字符",
+  "admin.appPasswords.title": "应用专用密码",
+  "admin.appPasswords.scope.mail": "邮件",
+  "admin.appPasswords.scope.calendar": "日历",
+  "admin.appPasswords.scope.both": "邮件和日历",
+  "admin.appPasswords.created": "创建于 {{date}}",
+  "admin.appPasswords.lastUsed": "最后使用于 {{date}}",
+  "admin.appPasswords.lastUsedFrom": "最后使用于 {{date}}，来自 {{address}}",
+  "admin.appPasswords.neverUsed": "从未使用",
+  "admin.appPasswords.none": "没有应用专用密码",
+  "admin.appPasswords.loadFailed": "无法加载应用专用密码。",
+  "admin.appPasswords.removeTitle": "移除 {{name}}？",
+  "admin.appPasswords.removeWarning": "使用它的设备将立即退出登录。",
+  "admin.appPasswords.removeFailed": "无法移除应用专用密码。"
 }

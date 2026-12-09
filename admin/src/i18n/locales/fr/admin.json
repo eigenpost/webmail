@@ -1196,6 +1196,7 @@
   "admin.activity.mailbox.systemOff": "Connexion par mot de passe autorisée",
   "admin.activity.mailbox.sendKeyAdd": "Clé d’envoi créée",
   "admin.activity.mailbox.sendKeyRemove": "Clé d’envoi supprimée",
+  "admin.activity.mailbox.appPasswordRemove": "Mot de passe d’application supprimé",
   "admin.mailboxes.system": "Système",
   "admin.mailboxes.sendLink": "Envoyer un lien de définition du mot de passe…",
   "admin.mailboxes.sendLinkTitle": "Lien de définition du mot de passe pour {{address}}",
@@ -1292,5 +1293,18 @@
   "admin.system.turnOff": "Autoriser le mot de passe",
   "admin.sendKeys.newDetail": "Nouvelle clé d’envoi",
   "admin.sendKeys.typeName": "Saisissez un nom pour la clé",
-  "admin.sendKeys.tooLong": "{{count}} caractères au maximum"
+  "admin.sendKeys.tooLong": "{{count}} caractères au maximum",
+  "admin.appPasswords.title": "Mots de passe d’application",
+  "admin.appPasswords.scope.mail": "Messagerie",
+  "admin.appPasswords.scope.calendar": "Agenda",
+  "admin.appPasswords.scope.both": "Messagerie et agenda",
+  "admin.appPasswords.created": "créé le {{date}}",
+  "admin.appPasswords.lastUsed": "dernière utilisation le {{date}}",
+  "admin.appPasswords.lastUsedFrom": "dernière utilisation le {{date}} depuis {{address}}",
+  "admin.appPasswords.neverUsed": "jamais utilisé",
+  "admin.appPasswords.none": "Aucun mot de passe d’application",
+  "admin.appPasswords.loadFailed": "Impossible de charger les mots de passe d’application.",
+  "admin.appPasswords.removeTitle": "Supprimer {{name}} ?",
+  "admin.appPasswords.removeWarning": "L’appareil qui l’utilise est déconnecté immédiatement.",
+  "admin.appPasswords.removeFailed": "Impossible de supprimer le mot de passe d’application."
 }

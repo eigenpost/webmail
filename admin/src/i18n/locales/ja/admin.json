@@ -353,6 +353,7 @@
   "admin.activity.mailbox.systemOff": "パスワードでのサインインを許可",
   "admin.activity.mailbox.sendKeyAdd": "送信キーを作成",
   "admin.activity.mailbox.sendKeyRemove": "送信キーを削除",
+  "admin.activity.mailbox.appPasswordRemove": "アプリパスワードを削除",
   "admin.activity.address.add": "アドレスを追加",
   "admin.activity.address.remove": "アドレスを削除",
   "admin.activity.alias.add": "エイリアスを作成",
@@ -1228,5 +1229,18 @@
   "admin.system.turnOff": "パスワードを許可",
   "admin.sendKeys.newDetail": "新しい送信キー",
   "admin.sendKeys.typeName": "キーの名前を入力してください",
-  "admin.sendKeys.tooLong": "{{count}}文字まで"
+  "admin.sendKeys.tooLong": "{{count}}文字まで",
+  "admin.appPasswords.title": "アプリパスワード",
+  "admin.appPasswords.scope.mail": "メール",
+  "admin.appPasswords.scope.calendar": "カレンダー",
+  "admin.appPasswords.scope.both": "メールとカレンダー",
+  "admin.appPasswords.created": "{{date}}に作成",
+  "admin.appPasswords.lastUsed": "最終使用 {{date}}",
+  "admin.appPasswords.lastUsedFrom": "最終使用 {{date}}（{{address}}）",
+  "admin.appPasswords.neverUsed": "未使用",
+  "admin.appPasswords.none": "アプリパスワードはありません",
+  "admin.appPasswords.loadFailed": "アプリパスワードを読み込めませんでした。",
+  "admin.appPasswords.removeTitle": "{{name}}を削除しますか?",
+  "admin.appPasswords.removeWarning": "これを使用しているデバイスはただちにログアウトされます。",
+  "admin.appPasswords.removeFailed": "アプリパスワードを削除できませんでした。"
 }

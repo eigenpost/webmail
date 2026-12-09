@@ -1196,6 +1196,7 @@
   "admin.activity.mailbox.systemOff": "Inicio de sesión con contraseña permitido",
   "admin.activity.mailbox.sendKeyAdd": "Clave de envío creada",
   "admin.activity.mailbox.sendKeyRemove": "Clave de envío eliminada",
+  "admin.activity.mailbox.appPasswordRemove": "Contraseña de aplicación eliminada",
   "admin.mailboxes.system": "Sistema",
   "admin.mailboxes.sendLink": "Enviar enlace para definir contraseña…",
   "admin.mailboxes.sendLinkTitle": "Enlace para definir la contraseña de {{address}}",
@@ -1292,5 +1293,18 @@
   "admin.system.turnOff": "Permitir contraseña",
   "admin.sendKeys.newDetail": "Nueva clave de envío",
   "admin.sendKeys.typeName": "Escribe un nombre para la clave",
-  "admin.sendKeys.tooLong": "Hasta {{count}} caracteres"
+  "admin.sendKeys.tooLong": "Hasta {{count}} caracteres",
+  "admin.appPasswords.title": "Contraseñas de aplicación",
+  "admin.appPasswords.scope.mail": "Correo",
+  "admin.appPasswords.scope.calendar": "Calendario",
+  "admin.appPasswords.scope.both": "Correo y calendario",
+  "admin.appPasswords.created": "creada el {{date}}",
+  "admin.appPasswords.lastUsed": "último uso: {{date}}",
+  "admin.appPasswords.lastUsedFrom": "último uso: {{date}} desde {{address}}",
+  "admin.appPasswords.neverUsed": "nunca usada",
+  "admin.appPasswords.none": "Sin contraseñas de aplicación",
+  "admin.appPasswords.loadFailed": "No se pudieron cargar las contraseñas de aplicación.",
+  "admin.appPasswords.removeTitle": "¿Eliminar {{name}}?",
+  "admin.appPasswords.removeWarning": "El dispositivo que la usa cierra sesión de inmediato.",
+  "admin.appPasswords.removeFailed": "No se pudo eliminar la contraseña de aplicación."
 }
