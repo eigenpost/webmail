@@ -18,6 +18,11 @@ const SourceBundled Source = "bundled"
 // for domains added or removed outside Eigenpost.
 const BundledRefresh = 5 * time.Minute
 
+// bundledRetry is how soon a reading is tried again while none has
+// succeeded yet: until then the bundled server's domains aren't known, so
+// their people can't sign in and nobody can tell whether they may stay.
+const bundledRetry = 10 * time.Second
+
 // bundledTimeout bounds one reading of the bundled server's domains.
 const bundledTimeout = 15 * time.Second
 
@@ -55,6 +60,20 @@ func (r *Resolver) bundledServer(domain string) (found, bool) {
 func (r *Resolver) ServesBundled(domain string) bool {
 	_, ok := r.bundledServer(strings.ToLower(strings.TrimSpace(domain)))
 	return ok
+}
+
+// BundledKnown reports whether the bundled server's domains have been read
+// at least once; true without a bundled server, there being nothing to know.
+func (r *Resolver) BundledKnown() bool {
+	if r.cfg == nil || r.bundledList == nil {
+		return true
+	}
+	if _, ok := r.cfg.Bundled(); !ok {
+		return true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.bundledRead
 }
 
 // BundledDomainList returns, sorted, the domains the bundled server serves,
@@ -96,26 +115,58 @@ func (r *Resolver) Refresh(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	r.bundled = set
+	r.bundledRead = true
 	r.mu.Unlock()
 	return nil
 }
 
 // KeepBundledFresh reads the bundled server's domains every BundledRefresh
-// until ctx ends. A failed reading is logged and the last list stays in use.
+// until ctx ends, and every bundledRetry while no reading has succeeded yet.
+// A failed reading is logged and the last list stays in use.
 func (r *Resolver) KeepBundledFresh(ctx context.Context) {
 	if r.bundledList == nil {
 		return
 	}
-	ticker := time.NewTicker(BundledRefresh)
-	defer ticker.Stop()
+	r.keepBundledFresh(ctx, bundledRetry, BundledRefresh)
+}
+
+// keepBundledFresh is KeepBundledFresh with its two intervals.
+func (r *Resolver) keepBundledFresh(ctx context.Context, retry, refresh time.Duration) {
+	timer := time.NewTimer(r.nextBundledReading(retry, refresh))
+	defer timer.Stop()
+	failures := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 			if err := r.Refresh(ctx); err != nil && ctx.Err() == nil {
-				r.log.Warn("discovery: reading the bundled server's domains failed; the last list stays in use", "error", err)
+				failures++
+				// The first failure in a row is worth a warning; the retries
+				// after it would only repeat it.
+				if failures == 1 {
+					r.log.Warn("discovery: reading the bundled server's domains failed; the last list stays in use", "error", err)
+				} else {
+					r.log.Debug("discovery: reading the bundled server's domains failed again", "failures", failures, "error", err)
+				}
+			} else if err == nil {
+				if failures > 0 {
+					r.log.Info("discovery: the bundled server's domains are read again", "domains", len(r.BundledDomainList()))
+				}
+				failures = 0
 			}
+			timer.Reset(r.nextBundledReading(retry, refresh))
 		}
 	}
+}
+
+// nextBundledReading is how long until the next reading: soon while the
+// domains have never been read, else the regular interval.
+func (r *Resolver) nextBundledReading(retry, refresh time.Duration) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.bundledRead {
+		return refresh
+	}
+	return retry
 }

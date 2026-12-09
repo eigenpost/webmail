@@ -76,6 +76,10 @@ func (s *service) login(ctx context.Context, addr, password string) (LoginResult
 	// The rules come before any resolve or connection: a refused domain
 	// never reaches discovery.
 	if !s.signInAllowed(ctx, addr, "") {
+		if err := s.signInUndecided(ctx, addr, ""); err != nil {
+			slog.Default().WarnContext(ctx, "auth: login refused for now: the bundled server's domains aren't known yet", "domain", domainOf(addr))
+			return LoginResult{}, err
+		}
 		slog.Default().InfoContext(ctx, "auth: login refused: the rules do not let the address sign in", "domain", domainOf(addr))
 		return LoginResult{}, ErrInvalidCredentials
 	}
@@ -246,6 +250,10 @@ func (s *service) existingSignIn(ctx context.Context, addr string, user User) (s
 	// so that is what every later request is checked against: an alias of
 	// an address the rules refuse doesn't get in either.
 	if user.SignInAddress != nil && !s.signInAllowed(ctx, *user.SignInAddress, "") {
+		if err := s.signInUndecided(ctx, *user.SignInAddress, ""); err != nil {
+			slog.Default().WarnContext(ctx, "auth: login refused for now: the bundled server's domains aren't known yet", "domain", domainOf(*user.SignInAddress))
+			return signIn{}, err
+		}
 		slog.Default().InfoContext(ctx, "auth: login refused: the rules do not let the user's address sign in", "domain", domainOf(*user.SignInAddress))
 		return signIn{}, ErrInvalidCredentials
 	}

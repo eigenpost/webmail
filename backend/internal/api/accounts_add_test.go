@@ -153,6 +153,10 @@ func (l *switchLists) StillSignedIn(ctx context.Context, address string) bool {
 	return l.current().StillSignedIn(ctx, address)
 }
 
+func (l *switchLists) SignInUndecided(ctx context.Context, address, service string) bool {
+	return l.current().SignInUndecided(ctx, address, service)
+}
+
 func (l *switchLists) MayAdd(ctx context.Context, adder, address, service string) (bool, string) {
 	return l.current().MayAdd(ctx, adder, address, service)
 }

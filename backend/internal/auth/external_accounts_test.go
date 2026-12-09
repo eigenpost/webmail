@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"testing"
+
+	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
 // fakeAccess refuses the addresses it names and records what it was asked.
@@ -12,9 +14,11 @@ type fakeAccess struct {
 	mu       sync.Mutex
 	noSignIn map[string]bool   // address -> refused sign-in
 	noAdd    map[string]string // address -> service refusing the add ("" for another rule)
-	signedIn []string
-	services []string
-	adders   []string
+	// undecided are the refused addresses the rules can't decide yet.
+	undecided map[string]bool
+	signedIn  []string
+	services  []string
+	adders    []string
 }
 
 func (f *fakeAccess) SignIn(_ context.Context, address, service string) bool {
@@ -29,6 +33,12 @@ func (f *fakeAccess) StillSignedIn(_ context.Context, address string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return !f.noSignIn[address]
+}
+
+func (f *fakeAccess) SignInUndecided(_ context.Context, address, _ string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.undecided[address]
 }
 
 func (f *fakeAccess) MayAdd(_ context.Context, adder, address, service string) (bool, string) {
@@ -61,6 +71,24 @@ func TestLogin_AccessRules(t *testing.T) {
 	}
 	if _, err := svc.Login(context.Background(), LoginRequest{Email: "bob@example.com", Password: "hunter2", Host: "mail.example.org"}); err != nil {
 		t.Fatalf("Login(bob): %v", err)
+	}
+}
+
+// A sign-in the rules can't decide yet, the bundled server's domains not
+// being read, says the mail server isn't answering, never that the password
+// is wrong, and goes no further.
+func TestLogin_AccessRulesUndecided(t *testing.T) {
+	res := &fakeResolver{}
+	svc, fs, conn := newLoginService(t, res)
+	svc.access = &fakeAccess{noSignIn: map[string]bool{"alice@example.com": true}, undecided: map[string]bool{"alice@example.com": true}}
+
+	_, err := svc.Login(context.Background(), sampleLoginRequest())
+	var unavailable *imap.ErrUnavailable
+	if !errors.As(err, &unavailable) || errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("Login error = %v, want the server unavailable", err)
+	}
+	if res.calls() != 0 || conn.count() != 0 || userCount(fs) != 0 {
+		t.Errorf("resolved %d, connected %d, users %d; want none", res.calls(), conn.count(), userCount(fs))
 	}
 }
 

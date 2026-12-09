@@ -108,6 +108,12 @@ func (s *service) completeTwoFactorLogin(ctx context.Context, pendingLoginToken,
 		return LoginResult{}, false, ErrNotAdministrator
 	}
 	if subject := user.SignInSubject(); !s.signInAllowed(ctx, subject, "") {
+		if err := s.signInUndecided(ctx, subject, ""); err != nil {
+			// Not a final refusal: the code may be tried again once the
+			// domains are known.
+			slog.Default().WarnContext(ctx, "auth: two-factor login refused for now: the bundled server's domains aren't known yet", "domain", domainOf(subject))
+			return LoginResult{}, false, err
+		}
 		s.consumePendingLogin(pendingLoginToken)
 		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the rules do not let the user sign in", "domain", domainOf(subject))
 		return LoginResult{}, false, ErrInvalidCredentials

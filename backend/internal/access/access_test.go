@@ -514,3 +514,45 @@ func TestDomainBlocklistVectors(t *testing.T) {
 		t.Error("a domain's blocklist took *")
 	}
 }
+
+// Until the bundled server's domains are read, the own-domains rule may or
+// may not cover an address: where that decides, sign-in is refused as
+// undecided and nobody signed in is signed out. Where it can't decide, and
+// once the domains are read, the rules decide as ever.
+func TestBundledUnknown(t *testing.T) {
+	ctx := context.Background()
+	block, err := config.NewAccessBlocklist([]string{"bob@example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := false
+	read := map[string]bool{}
+	e := Evaluator{Bundled: func(d string) bool { return read[d] }, BundledKnown: func() bool { return known }}.
+		WithRules(rules(t, true, rule("own", true, true), rule("example.net", true, true), rule("carol@example.org", false, false), rule("*", false, false))).
+		WithBlocklist(block)
+
+	d := e.Decide(ctx, "alice@example.org", SignIn, "")
+	if d.Allowed || !d.LookupFailed || !d.BundledUnknown {
+		t.Errorf("own domain, unread: %+v; want refused as undecided", d)
+	}
+	if !e.StillSignedIn(ctx, "alice@example.org") || !e.SignInUndecided(ctx, "alice@example.org", "") {
+		t.Error("own domain, unread: signed out, or refused as decided")
+	}
+	// Rules more specific than own, and the blocklist, still decide.
+	for _, address := range []string{"bob@example.org", "carol@example.org"} {
+		if e.StillSignedIn(ctx, address) || e.SignInUndecided(ctx, address, "") {
+			t.Errorf("%s, unread: kept signed in or undecided", address)
+		}
+	}
+	if d := e.Decide(ctx, "dave@example.net", SignIn, ""); !d.Allowed || d.BundledUnknown {
+		t.Errorf("a domain rule, unread: %+v", d)
+	}
+
+	known, read["example.org"] = true, true
+	if d := e.Decide(ctx, "alice@example.org", SignIn, ""); !d.Allowed || d.LookupFailed || d.BundledUnknown {
+		t.Errorf("own domain, read: %+v", d)
+	}
+	if d := e.Decide(ctx, "erin@example.com", SignIn, ""); d.Allowed || d.LookupFailed || e.StillSignedIn(ctx, "erin@example.com") {
+		t.Errorf("another domain, read: %+v", d)
+	}
+}
