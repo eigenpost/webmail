@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Button } from '@eigenpost/ui/components/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
 import { Input } from '@eigenpost/ui/components/input'
@@ -18,6 +18,7 @@ import {
   type VerifyOptions,
 } from '@/lib/api'
 import { useT } from '@/i18n'
+import { FactorUseContext } from '@/lib/factor-use'
 
 export interface VerifiedStep {
   /** Proof for the action: valid once, for a few minutes. */
@@ -74,6 +75,7 @@ export function VerifySteps({ action, close, children }: VerifyStepsProps) {
   const [codeSent, setCodeSent] = useState(false)
   const id = useId()
   const t = useT()
+  const factorUsed = useContext(FactorUseContext)
 
   useEffect(() => {
     let cancelled = false
@@ -132,6 +134,7 @@ export function VerifySteps({ action, close, children }: VerifyStepsProps) {
     try {
       const credential = await getPasskey(await startPasskeyVerification(action))
       setGrant(await verifyAction(action, 'passkey', JSON.stringify(credential)))
+      factorUsed()
     } catch (err) {
       if (passkeyCancelled(err)) return
       const code = err instanceof ApiError ? err.code : undefined
@@ -152,6 +155,7 @@ export function VerifySteps({ action, close, children }: VerifyStepsProps) {
     try {
       setGrant(await verifyAction(action, method, method === 'password' ? secret : secret.trim()))
       setSecret('')
+      if (method === 'authenticator') factorUsed()
     } catch (err) {
       const code = err instanceof ApiError ? err.code : undefined
       if (code === 'invalid_password') setError(t('auth.verify.wrongPassword'))
