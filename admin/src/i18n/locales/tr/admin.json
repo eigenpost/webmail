@@ -11,7 +11,7 @@
   "admin.invitations.resent": "Davet {{address}} adresine yeniden gönderildi",
   "admin.invitations.updateFailed": "Davet güncellenemedi",
   "admin.invitations.unsupported": "Davetler bu sunucuda ayarlanmamış.",
-  "admin.invitations.currentEmail": "Mevcut e-posta adresi",
+  "admin.invitations.sendTo": "Gönderilecek adres",
   "admin.invitations.send": "Davet gönder",
   "admin.invitations.resend": "Yeniden gönder",
   "admin.domain": "Alan adı",

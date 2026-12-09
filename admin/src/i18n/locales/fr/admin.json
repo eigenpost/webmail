@@ -11,7 +11,7 @@
   "admin.invitations.resent": "Invitation renvoyée à {{address}}",
   "admin.invitations.updateFailed": "Impossible de mettre à jour l’invitation",
   "admin.invitations.unsupported": "Les invitations ne sont pas configurées sur ce serveur.",
-  "admin.invitations.currentEmail": "Son adresse e-mail actuelle",
+  "admin.invitations.sendTo": "Envoyer à",
   "admin.invitations.send": "Envoyer l’invitation",
   "admin.invitations.resend": "Renvoyer",
   "admin.domain": "Domaine",

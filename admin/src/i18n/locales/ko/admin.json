@@ -20,7 +20,7 @@
   "admin.invitations.resent": "{{address}}(으)로 초대를 다시 보냈습니다",
   "admin.invitations.updateFailed": "초대를 업데이트하지 못했습니다",
   "admin.invitations.unsupported": "이 서버에는 초대가 설정되어 있지 않습니다.",
-  "admin.invitations.currentEmail": "현재 이메일",
+  "admin.invitations.sendTo": "받는 사람",
   "admin.invitations.send": "초대 보내기",
   "admin.invitations.resend": "다시 보내기",
   "admin.domain": "도메인",

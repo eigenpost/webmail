@@ -20,7 +20,7 @@
   "admin.invitations.resent": "Invitation sent again to {{address}}",
   "admin.invitations.updateFailed": "Could not update the invitation",
   "admin.invitations.unsupported": "Invitations aren't set up on this server.",
-  "admin.invitations.currentEmail": "Their current email",
+  "admin.invitations.sendTo": "Send to",
   "admin.invitations.send": "Send invitation",
   "admin.invitations.resend": "Resend",
   "admin.domain": "Domain",

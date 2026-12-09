@@ -20,7 +20,7 @@
   "admin.invitations.resent": "Zaproszenie wysłane ponownie na adres {{address}}",
   "admin.invitations.updateFailed": "Nie udało się zaktualizować zaproszenia",
   "admin.invitations.unsupported": "Zaproszenia nie są skonfigurowane na tym serwerze.",
-  "admin.invitations.currentEmail": "Ich obecny e-mail",
+  "admin.invitations.sendTo": "Wyślij do",
   "admin.invitations.send": "Wyślij zaproszenie",
   "admin.invitations.resend": "Wyślij ponownie",
   "admin.domain": "Domena",

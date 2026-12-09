@@ -11,7 +11,7 @@
   "admin.invitations.resent": "Invito inviato di nuovo a {{address}}",
   "admin.invitations.updateFailed": "Impossibile aggiornare l'invito",
   "admin.invitations.unsupported": "Gli inviti non sono configurati su questo server.",
-  "admin.invitations.currentEmail": "La loro email attuale",
+  "admin.invitations.sendTo": "Invia a",
   "admin.invitations.send": "Invia invito",
   "admin.invitations.resend": "Invia di nuovo",
   "admin.domain": "Dominio",

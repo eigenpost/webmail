@@ -20,7 +20,7 @@
   "admin.invitations.resent": "Приглашение повторно отправлено на {{address}}",
   "admin.invitations.updateFailed": "Не удалось обновить приглашение",
   "admin.invitations.unsupported": "Приглашения на этом сервере не настроены.",
-  "admin.invitations.currentEmail": "Их текущий адрес",
+  "admin.invitations.sendTo": "Отправить на",
   "admin.invitations.send": "Отправить приглашение",
   "admin.invitations.resend": "Отправить повторно",
   "admin.domain": "Домен",

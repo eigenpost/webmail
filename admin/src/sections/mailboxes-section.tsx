@@ -555,7 +555,7 @@ function AddMailboxDialog({
             <p className="text-sm text-muted-foreground">{t('admin.system.meaning')}</p>
           ) : invitation ? (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${id}-invite`}>{t('admin.invitations.currentEmail')}</Label>
+              <Label htmlFor={`${id}-invite`}>{t('admin.invitations.sendTo')}</Label>
               <Input
                 id={`${id}-invite`}
                 type="email"

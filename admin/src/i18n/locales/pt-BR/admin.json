@@ -20,7 +20,7 @@
   "admin.invitations.resent": "Convite enviado novamente para {{address}}",
   "admin.invitations.updateFailed": "Não foi possível atualizar o convite",
   "admin.invitations.unsupported": "Os convites não estão configurados neste servidor.",
-  "admin.invitations.currentEmail": "E-mail atual da pessoa",
+  "admin.invitations.sendTo": "Enviar para",
   "admin.invitations.send": "Enviar convite",
   "admin.invitations.resend": "Reenviar",
   "admin.domain": "Domínio",

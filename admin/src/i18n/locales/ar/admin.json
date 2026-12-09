@@ -20,7 +20,7 @@
   "admin.invitations.resent": "تمت إعادة إرسال الدعوة إلى {{address}}",
   "admin.invitations.updateFailed": "تعذّر تحديث الدعوة",
   "admin.invitations.unsupported": "الدعوات غير مُعدّة على هذا الخادم.",
-  "admin.invitations.currentEmail": "بريدهم الإلكتروني الحالي",
+  "admin.invitations.sendTo": "إرسال إلى",
   "admin.invitations.send": "إرسال الدعوة",
   "admin.invitations.resend": "إعادة الإرسال",
   "admin.domain": "النطاق",

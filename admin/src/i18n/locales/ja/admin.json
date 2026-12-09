@@ -20,7 +20,7 @@
   "admin.invitations.resent": "{{address}}に招待を再送信しました",
   "admin.invitations.updateFailed": "招待を更新できませんでした",
   "admin.invitations.unsupported": "このサーバーでは招待が設定されていません。",
-  "admin.invitations.currentEmail": "現在のメールアドレス",
+  "admin.invitations.sendTo": "送信先",
   "admin.invitations.send": "招待を送信",
   "admin.invitations.resend": "再送信",
   "admin.domain": "ドメイン",

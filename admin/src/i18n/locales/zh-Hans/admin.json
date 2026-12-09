@@ -20,7 +20,7 @@
   "admin.invitations.resent": "已再次向 {{address}} 发送邀请",
   "admin.invitations.updateFailed": "无法更新邀请",
   "admin.invitations.unsupported": "此服务器未设置邀请功能。",
-  "admin.invitations.currentEmail": "对方当前的邮箱",
+  "admin.invitations.sendTo": "发送至",
   "admin.invitations.send": "发送邀请",
   "admin.invitations.resend": "重新发送",
   "admin.domain": "域名",
