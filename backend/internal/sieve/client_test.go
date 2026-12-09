@@ -499,3 +499,37 @@ func TestResponseCode(t *testing.T) {
 		}
 	}
 }
+
+// A config with a token signs in with XOAUTH2, never PLAIN, and a token that
+// can't be had opens no connection.
+func TestConnectWithToken(t *testing.T) {
+	srv := newFakeSieveServer(t)
+	defer srv.Close()
+	cfg := testSieveConfig(srv.Addr())
+	cfg.Username, cfg.Secret = "alice@example.org", ""
+	cfg.Token = func(context.Context) (string, error) { return "T", nil }
+	c, _, err := connect(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if err := c.Close(); err != nil {
+		t.Error(err)
+	}
+	srv.mu.Lock()
+	got := string(srv.plain)
+	srv.mu.Unlock()
+	if want := "user=alice@example.org\x01auth=Bearer T\x01\x01"; got != want {
+		t.Errorf("initial response = %q, want %q", got, want)
+	}
+
+	cfg.Token = func(context.Context) (string, error) {
+		return "", &ErrReauthRequired{Err: errors.New("session ended")}
+	}
+	if _, _, err := connect(context.Background(), cfg); !errors.As(err, new(*ErrReauthRequired)) {
+		t.Fatalf("withdrawn token: err = %v, want reauth required", err)
+	}
+	cfg.Token = func(context.Context) (string, error) { return "", errors.New("identity service down") }
+	if _, _, err := connect(context.Background(), cfg); !errors.As(err, new(*ErrUnavailable)) {
+		t.Fatalf("token unavailable: err = %v, want unavailable", err)
+	}
+}

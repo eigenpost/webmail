@@ -149,7 +149,7 @@ func (c *credentialStatuses) record(userID string, cfg imap.SessionConfig, gener
 		// A login can start from settings read before a new password was
 		// stored (another instance, or a request already under way): only
 		// a refusal of the password stored now marks the account.
-		if want == auth.CredentialStatusNeedsUpdate && !c.isStored(account, cfg.Secret) {
+		if want == auth.CredentialStatusNeedsUpdate && !c.isStored(account, cfg) {
 			return
 		}
 	}
@@ -195,12 +195,13 @@ func (c *credentialStatuses) address(ctx context.Context, userID string, cfg ima
 	return account.IMAPUsername
 }
 
-// isStored reports whether secret is account's stored IMAP password. A
-// provider account has none: its access token is renewed from the grant
-// stored at that moment, so a refusal is always about the stored grant, and
-// a grant stored meanwhile by signing in again goes through forget.
-func (c *credentialStatuses) isStored(account auth.MailAccount, secret string) bool {
-	if c.keyring == nil || account.IsProvider() {
+// isStored reports whether the login with cfg used account's stored
+// credentials. A login with a token always did: the token is renewed from the
+// grant, session or password stored at that moment, so a refusal is always
+// about what is stored, and anything stored meanwhile by signing in again
+// goes through forget.
+func (c *credentialStatuses) isStored(account auth.MailAccount, cfg imap.SessionConfig) bool {
+	if c.keyring == nil || account.IsProvider() || cfg.Token != nil {
 		return true
 	}
 	stored, err := c.keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
@@ -208,7 +209,7 @@ func (c *credentialStatuses) isStored(account auth.MailAccount, secret string) b
 		c.logger.Warn("failed to read the stored IMAP password after a refused login", "accountId", account.ID, "error", err)
 		return false
 	}
-	return subtle.ConstantTimeCompare(stored, []byte(secret)) == 1
+	return subtle.ConstantTimeCompare(stored, []byte(cfg.Secret)) == 1
 }
 
 // forget drops what is remembered for accountID after its stored password

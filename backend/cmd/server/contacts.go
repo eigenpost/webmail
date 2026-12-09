@@ -40,9 +40,10 @@ func contactsSource(cfg *config.Config, accounts accountReader, keyring *secrets
 		if err != nil {
 			return nil, api.ContactsOnServer, fmt.Errorf("contacts: primary account: %w", err)
 		}
-		// An account signed in through Google or Microsoft has no password
-		// for the server's address book, so Eigenpost keeps it.
-		if account.IsProvider() {
+		// An account signed in through Google or Microsoft, or with tokens from
+		// the bundled server, has no password for the server's address book,
+		// so Eigenpost keeps it.
+		if account.IsProvider() || account.SignsInWithTokens() {
 			return eigenpostBook(ctx, pool, user), api.ContactsInEigenpost, nil
 		}
 		secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))

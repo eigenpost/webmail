@@ -77,6 +77,7 @@ func (s *PostgresStore) createUser(ctx context.Context, account MailAccount, sig
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
 		credentialStatusOrDefault(account.CredentialStatus), signInKindOrDefault(account.SignInKind), account.ProviderGrantEncrypted, account.ProviderScopes,
+		secretOrNull(account.IdentityRefreshEncrypted), account.IdentitySessionID,
 	).Scan(&accountID); err != nil {
 		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create primary mail account: %w", err)
 	}
@@ -189,7 +190,8 @@ const mailAccountColumns = `
 	smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_secret_encrypted,
 	sieve_host, sieve_port, sieve_tls_mode, sieve_username, sieve_secret_encrypted,
 	credential_status, created_at, updated_at, new_signature_id, reply_signature_id,
-	sign_in_kind, provider_grant_encrypted, provider_grant_renewed_at, COALESCE(provider_scopes, '')`
+	sign_in_kind, provider_grant_encrypted, provider_grant_renewed_at, COALESCE(provider_scopes, ''),
+	identity_refresh_encrypted, COALESCE(identity_session_id, '')`
 
 func (s *PostgresStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
 	rows, err := s.pool.Query(ctx,
@@ -228,6 +230,7 @@ func scanMailAccountRow(row pgx.Row) (MailAccount, error) {
 		&m.SieveHost, &m.SievePort, &sieveTLS, &m.SieveUsername, &m.SieveSecretEncrypted,
 		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt, &m.NewSignatureID, &m.ReplySignatureID,
 		&m.SignInKind, &m.ProviderGrantEncrypted, &m.ProviderGrantRenewedAt, &m.ProviderScopes,
+		&m.IdentityRefreshEncrypted, &m.IdentitySessionID,
 	); err != nil {
 		return MailAccount{}, err
 	}
@@ -264,8 +267,10 @@ const insertMailAccountSQL = `
 		imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 		smtp_tls_mode, smtp_host, smtp_port, smtp_username, smtp_secret_encrypted,
 		sieve_tls_mode, sieve_host, sieve_port, sieve_username, sieve_secret_encrypted,
-		credential_status, sign_in_kind, provider_grant_encrypted, provider_scopes
-	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NULLIF($22, ''))
+		credential_status, sign_in_kind, provider_grant_encrypted, provider_scopes,
+		identity_refresh_encrypted, identity_session_id
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NULLIF($22, ''),
+		$23, NULLIF($24, ''))
 	RETURNING id`
 
 // accountRowID is the id a new account row gets: the one its secrets were
@@ -304,6 +309,11 @@ func signInKindOrDefault(kind string) string {
 // pgx writes an empty, non-nil slice as an empty value, which the row check
 // refuses.
 func imapSecretOrNull(secret []byte) []byte {
+	return secretOrNull(secret)
+}
+
+// secretOrNull stores an absent sealed value as NULL, as imapSecretOrNull.
+func secretOrNull(secret []byte) []byte {
 	if len(secret) == 0 {
 		return nil
 	}
@@ -322,6 +332,7 @@ func (s *PostgresStore) InsertMailAccount(ctx context.Context, account MailAccou
 		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
 		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
 		credentialStatusOrDefault(account.CredentialStatus), signInKindOrDefault(account.SignInKind), account.ProviderGrantEncrypted, account.ProviderScopes,
+		secretOrNull(account.IdentityRefreshEncrypted), account.IdentitySessionID,
 	).Scan(&accountID)
 	if err != nil {
 		return MailAccount{}, fmt.Errorf("auth: postgres: insert mail account: %w", err)
@@ -399,7 +410,7 @@ func (s *PostgresStore) SetProviderGrant(ctx context.Context, ownerUserID string
 	}
 	tag, err := s.pool.Exec(ctx,
 		`UPDATE mail_accounts SET provider_grant_encrypted = $1, provider_grant_renewed_at = $2, updated_at = now()
-		 WHERE owner_user_id = $3 AND id = $4 AND sign_in_kind <> 'password'`,
+		 WHERE owner_user_id = $3 AND id = $4 AND sign_in_kind IN ('google', 'microsoft')`,
 		grant, renewedAt, ownerUserID, accountID,
 	)
 	if err != nil {
@@ -437,10 +448,74 @@ func (s *PostgresStore) SwitchMailAccountToProvider(ctx context.Context, ownerUs
 	return nil
 }
 
+func (s *PostgresStore) SwitchMailAccountToIdentity(ctx context.Context, ownerUserID, accountID string, refresh []byte, sessionID string, ifPassword []byte) error {
+	if len(refresh) == 0 || sessionID == "" {
+		return errors.New("auth: postgres: switch to identity: a refresh token and session are required")
+	}
+	// Without ifPassword, a password or eigenpost row; with it, only the
+	// password row still holding that password.
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET
+			sign_in_kind = 'eigenpost', identity_refresh_encrypted = $1, identity_session_id = $2,
+			imap_secret_encrypted = NULL, smtp_secret_encrypted = NULL, sieve_secret_encrypted = NULL,
+			credential_status = 'ok', updated_at = now()
+		 WHERE owner_user_id = $3 AND id = $4
+		   AND (($5::bytea IS NULL AND sign_in_kind IN ('password', 'eigenpost'))
+		     OR (sign_in_kind = 'password' AND imap_secret_encrypted = $5::bytea))`,
+		refresh, sessionID, ownerUserID, accountID, secretOrNull(ifPassword),
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: switch to identity: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: switch to identity: account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
+func (s *PostgresStore) RotateIdentityRefresh(ctx context.Context, ownerUserID, accountID, sessionID string, refresh []byte) error {
+	if len(refresh) == 0 {
+		return errors.New("auth: postgres: rotate identity refresh token: the token is empty")
+	}
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET identity_refresh_encrypted = $1, updated_at = now()
+		 WHERE owner_user_id = $2 AND id = $3 AND sign_in_kind = 'eigenpost' AND identity_session_id = $4`,
+		refresh, ownerUserID, accountID, sessionID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: rotate identity refresh token: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: rotate identity refresh token: session of account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SwitchMailAccountToPassword(ctx context.Context, ownerUserID, accountID string, account MailAccount) error {
+	if len(account.IMAPSecretEncrypted) == 0 {
+		return errors.New("auth: postgres: switch to password: an IMAP password is required")
+	}
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET
+			sign_in_kind = 'password', identity_refresh_encrypted = NULL, identity_session_id = NULL,
+			imap_secret_encrypted = $1, smtp_secret_encrypted = $2,
+			credential_status = 'ok', updated_at = now()
+		 WHERE owner_user_id = $3 AND id = $4 AND sign_in_kind = 'eigenpost'`,
+		account.IMAPSecretEncrypted, secretOrNull(account.SMTPSecretEncrypted), ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: switch to password: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: switch to password: eigenpost account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
 func (s *PostgresStore) SetProviderScopes(ctx context.Context, ownerUserID string, accountID string, scopes string) error {
 	tag, err := s.pool.Exec(ctx,
 		`UPDATE mail_accounts SET provider_scopes = NULLIF($1, ''), updated_at = now()
-		 WHERE owner_user_id = $2 AND id = $3 AND sign_in_kind <> 'password'`,
+		 WHERE owner_user_id = $2 AND id = $3 AND sign_in_kind IN ('google', 'microsoft')`,
 		scopes, ownerUserID, accountID,
 	)
 	if err != nil {
@@ -455,7 +530,7 @@ func (s *PostgresStore) SetProviderScopes(ctx context.Context, ownerUserID strin
 func (s *PostgresStore) SetProviderGrantRenewedAt(ctx context.Context, ownerUserID string, accountID string, renewedAt time.Time) error {
 	tag, err := s.pool.Exec(ctx,
 		`UPDATE mail_accounts SET provider_grant_renewed_at = $1
-		 WHERE owner_user_id = $2 AND id = $3 AND sign_in_kind <> 'password'`,
+		 WHERE owner_user_id = $2 AND id = $3 AND sign_in_kind IN ('google', 'microsoft')`,
 		renewedAt, ownerUserID, accountID,
 	)
 	if err != nil {

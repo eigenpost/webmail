@@ -10,6 +10,7 @@ import (
 
 	"github.com/eigenpost/webmail/backend/internal/config"
 	"github.com/eigenpost/webmail/backend/internal/discovery"
+	"github.com/eigenpost/webmail/backend/internal/identity"
 	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
@@ -85,7 +86,23 @@ func (s *service) login(ctx context.Context, addr, password string) (LoginResult
 		return LoginResult{}, err
 	}
 
-	if err := s.connectIMAP(ctx, target.sessionConfig(password, s.dial(target.imap.host))); err != nil {
+	// A mailbox on the bundled server trades its password for a session at
+	// the identity service, which checks it as IMAP would.
+	var grant *identity.Grant
+	if s.identityHost(target.imap.host) {
+		g, err := s.tradePassword(ctx, target.imap.username, password)
+		if err != nil {
+			err = signInRefusal(ctx, err)
+			if errors.Is(err, ErrInvalidCredentials) {
+				slog.Default().InfoContext(ctx, "auth: login refused: the identity service did not accept the sign-in", "domain", domainOf(addr))
+				if target.exists {
+					s.recordSignInAttempt(ctx, target.user.ID, SignInWrongPassword, "")
+				}
+			}
+			return LoginResult{}, err
+		}
+		grant = &g
+	} else if err := s.connectIMAP(ctx, target.sessionConfig(password, s.dial(target.imap.host))); err != nil {
 		var unavailable *imap.ErrUnavailable
 		switch {
 		case errors.Is(err, discovery.ErrBlockedAddress):
@@ -108,7 +125,7 @@ func (s *service) login(ctx context.Context, addr, password string) (LoginResult
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
-	user, err := s.recordSignIn(ctx, addr, target, password)
+	user, err := s.recordSignIn(ctx, addr, target, password, grant)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: login: %w", err)
 	}
@@ -304,14 +321,27 @@ func (s *service) configuredOnly(addr string) (discovery.Result, error) {
 }
 
 // recordSignIn stores what a successful sign-in decided: a new User, or an
-// existing one's changed servers and its sign-in address.
-func (s *service) recordSignIn(ctx context.Context, addr string, t signIn, password string) (User, error) {
+// existing one's changed servers and its sign-in address. With grant, the
+// mailbox signed in at the identity service: its session is stored and the
+// password isn't; on failure the session is ended, since nothing holds it.
+func (s *service) recordSignIn(ctx context.Context, addr string, t signIn, password string, grant *identity.Grant) (User, error) {
+	user, err := s.storeSignIn(ctx, addr, t, password, grant)
+	if err != nil && grant != nil {
+		s.revokeSession(ctx, t.primary.ID, grant.SessionID, "the sign-in couldn't be stored")
+	}
+	return user, err
+}
+
+func (s *service) storeSignIn(ctx context.Context, addr string, t signIn, password string, grant *identity.Grant) (User, error) {
 	account := MailAccount{
 		ID:           t.primary.ID,
 		IMAPHost:     t.imap.host,
 		IMAPPort:     t.imap.port,
 		IMAPTLSMode:  t.imap.tls,
 		IMAPUsername: t.imap.username,
+	}
+	if grant != nil {
+		account.SignInKind = SignInEigenpost
 	}
 	if !t.exists {
 		// The secrets name their row, so a new account's id is chosen first.
@@ -321,29 +351,54 @@ func (s *service) recordSignIn(ctx context.Context, addr string, t signIn, passw
 		}
 		account.ID = id
 	}
-	if t.smtp != nil {
-		secret, err := s.keys.Seal([]byte(password), SMTPSecretColumn.AD(account.ID))
-		if err != nil {
-			return User{}, fmt.Errorf("encrypt smtp secret: %w", err)
+	// The identity service is no longer set up for an account that signed in
+	// with tokens: it keeps the password again, before any SMTP password is
+	// written beside it.
+	passwordAgain := t.exists && grant == nil && t.primary.SignsInWithTokens()
+	if passwordAgain {
+		if err := s.switchToPassword(ctx, t.user.ID, t.primary, password); err != nil {
+			return User{}, fmt.Errorf("store password: %w", err)
 		}
+	}
+	if t.smtp != nil {
 		host, port, mode, username := t.smtp.host, t.smtp.port, t.smtp.tls, t.smtp.username
 		account.SMTPHost, account.SMTPPort, account.SMTPTLSMode, account.SMTPUsername = &host, &port, &mode, &username
-		account.SMTPSecretEncrypted = secret
+		if grant == nil {
+			secret, err := s.keys.Seal([]byte(password), SMTPSecretColumn.AD(account.ID))
+			if err != nil {
+				return User{}, fmt.Errorf("encrypt smtp secret: %w", err)
+			}
+			account.SMTPSecretEncrypted = secret
+		}
 	}
 
 	user := t.user
 	if !t.exists {
-		secret, err := s.keys.Seal([]byte(password), IMAPSecretColumn.AD(account.ID))
-		if err != nil {
-			return User{}, fmt.Errorf("encrypt secret: %w", err)
+		if grant != nil {
+			refresh, err := s.sealIdentityRefresh(account.ID, *grant)
+			if err != nil {
+				return User{}, err
+			}
+			account.IdentityRefreshEncrypted, account.IdentitySessionID = refresh, grant.SessionID
+		} else {
+			secret, err := s.keys.Seal([]byte(password), IMAPSecretColumn.AD(account.ID))
+			if err != nil {
+				return User{}, fmt.Errorf("encrypt secret: %w", err)
+			}
+			account.IMAPSecretEncrypted = secret
 		}
-		account.IMAPSecretEncrypted = secret
 		account.CredentialStatus = CredentialStatusOK
+		var err error
 		user, _, err = s.store.CreateSignedInUser(ctx, account, addr)
 		if errors.Is(err, ErrSignInAddressTaken) {
 			// Another first sign-in for this address won the race: sign in
-			// as the User it created.
+			// as the User it created, whose account holds that sign-in.
+			if grant != nil {
+				s.revokeSession(ctx, account.ID, grant.SessionID, "another sign-in for the address won")
+			}
 			user, err = s.store.FindUserBySignInAddress(ctx, addr)
+		} else if err == nil && grant != nil {
+			s.identity.Keep(account.ID, *grant)
 		}
 		if err != nil {
 			return User{}, fmt.Errorf("create user: %w", err)
@@ -355,7 +410,15 @@ func (s *service) recordSignIn(ctx context.Context, addr string, t signIn, passw
 		slog.Default().InfoContext(ctx, "auth: login updated the account's servers from the operator configuration",
 			"accountID", t.primary.ID, "imapHost", t.imap.host, "imapChanged", t.updateIMAP, "smtpSet", t.smtp != nil)
 	}
-	if t.exists {
+	switch {
+	case !t.exists, passwordAgain:
+		// The credentials were stored with the account above.
+	case grant != nil:
+		// The session replaces whatever the account signed in with.
+		if err := s.storeIdentityGrant(ctx, user.ID, t.primary, *grant); err != nil {
+			return User{}, fmt.Errorf("store identity session: %w", err)
+		}
+	default:
 		// The password just opened the mailbox, so it is the mailbox's
 		// password now, even if it was changed outside Eigenpost since the
 		// last sign-in.

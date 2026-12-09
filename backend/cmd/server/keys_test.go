@@ -167,6 +167,7 @@ func TestSealedColumnsCoverEverySecret(t *testing.T) {
 		"mail_accounts.smtp_secret_encrypted":             true,
 		"mail_accounts.sieve_secret_encrypted":            true,
 		"mail_accounts.provider_grant_encrypted":          true,
+		"mail_accounts.identity_refresh_encrypted":        true,
 		"two_factor_credentials.totp_secret_encrypted":    true,
 		"two_factor_credentials.pending_secret_encrypted": true,
 		"push_keys.private_key_encrypted":                 true,

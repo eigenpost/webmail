@@ -157,3 +157,41 @@ func TestBundledPasswordNeverPrinted(t *testing.T) {
 		t.Error("the password isn't there to use")
 	}
 }
+
+// The identity service is optional; its address is checked like the
+// administration interface's, its client id as the mail server takes it, and
+// its host is trusted like the mail hosts.
+func TestBundledIdentity(t *testing.T) {
+	c, err := Parse([]byte(bundledYAML + "  identity: {url: \"https://id.mox:1443/identity\", clientId: \"eigenpost-webmail\"}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := c.Bundled()
+	if b.Identity == nil || *b.Identity != (Identity{URL: "https://id.mox:1443/identity/", ClientID: "eigenpost-webmail"}) {
+		t.Errorf("Identity = %+v", b.Identity)
+	}
+	if !c.TrustedHost("id.mox") {
+		t.Error("the identity service's host isn't trusted")
+	}
+
+	without, err := Parse([]byte(bundledYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := without.Bundled(); b.Identity != nil {
+		t.Errorf("Identity without the key = %+v", b.Identity)
+	}
+
+	for _, tc := range []struct{ block, key string }{
+		{`{clientId: "eigenpost-webmail"}`, "bundled.identity.url"},
+		{`{url: "mox:1443/identity/", clientId: "eigenpost-webmail"}`, "bundled.identity.url"},
+		{`{url: "https://user@mox/identity/", clientId: "eigenpost-webmail"}`, "bundled.identity.url"},
+		{`{url: "https://mox/identity/"}`, "bundled.identity.clientId"},
+		{`{url: "https://mox/identity/", clientId: "Eigenpost Webmail"}`, "bundled.identity.clientId"},
+	} {
+		_, err := Parse([]byte(bundledYAML + "  identity: " + tc.block + "\n"))
+		if err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("identity %s: err = %v, want one naming %s", tc.block, err, tc.key)
+		}
+	}
+}

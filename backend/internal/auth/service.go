@@ -50,8 +50,8 @@ type AccountSummary struct {
 	IMAPUsername     string
 	IsPrimary        bool
 	CredentialStatus string // "ok" | "needs_update"
-	// SignIn is how the account signs in: SignInPassword, SignInGoogle or
-	// SignInMicrosoft.
+	// SignIn is how the account signs in: SignInPassword, SignInEigenpost,
+	// SignInGoogle or SignInMicrosoft.
 	SignIn string
 	// NoServerSieve means the account's mail server offers no filters or
 	// auto-reply: it has no ManageSieve, none configured and none found.
@@ -518,8 +518,11 @@ type service struct {
 	bundledIMAPHost string
 	// bundledSieve is whether the bundled server offers ManageSieve.
 	bundledSieve bool
-	signInAt     SignInAtFinder
-	signInAlso   SignInAlsoFinder
+	// identity is the bundled server's identity service; nil keeps the
+	// stored passwords of the mailboxes on it.
+	identity   IdentityService
+	signInAt   SignInAtFinder
+	signInAlso SignInAlsoFinder
 	// mailer sends Eigenpost's own mail; webmailFor gives its links' address.
 	mailer     SystemMailer
 	webmailFor WebmailFinder

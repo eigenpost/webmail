@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -469,7 +470,10 @@ func (f *fakeStore) UpdateMailAccountServers(ctx context.Context, ownerUserID st
 		existing.SMTPPort = account.SMTPPort
 		existing.SMTPTLSMode = account.SMTPTLSMode
 		existing.SMTPUsername = account.SMTPUsername
-		existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
+		// Nil keeps the stored secret, matching PostgresStore's COALESCE.
+		if account.SMTPSecretEncrypted != nil {
+			existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
+		}
 	}
 	f.mailAccounts[accountID] = existing
 	return nil
@@ -619,6 +623,70 @@ func (f *fakeStore) SwitchMailAccountToProvider(ctx context.Context, ownerUserID
 	existing.SMTPSecretEncrypted = nil
 	existing.SieveHost, existing.SievePort, existing.SieveTLSMode, existing.SieveUsername, existing.SieveSecretEncrypted = nil, nil, nil, nil, nil
 	existing.ProviderScopes = account.ProviderScopes
+	existing.CredentialStatus = CredentialStatusOK
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SwitchMailAccountToIdentity(ctx context.Context, ownerUserID, accountID string, refresh []byte, sessionID string, ifPassword []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	matches := ok && existing.OwnerUserID == ownerUserID
+	if ifPassword == nil {
+		matches = matches && (existing.SignInKind == "" || existing.SignInKind == SignInPassword || existing.SignInKind == SignInEigenpost)
+	} else {
+		matches = matches && !existing.IsProvider() && !existing.SignsInWithTokens() && bytes.Equal(existing.IMAPSecretEncrypted, ifPassword)
+	}
+	if !matches {
+		return fmt.Errorf("auth: fakeStore: account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.SignInKind = SignInEigenpost
+	existing.IdentityRefreshEncrypted = append([]byte(nil), refresh...)
+	existing.IdentitySessionID = sessionID
+	existing.IMAPSecretEncrypted, existing.SMTPSecretEncrypted, existing.SieveSecretEncrypted = nil, nil, nil
+	existing.CredentialStatus = CredentialStatusOK
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) RotateIdentityRefresh(ctx context.Context, ownerUserID, accountID, sessionID string, refresh []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || !existing.SignsInWithTokens() || existing.IdentitySessionID != sessionID {
+		return fmt.Errorf("auth: fakeStore: session of account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.IdentityRefreshEncrypted = append([]byte(nil), refresh...)
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SwitchMailAccountToPassword(ctx context.Context, ownerUserID, accountID string, account MailAccount) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || !existing.SignsInWithTokens() {
+		return fmt.Errorf("auth: fakeStore: eigenpost account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.SignInKind = SignInPassword
+	existing.IdentityRefreshEncrypted, existing.IdentitySessionID = nil, ""
+	existing.IMAPSecretEncrypted = append([]byte(nil), account.IMAPSecretEncrypted...)
+	if account.SMTPSecretEncrypted != nil {
+		existing.SMTPSecretEncrypted = append([]byte(nil), account.SMTPSecretEncrypted...)
+	}
 	existing.CredentialStatus = CredentialStatusOK
 	f.mailAccounts[accountID] = existing
 	return nil

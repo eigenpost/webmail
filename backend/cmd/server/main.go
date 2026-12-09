@@ -194,6 +194,16 @@ func main() {
 	operatorSettings := settings.NewStore(operatorConfig, keyring)
 	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandForPerson, operatorSettings)...)
 	authOpts = append(authOpts, bundled.authOptions(resolver)...)
+	// With the bundled server's identity service, its mailboxes sign in with
+	// tokens and keep no password; idStore gets the database below.
+	idTokens, idStore, err := bundled.identityTokens(logger, keyring)
+	if err != nil {
+		logger.Error("could not set up the bundled mail server's identity service", "error", err)
+		os.Exit(1)
+	}
+	if idTokens != nil {
+		authOpts = append(authOpts, auth.WithIdentity(idTokens))
+	}
 	// The bootstrap address becomes an administrator as it signs in, so a
 	// fresh install needs no restart; it is also promoted at start below.
 	if address, err := config.NormalizeAddress(os.Getenv("EIGENPOST_BOOTSTRAP_ADMIN_EMAIL")); err == nil {
@@ -248,6 +258,9 @@ func main() {
 		// dbPool is closed explicitly at the end of main, after the HTTP
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
 		statuses.store, statuses.keyring = store, keyring
+		if idStore != nil {
+			idStore.store = store
+		}
 		// Brands live in the admin app; the operator file's are copied in once.
 		if err := brands.Open(context.Background(), &brand.PostgresRows{Pool: dbPool}); err != nil {
 			logger.Error("could not read the brands; none is shown until a restart reads them", "error", err)
@@ -271,7 +284,8 @@ func main() {
 		}
 		grants := providerTokens(logger, providerSet, store, keyring)
 		closer.grants = grants
-		creds := mailCredentials{keyring: keyring, tokens: grants}
+		closer.identity = idTokens
+		creds := mailCredentials{keyring: keyring, tokens: grants, identity: idTokens, bundledIMAPHost: bundled.imapHost()}
 
 		// A user's notification stream reads their choices again after
 		// they change their preferences or accounts; hub is set below,
@@ -606,7 +620,7 @@ func main() {
 		// Calendars, live over CalDAV on each account's own server. Message
 		// structures use them too, to place the invitations mail carries.
 		calendars := newCalendarService(operatorConfig, discovery.NewSafeDialer(nil).DialContext, calendar.WithLogger(logger))
-		openCalendars := calendarOpener(calendars, keyring, calendarSources{
+		openCalendars := calendarOpener(calendars, creds, calendarSources{
 			operator:      operatorConfig,
 			servesBundled: resolver.ServesBundled,
 			user:          store.GetUserByID,
@@ -778,7 +792,7 @@ func main() {
 			logger.Info("scheduled send off: it needs the IMAP connection pool")
 		}
 
-		resolveSieveConfig := sieveConfigResolver(keyring, dialFor, sieveSources{
+		resolveSieveConfig := sieveConfigResolver(creds, dialFor, sieveSources{
 			operator:        operatorConfig,
 			finder:          sieveFinder,
 			user:            store.GetUserByID,
