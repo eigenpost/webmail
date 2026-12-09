@@ -167,8 +167,8 @@ func storeLegacyData(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring,
 		seal("provider-secret")); err != nil {
 		t.Fatalf("provider settings: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO operator_settings (key, value, sealed) VALUES ('systemMail', '{}', $1)`,
-		seal("system-mail-secret")); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO operator_settings (key, value, sealed, invitations_sealed) VALUES ('systemMail', '{}', $1, $2)`,
+		seal("system-mail-secret"), seal("invitation-mail-secret")); err != nil {
 		t.Fatalf("operator settings: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO calendar_links (id, user_id, address, url, username, password_encrypted)
@@ -291,6 +291,11 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 		t.Fatal(err)
 	}
 	check("system mail password", systemMail, settings.SealedColumn.AD("systemMail"), "system-mail-secret")
+	var invitationMail []byte
+	if err := pool.QueryRow(ctx, `SELECT invitations_sealed FROM operator_settings WHERE key = 'systemMail'`).Scan(&invitationMail); err != nil {
+		t.Fatal(err)
+	}
+	check("invitation mail password", invitationMail, settings.InvitationsSealedColumn.AD("systemMail"), "invitation-mail-secret")
 	var linkPassword []byte
 	if err := pool.QueryRow(ctx, `SELECT password_encrypted FROM calendar_links WHERE id = $1`, calendarLinkID).Scan(&linkPassword); err != nil {
 		t.Fatal(err)
