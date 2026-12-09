@@ -83,6 +83,7 @@ services:
         mox localserve -dir /mox/localserve -ip 0.0.0.0 -hostname mox -initonly &&
         sed -i '/^\t\t\tNoRequireSTARTTLS: true$$/d' /mox/localserve/mox.conf &&
         sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\tCalDAVHTTPS:\n\t\t\tEnabled: true\n\t\t\tPort: 1443\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
+        printf 'Identity:\n\tClients:\n\t\teigenpost-webmail:\n\t\t\tName: Eigenpost webmail\n\t\t\tSecretHash: %s\n' '$$2a$$10$$cFv0blY2MuW99k8WjmOUTe0DME3PcZMUQbzlbXzDIJIWgGldFI83m' >> /mox/localserve/mox.conf &&
         cp /mox/localserve/localhost.crt /mox-ca/mox.crt &&
         exec mox localserve -dir /mox/localserve
     tmpfs: [/mox]
@@ -185,6 +186,11 @@ services:
       EIGENPOST_TEST_MOX_SMTP_PORT: "1025"
       EIGENPOST_TEST_MOX_USER: mox@localhost
       EIGENPOST_TEST_MOX_PASS: moxmoxmox
+      # The identity service's client, as the fork's `mox config identity client add` makes one: a secret for this
+      # throwaway test server only, its hash in the mox service above.
+      EIGENPOST_TEST_MOX_IDENTITY_URL: http://mox:1080
+      EIGENPOST_TEST_MOX_IDENTITY_CLIENT: eigenpost-webmail
+      EIGENPOST_TEST_MOX_IDENTITY_SECRET: epcs_vCNqmEfpEFjsmggD70z1In2tW3zIodkO1iY5ueczSt0
       # The mox that trusts the test network as a proxy, with the same administrator password.
       EIGENPOST_TEST_MOX_PROXIED_HOST: mox-proxied
       EIGENPOST_TEST_IMAP_HOST: greenmail
