@@ -36,6 +36,9 @@ func newMoxMailbox(t *testing.T, m *mailadmin.Mox) moxMailbox {
 	mb := moxMailbox{domain: moxtest.Unique("f") + ".example.org", account: moxtest.Unique("postmaster"), password: "Postmaster-password-1"}
 	mb.address = "postmaster@" + mb.domain
 	must(t, "add domain", m.DomainAdd(ctx, mb.domain, mb.account, "postmaster"))
+	// A new domain requires a second factor, which these tests aren't about:
+	// the password signs in only where the domain leaves it optional.
+	must(t, "second factor optional", m.SetDomainSecondFactor(ctx, mb.domain, false))
 	t.Cleanup(func() {
 		// mox removes a domain only once no address in it remains, and the
 		// account that receives its reports only after the domain.

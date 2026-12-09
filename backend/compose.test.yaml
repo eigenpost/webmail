@@ -73,7 +73,9 @@ services:
   # over HTTPS on 1443, the internal listener's port. Plain HTTP on 1080 stays
   # for the health check alone, and plain SMTP on 1025 for mail arriving as
   # from the internet. The Sieve and auto-reply tests run against it as against
-  # Dovecot, the calendar tests as against Stalwart.
+  # Dovecot, the calendar tests as against Stalwart. Its identity client takes
+  # passkeys from https://webmail.example.net, the page the second-factor tests
+  # sign in from.
   mox:
     # Eigenpost's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
     image: ${EIGENPOST_MOX_IMAGE:-eigenpost-mox:sieve}
@@ -83,7 +85,7 @@ services:
         mox localserve -dir /mox/localserve -ip 0.0.0.0 -hostname mox -initonly &&
         sed -i '/^\t\t\tNoRequireSTARTTLS: true$$/d' /mox/localserve/mox.conf &&
         sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\tCalDAVHTTPS:\n\t\t\tEnabled: true\n\t\t\tPort: 1443\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
-        printf 'Identity:\n\tClients:\n\t\teigenpost-webmail:\n\t\t\tName: Eigenpost webmail\n\t\t\tSecretHash: %s\n' '$$2a$$10$$cFv0blY2MuW99k8WjmOUTe0DME3PcZMUQbzlbXzDIJIWgGldFI83m' >> /mox/localserve/mox.conf &&
+        printf 'Identity:\n\tClients:\n\t\teigenpost-webmail:\n\t\t\tName: Eigenpost webmail\n\t\t\tSecretHash: %s\n\t\t\tOrigins:\n\t\t\t\t- https://webmail.example.net\n' '$$2a$$10$$cFv0blY2MuW99k8WjmOUTe0DME3PcZMUQbzlbXzDIJIWgGldFI83m' >> /mox/localserve/mox.conf &&
         cp /mox/localserve/localhost.crt /mox-ca/mox.crt &&
         exec mox localserve -dir /mox/localserve
     tmpfs: [/mox]

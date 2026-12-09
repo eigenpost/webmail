@@ -37,6 +37,11 @@ func TestIdentityStalePasswordReset_Integration(t *testing.T) {
 	if err := moxClient.DomainAdd(ctx, domain, postmaster, "postmaster"); err != nil {
 		t.Fatal(err)
 	}
+	// A new domain requires a second factor, which this test isn't about:
+	// the password signs in only where the domain leaves it optional.
+	if err := moxClient.SetDomainSecondFactor(ctx, domain, false); err != nil {
+		t.Fatal(err)
+	}
 	address := "frank@" + domain
 	const first, elsewhere, chosen = "Frank-password-one-1", "Frank-password-two-2", "Frank-password-three-3"
 	if err := moxClient.CreateMailbox(ctx, address, first); err != nil {

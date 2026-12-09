@@ -103,6 +103,11 @@ func newIdentityRig(t *testing.T) *identityRig {
 	if err := bundled.mox.DomainAdd(ctx, domain, postmaster, "postmaster"); err != nil {
 		t.Fatal(err)
 	}
+	// A new domain requires a second factor; the tests that want it say so,
+	// the others sign in with the password alone.
+	if err := bundled.mox.SetDomainSecondFactor(ctx, domain, false); err != nil {
+		t.Fatal(err)
+	}
 	address := "erin@" + domain
 	password := "Erin-password-" + moxtest.Unique("p")
 	if err := bundled.mox.CreateMailbox(ctx, address, password); err != nil {

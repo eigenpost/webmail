@@ -54,6 +54,14 @@ func TestMox_Real(t *testing.T) {
 
 	// Domain.
 	must(t, "add domain", m.DomainAdd(ctx, domain, postmaster, "postmaster"))
+	// A new domain starts requiring a second factor; the mailboxes here sign
+	// in with their password, which only an optional domain allows.
+	conf, err := m.DomainConfig(ctx, domain)
+	must(t, "domain config", err)
+	if !conf.SecondFactorSupported || !conf.SecondFactorRequired {
+		t.Errorf("a new domain's second factor: supported %v, required %v; want both", conf.SecondFactorSupported, conf.SecondFactorRequired)
+	}
+	must(t, "second factor optional", m.SetDomainSecondFactor(ctx, domain, false))
 	if err := m.DomainAdd(ctx, domain, moxtest.Unique("other"), "postmaster"); !errors.Is(err, mailadmin.ErrAddressTaken) {
 		t.Errorf("domain twice: %v", err)
 	}
