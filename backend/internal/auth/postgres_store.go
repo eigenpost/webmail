@@ -723,7 +723,10 @@ func HashSessionToken(token string) string {
 
 func (s *PostgresStore) CreateSession(ctx context.Context, session Session) error {
 	_, err := s.pool.Exec(ctx,
-		`INSERT INTO sessions (token_hash, user_id, expires_at, id, last_address, user_agent) VALUES ($1, $2, $3, $4, $5, $6)`,
+		// A session made without an id (only tests and older callers) still gets
+		// a random one: an empty id would be shared, and the second would clash.
+		`INSERT INTO sessions (token_hash, user_id, expires_at, id, last_address, user_agent)
+		 VALUES ($1, $2, $3, COALESCE(NULLIF($4, ''), encode(gen_random_bytes(16), 'hex')), $5, $6)`,
 		HashSessionToken(session.Token), session.UserID, session.ExpiresAt, session.ID, session.LastAddress, session.UserAgent,
 	)
 	if err != nil {
