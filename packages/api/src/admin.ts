@@ -173,6 +173,12 @@ export async function addMailbox(address: string, password: string, baseUrl: str
   return (await response.json()) as AdminMailbox
 }
 
+/** POST /api/v1/admin/mailboxes as a system mailbox: no password; it sends only with send keys. */
+export async function addSystemMailbox(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminMailbox> {
+  const response = await call('/mailboxes', json('POST', { address, system: true }), baseUrl)
+  return (await response.json()) as AdminMailbox
+}
+
 /** POST /api/v1/admin/mailboxes by invitation: mails `invite` a link to set the password. */
 export async function inviteMailbox(address: string, invite: string, baseUrl: string = DEFAULT_BASE_URL): Promise<Invitation> {
   const response = await call('/mailboxes', json('POST', { address, invite }), baseUrl)

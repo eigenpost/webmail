@@ -213,6 +213,7 @@ export {
   listSuppressed,
   removeSuppressed,
   addMailbox,
+  addSystemMailbox,
   inviteMailbox,
   setMailboxPassword,
   setMailboxDisabled,

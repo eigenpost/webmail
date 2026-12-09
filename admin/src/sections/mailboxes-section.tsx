@@ -7,11 +7,11 @@
  * the address typed.
  */
 import { useCallback, useId, useMemo, useState, type FormEvent } from 'react'
-import { Link, Navigate, useSearchParams } from 'react-router'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { PlusIcon } from 'lucide-react'
 import {
   ApiError,
-  addMailbox,
+  addMailbox, addSystemMailbox,
   cancelInvitation,
   inviteMailbox,
   listInvitations,
@@ -396,7 +396,7 @@ function InvitationRow({ invitation, onChanged }: { invitation: Invitation; onCh
   )
 }
 
-type SetUp = 'password' | 'invitation'
+type SetUp = 'password' | 'invitation' | 'system'
 
 function AddMailboxDialog({
   open,
@@ -415,6 +415,7 @@ function AddMailboxDialog({
   const t = useT()
   const id = useId()
   const notify = useNotify()
+  const navigate = useNavigate()
   const [name, setName] = useState('')
   const [setUp, setSetUp] = useState<SetUp>('password')
   const [password, setPassword] = useState('')
@@ -441,6 +442,15 @@ function AddMailboxDialog({
     setError(null)
     setBusy(true)
     try {
+      if (setUp === 'system') {
+        await addSystemMailbox(address)
+        reset()
+        onClose()
+        onAdded()
+        // Its send keys are made on its page, and it can't send until one is.
+        void navigate(mailboxPath(address, 'access'))
+        return
+      }
       if (setUp === 'password') {
         await addMailbox(address, password)
       } else {
@@ -451,8 +461,8 @@ function AddMailboxDialog({
       onClose()
       onAdded()
     } catch (err) {
-      const text = adminErrorText(err, 'admin.mailboxes.addFailed')
       const code = err instanceof ApiError ? err.code : undefined
+      const text = code === 'not_supported' ? t('admin.system.notSupported') : adminErrorText(err, 'admin.mailboxes.addFailed')
       if (code === 'invalid_password' || code === 'password_rejected' || code === 'invalid_address') setError({ field: 'secret', text })
       else setError({ field: 'address', text })
     } finally {
@@ -463,6 +473,7 @@ function AddMailboxDialog({
   const choices: Array<{ value: SetUp; label: string }> = [
     { value: 'password', label: t('admin.mailboxes.byPassword') },
     { value: 'invitation', label: t('admin.mailboxes.byInvitation') },
+    { value: 'system', label: t('admin.mailboxes.bySystem') },
   ]
   const invitation = setUp === 'invitation' && invitationsReason === undefined
 
@@ -540,7 +551,9 @@ function AddMailboxDialog({
             {invitationsReason !== undefined && <p className="text-xs text-muted-foreground">{invitationsReason}</p>}
           </div>
 
-          {invitation ? (
+          {setUp === 'system' ? (
+            <p className="text-sm text-muted-foreground">{t('admin.system.meaning')}</p>
+          ) : invitation ? (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${id}-invite`}>{t('admin.invitations.currentEmail')}</Label>
               <Input

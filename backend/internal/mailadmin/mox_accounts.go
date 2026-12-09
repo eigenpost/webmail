@@ -122,6 +122,31 @@ func (m *Mox) CreateMailbox(ctx context.Context, address, password string) error
 	return err
 }
 
+// CreateSystemMailbox creates a system mailbox for address, as CreateMailbox
+// names it, with no password at all: it refuses every sign-in and sends only
+// with the send keys made for it. ErrNotSupported on a mox without system
+// mailboxes, which is found only after adding the account, so it is removed
+// again; otherwise as CreateMailbox.
+func (m *Mox) CreateSystemMailbox(ctx context.Context, address string) error {
+	if err := m.AccountAdd(ctx, address, address); err != nil {
+		return err
+	}
+	err := m.SetSystem(ctx, address, true)
+	if err == nil {
+		err = m.SetKeepRefused(ctx, address, false)
+	}
+	if err == nil {
+		if err := m.KeepHistory(ctx, address); err != nil {
+			slog.Default().WarnContext(ctx, "mailadmin: keeping the new mailbox's delivery history failed", "mailbox", address, "error", err)
+		}
+		return nil
+	}
+	if removeErr := m.AccountRemove(context.WithoutCancel(ctx), address); removeErr != nil {
+		return errors.Join(err, fmt.Errorf("mailadmin: removing the unfinished mailbox: %w", removeErr))
+	}
+	return err
+}
+
 // ChangePassword changes the password of the mailbox username signs in to, as
 // that mailbox: mox's account interface checks current first. It returns
 // ErrWrongPassword, *ErrRejected or *ErrUnavailable.

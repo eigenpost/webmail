@@ -147,6 +147,8 @@ type addMailboxBody struct {
 	Address  string `json:"address"`
 	Password string `json:"password"` // never logged
 	Invite   string `json:"invite"`
+	// System makes a system mailbox, with no password and no invitation.
+	System bool `json:"system"`
 }
 
 func (h *mailAdminHandlers) addMailbox(w http.ResponseWriter, r *http.Request, adminID string) {
@@ -160,6 +162,18 @@ func (h *mailAdminHandlers) addMailbox(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	switch {
+	case body.System && (body.Password != "" || body.Invite != ""):
+		writeInvalid(w, "system", "A system mailbox has no password or invitation.")
+		return
+	case body.System:
+		if err := h.Server.CreateSystemMailbox(r.Context(), address); err != nil {
+			writeMailAdminError(w, r, err)
+			return
+		}
+		audit(r, h.Activity, adminID, "mailbox.add", address)
+		audit(r, h.Activity, adminID, "mailbox.system.on", address)
+		writeJSON(w, http.StatusCreated, mailboxJSON{Address: address, Addresses: []string{}, System: true})
+		return
 	case body.Password != "" && body.Invite != "":
 		writeInvalid(w, "invite", "Give a password or an invitation address, not both.")
 		return

@@ -179,3 +179,39 @@ func TestMailAdminSystemOnUpstreamMox(t *testing.T) {
 		t.Errorf("list = %d", status)
 	}
 }
+
+func TestMailAdminCreateSystemMailbox(t *testing.T) {
+	t.Parallel()
+	f := newMailboxFixture(t)
+	const path = "/api/v1/admin/mailboxes"
+
+	got := f.expect("POST", path, map[string]any{"address": "alerts@example.org", "system": true}, 201, "")
+	if got["system"] != true || got["address"] != "alerts@example.org" {
+		t.Errorf("created = %v", got)
+	}
+	if !f.fake.System("alerts@example.org") {
+		t.Error("the new mailbox isn't a system mailbox")
+	}
+	if got := f.expect("POST", path, map[string]any{"address": "news@example.org", "system": true, "password": "News-password-1"}, 400, "invalid_request"); got["field"] != "system" {
+		t.Errorf("system with a password names %v", got["field"])
+	}
+	lines := strings.Join(f.activity.lines(), "\n")
+	for _, want := range []string{adminID + " mailbox.add alerts@example.org", adminID + " mailbox.system.on alerts@example.org"} {
+		if !strings.Contains(lines, want) {
+			t.Errorf("activity = %v, want %q", lines, want)
+		}
+	}
+}
+
+func TestMailAdminCreateSystemMailboxOnUpstreamMox(t *testing.T) {
+	t.Parallel()
+	f := newMailboxFixture(t)
+	f.fake.SetUpstream(true)
+	f.expect("POST", "/api/v1/admin/mailboxes", map[string]any{"address": "alerts@example.org", "system": true}, 409, "not_supported")
+	// The account added before mox said no is removed again, so the address stays free.
+	for _, m := range f.list("/api/v1/admin/mailboxes?domain=example.org") {
+		if m.(map[string]any)["address"] == "alerts@example.org" {
+			t.Error("the unfinished mailbox was left behind")
+		}
+	}
+}

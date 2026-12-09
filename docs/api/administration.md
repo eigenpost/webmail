@@ -15,7 +15,7 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 | `GET domains/{domain}/records` | `{records: [string]}`; no check |
 | `GET domains/{domain}/checks` | `{ready, checkedAt, checks: [{area, ok, errors[], warnings[], instructions[]}]}`; `POST` checks afresh |
 | `GET mailboxes?domain=` | `[{address, addresses[], disabled}]` |
-| `POST mailboxes` | `{address, password}` → 201, or `{address, invite: email}` → 201 with the invitation. A new mailbox keeps no copies of refused mail until its owner turns them on |
+| `POST mailboxes` | `{address, password}` → 201, `{address, invite: email}` → 201 with the invitation, or `{address, system: true}` → 201, a system mailbox with no password. A new mailbox keeps no copies of refused mail until its owner turns them on |
 | `POST mailboxes/{address}/password` | `{password}` → 204 |
 | `POST mailboxes/{address}/disabled` | `{disabled: bool}` → 204 |
 | `DELETE mailboxes/{address}` | `{confirm: address}` must equal the address (`400 confirm_mismatch`); `409 last_administrator` for one's own last admin mailbox |
@@ -153,8 +153,10 @@ Times are RFC 3339 UTC strings. Every change is written to the activity log (bel
   `lastUsedAt` is `null` until first used and updated at most once a minute. A key works only while the mailbox is
   a system mailbox; keys are kept when it is turned off. `404 not_found` for an unknown key.
 - `system` and send keys need the Eigenpost build of mox; another mail server answers `409 not_supported` on the
-  four routes (`PUT …/system` and the three send-key routes) and leaves `system` `false`. A mailbox made with
-  `POST mailboxes` answers with `system: false`.
+  four routes (`PUT …/system` and the three send-key routes) and to `POST mailboxes` with `system: true`, and
+  leaves `system` `false`. A mailbox made with `POST mailboxes` answers with its `system`. `system: true` with a
+  `password` or `invite` is `400 invalid_request` (field `system`). Its activity is `mailbox.add` and
+  `mailbox.system.on`.
 
 ## Sign-ins
 
