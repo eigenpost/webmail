@@ -11,8 +11,8 @@ import (
 )
 
 // FiltersManager is what the filters routes need from ManageSieve: the
-// script operations and the server's Sieve extensions. *sieve.Client
-// implements it.
+// script operations and the server's Sieve extensions. *sieve.Pool and
+// *sieve.Client implement it.
 type FiltersManager = AutoReplyManager
 
 type filtersHandlers struct {

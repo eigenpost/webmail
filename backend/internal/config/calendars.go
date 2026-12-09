@@ -69,3 +69,29 @@ func (c *Config) CalendarHost(host string) bool {
 	}
 	return c.bundled != nil && named(c.bundled.CalendarsURL)
 }
+
+// ClientAddressHost reports whether calendar requests to host may name the person they are
+// made for: host is a mail host, or the `calendars` address's host, of a server entry with
+// proxyProtocol. That setting says the server trusts Eigenpost with its visitors' addresses;
+// no other server is told them.
+func (c *Config) ClientAddressHost(host string) bool {
+	if c == nil {
+		return false
+	}
+	if c.ProxyProtocolHost(host) {
+		return true
+	}
+	h := normalHost(host)
+	if h == "" {
+		return false
+	}
+	for _, s := range c.allServers() {
+		if !s.ProxyProtocol || s.Calendars == nil {
+			continue
+		}
+		if u, err := url.Parse(s.Calendars.URL); err == nil && normalHost(u.Hostname()) == h {
+			return true
+		}
+	}
+	return false
+}

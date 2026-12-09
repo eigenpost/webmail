@@ -31,7 +31,9 @@ func WithClient(ctx context.Context, client netip.Addr) context.Context {
 	return context.WithValue(ctx, clientKey{}, client)
 }
 
-func clientFrom(ctx context.Context) netip.Addr {
+// ClientFrom returns the client WithClient recorded in ctx, invalid when there is none: work the
+// backend does on its own, with no person's request behind it.
+func ClientFrom(ctx context.Context) netip.Addr {
 	client, _ := ctx.Value(clientKey{}).(netip.Addr)
 	return client
 }
@@ -87,7 +89,7 @@ func writeHeader(ctx context.Context, conn net.Conn) error {
 			return err
 		}
 	}
-	if _, err := conn.Write(Header(clientFrom(ctx), port(conn.LocalAddr()), addrPort(conn.RemoteAddr()))); err != nil {
+	if _, err := conn.Write(Header(ClientFrom(ctx), port(conn.LocalAddr()), addrPort(conn.RemoteAddr()))); err != nil {
 		return err
 	}
 	return conn.SetWriteDeadline(time.Time{})

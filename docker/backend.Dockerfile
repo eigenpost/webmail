@@ -29,11 +29,14 @@ RUN find frontend/dist admin/dist -type f \( -name '*.html' -o -name '*.js' -o -
 
 FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS TARGETARCH
+# The release, for how the webmail names itself to mail and calendar servers; empty says "dev".
+ARG VERSION=
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/eigenpost ./cmd/server
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+    -ldflags="-s -w -X github.com/eigenpost/webmail/backend/internal/version.version=$VERSION" -o /out/eigenpost ./cmd/server
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/eigenpost /eigenpost

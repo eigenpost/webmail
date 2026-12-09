@@ -61,7 +61,10 @@ services:
 With [Eigenpost's own mail server](server.md), do the same for its `mox` service with the tag `eigenpost-mox`.
 
 The webmail logs each wrong password as `auth: sign-in failed` with the client's address (`clientIP`); the mail
-server logs `login attempt` with a `result` and `remoteip`.
+server logs `login attempt` with a `result` and `remoteip`. With the
+[client's address at the mail server](network.md#the-clients-address-at-the-mail-server) set up, `remoteip` is the
+guesser's own address even when the guess came through the webmail, so the mail server's ban catches them, not the
+webmail.
 
 Botnets pace themselves, a few tries per address per hour, so count over a day, not minutes. Five failures a day
 leaves room for a person who mistypes and a phone with an old password; that phone gets banned too until its password

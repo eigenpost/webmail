@@ -108,3 +108,38 @@ servers:
 		t.Fatal("no error for a value that isn't true or false")
 	}
 }
+
+func TestClientAddressHost(t *testing.T) {
+	c := mustParse(t, `
+servers:
+  - domains: ["example.com"]
+    imap: {host: imap.example.com, port: 993, tls: tls}
+    smtp: {host: smtp.example.com, port: 465, tls: tls}
+    calendars: {type: caldav, url: "https://Cal.example.com/dav/cal/"}
+    proxyProtocol: true
+  - domains: ["example.org"]
+    imap: {host: mail.example.org, port: 993, tls: tls}
+    smtp: {host: mail.example.org, port: 465, tls: tls}
+    calendars: {type: caldav, url: "https://cal.example.org/dav/cal/"}
+`)
+	tests := []struct {
+		host string
+		want bool
+	}{
+		{"imap.example.com", true},
+		{"cal.example.com.", true},
+		{"mail.example.org", false},
+		{"cal.example.org", false},
+		{"", false},
+		{"unnamed.example.net", false},
+	}
+	for _, tt := range tests {
+		if got := c.ClientAddressHost(tt.host); got != tt.want {
+			t.Errorf("ClientAddressHost(%q) = %v, want %v", tt.host, got, tt.want)
+		}
+	}
+	var none *Config
+	if none.ClientAddressHost("imap.example.com") {
+		t.Error("a nil config marks nothing")
+	}
+}
