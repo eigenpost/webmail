@@ -99,7 +99,8 @@ sessions, the current one first, then by `lastActiveAt` newest first.
 - `id` is an opaque string, neither the session token nor its hash; it stays the same for the session's life.
 - `device` as in sign-ins (`""` when unknown); `lastAddress` the client's address at the last request;
   `lastActiveAt` the last request, kept to the minute (written at most once a minute per session).
-- `DELETE /api/v1/auth/sessions/{id}` → **204**: that session is signed out at its next request.
+- `DELETE /api/v1/auth/sessions/{id}` → **204**: that session can't renew its access, so it is signed out within
+  the access token's life (10 minutes at most), as with "sign out everywhere else".
   `400 invalid_request` for the current one (sign out instead); `404 not_found` for an unknown or ended id, or
   another person's.
 - Mail apps signed in with app passwords are listed by the app-password routes, not here.
