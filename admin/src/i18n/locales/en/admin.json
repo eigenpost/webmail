@@ -359,6 +359,7 @@
   "admin.activity.mailbox.systemOff": "Allowed password sign-in",
   "admin.activity.mailbox.sendKeyAdd": "Created send key",
   "admin.activity.mailbox.sendKeyRemove": "Removed send key",
+  "admin.activity.mailbox.appPasswordRemove": "Removed app password",
   "admin.activity.address.add": "Added address",
   "admin.activity.address.remove": "Removed address",
   "admin.activity.alias.add": "Created alias",
@@ -1260,5 +1261,18 @@
   "admin.system.turnOff": "Allow password",
   "admin.sendKeys.newDetail": "New send key",
   "admin.sendKeys.typeName": "Type a name for the key",
-  "admin.sendKeys.tooLong": "Up to {{count}} characters"
+  "admin.sendKeys.tooLong": "Up to {{count}} characters",
+  "admin.appPasswords.title": "App passwords",
+  "admin.appPasswords.scope.mail": "Mail",
+  "admin.appPasswords.scope.calendar": "Calendar",
+  "admin.appPasswords.scope.both": "Mail and calendar",
+  "admin.appPasswords.created": "created {{date}}",
+  "admin.appPasswords.lastUsed": "last used {{date}}",
+  "admin.appPasswords.lastUsedFrom": "last used {{date}} from {{address}}",
+  "admin.appPasswords.neverUsed": "never used",
+  "admin.appPasswords.none": "No app passwords",
+  "admin.appPasswords.loadFailed": "Could not load the app passwords.",
+  "admin.appPasswords.removeTitle": "Remove {{name}}?",
+  "admin.appPasswords.removeWarning": "The device using it is signed out at once.",
+  "admin.appPasswords.removeFailed": "Could not remove the app password."
 }

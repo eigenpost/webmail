@@ -6,6 +6,7 @@ import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
 import { VerifyDialog, type VerifiedStep } from '@/components/verify-dialog'
 import { SignInsSection } from '@/components/sign-ins-section'
+import { AppPasswordsSection } from '@/components/app-passwords'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
@@ -96,6 +97,7 @@ export function SecuritySettings() {
         )}
         <TwoFactorRow />
       </ul>
+      <AppPasswordsSection />
       <SignInsSection />
     </div>
   )

@@ -1,8 +1,8 @@
 /**
  * The tabs of a mailbox's page. Addresses: its extra addresses. Delivery: its storage and daily sending
  * limits, saved together, and the addresses its mail isn't sent to, each with why in words before the
- * server's own reply. Access: its password actions, its recent sign-ins, then whether it is a system
- * mailbox and its send keys.
+ * server's own reply. Access: its password actions, its recent sign-ins, its app passwords, then whether it
+ * is a system mailbox and its send keys.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
@@ -20,6 +20,7 @@ import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, SectionHea
 import { EntryField, EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
 import { useResetReason, type MailboxAction, type MailboxFacts } from '@/sections/mailbox-state'
 import { SystemMailbox } from '@/sections/mailbox-system'
+import { MailboxAppPasswords } from '@/sections/mailbox-app-passwords'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { SignInTable } from '@/sections/sign-ins-section'
 import { Pager } from '@/data-table'
@@ -63,6 +64,7 @@ export function MailboxAccessTab({ mailbox, facts, linkReason, onChanged, onAct,
     <div className="flex flex-col gap-10">
       <Password mailbox={mailbox} linkReason={linkReason} onAct={onAct} onSendLink={onSendLink} />
       <SignIns facts={facts} />
+      <MailboxAppPasswords address={mailbox.address} />
       <SystemMailbox
         address={mailbox.address}
         system={mailbox.system}

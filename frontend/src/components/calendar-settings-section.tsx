@@ -55,6 +55,7 @@ import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
 import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
+import { CreateAppPasswordDialog } from '@/components/app-passwords'
 import { ActionSheet } from '@/components/action-sheet'
 import { defaultCalendar } from '@/components/calendar/calendar-hooks'
 import { eventColour } from '@/components/calendar/colours'
@@ -70,6 +71,7 @@ import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
 import { ownerOf, useCalendar, type CalendarSource } from '@/context/calendar-context'
 import { usePreferences } from '@/context/preferences-context'
 import { useT } from '@/i18n'
+import { useAppPasswordList } from '@/hooks/use-app-password-list'
 import {
   calendarExportUrl,
   deleteCalendar,
@@ -771,6 +773,10 @@ function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync 
   // Bumped to ask for a link again: before the one shown lapses, or on Try again.
   const [round, setRound] = useState(0)
   const [downloading, setDownloading] = useState(false)
+  // The bundled server's mailboxes give the phone an app password of its own, never the mailbox's.
+  const [appPasswordRound, setAppPasswordRound] = useState(0)
+  const appPasswords = useAppPasswordList(accountId, appPasswordRound)
+  const [creatingAppPassword, setCreatingAppPassword] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -844,8 +850,24 @@ function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync 
             <DownloadIcon />
             {t('settings.calendar.phoneDownload')}
           </Button>
+          {appPasswords?.appPasswords === true && (
+            <Button type="button" variant="outline" onClick={() => setCreatingAppPassword(true)}>
+              <KeyRoundIcon />
+              {t('settings.calendar.createAppPassword')}
+            </Button>
+          )}
         </div>
       </div>
+      {appPasswords?.appPasswords === true && (
+        <CreateAppPasswordDialog
+          open={creatingAppPassword}
+          onOpenChange={setCreatingAppPassword}
+          accountId={accountId}
+          scope="calendar"
+          taken={appPasswords.items.map((item) => item.name)}
+          onCreated={() => setAppPasswordRound((value) => value + 1)}
+        />
+      )}
       <Collapsible>
         <CollapsibleTrigger
           render={
@@ -865,7 +887,9 @@ function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync 
           <CopyRow label={t('settings.calendar.username')} copyLabel={t('settings.calendar.copyUsername')} value={sync.username} />
           <div className="flex min-h-9 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
             <span className="text-sm text-muted-foreground sm:w-24 sm:shrink-0">{t('settings.calendar.password')}</span>
-            <span className="text-sm text-muted-foreground">{t('settings.calendar.mailPassword')}</span>
+            <span className="text-sm text-muted-foreground">
+              {appPasswords?.appPasswords === true ? t('settings.calendar.appPassword') : t('settings.calendar.mailPassword')}
+            </span>
           </div>
           <ol className="flex list-decimal flex-col gap-1 ps-5 pt-2 text-sm">
             <li>{t('settings.calendar.phoneStepApple')}</li>

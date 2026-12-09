@@ -132,6 +132,9 @@ export {
   updateAccountPassword,
   getJunkSettings,
   putJunkSettings,
+  listAppPasswords,
+  createAppPassword,
+  removeAppPassword,
 } from './accounts'
 export {
   listSignatures,
@@ -279,5 +282,7 @@ export {
   stopImport,
   probeImport,
   handoff,
+  listMailboxAppPasswords,
+  removeMailboxAppPassword,
 } from './admin'
 export { getSetup, enterSetupCode, setupServer, setupAdministrator, finishSetup } from './setup'

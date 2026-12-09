@@ -23,6 +23,7 @@ const ACTIONS: Record<string, TranslationKey> = {
   'mailbox.system.off': 'admin.activity.mailbox.systemOff',
   'mailbox.sendKey.add': 'admin.activity.mailbox.sendKeyAdd',
   'mailbox.sendKey.remove': 'admin.activity.mailbox.sendKeyRemove',
+  'mailbox.appPassword.remove': 'admin.activity.mailbox.appPasswordRemove',
   'address.add': 'admin.activity.address.add',
   'address.remove': 'admin.activity.address.remove',
   'alias.add': 'admin.activity.alias.add',

@@ -646,6 +646,50 @@ export interface AccountListItem {
   replySignatureId?: string | null
 }
 
+/** What an app password signs in to: IMAP, submission and ManageSieve; CalDAV; or both. */
+export type AppPasswordScope = 'mail' | 'calendar' | 'both'
+
+/** One of a mailbox's app passwords, without the password itself. */
+export interface AppPassword {
+  id: string
+  /** 1–64 characters, unique per mailbox. */
+  name: string
+  scope: AppPasswordScope
+  createdAt: string
+  /** `null` until first used; updated at most once a minute. */
+  lastUsedAt: string | null
+  /** The client address of the last use, `""` until then. */
+  lastAddress: string
+}
+
+/** `GET /api/v1/accounts/{accountID}/app-passwords`: `appPasswords` is false for a mailbox that can't have them. */
+export interface AppPasswordList {
+  appPasswords: boolean
+  items: AppPassword[]
+}
+
+/** A mail server as a device types it in: `tls` true for TLS from the start, false for STARTTLS. */
+export interface AppPasswordServer {
+  host: string
+  port: number
+  tls: boolean
+}
+
+/** What to type into the device beside the app password. */
+export interface AppPasswordSettings {
+  imap: AppPasswordServer
+  smtp: AppPasswordServer
+  /** `null` when the server has no calendars. */
+  caldav: { url: string } | null
+  username: string
+}
+
+/** `POST /api/v1/accounts/{accountID}/app-passwords`: `password` (`epap_…`) is in this answer only, never again. */
+export interface CreatedAppPassword extends AppPassword {
+  password: string
+  settings: AppPasswordSettings
+}
+
 /** How strict the bundled mail server's junk filter is for one account. */
 export type JunkFilter = 'off' | 'normal' | 'strict'
 

@@ -4,6 +4,7 @@
 import type {
   ActivityPage,
   AdminAlias,
+  AppPassword,
   AdminAppInfo,
   AdminBrand,
   AdminBrandAssignments,
@@ -218,6 +219,17 @@ export async function createSendKey(address: string, name: string, baseUrl: stri
 /** DELETE /api/v1/admin/mailboxes/{address}/send-keys/{id}: the key stops working at once. */
 export async function removeSendKey(address: string, id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/mailboxes/${part(address)}/send-keys/${part(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** GET /api/v1/admin/mailboxes/{address}/app-passwords: oldest first, without the passwords. 409 `not_supported` on another server. */
+export async function listMailboxAppPasswords(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AppPassword[]> {
+  const response = await call(`/mailboxes/${part(address)}/app-passwords`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as AppPassword[]
+}
+
+/** DELETE /api/v1/admin/mailboxes/{address}/app-passwords/{id}: it stops working at once. An administrator never creates one. */
+export async function removeMailboxAppPassword(address: string, id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/mailboxes/${part(address)}/app-passwords/${part(id)}`, { method: 'DELETE' }, baseUrl)
 }
 
 /** POST /api/v1/admin/mailboxes/{address}/disabled. */

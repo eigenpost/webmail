@@ -59,7 +59,8 @@ interface VerifyStepsProps {
   children: (step: VerifiedStep) => ReactNode
 }
 
-function VerifySteps({ action, close, children }: VerifyStepsProps) {
+/** The modal's steps without the modal, for a dialog that asks something before verifying. */
+export function VerifySteps({ action, close, children }: VerifyStepsProps) {
   const [options, setOptions] = useState<VerifyOptions | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [method, setMethod] = useState<VerifyMethod | null>(null)
