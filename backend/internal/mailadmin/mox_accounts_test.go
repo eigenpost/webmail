@@ -185,3 +185,41 @@ func TestMoxChangePasswordKeepsPasswordsOutOfErrors(t *testing.T) {
 		}
 	}
 }
+
+// The administrator makes an app password with its value answered once; a
+// name taken, a scope mox doesn't know and an unknown account are refused,
+// and an upstream mox doesn't know the call.
+func TestMoxAppPasswordAdd(t *testing.T) {
+	fake, m := moxWithDomain(t)
+	ctx := context.Background()
+	const address = "alice@example.org"
+	must(t, "create", m.CreateMailbox(ctx, address, "Alice-password-1"))
+
+	made, err := m.AppPasswordAdd(ctx, address, "Eigenpost import", "mail")
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if made.ID == 0 || !strings.HasPrefix(made.Value, "epap_") {
+		t.Fatalf("add: id %d, value with the prefix %v", made.ID, strings.HasPrefix(made.Value, "epap_"))
+	}
+	list, err := m.AppPasswords(ctx, address)
+	if err != nil || len(list) != 1 || list[0].ID != made.ID || list[0].Name != "Eigenpost import" || list[0].Scope != "mail" {
+		t.Fatalf("list after the add: %+v, %v", list, err)
+	}
+	if _, err := m.AppPasswordAdd(ctx, address, "Eigenpost import", "mail"); err == nil {
+		t.Error("a name taken was accepted")
+	}
+	var rejected *mailadmin.ErrRejected
+	if _, err := m.AppPasswordAdd(ctx, address, "Other", "everything"); !errors.As(err, &rejected) {
+		t.Errorf("an unknown scope: %v", err)
+	}
+	if _, err := m.AppPasswordAdd(ctx, "nobody@example.org", "Other", "mail"); !errors.Is(err, mailadmin.ErrNotFound) {
+		t.Errorf("an unknown account: %v", err)
+	}
+	must(t, "remove", m.RemoveAppPassword(ctx, address, made.ID))
+
+	fake.SetUpstream(true)
+	if _, err := m.AppPasswordAdd(ctx, address, "Eigenpost import", "mail"); !errors.Is(err, mailadmin.ErrNotSupported) {
+		t.Errorf("on an upstream mox: %v", err)
+	}
+}

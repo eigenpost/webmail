@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,12 +102,26 @@ func (r *run) mailbox(ctx context.Context) error {
 	r.p.Folders = len(folders)
 	r.report()
 
-	password, kind, earlier, err := r.im.password(ctx, r.req.Domain, r.address)
+	password, kind, earlier, account, err := r.im.password(ctx, r.req.Domain, r.address)
 	if err != nil {
 		return err
 	}
 	r.p.Password = kind
 	r.report()
+	// The mailbox keeps the password it was given, which is the person's;
+	// the import signs in with an app password of its own where the server
+	// makes them, since a domain that requires a second factor refuses the
+	// mailbox's password on IMAP and ManageSieve.
+	value, remove, ok, err := r.im.appPassword(ctx, account, log)
+	if err != nil {
+		return err
+	}
+	if ok {
+		defer remove()
+		// A refusal then says nothing about the password someone may have
+		// changed.
+		password, earlier = value, false
+	}
 	r.target = &target{im: r.im, address: r.address, password: password, earlier: earlier, log: log}
 	defer r.target.close()
 
@@ -351,14 +366,13 @@ func (r *run) contacts(ctx context.Context) error {
 // password readies the mailbox on the bundled server and returns the
 // password to sign in to it with, as the contract's table says: Eigenpost's
 // held one, else the one an earlier import gave it (earlier), else a new one
-// on a mailbox created now.
-func (im *Importer) password(ctx context.Context, domain, address string) (password, kind string, earlier bool, err error) {
+// on a mailbox created now. account is the mailbox's account name there.
+func (im *Importer) password(ctx context.Context, domain, address string) (password, kind string, earlier bool, account string, err error) {
 	localparts, _, err := im.Bundled.DomainLocalparts(ctx, domain)
 	if err != nil {
-		return "", "", false, bundledErr(ctx, err)
+		return "", "", false, "", bundledErr(ctx, err)
 	}
 	localPart, _, _ := strings.Cut(address, "@")
-	account := ""
 	for lp, name := range localparts {
 		if strings.EqualFold(lp, localPart) {
 			account = name
@@ -366,7 +380,7 @@ func (im *Importer) password(ctx context.Context, domain, address string) (passw
 	}
 	held, ok, err := im.Store.HeldPassword(ctx, address)
 	if err != nil {
-		return "", "", false, fail(ErrInternal, err)
+		return "", "", false, "", fail(ErrInternal, err)
 	}
 	if ok {
 		if account == "" {
@@ -377,34 +391,86 @@ func (im *Importer) password(ctx context.Context, domain, address string) (passw
 		var rejected *mailadmin.ErrRejected
 		switch {
 		case err == nil:
-			return held, PasswordKept, false, nil
+			if account == "" {
+				// CreateMailbox names the account after the address.
+				account = address
+			}
+			return held, PasswordKept, false, account, nil
 		case errors.As(err, &rejected):
 			// The bundled server won't take it (too short for it, say): the
 			// mailbox is given its own, as if Eigenpost held none.
 			im.logger().Info("import: the bundled server refused the held password", "mailbox", address)
 		default:
-			return "", "", false, bundledErr(ctx, err)
+			return "", "", false, "", bundledErr(ctx, err)
 		}
 	}
 	if account != "" {
 		earlierPassword, ok, err := im.Store.ImportPassword(ctx, address)
 		if err != nil {
-			return "", "", false, fail(ErrInternal, err)
+			return "", "", false, "", fail(ErrInternal, err)
 		}
 		if !ok {
-			return "", "", false, fail(ErrNoPassword, errors.New("the mailbox is there and Eigenpost holds no password for it"))
+			return "", "", false, "", fail(ErrNoPassword, errors.New("the mailbox is there and Eigenpost holds no password for it"))
 		}
-		return earlierPassword, PasswordReset, true, nil
+		return earlierPassword, PasswordReset, true, account, nil
 	}
 	// Kept before the mailbox exists, so a run stopped in between still knows it.
 	password = rand.Text()
 	if err := im.Store.SaveImportPassword(ctx, address, password); err != nil {
-		return "", "", false, fail(ErrInternal, err)
+		return "", "", false, "", fail(ErrInternal, err)
 	}
 	if err := im.Bundled.CreateMailbox(ctx, address, password); err != nil {
-		return "", "", false, bundledErr(ctx, err)
+		return "", "", false, "", bundledErr(ctx, err)
 	}
-	return password, PasswordReset, false, nil
+	return password, PasswordReset, false, address, nil
+}
+
+// importAppPasswordName is the name of the app password an import signs in to
+// the bundled mailbox with, for the time of its run.
+const importAppPasswordName = "Eigenpost import"
+
+// appPasswordRemoveLimit bounds removing the import's app password once the
+// run has ended, however it ended.
+const appPasswordRemoveLimit = 15 * time.Second
+
+// appPassword makes the import's app password for account on the bundled
+// server, limited to mail, after removing one a run stopped before it could.
+// ok is false on a server that makes none, where the mailbox's password signs
+// in as before. remove takes it away again and only logs a failure: the next
+// run removes what is left. The value is never logged.
+func (im *Importer) appPassword(ctx context.Context, account string, log *slog.Logger) (value string, remove func(), ok bool, err error) {
+	existing, err := im.Bundled.AppPasswords(ctx, account)
+	if errors.Is(err, mailadmin.ErrNotSupported) {
+		return "", nil, false, nil
+	}
+	if err != nil {
+		return "", nil, false, bundledErr(ctx, err)
+	}
+	for _, p := range existing {
+		if p.Name != importAppPasswordName {
+			continue
+		}
+		if err := im.Bundled.RemoveAppPassword(ctx, account, p.ID); err != nil && !errors.Is(err, mailadmin.ErrNotFound) {
+			return "", nil, false, bundledErr(ctx, err)
+		}
+		log.Info("import: removed the app password an earlier run left")
+	}
+	made, err := im.Bundled.AppPasswordAdd(ctx, account, importAppPasswordName, "mail")
+	if errors.Is(err, mailadmin.ErrNotSupported) {
+		// Listed but not made by the administrator: a mox from before.
+		return "", nil, false, nil
+	}
+	if err != nil {
+		return "", nil, false, bundledErr(ctx, err)
+	}
+	remove = func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), appPasswordRemoveLimit)
+		defer cancel()
+		if err := im.Bundled.RemoveAppPassword(ctx, account, made.ID); err != nil && !errors.Is(err, mailadmin.ErrNotFound) {
+			log.Warn("import: removing the import's app password failed; the next run removes it", "error", err)
+		}
+	}
+	return made.Value, remove, true, nil
 }
 
 func bundledErr(ctx context.Context, err error) error {

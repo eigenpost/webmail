@@ -400,3 +400,26 @@ func (m *Mox) Factors(ctx context.Context, name string) ([]Factor, error) {
 func (m *Mox) ResetFactors(ctx context.Context, name string) error {
 	return m.call(ctx, "FactorsReset", []any{name}, nil)
 }
+
+// NewAppPassword is an app password just made by the administrator: its value
+// is in this answer only, never again.
+type NewAppPassword struct {
+	ID    int64
+	Value string // never logged
+}
+
+// AppPasswordAdd makes an app password for the account, named passwordName
+// and limited to scope ("mail", "calendar" or "both"), for something of
+// Eigenpost's own that signs in to the mailbox, such as an import.
+// *ErrRejected for a name or scope mox refuses, ErrNotFound for an unknown
+// account, ErrNotSupported on a mox whose administrator can't make them.
+func (m *Mox) AppPasswordAdd(ctx context.Context, name, passwordName, scope string) (NewAppPassword, error) {
+	var answer NewAppPassword
+	if err := m.call(ctx, "AppPasswordAdd", []any{name, passwordName, scope}, &answer); err != nil {
+		return NewAppPassword{}, err
+	}
+	if answer.ID == 0 || answer.Value == "" {
+		return NewAppPassword{}, &ErrUnavailable{Err: errors.New("AppPasswordAdd: an answer without the app password")}
+	}
+	return answer, nil
+}

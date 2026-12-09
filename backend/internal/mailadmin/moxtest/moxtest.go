@@ -58,6 +58,9 @@ type Server struct {
 	checksWaiting int
 	// webserver is the web server configuration, as mox's admin API shows it.
 	webserver json.RawMessage
+	// onAppPasswordAdd, when set, is told each app password the administrator
+	// makes, with its value.
+	onAppPasswordAdd func(accountName, value string)
 	// static is mox.conf as ConfigFiles answers it.
 	static string
 	// refusals are the user errors the next call to each function answers
@@ -588,6 +591,7 @@ var functions = map[string]function{
 	"SendKeyRemove":                 {2, (*Server).sendKeyRemove},
 	"AppPasswords":                  {1, (*Server).appPasswordList},
 	"AppPasswordRemove":             {2, (*Server).appPasswordRemove},
+	"AppPasswordAdd":                {3, (*Server).appPasswordAdd},
 	"Factors":                       {1, (*Server).factorList},
 	"FactorsReset":                  {1, (*Server).factorsReset},
 	"DomainSecondFactorSave":        {2, (*Server).domainSecondFactorSave},
@@ -596,7 +600,7 @@ var functions = map[string]function{
 // forkOnly are the calls SetUpstream makes unknown.
 var forkOnly = map[string]bool{
 	"AccountSystemSave": true, "SendKeyCreate": true, "SendKeys": true, "SendKeyRemove": true,
-	"AppPasswords": true, "AppPasswordRemove": true,
+	"AppPasswords": true, "AppPasswordRemove": true, "AppPasswordAdd": true,
 	"Factors": true, "FactorsReset": true, "DomainSecondFactorSave": true,
 }
 
@@ -681,6 +685,54 @@ func (s *Server) appPasswordList(p params) (any, *refusal) {
 	out := slices.Clone(a.appPasswords)
 	slices.SortFunc(out, func(x, y AppPassword) int { return strings.Compare(x.Name, y.Name) })
 	return out, nil
+}
+
+// OnAppPasswordAdd has fn told each app password the administrator makes,
+// with its value, while the call is answered: a test makes a fake mail server
+// take it.
+func (s *Server) OnAppPasswordAdd(fn func(accountName, value string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onAppPasswordAdd = fn
+}
+
+// AppPasswordNames returns the names of the account's app passwords.
+func (s *Server) AppPasswordNames(accountName string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.accounts[accountName]
+	if a == nil {
+		return nil
+	}
+	names := make([]string, 0, len(a.appPasswords))
+	for _, p := range a.appPasswords {
+		names = append(names, p.Name)
+	}
+	return names
+}
+
+// appPasswordAdd makes an app password as the fork's admin API does: a name
+// unique in the account and a scope, answered with its value once.
+func (s *Server) appPasswordAdd(p params) (any, *refusal) {
+	name, scope := strings.TrimSpace(p.str(1)), p.str(2)
+	a := s.accounts[p.str(0)]
+	switch {
+	case a == nil:
+		return nil, noSuchAccount()
+	case name == "":
+		return nil, userError("app password name required")
+	case scope != "mail" && scope != "calendar" && scope != "both":
+		return nil, userError("scope must be mail, calendar or both")
+	case slices.ContainsFunc(a.appPasswords, func(k AppPassword) bool { return k.Name == name }):
+		return nil, userError("app password with this name already present")
+	}
+	s.lastAppPassword++
+	a.appPasswords = append(a.appPasswords, AppPassword{ID: s.lastAppPassword, Name: name, Scope: scope, Created: time.Now().UTC()})
+	value := "epap_" + rand.Text()
+	if s.onAppPasswordAdd != nil {
+		s.onAppPasswordAdd(p.str(0), value)
+	}
+	return map[string]any{"ID": s.lastAppPassword, "Value": value}, nil
 }
 
 func (s *Server) appPasswordRemove(p params) (any, *refusal) {

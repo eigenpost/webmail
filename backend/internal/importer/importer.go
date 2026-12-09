@@ -269,6 +269,11 @@ type Bundled interface {
 	DomainLocalparts(ctx context.Context, domain string) (map[string]string, map[string]mailadmin.MoxAlias, error)
 	CreateMailbox(ctx context.Context, address, password string) error
 	SetPassword(ctx context.Context, name, password string) error
+	// The import's own app password, for the time of a run. Each answers
+	// mailadmin.ErrNotSupported on a server without them.
+	AppPasswords(ctx context.Context, name string) ([]mailadmin.AppPassword, error)
+	AppPasswordAdd(ctx context.Context, name, passwordName, scope string) (mailadmin.NewAppPassword, error)
+	RemoveAppPassword(ctx context.Context, name string, id int64) error
 }
 
 // Store keeps what an import records between runs.

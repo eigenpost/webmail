@@ -194,7 +194,7 @@ func TestMailbox_CopiesFilters(t *testing.T) {
 	if got == nil || got.scripts["filters"] != filtersScript || got.scripts["vacation"] != vacationScript || got.active != "vacation" {
 		t.Fatalf("at the bundled server: %+v", got)
 	}
-	// The source as for IMAP, the bundled server with the mailbox's own password there.
+	// The source as for IMAP, the bundled server with the import's app password.
 	for _, cfg := range fs.logins {
 		switch key(cfg) {
 		case sourceSieve:
@@ -202,7 +202,7 @@ func TestMailbox_CopiesFilters(t *testing.T) {
 				t.Errorf("source sign-in = %s %v", cfg.Username, cfg.TLSMode)
 			}
 		case targetSieve:
-			if cfg.Username != alice || cfg.Secret != f.store.passwords[alice] || cfg.Secret == "" {
+			if cfg.Username != alice || cfg.Secret == "" || !slices.Contains(f.madeValues(), cfg.Secret) {
 				t.Errorf("bundled sign-in = %s", cfg.Username)
 			}
 		default:
