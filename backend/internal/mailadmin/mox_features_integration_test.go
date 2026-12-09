@@ -42,7 +42,14 @@ func newMoxMailbox(t *testing.T, m *mailadmin.Mox) moxMailbox {
 	t.Cleanup(func() {
 		// mox removes a domain only once no address in it remains, and the
 		// account that receives its reports only after the domain.
-		if err := m.AddressRemove(ctx, mb.address); err != nil {
+		// A message the test sent may still wait in mox's queue for delivery, and
+		// mox keeps an address with queued mail: wait for it to be delivered.
+		err := m.AddressRemove(ctx, mb.address)
+		for deadline := time.Now().Add(time.Minute); err != nil && strings.Contains(err.Error(), "queue contains message") && time.Now().Before(deadline); {
+			time.Sleep(time.Second)
+			err = m.AddressRemove(ctx, mb.address)
+		}
+		if err != nil {
 			t.Errorf("remove address: %v", err)
 		}
 		if err := m.DomainRemove(ctx, mb.domain); err != nil {

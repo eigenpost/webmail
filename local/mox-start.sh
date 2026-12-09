@@ -174,19 +174,21 @@ awk -v T="$T" -v new="$CONF/internal.new" '
 mv "$CONF/mox.conf.new" "$CONF/mox.conf"
 rm "$CONF/internal.new"
 
-# The webmail's client at the identity service, for token sign-in, app passwords and second factors. A
-# throwaway for this pretend internet only: its secret is in local/local.sh.
-if ! grep -q "^Identity:" "$CONF/mox.conf"; then
-	cat >>"$CONF/mox.conf" <<EOF
+# The webmail's client at the identity service, for token sign-in, app passwords and second factors, written
+# afresh at each start. Its origins are the addresses the browser opens through the machine's web server
+# (CONTRIBUTING.md), for passkeys. A throwaway for this pretend internet only: its secret is in local/local.sh.
+awk '/^Identity:/{skip=1; next} skip && /^[^\t]/{skip=0} !skip' "$CONF/mox.conf" >"$CONF/mox.conf.new"
+mv "$CONF/mox.conf.new" "$CONF/mox.conf"
+cat >>"$CONF/mox.conf" <<EOF
 Identity:
 ${T}Clients:
 ${T}${T}eigenpost-webmail:
 ${T}${T}${T}Name: Eigenpost webmail
 ${T}${T}${T}SecretHash: \$2a\$10\$8bmU4DKdimA1s7Uuu8VJiuX6CKu72s1z9munMT8fIvfGU5EEAlFYK
 ${T}${T}${T}Origins:
-${T}${T}${T}${T}- http://localhost:8080
+${T}${T}${T}${T}- https://mail.example.test
+${T}${T}${T}${T}- https://admin.example.test
 EOF
-fi
 
 # mox runs as its own user and rewrites domains.conf when the dashboard changes it.
 chown -R "$MOX_UID" /mox/state
