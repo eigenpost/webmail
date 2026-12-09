@@ -39,6 +39,8 @@ export function SecondFactorsSection({ list, onChanged }: { list: FactorList; on
   // The one being removed stays named while its dialog animates closed.
   const [removing, setRemoving] = useState<Factor | null>(null)
   const passkeyReason = passkeysAvailable() ? offlineReason : t('auth.passkey.unsupported')
+  // The mail server refuses to remove the only factor where one is required; say so before asking for a code.
+  const lastRequired = list.required && list.factors.length === 1 ? t('settings.factors.lastFactor') : undefined
   // With none yet, adding the first one is turning the second factor on.
   const addAction: VerifyAction = list.factors.length === 0 ? 'two_factor_on' : 'two_factor_manage'
   const close = (open: boolean) => {
@@ -60,7 +62,7 @@ export function SecondFactorsSection({ list, onChanged }: { list: FactorList; on
           <FactorRow
             key={factor.id}
             factor={factor}
-            offlineReason={offlineReason}
+            removeReason={lastRequired ?? offlineReason}
             onRemove={() => {
               setRemoving(factor)
               setDialog({ kind: 'remove', factor })
@@ -118,7 +120,7 @@ export function SecondFactorsSection({ list, onChanged }: { list: FactorList; on
   )
 }
 
-function FactorRow({ factor, offlineReason, onRemove }: { factor: Factor; offlineReason: string | undefined; onRemove: () => void }) {
+function FactorRow({ factor, removeReason, onRemove }: { factor: Factor; removeReason: string | undefined; onRemove: () => void }) {
   const t = useT()
   const clock = useClock()
   return (
@@ -143,7 +145,7 @@ function FactorRow({ factor, offlineReason, onRemove }: { factor: Factor; offlin
         </span>
       </div>
       <div className="shrink-0">
-        <UnavailableIf reason={offlineReason}>
+        <UnavailableIf reason={removeReason}>
           <Button
             type="button"
             variant="outline"
