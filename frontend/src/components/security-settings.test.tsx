@@ -29,7 +29,6 @@ vi.mock('@/lib/api', async () => {
     enrollTwoFactor: vi.fn(),
     getPasswordStatus: vi.fn(),
     getRecoveryAddress: vi.fn(),
-    listMySignIns: vi.fn().mockResolvedValue([]),
     // A mailbox elsewhere: Eigenpost's own two-factor row.
     listFactors: vi.fn().mockRejectedValue(new actual.ApiError({ status: 404, code: 'not_supported', message: 'not supported' })),
     listMySessions: vi.fn().mockResolvedValue([]),
