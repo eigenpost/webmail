@@ -8,12 +8,14 @@ import { ForgotPasswordScreen } from '@/components/forgot-password-screen'
 import { LoginForm } from '@eigenpost/session/login-form'
 import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import { ResetPasswordScreen } from '@/components/reset-password-screen'
+import { SetPasswordScreen } from '@/components/set-password-screen'
 import type { SessionContextValue } from '@/context/session-context'
 import { useSession } from '@/hooks/use-session'
 import { useSession as useSharedSession } from '@eigenpost/session/use-session'
 import {
   acceptInvitation,
   ApiError,
+  checkSetPasswordLink,
   confirmRecoveryAddress,
   getAuthOptions,
   getSession,
@@ -21,6 +23,7 @@ import {
   logout,
   requestPasswordReset,
   resetPassword,
+  setPasswordFromLink,
 } from '@/lib/api'
 
 vi.mock('@/hooks/use-session', () => ({ useSession: vi.fn() }))
@@ -31,6 +34,7 @@ vi.mock('@eigenpost/api', async () => {
   return {
     ...actual,
     acceptInvitation: vi.fn(),
+    checkSetPasswordLink: vi.fn(),
     confirmRecoveryAddress: vi.fn(),
     getAuthOptions: vi.fn(),
     getSession: vi.fn(),
@@ -39,6 +43,7 @@ vi.mock('@eigenpost/api', async () => {
     requestPasswordReset: vi.fn(),
     resetPassword: vi.fn(),
     setAccessToken: vi.fn(),
+    setPasswordFromLink: vi.fn(),
   }
 })
 
@@ -186,6 +191,48 @@ describe('Reset password', () => {
     render(<ResetPasswordScreen />)
     await waitFor(() => expect(setUnauthenticated).toHaveBeenCalled())
     expect(logout).toHaveBeenCalled()
+    expect(screen.getByLabelText('New password')).toBeInTheDocument()
+  })
+})
+
+describe('Set password from a link', () => {
+  function submit(password: string) {
+    fill('New password', password)
+    fill('Repeat new password', password)
+    fireEvent.click(screen.getByRole('button', { name: 'Set password' }))
+  }
+
+  it('names the mailbox, sets the password and never signs in', async () => {
+    vi.mocked(checkSetPasswordLink).mockResolvedValue('bob@example.org')
+    vi.mocked(setPasswordFromLink).mockResolvedValue(undefined)
+    openLink('/set-password', 'set-1')
+    render(<SetPasswordScreen />)
+    expect(window.location.hash).toBe('')
+    expect(await screen.findByText('bob@example.org')).toBeInTheDocument()
+    submit('New-pass-1')
+    expect(await screen.findByText('Password set.')).toBeInTheDocument()
+    expect(setPasswordFromLink).toHaveBeenCalledWith('set-1', 'New-pass-1')
+    expect(checkSetPasswordLink).toHaveBeenCalledWith('set-1')
+    expect(login).not.toHaveBeenCalled()
+    expect(setAuthenticated).not.toHaveBeenCalled()
+  })
+
+  it('says when the link no longer works, before asking for a password', async () => {
+    vi.mocked(checkSetPasswordLink).mockRejectedValue(error(410, 'link_invalid'))
+    openLink('/set-password', 'set-2')
+    render(<SetPasswordScreen />)
+    expect(await screen.findByText('This link has expired or was already used.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument()
+  })
+
+  it("shows the server's reason for a refused password, keeping the form", async () => {
+    vi.mocked(checkSetPasswordLink).mockResolvedValue('bob@example.org')
+    vi.mocked(setPasswordFromLink).mockRejectedValue(error(422, 'password_rejected', 'Too short.'))
+    openLink('/set-password', 'set-3')
+    render(<SetPasswordScreen />)
+    await screen.findByText('bob@example.org')
+    submit('short')
+    expect(await screen.findByText('Too short.')).toBeInTheDocument()
     expect(screen.getByLabelText('New password')).toBeInTheDocument()
   })
 })

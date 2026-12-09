@@ -20,6 +20,8 @@ type MailAdminAuth interface {
 	LastAdministratorMailbox(ctx context.Context, adminUserID, address string) (bool, error)
 	CreateInvitation(ctx context.Context, by auth.Inviter, address, recoveryAddress string) (auth.Invitation, error)
 	ListUsers(ctx context.Context, adminUserID string) ([]auth.UserSummary, error)
+	SendSetPasswordLink(ctx context.Context, adminUserID, mailbox, sendTo string) error
+	SetPasswordLinksAvailable(mailbox string) bool
 }
 
 // MailAdmin is what the dashboard's mail routes act on.
@@ -160,6 +162,11 @@ var mailAdminRoutes = []struct {
 	{"GET /api/v1/admin/mailboxes/{address}", func(h *mailAdminHandlers) adminHandlerFunc { return h.getMailbox }},
 	{"PATCH /api/v1/admin/mailboxes/{address}", func(h *mailAdminHandlers) adminHandlerFunc { return h.setMailboxLimits }},
 	{"GET /api/v1/admin/mailboxes/{address}/sign-ins", func(h *mailAdminHandlers) adminHandlerFunc { return h.mailboxSignIns }},
+	{"POST /api/v1/admin/mailboxes/{address}/set-password-link", func(h *mailAdminHandlers) adminHandlerFunc { return h.sendSetPasswordLink }},
+	{"PUT /api/v1/admin/mailboxes/{address}/system", func(h *mailAdminHandlers) adminHandlerFunc { return h.setMailboxSystem }},
+	{"GET /api/v1/admin/mailboxes/{address}/send-keys", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSendKeys }},
+	{"POST /api/v1/admin/mailboxes/{address}/send-keys", func(h *mailAdminHandlers) adminHandlerFunc { return h.createSendKey }},
+	{"DELETE /api/v1/admin/mailboxes/{address}/send-keys/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeSendKey }},
 	{"GET /api/v1/admin/sign-ins", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSignIns }},
 	{"GET /api/v1/admin/queue", func(h *mailAdminHandlers) adminHandlerFunc { return h.listQueue }},
 	{"POST /api/v1/admin/queue/{id}/retry", func(h *mailAdminHandlers) adminHandlerFunc { return h.retryQueued }},
@@ -269,6 +276,8 @@ func writeMailAdminError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "exists", "message": "That's already there."})
 	case errors.Is(err, mailadmin.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "not found"})
+	case errors.Is(err, mailadmin.ErrNotSupported):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "not_supported", "message": "Needs the Eigenpost build of mox."})
 	case errors.As(err, &rejected):
 		writeMailServerRefusal(w, r, "", err)
 	default:

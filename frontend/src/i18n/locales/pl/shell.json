@@ -182,5 +182,12 @@
   "shell.mailbox.messageNotFound": "Nie znaleziono wiadomości",
   "shell.mailbox.draftNotSaved": "Nie zapisano wersji roboczej",
   "shell.mailbox.serverUnreachable": "Serwer jest nieosiągalny",
-  "shell.mailbox.messageNotLoaded": "Nie wczytano wiadomości"
+  "shell.mailbox.messageNotLoaded": "Nie wczytano wiadomości",
+  "shell.setPassword.title": "Wybierz hasło",
+  "shell.setPassword.checking": "Sprawdzanie linku…",
+  "shell.setPassword.checkFailed": "Nie udało się otworzyć linku.",
+  "shell.setPassword.submit": "Ustaw hasło",
+  "shell.setPassword.done": "Hasło ustawione.",
+  "shell.setPassword.mailServerDown": "Serwer poczty nie odpowiedział. Spróbuj ponownie.",
+  "shell.setPassword.failed": "Nie udało się ustawić hasła. Spróbuj ponownie."
 }

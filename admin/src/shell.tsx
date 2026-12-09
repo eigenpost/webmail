@@ -305,9 +305,9 @@ function useDocumentTitle(section: string) {
 
 function TopBar() {
   const t = useT()
-  const { pathname, search } = useLocation()
+  const { pathname } = useLocation()
   const tail = useTrailTail()
-  const crumbs = trailAt(pathname, search, tail)
+  const crumbs = trailAt(pathname, tail)
   const text = (crumb: (typeof crumbs)[number]) => (typeof crumb.label === 'string' ? t(crumb.label) : crumb.label.text)
   const last = crumbs.at(-1)
   useDocumentTitle(last ? text(last) : t('admin.title'))

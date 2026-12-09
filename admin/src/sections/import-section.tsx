@@ -31,7 +31,7 @@ import { Wizard, WizardActions, WizardDialog, type WizardMarks } from '@/wizard'
 import { EndpointFields } from '@/server-fields'
 import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
 import { adminErrorText, useAdminLoad } from '@/use-admin'
-import { domainPath, useRouteDomain } from '@/domains-state'
+import { mailboxPath, useRouteDomain } from '@/domains-state'
 import { useOfflineReason } from '@/offline'
 import { formatCount } from '@/format'
 import { useT, type TranslationKey } from '@/i18n'
@@ -309,7 +309,7 @@ function JobView({
           ))}
         </DataTable>
       </section>
-      {job.state !== 'running' && job.resetPasswords.length > 0 && <ResetList domain={job.domain} addresses={job.resetPasswords} />}
+      {job.state !== 'running' && job.resetPasswords.length > 0 && <ResetList addresses={job.resetPasswords} />}
     </>
   )
 }
@@ -417,8 +417,8 @@ function FiltersCell({ mailbox }: { mailbox: ImportMailbox }) {
   )
 }
 
-/** The mailboxes given a new password, each linked to its panel on the Mailboxes page. */
-function ResetList({ domain, addresses }: { domain: string; addresses: string[] }) {
+/** The mailboxes given a new password, each linked to its page. */
+function ResetList({ addresses }: { addresses: string[] }) {
   const t = useT()
   return (
     <section className="flex flex-col gap-3" aria-labelledby="import-reset">
@@ -428,7 +428,7 @@ function ResetList({ domain, addresses }: { domain: string; addresses: string[] 
           return (
             <li key={address}>
               <Link
-                to={`${domainPath(domain, 'mailboxes')}?mailbox=${encodeURIComponent(address)}`}
+                to={mailboxPath(address, 'access')}
                 className="flex min-h-10 items-center justify-between gap-3 px-3 py-2 outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
               >
                 <span className="min-w-0 font-medium break-all">{address}</span>

@@ -4,21 +4,30 @@ package mailadmin_test
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"net"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
-	"github.com/emersion/go-imap/v2/imapclient"
+	"github.com/emersion/go-sasl"
+	gosmtp "github.com/emersion/go-smtp"
 
+	"github.com/eigenpost/webmail/backend/internal/imap"
 	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
+	"github.com/eigenpost/webmail/backend/internal/smtp"
 )
 
 // signsIn reports whether mox lets address in over IMAP with password.
 func signsIn(t *testing.T, server *moxtest.Mox, address, password string) bool {
 	t.Helper()
-	c, err := imapclient.DialInsecure(net.JoinHostPort(server.Host, strconv.Itoa(server.IMAPPort)), nil)
+	c, err := server.DialIMAP()
 	if err != nil {
 		t.Fatalf("dial IMAP: %v", err)
 	}
@@ -195,5 +204,208 @@ func TestMoxWrongPassword_Real(t *testing.T) {
 	_, err = m.Domains(context.Background())
 	if !errors.Is(err, mailadmin.ErrForbidden) {
 		t.Errorf("wrong password: %v", err)
+	}
+}
+
+// A system mailbox made through the client refuses its own password over
+// IMAP, as does setting a password through the set-password path; turned off
+// again, the password it kept signs in.
+func TestMoxSystemMailbox_Real(t *testing.T) {
+	server, m := realMox(t)
+	ctx := context.Background()
+	mb := newMoxMailbox(t, m)
+
+	must(t, "system on", m.SetSystem(ctx, mb.account, true))
+	t.Cleanup(func() {
+		if err := m.SetSystem(context.Background(), mb.account, false); err != nil {
+			t.Errorf("system off: %v", err)
+		}
+	})
+	account, err := m.Account(ctx, mb.account)
+	must(t, "account", err)
+	if !account.System {
+		t.Errorf("account = %+v, want a system mailbox", account)
+	}
+	if signsIn(t, server, mb.address, mb.password) {
+		t.Error("a system mailbox signs in with its password")
+	}
+	if err := m.SetMailboxPassword(ctx, mb.address, "Postmaster-password-2"); !errors.Is(err, mailadmin.ErrSystemMailbox) {
+		t.Errorf("a password for a system mailbox: %v", err)
+	}
+
+	must(t, "system off", m.SetSystem(ctx, mb.account, false))
+	if !signsIn(t, server, mb.address, mb.password) {
+		t.Error("the mailbox doesn't sign in once it is no longer a system mailbox")
+	}
+}
+
+// A send key made through the client sends through submission the way the
+// webmail sends its own mail, for a system mailbox too; it never opens IMAP,
+// and once removed submission refuses it.
+func TestMoxSendKey_Real(t *testing.T) {
+	server, m := realMox(t)
+	ctx := context.Background()
+	mb := newMoxMailbox(t, m)
+	must(t, "system on", m.SetSystem(ctx, mb.account, true))
+	t.Cleanup(func() {
+		if err := m.SetSystem(context.Background(), mb.account, false); err != nil {
+			t.Errorf("system off: %v", err)
+		}
+	})
+
+	key, info, err := m.CreateSendKey(ctx, mb.account, "tests")
+	must(t, "create send key", err)
+	if !strings.HasPrefix(key, "epsk_") || info.Name != "tests" || info.ID == 0 {
+		t.Fatalf("send key %q, %+v", key[:min(len(key), 5)], info)
+	}
+	send := func(secret string) error {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		_, err := (&smtp.Client{}).Send(ctx, smtp.SMTPConfig{
+			AccountID: "integration-send-key", Host: server.Host, Port: moxtest.SubmissionPort, TLSMode: imap.TLSModeStartTLS,
+			Username: mb.address, Secret: secret,
+		}, smtp.OutgoingMessage{From: mb.address, To: []string{mb.address}, Subject: "Sent with a send key", TextBody: "Hello."})
+		return err
+	}
+	if err := send(key); err != nil {
+		t.Fatalf("send with the key: %v", err)
+	}
+	if err := send(mb.password); err == nil {
+		t.Error("a system mailbox sent with its password")
+	}
+	keys, err := m.SendKeys(ctx, mb.account)
+	must(t, "send keys", err)
+	if len(keys) != 1 || keys[0].ID != info.ID || keys[0].LastUsed.IsZero() {
+		t.Errorf("send keys = %+v, want the one key, used", keys)
+	}
+	if signsIn(t, server, mb.address, key) {
+		t.Error("the send key signs in over IMAP")
+	}
+
+	must(t, "remove send key", m.RemoveSendKey(ctx, mb.account, info.ID))
+	if err := send(key); err == nil {
+		t.Error("a removed send key still sends")
+	}
+}
+
+// The set-password path the webmail's links use sets a password that signs in
+// over IMAP at once, in place of the old one.
+func TestMoxSetMailboxPassword_Real(t *testing.T) {
+	server, m := realMox(t)
+	mb := newMoxMailbox(t, m)
+	const chosen = "Postmaster-chosen-2"
+	must(t, "set mailbox password", m.SetMailboxPassword(context.Background(), mb.address, chosen))
+	if !signsIn(t, server, mb.address, chosen) {
+		t.Error("the chosen password doesn't sign in")
+	}
+	if signsIn(t, server, mb.address, mb.password) {
+		t.Error("the old password still signs in")
+	}
+}
+
+// cramMD5 is a CRAM-MD5 client (RFC 2195), which go-sasl no longer has, to
+// show the server turns the mechanism away.
+type cramMD5 struct{ username, password string }
+
+func (c cramMD5) Start() (string, []byte, error) { return "CRAM-MD5", nil, nil }
+
+func (c cramMD5) Next(challenge []byte) ([]byte, error) {
+	mac := hmac.New(md5.New, []byte(c.password))
+	mac.Write(challenge)
+	return []byte(c.username + " " + hex.EncodeToString(mac.Sum(nil))), nil
+}
+
+// Neither submission (after STARTTLS) nor IMAP offers CRAM-MD5, and asking
+// for it with the right password fails on both.
+func TestMoxNoCRAMMD5_Real(t *testing.T) {
+	server, m := realMox(t)
+	mb := newMoxMailbox(t, m)
+	cram := cramMD5{username: mb.address, password: mb.password}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	sub, err := server.DialSubmission(ctx)
+	if err != nil {
+		t.Fatalf("dial submission: %v", err)
+	}
+	defer func() {
+		if err := sub.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			t.Errorf("close submission: %v", err)
+		}
+	}()
+	ok, mechanisms := sub.Extension("AUTH")
+	if !ok || !slices.Contains(strings.Fields(mechanisms), "PLAIN") || sub.SupportsAuth("CRAM-MD5") {
+		t.Errorf("submission AUTH %q, want PLAIN and no CRAM-MD5", mechanisms)
+	}
+	if err := sub.Auth(cram); err == nil {
+		t.Error("submission took CRAM-MD5")
+	}
+
+	c, err := server.DialIMAP()
+	if err != nil {
+		t.Fatalf("dial IMAP: %v", err)
+	}
+	defer func() {
+		if err := c.Close(); err != nil {
+			t.Errorf("close IMAP: %v", err)
+		}
+	}()
+	caps, err := c.Capability().Wait()
+	must(t, "capability", err)
+	for capability := range caps {
+		if strings.EqualFold(string(capability), "AUTH=CRAM-MD5") {
+			t.Errorf("IMAP offers %s", capability)
+		}
+	}
+	if err := c.Authenticate(cram); err == nil {
+		t.Error("IMAP took CRAM-MD5")
+	}
+}
+
+// The test mox takes a password only over TLS, as the webmail is configured to
+// reach it: the webmail's IMAP session signs in with STARTTLS and is refused
+// without, and a plain connection to submission is offered no way to sign in.
+func TestMoxRequiresTLS_Real(t *testing.T) {
+	server, m := realMox(t)
+	mb := newMoxMailbox(t, m)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	connect := func(mode imap.TLSMode) error {
+		s := &imap.Session{}
+		err := s.Connect(ctx, imap.SessionConfig{AccountID: "integration-tls", Host: server.Host, Port: server.IMAPPort, TLSMode: mode, Username: mb.address, Secret: mb.password})
+		if err != nil {
+			return err
+		}
+		return s.Close(ctx)
+	}
+	if err := connect(imap.TLSModeStartTLS); err != nil {
+		t.Fatalf("IMAP with STARTTLS: %v", err)
+	}
+	if err := connect(imap.TLSModeNone); err == nil {
+		t.Error("IMAP took the password without TLS")
+	}
+
+	// Plain on purpose: the one connection here that must not get anywhere.
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(server.Host, strconv.Itoa(moxtest.SubmissionPort)))
+	if err != nil {
+		t.Fatalf("dial submission: %v", err)
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		if err := conn.SetDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plain := gosmtp.NewClient(conn)
+	defer func() {
+		if err := plain.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			t.Errorf("close submission: %v", err)
+		}
+	}()
+	if plain.SupportsAuth("PLAIN") {
+		t.Error("submission offers PLAIN without TLS")
+	}
+	if err := plain.Auth(sasl.NewPlainClient("", mb.address, mb.password)); err == nil {
+		t.Error("submission took the password without TLS")
 	}
 }

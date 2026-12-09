@@ -398,6 +398,29 @@ type Service interface {
 	// that all worked. ErrLinkInvalid, ErrAddressTaken, *mailadmin.ErrRejected,
 	// ErrMailAdminKeyTooPowerful, the errors of Login, or the mail server's.
 	AcceptInvitation(ctx context.Context, token, password string, clientIP netip.Addr) (LoginResult, error)
+
+	// SendSetPasswordLink mails sendTo a link to choose the password of
+	// mailbox on the bundled server, replacing the mailbox's open one. Only an
+	// administrator may (ErrNotAdministrator); ErrSystemMailOff without system
+	// mail or a bundled server for the mailbox; ErrInvalidAddress for a
+	// malformed sendTo or the mailbox itself. The caller checks that the
+	// mailbox exists, isn't a system mailbox, and that sendTo isn't another of
+	// its addresses.
+	SendSetPasswordLink(ctx context.Context, adminUserID, mailbox, sendTo string) error
+	// SetPasswordLinksAvailable reports whether a set-password link could be
+	// sent for mailbox: there is system mail, and the mailbox's domain is on
+	// the bundled server. Whether the mailbox is a system one is the caller's.
+	SetPasswordLinksAvailable(mailbox string) bool
+	// SetPasswordLinkAddress returns the mailbox a set-password link is for,
+	// without using the link: ErrLinkInvalid, or *ErrTooManyAttempts past the
+	// per-client sign-in limit, which counts every request.
+	SetPasswordLinkAddress(ctx context.Context, token string, clientIP netip.Addr) (string, error)
+	// SetPasswordFromLink sets the mailbox's password from a set-password
+	// link, then ends the sessions and assistant connections of everyone
+	// holding it. It never signs anyone in and keeps no copy of the password.
+	// ErrLinkInvalid, *mailadmin.ErrRejected, *mailadmin.ErrUnavailable (the
+	// link stays valid), or *ErrTooManyAttempts as SetPasswordLinkAddress.
+	SetPasswordFromLink(ctx context.Context, req SetPassword) error
 }
 
 // imapConnectFunc abstracts internal/imap.Session.Connect for test

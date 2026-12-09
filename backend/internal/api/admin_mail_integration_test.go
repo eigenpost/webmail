@@ -6,15 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/emersion/go-imap/v2/imapclient"
 
 	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
@@ -33,7 +30,7 @@ func TestMailAdmin_Integration(t *testing.T) {
 	f.handler = NewMailAdminHandlers(MailAdmin{Auth: f.auth, Server: server, Background: t.Context()})
 	signsIn := func(address, password string) bool {
 		t.Helper()
-		c, err := imapclient.DialInsecure(net.JoinHostPort(live.Host, strconv.Itoa(live.IMAPPort)), nil)
+		c, err := live.DialIMAP()
 		if err != nil {
 			t.Fatalf("dial IMAP: %v", err)
 		}
@@ -104,7 +101,7 @@ func sendThroughMox(t *testing.T, live *moxtest.Mox, from, password, to string) 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	endpoint := "http://" + net.JoinHostPort(live.Host, "1080") + "/webapi/v0/Send"
+	endpoint := live.URL("/webapi/v0/Send")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(url.Values{"request": {string(request)}}.Encode()))
 	if err != nil {
 		t.Fatal(err)

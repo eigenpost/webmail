@@ -10,11 +10,15 @@ import (
 	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
-// mailboxDetail is a mailbox with its storage and limits.
-func mailboxDetail(a mailadmin.MoxAccount) map[string]any {
+// mailboxDetail is a mailbox with its storage and limits, and whether a
+// set-password link can be sent for it: a system mailbox has no password to
+// set, and without system mail nothing can be sent.
+func (h *mailAdminHandlers) mailboxDetail(a mailadmin.MoxAccount) map[string]any {
 	m := toMailbox(a)
+	links := !m.System && m.Address != "" && h.Auth.SetPasswordLinksAvailable(m.Address)
 	return map[string]any{
-		"address": m.Address, "addresses": m.Addresses, "disabled": m.Disabled, "name": a.FullName,
+		"address": m.Address, "addresses": m.Addresses, "disabled": m.Disabled, "system": m.System,
+		"setPasswordLinks": links, "name": a.FullName,
 		"storageUsed": a.StorageUsed, "storageLimit": a.Limits.Storage,
 		"sendLimit": a.Limits.Send, "newRecipientLimit": a.Limits.NewRecipients,
 	}
@@ -31,7 +35,7 @@ func (h *mailAdminHandlers) getMailbox(w http.ResponseWriter, r *http.Request, _
 		writeMailAdminError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, mailboxDetail(a))
+	writeJSON(w, http.StatusOK, h.mailboxDetail(a))
 }
 
 // setMailboxLimits changes the limits the body names; the others stay.
@@ -89,7 +93,7 @@ func (h *mailAdminHandlers) setMailboxLimits(w http.ResponseWriter, r *http.Requ
 		writeMailAdminError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, mailboxDetail(updated))
+	writeJSON(w, http.StatusOK, h.mailboxDetail(updated))
 }
 
 const (

@@ -19,6 +19,15 @@ var ErrForbidden = errors.New("mailadmin: not allowed for this credential")
 // ErrNotFound means the domain, account, address or alias named isn't there.
 var ErrNotFound = errors.New("mailadmin: not found")
 
+// ErrNotSupported means the server doesn't know the call: an upstream mox
+// asked for what only Eigenpost's build of it does, such as system mailboxes
+// and send keys.
+var ErrNotSupported = errors.New("mailadmin: not supported by this mail server")
+
+// ErrSystemMailbox means the mailbox is a system mailbox: it signs in only
+// with send keys, so a password set for it would be one nobody can use.
+var ErrSystemMailbox = errors.New("mailadmin: system mailbox")
+
 // ErrRejected means the server refused the new password, or another change it
 // judged wrong. Reason is the server's own explanation, meant for the person
 // who asked for it.

@@ -160,13 +160,16 @@ func runImport(t *testing.T, src integrationSource) {
 	}
 
 	store := &Postgres{Pool: pool, Keyring: secretstest.Keyring(t)}
-	im := &Importer{Store: store, Bundled: admin, Target: Endpoint{Host: server.Host, Port: server.IMAPPort, TLS: "none"}}
+	// The bundled server is reached as the webmail reaches it, with STARTTLS;
+	// the sources here take a password without TLS on the test network.
+	target := Endpoint{Host: server.Host, Port: server.IMAPPort, TLS: "starttls"}
+	im := &Importer{Store: store, Bundled: admin, Target: target}
 	if port := os.Getenv("EIGENPOST_TEST_MOX_SIEVE_PORT"); port != "" {
 		n, err := strconv.Atoi(port)
 		if err != nil {
 			t.Fatal(err)
 		}
-		im.TargetSieve = &Endpoint{Host: server.Host, Port: n, TLS: "none"}
+		im.TargetSieve = &Endpoint{Host: server.Host, Port: n, TLS: "starttls"}
 	}
 	req, err := Normalize(Request{Source: sourceOf(src.endpoint), Login: src.login, Domain: "example.com", Contacts: src.contacts})
 	if err != nil {
@@ -195,7 +198,7 @@ func runImport(t *testing.T, src integrationSource) {
 	if err != nil || !ok {
 		t.Fatalf("no password kept: %v", err)
 	}
-	counts := folderCounts(t, Endpoint{Host: server.Host, Port: server.IMAPPort, TLS: "none"}, src.address, password)
+	counts := folderCounts(t, target, src.address, password)
 	if counts["INBOX"] != want["INBOX"] || counts["Projects"] != want["Projects"] || want["Projects"] == 0 {
 		t.Errorf("at mox: %v, at the source: %v", counts, want)
 	}
@@ -213,7 +216,7 @@ func runImport(t *testing.T, src integrationSource) {
 	if scripts != nil {
 		scripts.check(t, again, im.TargetSieve, password)
 	}
-	if after := folderCounts(t, Endpoint{Host: server.Host, Port: server.IMAPPort, TLS: "none"}, src.address, password); after["INBOX"] != want["INBOX"] {
+	if after := folderCounts(t, target, src.address, password); after["INBOX"] != want["INBOX"] {
 		t.Errorf("after running again: %v", after)
 	}
 }
@@ -251,7 +254,11 @@ func ensureDomain(t *testing.T, admin *mailadmin.Mox, domain string) {
 
 func dialIMAP(t *testing.T, ep Endpoint, username, password string) *imapclient.Client {
 	t.Helper()
-	c, err := imapclient.DialInsecure(net.JoinHostPort(ep.Host, strconv.Itoa(ep.Port)), nil)
+	dial := imapclient.DialInsecure
+	if ep.TLS == "starttls" {
+		dial = imapclient.DialStartTLS
+	}
+	c, err := dial(net.JoinHostPort(ep.Host, strconv.Itoa(ep.Port)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +391,7 @@ func seedScripts(t *testing.T, src integrationSource, moxHost string) *seededScr
 		if err != nil {
 			t.Fatal(err)
 		}
-		mox, err := client.Extensions(ctx, sieve.SieveConfig{Host: moxHost, Port: n, TLSMode: imapengine.TLSModeNone})
+		mox, err := client.Extensions(ctx, sieve.SieveConfig{Host: moxHost, Port: n, TLSMode: imapengine.TLSModeStartTLS})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -423,7 +430,7 @@ func (s *seededScripts) check(t *testing.T, p MailboxProgress, at *Endpoint, pas
 	}
 	ctx := context.Background()
 	client := &sieve.Client{}
-	cfg := sieve.SieveConfig{Host: at.Host, Port: at.Port, TLSMode: imapengine.TLSModeNone, Username: p.Address, Secret: password}
+	cfg := sieve.SieveConfig{Host: at.Host, Port: at.Port, TLSMode: imapengine.TLSMode(at.TLS), Username: p.Address, Secret: password}
 	list, err := client.ListScripts(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

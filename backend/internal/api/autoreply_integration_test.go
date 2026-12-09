@@ -119,10 +119,10 @@ func moxServer(t *testing.T) sieveServer {
 	if err != nil {
 		t.Fatalf("invalid EIGENPOST_TEST_MOX_SIEVE_PORT %q: %v", sievePort, err)
 	}
-	m := &moxMailbox{host: live.Host, imapPort: live.IMAPPort, user: user, pass: pass}
+	m := &moxMailbox{live: live, user: user, pass: pass}
 	m.session(t)
 	s := sieveServer{
-		cfg:     sieve.SieveConfig{AccountID: "integration-auto-reply-mox", Host: live.Host, Port: port, TLSMode: imap.TLSModeNone, Username: user, Secret: pass},
+		cfg:     sieve.SieveConfig{AccountID: "integration-auto-reply-mox", Host: live.Host, Port: port, TLSMode: imap.TLSModeStartTLS, Username: user, Secret: pass},
 		address: user,
 		// mox's local mode resolves no DNS, so it takes mail only from its own
 		// domain; other local parts there aren't the mailbox's own.
@@ -131,6 +131,8 @@ func moxServer(t *testing.T) sieveServer {
 	}
 	s.deliver = func(t *testing.T, sender, subject, extraHeaders string) {
 		t.Helper()
+		// Plain SMTP on purpose: this is mail arriving as from the internet,
+		// not a connection of the webmail's own.
 		deliver(t, live.Host, smtpPort, false, sender, s.address, subject, extraHeaders)
 	}
 	s.replies = m.repliesTo
@@ -604,8 +606,7 @@ func TestFilters_Integration_FilesAtDelivery(t *testing.T) {
 // moxMailbox reads the test network's mox mailbox over one IMAP connection,
 // since mox limits how often one address may connect.
 type moxMailbox struct {
-	host       string
-	imapPort   int
+	live       *moxtest.Mox
 	user, pass string
 	client     *imapclient.Client
 	// selected is the folder the connection has selected.
@@ -619,7 +620,7 @@ func (m *moxMailbox) session(t *testing.T) *imapclient.Client {
 	if m.client != nil {
 		return m.client
 	}
-	c, err := imapclient.DialInsecure(net.JoinHostPort(m.host, strconv.Itoa(m.imapPort)), nil)
+	c, err := m.live.DialIMAP()
 	if err != nil {
 		t.Fatalf("dial IMAP: %v", err)
 	}

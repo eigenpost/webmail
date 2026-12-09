@@ -175,5 +175,12 @@
   "shell.mailbox.messageNotFound": "Mensagem não encontrada",
   "shell.mailbox.draftNotSaved": "Rascunho não salvo",
   "shell.mailbox.serverUnreachable": "Servidor inacessível",
-  "shell.mailbox.messageNotLoaded": "Mensagem não carregada"
+  "shell.mailbox.messageNotLoaded": "Mensagem não carregada",
+  "shell.setPassword.title": "Escolha uma senha",
+  "shell.setPassword.checking": "Verificando o link…",
+  "shell.setPassword.checkFailed": "Não foi possível abrir o link.",
+  "shell.setPassword.submit": "Definir senha",
+  "shell.setPassword.done": "Senha definida.",
+  "shell.setPassword.mailServerDown": "O servidor de e-mail não respondeu. Tente novamente.",
+  "shell.setPassword.failed": "Não foi possível definir a senha. Tente novamente."
 }

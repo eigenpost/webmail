@@ -114,7 +114,9 @@ func TestLoadDevFile(t *testing.T) {
 	if _, ok := c.ServerFor("example.net"); ok {
 		t.Error("dev: no default, but example.net got a server")
 	}
-	if b, ok := c.Bundled(); !ok || b.AdminURL != "http://mox:1080/admin/" || b.AdminPassword != "moxadmin" {
+	// The dev mox is reached over TLS only, as a real install is.
+	if b, ok := c.Bundled(); !ok || b.AdminURL != "https://mox:1443/admin/" || b.CalendarsURL != "https://mox:1443/dav/cal/" || b.AdminPassword != "moxadmin" ||
+		b.IMAP.TLS != StartTLS || b.SMTP.TLS != StartTLS || b.Sieve == nil || b.Sieve.TLS != StartTLS {
 		t.Errorf("dev: bundled = %+v, %v", b, ok)
 	}
 }

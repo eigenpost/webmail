@@ -9,7 +9,7 @@
  * removes the entry; the server answers that only when the domain is added.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
-import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { Link, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { LoaderCircleIcon, PlusIcon, RefreshCwIcon } from 'lucide-react'
 import {
   addDomain,
@@ -55,6 +55,7 @@ import { useOfflineReason } from '@/offline'
 import { formatCount } from '@/format'
 import { useT } from '@/i18n'
 import { FRAME } from '@/frame'
+import { PageTabs } from '@/sections/page-parts'
 
 type Pending = { kind: 'turnOff' | 'delete'; domain: AdminDomain } | null
 
@@ -373,26 +374,10 @@ export function DomainLayout({ pages }: { pages: readonly Section[] }) {
   }
   return (
     <div className="flex flex-col gap-6">
-      <nav aria-label={t('admin.domains.pagesOf', { domain: name })} className="-mx-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none]">
-        <ul className="flex min-w-max gap-1 px-1">
-          {pages.map((page) => (
-            <li key={page.path}>
-              <NavLink
-                to={domainPath(name, page.path)}
-                className={({ isActive }) =>
-                  cn(
-                    '-mb-px flex min-h-9 items-center gap-1.5 border-b-2 px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
-                    isActive ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-                  )
-                }
-              >
-                <page.icon aria-hidden="true" className="size-4" />
-                {t(page.label)}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <PageTabs
+        label={t('admin.domains.pagesOf', { domain: name })}
+        tabs={pages.map((page) => ({ to: domainPath(name, page.path), label: t(page.label), icon: page.icon }))}
+      />
       {error !== null && <AdminLoadError error={error} fallback="admin.domains.loadFailed" onRetry={reload} />}
       {known === false ? (
         <EmptyLine>

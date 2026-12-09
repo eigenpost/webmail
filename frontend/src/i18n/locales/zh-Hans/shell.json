@@ -161,5 +161,12 @@
   "shell.mailbox.messageNotFound": "未找到邮件",
   "shell.mailbox.draftNotSaved": "草稿未保存",
   "shell.mailbox.serverUnreachable": "无法连接服务器",
-  "shell.mailbox.messageNotLoaded": "邮件未加载"
+  "shell.mailbox.messageNotLoaded": "邮件未加载",
+  "shell.setPassword.title": "选择密码",
+  "shell.setPassword.checking": "正在检查链接…",
+  "shell.setPassword.checkFailed": "无法打开链接。",
+  "shell.setPassword.submit": "设置密码",
+  "shell.setPassword.done": "密码已设置。",
+  "shell.setPassword.mailServerDown": "邮件服务器没有响应。请重试。",
+  "shell.setPassword.failed": "无法设置密码。请重试。"
 }

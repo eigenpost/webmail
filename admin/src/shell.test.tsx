@@ -134,18 +134,17 @@ describe('Admin shell: the command menu', () => {
     await waitFor(() => expect(currentUrl().pathname).toBe('/activity'))
   })
 
-  it('finds a mailbox by its address and opens its detail', async () => {
+  it('finds a mailbox by its address and opens its page', async () => {
     const user = userEvent.setup()
     vi.mocked(listMailboxes).mockImplementation(async (name) =>
-      name === 'example.net' ? [{ address: 'bob@example.net', addresses: [], disabled: false }] : [],
+      name === 'example.net' ? [{ address: 'bob@example.net', addresses: [], disabled: false, system: false }] : [],
     )
     renderApp('/')
     await user.click(await screen.findByRole('button', { name: 'Search pages, domains and mailboxes' }))
     const dialog = await screen.findByRole('dialog', { name: 'Go to' })
     await user.type(within(dialog).getByRole('combobox', { name: 'Search' }), 'bob@')
     await user.click(await within(dialog).findByRole('option', { name: 'bob@example.net' }))
-    await waitFor(() => expect(currentUrl().pathname).toBe('/domains/example.net/mailboxes'))
-    expect(currentUrl().searchParams.get('mailbox')).toBe('bob@example.net')
+    await waitFor(() => expect(currentUrl().pathname).toBe('/domains/example.net/mailboxes/bob%40example.net/addresses'))
   })
 })
 

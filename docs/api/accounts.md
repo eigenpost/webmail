@@ -427,6 +427,28 @@ first attempt asked for it.
 - `409 reset_unavailable`: the stored password is out of date, or the configured credential has administrator power.
   The person must ask their provider.
 
+## Set-password links
+
+An administrator sends one from the admin app to an address outside the mailbox
+([administration.md](administration.md#mailboxes)). The person chooses the mailbox's password; they are not signed
+in, and Eigenpost keeps no copy of it.
+
+`POST /api/v1/auth/set-password` with `{"token": "...", "password": "..."}`, no credentials needed. It works only
+for mailboxes on the bundled mail server.
+
+- `204`: the mail server has the new password. Every Eigenpost session holding that mailbox ends and its assistant
+  connections are revoked, as after a reset; the next sign-in stores the new password.
+- `410 link_invalid`: expired, used, superseded or unknown, all alike; also when the mailbox is gone, its domain
+  has left the bundled server, or it has become a system mailbox since the link was sent.
+- `422 password_rejected`: under 8 characters, or refused by the mail server; `message` is the reason. The link
+  stays valid.
+- `502 imap_unavailable`: the mail server didn't answer. The link stays valid.
+
+The page first shows which mailbox the link is for: `POST /api/v1/auth/set-password/check` with `{"token": "..."}` →
+`200 {"address": "alice@example.org"}` or `410 link_invalid`, without using the link. Both routes count links that
+didn't work against the client, as the other emailed links do (10 in 15 minutes): `429 too_many_attempts` with
+`Retry-After`. A working link costs nothing, however often the person retries.
+
 ## Invitations
 
 An administrator invites a new mailbox; Eigenpost creates it on the mail server and emails a link to the invitee's current
@@ -472,8 +494,9 @@ Operators can also invite from the command line ([server-config.md](server-confi
 
 ## Links in emails
 
-`{webmail}/reset-password#token=...`, `{webmail}/confirm-recovery#token=...`, `{webmail}/invite#token=...`, where
-`{webmail}` is the own address of the person's domain (for an invitation, the invited domain), else the top-level one.
+`{webmail}/reset-password#token=...`, `{webmail}/confirm-recovery#token=...`, `{webmail}/invite#token=...`,
+`{webmail}/set-password#token=...`, where `{webmail}` is the own address of the person's domain (for an invitation,
+the invited domain; for a set-password link, the mailbox's domain), else the top-level one.
 The page reads the token from the fragment, removes it from the address bar, and sends it in the request body.
 
 System mail's sender name, look and language are in [pages-and-branding.md](pages-and-branding.md#system-mail) and

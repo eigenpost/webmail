@@ -24,6 +24,8 @@ import (
 type fakeAuthService struct {
 	PasswordChangedAtValue      *time.Time
 	AcceptInvitationFunc        func(token, password string) (auth.LoginResult, error)
+	SetPasswordLinkAddressFunc  func(token string, clientIP netip.Addr) (string, error)
+	SetPasswordFromLinkFunc     func(req auth.SetPassword) error
 	RecoveryAddressFunc         func(userID string) (auth.RecoveryAddressState, error)
 	ChangeRecoveryAddressFunc   func(userID string, proof auth.TwoFactorProof, address string) error
 	ConfirmRecoveryAddressFunc  func(token string) error
@@ -364,6 +366,28 @@ func (f *fakeAuthService) SetAdministrator(ctx context.Context, adminUserID, tar
 		return f.SetAdministratorFunc(adminUserID, targetUserID, administrator)
 	}
 	panic("fakeAuthService: SetAdministratorFunc not set")
+}
+
+func (f *fakeAuthService) SendSetPasswordLink(ctx context.Context, adminUserID, mailbox, sendTo string) error {
+	panic("fakeAuthService: SendSetPasswordLink not expected")
+}
+
+func (f *fakeAuthService) SetPasswordLinksAvailable(mailbox string) bool {
+	panic("fakeAuthService: SetPasswordLinksAvailable not expected")
+}
+
+func (f *fakeAuthService) SetPasswordLinkAddress(ctx context.Context, token string, clientIP netip.Addr) (string, error) {
+	if f.SetPasswordLinkAddressFunc != nil {
+		return f.SetPasswordLinkAddressFunc(token, clientIP)
+	}
+	panic("fakeAuthService: SetPasswordLinkAddressFunc not set")
+}
+
+func (f *fakeAuthService) SetPasswordFromLink(ctx context.Context, req auth.SetPassword) error {
+	if f.SetPasswordFromLinkFunc != nil {
+		return f.SetPasswordFromLinkFunc(req)
+	}
+	panic("fakeAuthService: SetPasswordFromLinkFunc not set")
 }
 
 var _ auth.Service = (*fakeAuthService)(nil)

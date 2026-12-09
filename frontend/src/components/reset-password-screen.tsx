@@ -5,6 +5,7 @@ import { Button, buttonVariants } from '@eigenpost/ui/components/button'
 import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
+import { NewPasswordFields } from '@/components/new-password-fields'
 import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'
 import { ApiError, logout, resetPassword } from '@/lib/api'
@@ -88,35 +89,13 @@ export function ResetPasswordScreen() {
     <AuthShell title={t('auth.reset.title')}>
       <form className="flex flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
         {error?.field === 'form' && <Notice tone="danger">{error.text}</Notice>}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-next`}>{t('auth.reset.newPassword')}</Label>
-          <Input
-            id={`${id}-next`}
-            type="password"
-            autoComplete="new-password"
-            required
-            value={next}
-            aria-invalid={error?.field === 'next'}
-            aria-describedby={error?.field === 'next' ? `${id}-next-error` : undefined}
-            onChange={(event) => setNext(event.target.value)}
-          />
-          {error?.field === 'next' && (
-            <p id={`${id}-next-error`} role="alert" className="text-sm text-destructive">
-              {error.text}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-repeat`}>{t('auth.reset.repeatPassword')}</Label>
-          <Input
-            id={`${id}-repeat`}
-            type="password"
-            autoComplete="new-password"
-            required
-            value={repeat}
-            onChange={(event) => setRepeat(event.target.value)}
-          />
-        </div>
+        <NewPasswordFields
+          next={next}
+          repeat={repeat}
+          error={error?.field === 'next' ? error.text : null}
+          onNextChange={setNext}
+          onRepeatChange={setRepeat}
+        />
         {needsCode && (
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-code`}>{t('auth.fields.authenticatorCode')}</Label>

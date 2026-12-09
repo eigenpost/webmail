@@ -216,7 +216,8 @@ func TestMailAdminMailboxDetail(t *testing.T) {
 	f.fake.SetUsage("bob@example.org", 5000)
 
 	want := map[string]any{
-		"address": "bob@example.org", "addresses": []any{"hello@example.org"}, "disabled": false, "name": "",
+		"address": "bob@example.org", "addresses": []any{"hello@example.org"}, "disabled": false, "system": false,
+		"setPasswordLinks": true, "name": "",
 		"storageUsed": float64(5000), "storageLimit": float64(0), "sendLimit": float64(0), "newRecipientLimit": float64(0),
 	}
 	if got := f.expect("GET", "/api/v1/admin/mailboxes/bob@example.org", nil, 200, ""); !reflect.DeepEqual(got, want) {

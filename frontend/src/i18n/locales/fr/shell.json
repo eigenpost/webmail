@@ -175,5 +175,12 @@
   "shell.deleteAllDialog.permanent_many": "{{count}} de messages seront supprimés définitivement.",
   "shell.deleteAllDialog.toTrash_many": "{{count}} de messages seront déplacés vers la corbeille.",
   "shell.shortcuts.sendAndArchive": "Envoyer et archiver",
-  "shell.shortcuts.mute": "Mettre en sourdine ou réactiver"
+  "shell.shortcuts.mute": "Mettre en sourdine ou réactiver",
+  "shell.setPassword.title": "Choisir un mot de passe",
+  "shell.setPassword.checking": "Vérification du lien…",
+  "shell.setPassword.checkFailed": "Impossible d’ouvrir le lien.",
+  "shell.setPassword.submit": "Définir le mot de passe",
+  "shell.setPassword.done": "Mot de passe défini.",
+  "shell.setPassword.mailServerDown": "Le serveur de messagerie n’a pas répondu. Réessayez.",
+  "shell.setPassword.failed": "Impossible de définir le mot de passe. Réessayez."
 }

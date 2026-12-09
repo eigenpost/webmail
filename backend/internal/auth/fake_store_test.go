@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -183,6 +185,18 @@ func (f *fakeStore) PendingRecoveryAddress(ctx context.Context, userID string, n
 		}
 	}
 	return "", false, nil
+}
+
+func (f *fakeStore) UsersHoldingMailbox(ctx context.Context, imapHost, username string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, a := range f.mailAccounts {
+		if normalHost(a.IMAPHost) == normalHost(imapHost) && strings.EqualFold(a.IMAPUsername, username) && !slices.Contains(out, a.OwnerUserID) {
+			out = append(out, a.OwnerUserID)
+		}
+	}
+	return out, nil
 }
 
 var _ Store = (*fakeStore)(nil)

@@ -30,3 +30,10 @@ export function domainPath(domain: string, page: string = ''): string {
   const base = `/domains/${encodeURIComponent(domain)}`
   return page === '' ? base : `${base}/${page}`
 }
+
+/** The address of a mailbox's page, on one of its tabs. */
+export function mailboxPath(address: string, tab: string = ''): string {
+  const domain = address.split('@')[1] ?? ''
+  const base = `${domainPath(domain, 'mailboxes')}/${encodeURIComponent(address)}`
+  return tab === '' ? base : `${base}/${tab}`
+}

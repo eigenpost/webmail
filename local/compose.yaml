@@ -61,7 +61,8 @@ services:
       internet: {ipv4_address: 192.0.2.10}
       imapio: {aliases: [mail.example.test]}
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:1080/admin/"]
+      # Listening on the internal listener's HTTPS port; its certificate comes from the local CA on first use.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "1443"]
       interval: 2s
       retries: 30
     restart: unless-stopped

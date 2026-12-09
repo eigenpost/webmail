@@ -6,18 +6,20 @@ package moxtest
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+	"unicode"
 )
 
 // Password is the fake's administrator password.
@@ -61,6 +63,10 @@ type Server struct {
 	// refusals are the user errors the next call to each function answers
 	// with instead of doing it.
 	refusals map[string]string
+	// upstream makes the calls only Eigenpost's build of mox has unknown, as
+	// an upstream mox answers them.
+	upstream    bool
+	lastSendKey int64
 }
 
 type domain struct {
@@ -101,6 +107,19 @@ type account struct {
 	keepRetiredMessages int64
 	keepRetiredWebhooks int64
 	suppressions        []Suppression
+	// system refuses every sign-in; the account sends only with a send key.
+	system   bool
+	sendKeys []sendKey
+}
+
+// sendKey is one of an account's send keys. mox keeps a hash; the fake keeps
+// the key, since nothing reads it but the test.
+type sendKey struct {
+	ID       int64
+	Name     string
+	key      string
+	Created  time.Time
+	LastUsed time.Time
 }
 
 // newAccount is an account as mox makes it: refused mail filed in Rejects,
@@ -163,6 +182,35 @@ func (s *Server) RefuseNext(function, message string) {
 	s.refusals[function] = message
 }
 
+// SetUpstream makes the calls only Eigenpost's build of mox has (system
+// mailboxes and send keys) unknown, as an upstream mox answers them: 404 with
+// sherpa's own error. Accounts then show no System field either.
+func (s *Server) SetUpstream(upstream bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.upstream = upstream
+}
+
+// System reports whether the account is a system mailbox.
+func (s *Server) System(accountName string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.accounts[accountName]
+	return a != nil && a.system
+}
+
+// SendsWith reports whether submission would take key for the account: one
+// of its send keys, while it is a system mailbox and not disabled.
+func (s *Server) SendsWith(accountName, key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.accounts[accountName]
+	if a == nil || !a.system || a.loginDisabled != "" {
+		return false
+	}
+	return slices.ContainsFunc(a.sendKeys, func(k sendKey) bool { return k.key == key })
+}
+
 // Logins returns how many times the administrator logged in.
 func (s *Server) Logins() int {
 	s.mu.Lock()
@@ -178,12 +226,12 @@ func (s *Server) Calls(function string) int {
 }
 
 // SignsIn reports whether the account would let password in: it has that
-// password and isn't disabled.
+// password and is neither disabled nor a system mailbox.
 func (s *Server) SignsIn(accountName, password string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a := s.accounts[accountName]
-	return a != nil && a.password != "" && a.password == password && a.loginDisabled == ""
+	return a != nil && a.password != "" && a.password == password && a.loginDisabled == "" && !a.system
 }
 
 type refusal struct {
@@ -246,8 +294,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	handler, ok := functions[function]
-	if !ok {
-		answer(w, nil, &refusal{"sherpa:badFunction", fmt.Sprintf("function %q does not exist", function)})
+	if !ok || (s.upstream && forkOnly[function]) {
+		unknownFunction(w, function)
 		return
 	}
 	if len(body.Params) != handler.params {
@@ -299,6 +347,18 @@ func answer(w http.ResponseWriter, result any, failed *refusal) {
 	}
 }
 
+// unknownFunction answers as sherpa does for a function the server doesn't
+// have: 404, with its own error.
+func unknownFunction(w http.ResponseWriter, function string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusNotFound)
+	out := map[string]any{"error": map[string]string{"code": "sherpa:badFunction", "message": fmt.Sprintf("function %q does not exist", function)}}
+	if err := json.NewEncoder(w).Encode(out); err != nil {
+		// The status is out already; the client sees a cut answer.
+		slog.Default().Warn("moxtest: writing an answer failed", "function", function, "error", err)
+	}
+}
+
 func randomToken() string { return rand.Text() }
 
 // params decodes a call's parameters leniently: a fake has no use for type errors.
@@ -316,6 +376,14 @@ func (p params) boolean(i int) bool {
 	var v bool
 	if err := json.Unmarshal(p[i], &v); err != nil {
 		return false
+	}
+	return v
+}
+
+func (p params) int64(i int) int64 {
+	var v int64
+	if err := json.Unmarshal(p[i], &v); err != nil {
+		return 0
 	}
 	return v
 }
@@ -389,6 +457,85 @@ var functions = map[string]function{
 	"WebserverConfig":               {0, (*Server).webserverConfig},
 	"ConfigFiles":                   {0, (*Server).configFiles},
 	"WebserverConfigSave":           {2, (*Server).webserverConfigSave},
+	"AccountSystemSave":             {2, (*Server).accountSystemSave},
+	"SendKeyCreate":                 {2, (*Server).sendKeyCreate},
+	"SendKeys":                      {1, (*Server).sendKeyList},
+	"SendKeyRemove":                 {2, (*Server).sendKeyRemove},
+}
+
+// forkOnly are the calls SetUpstream makes unknown.
+var forkOnly = map[string]bool{"AccountSystemSave": true, "SendKeyCreate": true, "SendKeys": true, "SendKeyRemove": true}
+
+// noSuchAccount is how the fork's system and send key calls refuse an
+// account that isn't configured.
+func noSuchAccount() *refusal { return userError("looking up account: no such account") }
+
+func (s *Server) accountSystemSave(p params) (any, *refusal) {
+	a := s.accounts[p.str(0)]
+	if a == nil {
+		return nil, noSuchAccount()
+	}
+	a.system = p.boolean(1)
+	return nil, nil
+}
+
+// sendKeyName is the fork's rule for a send key's name.
+func sendKeyName(name string) bool {
+	n := 0
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return false
+		}
+		n++
+	}
+	return n >= 1 && n <= 64
+}
+
+func (s *Server) sendKeyCreate(p params) (any, *refusal) {
+	a := s.accounts[p.str(0)]
+	if a == nil {
+		return nil, noSuchAccount()
+	}
+	name := p.str(1)
+	if !sendKeyName(name) {
+		return nil, userError("creating send key: send key name must be 1 to 64 characters, without control characters")
+	}
+	if slices.ContainsFunc(a.sendKeys, func(k sendKey) bool { return k.Name == name }) {
+		return nil, userError("creating send key: send key with this name already exists")
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, &refusal{"server:error", err.Error()}
+	}
+	s.lastSendKey++
+	k := sendKey{ID: s.lastSendKey, Name: name, key: "epsk_" + base64.RawURLEncoding.EncodeToString(buf), Created: time.Now().UTC()}
+	a.sendKeys = append(a.sendKeys, k)
+	return []any{k.key, k}, nil
+}
+
+// sendKeyList lists by name, as mox does.
+func (s *Server) sendKeyList(p params) (any, *refusal) {
+	a := s.accounts[p.str(0)]
+	if a == nil {
+		return nil, noSuchAccount()
+	}
+	out := slices.Clone(a.sendKeys)
+	slices.SortFunc(out, func(x, y sendKey) int { return strings.Compare(x.Name, y.Name) })
+	return out, nil
+}
+
+func (s *Server) sendKeyRemove(p params) (any, *refusal) {
+	a := s.accounts[p.str(0)]
+	if a == nil {
+		return nil, noSuchAccount()
+	}
+	id := p.int64(1)
+	i := slices.IndexFunc(a.sendKeys, func(k sendKey) bool { return k.ID == id })
+	if i < 0 {
+		return nil, userError("removing send key: unknown send key")
+	}
+	a.sendKeys = slices.Delete(a.sendKeys, i, i+1)
+	return nil, nil
 }
 
 // SetWebserver replaces the web server configuration, given as mox's admin
@@ -642,13 +789,17 @@ func (s *Server) getAccount(p params) (any, *refusal) {
 	for _, address := range a.addresses {
 		destinations[address] = map[string]any{"Mailbox": ""}
 	}
-	return []any{map[string]any{
+	conf := map[string]any{
 		"Domain": a.domain, "LoginDisabled": a.loginDisabled, "Destinations": destinations, "FullName": a.fullName,
 		"MaxOutgoingMessagesPerDay": a.limits.Send, "MaxFirstTimeRecipientsPerDay": a.limits.NewRecipients,
 		"QuotaMessageSize": a.limits.Storage, "NoFirstTimeSenderDelay": !a.firstTimeSenderDelay, "NoCustomPassword": !a.ownPassword,
 		"RejectsMailbox": a.rejectsMailbox, "KeepRejects": a.keepRejects, "JunkFilter": a.junk,
 		"KeepRetiredMessagePeriod": a.keepRetiredMessages, "KeepRetiredWebhookPeriod": a.keepRetiredWebhooks,
-	}, a.used}, nil
+	}
+	if !s.upstream {
+		conf["System"] = a.system
+	}
+	return []any{conf, a.used}, nil
 }
 
 // addressAvailable is mox's check before an address is given to an account.
@@ -736,6 +887,9 @@ func (s *Server) setPassword(p params) (any, *refusal) {
 	name, password := p.str(0), p.str(1)
 	if len(password) < 8 {
 		return nil, userError("message must be at least 8 characters")
+	}
+	if strings.HasPrefix(password, "epsk_") {
+		return nil, userError(`password must not start with "epsk_"`)
 	}
 	a := s.accounts[name]
 	if a == nil {
@@ -910,33 +1064,6 @@ func (s *Server) logout(params) (any, *refusal) {
 	return nil, nil
 }
 
-// Mox is the real mox of backend/compose.test.yaml.
-type Mox struct {
-	// AdminURL is its administration interface, ending in /admin/.
-	AdminURL      string
-	AdminPassword string
-	// Host serves IMAP on IMAPPort without TLS.
-	Host     string
-	IMAPPort int
-}
-
-// IMAPPort is localserve's plain IMAP port: the usual one plus 1000.
-const IMAPPort = 1143
-
-// Real returns the test network's mox for this test alone until it ends,
-// skipping the test without one. mox
-// answers its interfaces only to its own host name, which the test network's
-// mox is given as its service name.
-func Real(t *testing.T) *Mox {
-	t.Helper()
-	host, password := os.Getenv("EIGENPOST_TEST_MOX_HOST"), os.Getenv("EIGENPOST_TEST_MOX_ADMIN_PASSWORD")
-	if host == "" || password == "" {
-		t.Skip("EIGENPOST_TEST_MOX_HOST and EIGENPOST_TEST_MOX_ADMIN_PASSWORD not set")
-	}
-	exclusive(t)
-	return &Mox{AdminURL: "http://" + net.JoinHostPort(host, "1080") + "/admin/", AdminPassword: password, Host: host, IMAPPort: IMAPPort}
-}
-
 // Unique returns name with a suffix no other test run uses, since the real mox
 // is shared by every test in the run.
 func Unique(name string) string { return name + strings.ToLower(rand.Text()[:8]) }
@@ -1062,6 +1189,6 @@ func (s *Server) serveAccount(w http.ResponseWriter, r *http.Request) {
 			answer(w, nil, nil)
 		}
 	default:
-		answer(w, nil, &refusal{"sherpa:badFunction", fmt.Sprintf("function %q does not exist", function)})
+		unknownFunction(w, function)
 	}
 }

@@ -175,5 +175,12 @@
   "shell.mailbox.messageNotLoaded": "Mensaje no cargado",
   "shell.shortcuts.sendAndArchive": "Enviar y archivar",
   "shell.shortcuts.mute": "Silenciar o dejar de silenciar",
-  "shell.shortcuts.toggleSheet": "Mostrar u ocultar el panel lateral"
+  "shell.shortcuts.toggleSheet": "Mostrar u ocultar el panel lateral",
+  "shell.setPassword.title": "Elige una contraseña",
+  "shell.setPassword.checking": "Comprobando el enlace…",
+  "shell.setPassword.checkFailed": "No se pudo abrir el enlace.",
+  "shell.setPassword.submit": "Definir contraseña",
+  "shell.setPassword.done": "Contraseña definida.",
+  "shell.setPassword.mailServerDown": "El servidor de correo no respondió. Inténtalo de nuevo.",
+  "shell.setPassword.failed": "No se pudo definir la contraseña. Inténtalo de nuevo."
 }

@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   vi.mocked(listDomains).mockResolvedValue([domain('example.org')])
-  vi.mocked(listMailboxes).mockResolvedValue([{ address: 'alice@example.org', addresses: [], disabled: false }])
+  vi.mocked(listMailboxes).mockResolvedValue([{ address: 'alice@example.org', addresses: [], disabled: false, system: false }])
   vi.mocked(getReportAddresses).mockResolvedValue({
     dmarc: { address: 'dmarc@example.org', mailbox: 'alice@example.org' },
     tls: { address: 'tls@example.org', mailbox: 'alice@example.org' },
