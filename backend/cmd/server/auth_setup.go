@@ -71,11 +71,12 @@ func setupAuth(logger *slog.Logger, keyring *secrets.Keyring, locateSieve auth.S
 
 // connectionCloser is the auth.ConnectionCloser for logout, account
 // removal and credential updates: it ends the live watches first, so none
-// reconnects with the old credentials, then closes the pool's sessions
-// Both run even if the first fails.
+// reconnects with the old credentials, then closes the pool's sessions and
+// the kept ManageSieve connections. Each runs even if one before fails.
 type connectionCloser struct {
-	hub  auth.ConnectionCloser // nil until the hub exists
-	pool auth.ConnectionCloser
+	hub   auth.ConnectionCloser // nil until the hub exists
+	pool  auth.ConnectionCloser
+	sieve auth.ConnectionCloser // nil until the Sieve routes exist
 	// statuses, when set, forgets an account's credential status whenever
 	// its connections are closed: the auth service closes them after every
 	// change it makes to the stored password or status.
@@ -102,7 +103,7 @@ func (c *connectionCloser) CloseUser(ctx context.Context, userID string) error {
 
 func (c *connectionCloser) close(do func(auth.ConnectionCloser) error) error {
 	var errs []error
-	for _, cc := range []auth.ConnectionCloser{c.hub, c.pool} {
+	for _, cc := range []auth.ConnectionCloser{c.hub, c.pool, c.sieve} {
 		if cc == nil {
 			continue
 		}

@@ -93,6 +93,31 @@ services:
       interval: 2s
       retries: 30
 
+  # The same mox, set up as installed beside the webmail: it trusts the whole
+  # test network as a proxy, so every IMAP, submission and ManageSieve
+  # connection from the tests must start with a PROXY header naming the
+  # visitor, and CalDAV believes X-Forwarded-For. A server of its own, because
+  # the other suites dial mox directly with no header, which it would then
+  # refuse. Only the visitor-address tests use it.
+  mox-proxied:
+    image: ${EIGENPOST_MOX_IMAGE:-eigenpost-mox:sieve}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mox localserve -dir /mox/localserve -ip 0.0.0.0 -hostname mox-proxied -initonly &&
+        sed -i '/^\t\t\tNoRequireSTARTTLS: true$$/d' /mox/localserve/mox.conf &&
+        sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\tCalDAVHTTPS:\n\t\t\tEnabled: true\n\t\t\tPort: 1443\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
+        printf 'TrustedProxies:\n\t- 10.0.0.0/8\n\t- 172.16.0.0/12\n\t- 192.168.0.0/16\n' >> /mox/localserve/mox.conf &&
+        cp /mox/localserve/localhost.crt /mox-ca/mox-proxied.crt &&
+        exec mox localserve -dir /mox/localserve
+    tmpfs: [/mox]
+    volumes:
+      - mox-ca:/mox-ca
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:1080/admin/"]
+      interval: 2s
+      retries: 30
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -159,6 +184,8 @@ services:
       EIGENPOST_TEST_MOX_SMTP_PORT: "1025"
       EIGENPOST_TEST_MOX_USER: mox@localhost
       EIGENPOST_TEST_MOX_PASS: moxmoxmox
+      # The mox that trusts the test network as a proxy, with the same administrator password.
+      EIGENPOST_TEST_MOX_PROXIED_HOST: mox-proxied
       EIGENPOST_TEST_IMAP_HOST: greenmail
       EIGENPOST_TEST_IMAP_PORT: "3143"
       EIGENPOST_TEST_IMAP_USER: test
@@ -189,6 +216,8 @@ services:
       stalwart:
         condition: service_healthy
       mox:
+        condition: service_healthy
+      mox-proxied:
         condition: service_healthy
 
 volumes:

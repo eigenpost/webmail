@@ -69,6 +69,8 @@ type Service struct {
 	log       *slog.Logger
 	now       func() time.Time
 	wellKnown func(host string) string
+	// forwards reports whether a host is told the visitor's address (WithClientAddressTo).
+	forwards func(host string) bool
 
 	// srv looks up a domain's CalDAV SRV and TXT records, for finding a linked server.
 	srv Resolver
@@ -129,7 +131,6 @@ func NewService(dialFor func(host string) DialFunc, opts ...Option) *Service {
 		ResponseHeaderTimeout: requestTimeout,
 	}
 	s := &Service{
-		http:      &http.Client{Transport: transport, Timeout: requestTimeout, CheckRedirect: sameServer},
 		log:       slog.Default(),
 		now:       time.Now,
 		found:     map[string]place{},
@@ -142,6 +143,7 @@ func NewService(dialFor func(host string) DialFunc, opts ...Option) *Service {
 	for _, o := range opts {
 		o(s)
 	}
+	s.http = &http.Client{Transport: namedTransport{base: transport, forwards: s.forwards}, Timeout: requestTimeout, CheckRedirect: sameServer}
 	return s
 }
 

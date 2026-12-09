@@ -26,6 +26,15 @@ func calendarDialPolicy(cfg *config.Config, guarded imap.DialFunc) func(host str
 	}
 }
 
+// newCalendarService reaches calendar servers as calendarDialPolicy decides, over plain
+// connections: they are shared by everyone's requests to a host, so a server that takes the
+// PROXY protocol on its mail ports learns the visitor from X-Forwarded-For instead, and only a
+// server whose entry has proxyProtocol does.
+func newCalendarService(cfg *config.Config, guarded imap.DialFunc, opts ...calendar.Option) *calendar.Service {
+	opts = append(opts, calendar.WithClientAddressTo(cfg.ClientAddressHost))
+	return calendar.NewService(calendarDialPolicy(cfg, guarded), opts...)
+}
+
 // calendarSources is where calendarOpener finds an account's CalDAV address.
 type calendarSources struct {
 	operator *config.Config

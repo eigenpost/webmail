@@ -43,6 +43,8 @@ type fakeSieveServer struct {
 	rejectDelete    map[string]string
 	rejectSetActive map[string]string
 	conns           map[net.Conn]struct{}
+	// accepted counts every connection the server has taken.
+	accepted int
 	// plain is the last SASL PLAIN response, decoded.
 	plain []byte
 
@@ -183,6 +185,30 @@ func (s *fakeSieveServer) Close() {
 	s.wg.Wait()
 }
 
+// connections reports how many connections the server has taken in all, and how many are open.
+func (s *fakeSieveServer) connections() (accepted, open int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accepted, len(s.conns)
+}
+
+// hangUp ends every open connection from the server's side, as a server restarting or
+// timing out idle clients does; bye says BYE first, as a polite server does.
+func (s *fakeSieveServer) hangUp(bye bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for nc := range s.conns {
+		if bye {
+			if _, err := nc.Write([]byte("BYE \"idle\"\r\n")); err != nil {
+				s.t.Logf("fakeSieveServer: write BYE: %v", err)
+			}
+		}
+		if err := nc.Close(); err != nil {
+			s.t.Logf("fakeSieveServer: hang up: %v", err)
+		}
+	}
+}
+
 func (s *fakeSieveServer) acceptLoop() {
 	defer s.wg.Done()
 	for {
@@ -193,6 +219,7 @@ func (s *fakeSieveServer) acceptLoop() {
 
 		s.mu.Lock()
 		s.conns[nc] = struct{}{}
+		s.accepted++
 		s.mu.Unlock()
 
 		s.wg.Add(1)

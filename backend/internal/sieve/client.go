@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	sasl "github.com/emersion/go-sasl"
@@ -79,6 +80,10 @@ type conn struct {
 	nc  net.Conn
 	buf *bufio.Reader
 	w   *bufio.Writer
+	// broken is set once a command failed for want of an answer, or the server said BYE: the
+	// connection can't carry another command. Atomic, since a canceled command's reader may
+	// still be running when the caller looks.
+	broken atomic.Bool
 }
 
 // newConn wraps an established net.Conn (already dialed, TLS negotiated as
@@ -219,6 +224,9 @@ func (c *conn) readResponse() (*response, error) {
 		}
 		status, human, ok := parseStatusLine(line)
 		if ok {
+			if status == "BYE" {
+				c.broken.Store(true)
+			}
 			return &response{Status: status, Code: responseCode(line), Human: human, Data: data}, nil
 		}
 		total += len(line)
@@ -409,12 +417,21 @@ func runCommand[T any](ctx context.Context, c *conn, fn func(*conn) (T, error)) 
 	}
 	v, err := awaitConn(ctx, c, fn)
 	if err != nil {
+		c.broken.Store(true)
 		return zero, err
 	}
 	if err := c.nc.SetDeadline(time.Time{}); err != nil {
+		c.broken.Store(true)
 		return zero, err
 	}
 	return v, nil
+}
+
+// hungUp is a BYE answer to a command: the server is closing the connection, so the command
+// wasn't carried out, which callers report like a dropped connection.
+func hungUp(log *slog.Logger, cfg SieveConfig, resp *response) error {
+	log.Info("sieve: server closed the connection", "accountID", cfg.AccountID, "reason", resp.Human)
+	return &ErrUnavailable{Err: fmt.Errorf("server said BYE: %s", resp.Human)}
 }
 
 // awaitConnErr is awaitConn for functions with no meaningful return value

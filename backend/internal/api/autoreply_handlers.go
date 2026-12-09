@@ -16,8 +16,8 @@ import (
 )
 
 // AutoReplyManager is what the auto-reply routes need from ManageSieve: the
-// script operations and the server's Sieve extensions. *sieve.Client
-// implements it.
+// script operations and the server's Sieve extensions. *sieve.Pool and
+// *sieve.Client implement it.
 type AutoReplyManager interface {
 	sieve.Manager
 	Extensions(ctx context.Context, cfg sieve.SieveConfig) (sieve.Extensions, error)

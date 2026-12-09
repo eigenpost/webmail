@@ -59,7 +59,11 @@ unaffected.
 2. Set `proxyProtocol: true` on the `servers` entry (or `default`) in `config/eigenpost.yaml`. Every entry
    naming the same host must agree.
 3. On the mail server, trust Eigenpost's network (`EIGENPOST_SUBNET`, default `172.30.0.0/24`) and nothing
-   wider. In Stalwart that is `SystemSettings.proxyTrustedNetworks`, then a restart.
+   wider. In Stalwart that is `SystemSettings.proxyTrustedNetworks`, then a restart. In
+   [Eigenpost's own mox](server.md) it is `TrustedProxies` in `mox.conf` (the webmail's addresses, for example
+   `127.0.0.1/32` and `::1/128` when it connects over loopback), then a restart. mox then takes the header on IMAP,
+   submission and ManageSieve, and believes `X-Forwarded-For` on CalDAV from the same addresses; delivery on
+   port 25 never reads one.
 4. `eigenpost up -d`. Adopting a new `EIGENPOST_SUBNET` needs `eigenpost down` first, which keeps the database.
 5. Check it: a client that keeps failing sign-in shows on the mail server's ban list under its own
    address, and another client still signs in.
