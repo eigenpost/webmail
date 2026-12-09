@@ -30,8 +30,18 @@ The servers are found from the address ([server-config.md](server-config.md#serv
 **200 OK**, a second factor is needed: no cookie yet; complete with `POST /api/v1/auth/login/2fa`.
 
 ```json
-{"status": "two_factor_required", "pendingLoginToken": "..."}
+{"status": "two_factor_required", "pendingLoginToken": "...", "factors": ["totp", "passkey", "recovery"], "passkey": null}
 ```
+
+`factors` lists what this person can use; `passkey` is the WebAuthn request options (for
+`navigator.credentials.get`) when one of them is a passkey, else `null`. For a mailbox on the bundled server the
+factors are the mail server's own ([Second factor on the bundled server](#second-factor-on-the-bundled-server)); for
+any other, the webmail's authenticator app and recovery codes as before (`factors` then never holds `passkey`).
+
+**200 OK**, signed in but a second factor must be set up first (the mailbox's domain requires one and it has none):
+the session cookie and token are set and the body is as signed in plus `"setupRequired": true`. Until a factor is
+added, every route except the factor routes, `GET /api/v1/auth/session` and sign-out answers
+`403 second_factor_setup_required`.
 
 **Errors**:
 
@@ -51,13 +61,24 @@ account (IMAP, and SMTP and ManageSieve where they use the same username as IMAP
 ### Second factor
 
 `POST /api/v1/auth/login/2fa` with `{"pendingLoginToken": "...", "code": "123456"}`. The code is an authenticator code
-or a recovery code.
+or a recovery code. With a passkey: `{"pendingLoginToken": "...", "passkey": <the PublicKeyCredential as JSON>}`.
 
 **200 OK**: sets the session cookie; same body as a signed-in login.
 
 **Errors**: `401 invalid_credentials` for an invalid or expired `pendingLoginToken` or a wrong code (one generic answer
 for both); `429 too_many_attempts` with `Retry-After` when the two-factor limit is reached, which also cancels the
 pending sign-in (sign in again after the wait).
+
+### Sign in with a passkey
+
+For mailboxes on the bundled server, without the password:
+
+- `POST /api/v1/auth/login/passkey/options`, no credentials → `200 {"options": {…}, "passkeyToken": "..."}`
+  (WebAuthn request options, discoverable credentials; the token lasts 5 minutes, once).
+- `POST /api/v1/auth/login/passkey` with `{"passkeyToken": "...", "passkey": <PublicKeyCredential JSON>}` → as a
+  signed-in login. `401 invalid_credentials` for an unknown, refused or expired one; `429 too_many_attempts`.
+- The sign-in options carry `"passkeys": true` when the bundled server offers them.
+- The relying party is the host the page was served from; it must be one of the identity client's `Origins`.
 
 ### Session
 
@@ -424,6 +445,31 @@ the sign-in limit for the password); `502 imap_unavailable` when the mail server
 | `POST /api/v1/auth/2fa/verify` | `{"code": "123456"}` from the app | `200 {"recoveryCodes": ["ABCD-1234", "..."]}`: two-factor is on. The codes are shown once; `422 invalid_code` for a wrong code |
 | `POST /api/v1/auth/2fa/disable` | proof | `204`; not checked when two-factor is already off |
 | `POST /api/v1/auth/2fa/recovery-codes/regenerate` | proof | `200 {"recoveryCodes": [...]}`, replacing the old ones; `404 not_found` when two-factor is off |
+
+### Second factor on the bundled server
+
+A mailbox on the bundled server (signed in with tokens) keeps its factors at the mail server, so they also protect
+it outside Eigenpost: authenticator apps and passkeys, several of each, plus ten recovery codes. The routes above
+(`/auth/2fa/…`) then answer `409 managed_by_server`.
+
+- `GET /api/v1/auth/factors` → `200 {"factors": [{id, type, name, createdAt, lastUsedAt}], "recoveryCodesLeft": 8,
+  "required": true}`; `type` `totp` | `passkey`; `required`: the domain requires a factor. `404 not_supported` for
+  a mailbox elsewhere.
+- `POST /api/v1/auth/factors/totp` with `{"grant"}` → `200 {"enrollToken", "secret", "provisioningUri"}`; then
+  `POST /api/v1/auth/factors/totp/finish` with `{"enrollToken", "code", "name"}` → `201 {"factor": {…},
+  "recoveryCodes": [...] | null}` (codes only with the first factor); `422 invalid_code`.
+- `POST /api/v1/auth/factors/passkey` with `{"grant"}` → `200 {"enrollToken", "options"}` (for
+  `navigator.credentials.create`); then `POST /api/v1/auth/factors/passkey/finish` with `{"enrollToken",
+  "credential", "name"}` → `201` as above; `422 invalid_credential`.
+- `DELETE /api/v1/auth/factors/{id}` with `{"grant"}` → `204`; `409 last_factor` when the domain requires one.
+- `POST /api/v1/auth/factors/recovery-codes` with `{"grant"}` → `200 {"recoveryCodes": [...]}`, replacing them.
+- `grant`: action `two_factor_manage`, or `two_factor_on` while the person has no factor. While setup is required
+  (just signed in with the password) no grant is asked.
+- `name` 1–64 characters. `enrollToken` lasts 10 minutes.
+- The webmail's own authenticator and recovery codes move to the mail server at the person's first sign-in on this
+  version, unchanged (the same app and codes keep working), and are then deleted here.
+- The mail server mails the mailbox itself about a sign-in from a new device, a factor added or removed, a new app
+  password and a changed password.
 
 ## Recovery address
 
