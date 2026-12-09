@@ -120,7 +120,7 @@ func (h *mailAdminHandlers) overview(w http.ResponseWriter, r *http.Request, adm
 func failedSince(found []mailadmin.MoxSignIn, since time.Time) int64 {
 	var n int64
 	for _, in := range found {
-		if in.Result != "ok" && !in.Last.Before(since) {
+		if signInFailed(in) && !in.Last.Before(since) {
 			n += in.Count
 		}
 	}

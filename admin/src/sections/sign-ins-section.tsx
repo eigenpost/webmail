@@ -23,9 +23,17 @@ const RESULTS: Record<string, TranslationKey> = {
   badprotocol: 'admin.signIns.result.badprotocol',
   logindisabled: 'admin.signIns.result.logindisabled',
   system: 'admin.signIns.result.system',
+  badfactor: 'admin.signIns.result.badfactor',
+  factorasked: 'admin.signIns.result.factorasked',
+  factorrequired: 'admin.signIns.result.factorrequired',
   ratelimited: 'admin.signIns.result.ratelimited',
   aborted: 'admin.signIns.result.aborted',
   error: 'admin.signIns.result.error',
+}
+
+/** Not a failure: signed in, or the right password with the second factor asked next. */
+function signedInSoFar(result: string): boolean {
+  return result === 'ok' || result === 'factorasked'
 }
 
 /** How someone signed in, as the mail server names it, in words people use. Unknown ones as sent. */
@@ -69,7 +77,7 @@ export function ResultBadge({ result }: { result: string }) {
   const t = useT()
   // Wraps instead of running into the next column when a translated label is longer than the column.
   return (
-    <StatusBadge tone={result === 'ok' ? 'good' : 'bad'} className="max-w-full whitespace-normal">
+    <StatusBadge tone={signedInSoFar(result) ? 'good' : 'bad'} className="max-w-full whitespace-normal">
       {t(RESULTS[result] ?? 'admin.signIns.result.failed')}
     </StatusBadge>
   )

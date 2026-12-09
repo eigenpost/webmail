@@ -21,8 +21,9 @@ type MoxSignIn struct {
 	Account string
 	// Address is the address given, "" for the administrator.
 	Address string
-	// Result is "ok" or mox's failure: badcreds, badpassword, baduser,
-	// badprotocol, logindisabled, aborted, error, ...
+	// Result is "ok", "factorasked" (the right password, the second factor
+	// asked next), or mox's failure: badcreds, badpassword, baduser,
+	// badfactor, factorrequired, badprotocol, logindisabled, aborted, error, ...
 	Result    string
 	First     time.Time
 	Last      time.Time
