@@ -165,6 +165,26 @@ type Session struct {
 	UserID    string
 	CreatedAt time.Time
 	ExpiresAt time.Time
+	// ID names the session in lists and to end it; it is random, never
+	// derived from the token.
+	ID string
+	// LastActiveAt and LastAddress start at sign-in and then follow the
+	// session's requests; UserAgent is the one it signed in with. The
+	// store sets LastActiveAt when creating.
+	LastActiveAt time.Time
+	LastAddress  string
+	UserAgent    string
+}
+
+// LiveSession is one session as the list of what is signed in now shows it.
+type LiveSession struct {
+	ID           string
+	UserAgent    string
+	LastAddress  string
+	LastActiveAt time.Time
+	CreatedAt    time.Time
+	// Current marks the session the list was asked from.
+	Current bool
 }
 
 // RecoveryActionRecord is a write-only audit entry for an administrator's
@@ -384,6 +404,19 @@ type Store interface {
 	// DeleteOtherSessions deletes all of a user's sessions except the one with
 	// token keep and returns how many it deleted.
 	DeleteOtherSessions(ctx context.Context, userID, keep string) (int, error)
+
+	// ListSessions returns userID's sessions still valid at now, newest
+	// activity first. The one with token currentSession has Current set; an
+	// empty currentSession marks none.
+	ListSessions(ctx context.Context, userID, currentSession string, now time.Time) ([]LiveSession, error)
+
+	// DeleteSessionByID deletes userID's session id if it is still valid at
+	// now, and reports whether there was one.
+	DeleteSessionByID(ctx context.Context, userID, id string, now time.Time) (bool, error)
+
+	// TouchSession records a request of userID's session token at at, from
+	// address, unless its last activity is after notBefore.
+	TouchSession(ctx context.Context, userID, token string, at time.Time, address string, notBefore time.Time) error
 
 	// RecordSignIn keeps one sign-in of a User. A raw session token in it is
 	// kept only as its hash.

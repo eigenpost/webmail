@@ -174,6 +174,22 @@ type Service interface {
 	// returns how many ended.
 	EndOtherSessions(ctx context.Context, userID, keepSession string) (int, error)
 
+	// ListSessions returns userID's live sessions, the one with token
+	// currentSession first and marked Current, then by last activity, newest
+	// first.
+	ListSessions(ctx context.Context, userID, currentSession string) ([]LiveSession, error)
+
+	// EndSession signs out userID's session sessionID: ErrCurrentSession
+	// when it is currentSession's, ErrSessionNotFound when userID has no
+	// such live session.
+	EndSession(ctx context.Context, userID, sessionID, currentSession string) error
+
+	// TouchSession notes a request of userID's session token, with the
+	// client WithSignInClient carried, at most once every
+	// SessionActivityEvery per session. A failure is logged: the request
+	// doesn't depend on it.
+	TouchSession(ctx context.Context, userID, token string)
+
 	// ListAccounts returns every Mail Account owned by userID (scoped by
 	// owner at the query level, not filtered after fetch).
 	ListAccounts(ctx context.Context, userID string) ([]AccountSummary, error)
@@ -483,6 +499,9 @@ type service struct {
 	connectIMAP  imapConnectFunc
 	connectSMTP  smtpConnectFunc
 	connectSieve sieveConnectFunc
+
+	// activity holds session activity writes to one a minute per session.
+	activity sessionActivity
 
 	// pendingMu/pending back Login's two-factor-required branch and
 	// CompleteTwoFactorLogin's consumption of it. See

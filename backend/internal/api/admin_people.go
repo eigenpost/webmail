@@ -20,6 +20,8 @@ type PeopleAdminAuth interface {
 	SetAdministrator(ctx context.Context, adminUserID, targetUserID string, administrator bool) (auth.User, error)
 	GetUser(ctx context.Context, userID string) (auth.User, error)
 	EndSessions(ctx context.Context, userID string) error
+	ListSessions(ctx context.Context, userID, currentSession string) ([]auth.LiveSession, error)
+	EndSession(ctx context.Context, userID, sessionID, currentSession string) error
 }
 
 // PeopleAdmin is what the admin app's routes that don't need the mail server
@@ -51,6 +53,8 @@ var PeopleAdminRoutes = []string{
 	"POST /api/v1/admin/users/{id}/sign-out",
 	"GET /api/v1/admin/activity",
 	"GET /api/v1/admin/app",
+	"GET /api/v1/admin/users/{id}/sessions",
+	"DELETE /api/v1/admin/users/{id}/sessions/{sid}",
 }
 
 // NewPeopleAdminHandlers serves the administrators, the activity log and the
@@ -62,6 +66,8 @@ func NewPeopleAdminHandlers(d PeopleAdmin) http.Handler {
 	mux.Handle(PeopleAdminRoutes[2], adminOnly(d.Auth, d.signOut))
 	mux.Handle(PeopleAdminRoutes[3], adminOnly(d.Auth, listActivity(d.Activity)))
 	mux.Handle(PeopleAdminRoutes[4], adminOnly(d.Auth, d.app))
+	mux.Handle(PeopleAdminRoutes[5], adminOnly(d.Auth, d.listSessions))
+	mux.Handle(PeopleAdminRoutes[6], adminOnly(d.Auth, d.endSession))
 	return mux
 }
 
@@ -119,13 +125,8 @@ func (d PeopleAdmin) setAdministrator(w http.ResponseWriter, r *http.Request, ad
 // signOut ends every session of the person, the caller's own too when it is
 // them, and closes the mail connections kept open for them.
 func (d PeopleAdmin) signOut(w http.ResponseWriter, r *http.Request, adminID string) {
-	target, err := d.Auth.GetUser(r.Context(), r.PathValue("id"))
-	if errors.Is(err, auth.ErrUserNotFound) {
-		writeUserNotFound(w)
-		return
-	}
-	if err != nil {
-		writeInternalError(w, r, err)
+	target, ok := d.targetUser(w, r)
+	if !ok {
 		return
 	}
 	if err := d.Auth.EndSessions(r.Context(), target.ID); err != nil {
@@ -133,6 +134,50 @@ func (d PeopleAdmin) signOut(w http.ResponseWriter, r *http.Request, adminID str
 		return
 	}
 	audit(r, d.Activity, adminID, "user.sign_out", target.SignInSubject(), "userID", target.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// targetUser answers 404 for a person who isn't there, and returns them
+// when they are.
+func (d PeopleAdmin) targetUser(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
+	target, err := d.Auth.GetUser(r.Context(), r.PathValue("id"))
+	if errors.Is(err, auth.ErrUserNotFound) {
+		writeUserNotFound(w)
+		return auth.User{}, false
+	}
+	if err != nil {
+		writeInternalError(w, r, err)
+		return auth.User{}, false
+	}
+	return target, true
+}
+
+// listSessions lists what the person has signed in now; the
+// administrator's own session is marked current when the person is them.
+func (d PeopleAdmin) listSessions(w http.ResponseWriter, r *http.Request, _ string) {
+	target, ok := d.targetUser(w, r)
+	if !ok {
+		return
+	}
+	list, err := d.Auth.ListSessions(r.Context(), target.ID, sessionCookie(r))
+	if err != nil {
+		writeInternalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, liveSessionsJSON(list))
+}
+
+// endSession signs out one of the person's sessions; the administrator's
+// own session is refused, as signing out ends that.
+func (d PeopleAdmin) endSession(w http.ResponseWriter, r *http.Request, adminID string) {
+	target, ok := d.targetUser(w, r)
+	if !ok {
+		return
+	}
+	if !writeEndSessionError(w, r, d.Auth.EndSession(r.Context(), target.ID, r.PathValue("sid"), sessionCookie(r))) {
+		return
+	}
+	audit(r, d.Activity, adminID, "user.end_session", target.SignInSubject(), "userID", target.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 

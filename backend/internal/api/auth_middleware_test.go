@@ -213,9 +213,9 @@ func TestRequireAccessToken_SessionCookieAloneIsNotEnough(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts", nil)
 	// A "perfectly valid" session cookie in the sense that it's well-formed
-	// and present -- RequireAccessToken never even looks at cookies, so its
-	// value is irrelevant; what matters is that no Authorization header is
-	// set.
+	// and present -- RequireAccessToken never authorizes by the cookie, so
+	// its value is irrelevant; what matters is that no Authorization header
+	// is set.
 	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "some-perfectly-valid-session-token"})
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)

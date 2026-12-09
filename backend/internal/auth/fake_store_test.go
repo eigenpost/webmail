@@ -40,6 +40,7 @@ type fakeStore struct {
 	passwordAt    map[string]time.Time
 	assistants    fakeAssistantData
 	signIns       []SignIn // oldest first
+	touches       int      // TouchSession calls
 }
 
 type fakeSignature struct {
@@ -746,7 +747,60 @@ func (f *fakeStore) CreateSession(ctx context.Context, session Session) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	if session.LastActiveAt.IsZero() {
+		session.LastActiveAt = session.CreatedAt
+	}
 	f.sessions[session.Token] = session
+	return nil
+}
+
+func (f *fakeStore) ListSessions(ctx context.Context, userID, currentSession string, now time.Time) ([]LiveSession, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []LiveSession{}
+	for token, s := range f.sessions {
+		if s.UserID != userID || !s.ExpiresAt.After(now) {
+			continue
+		}
+		out = append(out, LiveSession{
+			ID: s.ID, UserAgent: s.UserAgent, LastAddress: s.LastAddress, LastActiveAt: s.LastActiveAt,
+			CreatedAt: s.CreatedAt, Current: currentSession != "" && token == currentSession,
+		})
+	}
+	return out, nil
+}
+
+func (f *fakeStore) DeleteSessionByID(ctx context.Context, userID, id string, now time.Time) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for token, s := range f.sessions {
+		if s.UserID == userID && s.ID == id && s.ExpiresAt.After(now) {
+			delete(f.sessions, token)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (f *fakeStore) TouchSession(ctx context.Context, userID, token string, at time.Time, address string, notBefore time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.touches++
+	s, ok := f.sessions[token]
+	if !ok || s.UserID != userID || s.LastActiveAt.After(notBefore) {
+		return nil
+	}
+	s.LastActiveAt, s.LastAddress = at, address
+	f.sessions[token] = s
 	return nil
 }
 

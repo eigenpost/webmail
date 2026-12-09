@@ -55,6 +55,14 @@ func WithSignInClient(ctx context.Context, c SignInClient) context.Context {
 	return context.WithValue(ctx, signInClientKey{}, c)
 }
 
+// addressString is the client's address as kept, "" when unknown.
+func (c SignInClient) addressString() string {
+	if c.Address.IsValid() {
+		return c.Address.String()
+	}
+	return ""
+}
+
 // SignInClientFrom returns the client WithSignInClient carried, zero without one.
 func SignInClientFrom(ctx context.Context) SignInClient {
 	c, _ := ctx.Value(signInClientKey{}).(SignInClient)
@@ -66,15 +74,11 @@ func SignInClientFrom(ctx context.Context) SignInClient {
 // on the history; the write outlives a client that hangs up.
 func (s *service) recordSignInAttempt(ctx context.Context, userID, result, sessionToken string) {
 	client := SignInClientFrom(ctx)
-	address := ""
-	if client.Address.IsValid() {
-		address = client.Address.String()
-	}
 	err := s.store.RecordSignIn(context.WithoutCancel(ctx), SignIn{
 		UserID:        userID,
 		At:            s.now(),
 		Result:        result,
-		ClientAddress: address,
+		ClientAddress: client.addressString(),
 		UserAgent:     truncateUTF8(client.UserAgent, maxUserAgent),
 		SessionToken:  sessionToken,
 	})

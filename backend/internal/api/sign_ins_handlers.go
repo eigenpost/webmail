@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -8,11 +9,13 @@ import (
 	"github.com/eigenpost/webmail/backend/internal/auth"
 )
 
-// SignInsRoutes are the person's own sign-in history and the way to sign
-// out everywhere else.
+// SignInsRoutes are the person's own sign-in history, the sessions signed
+// in now, and the ways to end them.
 var SignInsRoutes = []string{
 	"GET /api/v1/auth/sign-ins",
 	"POST /api/v1/auth/sessions/end-others",
+	"GET /api/v1/auth/sessions",
+	"DELETE /api/v1/auth/sessions/{id}",
 }
 
 // NewSignInsHandlers serves SignInsRoutes. It expects RequireAccessToken in
@@ -21,6 +24,8 @@ func NewSignInsHandlers(service auth.Service) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc(SignInsRoutes[0], handleListSignIns(service))
 	mux.HandleFunc(SignInsRoutes[1], handleEndOtherSessions(service))
+	mux.HandleFunc(SignInsRoutes[2], handleListSessions(service))
+	mux.HandleFunc(SignInsRoutes[3], handleEndSession(service))
 	return mux
 }
 
@@ -80,6 +85,77 @@ func handleEndOtherSessions(service auth.Service) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ended": n})
 	}
+}
+
+type liveSessionJSON struct {
+	ID           string `json:"id"`
+	Device       string `json:"device"`
+	LastAddress  string `json:"lastAddress"`
+	LastActiveAt string `json:"lastActiveAt"`
+	CreatedAt    string `json:"createdAt"`
+	Current      bool   `json:"current"`
+}
+
+// liveSessionsJSON renders a list of sessions, [] for none.
+func liveSessionsJSON(list []auth.LiveSession) []liveSessionJSON {
+	out := make([]liveSessionJSON, 0, len(list))
+	for _, ls := range list {
+		out = append(out, liveSessionJSON{
+			ID:           ls.ID,
+			Device:       deviceOf(ls.UserAgent),
+			LastAddress:  ls.LastAddress,
+			LastActiveAt: ls.LastActiveAt.UTC().Format(time.RFC3339),
+			CreatedAt:    ls.CreatedAt.UTC().Format(time.RFC3339),
+			Current:      ls.Current,
+		})
+	}
+	return out
+}
+
+func handleListSessions(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		list, err := service.ListSessions(r.Context(), user.ID, sessionCookie(r))
+		if err != nil {
+			writeInternalError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, liveSessionsJSON(list))
+	}
+}
+
+func handleEndSession(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+		if !writeEndSessionError(w, r, service.EndSession(r.Context(), user.ID, r.PathValue("id"), sessionCookie(r))) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// writeEndSessionError answers a failed EndSession and reports whether err
+// was nil, so the caller goes on.
+func writeEndSessionError(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, auth.ErrCurrentSession):
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "Sign out to end this session."})
+	case errors.Is(err, auth.ErrSessionNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "session not found"})
+	default:
+		writeInternalError(w, r, err)
+	}
+	return false
 }
 
 // deviceOf cuts a user agent to "<browser> on <system>", or the one of them
