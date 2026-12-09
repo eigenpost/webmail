@@ -43,7 +43,8 @@ admin:
 
 # Eigenpost's own mail (reset and confirmation links) goes through Greenmail, so it is read by
 # signing in as test@example.com. Use that as the recovery address.
-webmail: "http://localhost:8080"
+# The webmail as a browser reaches it through the machine's web server; links in mail point here.
+webmail: "https://mail.example.test"
 systemMail:
   from: "Eigenpost <no-reply@example.com>"
   host: "greenmail"
