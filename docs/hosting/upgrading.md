@@ -22,9 +22,9 @@ Each release publishes `ghcr.io/eigenpost/webmail:<version>` and moves `latest`.
 start, and `eigenpost logs migrate` says why. Sessions survive, so people stay signed in. A tab left open
 across the upgrade keeps working, and asks for a reload when it needs a file the upgrade replaced.
 
-## To 0.9 with the bundled mox
+## To 0.10 with the bundled mox
 
-0.9 goes with the mox build that has system mailboxes and send keys. That build can't carry passwords
+0.10 goes with the mox build that has system mailboxes and send keys. That build can't carry passwords
 over from a server mox replaced: anyone still signing in that way needs a new password.
 
 1. Before the upgrade, list the mailboxes with no mox password yet. In the admin app, each gets a
