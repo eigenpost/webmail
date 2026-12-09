@@ -504,5 +504,13 @@
   "settings.security.signIns.signOut": "ログアウト",
   "settings.security.signIns.noOthers": "他のセッションなし",
   "settings.security.signIns.ended_other": "他の{{count}}件のセッションからログアウトしました",
-  "settings.security.signIns.endFailed": "他のセッションからログアウトできませんでした"
+  "settings.security.signIns.endFailed": "他のセッションからログアウトできませんでした",
+  "settings.security.sessions.title": "サインイン中",
+  "settings.security.sessions.loading": "セッションを読み込み中…",
+  "settings.security.sessions.loadFailed": "セッションを読み込めませんでした",
+  "settings.security.sessions.lastActive": "{{date}} に使用",
+  "settings.security.sessions.endNamed": "{{device}} をサインアウト",
+  "settings.security.sessions.endConfirm": "{{device}} をサインアウトしますか？",
+  "settings.security.sessions.ended": "{{device}} をサインアウトしました",
+  "settings.security.sessions.endFailed": "そのセッションをサインアウトできませんでした"
 }

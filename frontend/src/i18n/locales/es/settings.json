@@ -514,5 +514,13 @@
   "settings.security.signIns.ended_one": "Se cerró {{count}} otra sesión",
   "settings.security.signIns.ended_many": "Se cerraron {{count}} de otras sesiones",
   "settings.security.signIns.ended_other": "Se cerraron {{count}} otras sesiones",
-  "settings.security.signIns.endFailed": "No se pudieron cerrar las otras sesiones"
+  "settings.security.signIns.endFailed": "No se pudieron cerrar las otras sesiones",
+  "settings.security.sessions.title": "Sesiones abiertas",
+  "settings.security.sessions.loading": "Cargando sesiones…",
+  "settings.security.sessions.loadFailed": "No se pudieron cargar las sesiones",
+  "settings.security.sessions.lastActive": "Activa {{date}}",
+  "settings.security.sessions.endNamed": "Cerrar sesión en {{device}}",
+  "settings.security.sessions.endConfirm": "¿Cerrar sesión en {{device}}?",
+  "settings.security.sessions.ended": "Sesión cerrada en {{device}}",
+  "settings.security.sessions.endFailed": "No se pudo cerrar esa sesión"
 }
