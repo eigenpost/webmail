@@ -13,6 +13,7 @@ import type {
   AdminHostCheck,
   AddedDomain,
   AdminDomain,
+  AdminDomainSecondFactor,
   AdminMailbox,
   AdminMailboxDetail,
   CreatedSendKey,
@@ -27,6 +28,7 @@ import type {
   DmarcReport,
   DomainChecks,
   DomainRecords,
+  Factor,
   FinishedDelivery,
   HoldRule,
   HoldRuleFields,
@@ -114,6 +116,20 @@ export async function recheckDomain(domain: string, baseUrl: string = DEFAULT_BA
 /** PUT /api/v1/admin/domains/{domain}/catch-all: the mailbox for unknown addresses, or none. */
 export async function setCatchAll(domain: string, mailbox: string | null, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/domains/${part(domain)}/catch-all`, json('PUT', { mailbox }), baseUrl)
+}
+
+/** GET /api/v1/admin/domains/{domain}/second-factor: whether its mailboxes need a second factor. */
+export async function getDomainSecondFactor(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminDomainSecondFactor> {
+  const response = await call(`/domains/${part(domain)}/second-factor`, { method: 'GET' }, baseUrl)
+  const body = (await response.json()) as { required?: unknown }
+  // Anything else comes from a server that doesn't keep second factors.
+  if (typeof body.required !== 'boolean') return { secondFactor: null }
+  return { secondFactor: body.required ? 'required' : 'optional' }
+}
+
+/** PUT /api/v1/admin/domains/{domain}/second-factor: required also keeps mail apps to app passwords. */
+export async function setDomainSecondFactor(domain: string, required: boolean, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/domains/${part(domain)}/second-factor`, json('PUT', { required }), baseUrl)
 }
 
 /** POST /api/v1/admin/domains/{domain}/disabled: turning off needs the domain typed as `confirm`. */
@@ -230,6 +246,20 @@ export async function listMailboxAppPasswords(address: string, baseUrl: string =
 /** DELETE /api/v1/admin/mailboxes/{address}/app-passwords/{id}: it stops working at once. An administrator never creates one. */
 export async function removeMailboxAppPassword(address: string, id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/mailboxes/${part(address)}/app-passwords/${part(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** GET /api/v1/admin/mailboxes/{address}/factors: its second factors, names only. */
+export async function listMailboxFactors(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<Factor[]> {
+  const response = await call(`/mailboxes/${part(address)}/factors`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as Factor[]
+}
+
+/**
+ * POST /api/v1/admin/mailboxes/{address}/factors/reset: removes every factor and recovery code, signs
+ * the mailbox out everywhere and removes its app passwords. `confirm` is the address, typed.
+ */
+export async function resetMailboxFactors(address: string, confirm: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/mailboxes/${part(address)}/factors/reset`, json('POST', { confirm }), baseUrl)
 }
 
 /** POST /api/v1/admin/mailboxes/{address}/disabled. */

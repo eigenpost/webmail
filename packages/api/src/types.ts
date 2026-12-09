@@ -312,6 +312,11 @@ export type ApiErrorCode =
   | 'needs_bundled_server'
   // Auth and account routes
   | 'invalid_credentials'
+  | 'invalid_credential'
+  | 'second_factor_setup_required'
+  | 'managed_by_server'
+  | 'last_factor'
+  | 'no_passkey'
   | 'invalid_account'
   | 'invalid_code'
   | 'invalid_password'
@@ -590,8 +595,84 @@ export interface LoginRequest {
  * response shapes — a discriminated union on `status`.
  */
 export type LoginResult =
-  | { status: 'ok'; userId: string; accessToken: string; accessTokenExpiresAt: string }
-  | { status: 'two_factor_required'; pendingLoginToken: string }
+  | {
+      status: 'ok'
+      userId: string
+      accessToken: string
+      accessTokenExpiresAt: string
+      /** The mailbox's domain requires a second factor and it has none: only the factor routes answer until one is added. */
+      setupRequired?: boolean
+    }
+  | {
+      status: 'two_factor_required'
+      pendingLoginToken: string
+      /** What this person can use; absent from older answers, read as an authenticator code or a recovery code. */
+      factors?: SecondFactorKind[]
+      /** The WebAuthn request options when one of the factors is a passkey, else `null`. */
+      passkey?: PasskeyRequestOptions | null
+    }
+
+/** A way to pass the second step of sign-in. */
+export type SecondFactorKind = 'totp' | 'passkey' | 'recovery'
+
+/** WebAuthn request options as the mail server sends them, for `navigator.credentials.get`. */
+export interface PasskeyRequestOptions {
+  publicKey: PublicKeyCredentialRequestOptionsJSON
+}
+
+/** WebAuthn creation options as the mail server sends them, for `navigator.credentials.create`. */
+export interface PasskeyCreationOptions {
+  publicKey: PublicKeyCredentialCreationOptionsJSON
+}
+
+/** A passkey's answer, the `PublicKeyCredential` as JSON, posted back as it is. */
+export type PasskeyCredential = RegistrationResponseJSON | AuthenticationResponseJSON
+
+/** `POST /api/v1/auth/login/passkey/options`: what to ask the browser for, and the token to sign in with (5 minutes, once). */
+export interface PasskeySignInStart {
+  options: PasskeyRequestOptions
+  passkeyToken: string
+}
+
+/** A factor kept by the bundled mail server. */
+export type FactorType = 'totp' | 'passkey'
+
+/** One of a mailbox's second factors, as the person and an administrator see it. */
+export interface Factor {
+  id: string
+  type: FactorType
+  name: string
+  createdAt: string
+  /** `null` until first used. */
+  lastUsedAt: string | null
+}
+
+/** `GET /api/v1/auth/factors`. */
+export interface FactorList {
+  factors: Factor[]
+  recoveryCodesLeft: number
+  /** The mailbox's domain requires a factor. */
+  required: boolean
+}
+
+/** `POST /api/v1/auth/factors/totp`: the app's secret, to show once as a QR code and a key. */
+export interface TotpFactorStart {
+  enrollToken: string
+  secret: string
+  provisioningUri: string
+}
+
+/** `POST /api/v1/auth/factors/passkey`. */
+export interface PasskeyFactorStart {
+  enrollToken: string
+  options: PasskeyCreationOptions
+}
+
+/** A factor just added; `recoveryCodes` only with the first one, shown once. */
+export interface AddedFactor {
+  factor: Factor
+  recoveryCodes: string[] | null
+}
 
 /** A sign-in provider the operator can set up. */
 export type SignInProvider = 'google' | 'microsoft'
@@ -622,6 +703,8 @@ export interface AuthOptions {
   addAccount: SignInProvider[]
   /** The human check's Cloudflare Turnstile site key; null when the check is off. */
   turnstile: { siteKey: string } | null
+  /** The bundled server takes passkey sign-ins, without the password. */
+  passkeys: boolean
 }
 
 /**
@@ -1052,6 +1135,12 @@ export interface AdminDomain {
   checking: boolean
   /** Its own webmail address in force, where its people sign in; "" when they sign in anywhere. */
   signInAt: string
+}
+
+/** `GET /api/v1/admin/domains/{domain}`: whether its mailboxes need a second factor (and mail apps an app password). */
+export interface AdminDomainSecondFactor {
+  /** `null` when the mail server doesn't say. */
+  secondFactor: 'required' | 'optional' | null
 }
 
 /** `POST /api/v1/admin/domains`: the new domain, and whether a `servers` entry still sends it elsewhere. */

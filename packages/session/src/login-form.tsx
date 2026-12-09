@@ -16,6 +16,10 @@
  *
  * When the operator turns the human check on, the password sign-in waits for a Turnstile token and
  * sends it; every answer spends it, so the widget is reset after each.
+ *
+ * When the bundled server takes passkeys, "Sign in with a passkey" skips the address and password; in a
+ * browser without passkeys it stays, disabled, saying so. A sign-in that answers `setupRequired` is
+ * signed in, and the protected pages show the second factor's setup until one is added.
  */
 import { safeReturnTo } from './return-to'
 import { useId, useState, type FormEvent } from 'react'
@@ -30,8 +34,10 @@ import { useSession } from './use-session'
 import { useProviderMatch, useSignInProviders } from './use-sign-in-providers'
 import { signInReason, startProviderFlow } from './provider-sign-in'
 import { useT, type Translate } from '@eigenpost/i18n'
-import { ApiError, getSession, login, setAccessToken } from '@eigenpost/api'
+import { ApiError, completePasskeySignIn, getSession, login, setAccessToken, startPasskeySignIn } from '@eigenpost/api'
 import type { LoginRequest } from '@eigenpost/api/types'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { getPasskey, passkeyCancelled, passkeysAvailable } from './passkey'
 import { tooManyAttemptsText } from './sign-in-messages'
 import { HumanCheck, HumanCheckStatus } from './human-check'
 import { useHumanCheck } from './use-human-check'
@@ -95,6 +101,7 @@ export function LoginForm({
 
   const [form, setForm] = useState(initialFormState)
   const [submitting, setSubmitting] = useState(false)
+  const [passkeyBusy, setPasskeyBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError)
   const [signInAt, setSignInAt] = useState<string | null>(initialSignInAt)
   const options = useSignInProviders()
@@ -104,6 +111,39 @@ export function LoginForm({
   const match = useProviderMatch(form.email, options?.providers ?? null)
   const matched =
     providers && match !== null && options !== null && signInReason(match.provider, options) === undefined ? match.provider : null
+
+  /** The sign-in answered `ok`: fetches the full session (see module doc comment) and goes on. */
+  async function signedIn(setupRequired: boolean) {
+    const session = await getSession()
+    setAccessToken(session.accessToken)
+    setAuthenticated(session.userId, session.isAdministrator, session.twoFactorEnabled, setupRequired)
+    navigate(safeReturnTo(searchParams.get('returnTo')), { replace: true })
+  }
+
+  async function signInWithPasskey() {
+    setErrorMessage(null)
+    setSignInAt(null)
+    setPasskeyBusy(true)
+    try {
+      const { options: request, passkeyToken } = await startPasskeySignIn()
+      const passkey = await getPasskey(request)
+      const result = await completePasskeySignIn({ passkeyToken, passkey })
+      // A passkey is the second factor itself; a second step can't follow.
+      if (result.status === 'ok') await signedIn(result.setupRequired === true)
+    } catch (err) {
+      if (passkeyCancelled(err)) return
+      const code = err instanceof ApiError ? err.code : undefined
+      setErrorMessage(
+        code === 'invalid_credentials'
+          ? t('auth.passkey.rejected')
+          : code === 'not_supported'
+            ? t('auth.passkey.notOffered')
+            : loginErrorText(err, t),
+      )
+    } finally {
+      setPasskeyBusy(false)
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -124,16 +164,11 @@ export function LoginForm({
       const result = await login(request)
 
       if (result.status === 'two_factor_required') {
-        setTwoFactorPending(result.pendingLoginToken)
+        setTwoFactorPending(result.pendingLoginToken, { factors: result.factors, passkey: result.passkey })
         return
       }
 
-      // result.status === 'ok' — fetch the full session (see module doc comment).
-      const session = await getSession()
-      setAccessToken(session.accessToken)
-      setAuthenticated(session.userId, session.isAdministrator, session.twoFactorEnabled)
-
-      navigate(safeReturnTo(searchParams.get('returnTo')), { replace: true })
+      await signedIn(result.setupRequired === true)
     } catch (err) {
       if (err instanceof ApiError && err.code === 'wrong_address' && err.signInAt) setSignInAt(err.signInAt)
       else setErrorMessage(loginErrorText(err, t))
@@ -205,6 +240,19 @@ export function LoginForm({
           </>
         )}
       </form>
+      {matched === null && options?.passkeys === true && (
+        <UnavailableIf reason={passkeysAvailable() ? undefined : t('auth.passkey.unsupported')}>
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-3 w-full"
+            disabled={submitting || passkeyBusy}
+            onClick={() => void signInWithPasskey()}
+          >
+            {passkeyBusy ? t('auth.passkey.waiting') : t('auth.passkey.signIn')}
+          </Button>
+        </UnavailableIf>
+      )}
       {matched === null && (
         <>
           {providers && options !== null && (

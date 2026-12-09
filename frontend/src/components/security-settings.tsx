@@ -7,6 +7,8 @@ import { Notice } from '@eigenpost/ui/components/notice'
 import { VerifyDialog, type VerifiedStep } from '@/components/verify-dialog'
 import { SignInsSection } from '@/components/sign-ins-section'
 import { AppPasswordsSection } from '@/components/app-passwords'
+import { SecondFactorsSection } from '@/components/second-factors'
+import { needsReverifying } from '@/lib/reverify'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
@@ -17,11 +19,14 @@ import {
   enrollTwoFactor,
   getPasswordStatus,
   getRecoveryAddress,
+  listFactors,
   regenerateRecoveryCodes,
   setRecoveryAddress,
   verifyTwoFactor,
   type PasswordStatus,
 } from '@/lib/api'
+import type { FactorList } from '@eigenpost/api/types'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { formatMessageDate } from '@eigenpost/i18n/format-date'
 import { accountProvider } from '@/lib/provider-features'
 import { useClock } from '@/hooks/use-clock'
@@ -47,28 +52,34 @@ function Row({ title, detail, children }: RowProps) {
   )
 }
 
-/** A step's failures that mean "verify again" rather than "fix this field". */
-function needsReverifying(err: unknown, step: VerifiedStep): boolean {
-  if (!(err instanceof ApiError)) return false
-  if (err.code === 'verification_required') {
-    step.reverify(translate('settings.security.verifyAgain'))
-    return true
-  }
-  if (err.code === 'password_needed') {
-    step.reverify(translate('settings.security.passwordNeeded'), 'password')
-    return true
-  }
-  return false
-}
+/** The second factors as asked: kept by the bundled mail server, Eigenpost's own (a mailbox elsewhere), or not known. */
+type Factors = { kind: 'server'; list: FactorList } | { kind: 'own' } | { kind: 'error' } | null
 
 /**
  * Settings → Security: one row per setting, each opening the verification modal. A user who signs in
  * through Google or Microsoft has no Eigenpost password: the password and recovery-address rows stay,
- * disabled, saying who manages it.
+ * disabled, saying who manages it. A mailbox on the bundled server lists its second factors in a section
+ * of their own; any other keeps Eigenpost's own two-factor row.
  */
 export function SecuritySettings() {
   const t = useT()
   const [status, setStatus] = useState<PasswordStatus | 'unknown' | null>(null)
+  const [factors, setFactors] = useState<Factors>(null)
+
+  const loadFactors = useCallback(() => {
+    listFactors()
+      .then((list) => setFactors({ kind: 'server', list }))
+      .catch((err: unknown) => {
+        if (err instanceof ApiError && err.code === 'not_supported') {
+          setFactors({ kind: 'own' })
+          return
+        }
+        console.warn('Could not load the second factors', err)
+        setFactors({ kind: 'error' })
+      })
+  }, [])
+
+  useEffect(loadFactors, [loadFactors])
 
   const loadStatus = useCallback(() => {
     getPasswordStatus()
@@ -95,8 +106,22 @@ export function SecuritySettings() {
         ) : (
           <ManagedPasswordRows />
         )}
-        <TwoFactorRow />
+        {factors === null && (
+          <li className="p-4" role="status">
+            <span className="sr-only">{t('common.loading')}</span>
+            <Skeleton className="h-9 w-full" />
+          </li>
+        )}
+        {factors?.kind === 'own' && <TwoFactorRow />}
+        {factors?.kind === 'error' && (
+          <Row title={t('settings.factors.title')} detail={t('settings.security.unavailable')}>
+            <Button type="button" variant="outline" size="sm" onClick={loadFactors}>
+              {t('settings.shared.retry')}
+            </Button>
+          </Row>
+        )}
       </ul>
+      {factors?.kind === 'server' && <SecondFactorsSection list={factors.list} onChanged={loadFactors} />}
       <AppPasswordsSection />
       <SignInsSection />
     </div>

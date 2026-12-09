@@ -18,6 +18,7 @@ import { ConfirmRecoveryScreen } from '@/components/confirm-recovery-screen'
 import { ForgotPasswordScreen } from '@/components/forgot-password-screen'
 import { ResetPasswordScreen } from '@/components/reset-password-screen'
 import { SetPasswordScreen } from '@/components/set-password-screen'
+import { SecondFactorSetupScreen } from '@/components/second-factor-setup-screen'
 import { ProtectedRoute } from '@eigenpost/session/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { ShortcutsProvider } from '@/components/shortcuts-dialog'
@@ -248,7 +249,7 @@ function UserTrustedSenders({ children }: { children: ReactNode }) {
 
 function App() {
   return (
-    <SessionProvider>
+    <SessionProvider setupScreen={<SecondFactorSetupScreen />}>
       <ConnectionProvider>
         <PreferencesProvider>
           <LanguageRoot>

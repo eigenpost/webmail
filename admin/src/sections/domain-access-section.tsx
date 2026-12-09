@@ -3,7 +3,8 @@
  * of its own) or one of the same add answers, which gives the domain its own list: that alone decides for its people,
  * even where the default says otherwise. Under an own answer, one list names what differs from it. Folded below, the webmail
  * addresses its people may sign in at besides its own, rarely needed. Both are part of the one `access` setting, so
- * a save sends the rules and every other domain back as they are.
+ * a save sends the rules and every other domain back as they are. Above them, whether its mailboxes need a second
+ * factor, changed on its own.
  */
 import { useId, useState } from 'react'
 import { Link } from 'react-router'
@@ -23,6 +24,7 @@ import { useDomains, useRouteDomain } from '@/domains-state'
 import { useAdminLoad } from '@/use-admin'
 import { BlockEntries } from '@/sections/blocklist-section'
 import { useAdministratorAddress } from '@/setup/setup-address'
+import { DomainSecondFactor } from '@/sections/domain-second-factor'
 import { useT } from '@/i18n'
 
 /** A webmail address as stored: `https://` and a host alone; null when what's typed isn't one. */
@@ -49,6 +51,7 @@ export function DomainAccessSection() {
   return (
     <div className="flex w-full max-w-3xl flex-col gap-8">
       <PageHeader title={t('admin.section.domainAccess')} lead={t('admin.domainAccess.lead')} />
+      {name !== '' && <DomainSecondFactor domain={name} />}
       {error !== null && <AdminLoadError error={error} fallback="admin.settings.loadFailed" onRetry={reload} />}
       {error === null && (access === null || domain === null) && (
         <div role="status">

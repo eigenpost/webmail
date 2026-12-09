@@ -11,6 +11,7 @@
     "./human-check": "./src/human-check.tsx",
     "./login-form": "./src/login-form.tsx",
     "./login-screen": "./src/login-screen.tsx",
+    "./passkey": "./src/passkey.ts",
     "./protected-route": "./src/protected-route.tsx",
     "./provider-buttons": "./src/provider-buttons.tsx",
     "./provider-sign-in": "./src/provider-sign-in.ts",

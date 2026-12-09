@@ -21,6 +21,7 @@ export {
   throwApiError,
   getSession,
   setRequestHooks,
+  setSetupRequiredHandler,
 } from './core'
 export type { SessionRefreshHandlers, EigenpostReporter, ConnectionReport, ConnectionReporter, RequestHooks } from './core'
 export {
@@ -97,6 +98,7 @@ export {
   getVerifyOptions,
   sendVerificationCode,
   verifyAction,
+  startPasskeyVerification,
   getAuthOptions,
   matchProvider,
   providerStartUrl,
@@ -121,6 +123,15 @@ export {
   listRecoveryActions,
   listMySignIns,
   endOtherSessions,
+  startPasskeySignIn,
+  completePasskeySignIn,
+  listFactors,
+  startTotpFactor,
+  finishTotpFactor,
+  startPasskeyFactor,
+  finishPasskeyFactor,
+  removeFactor,
+  renewFactorRecoveryCodes,
 } from './auth'
 export type { VerifyAction, VerifyMethod, VerifyOptions, Invitation, InvitationList, PasswordStatus } from './auth'
 export {
@@ -284,5 +295,9 @@ export {
   handoff,
   listMailboxAppPasswords,
   removeMailboxAppPassword,
+  getDomainSecondFactor,
+  setDomainSecondFactor,
+  listMailboxFactors,
+  resetMailboxFactors,
 } from './admin'
 export { getSetup, enterSetupCode, setupServer, setupAdministrator, finishSetup } from './setup'
