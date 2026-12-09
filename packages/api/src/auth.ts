@@ -4,6 +4,7 @@ import type {
   LoginRequest,
   LoginResult,
   MySignIn,
+  MySession,
   ProviderIntent,
   ProviderMatch,
   RecoveryActionRow,
@@ -548,4 +549,28 @@ export async function endOtherSessions(baseUrl: string = DEFAULT_BASE_URL): Prom
   }
   const body = (await response.json()) as { ended: number }
   return body.ended
+}
+
+/** GET /api/v1/auth/sessions: this user's sessions signed in now, the current one first. */
+export async function listMySessions(baseUrl: string = DEFAULT_BASE_URL): Promise<MySession[]> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/sessions`, { method: 'GET' }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MySession[]
+}
+
+/**
+ * DELETE /api/v1/auth/sessions/{id}: that session is signed out at its next request. `400
+ * invalid_request` for the current one; `404 not_found` for an unknown or ended one.
+ */
+export async function endSession(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/sessions/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
 }

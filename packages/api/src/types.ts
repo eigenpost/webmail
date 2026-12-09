@@ -670,6 +670,24 @@ export interface MySignIn {
   current: boolean
 }
 
+/**
+ * One entry of `GET /api/v1/auth/sessions` (and the admin app's `users/{id}/sessions`): a session signed
+ * in now, the current one first, then the most recently active.
+ */
+export interface MySession {
+  /** Opaque and stable for the session's life; never the token. */
+  id: string
+  /** Browser and system ("Firefox on Linux"), `""` when unknown. */
+  device: string
+  /** The client's address at its last request. */
+  lastAddress: string
+  /** The last request, to the minute. */
+  lastActiveAt: string
+  createdAt: string
+  /** This session; in the admin app, the administrator's own. */
+  current: boolean
+}
+
 /** One of the person's named signatures.
  * Pictures are `data:` URLs inside `html`. */
 export interface Signature {

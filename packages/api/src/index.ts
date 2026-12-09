@@ -121,6 +121,8 @@ export {
   listRecoveryActions,
   listMySignIns,
   endOtherSessions,
+  listMySessions,
+  endSession,
 } from './auth'
 export type { VerifyAction, VerifyMethod, VerifyOptions, Invitation, InvitationList, PasswordStatus } from './auth'
 export {
@@ -279,5 +281,7 @@ export {
   stopImport,
   probeImport,
   handoff,
+  listUserSessions,
+  endUserSession,
 } from './admin'
 export { getSetup, enterSetupCode, setupServer, setupAdministrator, finishSetup } from './setup'
