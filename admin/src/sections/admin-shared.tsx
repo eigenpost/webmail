@@ -52,49 +52,89 @@ export function Page({ width, children }: { width: 'wide' | 'form'; children: Re
  * label and value rows (`Facts`), never dressed as a field's label.
  */
 
-/** The page's heading, with a count beside it, what the page is for under it, and the page's own controls at the end. */
-export function PageHeader({ title, count, lead, children }: { title: string; count?: number; lead?: ReactNode; children?: ReactNode }) {
-  return (
-    <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-      <div className="flex min-w-0 flex-col gap-1.5">
+/**
+ * The page's heading, with a count or state badges beside it, what the page is for (or the thing's name)
+ * under it, and the page's own controls at the end. `tools` (a ⋯ menu, previous and next) stay on the
+ * title's line at every width; the controls then take the row under it on a phone.
+ */
+export function PageHeader({
+  title,
+  count,
+  badges,
+  lead,
+  tools,
+  children,
+}: {
+  title: string
+  count?: number
+  badges?: ReactNode
+  lead?: ReactNode
+  tools?: ReactNode
+  children?: ReactNode
+}) {
+  const heading = (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
         <h1 className="flex min-w-0 items-baseline gap-2 text-2xl font-semibold tracking-tight text-balance break-words">
           <span className="min-w-0 break-words">{title}</span>
           {count !== undefined && <span className="text-base font-normal text-muted-foreground tabular-nums">{formatCount(count)}</span>}
         </h1>
-        {lead !== undefined && <p className="max-w-prose text-sm text-pretty text-muted-foreground">{lead}</p>}
+        {badges !== undefined && <span className="flex flex-wrap items-center gap-1.5">{badges}</span>}
       </div>
-      {/* On a phone the page's own buttons get the full tap height, whatever pointer is reported. */}
+      {lead !== undefined && <p className="max-w-prose text-sm text-pretty text-muted-foreground">{lead}</p>}
+    </div>
+  )
+  // On a phone the page's own buttons get the full tap height, whatever pointer is reported.
+  const tap = 'max-sm:[&_[data-slot=button]]:min-h-11 max-sm:[&_[data-slot=button]]:min-w-11'
+  if (tools === undefined) {
+    return (
+      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        {heading}
+        {children !== undefined && <div className={cn('flex flex-wrap items-center gap-2', tap)}>{children}</div>}
+      </header>
+    )
+  }
+  return (
+    <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 @3xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+      {heading}
       {children !== undefined && (
-        <div className="flex flex-wrap items-center gap-2 max-sm:[&_[data-slot=button]]:min-h-11 max-sm:[&_[data-slot=button]]:min-w-11">
+        // Under the title on a phone, sharing the row evenly; beside the tools once there is room.
+        <div className={cn('col-span-2 row-start-2 flex flex-wrap items-center gap-2 *:flex-1 @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1 @3xl:*:flex-none', tap)}>
           {children}
         </div>
       )}
+      <div className={cn('col-start-2 row-start-1 flex items-center gap-2 @3xl:col-start-3', tap)}>{tools}</div>
     </header>
   )
 }
 
-/** A part of a page: its heading as a question's heading reads, a count, and its own controls. */
+/** A part of a page: its heading as a question's heading reads, a count, its own controls, and one line on what it holds. */
 export function SectionHeading({
   id,
   title,
   count,
+  description,
   level = 'h2',
   children,
 }: {
   id: string
   title: string
   count?: string
+  description?: string
   level?: 'h2' | 'h3'
   children?: ReactNode
 }) {
   const Heading = level
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <Heading id={id} className="flex items-baseline gap-2 text-base font-semibold">
-        {title}
-        {count !== undefined && <span className="text-sm font-normal text-muted-foreground tabular-nums">{count}</span>}
-      </Heading>
-      {children !== undefined && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <Heading id={id} className="flex items-baseline gap-2 text-base font-semibold">
+          {title}
+          {count !== undefined && <span className="text-sm font-normal text-muted-foreground tabular-nums">{count}</span>}
+        </Heading>
+        {children !== undefined && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      </div>
+      {description !== undefined && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
     </div>
   )
 }

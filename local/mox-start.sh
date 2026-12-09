@@ -15,6 +15,42 @@ T=$(printf '\t')
 
 mkdir -p "$CONF/dkim" /mox/state/data
 
+# The listener the webmail uses, encrypted although it never leaves the machine: STARTTLS required on IMAP,
+# submission and ManageSieve, and the account, admin and calendar interfaces over HTTPS only, with the
+# certificate the public listener has. Port 1443, since the public listener holds 443. Its own addresses, as
+# loopback is on a real install: the address on the webmail's network, found at each start since Docker may
+# change it, and loopback for the health check. Not 0.0.0.0, which would take the public address's port 443
+# for the certificate challenge.
+internal_listener() {
+	cat <<EOF
+${T}internal:
+${T}${T}IPs:
+${T}${T}${T}- 127.0.0.1
+${T}${T}${T}- $WEBMAIL_IP
+${T}${T}TLS:
+${T}${T}${T}ACME: acme
+${T}${T}IMAP:
+${T}${T}${T}Enabled: true
+${T}${T}ManageSieve:
+${T}${T}${T}Enabled: true
+${T}${T}Submission:
+${T}${T}${T}Enabled: true
+${T}${T}AccountHTTPS:
+${T}${T}${T}Enabled: true
+${T}${T}${T}Port: 1443
+${T}${T}${T}Path: /account/
+${T}${T}AdminHTTPS:
+${T}${T}${T}Enabled: true
+${T}${T}${T}Port: 1443
+${T}${T}CalDAVHTTPS:
+${T}${T}${T}Enabled: true
+${T}${T}${T}Port: 1443
+EOF
+}
+
+WEBMAIL_IP=$(ip -4 -o addr show | awk '{ sub(/\/.*/, "", $4); print $4 }' | grep -v -e '^127\.' -e '^192\.0\.2\.' | head -n 1)
+[ -n "$WEBMAIL_IP" ] || { echo "mox-start: no address on the webmail's network" >&2; exit 1; }
+
 if ! [ -f "$CONF/mox.conf" ]; then
 	year=$(date +%Y)
 	for s in a b; do
@@ -57,28 +93,7 @@ ${T}${T}WebserverHTTP:
 ${T}${T}${T}Enabled: true
 ${T}${T}WebserverHTTPS:
 ${T}${T}${T}Enabled: true
-${T}internal:
-${T}${T}IPs:
-${T}${T}${T}- 0.0.0.0
-${T}${T}IMAP:
-${T}${T}${T}Enabled: true
-${T}${T}${T}NoRequireSTARTTLS: true
-${T}${T}ManageSieve:
-${T}${T}${T}Enabled: true
-${T}${T}${T}NoRequireSTARTTLS: true
-${T}${T}Submission:
-${T}${T}${T}Enabled: true
-${T}${T}${T}NoRequireSTARTTLS: true
-${T}${T}AccountHTTP:
-${T}${T}${T}Enabled: true
-${T}${T}${T}Port: 1080
-${T}${T}${T}Path: /account/
-${T}${T}AdminHTTP:
-${T}${T}${T}Enabled: true
-${T}${T}${T}Port: 1080
-${T}${T}CalDAVHTTP:
-${T}${T}${T}Enabled: true
-${T}${T}${T}Port: 1080
+$(internal_listener)
 Postmaster:
 ${T}Account: $POSTMASTER
 ${T}Mailbox: Postmaster
@@ -138,18 +153,26 @@ EOF
 	printf 'testpass' | mox -config "$CONF/mox.conf" setaccountpassword "$POSTMASTER"
 fi
 
-# A configuration written before calendars gets CalDAV: over HTTPS for phones on the public listener,
-# and over plain HTTP on the internal one, where the webmail reaches it.
-if ! grep -q CalDAVHTTPS "$CONF/mox.conf"; then
+# A configuration written before calendars gets CalDAV over HTTPS on the public listener, for phones.
+if ! grep -q "^${T}${T}CalDAVHTTPS:" "$CONF/mox.conf"; then
 	awk -v T="$T" '
 		{ print }
 		$0 == T "public:" { listener = "public" }
-		$0 == T "internal:" { listener = "internal" }
-		listener == "public" && $0 == T T "MTASTSHTTPS:" { getline; print; print T T "CalDAVHTTPS:"; print T T T "Enabled: true" }
-		listener == "internal" && $0 == T T "AdminHTTP:" { getline; print; getline; print; print T T "CalDAVHTTP:"; print T T T "Enabled: true"; print T T T "Port: 1080" }
+		listener == "public" && $0 == T T "MTASTSHTTPS:" { getline; print; print T T "CalDAVHTTPS:"; print T T T "Enabled: true"; listener = "" }
 	' "$CONF/mox.conf" >"$CONF/mox.conf.new"
 	mv "$CONF/mox.conf.new" "$CONF/mox.conf"
 fi
+
+# The internal listener is written afresh at each start: a configuration from when it was plain gets the
+# encrypted one, and its address follows Docker's.
+internal_listener >"$CONF/internal.new"
+awk -v T="$T" -v new="$CONF/internal.new" '
+	$0 == T "internal:" { while ((getline line < new) > 0) print line; skip = 1; next }
+	skip && /^[^\t]/ { skip = 0 }
+	!skip { print }
+' "$CONF/mox.conf" >"$CONF/mox.conf.new"
+mv "$CONF/mox.conf.new" "$CONF/mox.conf"
+rm "$CONF/internal.new"
 
 # mox runs as its own user and rewrites domains.conf when the dashboard changes it.
 chown -R "$MOX_UID" /mox/state

@@ -61,26 +61,33 @@ services:
 
   # mox as installed beside Eigenpost, in its development mode: one fixed
   # administrator password (moxadmin), every port the usual one plus 1000 (IMAP
-  # 1143, submission 1587, administration on HTTP 1080), and a new server every
-  # start. localserve refuses a -dir that already exists, so it gets one inside
-  # the empty tmpfs. mox answers its web interfaces only to its own host name,
-  # localhost or an IP, so its host name becomes the service's, as the install
-  # makes it the mail host's. ManageSieve is on its usual 4190, without TLS like
-  # IMAP; the Sieve and auto-reply tests run against it as against Dovecot.
-  # CalDAV is on the plain HTTP port with the web interfaces, at /dav/cal/, as the
-  # install puts it on the internal listener; the calendar tests run against it
-  # as against Stalwart.
+  # 1143, submission 1587, HTTPS 1443), and a new server every start.
+  # localserve refuses a -dir that already exists, so it gets one inside the
+  # empty tmpfs. mox answers its web interfaces only to its own host name,
+  # localhost or an IP, so -hostname makes it the service's, as the install
+  # makes it the mail host's; that also puts the name in its self-signed
+  # certificate, which goes into mox-ca for the tests to trust. The tests reach
+  # it as the webmail does: IMAP, submission and ManageSieve (its usual 4190)
+  # only after STARTTLS, which every one of them requires here, and
+  # administration, the account interface, the web API and CalDAV (/dav/cal/)
+  # over HTTPS on 1443, the internal listener's port. Plain HTTP on 1080 stays
+  # for the health check alone, and plain SMTP on 1025 for mail arriving as
+  # from the internet. The Sieve and auto-reply tests run against it as against
+  # Dovecot, the calendar tests as against Stalwart.
   mox:
     # Eigenpost's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
     image: ${EIGENPOST_MOX_IMAGE:-eigenpost-mox:sieve}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        mox localserve -dir /mox/localserve -ip 0.0.0.0 -initonly &&
-        sed -i 's/^Hostname: localhost$$/Hostname: mox/' /mox/localserve/mox.conf &&
-        sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\t\tNoRequireSTARTTLS: true\n\t\tCalDAVHTTP:\n\t\t\tEnabled: true\n\t\t\tPort: 1080\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
+        mox localserve -dir /mox/localserve -ip 0.0.0.0 -hostname mox -initonly &&
+        sed -i '/^\t\t\tNoRequireSTARTTLS: true$$/d' /mox/localserve/mox.conf &&
+        sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\tCalDAVHTTPS:\n\t\t\tEnabled: true\n\t\t\tPort: 1443\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
+        cp /mox/localserve/localhost.crt /mox-ca/mox.crt &&
         exec mox localserve -dir /mox/localserve
     tmpfs: [/mox]
+    volumes:
+      - mox-ca:/mox-ca
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:1080/admin/"]
       interval: 2s
@@ -123,6 +130,7 @@ services:
       - ./migrations/0028_calendar_links.up.sql:/docker-entrypoint-initdb.d/0028.sql:ro
       - ./migrations/0029_calendar_subscriptions.up.sql:/docker-entrypoint-initdb.d/0029.sql:ro
       - ./migrations/0030_provider_scopes.up.sql:/docker-entrypoint-initdb.d/0030.sql:ro
+      - ./migrations/0031_set_password_links.up.sql:/docker-entrypoint-initdb.d/0031.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "eigenpost", "-d", "eigenpost"]
       interval: 2s
@@ -138,12 +146,16 @@ services:
       - go-mod:/go/pkg/mod
       - go-build:/root/.cache/go-build
       - stalwart-shared:/stalwart-shared:ro
+      - mox-ca:/mox-ca:ro
     environment:
+      # mox's self-signed certificate beside the system's, so the tests check it as the webmail checks a real one.
+      SSL_CERT_DIR: /etc/ssl/certs:/mox-ca
       EIGENPOST_TEST_STALWART_HOST: stalwart
       EIGENPOST_TEST_STALWART_ADMIN_FILE: /stalwart-shared/admin-secret
       EIGENPOST_TEST_MOX_HOST: mox
       EIGENPOST_TEST_MOX_ADMIN_PASSWORD: moxadmin
       EIGENPOST_TEST_MOX_SIEVE_PORT: "4190"
+      # Incoming mail, as from the internet: plain SMTP.
       EIGENPOST_TEST_MOX_SMTP_PORT: "1025"
       EIGENPOST_TEST_MOX_USER: mox@localhost
       EIGENPOST_TEST_MOX_PASS: moxmoxmox
@@ -181,6 +193,8 @@ services:
 
 volumes:
   stalwart-shared:
+  # mox's certificate, new every start.
+  mox-ca:
   # Shared Go caches, created by make.
   go-mod:
     name: imapio-go-mod

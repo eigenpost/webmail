@@ -111,9 +111,9 @@ export interface Crumb {
 
 /**
  * The trail for the page at `pathname`: the page alone, or Domains › example.org › Mailboxes for a
- * domain's page, with the open mailbox (`?mailbox=`) after it. `tail` is a name only the page knows.
+ * domain's page, and › the address on a mailbox's own page. `tail` is a name only the page knows.
  */
-export function trailAt(pathname: string, search: string, tail: string | null): Crumb[] {
+export function trailAt(pathname: string, tail: string | null): Crumb[] {
   const parts = pathname.replace(/^\/+|\/+$/g, '').split('/').map(decodeURIComponent)
   if (parts[0] === 'domains' && parts.length >= 2 && parts[1] !== '') {
     const domain = parts[1]!
@@ -121,8 +121,8 @@ export function trailAt(pathname: string, search: string, tail: string | null): 
     const page = DOMAIN_PAGES.find((item) => item.path === parts[2])
     const crumbs: Crumb[] = [{ label: 'admin.section.domains', to: '/domains' }, { label: { text: domain }, to: `${base}/${DOMAIN_HOME}` }]
     if (page === undefined) return crumbs.map((crumb, index) => (index === crumbs.length - 1 ? { label: crumb.label } : crumb))
-    const mailbox = page.path === 'mailboxes' ? new URLSearchParams(search).get('mailbox') : null
-    if (mailbox) return [...crumbs, { label: page.label, to: `${base}/${page.path}` }, { label: { text: mailbox } }]
+    const mailbox = page.path === 'mailboxes' && parts[3] ? parts[3] : null
+    if (mailbox !== null) return [...crumbs, { label: page.label, to: `${base}/${page.path}` }, { label: { text: mailbox } }]
     return [...crumbs, { label: page.label }]
   }
   if (parts[0] === 'brands' && parts.length >= 2) {

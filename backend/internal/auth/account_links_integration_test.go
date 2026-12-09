@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -114,4 +115,73 @@ func TestAccountLinks_Integration(t *testing.T) {
 			t.Fatal("still pending after use")
 		}
 	})
+	t.Run("set-password links: one open per mailbox, used once", func(t *testing.T) {
+		mailbox := fmt.Sprintf("bob-%d@example.org", time.Now().UnixNano())
+		send := func(t *testing.T, expires time.Time) string {
+			t.Helper()
+			token, err := newLinkToken()
+			if err != nil {
+				t.Fatal(err)
+			}
+			link, err := store.CreateAccountLink(ctx, token, AccountLink{
+				Kind: LinkSetPassword, Address: mailbox, RecoveryAddress: "bob@example.net", CreatedBy: user.ID, ExpiresAt: expires,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if link.UserID != "" || link.Address != mailbox || link.RecoveryAddress != "bob@example.net" || link.CreatedBy != user.ID {
+				t.Fatalf("stored %+v", link)
+			}
+			return token
+		}
+		expired := send(t, now.Add(-time.Second))
+		if _, err := store.FindAccountLink(ctx, expired, LinkSetPassword, now); !errors.Is(err, ErrLinkInvalid) {
+			t.Fatalf("expired: %v", err)
+		}
+		older := send(t, now.Add(72*time.Hour))
+		newer := send(t, now.Add(72*time.Hour))
+		if _, err := store.FindAccountLink(ctx, older, LinkSetPassword, now); !errors.Is(err, ErrLinkInvalid) {
+			t.Fatalf("older after a resend: %v", err)
+		}
+		if _, err := store.FindAccountLink(ctx, newer, LinkSetPassword, now); err != nil {
+			t.Fatalf("newer: %v", err)
+		}
+		if _, err := store.UseAccountLink(ctx, newer, LinkSetPassword, now); err != nil {
+			t.Fatalf("use: %v", err)
+		}
+		if _, err := store.UseAccountLink(ctx, newer, LinkSetPassword, now); !errors.Is(err, ErrLinkInvalid) {
+			t.Fatalf("second use: %v", err)
+		}
+		// Another mailbox's link is left alone.
+		other, err := newLinkToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.CreateAccountLink(ctx, other, AccountLink{Kind: LinkSetPassword, Address: "carol-" + mailbox, CreatedBy: user.ID, ExpiresAt: now.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		send(t, now.Add(72*time.Hour))
+		if _, err := store.FindAccountLink(ctx, other, LinkSetPassword, now); err != nil {
+			t.Fatalf("another mailbox's link: %v", err)
+		}
+	})
+	t.Run("users holding a mailbox", func(t *testing.T) {
+		holders, err := store.UsersHoldingMailbox(ctx, "IMAP.Example.com.", strings.ToUpper(userName(t, store, user.ID)))
+		if err != nil || len(holders) != 1 || holders[0] != user.ID {
+			t.Fatalf("holders = %v, %v", holders, err)
+		}
+		if holders, err := store.UsersHoldingMailbox(ctx, "imap.example.net", userName(t, store, user.ID)); err != nil || len(holders) != 0 {
+			t.Fatalf("another host: %v, %v", holders, err)
+		}
+	})
+}
+
+// userName is the IMAP username of userID's primary account.
+func userName(t *testing.T, store *PostgresStore, userID string) string {
+	t.Helper()
+	accounts, err := store.ListMailAccounts(context.Background(), userID)
+	if err != nil || len(accounts) == 0 {
+		t.Fatalf("accounts: %v, %v", accounts, err)
+	}
+	return accounts[0].IMAPUsername
 }

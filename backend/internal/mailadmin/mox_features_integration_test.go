@@ -18,16 +18,11 @@ import (
 	"time"
 
 	"github.com/emersion/go-sasl"
-	gosmtp "github.com/emersion/go-smtp"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 	"github.com/eigenpost/webmail/backend/internal/mailadmin/moxtest"
 )
-
-// moxSubmissionPort is localserve's submission port without TLS: the usual
-// one plus 1000.
-const moxSubmissionPort = "1587"
 
 // moxMailbox is a domain of the test's own on the real mox with its
 // postmaster's mailbox, which can sign in; both go when the test ends.
@@ -97,7 +92,7 @@ func TestMoxHoldRule_Real(t *testing.T) {
 		t.Errorf("%+v not among %+v", rule, rules)
 	}
 
-	submit(t, server.Host, mb.address, mb.password, recipient, "Held by a rule")
+	submit(t, server, mb.address, mb.password, recipient, "Held by a rule")
 	queued := queuedTo(t, m, recipient)
 	if queued == nil {
 		t.Fatalf("nothing to %s in the queue", recipient)
@@ -140,15 +135,14 @@ func queuedTo(t *testing.T, m *mailadmin.Mox, recipient string) *mailadmin.MoxQu
 }
 
 // submit sends one message through mox's submission port, signed in as from.
-func submit(t *testing.T, host, from, password, to, subject string) {
+func submit(t *testing.T, server *moxtest.Mox, from, password, to, subject string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(host, moxSubmissionPort))
+	c, err := server.DialSubmission(ctx)
 	if err != nil {
 		t.Fatalf("dial submission: %v", err)
 	}
-	c := gosmtp.NewClient(conn)
 	defer func() {
 		// QUIT has already closed it on the way out of a normal submission.
 		if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
@@ -380,7 +374,7 @@ func TestMoxJunkSettings_Real(t *testing.T) {
 	// Bounces and complaints suppress addresses on their own; the account's
 	// owner can add one through mox's web API, which is what is real here.
 	suppressed := "Dave@" + moxtest.Unique("gone") + ".example.net"
-	suppress(t, server.Host, mb.address, mb.password, suppressed, "tests\nsecond line")
+	suppress(t, server, mb.address, mb.password, suppressed, "tests\nsecond line")
 	list, err := m.Suppressions(ctx, mb.account)
 	must(t, "suppressions", err)
 	if len(list) != 1 || !strings.EqualFold(list[0].Address, suppressed) || list[0].Reason != "tests" || !list[0].Manual || list[0].At.IsZero() {
@@ -395,7 +389,7 @@ func TestMoxJunkSettings_Real(t *testing.T) {
 
 // suppress adds address to the account's suppression list through mox's web
 // API, signed in as the account's own address.
-func suppress(t *testing.T, host, account, password, address, reason string) {
+func suppress(t *testing.T, server *moxtest.Mox, account, password, address, reason string) {
 	t.Helper()
 	request, err := json.Marshal(map[string]any{"EmailAddress": address, "Manual": true, "Reason": reason})
 	if err != nil {
@@ -403,7 +397,7 @@ func suppress(t *testing.T, host, account, password, address, reason string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	endpoint := "http://" + net.JoinHostPort(host, "1080") + "/webapi/v0/SuppressionAdd"
+	endpoint := server.URL("/webapi/v0/SuppressionAdd")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(url.Values{"request": {string(request)}}.Encode()))
 	if err != nil {
 		t.Fatal(err)

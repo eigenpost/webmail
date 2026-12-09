@@ -44,8 +44,8 @@ beforeEach(() => {
     smtp: { host: 'mail.example.org', port: 465, security: 'tls' },
   })
   vi.mocked(listMailboxes).mockResolvedValue([
-    { address: 'alice@example.org', addresses: [], disabled: false },
-    { address: 'bob@example.org', addresses: [], disabled: false },
+    { address: 'alice@example.org', addresses: [], disabled: false, system: false },
+    { address: 'bob@example.org', addresses: [], disabled: false, system: false },
   ])
 })
 
@@ -198,9 +198,9 @@ describe('Domains: a domain’s checks and catch-all', () => {
     vi.mocked(setDomainDisabled).mockResolvedValue(undefined)
     renderPage(<DomainsSection />, '/domains')
     await u.click(await screen.findByRole('button', { name: 'Actions for example.org' }))
-    await u.click(await screen.findByRole('menuitem', { name: 'Turn off…' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Turn off example.org?' })
-    const confirm = within(dialog).getByRole('button', { name: 'Turn off' })
+    await u.click(await screen.findByRole('menuitem', { name: 'Suspend…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Suspend example.org?' })
+    const confirm = within(dialog).getByRole('button', { name: 'Suspend' })
     expect(confirm).toBeDisabled()
     await u.type(within(dialog).getByLabelText('Type the domain to confirm'), 'example.com')
     expect(confirm).toBeDisabled()
@@ -216,9 +216,9 @@ describe('Domains: a domain’s checks and catch-all', () => {
     vi.mocked(listDomains).mockResolvedValue([domain('example.org', { disabled: true, checkedAt: FRESH })])
     vi.mocked(setDomainDisabled).mockResolvedValue(undefined)
     renderPage(<DomainsSection />, '/domains')
-    expect(await screen.findByText('Off')).toBeInTheDocument()
+    expect(await screen.findByText('Suspended')).toBeInTheDocument()
     await u.click(screen.getByRole('button', { name: 'Actions for example.org' }))
-    await u.click(await screen.findByRole('menuitem', { name: 'Turn on' }))
+    await u.click(await screen.findByRole('menuitem', { name: 'Reactivate' }))
     await waitFor(() => expect(setDomainDisabled).toHaveBeenCalledWith('example.org', false))
   })
 })

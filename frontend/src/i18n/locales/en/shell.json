@@ -168,5 +168,12 @@
   "shell.mailbox.messageNotFound": "Message not found",
   "shell.mailbox.draftNotSaved": "Draft not saved",
   "shell.mailbox.serverUnreachable": "Server unreachable",
-  "shell.mailbox.messageNotLoaded": "Message not loaded"
+  "shell.mailbox.messageNotLoaded": "Message not loaded",
+  "shell.setPassword.title": "Choose a password",
+  "shell.setPassword.checking": "Checking link…",
+  "shell.setPassword.checkFailed": "Could not open the link.",
+  "shell.setPassword.submit": "Set password",
+  "shell.setPassword.done": "Password set.",
+  "shell.setPassword.mailServerDown": "The mail server didn't answer. Try again.",
+  "shell.setPassword.failed": "Could not set the password. Try again."
 }

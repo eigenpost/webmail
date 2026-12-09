@@ -161,5 +161,12 @@
   "shell.mailbox.messageNotFound": "메시지를 찾을 수 없음",
   "shell.mailbox.draftNotSaved": "임시 저장본이 저장되지 않았습니다",
   "shell.mailbox.serverUnreachable": "서버에 연결할 수 없음",
-  "shell.mailbox.messageNotLoaded": "메시지를 불러오지 못했습니다"
+  "shell.mailbox.messageNotLoaded": "메시지를 불러오지 못했습니다",
+  "shell.setPassword.title": "비밀번호 선택",
+  "shell.setPassword.checking": "링크 확인 중…",
+  "shell.setPassword.checkFailed": "링크를 열지 못했습니다.",
+  "shell.setPassword.submit": "비밀번호 설정",
+  "shell.setPassword.done": "비밀번호를 설정했습니다.",
+  "shell.setPassword.mailServerDown": "메일 서버가 응답하지 않습니다. 다시 시도하세요.",
+  "shell.setPassword.failed": "비밀번호를 설정하지 못했습니다. 다시 시도하세요."
 }

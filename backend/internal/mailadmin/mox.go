@@ -104,6 +104,9 @@ type MoxAccount struct {
 	Domain        string
 	Addresses     []string
 	LoginDisabled string
+	// System marks a mailbox used by software: it refuses every sign-in and
+	// sends only with a send key. Always false on an upstream mox.
+	System bool
 	// FullName is the name mail from it is sent with, "" when unset.
 	FullName string
 	// Limits are the ones only an administrator sets.
@@ -275,6 +278,7 @@ func (m *Mox) Account(ctx context.Context, name string) (MoxAccount, error) {
 	var account struct {
 		Domain                       string
 		LoginDisabled                string
+		System                       bool
 		FullName                     string
 		Destinations                 map[string]json.RawMessage
 		QuotaMessageSize             int64
@@ -302,7 +306,7 @@ func (m *Mox) Account(ctx context.Context, name string) (MoxAccount, error) {
 		threshold = account.JunkFilter.Threshold
 	}
 	return MoxAccount{
-		Name: name, Domain: account.Domain, Addresses: addresses, LoginDisabled: account.LoginDisabled,
+		Name: name, Domain: account.Domain, Addresses: addresses, LoginDisabled: account.LoginDisabled, System: account.System,
 		FullName: account.FullName, StorageUsed: used,
 		RejectsMailbox: account.RejectsMailbox, KeepRejects: account.KeepRejects, JunkThreshold: threshold,
 		KeepRetiredMessages: max(account.KeepRetiredMessagePeriod, 0),
@@ -518,12 +522,21 @@ func (m *Mox) post(ctx context.Context, lane chan struct{}, client *http.Client,
 		// Nothing more is wanted from a closing answer.
 		_ = res.Body.Close()
 	}()
-	if res.StatusCode != http.StatusOK {
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusNotFound {
 		return nil, &ErrUnavailable{Err: fmt.Errorf("%s answered %d", function, res.StatusCode)}
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
 	if err != nil {
 		return nil, &ErrUnavailable{Err: err}
+	}
+	if res.StatusCode == http.StatusNotFound {
+		// mox answers a function it doesn't have with 404 and its own error,
+		// which says the server is an older or upstream build; any other 404
+		// is a wrong address.
+		if refusal := unknownFunction(data); refusal != nil {
+			return refusal, nil
+		}
+		return nil, &ErrUnavailable{Err: fmt.Errorf("%s answered %d", function, res.StatusCode)}
 	}
 	var answer struct {
 		Result json.RawMessage `json:"result"`
@@ -541,6 +554,18 @@ func (m *Mox) post(ctx context.Context, lane chan struct{}, client *http.Client,
 		}
 	}
 	return nil, nil
+}
+
+// unknownFunction is mox's refusal of a function it doesn't have, read from
+// a 404's body, or nil when the body is something else.
+func unknownFunction(data []byte) *moxError {
+	var answer struct {
+		Error *moxError `json:"error"`
+	}
+	if json.Unmarshal(data, &answer) != nil || answer.Error == nil || answer.Error.Code != "sherpa:badFunction" {
+		return nil
+	}
+	return answer.Error
 }
 
 // redact takes every secret out of message.
@@ -582,6 +607,7 @@ var (
 		// what mox's database says of a report, hold rule or suppression
 		// that isn't there
 		": absent",
+		"unknown send key",
 	}
 	// moxServerRefusals are the server:error messages that are really the
 	// caller's: the server only noticed them late.
@@ -596,6 +622,8 @@ func moxRefusal(function string, refusal *moxError, secrets []string) error {
 		return slices.ContainsFunc(phrases, func(p string) bool { return strings.Contains(message, p) })
 	}
 	switch {
+	case refusal.Code == "sherpa:badFunction":
+		return fmt.Errorf("%w: %s", ErrNotSupported, function)
 	case refusal.Code == "user:notFound":
 		return fmt.Errorf("%w: %s", ErrNotFound, message)
 	case refusal.Code == "user:noAuth" || refusal.Code == "user:badAuth":

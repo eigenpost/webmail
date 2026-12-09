@@ -14,6 +14,7 @@ import type {
   AdminDomain,
   AdminMailbox,
   AdminMailboxDetail,
+  CreatedSendKey,
   AdminOverview,
   AdminProvider,
   AdminSignIn,
@@ -49,6 +50,7 @@ import type {
   QueueHistoryFilters,
   ProviderSettings,
   ProviderTestResult,
+  SendKey,
   ServerEndpoint,
   SignInProvider,
   SuppressedAddress,
@@ -171,6 +173,12 @@ export async function addMailbox(address: string, password: string, baseUrl: str
   return (await response.json()) as AdminMailbox
 }
 
+/** POST /api/v1/admin/mailboxes as a system mailbox: no password; it sends only with send keys. */
+export async function addSystemMailbox(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminMailbox> {
+  const response = await call('/mailboxes', json('POST', { address, system: true }), baseUrl)
+  return (await response.json()) as AdminMailbox
+}
+
 /** POST /api/v1/admin/mailboxes by invitation: mails `invite` a link to set the password. */
 export async function inviteMailbox(address: string, invite: string, baseUrl: string = DEFAULT_BASE_URL): Promise<Invitation> {
   const response = await call('/mailboxes', json('POST', { address, invite }), baseUrl)
@@ -180,6 +188,36 @@ export async function inviteMailbox(address: string, invite: string, baseUrl: st
 /** POST /api/v1/admin/mailboxes/{address}/password: the old one stops working at once. */
 export async function setMailboxPassword(address: string, password: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/mailboxes/${part(address)}/password`, json('POST', { password }), baseUrl)
+}
+
+/**
+ * POST /api/v1/admin/mailboxes/{address}/set-password-link: mails `sendTo` a link to choose the mailbox's password,
+ * cancelling any open one. `409 system_mailbox`, `422 invalid_address`, `404 unsupported` without system mail.
+ */
+export async function sendSetPasswordLink(address: string, sendTo: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/mailboxes/${part(address)}/set-password-link`, json('POST', { sendTo }), baseUrl)
+}
+
+/** PUT /api/v1/admin/mailboxes/{address}/system: `409 not_supported` off the Eigenpost build of mox. */
+export async function setMailboxSystem(address: string, system: boolean, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/mailboxes/${part(address)}/system`, json('PUT', { system }), baseUrl)
+}
+
+/** GET /api/v1/admin/mailboxes/{address}/send-keys: oldest first, without the keys themselves. */
+export async function listSendKeys(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<SendKey[]> {
+  const response = await call(`/mailboxes/${part(address)}/send-keys`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as SendKey[]
+}
+
+/** POST /api/v1/admin/mailboxes/{address}/send-keys: the answer carries the key, the only time it is shown. */
+export async function createSendKey(address: string, name: string, baseUrl: string = DEFAULT_BASE_URL): Promise<CreatedSendKey> {
+  const response = await call(`/mailboxes/${part(address)}/send-keys`, json('POST', { name }), baseUrl)
+  return (await response.json()) as CreatedSendKey
+}
+
+/** DELETE /api/v1/admin/mailboxes/{address}/send-keys/{id}: the key stops working at once. */
+export async function removeSendKey(address: string, id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/mailboxes/${part(address)}/send-keys/${part(id)}`, { method: 'DELETE' }, baseUrl)
 }
 
 /** POST /api/v1/admin/mailboxes/{address}/disabled. */

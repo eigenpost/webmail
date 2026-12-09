@@ -100,7 +100,7 @@ up)
 	$COMPOSE up --detach --wait mox
 	write_zones
 	backend_with eigenpost.local.yaml
-	say "mox is at $HOST; its admin at http://127.0.0.1:1080 inside the network. Check the records with:"
+	say "mox is at $HOST; its admin at https://$HOST:1443/admin/ inside the network. Check the records with:"
 	say "  docker compose -f local/compose.yaml exec mox mox -config $MOXCONF config dnscheck example.test"
 	;;
 dns)
@@ -111,7 +111,7 @@ down)
 	backend_with eigenpost.dev.yaml
 	;;
 caldav-check)
-	# An independent CalDAV client against mox: on the internal listener, as the webmail reaches it, and
+	# An independent CalDAV client against mox: on the internal listener over HTTPS, as the webmail reaches it, and
 	# over HTTPS on the public one from /.well-known/caldav, as a phone does.
 	check() {
 		docker run --rm --network "$1" ${2:+--add-host "$2"} -v "$PWD/local/caldav-check.py:/check.py:ro" \
@@ -119,7 +119,7 @@ caldav-check)
 			sh -c "pip install --quiet --disable-pip-version-check --root-user-action=ignore caldav==1.4.0 icalendar==5.0.13 && python /check.py $3 postmaster@example.test testpass"
 	}
 	say "internal listener"
-	check imapio "" "http://$HOST:1080/dav/cal/"
+	check imapio "" "https://$HOST:1443/dav/cal/"
 	say "public listener, from /.well-known/caldav"
 	check imapio-local_internet "$HOST:192.0.2.10" "https://$HOST/.well-known/caldav"
 	;;

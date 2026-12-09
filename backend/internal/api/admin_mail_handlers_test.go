@@ -27,6 +27,31 @@ type mailAdminAuth struct {
 	mu        sync.Mutex
 	invited   []string
 	inviteErr error
+	// linked are the set-password links sent, "mailbox sendTo"; linkErr is
+	// what sending answers instead.
+	linked  []string
+	linkErr error
+	// noLinks says set-password links can't be sent, as without system mail.
+	noLinks bool
+}
+
+func (a *mailAdminAuth) SetPasswordLinksAvailable(string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return !a.noLinks
+}
+
+func (a *mailAdminAuth) SendSetPasswordLink(_ context.Context, adminUserID, mailbox, sendTo string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if adminUserID != adminID {
+		return auth.ErrNotAdministrator
+	}
+	if a.linkErr != nil {
+		return a.linkErr
+	}
+	a.linked = append(a.linked, mailbox+" "+sendTo)
+	return nil
 }
 
 func (a *mailAdminAuth) RequireAdministrator(_ context.Context, userID string) error {
@@ -285,7 +310,7 @@ func TestMailAdminMailboxes(t *testing.T) {
 
 	f.expect("POST", "/api/v1/admin/mailboxes/bob@example.org/addresses", map[string]string{"address": "hello@example.org"}, 201, "")
 	f.expect("POST", "/api/v1/admin/mailboxes/bob@example.org/addresses", map[string]string{"address": "hello@example.org"}, 409, "exists")
-	want := []any{map[string]any{"address": "bob@example.org", "addresses": []any{"hello@example.org"}, "disabled": true}}
+	want := []any{map[string]any{"address": "bob@example.org", "addresses": []any{"hello@example.org"}, "disabled": true, "system": false}}
 	if got := f.list("/api/v1/admin/mailboxes?domain=example.org"); !reflect.DeepEqual(got, want) {
 		t.Errorf("mailboxes = %v, want %v", got, want)
 	}

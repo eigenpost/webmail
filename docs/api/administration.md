@@ -15,7 +15,7 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 | `GET domains/{domain}/records` | `{records: [string]}`; no check |
 | `GET domains/{domain}/checks` | `{ready, checkedAt, checks: [{area, ok, errors[], warnings[], instructions[]}]}`; `POST` checks afresh |
 | `GET mailboxes?domain=` | `[{address, addresses[], disabled}]` |
-| `POST mailboxes` | `{address, password}` → 201, or `{address, invite: email}` → 201 with the invitation. A new mailbox keeps no copies of refused mail until its owner turns them on |
+| `POST mailboxes` | `{address, password}` → 201, `{address, invite: email}` → 201 with the invitation, or `{address, system: true}` → 201, a system mailbox with no password. A new mailbox keeps no copies of refused mail until its owner turns them on |
 | `POST mailboxes/{address}/password` | `{password}` → 204 |
 | `POST mailboxes/{address}/disabled` | `{disabled: bool}` → 204 |
 | `DELETE mailboxes/{address}` | `{confirm: address}` must equal the address (`400 confirm_mismatch`); `409 last_administrator` for one's own last admin mailbox |
@@ -126,12 +126,37 @@ Times are RFC 3339 UTC strings. Every change is written to the activity log (bel
 | Method and path | Body / answer |
 |---|---|
 | `GET mailboxes?domain=&q=` | as 047; `q` filters by any address containing it, case-insensitive |
-| `GET mailboxes/{address}` | `{address, addresses[], disabled, name, storageUsed, storageLimit, sendLimit, newRecipientLimit}` |
+| `GET mailboxes/{address}` | `{address, addresses[], disabled, system, setPasswordLinks, name, storageUsed, storageLimit, sendLimit, newRecipientLimit}` |
 | `PATCH mailboxes/{address}` | `{storageLimit?, sendLimit?, newRecipientLimit?}` → the mailbox |
 | `GET mailboxes/{address}/sign-ins` | `[sign-in]`, newest first, at most 50 |
+| `POST mailboxes/{address}/set-password-link` | `{sendTo}` → 202 |
+| `PUT mailboxes/{address}/system` | `{system: bool}` → 204 |
+| `GET mailboxes/{address}/send-keys` | `[{id, name, createdAt, lastUsedAt}]`, oldest first; `id` a string |
+| `POST mailboxes/{address}/send-keys` | `{name}` → 201 `{id, name, createdAt, lastUsedAt: null, key}` |
+| `DELETE mailboxes/{address}/send-keys/{id}` | → 204 |
 
 - Sizes in bytes. `storageLimit` `0` is none; `sendLimit` is messages per day, `newRecipientLimit` first-time
   recipients per day, `0` none. `name` is `""` when unset (read-only here).
+- `system` (also in each `GET mailboxes` item): a mailbox used by a system, such as Eigenpost's own system mail. It
+  refuses every sign-in, its password included, on every protocol and on the web; it only sends, through submission,
+  with a send key as the password (PLAIN or LOGIN). Turning it off makes the password work again. `disabled` still
+  wins: a disabled system mailbox refuses its send keys too.
+- Set-password link: emails `sendTo`, an address outside the mailbox, a link to choose the mailbox's password
+  ([accounts.md](accounts.md#set-password-links)). The administrator never sees or types the password. Valid 72
+  hours, used once; sending another cancels the open one. `409 system_mailbox` for a system mailbox (it has no
+  password to set); `422 invalid_address` when `sendTo` is malformed or one of the mailbox's own addresses;
+  `404 unsupported` when Eigenpost can't send mail (no `systemMail`); `404 not_found` for an unknown mailbox.
+  `setPasswordLinks` in `GET mailboxes/{address}` says whether the link can be sent: `false` without `systemMail` or
+  for a system mailbox.
+- Send keys: `key` is `epsk_` followed by 43 characters, in the `POST` answer only, never again and never logged.
+  `name` is 1–64 characters, unique per mailbox (`409 exists`); it shows as the client in the mailbox's sign-ins.
+  `lastUsedAt` is `null` until first used and updated at most once a minute. A key works only while the mailbox is
+  a system mailbox; keys are kept when it is turned off. `404 not_found` for an unknown key.
+- `system` and send keys need the Eigenpost build of mox; another mail server answers `409 not_supported` on the
+  four routes (`PUT …/system` and the three send-key routes) and to `POST mailboxes` with `system: true`, and
+  leaves `system` `false`. A mailbox made with `POST mailboxes` answers with its `system`. `system: true` with a
+  `password` or `invite` is `400 invalid_request` (field `system`). Its activity is `mailbox.add` and
+  `mailbox.system.on`.
 
 ## Sign-ins
 
@@ -229,7 +254,8 @@ first, 100 a page. `id` is a string; `next` is the `before` value for the next p
 
 `action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`, `domain.report_addresses`,
 `mailbox.add`, `mailbox.invite`, `mailbox.password`, `mailbox.disable`, `mailbox.enable`, `mailbox.remove`,
-`mailbox.limits`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
+`mailbox.limits`, `mailbox.setPasswordLink`, `mailbox.system.on`, `mailbox.system.off`, `mailbox.sendKey.add`,
+`mailbox.sendKey.remove`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
 `brand.create`, `brand.set`, `brand.assign`, `brand.remove`, `auth.handoff` (target: the host signed in at), `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
 `queue.release`, `queue.remove`, `hold_rule.add`, `hold_rule.remove`, `suppressed.remove` (target: the mailbox),
 `dkim.rotate`, `dkim.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,

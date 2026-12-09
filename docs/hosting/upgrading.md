@@ -22,6 +22,18 @@ Each release publishes `ghcr.io/eigenpost/webmail:<version>` and moves `latest`.
 start, and `eigenpost logs migrate` says why. Sessions survive, so people stay signed in. A tab left open
 across the upgrade keeps working, and asks for a reload when it needs a file the upgrade replaced.
 
+## To 0.10 with the bundled mox
+
+0.10 goes with the mox build that has system mailboxes and send keys. That build can't carry passwords
+over from a server mox replaced: anyone still signing in that way needs a new password.
+
+1. Before the upgrade, list the mailboxes with no mox password yet. In the admin app, each gets a
+   set-password link (Access tab), or becomes a system mailbox with a send key when software sends from it.
+2. Take `LegacyAuth` and `AuthPlainOnly` out of `mox.conf`: the new build doesn't start with them.
+3. Upgrade mox and the webmail together, then send the links and put the send keys into the software.
+
+CRAM-MD5 is gone. A mail app set to it signs in with the normal password, over TLS.
+
 ## From Imapio
 
 The first release named Eigenpost reads only the new names, so an install from before the rename changes

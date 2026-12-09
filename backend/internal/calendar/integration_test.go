@@ -78,7 +78,7 @@ func moxDAV(t *testing.T) davServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := "http://" + net.JoinHostPort(live.Host, "1080")
+	base := live.URL("")
 	return davServer{base: base, newAccount: func(t *testing.T) calendar.Account {
 		t.Helper()
 		ctx := context.Background()
@@ -101,8 +101,9 @@ func moxDAV(t *testing.T) davServer {
 	}}
 }
 
-// service finds calendars on the test network: its servers answer plain HTTP on
-// their own ports, where a real install has HTTPS on 443.
+// service finds calendars on the test network: its servers answer on their own
+// ports (mox HTTPS on 1443, Stalwart plain HTTP), where a real install has
+// HTTPS on 443.
 func (srv davServer) service() *calendar.Service {
 	return calendar.NewService(nil, calendar.WithWellKnown(func(string) string { return srv.base + "/.well-known/caldav" }))
 }

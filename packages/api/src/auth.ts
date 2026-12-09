@@ -270,6 +270,30 @@ export function resetPassword(
   return postAuth('/api/v1/auth/password/reset', req, baseUrl)
 }
 
+/**
+ * POST /api/v1/auth/set-password/check: which mailbox a set-password link is for, without using it.
+ * `410 link_invalid`; `429 too_many_attempts`.
+ */
+export async function checkSetPasswordLink(token: string, baseUrl: string = DEFAULT_BASE_URL): Promise<string> {
+  const response = await send(`${baseUrl}/api/v1/auth/set-password/check`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return ((await response.json()) as { address: string }).address
+}
+
+/**
+ * POST /api/v1/auth/set-password, from a set-password link: never signs in. `410 link_invalid`;
+ * `422 password_rejected` and `502 imap_unavailable` keep the link valid; `429 too_many_attempts`.
+ */
+export function setPasswordFromLink(token: string, password: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  return postAuth('/api/v1/auth/set-password', { token, password }, baseUrl)
+}
+
 /** POST /api/v1/auth/recovery-address/confirm, from a confirmation link. */
 export function confirmRecoveryAddress(token: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   return postAuth('/api/v1/auth/recovery-address/confirm', { token }, baseUrl)

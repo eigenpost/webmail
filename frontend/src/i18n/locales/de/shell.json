@@ -100,6 +100,7 @@
   "shell.shortcuts.forward": "Weiterleiten",
   "shell.shortcuts.compose": "Verfassen",
   "shell.shortcuts.send": "Senden",
+  "shell.shortcuts.sendAndArchive": "Senden und archivieren",
   "shell.shortcuts.minimise": "Minimieren",
   "shell.shortcuts.arrowKey": "eine Pfeiltaste",
   "shell.shortcuts.swapTile": "Mit der Kachel in dieser Richtung tauschen",
@@ -109,6 +110,7 @@
   "shell.shortcuts.readUnread": "Gelesen oder ungelesen",
   "shell.shortcuts.select": "Auswählen",
   "shell.shortcuts.spam": "Spam oder kein Spam",
+  "shell.shortcuts.mute": "Stummschalten oder Stummschaltung aufheben",
   "shell.shortcuts.undo": "Rückgängig",
   "shell.shortcuts.find": "Finden",
   "shell.shortcuts.search": "Suchen",
@@ -167,6 +169,11 @@
   "shell.mailbox.draftNotSaved": "Entwurf nicht gespeichert",
   "shell.mailbox.serverUnreachable": "Server nicht erreichbar",
   "shell.mailbox.messageNotLoaded": "Nachricht nicht geladen",
-  "shell.shortcuts.sendAndArchive": "Senden und archivieren",
-  "shell.shortcuts.mute": "Stummschalten oder Stummschaltung aufheben"
+  "shell.setPassword.title": "Passwort wählen",
+  "shell.setPassword.checking": "Link wird geprüft …",
+  "shell.setPassword.checkFailed": "Der Link konnte nicht geöffnet werden.",
+  "shell.setPassword.submit": "Passwort festlegen",
+  "shell.setPassword.done": "Passwort festgelegt.",
+  "shell.setPassword.mailServerDown": "Der Mailserver hat nicht geantwortet. Erneut versuchen.",
+  "shell.setPassword.failed": "Das Passwort konnte nicht festgelegt werden. Erneut versuchen."
 }
