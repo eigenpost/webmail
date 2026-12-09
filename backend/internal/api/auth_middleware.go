@@ -57,7 +57,8 @@ func writeUnauthenticated(w http.ResponseWriter, err error, secureCookies bool) 
 type AccessCheck struct {
 	// Access is the rules; nil lets every User through.
 	Access StillSignedIn
-	// Service ends a refused User's sessions. Required when Access is set.
+	// Service ends a refused User's sessions, and notes the last activity
+	// of the session a request's cookie names. Required when Access is set.
 	Service auth.Service
 	// SecureCookies must match the session cookie's Secure attribute, so
 	// the expired cookie replaces it.
@@ -121,6 +122,12 @@ func RequireAccessToken(tokens *auth.TokenSigner, check AccessCheck) func(http.H
 			if claims.SecondFactorSetup && !setupRoute(r.URL.Path) {
 				writeSetupRequired(w)
 				return
+			}
+
+			// The session's last activity, for the list of what is signed
+			// in now; the service writes it at most once a minute.
+			if session := sessionCookie(r); check.Service != nil && session != "" {
+				check.Service.TouchSession(r.Context(), claims.UserID, session)
 			}
 
 			user := auth.User{ID: claims.UserID, IsAdministrator: claims.IsAdministrator, SecondFactorSetup: claims.SecondFactorSetup}

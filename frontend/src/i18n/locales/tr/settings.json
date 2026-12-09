@@ -576,5 +576,13 @@
   "settings.security.signIns.noOthers": "Başka oturum yok",
   "settings.security.signIns.ended_one": "{{count}} diğer oturum kapatıldı",
   "settings.security.signIns.ended_other": "{{count}} diğer oturum kapatıldı",
-  "settings.security.signIns.endFailed": "Diğer oturumlar kapatılamadı"
+  "settings.security.signIns.endFailed": "Diğer oturumlar kapatılamadı",
+  "settings.security.sessions.title": "Oturum açık",
+  "settings.security.sessions.loading": "Oturumlar yükleniyor…",
+  "settings.security.sessions.loadFailed": "Oturumlar yüklenemedi",
+  "settings.security.sessions.lastActive": "Etkin: {{date}}",
+  "settings.security.sessions.endNamed": "{{device}} oturumunu kapat",
+  "settings.security.sessions.endConfirm": "{{device}} oturumu kapatılsın mı?",
+  "settings.security.sessions.ended": "{{device}} oturumu kapatıldı",
+  "settings.security.sessions.endFailed": "Bu oturum kapatılamadı"
 }

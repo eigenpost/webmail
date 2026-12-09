@@ -21,6 +21,7 @@ import type {
   AdminProvider,
   AdminSignIn,
   AdminUser,
+  MySession,
   BlocklistStatus,
   ClientSettings,
   DeliverabilityReports,
@@ -591,6 +592,20 @@ export async function setAdministrator(id: string, administrator: boolean, baseU
 /** POST /api/v1/admin/users/{id}/sign-out: ends every session of that person, this one too on oneself. */
 export async function signOutUser(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/users/${part(id)}/sign-out`, { method: 'POST' }, baseUrl)
+}
+
+/** GET /api/v1/admin/users/{id}/sessions: that person's sessions signed in now; `current` marks this one. */
+export async function listUserSessions(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<MySession[]> {
+  const response = await call(`/users/${part(id)}/sessions`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as MySession[]
+}
+
+/**
+ * DELETE /api/v1/admin/users/{id}/sessions/{sid}: ends that session; `404 not_found` for an unknown or
+ * ended one, `400 invalid_request` for this one.
+ */
+export async function endUserSession(id: string, sessionId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/users/${part(id)}/sessions/${part(sessionId)}`, { method: 'DELETE' }, baseUrl)
 }
 
 /**

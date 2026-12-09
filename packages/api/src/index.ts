@@ -132,6 +132,8 @@ export {
   finishPasskeyFactor,
   removeFactor,
   renewFactorRecoveryCodes,
+  listMySessions,
+  endSession,
 } from './auth'
 export type { VerifyAction, VerifyMethod, VerifyOptions, Invitation, InvitationList, PasswordStatus } from './auth'
 export {
@@ -299,5 +301,7 @@ export {
   setDomainSecondFactor,
   listMailboxFactors,
   resetMailboxFactors,
+  listUserSessions,
+  endUserSession,
 } from './admin'
 export { getSetup, enterSetupCode, setupServer, setupAdministrator, finishSetup } from './setup'

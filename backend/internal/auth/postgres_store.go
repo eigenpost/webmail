@@ -798,8 +798,11 @@ func HashSessionToken(token string) string {
 
 func (s *PostgresStore) CreateSession(ctx context.Context, session Session) error {
 	_, err := s.pool.Exec(ctx,
-		`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`,
-		HashSessionToken(session.Token), session.UserID, session.ExpiresAt,
+		// A session made without an id (only tests and older callers) still gets
+		// a random one: an empty id would be shared, and the second would clash.
+		`INSERT INTO sessions (token_hash, user_id, expires_at, id, last_address, user_agent)
+		 VALUES ($1, $2, $3, COALESCE(NULLIF($4, ''), encode(gen_random_bytes(16), 'hex')), $5, $6)`,
+		HashSessionToken(session.Token), session.UserID, session.ExpiresAt, session.ID, session.LastAddress, session.UserAgent,
 	)
 	if err != nil {
 		return fmt.Errorf("auth: postgres: create session: %w", err)
@@ -809,11 +812,11 @@ func (s *PostgresStore) CreateSession(ctx context.Context, session Session) erro
 
 func (s *PostgresStore) GetSession(ctx context.Context, token string) (Session, error) {
 	row := s.pool.QueryRow(ctx,
-		`SELECT user_id, created_at, expires_at FROM sessions WHERE token_hash = $1`,
+		`SELECT user_id, created_at, expires_at, id, last_active_at, last_address, user_agent FROM sessions WHERE token_hash = $1`,
 		HashSessionToken(token),
 	)
 	sess := Session{Token: token}
-	if err := row.Scan(&sess.UserID, &sess.CreatedAt, &sess.ExpiresAt); err != nil {
+	if err := row.Scan(&sess.UserID, &sess.CreatedAt, &sess.ExpiresAt, &sess.ID, &sess.LastActiveAt, &sess.LastAddress, &sess.UserAgent); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Session{}, fmt.Errorf("auth: postgres: session not found: %w", pgx.ErrNoRows)
 		}
@@ -842,6 +845,59 @@ func (s *PostgresStore) DeleteOtherSessions(ctx context.Context, userID, keep st
 		return 0, fmt.Errorf("auth: postgres: delete other sessions: %w", err)
 	}
 	return int(tag.RowsAffected()), nil
+}
+
+// ListSessions implements Store.
+func (s *PostgresStore) ListSessions(ctx context.Context, userID, currentSession string, now time.Time) ([]LiveSession, error) {
+	// Without a session the comparison is with NULL, which marks nothing.
+	var current *string
+	if currentSession != "" {
+		h := HashSessionToken(currentSession)
+		current = &h
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, user_agent, last_address, last_active_at, created_at, COALESCE(token_hash = $2::text, false)
+		FROM sessions
+		WHERE user_id = $1 AND expires_at > $3
+		ORDER BY last_active_at DESC, created_at DESC, id`, userID, current, now)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list sessions: %w", err)
+	}
+	defer rows.Close()
+	out := []LiveSession{}
+	for rows.Next() {
+		var ls LiveSession
+		if err := rows.Scan(&ls.ID, &ls.UserAgent, &ls.LastAddress, &ls.LastActiveAt, &ls.CreatedAt, &ls.Current); err != nil {
+			return nil, fmt.Errorf("auth: postgres: list sessions: scan: %w", err)
+		}
+		out = append(out, ls)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list sessions: %w", err)
+	}
+	return out, nil
+}
+
+// DeleteSessionByID implements Store.
+func (s *PostgresStore) DeleteSessionByID(ctx context.Context, userID, id string, now time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND id = $2 AND expires_at > $3`, userID, id, now)
+	if err != nil {
+		return false, fmt.Errorf("auth: postgres: delete session by id: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// TouchSession implements Store. The condition on last_active_at keeps
+// several server processes to one write a minute between them.
+func (s *PostgresStore) TouchSession(ctx context.Context, userID, token string, at time.Time, address string, notBefore time.Time) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE sessions SET last_active_at = $3, last_address = $4
+		WHERE token_hash = $1 AND user_id = $2 AND last_active_at <= $5`,
+		HashSessionToken(token), userID, at, address, notBefore)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: touch session: %w", err)
+	}
+	return nil
 }
 
 // RecordSignIn implements Store.

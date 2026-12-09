@@ -73,6 +73,30 @@ type fakeAuthService struct {
 	RenewProviderAccountFunc func(userID, accountID string, p auth.ProviderLogin, switching bool) (auth.AccountSummary, error)
 	ListSignInsFunc          func(userID, currentSession string) ([]auth.SignIn, error)
 	EndOtherSessionsFunc     func(userID, keepSession string) (int, error)
+	ListSessionsFunc         func(userID, currentSession string) ([]auth.LiveSession, error)
+	EndSessionFunc           func(userID, sessionID, currentSession string) error
+	// TouchSessionFunc, when set, sees every session activity noted.
+	TouchSessionFunc func(userID, token string)
+}
+
+func (f *fakeAuthService) ListSessions(ctx context.Context, userID, currentSession string) ([]auth.LiveSession, error) {
+	if f.ListSessionsFunc != nil {
+		return f.ListSessionsFunc(userID, currentSession)
+	}
+	panic("fakeAuthService: ListSessionsFunc not set")
+}
+
+func (f *fakeAuthService) EndSession(ctx context.Context, userID, sessionID, currentSession string) error {
+	if f.EndSessionFunc != nil {
+		return f.EndSessionFunc(userID, sessionID, currentSession)
+	}
+	panic("fakeAuthService: EndSessionFunc not set")
+}
+
+func (f *fakeAuthService) TouchSession(ctx context.Context, userID, token string) {
+	if f.TouchSessionFunc != nil {
+		f.TouchSessionFunc(userID, token)
+	}
 }
 
 func (f *fakeAuthService) ListSignIns(ctx context.Context, userID, currentSession string) ([]auth.SignIn, error) {

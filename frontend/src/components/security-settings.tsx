@@ -5,6 +5,7 @@ import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
 import { VerifyDialog, type VerifiedStep } from '@/components/verify-dialog'
+import { SessionsSection } from '@/components/sessions-section'
 import { SignInsSection } from '@/components/sign-ins-section'
 import { AppPasswordsSection } from '@/components/app-passwords'
 import { SecondFactorsSection } from '@/components/second-factors'
@@ -123,6 +124,7 @@ export function SecuritySettings() {
       </ul>
       {factors?.kind === 'server' && <SecondFactorsSection list={factors.list} onChanged={loadFactors} />}
       <AppPasswordsSection />
+      <SessionsSection />
       <SignInsSection />
     </div>
   )

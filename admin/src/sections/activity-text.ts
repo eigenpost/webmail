@@ -48,6 +48,7 @@ const ACTIONS: Record<string, TranslationKey> = {
   'user.revoke_admin': 'admin.activity.user.revokeAdmin',
   'user.disable_2fa': 'admin.activity.user.disable2fa',
   'user.sign_out': 'admin.activity.user.signOut',
+  'user.end_session': 'admin.activity.user.endSession',
   'invitation.add': 'admin.activity.invitation.add',
   'invitation.resend': 'admin.activity.invitation.resend',
   'invitation.remove': 'admin.activity.invitation.remove',

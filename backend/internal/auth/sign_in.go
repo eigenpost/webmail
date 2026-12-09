@@ -503,13 +503,21 @@ func (s *service) issueSession(ctx context.Context, userID string) (Session, err
 	if err != nil {
 		return Session{}, err
 	}
+	id, err := newSessionID()
+	if err != nil {
+		return Session{}, err
+	}
 
+	client := SignInClientFrom(ctx)
 	now := s.now()
 	session := Session{
-		Token:     token,
-		UserID:    userID,
-		CreatedAt: now,
-		ExpiresAt: now.Add(s.sessionDuration),
+		Token:       token,
+		UserID:      userID,
+		CreatedAt:   now,
+		ExpiresAt:   now.Add(s.sessionDuration),
+		ID:          id,
+		LastAddress: client.addressString(),
+		UserAgent:   truncateUTF8(client.UserAgent, maxUserAgent),
 	}
 	if err := s.store.CreateSession(ctx, session); err != nil {
 		return Session{}, err
@@ -594,6 +602,7 @@ func (s *service) CurrentUser(ctx context.Context, token string) (User, error) {
 		user.TwoFactorEnabled = s.serverHasFactor(ctx, user)
 	}
 
+	s.TouchSession(ctx, user.ID, token)
 	return user, nil
 }
 

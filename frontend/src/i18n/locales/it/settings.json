@@ -582,5 +582,13 @@
   "settings.security.signIns.ended_one": "{{count}} altra sessione chiusa",
   "settings.security.signIns.ended_many": "{{count}} di altre sessioni chiuse",
   "settings.security.signIns.ended_other": "{{count}} altre sessioni chiuse",
-  "settings.security.signIns.endFailed": "Impossibile chiudere le altre sessioni"
+  "settings.security.signIns.endFailed": "Impossibile chiudere le altre sessioni",
+  "settings.security.sessions.title": "Accessi attivi",
+  "settings.security.sessions.loading": "Caricamento sessioni…",
+  "settings.security.sessions.loadFailed": "Impossibile caricare le sessioni",
+  "settings.security.sessions.lastActive": "Attiva {{date}}",
+  "settings.security.sessions.endNamed": "Disconnetti {{device}}",
+  "settings.security.sessions.endConfirm": "Disconnettere {{device}}?",
+  "settings.security.sessions.ended": "{{device}} disconnesso",
+  "settings.security.sessions.endFailed": "Impossibile disconnettere quella sessione"
 }
