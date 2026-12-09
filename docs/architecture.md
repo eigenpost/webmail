@@ -258,7 +258,10 @@ The address comes from `ClientIP` through the request context (`api.WithClientAd
 client, such as the pool's background work and live watches, sends LOCAL. A host named both with and
 without it stops start-up. The mail server trusts `EIGENPOST_SUBNET` and then refuses connections without the
 header, so both sides switch together (see the [hosting guide](hosting/)). On Stalwart, bans show in its
-`BlockedIp` list, since its default log level shows no auth events.
+`BlockedIp` list, since its default log level shows no auth events. CalDAV gets no PROXY header (its
+connections are shared across users): to the same hosts it sends `X-Forwarded-For` with the visitor's address,
+and none without a visitor (`internal/calendar/client_name.go`). Every CalDAV request says
+`User-Agent: Eigenpost webmail/<version>`; the version is baked in at build (`internal/version`).
 
 ## Account access
 
@@ -610,6 +613,11 @@ Settings → Filters edits rules, not Sieve. The API and the generation vectors 
 
 Trap: the raw `PUT …/sieve/scripts/imapio` would still replace the whole script, rules and auto-reply
 included. The UI doesn't call it for any script.
+
+**Connections.** ManageSieve goes through `sieve.Pool` (`internal/sieve/pool.go`): one connection per account,
+used by one call at a time, closed after a minute unused, after anything but success or a plain NO, and when
+the credentials change. A kept connection the server dropped is reopened once and the call retried. A filters
+page used to sign in three times; now it signs in once.
 
 ## Mail list filters
 
