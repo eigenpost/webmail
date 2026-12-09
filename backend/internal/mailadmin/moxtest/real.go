@@ -49,6 +49,20 @@ func Real(t *testing.T) *Mox {
 	return &Mox{AdminURL: (&Mox{Host: host}).URL("/admin/"), AdminPassword: password, Host: host, IMAPPort: IMAPPort}
 }
 
+// Proxied returns the test network's second mox, which trusts the whole
+// network as a proxy for its visitors: every mail connection to it starts with
+// a PROXY header, and its CalDAV believes X-Forwarded-For. It has the same
+// administrator password and ports as Real's. Only the visitor-address tests
+// use it, all in one package, so it needs no lock. Skips without one.
+func Proxied(t *testing.T) *Mox {
+	t.Helper()
+	host, password := os.Getenv("EIGENPOST_TEST_MOX_PROXIED_HOST"), os.Getenv("EIGENPOST_TEST_MOX_ADMIN_PASSWORD")
+	if host == "" || password == "" {
+		t.Skip("EIGENPOST_TEST_MOX_PROXIED_HOST and EIGENPOST_TEST_MOX_ADMIN_PASSWORD not set")
+	}
+	return &Mox{AdminURL: (&Mox{Host: host}).URL("/admin/"), AdminPassword: password, Host: host, IMAPPort: IMAPPort}
+}
+
 // URL is path on its HTTPS port, such as /webapi/v0/Send or /dav/cal/.
 func (m *Mox) URL(path string) string {
 	return "https://" + net.JoinHostPort(m.Host, strconv.Itoa(HTTPSPort)) + path
