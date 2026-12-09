@@ -146,11 +146,17 @@ func (h *mailAdminHandlers) listSendKeys(w http.ResponseWriter, r *http.Request,
 // validSendKeyName is the mail server's rule for a key's name: 1 to 64
 // characters, none of them control characters.
 func validSendKeyName(name string) bool {
+	return validKeyName(name, sendKeyNameMax)
+}
+
+// validKeyName is the mail server's rule for naming a send key or an app
+// password: 1 to limit characters, none of them control characters.
+func validKeyName(name string, limit int) bool {
 	if !utf8.ValidString(name) {
 		return false
 	}
 	n := utf8.RuneCountInString(name)
-	return n >= 1 && n <= sendKeyNameMax && !strings.ContainsFunc(name, unicode.IsControl)
+	return n >= 1 && n <= limit && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
 // createSendKey makes a send key and answers it this once: the mail server

@@ -111,6 +111,17 @@ func (src calendarSources) calendarURLs(domain, imapHost string) (url, phone str
 	return "", ""
 }
 
+// deviceCalDAV is where a device reaches account's calendars, typed in beside
+// an app password: the address phones reach, "" when the account's server has
+// no calendars.
+func (src calendarSources) deviceCalDAV(account auth.MailAccount) string {
+	url, phone := src.calendarURLs(domainOf(account.IMAPUsername), account.IMAPHost)
+	if phone != "" {
+		return phone
+	}
+	return url
+}
+
 // openProviderCalendars opens a provider account's calendars: Google's CalDAV with the
 // grant's access token, once the grant holds calendar access.
 func openProviderCalendars(ctx context.Context, service *calendar.Service, src calendarSources, account auth.MailAccount) (*calendar.Client, error) {

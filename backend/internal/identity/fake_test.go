@@ -41,6 +41,26 @@ type fakeService struct {
 	delay time.Duration
 	// lifetime is expires_in in seconds; 0 means 900.
 	lifetime int
+	// access maps every access token issued to its session; refused are
+	// those the service no longer takes though their session goes on.
+	access  map[string]string
+	refused map[string]bool
+	// refuseEvery refuses every access token, issued or to come.
+	refuseEvery bool
+	// appPasswords by address, oldest first; usedAccess are the access
+	// tokens the app password calls were made with, in order.
+	appPasswords    map[string][]fakeAppPassword
+	lastAppPassword int64
+	usedAccess      []string
+}
+
+type fakeAppPassword struct {
+	ID       int64     `json:"id"`
+	Name     string    `json:"name"`
+	Scope    string    `json:"scope"`
+	Created  time.Time `json:"created"`
+	LastUsed *string   `json:"lastUsed"`
+	Address  string    `json:"lastAddress"`
 }
 
 type fakeSession struct {
@@ -58,10 +78,15 @@ func newFakeService(t *testing.T) (*fakeService, *httptest.Server) {
 		disabled:  map[string]bool{},
 		sessions:  map[string]*fakeSession{},
 		tokens:    map[string]string{},
+		access:    map[string]string{},
+		refused:   map[string]bool{},
+
+		appPasswords: map[string][]fakeAppPassword{},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /identity/token", f.token)
 	mux.HandleFunc("POST /identity/revoke", f.revoke)
+	mux.HandleFunc("POST /identity/app-passwords/{action}", f.appPassword)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return f, srv
@@ -179,8 +204,10 @@ func (f *fakeService) token(w http.ResponseWriter, r *http.Request) {
 	if lifetime == 0 {
 		lifetime = 900
 	}
+	access := random("jwt.", 24)
+	f.access[access] = sid
 	f.answer(w, http.StatusOK, map[string]any{
-		"access_token": random("jwt.", 24), "token_type": "Bearer", "expires_in": lifetime,
+		"access_token": access, "token_type": "Bearer", "expires_in": lifetime,
 		"refresh_token": s.current, "session_id": sid, "account": "alice", "email": s.email,
 	})
 }
@@ -223,4 +250,83 @@ func (f *fakeService) ended(sid string) bool {
 	defer f.mu.Unlock()
 	s := f.sessions[sid]
 	return s != nil && s.ended
+}
+
+// appPassword is the person's app password endpoints, the account named by
+// the access token sent.
+func (f *fakeService) appPassword(w http.ResponseWriter, r *http.Request) {
+	if !f.authorized(w, r) {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		f.answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	token := r.PostForm.Get("access_token")
+	f.usedAccess = append(f.usedAccess, token)
+	sid, ok := f.access[token]
+	if !ok || f.refuseEvery || f.refused[token] || f.sessions[sid].ended {
+		f.answer(w, http.StatusUnauthorized, map[string]any{"error": "invalid_token"})
+		return
+	}
+	email := f.sessions[sid].email
+	list := f.appPasswords[email]
+	switch r.PathValue("action") {
+	case "list":
+		if list == nil {
+			list = []fakeAppPassword{}
+		}
+		f.answer(w, http.StatusOK, list)
+	case "create":
+		name, scope := r.PostForm.Get("name"), r.PostForm.Get("scope")
+		if name == "" || len(name) > 64 || (scope != "mail" && scope != "calendar" && scope != "both") {
+			f.answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+			return
+		}
+		for _, p := range list {
+			if p.Name == name {
+				f.answer(w, http.StatusConflict, map[string]any{"error": "exists"})
+				return
+			}
+		}
+		f.lastAppPassword++
+		p := fakeAppPassword{ID: f.lastAppPassword, Name: name, Scope: scope, Created: time.Now().UTC().Truncate(time.Second)}
+		f.appPasswords[email] = append(list, p)
+		f.answer(w, http.StatusCreated, map[string]any{
+			"id": p.ID, "name": p.Name, "scope": p.Scope, "created": p.Created, "lastUsed": nil, "lastAddress": "",
+			"password": random("epap_", 32),
+		})
+	case "remove":
+		id, err := strconv.ParseInt(r.PostForm.Get("id"), 10, 64)
+		for i, p := range list {
+			if err == nil && p.ID == id {
+				f.appPasswords[email] = append(list[:i:i], list[i+1:]...)
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		f.answer(w, http.StatusNotFound, map[string]any{"error": "not_found"})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// refuseAccess makes the service refuse every access token issued so far,
+// though their sessions go on, as after the service restarted with new keys.
+func (f *fakeService) refuseAccess() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for token := range f.access {
+		f.refused[token] = true
+	}
+}
+
+// refuseAllAccess makes the service refuse every access token, issued or to
+// come.
+func (f *fakeService) refuseAllAccess() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refuseEvery = true
 }

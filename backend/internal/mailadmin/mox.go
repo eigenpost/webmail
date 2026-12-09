@@ -607,7 +607,7 @@ var (
 		// what mox's database says of a report, hold rule or suppression
 		// that isn't there
 		": absent",
-		"unknown send key",
+		"unknown send key", "unknown app password",
 	}
 	// moxServerRefusals are the server:error messages that are really the
 	// caller's: the server only noticed them late.

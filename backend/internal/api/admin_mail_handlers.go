@@ -167,6 +167,8 @@ var mailAdminRoutes = []struct {
 	{"GET /api/v1/admin/mailboxes/{address}/send-keys", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSendKeys }},
 	{"POST /api/v1/admin/mailboxes/{address}/send-keys", func(h *mailAdminHandlers) adminHandlerFunc { return h.createSendKey }},
 	{"DELETE /api/v1/admin/mailboxes/{address}/send-keys/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeSendKey }},
+	{"GET /api/v1/admin/mailboxes/{address}/app-passwords", func(h *mailAdminHandlers) adminHandlerFunc { return h.listAppPasswords }},
+	{"DELETE /api/v1/admin/mailboxes/{address}/app-passwords/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeAppPassword }},
 	{"GET /api/v1/admin/sign-ins", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSignIns }},
 	{"GET /api/v1/admin/queue", func(h *mailAdminHandlers) adminHandlerFunc { return h.listQueue }},
 	{"POST /api/v1/admin/queue/{id}/retry", func(h *mailAdminHandlers) adminHandlerFunc { return h.retryQueued }},

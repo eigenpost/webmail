@@ -346,6 +346,10 @@ type Service interface {
 	SendVerificationCode(ctx context.Context, userID string, clientIP netip.Addr) error
 	// Verify checks a proof and returns a grant for that one action.
 	Verify(ctx context.Context, userID string, req VerifyRequest) (string, error)
+	// WithGrant runs do once token is a waiting grant of this person for
+	// action, else answers ErrVerificationRequired. The grant is used up only
+	// when do succeeds: a change the server refuses leaves it usable.
+	WithGrant(ctx context.Context, userID, token string, action VerifyAction, do func(ctx context.Context) error) error
 
 	// RecoveryAddress returns the person's recovery address, confirmed and
 	// waiting, masked. ErrSystemMailOff when Eigenpost can't send mail.

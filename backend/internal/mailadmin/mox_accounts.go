@@ -303,3 +303,50 @@ func (m *Mox) SendKeys(ctx context.Context, name string) ([]SendKey, error) {
 func (m *Mox) RemoveSendKey(ctx context.Context, name string, id int64) error {
 	return m.call(ctx, "SendKeyRemove", []any{name, id}, nil)
 }
+
+// AppPassword is one of an account's app passwords: one per device or mail
+// app, made by the person. Its value is never shown here.
+type AppPassword struct {
+	ID    int64
+	Name  string
+	Scope string
+	// Created is when it was made; LastUsed is zero until it is first used.
+	Created  time.Time
+	LastUsed time.Time
+	// LastAddress is the client address of its last use, "" until then.
+	LastAddress string
+}
+
+// moxAppPassword is an app password as mox's admin API answers it.
+type moxAppPassword struct {
+	ID          int64
+	Name        string
+	Scope       string
+	Created     time.Time
+	LastUsed    time.Time
+	LastAddress string
+}
+
+// AppPasswords lists the account's app passwords, oldest first.
+// ErrNotSupported on a mox without app passwords.
+func (m *Mox) AppPasswords(ctx context.Context, name string) ([]AppPassword, error) {
+	var answer []moxAppPassword
+	if err := m.call(ctx, "AppPasswords", []any{name}, &answer); err != nil {
+		return nil, err
+	}
+	out := make([]AppPassword, 0, len(answer))
+	for _, p := range answer {
+		out = append(out, AppPassword(p))
+	}
+	slices.SortFunc(out, func(a, b AppPassword) int {
+		return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID))
+	})
+	return out, nil
+}
+
+// RemoveAppPassword removes one of the account's app passwords; it stops
+// working at once. ErrNotFound for one the account doesn't have,
+// ErrNotSupported on a mox without app passwords.
+func (m *Mox) RemoveAppPassword(ctx context.Context, name string, id int64) error {
+	return m.call(ctx, "AppPasswordRemove", []any{name, id}, nil)
+}

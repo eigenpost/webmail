@@ -237,6 +237,10 @@ func (f *fakeAuthService) Verify(ctx context.Context, userID string, req auth.Ve
 	panic("fakeAuthService: Verify not set")
 }
 
+func (f *fakeAuthService) WithGrant(ctx context.Context, userID, token string, action auth.VerifyAction, do func(ctx context.Context) error) error {
+	panic("fakeAuthService: WithGrant not set")
+}
+
 func (f *fakeAuthService) InvitationsAvailable(ctx context.Context, by auth.Inviter) (bool, error) {
 	panic("fakeAuthService: InvitationsAvailable not set")
 }

@@ -25,6 +25,7 @@ const (
 	ActionChangeRecovery  VerifyAction = "change_recovery"
 	ActionTwoFactorOn     VerifyAction = "two_factor_on"
 	ActionTwoFactorManage VerifyAction = "two_factor_manage"
+	ActionAppPassword     VerifyAction = "app_password"
 )
 
 // VerifyMethod is how someone proves who they are.
@@ -65,6 +66,7 @@ var actionMethods = map[VerifyAction][]VerifyMethod{
 	ActionChangeRecovery:  {MethodPassword, MethodEmail, MethodAuthenticator},
 	ActionTwoFactorOn:     {MethodPassword, MethodEmail},
 	ActionTwoFactorManage: {MethodAuthenticator},
+	ActionAppPassword:     {MethodPassword, MethodEmail, MethodAuthenticator},
 }
 
 // VerifyOptions is how this person can verify this action.
@@ -285,6 +287,18 @@ func (s *service) Verify(ctx context.Context, userID string, req VerifyRequest) 
 	s.verifications.addGrant(token, g, s.now())
 	slog.Default().InfoContext(ctx, "auth: verified", "event", "verified", "userID", userID, "action", req.Action, "method", req.Method, "clientIP", req.ClientIP)
 	return token, nil
+}
+
+// WithGrant implements Service.WithGrant.
+func (s *service) WithGrant(ctx context.Context, userID, token string, action VerifyAction, do func(ctx context.Context) error) error {
+	if _, err := s.requireGrant(token, userID, action); err != nil {
+		return err
+	}
+	if err := do(ctx); err != nil {
+		return err
+	}
+	s.verifications.use(token)
+	return nil
 }
 
 // requireGrant returns the waiting grant, leaving it usable until the action works.

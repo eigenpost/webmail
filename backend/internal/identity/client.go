@@ -76,10 +76,13 @@ const (
 // Client makes requests to one identity service as one client.
 type Client struct {
 	token, revoke string
-	clientID      string
-	secret        string
-	http          *http.Client
-	now           func() time.Time
+	// appPasswords is where the person's app passwords are listed, made and
+	// removed, one path below it each.
+	appPasswords string
+	clientID     string
+	secret       string
+	http         *http.Client
+	now          func() time.Time
 }
 
 // Option changes a Client.
@@ -105,12 +108,13 @@ func NewClient(baseURL, clientID, secret string, opts ...Option) (*Client, error
 		u.Path += "/"
 	}
 	c := &Client{
-		token:    u.JoinPath("token").String(),
-		revoke:   u.JoinPath("revoke").String(),
-		clientID: clientID,
-		secret:   secret,
-		http:     &http.Client{Timeout: requestTimeout},
-		now:      time.Now,
+		token:        u.JoinPath("token").String(),
+		revoke:       u.JoinPath("revoke").String(),
+		appPasswords: u.JoinPath("app-passwords").String(),
+		clientID:     clientID,
+		secret:       secret,
+		http:         &http.Client{Timeout: requestTimeout},
+		now:          time.Now,
 	}
 	for _, opt := range opts {
 		opt(c)

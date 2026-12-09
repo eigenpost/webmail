@@ -114,6 +114,40 @@ func TestVerify_GrantIsForOneActionAndOneUse(t *testing.T) {
 	}
 }
 
+func TestVerify_AppPasswordGrantIsUsedOnlyWhenTheActionWorks(t *testing.T) {
+	f := newResetFixture(t)
+	ctx := context.Background()
+	options, err := f.svc.VerificationOptions(ctx, f.userID, ActionAppPassword)
+	if err != nil || !slices.Contains(options.Methods, MethodPassword) || !slices.Contains(options.Methods, MethodEmail) {
+		t.Fatalf("options %+v, %v", options, err)
+	}
+	grant, err := f.svc.Verify(ctx, f.userID, VerifyRequest{Action: ActionAppPassword, Method: MethodPassword, Secret: "hunter2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := 0
+	do := func(context.Context) error { ran++; return nil }
+	if err := f.svc.WithGrant(ctx, f.userID, grant, ActionChangeRecovery, do); !errors.Is(err, ErrVerificationRequired) {
+		t.Fatalf("for another action: %v", err)
+	}
+	if err := f.svc.WithGrant(ctx, "someone-else", grant, ActionAppPassword, do); !errors.Is(err, ErrVerificationRequired) {
+		t.Fatalf("for another person: %v", err)
+	}
+	refused := errors.New("refused by the server")
+	if err := f.svc.WithGrant(ctx, f.userID, grant, ActionAppPassword, func(context.Context) error { return refused }); !errors.Is(err, refused) {
+		t.Fatalf("refused: %v", err)
+	}
+	if err := f.svc.WithGrant(ctx, f.userID, grant, ActionAppPassword, do); err != nil {
+		t.Fatalf("after a refusal the grant still works: %v", err)
+	}
+	if err := f.svc.WithGrant(ctx, f.userID, grant, ActionAppPassword, do); !errors.Is(err, ErrVerificationRequired) {
+		t.Fatalf("used twice: %v", err)
+	}
+	if ran != 1 {
+		t.Errorf("ran %d times, want 1", ran)
+	}
+}
+
 func TestVerify_GrantExpires(t *testing.T) {
 	f := newResetFixture(t)
 	ctx := context.Background()

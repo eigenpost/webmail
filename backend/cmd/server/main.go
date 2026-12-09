@@ -620,12 +620,13 @@ func main() {
 		// Calendars, live over CalDAV on each account's own server. Message
 		// structures use them too, to place the invitations mail carries.
 		calendars := newCalendarService(operatorConfig, discovery.NewSafeDialer(nil).DialContext, calendar.WithLogger(logger))
-		openCalendars := calendarOpener(calendars, creds, calendarSources{
+		calSources := calendarSources{
 			operator:      operatorConfig,
 			servesBundled: resolver.ServesBundled,
 			user:          store.GetUserByID,
 			token:         grants.Source,
-		})
+		}
+		openCalendars := calendarOpener(calendars, creds, calSources)
 		// Deferred previews fetch over several pooled sessions at once.
 		imapOpts := []api.ImapHandlersOption{api.WithInvitations(openCalendars)}
 		if imapPool != nil {
@@ -840,6 +841,16 @@ func main() {
 		}
 		mux.Handle(api.PhoneLinkRoute, requireAuth(api.NewPhoneLinkHandler(phoneSetup)))
 		mux.Handle(api.CalendarSetupRoute, api.NewCalendarSetupHandler(phoneSetup))
+		// App passwords for the person's phones and mail apps, made at the
+		// bundled server's identity service with the mailbox's own token.
+		appPasswords := api.AppPasswords{Grants: authService, CalDAV: calSources.deviceCalDAV}
+		if idTokens != nil {
+			appPasswords.Service = idTokens
+		}
+		appPasswordHandler := requireAuth(api.NewAppPasswordHandlers(appPasswords))
+		for _, route := range api.AppPasswordRoutes {
+			mux.Handle(route, appPasswordHandler)
+		}
 		// Calendar accounts linked without mail, each looked up for the signed-in user only.
 		calendarStore := calendar.NewStore(dbPool, keyring, auth.CalendarLinkPasswordColumn)
 		calendarLinkHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewCalendarLinkHandlers(api.CalendarLinks{
