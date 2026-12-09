@@ -52,6 +52,8 @@ added, every route except the factor routes, `GET /api/v1/auth/session` and sign
   before the limits; not counted.
 - `403 wrong_address`, with `"signInAt": "https://mail.example.org"`: the mailbox's domain signs in at its own address
   ([Sign-in address](#test-vectors-sign-in-address)). Decided before the password is checked.
+- `403 no_factor_here`: the password was right, but the mailbox has only passkeys, none usable at this address (they
+  belong to another one), and no recovery codes. Better than a code screen that can't succeed.
 - `502 imap_unavailable`: the server was found but didn't answer.
 
 When an existing user signs in with a password that works on their primary account's server, Eigenpost stores it for that
@@ -470,7 +472,7 @@ the sign-in limit for the password); `502 imap_unavailable` when the mail server
 ### Second factor on the bundled server
 
 A mailbox on the bundled server (signed in with tokens) keeps its factors at the mail server, so they also protect
-it outside Eigenpost: authenticator apps and passkeys, several of each, plus ten recovery codes. The routes above
+it outside Eigenpost: authenticator apps and passkeys, several of each, and recovery codes. The routes above
 (`/auth/2fa/…`) then answer `409 managed_by_server`.
 
 - `GET /api/v1/auth/factors` → `200 {"factors": [{id, type, name, createdAt, lastUsedAt}], "recoveryCodesLeft": 8,
@@ -478,12 +480,16 @@ it outside Eigenpost: authenticator apps and passkeys, several of each, plus ten
   a mailbox elsewhere.
 - `POST /api/v1/auth/factors/totp` with `{"grant"}` → `200 {"enrollToken", "secret", "provisioningUri"}`; then
   `POST /api/v1/auth/factors/totp/finish` with `{"enrollToken", "code", "name"}` → `201 {"factor": {…},
-  "recoveryCodes": [...] | null}` (codes only with the first factor); `422 invalid_code`.
+  "recoveryCodes": [...] | null}` (ten codes when the person has none left: an authenticator app comes with them, as
+  people expect); `422 invalid_code`.
 - `POST /api/v1/auth/factors/passkey` with `{"grant"}` → `200 {"enrollToken", "options"}` (for
   `navigator.credentials.create`); then `POST /api/v1/auth/factors/passkey/finish` with `{"enrollToken",
-  "credential", "name"}` → `201` as above; `422 invalid_credential`.
+  "credential", "name"}` → `201 {"factor": {…}, "recoveryCodes": null}`: a passkey makes no codes; `422
+  invalid_credential`.
 - `DELETE /api/v1/auth/factors/{id}` with `{"grant"}` → `204`; `409 last_factor` when the domain requires one.
-- `POST /api/v1/auth/factors/recovery-codes` with `{"grant"}` → `200 {"recoveryCodes": [...]}`, replacing them.
+- `POST /api/v1/auth/factors/recovery-codes` with `{"grant"}` → `200 {"recoveryCodes": [...]}`: ten new ones,
+  replacing any left; also how a person with only passkeys gets codes. Someone who loses their only passkey and has
+  no codes is let back in by an administrator's reset.
 - `grant`: action `two_factor_manage`, or `two_factor_on` while the person has no factor. While setup is required
   (just signed in with the password) no grant is asked.
 - `name` 1–64 characters. `enrollToken` lasts 10 minutes.

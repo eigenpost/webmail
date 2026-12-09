@@ -329,6 +329,7 @@ export type ApiErrorCode =
   | 'address_taken'
   | 'domain_not_allowed'
   | 'wrong_address'
+  | 'no_factor_here'
   | 'verification_required'
   | 'password_needed'
   | 'no_recovery_address'

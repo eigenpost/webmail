@@ -435,6 +435,7 @@ const ERROR_PHRASES: ReadonlyMap<string, TranslationKey> = new Map<string, Trans
   ['send_rejected', 'notices.errors.send_rejected'],
   ['sieve_not_configured', 'notices.errors.sieve_not_configured'],
   ['smtp_not_configured', 'notices.errors.smtp_not_configured'],
+  ['no_factor_here', 'notices.errors.no_factor_here'],
   ['too_large', 'notices.errors.too_large'],
   ['too_many_attempts', 'notices.errors.too_many_attempts'],
   ['too_many_signatures', 'notices.errors.too_many_signatures'],
