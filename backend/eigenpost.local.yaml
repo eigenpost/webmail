@@ -35,6 +35,10 @@ bundled:
   sieve: {host: "mail.example.test", port: 4190, tls: "starttls"}
   admin: "https://mail.example.test:1443/admin/"
   adminPasswordFile: dev-mox-admin-password
+  # Mailboxes here sign in with tokens; the client is the one local/mox-start.sh adds.
+  identity:
+    url: "https://mail.example.test:1443/identity/"
+    clientId: eigenpost-webmail
 
 # The admin app, at https://admin.example.test through the machine's own web server, and still at
 # http://admin.localhost:8080 for hot reload.
