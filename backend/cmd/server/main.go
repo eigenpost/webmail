@@ -353,6 +353,7 @@ func main() {
 		mux.Handle("GET /api/v1/auth/verify", accountAccessHandler)
 		mux.Handle("POST /api/v1/auth/verify", accountAccessHandler)
 		mux.Handle("POST /api/v1/auth/verify/email", accountAccessHandler)
+		mux.Handle("POST /api/v1/auth/verify/passkey", accountAccessHandler)
 		mux.Handle("GET /api/v1/auth/recovery-address", accountAccessHandler)
 		mux.Handle("PUT /api/v1/auth/recovery-address", accountAccessHandler)
 		// The person's own sign-ins, and signing out everywhere else.
