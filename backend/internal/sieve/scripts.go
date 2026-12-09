@@ -42,17 +42,25 @@ func (c *Client) ListScripts(ctx context.Context, cfg SieveConfig) ([]ScriptSumm
 	}
 	defer closeConn(c.logger(), cn, "sieve: listscripts: close", "accountID", cfg.AccountID)
 
+	return listScripts(ctx, c.logger(), cn, cfg)
+}
+
+// listScripts issues LISTSCRIPTS on an open connection.
+func listScripts(ctx context.Context, log *slog.Logger, cn *conn, cfg SieveConfig) ([]ScriptSummary, error) {
 	resp, err := runSimpleCommand(ctx, cn, "LISTSCRIPTS")
 	if err != nil {
 		if isCtxErr(err) {
-			c.logger().Info("sieve: listscripts: canceled", "accountID", cfg.AccountID, "error", err)
+			log.Info("sieve: listscripts: canceled", "accountID", cfg.AccountID, "error", err)
 			return nil, err
 		}
-		c.logger().Error("sieve: listscripts: failed", "accountID", cfg.AccountID, "error", err)
+		log.Error("sieve: listscripts: failed", "accountID", cfg.AccountID, "error", err)
 		return nil, fmt.Errorf("sieve: listscripts: %w", &ErrUnavailable{Err: err})
 	}
+	if resp.Status == "BYE" {
+		return nil, fmt.Errorf("sieve: listscripts: %w", hungUp(log, cfg, resp))
+	}
 	if resp.Status != "OK" {
-		c.logger().Info("sieve: listscripts: rejected", "accountID", cfg.AccountID, "reason", resp.Human)
+		log.Info("sieve: listscripts: rejected", "accountID", cfg.AccountID, "reason", resp.Human)
 		return nil, &ScriptRejected{Reason: resp.Human, Code: resp.Code}
 	}
 
@@ -68,7 +76,7 @@ func (c *Client) ListScripts(ctx context.Context, cfg SieveConfig) ([]ScriptSumm
 		})
 	}
 
-	c.logger().Info("sieve: listscripts: complete", "accountID", cfg.AccountID, "count", len(out))
+	log.Info("sieve: listscripts: complete", "accountID", cfg.AccountID, "count", len(out))
 	return out, nil
 }
 
@@ -84,17 +92,25 @@ func (c *Client) GetScript(ctx context.Context, cfg SieveConfig, name string) (S
 	}
 	defer closeConn(c.logger(), cn, "sieve: getscript: close", "accountID", cfg.AccountID)
 
+	return getScript(ctx, c.logger(), cn, cfg, name)
+}
+
+// getScript issues GETSCRIPT, then LISTSCRIPTS for the active flag, on an open connection.
+func getScript(ctx context.Context, log *slog.Logger, cn *conn, cfg SieveConfig, name string) (SieveScript, error) {
 	resp, err := runSimpleCommand(ctx, cn, "GETSCRIPT "+quoteString(name))
 	if err != nil {
 		if isCtxErr(err) {
-			c.logger().Info("sieve: getscript: canceled", "accountID", cfg.AccountID, "name", name, "error", err)
+			log.Info("sieve: getscript: canceled", "accountID", cfg.AccountID, "name", name, "error", err)
 			return SieveScript{}, err
 		}
-		c.logger().Error("sieve: getscript: failed", "accountID", cfg.AccountID, "name", name, "error", err)
+		log.Error("sieve: getscript: failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return SieveScript{}, fmt.Errorf("sieve: getscript: %w", &ErrUnavailable{Err: err})
 	}
+	if resp.Status == "BYE" {
+		return SieveScript{}, fmt.Errorf("sieve: getscript: %w", hungUp(log, cfg, resp))
+	}
 	if resp.Status != "OK" {
-		c.logger().Info("sieve: getscript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
+		log.Info("sieve: getscript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
 		return SieveScript{}, &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
@@ -114,7 +130,7 @@ func (c *Client) GetScript(ctx context.Context, cfg SieveConfig, name string) (S
 		}
 	}
 
-	c.logger().Info("sieve: getscript: complete", "accountID", cfg.AccountID, "name", name)
+	log.Info("sieve: getscript: complete", "accountID", cfg.AccountID, "name", name)
 	return SieveScript{Name: name, Content: content, Active: active}, nil
 }
 
@@ -131,6 +147,11 @@ func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, co
 	}
 	defer closeConn(c.logger(), cn, "sieve: putscript: close", "accountID", cfg.AccountID)
 
+	return putScript(ctx, c.logger(), cn, cfg, name, content)
+}
+
+// putScript issues PUTSCRIPT on an open connection.
+func putScript(ctx context.Context, log *slog.Logger, cn *conn, cfg SieveConfig, name, content string) error {
 	resp, err := runCommand(ctx, cn, func(cc *conn) (*response, error) {
 		if err := cc.writeLiteralLine(fmt.Sprintf("PUTSCRIPT %s {%d+}", quoteString(name), len(content)), content); err != nil {
 			return nil, err
@@ -139,18 +160,21 @@ func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, co
 	})
 	if err != nil {
 		if isCtxErr(err) {
-			c.logger().Info("sieve: putscript: canceled", "accountID", cfg.AccountID, "name", name, "error", err)
+			log.Info("sieve: putscript: canceled", "accountID", cfg.AccountID, "name", name, "error", err)
 			return err
 		}
-		c.logger().Error("sieve: putscript: failed", "accountID", cfg.AccountID, "name", name, "error", err)
+		log.Error("sieve: putscript: failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return fmt.Errorf("sieve: putscript: %w", &ErrUnavailable{Err: err})
 	}
+	if resp.Status == "BYE" {
+		return fmt.Errorf("sieve: putscript: %w", hungUp(log, cfg, resp))
+	}
 	if resp.Status != "OK" {
-		c.logger().Info("sieve: putscript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
+		log.Info("sieve: putscript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
 		return &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
-	c.logger().Info("sieve: putscript: complete", "accountID", cfg.AccountID, "name", name)
+	log.Info("sieve: putscript: complete", "accountID", cfg.AccountID, "name", name)
 	return nil
 }
 
@@ -166,21 +190,29 @@ func (c *Client) DeleteScript(ctx context.Context, cfg SieveConfig, name string)
 	}
 	defer closeConn(c.logger(), cn, "sieve: deletescript: close", "accountID", cfg.AccountID)
 
+	return deleteScript(ctx, c.logger(), cn, cfg, name)
+}
+
+// deleteScript issues DELETESCRIPT on an open connection.
+func deleteScript(ctx context.Context, log *slog.Logger, cn *conn, cfg SieveConfig, name string) error {
 	resp, err := runSimpleCommand(ctx, cn, "DELETESCRIPT "+quoteString(name))
 	if err != nil {
 		if isCtxErr(err) {
-			c.logger().Info("sieve: deletescript: canceled", "accountID", cfg.AccountID, "name", name, "error", err)
+			log.Info("sieve: deletescript: canceled", "accountID", cfg.AccountID, "name", name, "error", err)
 			return err
 		}
-		c.logger().Error("sieve: deletescript: failed", "accountID", cfg.AccountID, "name", name, "error", err)
+		log.Error("sieve: deletescript: failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return fmt.Errorf("sieve: deletescript: %w", &ErrUnavailable{Err: err})
 	}
+	if resp.Status == "BYE" {
+		return fmt.Errorf("sieve: deletescript: %w", hungUp(log, cfg, resp))
+	}
 	if resp.Status != "OK" {
-		c.logger().Info("sieve: deletescript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
+		log.Info("sieve: deletescript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
 		return &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
-	c.logger().Info("sieve: deletescript: complete", "accountID", cfg.AccountID, "name", name)
+	log.Info("sieve: deletescript: complete", "accountID", cfg.AccountID, "name", name)
 	return nil
 }
 
@@ -195,21 +227,29 @@ func (c *Client) SetActive(ctx context.Context, cfg SieveConfig, name string) er
 	}
 	defer closeConn(c.logger(), cn, "sieve: setactive: close", "accountID", cfg.AccountID)
 
+	return setActive(ctx, c.logger(), cn, cfg, name)
+}
+
+// setActive issues SETACTIVE on an open connection.
+func setActive(ctx context.Context, log *slog.Logger, cn *conn, cfg SieveConfig, name string) error {
 	resp, err := runSimpleCommand(ctx, cn, "SETACTIVE "+quoteString(name))
 	if err != nil {
 		if isCtxErr(err) {
-			c.logger().Info("sieve: setactive: canceled", "accountID", cfg.AccountID, "name", name, "error", err)
+			log.Info("sieve: setactive: canceled", "accountID", cfg.AccountID, "name", name, "error", err)
 			return err
 		}
-		c.logger().Error("sieve: setactive: failed", "accountID", cfg.AccountID, "name", name, "error", err)
+		log.Error("sieve: setactive: failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return fmt.Errorf("sieve: setactive: %w", &ErrUnavailable{Err: err})
 	}
+	if resp.Status == "BYE" {
+		return fmt.Errorf("sieve: setactive: %w", hungUp(log, cfg, resp))
+	}
 	if resp.Status != "OK" {
-		c.logger().Info("sieve: setactive: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
+		log.Info("sieve: setactive: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
 		return &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
-	c.logger().Info("sieve: setactive: complete", "accountID", cfg.AccountID, "name", name)
+	log.Info("sieve: setactive: complete", "accountID", cfg.AccountID, "name", name)
 	return nil
 }
 

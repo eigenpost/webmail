@@ -160,6 +160,9 @@ func main() {
 		poolCfg = pool.DefaultConfig()
 	}
 	var imapPool *pool.Pool
+	// sievePool keeps each account's ManageSieve connection between calls; set with the Sieve
+	// routes, closed at shutdown.
+	var sievePool *sieve.Pool
 	var hub *live.Hub
 	// pushManager watches the mail of people with a push device; nil unless
 	// the pool, the database and push are all on.
@@ -602,7 +605,7 @@ func main() {
 		}
 		// Calendars, live over CalDAV on each account's own server. Message
 		// structures use them too, to place the invitations mail carries.
-		calendars := calendar.NewService(calendarDialPolicy(operatorConfig, discovery.NewSafeDialer(nil).DialContext), calendar.WithLogger(logger))
+		calendars := newCalendarService(operatorConfig, discovery.NewSafeDialer(nil).DialContext, calendar.WithLogger(logger))
 		openCalendars := calendarOpener(calendars, keyring, calendarSources{
 			operator:      operatorConfig,
 			servesBundled: resolver.ServesBundled,
@@ -782,7 +785,9 @@ func main() {
 			bundledIMAPHost: bundled.imapHost(),
 			bundledSieve:    bundled.sieve(),
 		})
-		manager := &sieve.Client{Logger: logger}
+		sievePool = &sieve.Pool{Logger: logger}
+		closer.sieve = sievePool
+		manager := sievePool
 		mux.Handle("/api/v1/accounts/{accountID}/sieve/", requireAuth(api.NewSieveHandlers(manager, resolveSieveConfig)))
 
 		// The auto-reply, a block Eigenpost owns in the active Sieve
@@ -992,6 +997,13 @@ func main() {
 		closeCtx, closeCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := imapPool.Close(closeCtx); err != nil {
 			logger.Warn("closing IMAP connections timed out", "error", err)
+		}
+		closeCancel()
+	}
+	if sievePool != nil {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := sievePool.Close(closeCtx); err != nil {
+			logger.Warn("closing ManageSieve connections timed out", "error", err)
 		}
 		closeCancel()
 	}
