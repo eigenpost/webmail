@@ -350,7 +350,7 @@ imap_unavailable` when that service can't be reached).
 Changing the password, the recovery address or the second factor needs a fresh `grant`: proof, a few minutes old, that
 the person at the keyboard is the account's owner, so a stolen session alone can't take the account over.
 
-`action` is one of `change_password`, `change_recovery`, `two_factor_on`, `two_factor_manage`.
+`action` is one of `change_password`, `change_recovery`, `two_factor_on`, `two_factor_manage`, `app_password`.
 
 - `GET /api/v1/auth/verify?action=...` → `200 {"methods": ["password", "email", "authenticator"], "recoveryAddress": "a***@example.org" | null}`.
   Only the methods this person can use for this action: `two_factor_manage` offers `authenticator` alone.
@@ -380,9 +380,28 @@ makes the change ([server-config.md](server-config.md#system-mail-and-the-mail-s
   other token sessions; Eigenpost's own account gets new tokens.
 - `422 password_needed`: verified without the password while the copy Eigenpost keeps is out of date; verify with the
   password. Never for an `eigenpost` mailbox.
+- On the bundled server every app password of the mailbox is removed with the change.
 - `422 password_rejected`: the server refused the new password; `message` is its reason.
 - `404 unsupported`: this mailbox's server doesn't support it.
 - `403 verification_required`.
+
+## App passwords
+
+For phones and desktop mail apps, which can't sign in with Eigenpost: one password per device, shown once, limited to
+mail, calendar or both, removable on its own. Only for `eigenpost` mailboxes (the bundled server, signed in with
+tokens); for any other account `GET` answers `appPasswords: false` and the others `409 not_supported`.
+
+- `GET /api/v1/accounts/{accountID}/app-passwords` → `200 {"appPasswords": true, "items": [{id, name, scope,
+  createdAt, lastUsedAt, lastAddress}]}`, oldest first. `id` a string; `scope` `mail` | `calendar` | `both`;
+  `lastUsedAt` `null` until first used, updated at most once a minute; `lastAddress` `""` until then.
+- `POST /api/v1/accounts/{accountID}/app-passwords` with `{"grant", "name", "scope"}` → `201 {…item, "password":
+  "epap_…", "settings": {imap: {host, port, tls}, smtp: {host, port, tls}, caldav: {url} | null, username}}`: the
+  value appears here only, never again and never logged; `settings` is what to type into the device (`caldav`
+  `null` when the server has no calendars). `name` 1–64 characters, unique per mailbox (`409 exists`); `400
+  invalid_request` (field `name` or `scope`). Needs a `grant` for `app_password` (`403 verification_required`).
+- `DELETE /api/v1/accounts/{accountID}/app-passwords/{id}` → `204`; `404 not_found` for an unknown one.
+- A password change or reset removes them all. The mail server needing the person to sign in again
+  (`reauth_required`) answers `409 reauth_required` here too.
 
 ## Two-factor authentication
 

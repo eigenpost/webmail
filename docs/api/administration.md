@@ -134,6 +134,8 @@ Times are RFC 3339 UTC strings. Every change is written to the activity log (bel
 | `GET mailboxes/{address}/send-keys` | `[{id, name, createdAt, lastUsedAt}]`, oldest first; `id` a string |
 | `POST mailboxes/{address}/send-keys` | `{name}` → 201 `{id, name, createdAt, lastUsedAt: null, key}` |
 | `DELETE mailboxes/{address}/send-keys/{id}` | → 204 |
+| `GET mailboxes/{address}/app-passwords` | `[{id, name, scope, createdAt, lastUsedAt, lastAddress}]`, oldest first |
+| `DELETE mailboxes/{address}/app-passwords/{id}` | → 204; activity `mailbox.appPassword.remove` |
 
 - Sizes in bytes. `storageLimit` `0` is none; `sendLimit` is messages per day, `newRecipientLimit` first-time
   recipients per day, `0` none. `name` is `""` when unset (read-only here).
@@ -154,7 +156,9 @@ Times are RFC 3339 UTC strings. Every change is written to the activity log (bel
   a system mailbox; keys are kept when it is turned off. `404 not_found` for an unknown key.
 - `system` and send keys need the Eigenpost build of mox; another mail server answers `409 not_supported` on the
   four routes (`PUT …/system` and the three send-key routes) and to `POST mailboxes` with `system: true`, and
-  leaves `system` `false`. A mailbox made with `POST mailboxes` answers with its `system`. `system: true` with a
+  leaves `system` `false`. The two app-password routes likewise answer `409 not_supported` on another server; an
+  administrator lists and removes a mailbox's app passwords but never creates one (only the person does,
+  [accounts.md](accounts.md#app-passwords)). A mailbox made with `POST mailboxes` answers with its `system`. `system: true` with a
   `password` or `invite` is `400 invalid_request` (field `system`). Its activity is `mailbox.add` and
   `mailbox.system.on`.
 
@@ -255,7 +259,7 @@ first, 100 a page. `id` is a string; `next` is the `before` value for the next p
 `action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`, `domain.report_addresses`,
 `mailbox.add`, `mailbox.invite`, `mailbox.password`, `mailbox.disable`, `mailbox.enable`, `mailbox.remove`,
 `mailbox.limits`, `mailbox.setPasswordLink`, `mailbox.system.on`, `mailbox.system.off`, `mailbox.sendKey.add`,
-`mailbox.sendKey.remove`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
+`mailbox.sendKey.remove`, `mailbox.appPassword.remove`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
 `brand.create`, `brand.set`, `brand.assign`, `brand.remove`, `auth.handoff` (target: the host signed in at), `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
 `queue.release`, `queue.remove`, `hold_rule.add`, `hold_rule.remove`, `suppressed.remove` (target: the mailbox),
 `dkim.rotate`, `dkim.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,

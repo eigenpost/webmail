@@ -139,6 +139,10 @@ device itself. The phone needn't be signed in to Eigenpost, so the link carries 
 
 Setting up by hand uses `sync`: the address, the user name, and the mail password.
 
+For an `eigenpost` mailbox the device's password is an app password, never the mailbox's own: next to the QR code the
+page offers to create one with scope `calendar` (`POST …/app-passwords`, [accounts.md](accounts.md#app-passwords)),
+shown once for the person to type when the phone asks. The profile still carries no password.
+
 ## Google calendars
 
 - `POST /api/v1/accounts/{accountID}/calendar/access` → `200 {"url": "https://accounts.google.com/…"}`: where to
