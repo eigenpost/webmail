@@ -76,7 +76,9 @@ inbox and not in spam.
 
 An invitation names a new mailbox and the person's current email, where it is sent. The mailbox is
 created when they open the link and choose a password, and that email becomes its recovery address.
-It needs "Forgot password?" above, and a key that can create mailboxes and nothing else.
+It needs "Forgot password?" above and, except on the bundled mail server, a key that can create mailboxes
+and nothing else. The invitation comes from `systemMail.invitations` when it is set
+([Configuration](configuration.md#systemmail)), else from the system mailbox.
 
 ### Preparing Stalwart
 
