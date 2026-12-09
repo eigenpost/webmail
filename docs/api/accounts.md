@@ -77,6 +77,8 @@ For mailboxes on the bundled server, without the password:
   (WebAuthn request options, discoverable credentials; the token lasts 5 minutes, once).
 - `POST /api/v1/auth/login/passkey` with `{"passkeyToken": "...", "passkey": <PublicKeyCredential JSON>}` → as a
   signed-in login. `401 invalid_credentials` for an unknown, refused or expired one; `429 too_many_attempts`.
+  `404 not_supported` when the bundled server offers no passkeys (`passkeys` false) or the page's origin isn't one
+  of the identity client's `Origins`.
 - The sign-in options carry `"passkeys": true` when the bundled server offers them.
 - The relying party is the host the page was served from; it must be one of the identity client's `Origins`.
 
@@ -373,8 +375,13 @@ the person at the keyboard is the account's owner, so a stolen session alone can
 
 `action` is one of `change_password`, `change_recovery`, `two_factor_on`, `two_factor_manage`, `app_password`.
 
-- `GET /api/v1/auth/verify?action=...` → `200 {"methods": ["password", "email", "authenticator"], "recoveryAddress": "a***@example.org" | null}`.
-  Only the methods this person can use for this action: `two_factor_manage` offers `authenticator` alone.
+- `GET /api/v1/auth/verify?action=...` → `200 {"methods": ["password", "email", "authenticator", "passkey"], "recoveryAddress": "a***@example.org" | null}`.
+  Only the methods this person can use for this action: `two_factor_manage` offers `authenticator` and `passkey`
+  alone. For a mailbox whose factors the bundled server keeps, `authenticator` (an authenticator or recovery code)
+  and `passkey` are checked by the mail server.
+- `POST /api/v1/auth/verify/passkey` with `{"action": "..."}` → `200 {"options": {…}}` (WebAuthn request options);
+  the assertion then goes to `POST /api/v1/auth/verify` as `{"action", "method": "passkey", "secret": "<the
+  PublicKeyCredential as JSON>"}`. `409 no_passkey` without one.
 - `POST /api/v1/auth/verify/email` → `204`: a 6-digit code went to the confirmed recovery address, valid 10 minutes; a
   new one replaces it. `409 no_recovery_address`; `404 unsupported` when the server can't send mail.
 - `POST /api/v1/auth/verify` with `{"action": "...", "method": "...", "secret": "..."}` → `200 {"grant": "..."}`, valid

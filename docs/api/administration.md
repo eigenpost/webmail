@@ -117,7 +117,8 @@ Times are RFC 3339 UTC strings. Every change is written to the activity log (bel
 
 | Method and path | Body / answer |
 |---|---|
-| `PUT domains/{domain}/second-factor` | `{required: bool}` → 204; `GET domains/{domain}` carries `secondFactor: "required" \| "optional"`. Required: mailboxes sign in with a second factor, and mail apps with app passwords only. New domains start required. Activity `domain.second_factor` |
+| `GET domains/{domain}/second-factor` | `{required: bool}` |
+| `PUT domains/{domain}/second-factor` | `{required: bool}` → 204. Required: mailboxes sign in with a second factor, and mail apps with app passwords only. New domains start required. Activity `domain.second_factor` |
 | `PUT domains/{domain}/catch-all` | `{mailbox: address \| null}` → 204. The mailbox must exist (`400 invalid_request`, `field: "mailbox"`). |
 | `POST domains/{domain}/disabled` | `{disabled: bool, confirm?: domain}` → 204. Turning off needs `confirm` equal to the domain (`400 confirm_mismatch`). A domain that's off refuses mail in and out. |
 | `GET domains/{domain}/client-settings` | `{imap: {host, port, security}, smtp: {host, port, security}}`, `security` one of `tls`, `starttls` |
