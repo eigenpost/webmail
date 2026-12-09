@@ -122,6 +122,11 @@ func TestMailAdminChecksOutliveTheirRequest(t *testing.T) {
 	if rec.Body.Len() != 0 {
 		t.Errorf("answered a request that left: %d %s", rec.Code, rec.Body)
 	}
+	// The check runs on its own goroutine, so under load it may reach the mail server only
+	// after the request has gone: wait for it there, then make sure it stays rather than
+	// leaving with the request.
+	waitFor(t, "the check at the mail server", func() bool { return f.fake.ChecksWaiting() == 1 })
+	time.Sleep(100 * time.Millisecond)
 	if f.fake.ChecksWaiting() != 1 {
 		t.Errorf("the check stopped with its request")
 	}
