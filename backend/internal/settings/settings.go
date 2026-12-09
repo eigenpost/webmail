@@ -30,9 +30,17 @@ var Keys = []string{
 // the keyset and bound to its setting's row.
 var SealedColumn = secrets.Column{Table: "operator_settings", Name: "sealed", IDColumn: "key"}
 
+// InvitationsSealedColumn is where the invitation sender's password is kept,
+// sealed the same way, in the system mail setting's row.
+var InvitationsSealedColumn = secrets.Column{Table: "operator_settings", Name: "invitations_sealed", IDColumn: "key"}
+
 // SystemMailSecretEnv names the system mailbox's password when the operator
 // file sets the mailbox.
 const SystemMailSecretEnv = "EIGENPOST_SYSTEM_MAIL_SECRET"
+
+// InvitationMailSecretEnv names the invitation sender's password when the
+// operator file sets it.
+const InvitationMailSecretEnv = "EIGENPOST_INVITATION_MAIL_SECRET"
 
 var (
 	// ErrUnknownKey is a setting the admin app doesn't have.
@@ -62,9 +70,11 @@ type Row struct {
 	Key   string
 	Value json.RawMessage
 	// Sealed is the system mailbox's password, nil for none.
-	Sealed    []byte
-	UpdatedAt time.Time
-	UpdatedBy string
+	Sealed []byte
+	// InvitationsSealed is the invitation sender's password, nil for none.
+	InvitationsSealed []byte
+	UpdatedAt         time.Time
+	UpdatedBy         string
 }
 
 // Rows keeps the settings. *PostgresRows is the one the server uses.
@@ -219,9 +229,16 @@ func (s *Store) entry(key string) Entry {
 			// Without a username the mail goes out without signing in, so
 			// the environment's password isn't used.
 			v.PasswordSet = s.stored[key].Sealed != nil || (v.Username != "" && s.env(SystemMailSecretEnv) != "")
+			// The same for the invitation sender; one that is off has none.
+			inv := &v.Invitations
+			inv.PasswordSet = inv.Address != "" &&
+				(s.stored[key].InvitationsSealed != nil || (inv.Username != "" && s.env(InvitationMailSecretEnv) != ""))
 			value = v
 		} else if m, ok := s.file.FileSystemMail(); ok {
-			value = SystemMail{Address: m.From, SMTP: endpointOf(m.Server), Username: m.Username, PasswordSet: s.env(SystemMailSecretEnv) != ""}
+			v := systemMailOf(m)
+			v.PasswordSet = s.env(SystemMailSecretEnv) != ""
+			v.Invitations.PasswordSet = v.Invitations.Address != "" && s.env(InvitationMailSecretEnv) != ""
+			value = v
 		} else {
 			// None: the shape with nothing in it, so the value always reads
 			// the same way.
@@ -308,19 +325,22 @@ func (s *Store) Put(ctx context.Context, key string, body []byte, adminID string
 	}
 	row := Row{Key: key, Value: value, UpdatedBy: adminID}
 	if key == config.KeySystemMail {
-		row.Sealed = s.stored[key].Sealed
 		var sent struct {
-			Password *string `json:"password"`
+			Password    *string `json:"password"`
+			Invitations struct {
+				Password *string `json:"password"`
+			} `json:"invitations"`
 		}
 		if err := json.Unmarshal(body, &sent); err != nil {
 			return Entry{}, &config.SettingError{Key: key, Reason: "not a valid value"}
 		}
-		if sent.Password != nil {
-			row.Sealed = nil
-			if *sent.Password != "" {
-				if row.Sealed, err = s.keys.Seal([]byte(*sent.Password), SealedColumn.AD(key)); err != nil {
-					return Entry{}, fmt.Errorf("settings: seal the password: %w", err)
-				}
+		if row.Sealed, err = s.sealSent(s.stored[key].Sealed, sent.Password, SealedColumn.AD(key)); err != nil {
+			return Entry{}, err
+		}
+		// An invitation sender turned off keeps no password.
+		if p.value.(SystemMail).Invitations.Address != "" {
+			if row.InvitationsSealed, err = s.sealSent(s.stored[key].InvitationsSealed, sent.Invitations.Password, InvitationsSealedColumn.AD(key)); err != nil {
+				return Entry{}, err
 			}
 		}
 	}
@@ -347,6 +367,22 @@ func (s *Store) Put(ctx context.Context, key string, body []byte, adminID string
 		return Entry{}, err
 	}
 	return s.entry(key), nil
+}
+
+// sealSent is the password to keep: kept when none was sent, removed for ""
+// and sealed with ad otherwise.
+func (s *Store) sealSent(kept []byte, sent *string, ad []byte) ([]byte, error) {
+	switch {
+	case sent == nil:
+		return kept, nil
+	case *sent == "":
+		return nil, nil
+	}
+	sealed, err := s.keys.Seal([]byte(*sent), ad)
+	if err != nil {
+		return nil, fmt.Errorf("settings: seal the password: %w", err)
+	}
+	return sealed, nil
 }
 
 // Delete removes the admin app's value, so the file's or the default serves
@@ -389,12 +425,27 @@ func (s *Store) SystemMailPassword() (string, error) {
 	s.mu.Lock()
 	sealed := s.stored[config.KeySystemMail].Sealed
 	s.mu.Unlock()
+	return s.openPassword("system mail", sealed, SealedColumn, SystemMailSecretEnv)
+}
+
+// InvitationMailPassword is the password the invitation sender signs in
+// with: the admin app's, else the environment's, "" for none.
+func (s *Store) InvitationMailPassword() (string, error) {
+	s.mu.Lock()
+	sealed := s.stored[config.KeySystemMail].InvitationsSealed
+	s.mu.Unlock()
+	return s.openPassword("invitation mail", sealed, InvitationsSealedColumn, InvitationMailSecretEnv)
+}
+
+// openPassword opens the sender's password sealed in col of the system mail
+// row, or reads env's when none is.
+func (s *Store) openPassword(sender string, sealed []byte, col secrets.Column, env string) (string, error) {
 	if sealed == nil {
-		return s.env(SystemMailSecretEnv), nil
+		return s.env(env), nil
 	}
-	plain, err := s.keys.Open(sealed, SealedColumn.AD(config.KeySystemMail))
+	plain, err := s.keys.Open(sealed, col.AD(config.KeySystemMail))
 	if err != nil {
-		return "", fmt.Errorf("settings: open the system mail password: %w", err)
+		return "", fmt.Errorf("settings: open the %s password: %w", sender, err)
 	}
 	return string(plain), nil
 }
@@ -402,14 +453,27 @@ func (s *Store) SystemMailPassword() (string, error) {
 // SystemMailToken reports whether the system mailbox's secret is an API key
 // sent as a token: only the file can say so.
 func (s *Store) SystemMailToken() bool {
+	m, ok := s.fileSystemMailInForce()
+	return ok && m.Token
+}
+
+// InvitationMailToken reports whether the invitation sender's secret is an
+// API key sent as a token: only the file can say so.
+func (s *Store) InvitationMailToken() bool {
+	m, ok := s.fileSystemMailInForce()
+	return ok && m.Invitations.Token
+}
+
+// fileSystemMailInForce is the file's system mail when the admin app sets
+// none, so it is the one in force.
+func (s *Store) fileSystemMailInForce() (config.SystemMail, bool) {
 	s.mu.Lock()
 	_, dashboard := s.values[config.KeySystemMail]
 	s.mu.Unlock()
 	if dashboard {
-		return false
+		return config.SystemMail{}, false
 	}
-	m, ok := s.file.FileSystemMail()
-	return ok && m.Token
+	return s.file.FileSystemMail()
 }
 
 // SystemMailTrial is a sender to try before it is kept: the mailbox, the
@@ -421,34 +485,70 @@ type SystemMailTrial struct {
 	Token   bool
 }
 
-// TrySystemMail reads body as PUT systemMail takes it, each field left out
-// taken from the sender in force and the stored password used when none is
-// sent, and checks it as PUT does. Nothing is kept. A value that doesn't fit
-// is a *config.SettingError naming the field.
+// Which sender a system mail test tries.
+const (
+	TrialSystem      = "system"
+	TrialInvitations = "invitations"
+)
+
+// systemMailTest is what the system mail test takes: PUT's value and which
+// of its senders to try.
+type systemMailTest struct {
+	systemMailPut
+	Which string `json:"which"`
+}
+
+// TrySystemMail reads body as PUT systemMail takes it, plus which sender to
+// try ("system" when left out), each field left out taken from the setting in
+// force and the stored password used when none is sent, and checks it as PUT
+// does. Nothing is kept. A value that doesn't fit is a *config.SettingError
+// naming the field.
 func (s *Store) TrySystemMail(body []byte) (SystemMailTrial, error) {
 	s.mu.Lock()
 	current := s.entry(config.KeySystemMail).Value.(SystemMail)
 	s.mu.Unlock()
 	// Decoding over the setting in force keeps every field the body leaves
-	// out, inside smtp as well.
-	v := systemMailPut{Address: current.Address, SMTP: current.SMTP, Username: current.Username}
+	// out, inside smtp and invitations as well.
+	v := systemMailTest{systemMailPut: systemMailPut{Address: current.Address, SMTP: current.SMTP, Username: current.Username,
+		Invitations: invitationMailPut{Address: current.Invitations.Address, Username: current.Invitations.Username}}}
 	if len(bytes.TrimSpace(body)) > 0 {
 		if err := decodeStrict(config.KeySystemMail, body, &v); err != nil {
 			return SystemMailTrial{}, err
 		}
 	}
+	switch v.Which {
+	case "", TrialSystem, TrialInvitations:
+	default:
+		return SystemMailTrial{}, &config.SettingError{Key: config.KeySystemMail, Field: "which", Reason: `must be "system" or "invitations"`}
+	}
 	mailbox, err := v.check()
 	if err != nil {
 		return SystemMailTrial{}, err
 	}
-	if v.Password != nil {
-		// A password sent is a password typed, never an API key: only the
-		// operator file can say a secret is one.
-		return SystemMailTrial{Mailbox: mailbox, Secret: *v.Password}, nil
+	if v.Which != TrialInvitations {
+		// The trial is one sender: the system one alone.
+		mailbox.Invitations = config.InvitationMail{}
+		if v.Password != nil {
+			// A password sent is a password typed, never an API key: only the
+			// operator file can say a secret is one.
+			return SystemMailTrial{Mailbox: mailbox, Secret: *v.Password}, nil
+		}
+		secret, err := s.SystemMailPassword()
+		if err != nil {
+			return SystemMailTrial{}, err
+		}
+		return SystemMailTrial{Mailbox: mailbox, Secret: secret, Token: s.SystemMailToken()}, nil
 	}
-	secret, err := s.SystemMailPassword()
+	sender, ok := mailbox.InvitationSender()
+	if !ok {
+		return SystemMailTrial{}, &config.SettingError{Key: config.KeySystemMail, Field: "invitations.address", Reason: "required to test the invitation sender"}
+	}
+	if v.Invitations.Password != nil {
+		return SystemMailTrial{Mailbox: sender, Secret: *v.Invitations.Password}, nil
+	}
+	secret, err := s.InvitationMailPassword()
 	if err != nil {
 		return SystemMailTrial{}, err
 	}
-	return SystemMailTrial{Mailbox: mailbox, Secret: secret, Token: s.SystemMailToken()}, nil
+	return SystemMailTrial{Mailbox: sender, Secret: secret, Token: s.InvitationMailToken()}, nil
 }

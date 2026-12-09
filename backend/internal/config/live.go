@@ -323,3 +323,14 @@ func NewSystemMail(from string, server Endpoint, username string) (SystemMail, e
 	}
 	return SystemMail{From: from, Server: server, Username: strings.TrimSpace(username)}, nil
 }
+
+// NewInvitationMail checks the sender of invitation mail, which goes out
+// through the system mail's server: its From address and the username it
+// signs in with ("" sends without signing in).
+func NewInvitationMail(from, username string) (InvitationMail, error) {
+	from = strings.TrimSpace(from)
+	if _, err := mail.ParseAddress(from); err != nil {
+		return InvitationMail{}, &SettingError{Key: KeySystemMail, Field: "invitations.address", Reason: "is not a mail address"}
+	}
+	return InvitationMail{From: from, Username: strings.TrimSpace(username)}, nil
+}

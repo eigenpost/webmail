@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/eigenpost/webmail/backend/internal/config"
 )
@@ -62,25 +63,65 @@ type SystemMail struct {
 	SMTP        Endpoint `json:"smtp"`
 	Username    string   `json:"username"`
 	PasswordSet bool     `json:"passwordSet"`
+	// Invitations is the sender of invitation mail on the same server, its
+	// Address "" when invitations come from Address.
+	Invitations InvitationMail `json:"invitations"`
 }
 
-// systemMailPut is what PUT takes: the value, and the password when it
-// changes. passwordSet is ignored, so the value read can be sent back.
+// InvitationMail is the sender of invitation mail. Its password is never
+// shown, only whether one is set.
+type InvitationMail struct {
+	Address     string `json:"address"`
+	Username    string `json:"username"`
+	PasswordSet bool   `json:"passwordSet"`
+}
+
+// systemMailPut is what PUT takes: the value, and the passwords when they
+// change. passwordSet is ignored, so the value read can be sent back.
 type systemMailPut struct {
-	Address     string   `json:"address"`
-	SMTP        Endpoint `json:"smtp"`
-	Username    string   `json:"username"`
-	Password    *string  `json:"password"`
-	PasswordSet *bool    `json:"passwordSet"`
+	Address     string            `json:"address"`
+	SMTP        Endpoint          `json:"smtp"`
+	Username    string            `json:"username"`
+	Password    *string           `json:"password"`
+	PasswordSet *bool             `json:"passwordSet"`
+	Invitations invitationMailPut `json:"invitations"`
+}
+
+// invitationMailPut is the invitation sender as PUT takes it.
+type invitationMailPut struct {
+	Address     string  `json:"address"`
+	Username    string  `json:"username"`
+	Password    *string `json:"password"`
+	PasswordSet *bool   `json:"passwordSet"`
 }
 
 // check is the sender v names, as config holds it.
 func (v systemMailPut) check() (config.SystemMail, error) {
+	invitations := strings.TrimSpace(v.Invitations.Address) != ""
+	if invitations && strings.TrimSpace(v.Address) == "" {
+		return config.SystemMail{}, &config.SettingError{Key: config.KeySystemMail, Field: "invitations.address", Reason: "needs the system mail address set"}
+	}
 	smtp, err := v.SMTP.check(config.KeySystemMail, "smtp")
 	if err != nil {
 		return config.SystemMail{}, err
 	}
-	return config.NewSystemMail(v.Address, smtp, v.Username)
+	mailbox, err := config.NewSystemMail(v.Address, smtp, v.Username)
+	if err != nil {
+		return config.SystemMail{}, err
+	}
+	if invitations {
+		if mailbox.Invitations, err = config.NewInvitationMail(v.Invitations.Address, v.Invitations.Username); err != nil {
+			return config.SystemMail{}, err
+		}
+	}
+	return mailbox, nil
+}
+
+// systemMailOf is mailbox as the API shows it, without whether its passwords
+// are set.
+func systemMailOf(mailbox config.SystemMail) SystemMail {
+	return SystemMail{Address: mailbox.From, SMTP: endpointOf(mailbox.Server), Username: mailbox.Username,
+		Invitations: InvitationMail{Address: mailbox.Invitations.From, Username: mailbox.Invitations.Username}}
 }
 
 // AdminHosts is the admin app's host names.
@@ -273,7 +314,7 @@ func (s *Store) parse(key string, body []byte, stored bool) (parsed, error) {
 		if err != nil {
 			return parsed{}, err
 		}
-		return parsed{value: SystemMail{Address: mailbox.From, SMTP: endpointOf(mailbox.Server), Username: mailbox.Username},
+		return parsed{value: systemMailOf(mailbox),
 			apply: func(o *config.Overrides) { o.SystemMail = &mailbox }}, nil
 	case config.KeyAdminHosts:
 		var v AdminHosts

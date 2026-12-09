@@ -48,21 +48,50 @@ func (m *systemMailer) SendSystemMail(ctx context.Context, to string, msg auth.S
 	if err != nil {
 		return err
 	}
-	sender := &auth.SMTPSystemMailer{
+	return m.send(ctx, mailbox, secret, m.settings.SystemMailToken(), to, msg)
+}
+
+// SendInvitationMail implements auth.InvitationMailer: from the invitation
+// sender on the system mail's server when one is set, else from the system
+// mailbox. A failure from the invitation sender stays one: the mail isn't
+// tried again from the other address.
+func (m *systemMailer) SendInvitationMail(ctx context.Context, to string, msg auth.SystemMessage) error {
+	mailbox, ok := m.cfg.SystemMailbox()
+	if !ok {
+		return auth.ErrSystemMailOff
+	}
+	sender, ok := mailbox.InvitationSender()
+	if !ok {
+		secret, err := m.settings.SystemMailPassword()
+		if err != nil {
+			return err
+		}
+		return m.send(ctx, mailbox, secret, m.settings.SystemMailToken(), to, msg)
+	}
+	secret, err := m.settings.InvitationMailPassword()
+	if err != nil {
+		return err
+	}
+	return m.send(ctx, sender, secret, m.settings.InvitationMailToken(), to, msg)
+}
+
+// send sends msg from sender, which signs in with secret.
+func (m *systemMailer) send(ctx context.Context, sender config.SystemMail, secret string, token bool, to string, msg auth.SystemMessage) error {
+	mailer := &auth.SMTPSystemMailer{
 		Client: m.client,
 		Config: smtp.SMTPConfig{
-			Host:      mailbox.Server.Host,
-			Port:      mailbox.Server.Port,
-			TLSMode:   imap.TLSMode(mailbox.Server.TLS),
-			Username:  mailbox.Username,
+			Host:      sender.Server.Host,
+			Port:      sender.Server.Port,
+			TLSMode:   imap.TLSMode(sender.Server.TLS),
+			Username:  sender.Username,
 			Secret:    secret,
-			TokenAuth: m.settings.SystemMailToken(),
-			Dial:      m.dialFor(mailbox.Server.Host),
+			TokenAuth: token,
+			Dial:      m.dialFor(sender.Server.Host),
 		},
-		From:      mailbox.From,
+		From:      sender.From,
 		BrandLook: m.brandLook,
 	}
-	return sender.SendSystemMail(ctx, to, msg)
+	return mailer.SendSystemMail(ctx, to, msg)
 }
 
 // trialSender makes the sender the system mail test tries, before it is
