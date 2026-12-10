@@ -30,11 +30,12 @@ The servers are found from the address ([server-config.md](server-config.md#serv
 **200 OK**, a second factor is needed: no cookie yet; complete with `POST /api/v1/auth/login/2fa`.
 
 ```json
-{"status": "two_factor_required", "pendingLoginToken": "...", "factors": ["totp", "passkey", "recovery"], "passkey": null}
+{"status": "two_factor_required", "pendingLoginToken": "...", "factors": ["totp", "passkey", "email", "recovery"], "passkey": null, "emailHint": "a***@example.org"}
 ```
 
 `factors` lists what this person can use; `passkey` is the WebAuthn request options (for
-`navigator.credentials.get`) when one of them is a passkey, else `null`. For a mailbox on the bundled server the
+`navigator.credentials.get`) when one of them is a passkey, else `null`; `emailHint` is the masked recovery address
+when one of them is `email`, else `null`. For a mailbox on the bundled server the
 factors are the mail server's own ([Second factor on the bundled server](#second-factor-on-the-bundled-server)); for
 any other, the webmail's authenticator app and recovery codes as before (`factors` then never holds `passkey`).
 
@@ -64,6 +65,10 @@ account (IMAP, and SMTP and ManageSieve where they use the same username as IMAP
 
 `POST /api/v1/auth/login/2fa` with `{"pendingLoginToken": "...", "code": "123456"}`. The code is an authenticator code
 or a recovery code. With a passkey: `{"pendingLoginToken": "...", "passkey": <the PublicKeyCredential as JSON>}`.
+With an emailed code: first `POST /api/v1/auth/login/2fa/email` with `{"pendingLoginToken": "..."}` → `204` (a
+6-digit code went to the recovery address, valid 10 minutes, a new one replacing the last; `429 too_many_attempts`
+with `Retry-After` past 1 a minute or 5 an hour), then this route with `{"pendingLoginToken", "code", "method":
+"email"}`.
 
 **200 OK**: sets the session cookie; same body as a signed-in login.
 
@@ -462,7 +467,7 @@ it outside Eigenpost: authenticator apps and passkeys, several of each, and reco
 (`/auth/2fa/…`) then answer `409 managed_by_server`.
 
 - `GET /api/v1/auth/factors` → `200 {"factors": [{id, type, name, createdAt, lastUsedAt}], "recoveryCodesLeft": 8,
-  "required": true}`; `type` `totp` | `passkey`; `required`: the domain requires a factor. `404 not_supported` for
+  "required": true}`; `type` `totp` | `passkey` | `email` (its `name` is the masked address); `required`: the domain requires a factor. `404 not_supported` for
   a mailbox elsewhere.
 - `POST /api/v1/auth/factors/totp` with `{"grant"}` → `200 {"enrollToken", "secret", "provisioningUri"}`; then
   `POST /api/v1/auth/factors/totp/finish` with `{"enrollToken", "code", "name"}` → `201 {"factor": {…},
@@ -472,6 +477,10 @@ it outside Eigenpost: authenticator apps and passkeys, several of each, and reco
   `navigator.credentials.create`); then `POST /api/v1/auth/factors/passkey/finish` with `{"enrollToken",
   "credential", "name"}` → `201 {"factor": {…}, "recoveryCodes": null}`: a passkey makes no codes; `422
   invalid_credential`.
+- `POST /api/v1/auth/factors/email` with `{"grant"}` → `200 {"enrollToken", "address": "a***@example.org"}`: a code
+  went to the confirmed recovery address; then `POST /api/v1/auth/factors/email/finish` with `{"enrollToken",
+  "code"}` → `201 {"factor": {…}, "recoveryCodes": null}`; `422 invalid_code`; `409 no_recovery_address`; `409
+  exists` when the person has it already. One per person.
 - `DELETE /api/v1/auth/factors/{id}` with `{"grant"}` → `204`; `409 last_factor` when the domain requires one.
 - `POST /api/v1/auth/factors/recovery-codes` with `{"grant"}` → `200 {"recoveryCodes": [...]}`: ten new ones,
   replacing any left; also how a person with only passkeys gets codes. Someone who loses their only passkey and has
@@ -493,6 +502,8 @@ Both values are masked in answers, so a stolen session can't read them.
   `address` is confirmed; `pending` waits for its link. `404 unsupported` when Eigenpost can't send mail.
 - `PUT /api/v1/auth/recovery-address` with `{"grant": "...", "address": "bob@example.net"}` → `204`: a confirmation
   link went to the new address. `422 invalid_address` when it is empty, malformed or one of the person's own mailboxes.
+  On the bundled server, confirming the new address removes the email factor (add it again for the new one); `409
+  last_factor` up front when it is the person's only factor and the domain requires one.
 - `POST /api/v1/auth/recovery-address/confirm` with `{"token": "..."}`, no credentials needed → `204`, or
   `410 link_invalid`.
 
@@ -515,7 +526,10 @@ first attempt asked for it.
 - `204`: done. All the person's sessions end; they sign in normally. On the bundled mail server the new password is
   set as its administrator, with no stored password involved, every token session of the mailbox ends, and anyone
   else holding that mailbox in Eigenpost is signed out of it.
-- `422 two_factor_required`: ask for a code. The link stays valid.
+- `422 two_factor_required`: ask for a code. The link stays valid. The code is an authenticator or recovery code,
+  never an emailed one: the link came to that same inbox.
+- `409 reset_needs_administrator`: on the bundled server, the person's only factor is the email code; an
+  administrator resets it.
 - `422 invalid_code` or `422 password_rejected`. The link stays valid.
 - `410 link_invalid`: expired, used, superseded or unknown, all alike.
 - `409 reset_unavailable`: on a server other than the bundled one, the stored password is out of date, or the
