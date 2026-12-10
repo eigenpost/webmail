@@ -583,5 +583,19 @@
   "settings.appPasswords.removeNamed": "Remove {{name}}",
   "settings.appPasswords.removeConfirm": "Remove {{name}}?",
   "settings.appPasswords.removed": "{{name}} removed",
-  "settings.appPasswords.removeFailed": "Could not remove the app password."
+  "settings.appPasswords.removeFailed": "Could not remove the app password.",
+  "settings.devices.add": "Add a device",
+  "settings.devices.androidPhone": "Android phone",
+  "settings.devices.androidTablet": "Android tablet",
+  "settings.devices.device": "Device",
+  "settings.devices.install": "Install",
+  "settings.devices.download": "Download",
+  "settings.devices.nextIos": "Then open Settings and tap Profile Downloaded.",
+  "settings.devices.nextMac": "Then open System Settings → Profiles.",
+  "settings.devices.scan": "Scan with an iPhone or iPad",
+  "settings.devices.worksFor": "Works for {{time}}",
+  "settings.devices.expired": "Expired",
+  "settings.devices.again": "Make a new one",
+  "settings.devices.unverified": "Unverified profile",
+  "settings.devices.openDavx5": "Open in DAVx5"
 }

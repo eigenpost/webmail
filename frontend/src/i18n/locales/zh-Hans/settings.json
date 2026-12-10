@@ -577,5 +577,19 @@
   "settings.calendar.mailPassword": "您的邮箱密码",
   "settings.calendar.phoneStepApple": "iPhone 或 iPad：设置 → 应用 → 日历 → 日历账户 → 添加账户 → 其他 → 添加 CalDAV 账户。",
   "settings.calendar.phoneStepAndroid": "Android：安装 DAVx5，然后选择 添加账户 → 使用 URL 和用户名登录。",
-  "settings.calendar.phoneStepEnter": "输入上方的地址、用户名和密码。"
+  "settings.calendar.phoneStepEnter": "输入上方的地址、用户名和密码。",
+  "settings.devices.add": "添加设备",
+  "settings.devices.androidPhone": "Android 手机",
+  "settings.devices.androidTablet": "Android 平板",
+  "settings.devices.device": "设备",
+  "settings.devices.install": "安装",
+  "settings.devices.download": "下载",
+  "settings.devices.nextIos": "然后打开“设置”，轻点“已下载描述文件”。",
+  "settings.devices.nextMac": "然后打开“系统设置”→“描述文件”。",
+  "settings.devices.scan": "用 iPhone 或 iPad 扫描",
+  "settings.devices.worksFor": "有效时间 {{time}}",
+  "settings.devices.expired": "已过期",
+  "settings.devices.again": "重新生成",
+  "settings.devices.unverified": "未验证的描述文件",
+  "settings.devices.openDavx5": "在 DAVx5 中打开"
 }

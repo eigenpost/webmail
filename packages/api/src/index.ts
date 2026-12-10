@@ -150,6 +150,7 @@ export {
   putJunkSettings,
   listAppPasswords,
   createAppPassword,
+  createAppleDeviceLink,
   removeAppPassword,
 } from './accounts'
 export {

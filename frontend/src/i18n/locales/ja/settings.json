@@ -577,5 +577,19 @@
   "settings.security.sessions.endNamed": "{{device}} をサインアウト",
   "settings.security.sessions.endConfirm": "{{device}} をサインアウトしますか？",
   "settings.security.sessions.ended": "{{device}} をサインアウトしました",
-  "settings.security.sessions.endFailed": "そのセッションをサインアウトできませんでした"
+  "settings.security.sessions.endFailed": "そのセッションをサインアウトできませんでした",
+  "settings.devices.add": "デバイスを追加",
+  "settings.devices.androidPhone": "Android スマートフォン",
+  "settings.devices.androidTablet": "Android タブレット",
+  "settings.devices.device": "デバイス",
+  "settings.devices.install": "インストール",
+  "settings.devices.download": "ダウンロード",
+  "settings.devices.nextIos": "次に「設定」を開き、「ダウンロード済みのプロファイル」をタップします。",
+  "settings.devices.nextMac": "次に「システム設定」→「プロファイル」を開きます。",
+  "settings.devices.scan": "iPhone または iPad でスキャン",
+  "settings.devices.worksFor": "有効期間 {{time}}",
+  "settings.devices.expired": "期限切れ",
+  "settings.devices.again": "新しく作成",
+  "settings.devices.unverified": "未検証のプロファイル",
+  "settings.devices.openDavx5": "DAVx5 で開く"
 }

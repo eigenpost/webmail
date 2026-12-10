@@ -3,6 +3,7 @@ import type {
   AccountConfigRequest,
   AccountListItem,
   AddAccountByEmailRequest,
+  AppleDeviceLink,
   AppPasswordList,
   AppPasswordScope,
   CreatedAppPassword,
@@ -225,6 +226,31 @@ export async function createAppPassword(
     await throwApiError(response)
   }
   return (await response.json()) as CreatedAppPassword
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/app-passwords/apple-link with a grant for `app_password`: an app
+ * password made as by `createAppPassword`, carried in a profile the link downloads. Throws the same
+ * errors as `createAppPassword`.
+ */
+export async function createAppleDeviceLink(
+  accountId: string,
+  request: { grant: string; name: string; scope: AppPasswordScope },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AppleDeviceLink> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/app-passwords/apple-link`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as AppleDeviceLink
 }
 
 /** DELETE /api/v1/accounts/{accountID}/app-passwords/{id}: it stops working at once. Throws `ApiError` 404 `not_found`. */

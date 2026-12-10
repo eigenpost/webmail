@@ -589,5 +589,19 @@
   "settings.security.sessions.endNamed": "Cerrar sesión en {{device}}",
   "settings.security.sessions.endConfirm": "¿Cerrar sesión en {{device}}?",
   "settings.security.sessions.ended": "Sesión cerrada en {{device}}",
-  "settings.security.sessions.endFailed": "No se pudo cerrar esa sesión"
+  "settings.security.sessions.endFailed": "No se pudo cerrar esa sesión",
+  "settings.devices.add": "Añadir un dispositivo",
+  "settings.devices.androidPhone": "Teléfono Android",
+  "settings.devices.androidTablet": "Tableta Android",
+  "settings.devices.device": "Dispositivo",
+  "settings.devices.install": "Instalar",
+  "settings.devices.download": "Descargar",
+  "settings.devices.nextIos": "Luego abre Ajustes y toca Perfil descargado.",
+  "settings.devices.nextMac": "Luego abre Ajustes del Sistema → Perfiles.",
+  "settings.devices.scan": "Escanea con un iPhone o iPad",
+  "settings.devices.worksFor": "Válido durante {{time}}",
+  "settings.devices.expired": "Caducado",
+  "settings.devices.again": "Crear otro",
+  "settings.devices.unverified": "Perfil no verificado",
+  "settings.devices.openDavx5": "Abrir en DAVx5"
 }

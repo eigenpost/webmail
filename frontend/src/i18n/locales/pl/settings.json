@@ -595,5 +595,19 @@
   "settings.calendar.subscribeTitle": "Subskrybuj kalendarz",
   "settings.calendar.editSubscriptionTitle": "Edytuj subskrypcję",
   "settings.calendar.feedUrl": "Link",
-  "settings.calendar.subscribe": "Subskrybuj"
+  "settings.calendar.subscribe": "Subskrybuj",
+  "settings.devices.add": "Dodaj urządzenie",
+  "settings.devices.androidPhone": "Telefon z Androidem",
+  "settings.devices.androidTablet": "Tablet z Androidem",
+  "settings.devices.device": "Urządzenie",
+  "settings.devices.install": "Zainstaluj",
+  "settings.devices.download": "Pobierz",
+  "settings.devices.nextIos": "Następnie otwórz Ustawienia i stuknij Pobrano profil.",
+  "settings.devices.nextMac": "Następnie otwórz Ustawienia systemowe → Profile.",
+  "settings.devices.scan": "Zeskanuj iPhone’em lub iPadem",
+  "settings.devices.worksFor": "Ważny przez {{time}}",
+  "settings.devices.expired": "Wygasł",
+  "settings.devices.again": "Utwórz nowy",
+  "settings.devices.unverified": "Niezweryfikowany profil",
+  "settings.devices.openDavx5": "Otwórz w DAVx5"
 }

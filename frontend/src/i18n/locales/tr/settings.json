@@ -583,5 +583,19 @@
   "settings.security.sessions.endNamed": "{{device}} oturumunu kapat",
   "settings.security.sessions.endConfirm": "{{device}} oturumu kapatılsın mı?",
   "settings.security.sessions.ended": "{{device}} oturumu kapatıldı",
-  "settings.security.sessions.endFailed": "Bu oturum kapatılamadı"
+  "settings.security.sessions.endFailed": "Bu oturum kapatılamadı",
+  "settings.devices.add": "Cihaz ekle",
+  "settings.devices.androidPhone": "Android telefon",
+  "settings.devices.androidTablet": "Android tablet",
+  "settings.devices.device": "Cihaz",
+  "settings.devices.install": "Yükle",
+  "settings.devices.download": "İndir",
+  "settings.devices.nextIos": "Ardından Ayarlar'ı açın ve İndirilen Profil'e dokunun.",
+  "settings.devices.nextMac": "Ardından Sistem Ayarları → Profiller'i açın.",
+  "settings.devices.scan": "iPhone veya iPad ile tarayın",
+  "settings.devices.worksFor": "{{time}} geçerli",
+  "settings.devices.expired": "Süresi doldu",
+  "settings.devices.again": "Yenisini oluştur",
+  "settings.devices.unverified": "Doğrulanmamış profil",
+  "settings.devices.openDavx5": "DAVx5'te aç"
 }

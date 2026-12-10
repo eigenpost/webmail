@@ -589,5 +589,19 @@
   "settings.calendar.mailPassword": "Sua senha de e-mail",
   "settings.calendar.phoneStepApple": "iPhone ou iPad: Ajustes → Apps → Calendário → Contas de Calendário → Adicionar Conta → Outra → Adicionar Conta CalDAV.",
   "settings.calendar.phoneStepAndroid": "Android: instale o DAVx5 e toque em Add account → Login with URL and user name.",
-  "settings.calendar.phoneStepEnter": "Digite o endereço, o nome de usuário e a senha acima."
+  "settings.calendar.phoneStepEnter": "Digite o endereço, o nome de usuário e a senha acima.",
+  "settings.devices.add": "Adicionar um dispositivo",
+  "settings.devices.androidPhone": "Celular Android",
+  "settings.devices.androidTablet": "Tablet Android",
+  "settings.devices.device": "Dispositivo",
+  "settings.devices.install": "Instalar",
+  "settings.devices.download": "Baixar",
+  "settings.devices.nextIos": "Depois abra Ajustes e toque em Perfil Transferido.",
+  "settings.devices.nextMac": "Depois abra Ajustes do Sistema → Perfis.",
+  "settings.devices.scan": "Escaneie com um iPhone ou iPad",
+  "settings.devices.worksFor": "Válido por {{time}}",
+  "settings.devices.expired": "Expirado",
+  "settings.devices.again": "Criar outro",
+  "settings.devices.unverified": "Perfil não verificado",
+  "settings.devices.openDavx5": "Abrir no DAVx5"
 }

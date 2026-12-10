@@ -595,5 +595,19 @@
   "settings.calendar.subscribeTitle": "Подписаться на календарь",
   "settings.calendar.editSubscriptionTitle": "Изменить подписку",
   "settings.calendar.feedUrl": "Ссылка",
-  "settings.calendar.subscribe": "Подписаться"
+  "settings.calendar.subscribe": "Подписаться",
+  "settings.devices.add": "Добавить устройство",
+  "settings.devices.androidPhone": "Телефон Android",
+  "settings.devices.androidTablet": "Планшет Android",
+  "settings.devices.device": "Устройство",
+  "settings.devices.install": "Установить",
+  "settings.devices.download": "Скачать",
+  "settings.devices.nextIos": "Затем откройте «Настройки» и нажмите «Профиль загружен».",
+  "settings.devices.nextMac": "Затем откройте «Системные настройки» → «Профили».",
+  "settings.devices.scan": "Отсканируйте iPhone или iPad",
+  "settings.devices.worksFor": "Действует ещё {{time}}",
+  "settings.devices.expired": "Срок истёк",
+  "settings.devices.again": "Создать новую",
+  "settings.devices.unverified": "Непроверенный профиль",
+  "settings.devices.openDavx5": "Открыть в DAVx5"
 }

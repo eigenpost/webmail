@@ -607,5 +607,19 @@
   "settings.calendar.mailPassword": "كلمة مرور بريدك",
   "settings.calendar.phoneStepApple": "iPhone أو iPad: الإعدادات → التطبيقات → التقويم → حسابات التقويم → إضافة حساب → أخرى → إضافة حساب CalDAV.",
   "settings.calendar.phoneStepAndroid": "Android: ثبّت DAVx5، ثم Add account → Login with URL and user name.",
-  "settings.calendar.phoneStepEnter": "أدخل العنوان واسم المستخدم وكلمة المرور أعلاه."
+  "settings.calendar.phoneStepEnter": "أدخل العنوان واسم المستخدم وكلمة المرور أعلاه.",
+  "settings.devices.add": "إضافة جهاز",
+  "settings.devices.androidPhone": "هاتف Android",
+  "settings.devices.androidTablet": "جهاز Android لوحي",
+  "settings.devices.device": "جهاز",
+  "settings.devices.install": "تثبيت",
+  "settings.devices.download": "تنزيل",
+  "settings.devices.nextIos": "ثم افتح الإعدادات واضغط على «تم تنزيل ملف التعريف».",
+  "settings.devices.nextMac": "ثم افتح إعدادات النظام ← ملفات التعريف.",
+  "settings.devices.scan": "امسح الرمز باستخدام iPhone أو iPad",
+  "settings.devices.worksFor": "صالح لمدة {{time}}",
+  "settings.devices.expired": "منتهي الصلاحية",
+  "settings.devices.again": "إنشاء رابط جديد",
+  "settings.devices.unverified": "ملف تعريف غير موثّق",
+  "settings.devices.openDavx5": "فتح في DAVx5"
 }

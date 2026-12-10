@@ -589,5 +589,19 @@
   "settings.security.sessions.endNamed": "Disconnetti {{device}}",
   "settings.security.sessions.endConfirm": "Disconnettere {{device}}?",
   "settings.security.sessions.ended": "{{device}} disconnesso",
-  "settings.security.sessions.endFailed": "Impossibile disconnettere quella sessione"
+  "settings.security.sessions.endFailed": "Impossibile disconnettere quella sessione",
+  "settings.devices.add": "Aggiungi un dispositivo",
+  "settings.devices.androidPhone": "Telefono Android",
+  "settings.devices.androidTablet": "Tablet Android",
+  "settings.devices.device": "Dispositivo",
+  "settings.devices.install": "Installa",
+  "settings.devices.download": "Scarica",
+  "settings.devices.nextIos": "Poi apri Impostazioni e tocca Profilo scaricato.",
+  "settings.devices.nextMac": "Poi apri Impostazioni di Sistema → Profili.",
+  "settings.devices.scan": "Scansiona con un iPhone o iPad",
+  "settings.devices.worksFor": "Valido per {{time}}",
+  "settings.devices.expired": "Scaduto",
+  "settings.devices.again": "Creane uno nuovo",
+  "settings.devices.unverified": "Profilo non verificato",
+  "settings.devices.openDavx5": "Apri in DAVx5"
 }

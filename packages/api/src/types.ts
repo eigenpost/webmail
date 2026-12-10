@@ -783,6 +783,17 @@ export interface CreatedAppPassword extends AppPassword {
   settings: AppPasswordSettings
 }
 
+/**
+ * `POST /api/v1/accounts/{accountID}/app-passwords/apple-link`: a new app password inside a profile for an
+ * iPhone, iPad or Mac, opened at `url` until `expiresAt`. The password itself is only in the profile.
+ */
+export interface AppleDeviceLink extends AppPassword {
+  url: string
+  expiresAt: string
+  /** False when the mail server has no certificate for the mail host: the profile installs as Unverified. */
+  signed: boolean
+}
+
 /** How strict the bundled mail server's junk filter is for one account. */
 export type JunkFilter = 'off' | 'normal' | 'strict'
 
