@@ -695,6 +695,10 @@ type Access interface {
 	// StillSignedIn reports whether someone already signed in with address
 	// may stay: a failed lookup never signs anyone out.
 	StillSignedIn(ctx context.Context, address string) bool
+	// SignInUndecided reports whether SignIn refuses address only because
+	// what would decide isn't known yet, such as the bundled server's
+	// domains before they are first read.
+	SignInUndecided(ctx context.Context, address, service string) bool
 	// MayAdd reports whether mailbox may be added as another account by
 	// someone signed in with adder; when it may not and an outside
 	// service's rule decided, refusedBy names it.
@@ -712,6 +716,20 @@ func WithAccess(a Access) ServiceOption {
 // legacy User's IMAP username) sign in. service is as for Access.SignIn.
 func (s *service) signInAllowed(ctx context.Context, subject, service string) bool {
 	return s.access == nil || s.access.SignIn(ctx, subject, service)
+}
+
+// errRulesUndecided is why a sign-in the rules can't decide yet is answered
+// as the mail server not answering: it isn't the person's password.
+var errRulesUndecided = fmt.Errorf("the bundled server's domains aren't known yet")
+
+// signInUndecided is the error for a sign-in of subject the rules refused
+// only because they can't decide yet, nil when they truly refused it.
+// service is as for Access.SignIn.
+func (s *service) signInUndecided(ctx context.Context, subject, service string) error {
+	if s.access == nil || !s.access.SignInUndecided(ctx, subject, service) {
+		return nil
+	}
+	return &imap.ErrUnavailable{Err: errRulesUndecided}
 }
 
 // stillSignedIn reports whether the rules let a User already signed in with

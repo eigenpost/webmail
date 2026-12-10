@@ -56,6 +56,8 @@ added, every route except the factor routes, `GET /api/v1/auth/session` and sign
 - `403 no_factor_here`: the password was right, but the mailbox has only passkeys, none usable at this address (they
   belong to another one), and no recovery codes. Better than a code screen that can't succeed.
 - `502 imap_unavailable`: the server was found but didn't answer.
+- `502 imap_unavailable`: the server was found but didn't answer, or the bundled server's domains haven't been read
+  yet since Eigenpost started (read again every 10 seconds until they are): a right password isn't called wrong.
 
 When an existing user signs in with a password that works on their primary account's server, Eigenpost stores it for that
 account (IMAP, and SMTP and ManageSieve where they use the same username as IMAP) and sets its `credentialStatus` to

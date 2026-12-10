@@ -135,6 +135,10 @@ func (s *service) ProviderSignIn(ctx context.Context, p ProviderLogin) (LoginRes
 // then the User, created the first time.
 func (s *service) providerSignIn(ctx context.Context, p ProviderLogin, addr string) (User, error) {
 	if !s.signInAllowed(ctx, addr, p.Kind) {
+		if err := s.signInUndecided(ctx, addr, p.Kind); err != nil {
+			slog.Default().WarnContext(ctx, "auth: provider sign-in refused for now: the bundled server's domains aren't known yet", "domain", domainOf(addr))
+			return User{}, err
+		}
 		slog.Default().InfoContext(ctx, "auth: provider sign-in refused: the rules do not let the address sign in", "domain", domainOf(addr))
 		return User{}, ErrInvalidCredentials
 	}

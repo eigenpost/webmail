@@ -9,6 +9,7 @@ package access
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 
@@ -46,9 +47,14 @@ type Decision struct {
 	// Service is the outside service whose rule decided, "" when another
 	// rule did.
 	Service string
-	// LookupFailed says an MX lookup that could have decided failed: the
-	// address then counted as no service's.
+	// LookupFailed says a lookup that could have decided failed: an MX
+	// lookup, the address then counting as no service's, or the reading of
+	// the bundled server's domains (BundledUnknown).
 	LookupFailed bool
+	// BundledUnknown says the decision rests on the bundled server's
+	// domains, not read yet: the own-domains rule may or may not cover the
+	// address. Such a decision refuses, Allowed false, until they are read.
+	BundledUnknown bool
 	// Blocked is the blocklist entry that refused the address, -1 when
 	// none did.
 	Blocked int
@@ -68,6 +74,9 @@ type Evaluator struct {
 	// Bundled reports whether the bundled server serves a domain; nil
 	// without one.
 	Bundled func(domain string) bool
+	// BundledKnown reports whether the bundled server's domains have been
+	// read; until then Bundled's "no" means "not known". Nil counts as read.
+	BundledKnown func() bool
 
 	// rules, when set, replaces the rules in force, to try rules before
 	// they are kept; domains, when set, replaces the domains' lists.
@@ -255,7 +264,34 @@ func (e Evaluator) blocked(ctx context.Context, address, service string) (Decisi
 }
 
 // decideBy is Decide by rules: the rules in force, or a domain's add list.
+// While the bundled server's domains aren't read, rules naming them are
+// tried both ways: the bundled server serving the address and not. When the
+// two disagree nobody can tell yet, and the decision says so.
 func (e Evaluator) decideBy(ctx context.Context, rules config.AccessRules, address string, use Use, service string) Decision {
+	d := e.decideKnown(ctx, rules, address, use, service)
+	if !e.bundledUnknown() || !slices.ContainsFunc(rules, config.AccessRule.IsOwn) {
+		return d
+	}
+	served := e
+	served.Bundled = func(string) bool { return true }
+	if served.decideKnown(ctx, rules, address, use, service).Allowed == d.Allowed {
+		return d
+	}
+	// Never let someone in on a guess: refuse, but as a lookup that failed,
+	// so nobody signed in is signed out and a sign-in isn't told its
+	// password is wrong.
+	d.Allowed, d.LookupFailed, d.BundledUnknown = false, true, true
+	return d
+}
+
+// bundledUnknown reports whether a bundled server serves domains not read
+// yet.
+func (e Evaluator) bundledUnknown() bool {
+	return e.Bundled != nil && e.BundledKnown != nil && !e.BundledKnown()
+}
+
+// decideKnown is decideBy taking Bundled's answers as they are.
+func (e Evaluator) decideKnown(ctx context.Context, rules config.AccessRules, address string, use Use, service string) Decision {
 	all := rules.All()
 	if all < 0 {
 		// No rules at all: nothing refuses.
@@ -321,6 +357,13 @@ func (e Evaluator) covers(r config.AccessRule, addr, domain string) bool {
 // service the address was proven at, "" when not known.
 func (e Evaluator) SignIn(ctx context.Context, address, service string) bool {
 	return e.Decide(ctx, address, SignIn, service).Allowed
+}
+
+// SignInUndecided reports whether SignIn refuses address only because the
+// bundled server's domains aren't read yet: the answer may change once they
+// are.
+func (e Evaluator) SignInUndecided(ctx context.Context, address, service string) bool {
+	return e.Decide(ctx, address, SignIn, service).BundledUnknown
 }
 
 // StillSignedIn reports whether someone already signed in with address may
