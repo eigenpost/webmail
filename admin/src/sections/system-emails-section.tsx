@@ -3,11 +3,11 @@
  * system mailboxes, picked from a list, and Eigenpost does the rest; otherwise another mail server, typed in.
  * Invitations come from the same sender or from one of their own. Each sender can be tested before saving.
  */
-import { Fragment, useId, useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { useId, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
 import { Select as SelectPrimitive } from '@base-ui/react/select'
 import { ApiError, getSettings, listSystemMailboxes } from '@eigenpost/api'
-import type { ServerEndpoint, ServerSecurity, Setting, SystemMailSetting, SystemMailTest, SystemMailUpdate } from '@eigenpost/api/types'
+import type { AdminDomain, ServerEndpoint, ServerSecurity, Setting, SystemMailSetting, SystemMailTest, SystemMailUpdate } from '@eigenpost/api/types'
 import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
@@ -30,12 +30,13 @@ import { USUAL_PORTS, emptyEndpoint, endpointPortValid } from '@/server-endpoint
 import { adminErrorText, useAdminLoad } from '@/use-admin'
 import { useOfflineReason } from '@/offline'
 import { useT, type TranslationKey } from '@/i18n'
+import { domainPath, useDomains } from '@/domains-state'
 
 /** Send from's choice for a server typed in; a mailbox's choice is its address, which always holds an `@`. */
 const ANOTHER = 'another'
 /** Invitations from's choice for the sender above. */
 const SAME = 'same'
-const MAKE_FIRST = 'make-first'
+const NEW_MAILBOX = 'new-mailbox'
 const NOT_LOADED = 'not-loaded'
 
 /** The bundled server's system mailboxes: still loading, listed, none for want of a bundled server, or failed. */
@@ -171,6 +172,8 @@ function SystemEmailsForm({
   onSaved: (setting: Setting<SystemMailSetting>) => void
 }) {
   const t = useT()
+  const navigate = useNavigate()
+  const domains = useDomains()
   const id = useId()
   const offlineReason = useOfflineReason()
   const [initial] = useState(() => draftOf(stored))
@@ -199,8 +202,7 @@ function SystemEmailsForm({
   const listed = mailboxes.kind === 'list' ? mailboxes.list : []
   const known = [...new Set([...listed, stored.mailbox, stored.invitations.mailbox].filter((address) => address !== ''))].sort()
   const sourceItems = [...known.map((address) => ({ value: address, label: address })), { value: ANOTHER, label: t('admin.settings.systemEmails.anotherServer') }]
-  const noMailbox = mailboxes.kind === 'list' && mailboxes.list.length === 0
-  const aboveAnother = known.length > 0 || noMailbox || mailboxes.kind === 'failed'
+  const aboveAnother = known.length > 0 || mailboxes.kind === 'list' || mailboxes.kind === 'failed'
   const invitationChoices = known.filter((address) => address !== draft.source)
   const invitationItems = another
     ? [
@@ -234,6 +236,10 @@ function SystemEmailsForm({
   }
 
   function chooseSource(source: string) {
+    if (source === NEW_MAILBOX) {
+      navigate(newSystemMailboxPath(draft.source === ANOTHER ? '' : draft.source, domains.data ?? []))
+      return
+    }
     // A mailbox can't send the invitations beside itself: picking it for both is the same as one.
     set({ source, invitationsMailbox: draft.invitationsMailbox === source ? '' : draft.invitationsMailbox })
   }
@@ -307,11 +313,7 @@ function SystemEmailsForm({
                   <span dir="ltr">{address}</span>
                 </SelectItem>
               ))}
-              {noMailbox && (
-                <SelectItem value={MAKE_FIRST} disabled>
-                  {t('admin.settings.systemEmails.makeMailboxFirst')}
-                </SelectItem>
-              )}
+              {mailboxes.kind === 'list' && <SelectItem value={NEW_MAILBOX}>{t('admin.settings.systemEmails.newMailbox')}</SelectItem>}
               {mailboxes.kind === 'failed' && (
                 <SelectItem value={NOT_LOADED} disabled>
                   {t('admin.settings.systemEmails.mailboxesFailed')}
@@ -321,7 +323,6 @@ function SystemEmailsForm({
               <SelectItem value={ANOTHER}>{t('admin.settings.systemEmails.anotherServer')}</SelectItem>
             </SelectContent>
           </Select>
-          {mailboxes.kind !== 'unsupported' && <OtherAddressHint />}
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -549,26 +550,11 @@ function SignInFields({
   )
 }
 
-// A placeholder the sentence carries where the link to Domains goes, so each language puts it where it reads.
-const DOMAINS_MARK = '\u0000'
-
-/** Where another sender comes from: any mailbox, once it is a system mailbox (on its page under Domains). */
-function OtherAddressHint() {
-  const t = useT()
-  return (
-    <p className="text-xs text-muted-foreground">
-      {t('admin.settings.systemEmails.otherAddress', { domains: DOMAINS_MARK })
-        .split(DOMAINS_MARK)
-        .map((part, at) => (
-          <Fragment key={at}>
-            {at > 0 && (
-              <Link to="/domains" className="text-foreground underline underline-offset-4">
-                {t('admin.section.domains')}
-              </Link>
-            )}
-            {part}
-          </Fragment>
-        ))}
-    </p>
-  )
+/**
+ * Where a new system mailbox is made: the New mailbox dialog of the domain of the mailbox in use, else of the
+ * first domain, with System mailbox already chosen. With no domain yet, the domains list.
+ */
+function newSystemMailboxPath(current: string, domains: readonly AdminDomain[]): string {
+  const domain = current.split('@')[1] ?? domains[0]?.domain
+  return domain === undefined ? '/domains' : `${domainPath(domain, 'mailboxes')}?new=system`
 }
