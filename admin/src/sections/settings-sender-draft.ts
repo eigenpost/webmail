@@ -1,4 +1,4 @@
-/** The sender card's form values: sign-in as chosen, and the invitation sender as typed and as sent. */
+/** System emails' form values: sign-in as chosen, and the invitation sender as typed and as sent. */
 import type { InvitationMailSetting, InvitationMailUpdate } from '@eigenpost/api/types'
 
 export type SignInMode = 'password' | 'none'
@@ -17,7 +17,7 @@ export interface InvitationsDraft {
   replacing: boolean
 }
 
-export const NO_INVITATION_SENDER: InvitationMailSetting = { address: '', username: '', passwordSet: false }
+export const NO_INVITATION_SENDER: InvitationMailSetting = { address: '', mailbox: '', username: '', passwordSet: false }
 
 export function invitationsDraft(stored: InvitationMailSetting): InvitationsDraft {
   return {
@@ -38,13 +38,4 @@ export function invitationsUpdate(draft: InvitationsDraft): InvitationMailUpdate
     username: draft.username.trim(),
     ...(draft.replacing && draft.password !== '' ? { password: draft.password } : {}),
   }
-}
-
-export function invitationsDirty(draft: InvitationsDraft, stored: InvitationMailSetting): boolean {
-  const address = draft.from.trim()
-  if (address !== stored.address) return true
-  // Off, the rest of the group isn't sent as typed.
-  if (address === '') return false
-  if (draft.mode !== signInModeOf(stored.username)) return true
-  return draft.mode === 'password' && (draft.username.trim() !== stored.username || draft.password !== '')
 }

@@ -269,6 +269,7 @@ export {
   resetSetting,
   testMailServer,
   testSystemMail,
+  listSystemMailboxes,
   findMailServer,
   checkAdminHosts,
   listKeys,

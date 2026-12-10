@@ -1,48 +1,25 @@
 /**
  * The admin app's Settings pages, one per group (Assistants, Mail, Admin app), one card per setting. Each
- * card's fields start from the value in force, and a save applies at once. Passwords are only ever
- * replaced, never shown. Keys has a page of its own (`keys-section.tsx`), and the sign-in and add-account
+ * card's fields start from the value in force, and a save applies at once. Keys and System emails have
+ * pages of their own (`keys-section.tsx`, `system-emails-section.tsx`), and the sign-in and add-account
  * lists are on Access. Enter saves a card only once something changed.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { getSettings } from '@eigenpost/api'
-import type {
-  AssistantsSetting,
-  OperatorSettingKey,
-  OperatorSettings,
-  ServerEndpoint,
-  Setting,
-  SystemMailSetting,
-  SystemMailUpdate,
-} from '@eigenpost/api/types'
+import type { AssistantsSetting, OperatorSettingKey, OperatorSettings, Setting } from '@eigenpost/api/types'
 import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
-import { Notice } from '@eigenpost/ui/components/notice'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
 import { SaveBar, SaveButton, SettingCard } from '@/sections/settings-card'
-import { InvitationsGroup, SenderCredentials, SenderTest } from '@/sections/settings-sender'
-import {
-  NO_INVITATION_SENDER,
-  invitationsDirty,
-  invitationsDraft,
-  invitationsUpdate,
-  signInModeOf,
-  type InvitationsDraft,
-  type SignInMode,
-} from '@/sections/settings-sender-draft'
 import { same, useSettingSave } from '@/sections/settings-save'
-import { EndpointFields } from '@/server-fields'
-import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
 import { AnswerGroup, LeaveGuard } from '@/sections/access-rows'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
 import { hostOf, hostsErrorText, leftOutHost, type HostRules } from '@/admin-host-rules'
-import { Segmented } from '@/sections/admin-shared'
 import { useAppInfo } from '@/app-info-state'
 import { useAdminLoad } from '@/use-admin'
-import { useOfflineReason } from '@/offline'
 import { useT, type TranslationKey } from '@/i18n'
 
 type SettingsGroup = 'assistants' | 'mail' | 'adminApp'
@@ -54,11 +31,11 @@ const TITLES: Record<SettingsGroup, TranslationKey> = {
 }
 
 /** The Mail page's forms, which its one Save sends. */
-const MAIL_FORMS = { webmail: 'mail-webmail', systemMail: 'mail-system' } as const
+const MAIL_FORMS = { webmail: 'mail-webmail' } as const
 
 const LEADS = {
   assistants: 'admin.settings.assistants.lead',
-  mail: 'admin.settings.mail.lead',
+  mail: 'admin.settings.mail.description',
   adminApp: 'admin.settings.adminHosts.description',
 } as const satisfies Record<SettingsGroup, TranslationKey>
 
@@ -92,10 +69,8 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
   // Mail's sections save together: one Save sends each form with changes, and each checks and answers for itself.
   const [mailStates, setMailStates] = useState<Record<keyof typeof MAIL_FORMS, SectionState>>({
     webmail: { dirty: false, busy: false },
-    systemMail: { dirty: false, busy: false },
   })
   const reportWebmail = useCallback((state: SectionState) => setMailStates((previous) => ({ ...previous, webmail: state })), [])
-  const reportSystemMail = useCallback((state: SectionState) => setMailStates((previous) => ({ ...previous, systemMail: state })), [])
   const mailDirty = Object.values(mailStates).some((state) => state.dirty)
   const mailBusy = Object.values(mailStates).some((state) => state.busy)
   const mailReason = Object.values(mailStates).find((state) => state.dirty && state.reason !== undefined)?.reason
@@ -126,12 +101,6 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
           setting={settings.webmail}
           onSaved={(next) => update('webmail', next)}
           onState={reportWebmail}
-        />
-        <SystemMailCard
-          key={`systemMail-${JSON.stringify(settings.systemMail)}`}
-          setting={settings.systemMail}
-          onSaved={(next) => update('systemMail', next)}
-          onState={reportSystemMail}
         />
         <MailServersCard setting={settings.mailServers} onSaved={(next) => update('mailServers', next)} />
       </>
@@ -324,197 +293,6 @@ function WebmailCard({
             </p>
           )}
         </div>
-      </SettingCard>
-    </form>
-  )
-}
-
-function SystemMailCard({
-  setting,
-  onSaved,
-  onState,
-}: {
-  setting: Setting<SystemMailSetting>
-  onSaved: (setting: Setting<SystemMailSetting>) => void
-  onState: (state: SectionState) => void
-}) {
-  const t = useT()
-  const id = useId()
-  const offlineReason = useOfflineReason()
-  const stored = setting.value
-  const storedInvitations = stored.invitations ?? NO_INVITATION_SENDER
-  const storedMode = signInModeOf(stored.username)
-  const [from, setFrom] = useState(stored.address ?? '')
-  const [smtp, setSmtp] = useState<ServerEndpoint>(stored.smtp?.host ? stored.smtp : emptyEndpoint('smtp'))
-  const [mode, setMode] = useState<SignInMode>(storedMode)
-  const [username, setUsername] = useState(stored.username ?? '')
-  const [password, setPassword] = useState('')
-  const [replacing, setReplacing] = useState(!stored.passwordSet)
-  const [invitations, setInvitations] = useState<InvitationsDraft>(() => invitationsDraft(storedInvitations))
-  // Set by Enter on an incomplete form: the fields still missing are marked from then on.
-  const [showMissing, setShowMissing] = useState(false)
-  const title = t('admin.settings.systemMail.title')
-  const { save, busy, error, field } = useSettingSave('systemMail', title, onSaved)
-
-  const dirty =
-    from.trim() !== (stored.address ?? '') ||
-    !same(smtp, stored.smtp) ||
-    mode !== storedMode ||
-    (mode === 'password' && (username.trim() !== (stored.username ?? '') || password !== '')) ||
-    invitationsDirty(invitations, storedInvitations)
-  const missingFrom = from.trim() === ''
-  const missingHost = smtp.host.trim() === ''
-  const incomplete: TranslationKey | null =
-    missingFrom && missingHost
-      ? 'admin.settings.systemMail.needBoth'
-      : missingFrom
-        ? 'admin.settings.systemMail.needFrom'
-        : missingHost
-          ? 'admin.settings.systemMail.needHost'
-          : !endpointPortValid(smtp)
-            ? 'admin.settings.systemMail.needPort'
-            : null
-  const complete = incomplete === null && endpointComplete(smtp)
-  const heldBy = incomplete === null ? undefined : t(incomplete)
-  useEffect(() => onState({ dirty, busy, reason: heldBy }), [dirty, busy, heldBy, onState])
-  const portMissing = !missingHost && !endpointPortValid(smtp)
-  const fromMarked = showMissing && missingFrom
-  const smtpMarked: 'host' | 'port' | undefined = !showMissing ? undefined : missingHost ? 'host' : portMissing ? 'port' : undefined
-  // Signing in over a plain connection sends the password as it is, for either sender.
-  const invitationsSignIn = invitations.from.trim() !== '' && invitations.mode === 'password'
-  const plainPassword =
-    smtp.tls === 'none' &&
-    ((mode === 'password' && (password !== '' || (stored.passwordSet && !replacing))) ||
-      (invitationsSignIn && (invitations.password !== '' || (storedInvitations.passwordSet && !invitations.replacing))))
-
-  // The form as `PUT` takes it: no sign-in sends no user name and drops any password. The test of the
-  // sender above leaves the invitation sender out, so changing that one keeps its answer.
-  const sender: Omit<SystemMailUpdate, 'invitations'> =
-    mode === 'none'
-      ? { address: from.trim(), smtp, username: '', password: '' }
-      : { address: from.trim(), smtp, username: username.trim(), ...(replacing && password !== '' ? { password } : {}) }
-  const sent: SystemMailUpdate = { ...sender, invitations: invitationsUpdate(invitations) }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!dirty) return
-    if (!complete) {
-      setShowMissing(true)
-      const first = missingFrom ? `${id}-from` : missingHost ? `${id}-smtp-host` : `${id}-smtp-port`
-      document.getElementById(first)?.focus()
-      return
-    }
-    void save(sent)
-  }
-
-  const testReason = offlineReason ?? heldBy
-  const fields: Record<string, string> = {
-    address: `${id}-from`,
-    smtp: `${id}-smtp-host`,
-    'smtp.host': `${id}-smtp-host`,
-    'smtp.port': `${id}-smtp-port`,
-    username: `${id}-username`,
-    password: `${id}-password`,
-    invitations: `${id}-invitations-from`,
-    'invitations.address': `${id}-invitations-from`,
-    'invitations.username': `${id}-invitations-username`,
-    'invitations.password': `${id}-invitations-password`,
-  }
-
-  return (
-    <form id={MAIL_FORMS.systemMail} noValidate onSubmit={handleSubmit}>
-      <SettingCard
-        id={id}
-        title={title}
-        description={t('admin.settings.systemMail.description')}
-        unset={(stored.address ?? '') === ''}
-        effect={t('admin.settings.systemMail.effect')}
-        warnUnset
-        error={error}
-        errorField={field}
-        fieldId={(name) => fields[name]}
-      >
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-from`}>{t('admin.settings.systemMail.from')}</Label>
-          <Input
-            id={`${id}-from`}
-            dir="ltr"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Mail <no-reply@example.com>"
-            value={from}
-            disabled={busy}
-            aria-invalid={fromMarked || undefined}
-            aria-describedby={fromMarked ? `${id}-from-error` : undefined}
-            onChange={(event) => setFrom(event.target.value)}
-          />
-          {fromMarked && (
-            <p id={`${id}-from-error`} className="text-sm text-destructive">
-              {t('admin.settings.systemMail.needFrom')}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <EndpointFields
-            id={`${id}-smtp`}
-            part="smtp"
-            value={smtp}
-            onChange={setSmtp}
-            disabled={busy}
-            invalid={smtpMarked}
-            describedBy={`${id}-smtp-error`}
-          />
-          {smtpMarked !== undefined && (
-            <p id={`${id}-smtp-error`} className="text-sm text-destructive">
-              {t(smtpMarked === 'host' ? 'admin.settings.systemMail.needHost' : 'admin.settings.systemMail.needPort')}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <span id={`${id}-signin`} className="text-sm font-medium">
-            {t('admin.settings.systemMail.signIn')}
-          </span>
-          <Segmented
-            labelledBy={`${id}-signin`}
-            value={mode}
-            options={[
-              { value: 'password', label: t('admin.settings.systemMail.withPassword') },
-              { value: 'none', label: t('admin.settings.systemMail.noSignIn') },
-            ]}
-            onChange={setMode}
-          />
-        </div>
-        {mode === 'password' && (
-          <SenderCredentials
-            id={id}
-            username={username}
-            onUsername={setUsername}
-            password={password}
-            onPassword={setPassword}
-            passwordSet={stored.passwordSet}
-            replacing={replacing}
-            onReplacing={setReplacing}
-            disabled={busy}
-          />
-        )}
-        <SenderTest body={{ ...sender, which: 'system' }} reason={testReason} />
-        <InvitationsGroup
-          id={`${id}-invitations`}
-          draft={invitations}
-          onChange={setInvitations}
-          passwordSet={storedInvitations.passwordSet}
-          heldBy={missingFrom ? t('admin.settings.systemMail.invitations.needSystem') : undefined}
-          testBody={{ ...sent, which: 'invitations' }}
-          testReason={
-            testReason ?? (invitations.from.trim() === '' ? t('admin.settings.systemMail.needFrom') : undefined)
-          }
-          busy={busy}
-        />
-        {plainPassword && (
-          <Notice tone="warning" role="status">
-            {t('admin.settings.systemMail.plainPassword')}
-          </Notice>
-        )}
       </SettingCard>
     </form>
   )

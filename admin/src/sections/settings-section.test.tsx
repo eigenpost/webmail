@@ -1,6 +1,6 @@
 /**
  * Settings: each card's fields start from the value in force, Save once changed; what an empty list
- * means; the mail server dialog's Test and Find; the sender without sign-in; the admin app's addresses
+ * means; the mail server dialog's Test and Find; System emails' sender without sign-in; the admin app's addresses
  * kept on the host in use, their records and their reach; the keys.
  */
 import { screen, waitFor, within } from '@testing-library/react'
@@ -13,6 +13,7 @@ import {
   getSettings,
   listDomains,
   listKeys,
+  listSystemMailboxes,
   putSetting,
   rotateKeys,
   testMailServer,
@@ -22,6 +23,7 @@ import { access, domain, externalAccounts, openOn, renderPage } from '@/test-ren
 import { AdminAppSettingsSection, AssistantsSettingsSection, MailSettingsSection } from '@/sections/settings-section'
 import { AccessSection } from '@/sections/access-section'
 import { KeysSection } from '@/sections/keys-section'
+import { SystemEmailsSection } from '@/sections/system-emails-section'
 
 vi.mock('@eigenpost/api', () => import('@/test-api').then((m) => m.mockedApi()))
 
@@ -39,7 +41,7 @@ function settings(): OperatorSettings {
     mailServers: { value: { default: null, domains: [{ domain: 'example.net', server: SERVER }] }, source: 'dashboard', fileSet: false },
     webmail: { value: { url: 'https://mail.example.org' }, source: 'file', fileSet: true },
     systemMail: {
-      value: { address: 'eigenpost@example.org', smtp: { host: 'smtp.example.org', port: 587, tls: 'starttls' }, username: 'eigenpost@example.org', passwordSet: true, invitations: { address: '', username: '', passwordSet: false } },
+      value: { address: 'eigenpost@example.org', name: '', mailbox: '', smtp: { host: 'smtp.example.org', port: 587, tls: 'starttls' }, username: 'eigenpost@example.org', passwordSet: true, invitations: { address: '', mailbox: '', username: '', passwordSet: false } },
       source: 'dashboard',
       fileSet: true,
     },
@@ -68,6 +70,8 @@ beforeEach(() => {
   // Whether an admin host reaches this server is asked of the host itself.
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null)))
   savesAsDashboard()
+  // Without a bundled server there are no system mailboxes to send from.
+  vi.mocked(listSystemMailboxes).mockRejectedValue(new ApiError({ status: 404, code: 'not_supported', message: 'not supported' }))
 })
 
 afterEach(() => {
@@ -75,7 +79,14 @@ afterEach(() => {
   openOn('http://localhost:3000/')
 })
 
-const PAGES = { access: AccessSection, assistants: AssistantsSettingsSection, mail: MailSettingsSection, adminApp: AdminAppSettingsSection, keys: KeysSection }
+const PAGES = {
+  access: AccessSection,
+  assistants: AssistantsSettingsSection,
+  mail: MailSettingsSection,
+  systemEmails: SystemEmailsSection,
+  adminApp: AdminAppSettingsSection,
+  keys: KeysSection,
+}
 
 /** One Settings page, or all of them one after another. */
 function render({ bundled = false, page }: { bundled?: boolean; page?: keyof typeof PAGES } = {}) {
@@ -96,11 +107,12 @@ function card(name: string) {
 }
 
 describe('Settings: the cards', () => {
-  it('puts the cards on the Access, Assistants, Mail and Admin app pages', async () => {
+  it('puts the cards on the Access, Assistants, Mail, System emails and Admin app pages', async () => {
     for (const [page, title, cards] of [
       ['access', 'Access', ['Who can use this webmail']],
       ['assistants', 'Assistants', ['Assistants']],
-      ['mail', 'Mail', ['Webmail address', 'Emails Eigenpost sends', 'Mail servers']],
+      ['mail', 'Mail', ['Webmail address', 'Mail servers']],
+      ['systemEmails', 'System emails', ['System emails']],
       ['adminApp', 'Admin app', ['Addresses']],
     ] as const) {
       const { unmount } = render({ page })
@@ -117,7 +129,7 @@ describe('Settings: the cards', () => {
     // No "Default" badge for a value; the page's own line saying it holds the defaults is fine.
     expect(within(access).queryByText('Default')).not.toBeInTheDocument()
     expect(within(access).queryByRole('button', { name: 'Actions for Who can use this webmail' })).not.toBeInTheDocument()
-    expect(within(await card('Emails Eigenpost sends')).queryByRole('button', { name: 'Actions for Emails Eigenpost sends' })).not.toBeInTheDocument()
+    expect(within(await card('System emails')).queryByRole('button', { name: 'Actions for System emails' })).not.toBeInTheDocument()
   })
 
   it('enables Save only once the card changed, then saves its value', async () => {
@@ -220,14 +232,12 @@ describe('Settings: mail servers', () => {
 describe('Settings: the sender and the webmail address', () => {
   it('sends without signing in when the server needs none', async () => {
     const user = setup()
-    render({ page: 'mail' })
-    const sender = await card('Emails Eigenpost sends')
+    render({ page: 'systemEmails' })
+    const sender = await card('System emails')
     expect(within(sender).getByText('Password saved')).toBeInTheDocument()
-    // The first sign-in choice is the sender's own; the invitation sender's follows.
-    await user.click(within(sender).getAllByRole('radio', { name: 'No sign-in' })[0])
-    expect(within(sender).queryByLabelText('Username')).not.toBeInTheDocument()
-    // The Mail page saves its sections together, from one Save.
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(within(sender).getByRole('radio', { name: 'Without signing in' }))
+    expect(within(sender).queryByLabelText('User name')).not.toBeInTheDocument()
+    await user.click(within(sender).getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(putSetting).toHaveBeenCalledWith('systemMail', {
         address: 'eigenpost@example.org',
