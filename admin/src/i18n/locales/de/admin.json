@@ -580,6 +580,7 @@
   "admin.settings.systemEmails.sendFrom": "Senden von",
   "admin.settings.systemEmails.anotherServer": "Anderer Mailserver …",
   "admin.settings.systemEmails.makeMailboxFirst": "Zuerst ein Systempostfach anlegen",
+  "admin.settings.systemEmails.otherAddress": "Um von einer anderen Adresse zu senden, machen Sie ihr Postfach unter {{domains}} zum Systempostfach.",
   "admin.settings.systemEmails.mailboxesFailed": "Die Systempostfächer konnten nicht geladen werden",
   "admin.settings.systemEmails.name": "Angezeigter Name",
   "admin.settings.systemEmails.nameInvalid": "<, > und \" weglassen",

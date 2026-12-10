@@ -562,6 +562,7 @@
   "admin.settings.systemEmails.sendFrom": "보내는 곳",
   "admin.settings.systemEmails.anotherServer": "다른 메일 서버…",
   "admin.settings.systemEmails.makeMailboxFirst": "먼저 시스템 메일함을 만드세요",
+  "admin.settings.systemEmails.otherAddress": "다른 주소에서 보내려면 {{domains}}에서 해당 메일함을 시스템 메일함으로 만드세요.",
   "admin.settings.systemEmails.mailboxesFailed": "시스템 메일함을 불러오지 못했습니다",
   "admin.settings.systemEmails.name": "표시 이름",
   "admin.settings.systemEmails.nameInvalid": "<, >, \"는 사용할 수 없습니다",
