@@ -41,8 +41,8 @@ func TestInvitationSenderFromFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := mustJSON(t, `{"value":{"address":"Mail <no-reply@example.com>","smtp":{"host":"mail.example.com","port":465,"tls":"tls"},"username":"no-reply@example.com","passwordSet":false,
-		"invitations":{"address":"Invitations <invites@example.com>","username":"invites@example.com","passwordSet":true}},"source":"file","fileSet":true}`)
+	want := mustJSON(t, `{"value":{"address":"Mail <no-reply@example.com>","name":"Mail","mailbox":"","smtp":{"host":"mail.example.com","port":465,"tls":"tls"},"username":"no-reply@example.com","passwordSet":false,
+		"invitations":{"address":"Invitations <invites@example.com>","mailbox":"","username":"invites@example.com","passwordSet":true}},"source":"file","fileSet":true}`)
 	if got := asJSON(t, e); !reflect.DeepEqual(got, want) {
 		t.Errorf("systemMail = %v\nwant %v", got, want)
 	}

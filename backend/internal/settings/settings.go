@@ -233,11 +233,13 @@ func (s *Store) entry(key string) Entry {
 			inv := &v.Invitations
 			inv.PasswordSet = inv.Address != "" &&
 				(s.stored[key].InvitationsSealed != nil || (inv.Username != "" && s.env(InvitationMailSecretEnv) != ""))
+			v.Name = DisplayName(v.Address)
 			value = v
 		} else if m, ok := s.file.FileSystemMail(); ok {
 			v := systemMailOf(m)
 			v.PasswordSet = s.env(SystemMailSecretEnv) != ""
 			v.Invitations.PasswordSet = v.Invitations.Address != "" && s.env(InvitationMailSecretEnv) != ""
+			v.Name = DisplayName(v.Address)
 			value = v
 		} else {
 			// None: the shape with nothing in it, so the value always reads
@@ -295,6 +297,42 @@ func (s *Store) ParseAccess(body []byte) (rules, blocklist config.AccessRules, d
 	return v.rules, v.blocklist, v.domains, err
 }
 
+// Check checks body as key's new value, as Put does, without keeping it: a
+// value that doesn't fit is a *config.SettingError naming the field.
+func (s *Store) Check(key string, body []byte) error {
+	if !known(key) {
+		return ErrUnknownKey
+	}
+	p, err := s.parse(key, body, false)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rows == nil {
+		return ErrNoDatabase
+	}
+	return s.fits(key, p)
+}
+
+// fits reports whether p, as key's new value, fits the other stored
+// settings and the file. Called with mu held.
+func (s *Store) fits(key string, p parsed) error {
+	var o config.Overrides
+	for k, row := range s.stored {
+		if k == key {
+			continue
+		}
+		other, err := s.parse(k, row.Value, true)
+		if err != nil {
+			continue
+		}
+		other.apply(&o)
+	}
+	p.apply(&o)
+	return s.file.Check(o)
+}
+
 // Put checks body as key's new value and, when it fits, keeps it and puts it
 // in force at once. A value that doesn't fit is a *config.SettingError
 // naming the field. For systemMail, a password in body replaces the stored
@@ -345,19 +383,7 @@ func (s *Store) Put(ctx context.Context, key string, body []byte, adminID string
 		}
 	}
 	// The new value must fit the others and the file before it's kept.
-	var o config.Overrides
-	for k, row := range s.stored {
-		if k == key {
-			continue
-		}
-		other, err := s.parse(k, row.Value, true)
-		if err != nil {
-			continue
-		}
-		other.apply(&o)
-	}
-	p.apply(&o)
-	if err := s.file.Check(o); err != nil {
+	if err := s.fits(key, p); err != nil {
 		return Entry{}, err
 	}
 	if err := s.rows.PutSetting(ctx, row); err != nil {

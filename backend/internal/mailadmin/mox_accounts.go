@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -302,4 +303,94 @@ func (m *Mox) SendKeys(ctx context.Context, name string) ([]SendKey, error) {
 // mox without send keys.
 func (m *Mox) RemoveSendKey(ctx context.Context, name string, id int64) error {
 	return m.call(ctx, "SendKeyRemove", []any{name, id}, nil)
+}
+
+// systemListing bounds the account lookups SystemMailboxes makes at once.
+const systemListing = 4
+
+// SystemMailboxes maps every address of every system mailbox to its account.
+// ErrNotSupported on a mox without system mailboxes.
+func (m *Mox) SystemMailboxes(ctx context.Context) (map[string]string, error) {
+	names, _, err := m.Accounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]MoxAccount, len(names))
+	known := make([]bool, len(names))
+	errs := make([]error, len(names))
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, systemListing)
+	for i, name := range names {
+		wg.Go(func() {
+			select {
+			case limit <- struct{}{}:
+			case <-ctx.Done():
+				errs[i] = ctx.Err()
+				return
+			}
+			defer func() { <-limit }()
+			accounts[i], known[i], errs[i] = m.account(ctx, name)
+			// An account removed meanwhile is simply not listed.
+			if errors.Is(errs[i], ErrNotFound) {
+				accounts[i], known[i], errs[i] = MoxAccount{}, true, nil
+			}
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for i, a := range accounts {
+		if !known[i] {
+			return nil, fmt.Errorf("%w: system mailboxes", ErrNotSupported)
+		}
+		if !a.System {
+			continue
+		}
+		for _, address := range a.Addresses {
+			out[strings.ToLower(address)] = a.Name
+		}
+	}
+	return out, nil
+}
+
+// SystemMailboxOf returns the account of the system mailbox address delivers
+// to. ErrNotFound when no mailbox has it or the one that does isn't a system
+// mailbox, ErrNotSupported on a mox without system mailboxes.
+func (m *Mox) SystemMailboxOf(ctx context.Context, address string) (string, error) {
+	name, err := m.AccountOf(ctx, address)
+	if err != nil {
+		return "", err
+	}
+	a, known, err := m.account(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	if !known {
+		return "", fmt.Errorf("%w: system mailboxes", ErrNotSupported)
+	}
+	if !a.System {
+		return "", ErrNotFound
+	}
+	return name, nil
+}
+
+// RemoveSendKeysNamed removes every send key of the account named keyName,
+// so one of that name can be made again: mox refuses a second.
+func (m *Mox) RemoveSendKeysNamed(ctx context.Context, name, keyName string) error {
+	keys, err := m.SendKeys(ctx, name)
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if k.Name != keyName {
+			continue
+		}
+		// A key gone meanwhile is what was wanted.
+		if err := m.RemoveSendKey(ctx, name, k.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }
