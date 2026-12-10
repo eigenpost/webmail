@@ -123,23 +123,8 @@ func (d AppPasswords) create(w http.ResponseWriter, r *http.Request) {
 		writeAppPasswordsUnsupported(w)
 		return
 	}
-	var body struct {
-		Grant string `json:"grant"`
-		Name  string `json:"name"`
-		Scope string `json:"scope"`
-	}
-	if !decodeJSON(w, r, &body, invalidRequestBody) {
-		return
-	}
-	name := strings.TrimSpace(body.Name)
-	if !validKeyName(name, appPasswordNameMax) {
-		writeInvalid(w, "name", "Enter a name of 1 to 64 characters.")
-		return
-	}
-	switch body.Scope {
-	case identity.ScopeMail, identity.ScopeCalendar, identity.ScopeBoth:
-	default:
-		writeInvalid(w, "scope", "The scope is mail, calendar or both.")
+	body, ok := readNewAppPassword(w, r)
+	if !ok {
 		return
 	}
 	if d.Service == nil {
@@ -151,7 +136,7 @@ func (d AppPasswords) create(w http.ResponseWriter, r *http.Request) {
 	var value string
 	err := d.Grants.WithGrant(r.Context(), userID, body.Grant, auth.ActionAppPassword, func(ctx context.Context) error {
 		var err error
-		made, value, err = d.Service.CreateAppPassword(ctx, userID, account.ID, name, body.Scope)
+		made, value, err = d.Service.CreateAppPassword(ctx, userID, account.ID, body.Name, body.Scope)
 		return err
 	})
 	if err != nil {
@@ -162,6 +147,34 @@ func (d AppPasswords) create(w http.ResponseWriter, r *http.Request) {
 	out["password"] = value
 	out["settings"] = d.deviceSettings(account)
 	writeJSON(w, http.StatusCreated, out)
+}
+
+// newAppPassword is what making an app password asks for, in any form.
+type newAppPassword struct {
+	Grant string `json:"grant"`
+	Name  string `json:"name"`
+	Scope string `json:"scope"`
+}
+
+// readNewAppPassword reads and checks a request to make an app password, its
+// name trimmed. ok is false once an answer is written.
+func readNewAppPassword(w http.ResponseWriter, r *http.Request) (newAppPassword, bool) {
+	var body newAppPassword
+	if !decodeJSON(w, r, &body, invalidRequestBody) {
+		return newAppPassword{}, false
+	}
+	body.Name = strings.TrimSpace(body.Name)
+	if !validKeyName(body.Name, appPasswordNameMax) {
+		writeInvalid(w, "name", "Enter a name of 1 to 64 characters.")
+		return newAppPassword{}, false
+	}
+	switch body.Scope {
+	case identity.ScopeMail, identity.ScopeCalendar, identity.ScopeBoth:
+	default:
+		writeInvalid(w, "scope", "The scope is mail, calendar or both.")
+		return newAppPassword{}, false
+	}
+	return body, true
 }
 
 func (d AppPasswords) remove(w http.ResponseWriter, r *http.Request) {

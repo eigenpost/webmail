@@ -720,6 +720,15 @@ use XOAUTH2 and CalDAV `Bearer`, all from one `identity.Tokens` source, as for G
   password as the server's administrator (`SetMailboxPassword`), never from a stored copy.
 - Without `identity`, `eigenpost` accounts ask to sign in again and that sign-in stores a password as before.
 
+### Add a device
+
+An iPhone, iPad or Mac is set up by a configuration profile the mail server builds and signs around a new app
+password (`app-passwords/profile`): only mox holds the certificates and knows each domain's client settings host.
+The webmail keeps the profile, sealed, in `device_setup_links` under the SHA-256 of the link's token, and hands it
+out at `/device-setup/{token}` for 10 minutes (2 after the first download). `internal/devicesetup.Closer` runs
+every minute with the other background jobs: a closed link's row goes, and its app password too when it was never
+used. The profile's sender name is empty: nothing stores one yet.
+
 ## Stored secrets
 
 Mailbox passwords (IMAP, SMTP, Sieve), provider grants, two-factor secrets and the push key are sealed by

@@ -560,7 +560,7 @@ func (f *fakeService) appPassword(w http.ResponseWriter, r *http.Request) {
 			list = []fakeAppPassword{}
 		}
 		f.answer(w, http.StatusOK, list)
-	case "create":
+	case "create", "profile":
 		name, scope := r.PostForm.Get("name"), r.PostForm.Get("scope")
 		if name == "" || len(name) > 64 || (scope != "mail" && scope != "calendar" && scope != "both") {
 			f.answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
@@ -575,10 +575,15 @@ func (f *fakeService) appPassword(w http.ResponseWriter, r *http.Request) {
 		f.lastAppPassword++
 		p := fakeAppPassword{ID: f.lastAppPassword, Name: name, Scope: scope, Created: time.Now().UTC().Truncate(time.Second)}
 		f.appPasswords[email] = append(list, p)
-		f.answer(w, http.StatusCreated, map[string]any{
-			"id": p.ID, "name": p.Name, "scope": p.Scope, "created": p.Created, "lastUsed": nil, "lastAddress": "",
-			"password": random("epap_", 32),
-		})
+		answer := map[string]any{"id": p.ID, "name": p.Name, "scope": p.Scope, "created": p.Created, "lastUsed": nil, "lastAddress": ""}
+		if r.PathValue("action") == "profile" {
+			// The value stays inside the profile, as the real service keeps it.
+			answer["profile"] = []byte("<plist>" + email + " " + r.PostForm.Get("fullName") + " " + random("epap_", 32) + "</plist>")
+			answer["signed"] = true
+		} else {
+			answer["password"] = random("epap_", 32)
+		}
+		f.answer(w, http.StatusCreated, answer)
 	case "remove":
 		id, err := strconv.ParseInt(r.PostForm.Get("id"), 10, 64)
 		for i, p := range list {

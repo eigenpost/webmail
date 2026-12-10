@@ -558,6 +558,11 @@ func (c *Client) ImportFactor(ctx context.Context, accessToken, secret string, r
 // are, not this server. The errors never hold the form, the token or the
 // answer's body.
 func (c *Client) accountCall(ctx context.Context, step, endpoint, accessToken string, form url.Values, want int, result any) error {
+	return c.accountCallUpTo(ctx, step, endpoint, accessToken, form, want, maxAnswer, result)
+}
+
+// accountCallUpTo is accountCall reading up to limit bytes of the answer.
+func (c *Client) accountCallUpTo(ctx context.Context, step, endpoint, accessToken string, form url.Values, want int, limit int64, result any) error {
 	if accessToken == "" {
 		return fmt.Errorf("identity: %s: %w", step, ErrInvalidToken)
 	}
@@ -573,7 +578,7 @@ func (c *Client) accountCall(ctx context.Context, step, endpoint, accessToken st
 		return c.failed(ctx, step, err)
 	}
 	defer closeBody(resp)
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return c.failed(ctx, step, err)
 	}

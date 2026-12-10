@@ -16,6 +16,7 @@ import (
 	"github.com/eigenpost/webmail/backend/internal/brand"
 	"github.com/eigenpost/webmail/backend/internal/calendar"
 	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/devicesetup"
 	"github.com/eigenpost/webmail/backend/internal/discovery"
 	"github.com/eigenpost/webmail/backend/internal/imap"
 	"github.com/eigenpost/webmail/backend/internal/imap/pool"
@@ -865,6 +866,24 @@ func main() {
 		for _, route := range api.AppPasswordRoutes {
 			mux.Handle(route, appPasswordHandler)
 		}
+		// An iPhone, iPad or Mac gets its app password inside a profile, from a link it
+		// opens without signing in, as the calendar's phone setup does. Links close within
+		// minutes, and their app password goes with them when it was never used.
+		deviceLinks := devicesetup.NewStore(dbPool)
+		deviceSetup := api.DeviceSetup{
+			Grants: authService,
+			Links:  deviceLinks,
+			Sealer: keyring,
+			Origin: phoneLinkOrigin(operatorConfig, secureCookies()),
+		}
+		deviceCloser := devicesetup.Closer{Links: deviceLinks, Logger: logger}
+		if idTokens != nil {
+			deviceSetup.Service = idTokens
+			deviceCloser.AppPasswords = idTokens
+		}
+		mux.Handle(api.AppleLinkRoute, requireAuth(api.NewAppleLinkHandler(deviceSetup)))
+		mux.Handle(api.DeviceSetupRoute, api.NewDeviceSetupHandler(deviceSetup))
+		go deviceCloser.Run(jobs)
 		// Calendar accounts linked without mail, each looked up for the signed-in user only.
 		calendarStore := calendar.NewStore(dbPool, keyring, auth.CalendarLinkPasswordColumn)
 		calendarLinkHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewCalendarLinkHandlers(api.CalendarLinks{

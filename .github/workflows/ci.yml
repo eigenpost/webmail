@@ -80,12 +80,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The test mail server is Eigenpost's mox build (Sieve, ManageSieve, SORT, CalDAV, system mailboxes and send
-      # keys, localserve's -hostname, the client's address from a trusted proxy, the identity service), at the commit the tests were
+      # keys, localserve's -hostname, the client's address from a trusted proxy, the identity service, device profiles), at the commit the tests were
       # written against.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/mox
-          ref: 91a38a98a9b5bfacc3f1223367ac96018cbe51ca
+          ref: 58a8b07e4fc4513748abc5619075c5e6516c811b
           path: mox-src
       - name: Build Eigenpost's mox
         run: make mox-image MOX_SRC=mox-src

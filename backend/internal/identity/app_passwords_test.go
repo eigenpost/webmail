@@ -201,3 +201,85 @@ func TestTokensAnEndedSessionNeedsSignIn(t *testing.T) {
 		t.Fatalf("err = %v, want ErrInvalidGrant", err)
 	}
 }
+
+func TestAppPasswordProfile(t *testing.T) {
+	f, srv := newFakeService(t)
+	c := f.client(t, srv)
+	store := &memoryStore{held: signedIn(t, f, c)}
+	tokens := NewTokens(c, store)
+	ctx := context.Background()
+
+	p, profile, signed, err := tokens.CreateAppPasswordProfile(ctx, "u1", "a1", "iPhone", ScopeBoth, "Alice Example")
+	if err != nil {
+		t.Fatalf("CreateAppPasswordProfile: %v", err)
+	}
+	if p.ID <= 0 || p.Name != "iPhone" || p.Scope != ScopeBoth || p.Created.IsZero() || !p.LastUsed.IsZero() || !signed {
+		t.Fatalf("made %+v, signed %v", p, signed)
+	}
+	if !bytes.Contains(profile, []byte("alice@example.org Alice Example "+AppPasswordPrefix)) {
+		t.Errorf("profile = %q", profile)
+	}
+	// It is an app password like any other: listed, and its name taken.
+	if list, err := tokens.ListAppPasswords(ctx, "u1", "a1"); err != nil || len(list) != 1 || list[0].ID != p.ID {
+		t.Errorf("list = %+v, %v", list, err)
+	}
+	if _, _, _, err := tokens.CreateAppPasswordProfile(ctx, "u1", "a1", "iPhone", ScopeMail, ""); !errors.Is(err, ErrExists) {
+		t.Errorf("same name: err = %v, want ErrExists", err)
+	}
+	if _, _, _, err := tokens.CreateAppPasswordProfile(ctx, "u1", "a1", "Mac", "everything", ""); !errors.Is(err, ErrInvalidRequest) {
+		t.Errorf("bad scope: err = %v, want ErrInvalidRequest", err)
+	}
+}
+
+func TestAppPasswordProfileAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		body     string
+		wantErr  error
+		wantSign bool
+	}{
+		{"signed", http.StatusCreated, `{"id":3,"name":"Mac","scope":"mail","created":"2026-12-10T10:00:00Z","lastUsed":null,"lastAddress":"","profile":"PHBsaXN0Lz4=","signed":true}`, nil, true},
+		{"unsigned", http.StatusCreated, `{"id":3,"name":"Mac","scope":"mail","created":"2026-12-10T10:00:00Z","lastUsed":null,"lastAddress":"","profile":"PHBsaXN0Lz4=","signed":false}`, nil, false},
+		{"no profile", http.StatusCreated, `{"id":3,"name":"Mac","scope":"mail","created":"2026-12-10T10:00:00Z","lastUsed":null,"lastAddress":""}`, ErrUnavailable, false},
+		{"not base64", http.StatusCreated, `{"id":3,"name":"Mac","scope":"mail","created":"2026-12-10T10:00:00Z","profile":"%%%"}`, ErrUnavailable, false},
+		{"no id", http.StatusCreated, `{"name":"Mac","scope":"mail","created":"2026-12-10T10:00:00Z","profile":"PHBsaXN0Lz4="}`, ErrUnavailable, false},
+		{"needs a factor", http.StatusForbidden, `{"error":"factor_required"}`, ErrFactorNeeded, false},
+		{"server error", http.StatusInternalServerError, `{"error":"server_error"}`, ErrUnavailable, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var form string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := r.ParseForm(); err != nil {
+					t.Errorf("form: %v", err)
+				}
+				form = r.URL.Path + " " + r.PostForm.Get("name") + " " + r.PostForm.Get("scope") + " " + r.PostForm.Get("fullName")
+				w.WriteHeader(tc.status)
+				if _, err := w.Write([]byte(tc.body)); err != nil {
+					t.Errorf("writing: %v", err)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			c, err := NewClient(srv.URL+"/identity/", testClientID, testSecret, WithHTTPClient(srv.Client()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, profile, signed, err := c.CreateAppPasswordProfile(context.Background(), "jwt.x", "Mac", ScopeMail, "Bob")
+			if form != "/identity/app-passwords/profile Mac mail Bob" {
+				t.Errorf("request = %q", form)
+			}
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tc.wantErr)
+				}
+				if strings.Contains(err.Error(), "jwt.x") {
+					t.Errorf("err holds the token: %v", err)
+				}
+				return
+			}
+			if err != nil || p.ID != 3 || string(profile) != "<plist/>" || signed != tc.wantSign {
+				t.Fatalf("= %+v, %q, %v, %v", p, profile, signed, err)
+			}
+		})
+	}
+}

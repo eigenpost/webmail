@@ -132,6 +132,43 @@ func (c *Client) CreateAppPassword(ctx context.Context, accessToken, name, scope
 	return p, a.Password, nil
 }
 
+// profileAnswer is the answer to a profile: the app password made for it and
+// the profile that holds its value.
+type profileAnswer struct {
+	appPasswordAnswer
+	Profile []byte `json:"profile"`
+	Signed  bool   `json:"signed"`
+}
+
+// maxProfileAnswer bounds the answer to a profile: a signed one carries its
+// certificate chain, a few kilobytes, base64 in JSON.
+const maxProfileAnswer = 1 << 20
+
+// CreateAppPasswordProfile makes an app password for the account accessToken
+// names, as CreateAppPassword does, and returns the Apple configuration
+// profile the service built around it instead of its value: signed is false
+// when the service had no certificate to sign it with. fullName, when set,
+// names the person in the profile. The same errors as CreateAppPassword.
+func (c *Client) CreateAppPasswordProfile(ctx context.Context, accessToken, name, scope, fullName string) (AppPassword, []byte, bool, error) {
+	const step = "creating an app password profile"
+	var a profileAnswer
+	form := url.Values{"name": {name}, "scope": {scope}}
+	if fullName != "" {
+		form.Set("fullName", fullName)
+	}
+	if err := c.accountCallUpTo(ctx, step, c.appPasswords+"/profile", accessToken, form, http.StatusCreated, maxProfileAnswer, &a); err != nil {
+		return AppPassword{}, nil, false, err
+	}
+	p, err := a.appPassword()
+	if err != nil {
+		return AppPassword{}, nil, false, fmt.Errorf("identity: %s: %w: %w", step, ErrUnavailable, err)
+	}
+	if len(a.Profile) == 0 {
+		return AppPassword{}, nil, false, fmt.Errorf("identity: %s: the answer holds no profile: %w", step, ErrUnavailable)
+	}
+	return p, a.Profile, a.Signed, nil
+}
+
 // RemoveAppPassword removes one of the account's app passwords; it stops
 // working at once. ErrNotFound for one the account doesn't have,
 // ErrInvalidToken for a refused token; anything else ErrUnavailable.
@@ -170,6 +207,20 @@ func (t *Tokens) CreateAppPassword(ctx context.Context, userID, accountID, name,
 		return err
 	})
 	return p, value, err
+}
+
+// CreateAppPasswordProfile is Client.CreateAppPasswordProfile with
+// accountID's access token, renewed as for CreateAppPassword.
+func (t *Tokens) CreateAppPasswordProfile(ctx context.Context, userID, accountID, name, scope, fullName string) (AppPassword, []byte, bool, error) {
+	var p AppPassword
+	var profile []byte
+	var signed bool
+	err := t.withToken(ctx, userID, accountID, func(token string) error {
+		var err error
+		p, profile, signed, err = t.client.CreateAppPasswordProfile(ctx, token, name, scope, fullName)
+		return err
+	})
+	return p, profile, signed, err
 }
 
 // RemoveAppPassword is Client.RemoveAppPassword with accountID's access token,

@@ -454,6 +454,49 @@ tokens); for any other account `GET` answers `appPasswords: false` and the other
 - A password change or reset removes them all. The mail server needing the person to sign in again answers
   `409 reauth_required` here too; the identity service unreachable, `502 imap_unavailable`.
 
+### Add a device
+
+For an iPhone, iPad or Mac, the app password comes inside a configuration profile the mail server builds and
+signs: mail and, when the scope includes it and the server has calendars, calendar, with the domain's own mail
+host, ports, TLS, address and the new app password. The person installs it and types nothing.
+
+- `POST /api/v1/accounts/{accountID}/app-passwords/apple-link` with `{"grant", "name", "scope"}` (as creating an app
+  password: same checks, same errors, and the same kind of app password is made) → `201 {…item, "url":
+  "https://mail.example.com/device-setup/<token>", "expiresAt": "…", "signed": true}`. No `password` and no
+  `settings`: the value is only in the profile. `signed` is false when the mail server has no certificate for the
+  domain's mail host; the profile then installs as Unverified. `url` is on the webmail's own origin.
+  A profile made but whose link can't be stored: its app password is removed again, the grant stays
+  unused, `500 internal`.
+- `GET /device-setup/{token}`, no sign-in: `200`, `Content-Type: application/x-apple-aspen-config`,
+  `Content-Disposition: attachment; filename="<domain>.mobileconfig"` (the mailbox address's domain), `Cache-Control: no-store`, the profile as
+  the mail server signed it. It opens until 10 minutes after the link was made, and at most 2 minutes after its
+  first download. A token that is unknown, altered or closed: `404` with the same plain page as an expired calendar
+  setup link.
+- The token is 32 random bytes; only its SHA-256 is stored, with the profile sealed, until the link closes.
+- **Unused:** 10 minutes after the link was made, its app password is removed when it was never used
+  (`lastUsedAt` still `null`), whether or not the profile was downloaded. A used one stays like any other.
+  The check runs every minute; a link whose check keeps failing is given up a day after it closed, its app
+  password left in the list.
+- Android has no profiles: the app makes an ordinary app password (`POST …/app-passwords`) and shows it once with
+  Copy; the calendar keeps the DAVx5 link ([calendar.md](calendar.md#phone-setup)).
+
+#### Mail server: `app-passwords/profile`
+
+`POST <identity url>app-passwords/profile`, authenticated like `app-passwords/create` (client credentials and
+`access_token`), form fields `name`, `scope`, optional `fullName` → `201 {id, name, scope, created, lastUsed,
+lastAddress, "profile": "<base64>", "signed": true|false}`, with the same errors as create. It makes the app
+password and returns the profile holding it:
+
+- **Mail** (scope `mail` or `both`): IMAP and submission at the account domain's client settings host (as
+  `mox config dnsrecords` and autoconfig give it), the ports and TLS of the public listener, user name the
+  account's address, the app password for both directions.
+- **Calendar** (scope `calendar` or `both`, and a listener serves CalDAV over HTTPS): the same host, port 443, the
+  account's principal, the same user name and password.
+- **Signed** as CMS SignedData (DER) over the plist, with the certificate and key the public listener serves for
+  that host, and the chain. No certificate for the host: the plist itself, `signed: false`.
+- Identifiers and UUIDs come from the account and the app password's id, so each device's profile is its own and
+  removing one in Settings → Profiles leaves the others.
+
 ## Two-factor authentication
 
 Two-factor uses an authenticator app (TOTP) plus one-time recovery codes. Enroll, disable and regenerate take proof:
