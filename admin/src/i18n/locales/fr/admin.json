@@ -1315,6 +1315,7 @@
   "admin.factors.title": "Second facteur",
   "admin.factors.type.totp": "Application d’authentification",
   "admin.factors.type.passkey": "Clé d’accès",
+  "admin.factors.type.email": "Code par e-mail",
   "admin.factors.added": "ajouté le {{date}}",
   "admin.factors.lastUsed": "dernière utilisation le {{date}}",
   "admin.factors.neverUsed": "jamais utilisé",
