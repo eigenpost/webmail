@@ -505,6 +505,7 @@
   "admin.settings.systemEmails.lead": "Réinitialisations de mot de passe, invitations, codes de connexion et alertes de sécurité.",
   "admin.settings.systemEmails.sendFrom": "Envoyer depuis",
   "admin.settings.systemEmails.anotherServer": "Autre serveur de messagerie…",
+  "admin.settings.systemEmails.saveFirst": "Enregistrez d’abord",
   "admin.settings.systemEmails.newMailbox": "Nouvelle boîte système…",
   "admin.settings.systemEmails.mailboxesFailed": "Impossible de charger les boîtes système",
   "admin.settings.systemEmails.name": "Nom affiché",

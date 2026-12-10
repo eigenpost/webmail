@@ -574,6 +574,7 @@
   "admin.settings.systemEmails.lead": "パスワードのリセット、招待、ログインコード、セキュリティ通知です。",
   "admin.settings.systemEmails.sendFrom": "送信元",
   "admin.settings.systemEmails.anotherServer": "別のメールサーバー…",
+  "admin.settings.systemEmails.saveFirst": "先に保存してください",
   "admin.settings.systemEmails.newMailbox": "新しいシステムメールボックス…",
   "admin.settings.systemEmails.mailboxesFailed": "システムメールボックスを読み込めませんでした",
   "admin.settings.systemEmails.name": "表示名",

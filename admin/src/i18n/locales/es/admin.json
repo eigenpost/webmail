@@ -523,6 +523,7 @@
   "admin.settings.systemEmails.lead": "Restablecimientos de contraseña, invitaciones, códigos de inicio de sesión y avisos de seguridad.",
   "admin.settings.systemEmails.sendFrom": "Enviar desde",
   "admin.settings.systemEmails.anotherServer": "Otro servidor de correo…",
+  "admin.settings.systemEmails.saveFirst": "Guarda primero",
   "admin.settings.systemEmails.newMailbox": "Nuevo buzón del sistema…",
   "admin.settings.systemEmails.mailboxesFailed": "No se pudieron cargar los buzones del sistema",
   "admin.settings.systemEmails.name": "Nombre mostrado",

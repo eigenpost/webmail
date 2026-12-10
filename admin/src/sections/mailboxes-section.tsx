@@ -31,6 +31,7 @@ import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { cn } from '@eigenpost/ui/lib/utils'
 import { MailboxBadges, MailboxDialogs } from '@/sections/mailbox-actions'
+import { validLocalPart } from '@/local-part'
 import { useTurnOn, type MailboxAction } from '@/sections/mailbox-state'
 import {
   AdminListSkeleton,
@@ -52,11 +53,6 @@ import { formatDay } from '@/format'
 import { useT } from '@/i18n'
 
 // A dot-atom local part: the characters an address may carry unquoted, dots only between them.
-const LOCAL_PART = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/
-
-function validLocalPart(name: string): boolean {
-  return name.length <= 64 && LOCAL_PART.test(name)
-}
 
 type Show = 'all' | 'active' | 'off' | 'invited'
 const SHOWS: readonly Show[] = ['all', 'active', 'off', 'invited']
@@ -83,9 +79,7 @@ export function MailboxesSection() {
   // Links from before mailboxes had their own page opened a panel with ?mailbox=; they now go to the page.
   const old = params.get('mailbox')
   const [search, setSearch] = useState('')
-  // Another page can send someone here to make a system mailbox: ?new=system opens the dialog on that choice.
-  const [adding, setAdding] = useState(() => params.get('new') === 'system')
-  const [addAs, setAddAs] = useState<SetUp>(() => (params.get('new') === 'system' ? 'system' : 'password'))
+  const [adding, setAdding] = useState(false)
   const [action, setAction] = useState<MailboxAction | null>(null)
   const offlineReason = useOfflineReason()
   const notify = useNotify()
@@ -162,13 +156,7 @@ export function MailboxesSection() {
       <PageHeader title={t('admin.section.mailboxes')} lead={t('admin.mailboxes.lead')} count={mailboxes.data?.length}>
         {domain !== null && !noServer && (
           <UnavailableIf reason={offlineReason}>
-            <Button
-              type="button"
-              onClick={() => {
-                setAddAs('password')
-                setAdding(true)
-              }}
-            >
+            <Button type="button" onClick={() => setAdding(true)}>
               <PlusIcon data-icon="inline-start" />
               {t('admin.mailboxes.new')}
             </Button>
@@ -247,19 +235,10 @@ export function MailboxesSection() {
 
       {domain !== null && (
         <AddMailboxDialog
-          key={addAs}
           open={adding}
-          setUpFirst={addAs}
           domain={domain}
           invitationsReason={invites.unsupported ? t('admin.invitations.unsupported') : undefined}
-          onClose={() => {
-            setAdding(false)
-            if (params.has('new')) {
-              const next = new URLSearchParams(params)
-              next.delete('new')
-              setParams(next, { replace: true })
-            }
-          }}
+          onClose={() => setAdding(false)}
           onAdded={reloadAll}
         />
       )}
@@ -417,7 +396,6 @@ type SetUp = 'password' | 'invitation' | 'system'
 
 function AddMailboxDialog({
   open,
-  setUpFirst,
   domain,
   invitationsReason,
   onClose,
@@ -425,8 +403,6 @@ function AddMailboxDialog({
 }: {
   open: boolean
   domain: string
-  /** The way of setting it up chosen when it opens. */
-  setUpFirst: SetUp
   /** Why a mailbox can't be made by invitation here; undefined when it can. */
   invitationsReason: string | undefined
   onClose: () => void
@@ -437,7 +413,7 @@ function AddMailboxDialog({
   const notify = useNotify()
   const navigate = useNavigate()
   const [name, setName] = useState('')
-  const [setUp, setSetUp] = useState<SetUp>(setUpFirst)
+  const [setUp, setSetUp] = useState<SetUp>('password')
   const [password, setPassword] = useState('')
   const [invite, setInvite] = useState('')
   const [busy, setBusy] = useState(false)

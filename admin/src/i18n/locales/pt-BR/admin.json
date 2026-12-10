@@ -602,6 +602,7 @@
   "admin.settings.systemEmails.lead": "Redefinições de senha, convites, códigos de acesso e avisos de segurança.",
   "admin.settings.systemEmails.sendFrom": "Enviar de",
   "admin.settings.systemEmails.anotherServer": "Outro servidor de e-mail…",
+  "admin.settings.systemEmails.saveFirst": "Salve primeiro",
   "admin.settings.systemEmails.newMailbox": "Nova caixa do sistema…",
   "admin.settings.systemEmails.mailboxesFailed": "Não foi possível carregar as caixas do sistema",
   "admin.settings.systemEmails.name": "Nome exibido",

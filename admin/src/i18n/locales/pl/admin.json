@@ -620,6 +620,7 @@
   "admin.settings.systemEmails.lead": "Resetowanie haseł, zaproszenia, kody logowania i powiadomienia o bezpieczeństwie.",
   "admin.settings.systemEmails.sendFrom": "Wysyłaj z",
   "admin.settings.systemEmails.anotherServer": "Inny serwer poczty…",
+  "admin.settings.systemEmails.saveFirst": "Najpierw zapisz",
   "admin.settings.systemEmails.newMailbox": "Nowa skrzynka systemowa…",
   "admin.settings.systemEmails.mailboxesFailed": "Nie udało się wczytać skrzynek systemowych",
   "admin.settings.systemEmails.name": "Wyświetlana nazwa",

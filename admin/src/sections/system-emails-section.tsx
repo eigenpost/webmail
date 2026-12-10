@@ -4,10 +4,9 @@
  * Invitations come from the same sender or from one of their own. Each sender can be tested before saving.
  */
 import { useId, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
 import { Select as SelectPrimitive } from '@base-ui/react/select'
-import { ApiError, getSettings, listSystemMailboxes } from '@eigenpost/api'
-import type { AdminDomain, ServerEndpoint, ServerSecurity, Setting, SystemMailSetting, SystemMailTest, SystemMailUpdate } from '@eigenpost/api/types'
+import { ApiError, addSystemMailbox, getSettings, listSystemMailboxes } from '@eigenpost/api'
+import type { ServerEndpoint, ServerSecurity, Setting, SystemMailSetting, SystemMailTest, SystemMailUpdate } from '@eigenpost/api/types'
 import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
@@ -30,7 +29,8 @@ import { USUAL_PORTS, emptyEndpoint, endpointPortValid } from '@/server-endpoint
 import { adminErrorText, useAdminLoad } from '@/use-admin'
 import { useOfflineReason } from '@/offline'
 import { useT, type TranslationKey } from '@/i18n'
-import { domainPath, useDomains } from '@/domains-state'
+import { useDomains } from '@/domains-state'
+import { validLocalPart } from '@/local-part'
 
 /** Send from's choice for a server typed in; a mailbox's choice is its address, which always holds an `@`. */
 const ANOTHER = 'another'
@@ -77,8 +77,11 @@ export function SystemEmailsSection() {
 
 /** The form as typed. The fields of the mode not chosen keep what was typed until the page is left. */
 interface Draft {
-  /** A system mailbox's address, or `ANOTHER`. */
+  /** A system mailbox's address, `NEW_MAILBOX`, or `ANOTHER`. */
   source: string
+  /** A system mailbox made on save: the part before @, and its domain. */
+  newName: string
+  newDomain: string
   name: string
   from: string
   smtp: ServerEndpoint
@@ -109,6 +112,8 @@ function draftOf(stored: SystemMailSetting): Draft {
   const parsed = splitAddress(stored.address)
   return {
     source: onMailbox ? stored.mailbox : ANOTHER,
+    newName: 'noreply',
+    newDomain: '',
     name: stored.name !== '' ? stored.name : parsed.name,
     // A mailbox's server and key are Eigenpost's: another server starts empty rather than from them.
     from: onMailbox ? '' : parsed.email,
@@ -135,9 +140,14 @@ function senderOf(draft: Draft) {
   }
 }
 
+/** The address of the mailbox the sender is on: the one picked, or the one to make. */
+function mailboxOf(draft: Draft): string {
+  return draft.source === NEW_MAILBOX ? `${draft.newName.trim()}@${draft.newDomain}` : draft.source
+}
+
 function bodyOf(draft: Draft): SystemMailUpdate {
   if (draft.source !== ANOTHER) {
-    return { mailbox: draft.source, name: draft.name.trim(), invitations: { mailbox: draft.invitationsMailbox } }
+    return { mailbox: mailboxOf(draft), name: draft.name.trim(), invitations: { mailbox: draft.invitationsMailbox } }
   }
   const invitations = draft.invitationsOwn ? draft.invitations : { ...draft.invitations, from: '' }
   return { ...senderOf(draft), invitations: invitationsUpdate(invitations) }
@@ -148,6 +158,7 @@ const NAME_REFUSED = /[<>"]/
 /** Why the sender can't be saved or tested yet, the first field that says so, or null. */
 function senderHeld(draft: Draft): { key: TranslationKey; field: string } | null {
   if (NAME_REFUSED.test(draft.name)) return { key: 'admin.settings.systemEmails.nameInvalid', field: 'name' }
+  if (draft.source === NEW_MAILBOX && !validLocalPart(draft.newName.trim())) return { key: 'admin.invitations.invalidName', field: 'new-name' }
   if (draft.source !== ANOTHER) return null
   if (draft.from.trim() === '') return { key: 'admin.settings.systemEmails.needFrom', field: 'from' }
   if (draft.smtp.host.trim() === '') return { key: 'admin.settings.systemEmails.needServer', field: 'host' }
@@ -172,8 +183,8 @@ function SystemEmailsForm({
   onSaved: (setting: Setting<SystemMailSetting>) => void
 }) {
   const t = useT()
-  const navigate = useNavigate()
   const domains = useDomains()
+  const domainNames = (domains.data ?? []).map((item) => item.domain)
   const id = useId()
   const offlineReason = useOfflineReason()
   const [initial] = useState(() => draftOf(stored))
@@ -181,11 +192,17 @@ function SystemEmailsForm({
   // Set by a save of an incomplete form: the fields still missing are marked from then on.
   const [showMissing, setShowMissing] = useState(false)
   const title = t('admin.settings.systemEmails.title')
-  const { save, busy, error, field } = useSettingSave('systemMail', title, onSaved, (err) => {
+  // Mailboxes made here, listed until the list is read again.
+  const [made, setMade] = useState<string[]>([])
+  const [making, setMaking] = useState(false)
+  const [makeError, setMakeError] = useState<string | null>(null)
+  const { save, busy: saving, error, field } = useSettingSave('systemMail', title, onSaved, (err) => {
     const refusal: string | undefined = err instanceof ApiError ? err.code : undefined
     return refusal === 'not_system_mailbox' ? t('admin.settings.systemEmails.notSystemMailbox') : adminErrorText(err, 'admin.settings.saveFailed')
   })
+  const busy = saving || making
   const set = (part: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...part }))
+  const makingNew = draft.source === NEW_MAILBOX
 
   const another = draft.source === ANOTHER
   const body = bodyOf(draft)
@@ -193,15 +210,20 @@ function SystemEmailsForm({
   const held = senderHeld(draft) ?? invitationsHeld(draft)
   const marked = showMissing ? held?.field : undefined
   const senderReason = senderHeld(draft)
-  const senderTestReason = offlineReason ?? (senderReason === null ? undefined : t(senderReason.key))
+  const senderTestReason =
+    offlineReason ?? (senderReason !== null ? t(senderReason.key) : makingNew ? t('admin.settings.systemEmails.saveFirst') : undefined)
   const invitationsReason = invitationsHeld(draft)
   const invitationsTestReason = senderTestReason ?? (invitationsReason === null ? undefined : t(invitationsReason.key))
   const ownInvitations = another ? draft.invitationsOwn : draft.invitationsMailbox !== ''
 
   // The mailboxes to pick from: those listed, and the ones in force even when the list didn't load.
   const listed = mailboxes.kind === 'list' ? mailboxes.list : []
-  const known = [...new Set([...listed, stored.mailbox, stored.invitations.mailbox].filter((address) => address !== ''))].sort()
-  const sourceItems = [...known.map((address) => ({ value: address, label: address })), { value: ANOTHER, label: t('admin.settings.systemEmails.anotherServer') }]
+  const known = [...new Set([...listed, ...made, stored.mailbox, stored.invitations.mailbox].filter((address) => address !== ''))].sort()
+  const sourceItems = [
+    ...known.map((address) => ({ value: address, label: address })),
+    { value: NEW_MAILBOX, label: t('admin.settings.systemEmails.newMailbox') },
+    { value: ANOTHER, label: t('admin.settings.systemEmails.anotherServer') },
+  ]
   const aboveAnother = known.length > 0 || mailboxes.kind === 'list' || mailboxes.kind === 'failed'
   const invitationChoices = known.filter((address) => address !== draft.source)
   const invitationItems = another
@@ -232,12 +254,39 @@ function SystemEmailsForm({
       document.getElementById(`${id}-${held.field}`)?.focus()
       return
     }
-    void save(body)
+    void submit()
+  }
+
+  async function submit() {
+    if (!makingNew) {
+      await save(body)
+      return
+    }
+    // The new mailbox is made first; once made it is an ordinary choice, so a failed save is retried without it.
+    const address = mailboxOf(draft)
+    setMaking(true)
+    setMakeError(null)
+    try {
+      await addSystemMailbox(address)
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : undefined
+      setMakeError(code === 'not_supported' ? t('admin.system.notSupported') : adminErrorText(err, 'admin.mailboxes.addFailed'))
+      return
+    } finally {
+      setMaking(false)
+    }
+    setMade((previous) => [...previous, address])
+    set({ source: address })
+    await save({ ...body, mailbox: address })
   }
 
   function chooseSource(source: string) {
+    setMakeError(null)
     if (source === NEW_MAILBOX) {
-      navigate(newSystemMailboxPath(draft.source === ANOTHER ? '' : draft.source, domains.data ?? []))
+      // Beside the mailbox in use, else on the first domain.
+      const beside = draft.source.split('@')[1]
+      const domain = draft.newDomain !== '' ? draft.newDomain : beside !== undefined && domainNames.includes(beside) ? beside : (domainNames[0] ?? '')
+      set({ source, newDomain: domain })
       return
     }
     // A mailbox can't send the invitations beside itself: picking it for both is the same as one.
@@ -313,7 +362,11 @@ function SystemEmailsForm({
                   <span dir="ltr">{address}</span>
                 </SelectItem>
               ))}
-              {mailboxes.kind === 'list' && <SelectItem value={NEW_MAILBOX}>{t('admin.settings.systemEmails.newMailbox')}</SelectItem>}
+              {mailboxes.kind === 'list' && (
+                <SelectItem value={NEW_MAILBOX} disabled={domainNames.length === 0}>
+                  {t('admin.settings.systemEmails.newMailbox')}
+                </SelectItem>
+              )}
               {mailboxes.kind === 'failed' && (
                 <SelectItem value={NOT_LOADED} disabled>
                   {t('admin.settings.systemEmails.mailboxesFailed')}
@@ -324,6 +377,49 @@ function SystemEmailsForm({
             </SelectContent>
           </Select>
         </div>
+
+        {makingNew && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-new-name`}>{t('admin.address')}</Label>
+            <div dir="ltr" className="flex items-center gap-1.5">
+              <Input
+                id={`${id}-new-name`}
+                autoComplete="off"
+                maxLength={64}
+                className="min-w-0 flex-1"
+                value={draft.newName}
+                disabled={busy}
+                {...markedProps('new-name')}
+                aria-invalid={marked === 'new-name' || makeError !== null ? true : undefined}
+                onChange={(event) => {
+                  setMakeError(null)
+                  set({ newName: event.target.value })
+                }}
+              />
+              {domainNames.length > 1 ? (
+                <Select value={draft.newDomain} items={domainNames.map((name) => ({ value: name, label: `@${name}` }))} disabled={busy} onValueChange={(next) => {
+                    if (typeof next === 'string') set({ newDomain: next })
+                  }}
+                >
+                  <SelectTrigger aria-label={t('admin.section.domains')} className="w-auto shrink-0">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {domainNames.map((name) => (
+                      <SelectItem key={name} value={name}>
+                        @{name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <span className="shrink-0 text-sm text-muted-foreground">@{draft.newDomain}</span>
+              )}
+            </div>
+            {missingFor('new-name')}
+            {makeError !== null && <p className="text-sm text-destructive">{makeError}</p>}
+          </div>
+        )}
 
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-name`}>{t('admin.settings.systemEmails.name')}</Label>
@@ -550,11 +646,3 @@ function SignInFields({
   )
 }
 
-/**
- * Where a new system mailbox is made: the New mailbox dialog of the domain of the mailbox in use, else of the
- * first domain, with System mailbox already chosen. With no domain yet, the domains list.
- */
-function newSystemMailboxPath(current: string, domains: readonly AdminDomain[]): string {
-  const domain = current.split('@')[1] ?? domains[0]?.domain
-  return domain === undefined ? '/domains' : `${domainPath(domain, 'mailboxes')}?new=system`
-}

@@ -505,6 +505,7 @@
   "admin.settings.systemEmails.lead": "Parola sıfırlamaları, davetler, oturum açma kodları ve güvenlik bildirimleri.",
   "admin.settings.systemEmails.sendFrom": "Gönderen",
   "admin.settings.systemEmails.anotherServer": "Başka bir posta sunucusu…",
+  "admin.settings.systemEmails.saveFirst": "Önce kaydedin",
   "admin.settings.systemEmails.newMailbox": "Yeni sistem posta kutusu…",
   "admin.settings.systemEmails.mailboxesFailed": "Sistem posta kutuları yüklenemedi",
   "admin.settings.systemEmails.name": "Görünen ad",

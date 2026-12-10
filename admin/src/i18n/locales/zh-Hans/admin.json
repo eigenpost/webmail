@@ -574,6 +574,7 @@
   "admin.settings.systemEmails.lead": "密码重置、邀请、登录验证码和安全通知。",
   "admin.settings.systemEmails.sendFrom": "发件来源",
   "admin.settings.systemEmails.anotherServer": "其他邮件服务器…",
+  "admin.settings.systemEmails.saveFirst": "请先保存",
   "admin.settings.systemEmails.newMailbox": "新建系统邮箱…",
   "admin.settings.systemEmails.mailboxesFailed": "无法加载系统邮箱",
   "admin.settings.systemEmails.name": "显示名称",

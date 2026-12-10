@@ -592,6 +592,7 @@
   "admin.settings.systemEmails.lead": "Password resets, invitations, sign-in codes and security notices.",
   "admin.settings.systemEmails.sendFrom": "Send from",
   "admin.settings.systemEmails.anotherServer": "Another mail server…",
+  "admin.settings.systemEmails.saveFirst": "Save first",
   "admin.settings.systemEmails.newMailbox": "New system mailbox…",
   "admin.settings.systemEmails.mailboxesFailed": "System mailboxes couldn't be loaded",
   "admin.settings.systemEmails.name": "Name shown",
