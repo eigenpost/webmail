@@ -93,7 +93,11 @@ func (h *mailAdminHandlers) listMailboxes(w http.ResponseWriter, r *http.Request
 		writeMailAdminError(w, r, err)
 		return
 	}
-	names := domainMailboxes(domain, localparts)
+	names, err := h.mailboxesOf(ctx, domain, localparts)
+	if err != nil {
+		writeMailAdminError(w, r, err)
+		return
+	}
 	out := make([]mailboxJSON, len(names))
 	errs := make([]error, len(names))
 	var wg sync.WaitGroup
@@ -398,6 +402,10 @@ func (h *mailAdminHandlers) listAliases(w http.ResponseWriter, r *http.Request, 
 	}
 	out := make([]aliasJSON, 0, len(aliases))
 	for lp, a := range aliases {
+		// These two are on the domain's System addresses page.
+		if lp == mailadmin.Postmaster || lp == mailadmin.Abuse {
+			continue
+		}
 		out = append(out, aliasJSON{Address: lp + "@" + domain, Members: nonNil(a.Addresses), Public: a.PostPublic})
 	}
 	slices.SortFunc(out, func(a, b aliasJSON) int { return strings.Compare(a.Address, b.Address) })

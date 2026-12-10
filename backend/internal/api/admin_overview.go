@@ -39,12 +39,21 @@ func (h *mailAdminHandlers) overview(w http.ResponseWriter, r *http.Request, adm
 			writeMailAdminError(w, r, err)
 			return
 		}
-		for _, account := range domainMailboxes(d.Name, localparts) {
+		own, err := h.mailboxesOf(ctx, d.Name, localparts)
+		if err != nil {
+			writeMailAdminError(w, r, err)
+			return
+		}
+		for _, account := range own {
 			if !slices.Contains(mailboxes, account) {
 				mailboxes = append(mailboxes, account)
 			}
 		}
-		aliases += len(domainAliases)
+		for lp := range domainAliases {
+			if lp != mailadmin.Postmaster && lp != mailadmin.Abuse {
+				aliases++
+			}
+		}
 		switch last, ok := h.checks.last(d.Name); {
 		case !ok:
 			items = append(items, attention{Kind: "domain_unchecked", Target: d.Name})

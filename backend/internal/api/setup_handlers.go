@@ -22,6 +22,7 @@ type SetupBundled interface {
 	Domain(ctx context.Context, domain string) (string, error)
 	DomainAdd(ctx context.Context, domain, accountName, localpart string) error
 	CreateMailbox(ctx context.Context, address, password string) error
+	EnsureSystemAddresses(ctx context.Context, domain string, deliverTo []string) error
 }
 
 // SetupAuth is what setup asks of the auth service: signing the first
@@ -377,6 +378,10 @@ func (d Setup) createMailbox(ctx context.Context, address, password string) erro
 	}
 	if err := d.Bundled.CreateMailbox(ctx, address, password); err != nil && !errors.Is(err, mailadmin.ErrAddressTaken) {
 		return err
+	}
+	// The mailbox works without them, and the admin app shows what is missing.
+	if err := d.Bundled.EnsureSystemAddresses(ctx, domain, []string{address}); err != nil {
+		slog.Default().WarnContext(ctx, "setup: the domain's system addresses couldn't be set up", "domain", domain, "error", err)
 	}
 	if d.RefreshBundled != nil {
 		if err := d.RefreshBundled(ctx); err != nil {

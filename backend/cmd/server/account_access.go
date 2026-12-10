@@ -42,8 +42,9 @@ func (a *adapters) forManage(m *config.Manage) auth.MailAdmin {
 // each domain's adapter and address, the invitations key, and the system mailbox.
 // brandFor gives the brand of the person signing in with an address (theirs,
 // else their domain's), from the brands in the admin app; store the system
-// mailbox's password.
-func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *slog.Logger, brandFor func(address string) *config.Brand, store *settings.Store) []auth.ServiceOption {
+// mailbox's password; domains sends from the bundled server's domains' own noreply, nil
+// without one.
+func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *slog.Logger, brandFor func(address string) *config.Brand, store *settings.Store, domains *domainSender) []auth.ServiceOption {
 	all := &adapters{byAddr: map[string]auth.MailAdmin{}}
 	opts := []auth.ServiceOption{
 		auth.WithSignInAddresses(cfg.SignInAt),
@@ -72,6 +73,7 @@ func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *s
 	opts = append(opts, auth.WithSystemMail(&systemMailer{
 		cfg: cfg, settings: store, client: &smtp.Client{Logger: logger}, dialFor: dialFor,
 		brandLook: func(address string) auth.MailLook { return mailLook(brandFor(address)) },
+		domains:   domains,
 	}, cfg.WebmailFor))
 	opts = append(opts, auth.WithBrandLanguage(func(address string) string {
 		if b := brandFor(address); b != nil {

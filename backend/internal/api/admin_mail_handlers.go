@@ -53,6 +53,9 @@ type MailAdmin struct {
 	// DKIMKeys keeps when Eigenpost made each DKIM key and when a retired one is
 	// removed; nil keeps them in memory only.
 	DKIMKeys DKIMKeyStore
+	// SenderProblem is why a domain's own noreply couldn't send Eigenpost's
+	// last mail about it, "" when it did. Nil answers "".
+	SenderProblem func(domain string) string
 }
 
 // DomainCheckStore keeps each domain's last DNS check past a restart;
@@ -155,6 +158,9 @@ var mailAdminRoutes = []struct {
 	{"GET /api/v1/admin/domains/{domain}/records", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainRecords }},
 	{"GET /api/v1/admin/domains/{domain}/checks", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainChecks(false) }},
 	{"POST /api/v1/admin/domains/{domain}/checks", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainChecks(true) }},
+	{"GET /api/v1/admin/domains/{domain}/system-addresses", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSystemAddresses }},
+	{"PUT /api/v1/admin/domains/{domain}/system-addresses/{kind}", func(h *mailAdminHandlers) adminHandlerFunc { return h.setSystemAddress }},
+	{"POST /api/v1/admin/system-addresses", func(h *mailAdminHandlers) adminHandlerFunc { return h.setUpSystemAddresses }},
 	{"PUT /api/v1/admin/domains/{domain}/catch-all", func(h *mailAdminHandlers) adminHandlerFunc { return h.setCatchAll }},
 	{"POST /api/v1/admin/domains/{domain}/disabled", func(h *mailAdminHandlers) adminHandlerFunc { return h.setDomainDisabled }},
 	{"GET /api/v1/admin/domains/{domain}/client-settings", func(h *mailAdminHandlers) adminHandlerFunc { return h.clientSettings }},
@@ -416,7 +422,12 @@ func (h *mailAdminHandlers) listDomains(w http.ResponseWriter, r *http.Request, 
 			writeMailAdminError(w, r, err)
 			return
 		}
-		found[i] = listed{mailboxes: len(domainMailboxes(d.Name, localparts)), catchAll: catchAll}
+		mailboxes, err := h.mailboxesOf(ctx, d.Name, localparts)
+		if err != nil {
+			writeMailAdminError(w, r, err)
+			return
+		}
+		found[i] = listed{mailboxes: len(mailboxes), catchAll: catchAll}
 		names[i] = d.Name
 	}
 	// Started before answering, so each domain says whether it is being checked.
@@ -445,6 +456,7 @@ func (h *mailAdminHandlers) addDomain(w http.ResponseWriter, r *http.Request, ad
 		writeDomainFieldError(w, r, err)
 		return
 	}
+	h.ensureSystemAddresses(r.Context(), adminID, domain)
 	h.refreshRouting(r)
 	audit(r, h.Activity, adminID, "domain.add", domain)
 	h.checks.refreshStale(domain)
@@ -471,7 +483,12 @@ func (h *mailAdminHandlers) removeDomain(w http.ResponseWriter, r *http.Request,
 		writeMailAdminError(w, r, err)
 		return
 	}
-	if len(domainMailboxes(domain, localparts)) > 0 {
+	mailboxes, err := h.mailboxesOf(ctx, domain, localparts)
+	if err != nil {
+		writeMailAdminError(w, r, err)
+		return
+	}
+	if len(mailboxes) > 0 {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "domain_not_empty", "message": "Remove the domain's mailboxes first."})
 		return
 	}
@@ -495,6 +512,14 @@ func (h *mailAdminHandlers) removeDomain(w http.ResponseWriter, r *http.Request,
 			continue
 		}
 		if err := h.Server.AddressRemove(ctx, address); err != nil && !errors.Is(err, mailadmin.ErrNotFound) {
+			writeMailAdminError(w, r, err)
+			return
+		}
+	}
+	// Nothing but Eigenpost's own mail goes through the domain's noreply, so
+	// its mailbox goes first; mox keeps a domain an account still uses.
+	if localparts[mailadmin.NoReply] == noReply(domain) {
+		if err := h.Server.AccountRemove(ctx, noReply(domain)); err != nil && !errors.Is(err, mailadmin.ErrNotFound) {
 			writeMailAdminError(w, r, err)
 			return
 		}

@@ -30,6 +30,9 @@ type systemMailer struct {
 	client    *smtp.Client
 	dialFor   auth.DialPolicy
 	brandLook func(address string) auth.MailLook
+	// domains sends mail about a domain's mailboxes from its own noreply, on
+	// the bundled server; nil without one.
+	domains *domainSender
 }
 
 // MailOn implements auth.SwitchableMailer.
@@ -44,6 +47,9 @@ func (m *systemMailer) SendSystemMail(ctx context.Context, to string, msg auth.S
 	if !ok {
 		return auth.ErrSystemMailOff
 	}
+	if sent, err := m.sendFromDomain(ctx, mailbox, to, msg); sent {
+		return err
+	}
 	secret, err := m.settings.SystemMailPassword()
 	if err != nil {
 		return err
@@ -51,7 +57,8 @@ func (m *systemMailer) SendSystemMail(ctx context.Context, to string, msg auth.S
 	return m.send(ctx, mailbox, secret, m.settings.SystemMailToken(), to, msg)
 }
 
-// SendInvitationMail implements auth.InvitationMailer: from the invitation
+// SendInvitationMail implements auth.InvitationMailer: from the noreply of the
+// mailbox's own domain when it has one, else from the invitation
 // sender on the system mail's server when one is set, else from the system
 // mailbox. A failure from the invitation sender stays one: the mail isn't
 // tried again from the other address.
@@ -59,6 +66,9 @@ func (m *systemMailer) SendInvitationMail(ctx context.Context, to string, msg au
 	mailbox, ok := m.cfg.SystemMailbox()
 	if !ok {
 		return auth.ErrSystemMailOff
+	}
+	if sent, err := m.sendFromDomain(ctx, mailbox, to, msg); sent {
+		return err
 	}
 	sender, ok := mailbox.InvitationSender()
 	if !ok {

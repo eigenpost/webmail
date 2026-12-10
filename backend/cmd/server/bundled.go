@@ -101,6 +101,15 @@ func (b *bundledServer) authOptions(resolver *discovery.Resolver) []auth.Service
 	})}
 }
 
+// domainSender sends mail about the bundled server's mailboxes from each
+// domain's own noreply; nil without one.
+func (b *bundledServer) domainSender() *domainSender {
+	if b == nil {
+		return nil
+	}
+	return newDomainSender(b.mox, b.config.SMTP)
+}
+
 // server is the bundled server's administration client, nil without one.
 func (b *bundledServer) server() *mailadmin.Mox {
 	if b == nil {

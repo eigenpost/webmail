@@ -66,7 +66,7 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 	operatorSettings := settings.NewStore(cfg, keyring)
 	// The invitation is sent in the invited person's brand, read once the database is open.
 	brands := brand.NewStore(cfg)
-	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, brands.BrandForPerson, operatorSettings), bundled.authOptions(resolver)...)...)
+	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, brands.BrandForPerson, operatorSettings, bundled.domainSender()), bundled.authOptions(resolver)...)...)
 	if !ok {
 		fmt.Fprintln(stderr, "could not reach the database (EIGENPOST_DATABASE_URL, EIGENPOST_MASTER_KEY)")
 		return 1

@@ -193,7 +193,8 @@ func main() {
 	// database is up, then put in force through operatorConfig, which every
 	// part of the server reads.
 	operatorSettings := settings.NewStore(operatorConfig, keyring)
-	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandForPerson, operatorSettings)...)
+	domainSenders := bundled.domainSender()
+	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandForPerson, operatorSettings, domainSenders)...)
 	authOpts = append(authOpts, bundled.authOptions(resolver)...)
 	// With the bundled server's identity service, its mailboxes sign in with
 	// tokens and keep no password; idStore gets the database below.
@@ -440,7 +441,7 @@ func main() {
 		mailAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewMailAdminHandlers(api.MailAdmin{
 			Auth: authService, Server: bundled.server(), Refresh: resolver.Refresh, Activity: activity, Background: jobs,
 			RoutedElsewhere: routedElsewhere(operatorConfig), Checks: &mailadmin.PostgresChecks{Pool: dbPool}, SignInAt: operatorConfig.SignInAt,
-			DKIMKeys: dkimKeys,
+			DKIMKeys: dkimKeys, SenderProblem: domainSenders.problem,
 		}))
 		for _, pattern := range api.MailAdminRoutes() {
 			mux.Handle(pattern, mailAdminHandler)
