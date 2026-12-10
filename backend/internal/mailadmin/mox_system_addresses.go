@@ -181,3 +181,65 @@ func (m *Mox) setAliasMembers(ctx context.Context, domain, localpart string, ali
 	}
 	return nil
 }
+
+// LeaveSystemAddresses takes the account out of every domain's postmaster
+// and abuse, as mox keeps an account one of them reaches. One that would
+// reach nobody reaches instead from now on; without an instead it goes back to
+// not being set up.
+func (m *Mox) LeaveSystemAddresses(ctx context.Context, account, instead string) error {
+	own, err := m.Account(ctx, account)
+	if err != nil {
+		return err
+	}
+	isOwn := func(a string) bool {
+		return slices.ContainsFunc(own.Addresses, func(b string) bool { return strings.EqualFold(a, b) })
+	}
+	domains, err := m.Domains(ctx)
+	if err != nil {
+		return err
+	}
+	for _, d := range domains {
+		_, aliases, err := m.DomainLocalparts(ctx, d.Name)
+		if err != nil {
+			return err
+		}
+		for _, kind := range []string{Postmaster, Abuse} {
+			alias, ok := aliases[kind]
+			if !ok || !slices.ContainsFunc(alias.Addresses, isOwn) {
+				continue
+			}
+			left := slices.DeleteFunc(slices.Clone(alias.Addresses), isOwn)
+			if len(left) == 0 {
+				if instead == "" || isOwn(instead) {
+					if err := m.unsetDeliverTo(ctx, d.Name, kind); err != nil {
+						return err
+					}
+					continue
+				}
+				left = []string{instead}
+			}
+			if err := m.setAliasMembers(ctx, d.Name, kind, alias, left); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// unsetDeliverTo takes the domain's postmaster or abuse away; a postmaster
+// goes back to the domain's own hidden mailbox, when there is one.
+func (m *Mox) unsetDeliverTo(ctx context.Context, domain, kind string) error {
+	if err := m.AliasRemove(ctx, kind, domain); err != nil {
+		return err
+	}
+	if kind != Postmaster {
+		return nil
+	}
+	address := Postmaster + "@" + domain
+	if _, err := m.Account(ctx, address); errors.Is(err, ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return m.AddressAdd(ctx, address, address)
+}

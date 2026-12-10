@@ -23,6 +23,7 @@ import { AccessSection } from '@/sections/access-section'
 import { BlocklistSection } from '@/sections/blocklist-section'
 import { SignInsSection } from '@/sections/sign-ins-section'
 import { SignInProvidersSection } from '@/sections/sign-in-providers-section'
+import { SystemAddressesSection } from '@/sections/system-addresses-section'
 import { SystemEmailsSection } from '@/sections/system-emails-section'
 import { AdminAppSettingsSection, AssistantsSettingsSection, MailSettingsSection } from '@/sections/settings-section'
 
@@ -90,6 +91,7 @@ export const SECTIONS: readonly Section[] = SECTION_GROUPS.flatMap((group) => gr
 export const DOMAIN_PAGES: readonly Section[] = [
   { path: 'mailboxes', label: 'admin.section.mailboxes', icon: InboxIcon, Component: MailboxesSection, bundledOnly: true },
   { path: 'addresses', label: 'admin.section.addresses', icon: AtSignIcon, Component: AddressesSection, bundledOnly: true },
+  { path: 'system-addresses', label: 'admin.systemAddresses.title', icon: MailsIcon, Component: SystemAddressesSection, bundledOnly: true },
   { path: 'import', label: 'admin.section.import', icon: ImportIcon, Component: ImportSection, bundledOnly: true },
   { path: 'access', label: 'admin.section.domainAccess', icon: UserCheckIcon, Component: DomainAccessSection, bundledOnly: true },
   { path: 'checks', label: 'admin.section.checks', icon: ListChecksIcon, Component: DomainChecksSection, bundledOnly: true },

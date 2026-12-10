@@ -8,6 +8,8 @@ const ACTIONS: Record<string, TranslationKey> = {
   'domain.disable': 'admin.activity.domain.disable',
   'domain.enable': 'admin.activity.domain.enable',
   'domain.catch_all': 'admin.activity.domain.catchAll',
+  'domain.system_address': 'admin.activity.domain.systemAddress',
+  'domain.system_addresses': 'admin.activity.domain.systemAddresses',
   'domain.report_addresses': 'admin.activity.domain.reportAddresses',
   'dkim.rotate': 'admin.activity.dkim.rotate',
   'dkim.remove': 'admin.activity.dkim.remove',

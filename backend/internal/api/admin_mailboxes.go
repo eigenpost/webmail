@@ -299,6 +299,15 @@ func (h *mailAdminHandlers) removeMailbox(w http.ResponseWriter, r *http.Request
 		writeMailAdminError(w, r, err)
 		return
 	}
+	instead, err := h.ownMailbox(ctx, adminID)
+	if err != nil && !errors.Is(err, mailadmin.ErrNotFound) {
+		writeMailAdminError(w, r, err)
+		return
+	}
+	if err := h.Server.LeaveSystemAddresses(ctx, account, instead); err != nil {
+		writeMailAdminError(w, r, err)
+		return
+	}
 	if err := h.Server.AccountRemove(ctx, account); err != nil {
 		writeMailAdminError(w, r, err)
 		return

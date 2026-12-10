@@ -114,3 +114,24 @@ func (f *mailAdminFixture) expectList(method, path string, body any, status int)
 		f.t.Fatalf("%s %s = %d %v, want %d", method, path, got, object, status)
 	}
 }
+
+// Deleting a mailbox hands what it took over to the administrator, or, when
+// that is the one going, leaves it not set up.
+func TestSystemAddressesOutliveTheirMailbox(t *testing.T) {
+	t.Parallel()
+	f := newMailAdminFixture(t)
+	f.expect(http.MethodPost, "/api/v1/admin/domains", map[string]any{"domain": "example.org"}, http.StatusCreated, "")
+	for _, a := range []string{"alice", "bob"} {
+		f.expect(http.MethodPost, "/api/v1/admin/mailboxes", map[string]any{"address": a + "@example.org", "password": "long enough password"}, http.StatusCreated, "")
+	}
+	f.expect(http.MethodPost, "/api/v1/admin/system-addresses", nil, http.StatusOK, "")
+	f.expectList(http.MethodPut, "/api/v1/admin/domains/example.org/system-addresses/abuse", map[string]any{"deliverTo": []string{"bob@example.org"}}, http.StatusOK)
+	f.expect(http.MethodDelete, "/api/v1/admin/mailboxes/bob@example.org", map[string]any{"confirm": "bob@example.org"}, http.StatusNoContent, "")
+	f.wantSystemAddress("abuse", "ready", "alice@example.org")
+	// The admin's own mailbox is the only one left to go.
+	if err := f.h.Server.LeaveSystemAddresses(t.Context(), "alice@example.org", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.wantSystemAddress("abuse", "missing")
+	f.wantSystemAddress("postmaster", "missing")
+}

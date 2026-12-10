@@ -10,10 +10,13 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 | Method and path | Body / answer |
 |---|---|
 | `GET domains` | `[{domain, ready, checkedAt, mailboxes, disabled, catchAll, signInAt}]`; never checks DNS; `signInAt` is the domain's own webmail address in force, `""` when its people sign in anywhere ([access.md](access.md#each-domains-own-lists)) |
-| `POST domains` | `{domain}` → 201 with the domain object and `routedElsewhere`; creates `postmaster@` |
+| `POST domains` | `{domain}` → 201 with the domain object and `routedElsewhere`; creates `postmaster@`, `abuse@` and `noreply@` (below) |
 | `DELETE domains/{domain}` | 409 `domain_not_empty` while it has mailboxes |
 | `GET domains/{domain}/records` | `{records: [string]}`; no check |
 | `GET domains/{domain}/checks` | `{ready, checkedAt, checks: [{area, ok, errors[], warnings[], instructions[]}]}`; `POST` checks afresh |
+| `GET domains/{domain}/system-addresses` | `[{kind: "postmaster"\|"abuse"\|"noreply", address, state: "ready"\|"missing"\|"in_use", deliverTo[], problem: ""\|"no_key"\|"refused"}]` |
+| `PUT domains/{domain}/system-addresses/{kind}` | `{deliverTo[]}` for `postmaster` or `abuse` → 200 with the list; `409 exists` when a mailbox has the address |
+| `POST system-addresses` | makes every domain's missing ones → `{failed: [domain]}`; `409 no_mailbox_here` when the administrator's own mailbox is elsewhere |
 | `GET mailboxes?domain=` | `[{address, addresses[], disabled}]` |
 | `POST mailboxes` | `{address, password}` → 201, `{address, invite: email}` → 201 with the invitation, or `{address, system: true}` → 201, a system mailbox with no password. A new mailbox keeps no copies of refused mail until its owner turns them on |
 | `POST mailboxes/{address}/password` | `{password}` → 204 |
@@ -47,6 +50,13 @@ Answers in detail:
   object, with `invite` → `201` with the invitation (as `POST /api/v1/admin/invitations` answers);
   `POST mailboxes/{address}/addresses` → `201` with the mailbox; `POST aliases` and `PUT aliases/{address}` →
   `200`/`201` with the alias. Every `DELETE` → `204`.
+- A domain's system addresses are `postmaster` and `abuse`, which deliver to the mailboxes in `deliverTo` (at
+  first the administrator's who added the domain), and `noreply`, a system mailbox that mail Eigenpost sends
+  about the domain's mailboxes comes from: invitations, password links, codes and security notices. `missing`
+  is one not there yet; `in_use` is one an ordinary mailbox has, left as it is. `problem` is why `noreply`
+  couldn't send last, since the server started: that mail went out from the System emails sender instead, as
+  it does for a domain without one. None of them is in `GET mailboxes`, `GET aliases` or the counts, and
+  removing the domain removes them. DMARC and TLS reports keep their own addresses.
 - `GET mailboxes?domain=` lists mailboxes whose own address is in that domain; `addresses` are only the extra
   ones.
 - Brands are named designs given to web addresses (`hosts`), mail domains (`domains`) and people (`users`,
@@ -262,7 +272,7 @@ are `null` when not applicable. Overview never waits on DNS: domain items come f
 first, 100 a page. `id` is a string; `next` is the `before` value for the next page (an opaque string), or
 `null`. Kept 90 days.
 
-`action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`, `domain.report_addresses`,
+`action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`, `domain.report_addresses`, `domain.system_address`, `domain.system_addresses`,
 `mailbox.add`, `mailbox.invite`, `mailbox.password`, `mailbox.disable`, `mailbox.enable`, `mailbox.remove`,
 `mailbox.limits`, `mailbox.setPasswordLink`, `mailbox.system.on`, `mailbox.system.off`, `mailbox.sendKey.add`,
 `mailbox.sendKey.remove`, `mailbox.appPassword.remove`, `mailbox.factors.reset`, `domain.second_factor`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,

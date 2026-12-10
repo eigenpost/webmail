@@ -367,6 +367,7 @@ export type ApiErrorCode =
   | 'exists'
   | 'domain_not_empty'
   | 'last_administrator'
+  | 'no_mailbox_here'
   | 'spare_not_published'
   | 'signing_key'
   | 'confirm_mismatch'
@@ -1429,6 +1430,20 @@ export interface ReportAddress {
 export interface ReportAddresses {
   dmarc: ReportAddress
   tls: ReportAddress
+}
+
+export type SystemAddressKind = 'postmaster' | 'abuse' | 'noreply'
+
+/** One of a domain's system addresses, `GET /api/v1/admin/domains/{domain}/system-addresses`. */
+export interface SystemAddress {
+  kind: SystemAddressKind
+  address: string
+  /** `in_use`: a mailbox has the address, which is left as it is. */
+  state: 'ready' | 'missing' | 'in_use'
+  /** Who its mail reaches; empty for `noreply`. */
+  deliverTo: string[]
+  /** Why `noreply` couldn't send last, `''` when it could. */
+  problem: '' | 'no_key' | 'refused'
 }
 
 /** One of a domain's DKIM keys, `GET /api/v1/admin/domains/{domain}/dkim`. */

@@ -58,6 +58,8 @@ import type {
   ServerEndpoint,
   SignInProvider,
   SuppressedAddress,
+  SystemAddress,
+  SystemAddressKind,
 } from './types'
 import { DEFAULT_BASE_URL, authorizedFetch, throwApiError } from './core'
 import type { Invitation } from './auth'
@@ -541,6 +543,23 @@ export async function getReportAddresses(domain: string, baseUrl: string = DEFAU
 /** PUT /api/v1/admin/domains/{domain}/report-addresses: both `""` turns that kind off. */
 export async function setReportAddresses(domain: string, addresses: ReportAddresses, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/domains/${part(domain)}/report-addresses`, json('PUT', addresses), baseUrl)
+}
+
+/** GET /api/v1/admin/domains/{domain}/system-addresses. */
+export async function listSystemAddresses(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<SystemAddress[]> {
+  const response = await call(`/domains/${part(domain)}/system-addresses`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as SystemAddress[]
+}
+
+/** PUT /api/v1/admin/domains/{domain}/system-addresses/{kind}: who postmaster or abuse reaches. */
+export async function setSystemAddress(domain: string, kind: SystemAddressKind, deliverTo: string[], baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/domains/${part(domain)}/system-addresses/${kind}`, json('PUT', { deliverTo }), baseUrl)
+}
+
+/** POST /api/v1/admin/system-addresses: makes every domain's missing ones; the domains it couldn't. */
+export async function setUpSystemAddresses(baseUrl: string = DEFAULT_BASE_URL): Promise<{ failed: string[] }> {
+  const response = await call('/system-addresses', { method: 'POST' }, baseUrl)
+  return (await response.json()) as { failed: string[] }
 }
 
 /** GET /api/v1/admin/domains/{domain}/dkim: the domain's signing keys. */
