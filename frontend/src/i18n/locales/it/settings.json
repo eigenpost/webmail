@@ -406,7 +406,6 @@
   "settings.security.twoFactor.turnOff": "Disattiva",
   "settings.security.twoFactor.turnOnTitle": "Attiva la verifica in due passaggi",
   "settings.security.twoFactor.turnOffTitle": "Disattiva la verifica in due passaggi",
-  "settings.security.twoFactor.codesSaveNow": "Salvali ora. Non verranno mostrati di nuovo.",
   "settings.security.twoFactor.done": "Fine",
   "settings.security.twoFactor.startFailed": "Impossibile iniziare. Riprova.",
   "settings.security.twoFactor.codeRejected": "Codice non accettato.",

@@ -399,7 +399,6 @@
   "settings.security.twoFactor.turnOff": "オフにする",
   "settings.security.twoFactor.turnOnTitle": "2段階認証をオンにする",
   "settings.security.twoFactor.turnOffTitle": "2段階認証をオフにする",
-  "settings.security.twoFactor.codesSaveNow": "今すぐ保存してください。再び表示されることはありません。",
   "settings.security.twoFactor.done": "完了",
   "settings.security.twoFactor.startFailed": "開始できませんでした。もう一度お試しください。",
   "settings.security.twoFactor.codeRejected": "コードが受け付けられませんでした。",

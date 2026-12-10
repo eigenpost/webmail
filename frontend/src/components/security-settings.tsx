@@ -34,6 +34,7 @@ import { t as translate, useT } from '@/i18n'
 import { Unavailable, UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
 import { FactorUseContext } from '@/lib/factor-use'
+import { RecoveryCodesView } from '@/components/factor-enroll'
 
 interface RowProps {
   title: string
@@ -428,23 +429,6 @@ function useOnce(run: () => void) {
   }, [])
 }
 
-function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
-  const t = useT()
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.codesSaveNow')}</p>
-      <ul className="grid grid-cols-2 gap-1 rounded-lg border p-3 font-mono text-sm select-all">
-        {codes.map((code) => (
-          <li key={code}>{code}</li>
-        ))}
-      </ul>
-      <Button type="button" className="w-full" onClick={onDone}>
-        {t('settings.security.twoFactor.done')}
-      </Button>
-    </div>
-  )
-}
-
 function EnrollStep({ step, onEnabled }: { step: VerifiedStep; onEnabled: () => void }) {
   const t = useT()
   const offlineReason = useOfflineReason()
@@ -482,7 +466,7 @@ function EnrollStep({ step, onEnabled }: { step: VerifiedStep; onEnabled: () => 
     }
   }
 
-  if (codes !== null) return <RecoveryCodes codes={codes} onDone={step.close} />
+  if (codes !== null) return <RecoveryCodesView codes={codes} doneLabel={t('settings.security.twoFactor.done')} onDone={step.close} />
   if (uri === null) return error !== null ? <Notice tone="danger">{error}</Notice> : <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.starting')}</p>
 
   return (
@@ -555,6 +539,6 @@ function NewCodesStep({ step }: { step: VerifiedStep }) {
       })
   })
 
-  if (codes !== null) return <RecoveryCodes codes={codes} onDone={step.close} />
+  if (codes !== null) return <RecoveryCodesView codes={codes} doneLabel={t('settings.security.twoFactor.done')} onDone={step.close} />
   return error !== null ? <Notice tone="danger">{error}</Notice> : <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.makingCodes')}</p>
 }

@@ -353,7 +353,6 @@
   "settings.security.twoFactor.turnOff": "关闭",
   "settings.security.twoFactor.turnOnTitle": "开启两步验证",
   "settings.security.twoFactor.turnOffTitle": "关闭两步验证",
-  "settings.security.twoFactor.codesSaveNow": "请立即保存。它们不会再次显示。",
   "settings.security.twoFactor.done": "完成",
   "settings.security.twoFactor.startFailed": "无法开始。请重试。",
   "settings.security.twoFactor.codeRejected": "验证码无效。",

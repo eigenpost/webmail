@@ -273,7 +273,6 @@
   "settings.security.twoFactor.turnOff": "Отключить",
   "settings.security.twoFactor.turnOnTitle": "Включить двухфакторную аутентификацию",
   "settings.security.twoFactor.turnOffTitle": "Отключить двухфакторную аутентификацию",
-  "settings.security.twoFactor.codesSaveNow": "Сохраните их сейчас. Больше они не будут показаны.",
   "settings.security.twoFactor.done": "Готово",
   "settings.security.twoFactor.startFailed": "Не удалось начать. Попробуйте ещё раз.",
   "settings.security.twoFactor.codeRejected": "Код не принят.",

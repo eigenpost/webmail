@@ -407,7 +407,6 @@
   "settings.security.twoFactor.turnOff": "Desactivar",
   "settings.security.twoFactor.turnOnTitle": "Activar la verificación en dos pasos",
   "settings.security.twoFactor.turnOffTitle": "Desactivar la verificación en dos pasos",
-  "settings.security.twoFactor.codesSaveNow": "Guárdalos ahora. No se volverán a mostrar.",
   "settings.security.twoFactor.done": "Listo",
   "settings.security.twoFactor.startFailed": "No se pudo iniciar. Inténtalo de nuevo.",
   "settings.security.twoFactor.codeRejected": "No se aceptó ese código.",

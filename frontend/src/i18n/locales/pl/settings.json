@@ -392,7 +392,6 @@
   "settings.security.twoFactor.turnOff": "Wyłącz",
   "settings.security.twoFactor.turnOnTitle": "Włącz uwierzytelnianie dwuskładnikowe",
   "settings.security.twoFactor.turnOffTitle": "Wyłącz uwierzytelnianie dwuskładnikowe",
-  "settings.security.twoFactor.codesSaveNow": "Zapisz je teraz. Nie zostaną pokazane ponownie.",
   "settings.security.twoFactor.done": "Gotowe",
   "settings.security.twoFactor.startFailed": "Nie udało się rozpocząć. Spróbuj ponownie.",
   "settings.security.twoFactor.codeRejected": "Kod nie został zaakceptowany.",

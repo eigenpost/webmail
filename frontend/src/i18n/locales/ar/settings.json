@@ -367,7 +367,6 @@
   "settings.security.twoFactor.turnOff": "إيقاف",
   "settings.security.twoFactor.turnOnTitle": "تفعيل المصادقة الثنائية",
   "settings.security.twoFactor.turnOffTitle": "إيقاف المصادقة الثنائية",
-  "settings.security.twoFactor.codesSaveNow": "احفظها الآن. لن تُعرض مرة أخرى.",
   "settings.security.twoFactor.done": "تم",
   "settings.security.twoFactor.startFailed": "تعذّر البدء. أعد المحاولة.",
   "settings.security.twoFactor.codeRejected": "لم يتم قبول هذا الرمز.",
