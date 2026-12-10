@@ -615,6 +615,7 @@
   "admin.settings.systemEmails.lead": "Сброс паролей, приглашения, коды для входа и уведомления о безопасности.",
   "admin.settings.systemEmails.sendFrom": "Отправлять с",
   "admin.settings.systemEmails.anotherServer": "Другой почтовый сервер…",
+  "admin.settings.systemEmails.saveFirst": "Сначала сохраните",
   "admin.settings.systemEmails.newMailbox": "Новый системный ящик…",
   "admin.settings.systemEmails.mailboxesFailed": "Не удалось загрузить системные ящики",
   "admin.settings.systemEmails.name": "Отображаемое имя",

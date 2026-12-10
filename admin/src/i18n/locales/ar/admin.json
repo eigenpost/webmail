@@ -645,6 +645,7 @@
   "admin.settings.systemEmails.lead": "إعادة تعيين كلمات المرور والدعوات ورموز تسجيل الدخول وإشعارات الأمان.",
   "admin.settings.systemEmails.sendFrom": "الإرسال من",
   "admin.settings.systemEmails.anotherServer": "خادم بريد آخر…",
+  "admin.settings.systemEmails.saveFirst": "احفظ أولًا",
   "admin.settings.systemEmails.newMailbox": "صندوق بريد نظام جديد…",
   "admin.settings.systemEmails.mailboxesFailed": "تعذّر تحميل صناديق بريد النظام",
   "admin.settings.systemEmails.name": "الاسم المعروض",
