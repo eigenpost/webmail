@@ -2,7 +2,8 @@
  * Add a device: an app password for the phone or computer at hand, named from the browser. An
  * iPhone, iPad or Mac gets it inside a profile the mail server signs, by Install on the device itself
  * or a QR code anywhere else; the link works for a few minutes. Android has no profiles, so it gets the
- * password once to copy, and the DAVx5 link where the calendar offers one.
+ * password once to copy, and the DAVx5 link where the calendar offers one. On a computer the person says
+ * which device they're setting up, since the computer itself is neither.
  */
 import { useContext, useEffect, useId, useState } from 'react'
 import { DownloadIcon } from 'lucide-react'
@@ -11,6 +12,7 @@ import { Button, buttonVariants } from '@eigenpost/ui/components/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
 import { StatusBadge } from '@eigenpost/ui/components/status-badge'
 import { AppPasswordSteps, CreatedView, MakeOnce } from '@/components/app-password-steps'
+import { Segmented } from '@/components/calendar/segmented'
 import { QrCode } from '@/components/qr-code'
 import { CalendarContext } from '@/context/calendar-context'
 import { useOpenPhoneLink } from '@/hooks/use-phone-link'
@@ -60,6 +62,8 @@ interface AddDeviceDialogProps {
 export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, onCreated }: AddDeviceDialogProps) {
   const t = useT()
   const [kind] = useState(deviceKind)
+  // The device being set up: this one, or on a computer the one chosen there.
+  const [target, setTarget] = useState<DeviceKind>(() => (kind === 'computer' ? 'iphone' : kind))
   // What was made stays on screen until Done: a stray click beside it would lose it.
   const [made, setMade] = useState(false)
   // Bumped by Make a new one: the steps start over, as a grant works only once.
@@ -88,9 +92,24 @@ export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, o
         <DialogHeader>
           <DialogTitle>{t('settings.devices.add')}</DialogTitle>
         </DialogHeader>
-        <AppPasswordSteps key={round} initialName={name ?? freeName(deviceName(kind), taken)} scope={scope} taken={taken} close={close}>
+        {kind === 'computer' && !made && (
+          <Segmented
+            label={t('settings.devices.device')}
+            value={target === 'iphone' ? 'apple' : 'android'}
+            items={[
+              { value: 'apple', label: t('settings.devices.forApple') },
+              { value: 'android', label: 'Android' },
+            ]}
+            onChange={(next) => {
+              setTarget(next === 'apple' ? 'iphone' : 'android-phone')
+              setName(null)
+              setRound((value) => value + 1)
+            }}
+          />
+        )}
+        <AppPasswordSteps key={round} initialName={name ?? freeName(deviceName(target), taken)} scope={scope} taken={taken} close={close}>
           {({ step, name: chosen, scope: fixedScope, refuseName }) =>
-            isApple(kind) || kind === 'computer' ? (
+            isApple(target) ? (
               <MakeOnce
                 step={step}
                 make={(grant) =>
@@ -133,7 +152,8 @@ export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, o
               >
                 {(created) => (
                   <CreatedView created={created} onDone={step.close}>
-                    {created.scope !== 'mail' && <Davx5Button accountId={accountId} />}
+                    {/* The DAVx5 link opens only on the phone itself. */}
+                    {created.scope !== 'mail' && kind !== 'computer' && <Davx5Button accountId={accountId} />}
                   </CreatedView>
                 )}
               </MakeOnce>
