@@ -255,8 +255,12 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 	mux.Handle(api.HandoffBeginRoute, d.requireUser(api.NewHandoffBeginHandler(handoff)))
 	mux.Handle(api.HandoffRedeemRoute, api.NewHandoffRedeemHandler(handoff))
 	var adminHosts func(ctx context.Context, hosts []string) error
+	var systemMailboxes *api.BundledSystemMail
 	if mox := d.bundled.server(); mox != nil {
 		adminHosts = mox.SetAdminHosts
+		if b, ok := d.cfg.Bundled(); ok {
+			systemMailboxes = &api.BundledSystemMail{Server: mox, SMTP: b.SMTP}
+		}
 	}
 	settingsHandler := d.requireUser(api.NewSettingsAdminHandlers(api.SettingsAdmin{
 		Auth: d.service, Settings: d.settings, Activity: d.activity, Test: testServer(d.logger),
@@ -264,6 +268,7 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 		Discover: discoverServer(d.resolver), LookupHost: lookupHost, PublicAddresses: d.publicAddresses.Get,
 		MailTest: d.service, SenderFor: trialSender(d.cfg, d.dialFor, d.brandFor, d.logger),
 		Users: d.service, Bundled: bundledDomains(d.cfg, d.resolver), Access: &d.access,
+		SystemMailboxes: systemMailboxes,
 	}))
 	for _, pattern := range api.SettingsAdminRoutes {
 		mux.Handle(pattern, settingsHandler)

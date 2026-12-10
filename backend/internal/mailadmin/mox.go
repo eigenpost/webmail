@@ -271,14 +271,21 @@ func (m *Mox) Accounts(ctx context.Context) (all, disabled []string, err error) 
 
 // Account returns one account, or ErrNotFound.
 func (m *Mox) Account(ctx context.Context, name string) (MoxAccount, error) {
+	a, _, err := m.account(ctx, name)
+	return a, err
+}
+
+// account is Account, and whether mox said if the account is a system
+// mailbox: an upstream mox has no such field, so its silence tells it apart.
+func (m *Mox) account(ctx context.Context, name string) (MoxAccount, bool, error) {
 	var answer [2]json.RawMessage
 	if err := m.call(ctx, "Account", []any{name}, &answer); err != nil {
-		return MoxAccount{}, err
+		return MoxAccount{}, false, err
 	}
 	var account struct {
 		Domain                       string
 		LoginDisabled                string
-		System                       bool
+		System                       *bool
 		FullName                     string
 		Destinations                 map[string]json.RawMessage
 		QuotaMessageSize             int64
@@ -290,11 +297,11 @@ func (m *Mox) Account(ctx context.Context, name string) (MoxAccount, error) {
 		KeepRetiredMessagePeriod     time.Duration
 	}
 	if err := decodeNullable(answer[0], &account); err != nil {
-		return MoxAccount{}, err
+		return MoxAccount{}, false, err
 	}
 	var used int64
 	if err := decodeNullable(answer[1], &used); err != nil {
-		return MoxAccount{}, err
+		return MoxAccount{}, false, err
 	}
 	addresses := make([]string, 0, len(account.Destinations))
 	for address := range account.Destinations {
@@ -306,7 +313,7 @@ func (m *Mox) Account(ctx context.Context, name string) (MoxAccount, error) {
 		threshold = account.JunkFilter.Threshold
 	}
 	return MoxAccount{
-		Name: name, Domain: account.Domain, Addresses: addresses, LoginDisabled: account.LoginDisabled, System: account.System,
+		Name: name, Domain: account.Domain, Addresses: addresses, LoginDisabled: account.LoginDisabled, System: account.System != nil && *account.System,
 		FullName: account.FullName, StorageUsed: used,
 		RejectsMailbox: account.RejectsMailbox, KeepRejects: account.KeepRejects, JunkThreshold: threshold,
 		KeepRetiredMessages: max(account.KeepRetiredMessagePeriod, 0),
@@ -316,7 +323,7 @@ func (m *Mox) Account(ctx context.Context, name string) (MoxAccount, error) {
 			Send:          max(account.MaxOutgoingMessagesPerDay, 0),
 			NewRecipients: max(account.MaxFirstTimeRecipientsPerDay, 0),
 		},
-	}, nil
+	}, account.System != nil, nil
 }
 
 // AccountAdd creates an account whose first address is address, with no

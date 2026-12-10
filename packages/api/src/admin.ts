@@ -654,6 +654,14 @@ export async function testSystemMail(update: SystemMailTest, baseUrl: string = D
   await call('/settings/systemMail/test', json('POST', update), baseUrl)
 }
 
+/** GET /api/v1/admin/settings/systemMail/mailboxes: the bundled server's system mailboxes, sorted; `404
+ * not_supported` without one. */
+export async function listSystemMailboxes(baseUrl: string = DEFAULT_BASE_URL): Promise<string[]> {
+  const response = await call('/settings/systemMail/mailboxes', { method: 'GET' }, baseUrl)
+  const answer = (await response.json()) as { mailboxes: string[] }
+  return answer.mailboxes
+}
+
 /** POST /api/v1/admin/settings/mailServers/find: a domain's servers, found as setup finds them; `404 not_found`
  * when nothing is found, `422 mail_server_unreachable` with `which` when one doesn't answer. */
 export async function findMailServer(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<MailServer> {

@@ -1,8 +1,8 @@
 /**
- * The pieces the sender card shares between Eigenpost's own sender and the invitation sender: a saved
- * password replaced but never shown, Send test with its answer, and the invitation sender's group.
+ * The pieces System emails shares between its sender and the invitation sender: a saved password replaced
+ * but never shown, and Send test with its answer.
  */
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { ApiError, testSystemMail } from '@eigenpost/api'
 import type { SystemMailTest } from '@eigenpost/api/types'
 import { Button } from '@eigenpost/ui/components/button'
@@ -10,17 +10,15 @@ import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
 import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
-import { Segmented, StatusBadge } from '@/sections/admin-shared'
 import { useAdministratorAddress } from '@/setup/setup-address'
 import { adminErrorText } from '@/use-admin'
 import { useT, type TranslationKey } from '@/i18n'
-import type { InvitationsDraft } from '@/sections/settings-sender-draft'
 
 const STAGE_TEXT = {
-  connect: 'admin.settings.systemMail.stage.connect',
-  tls: 'admin.settings.systemMail.stage.tls',
-  auth: 'admin.settings.systemMail.stage.auth',
-  send: 'admin.settings.systemMail.stage.send',
+  connect: 'admin.settings.systemEmails.stage.connect',
+  tls: 'admin.settings.systemEmails.stage.tls',
+  auth: 'admin.settings.systemEmails.stage.auth',
+  send: 'admin.settings.systemEmails.stage.send',
 } as const satisfies Record<string, TranslationKey>
 
 /** What a test of a sender answered, for the form values it was sent with. */
@@ -105,7 +103,7 @@ export function SenderCredentials({
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="flex min-w-0 flex-col gap-1.5">
-        <Label htmlFor={`${id}-username`}>{t('auth.credentials.username')}</Label>
+        <Label htmlFor={`${id}-username`}>{t('admin.settings.systemEmails.userName')}</Label>
         <Input
           id={`${id}-username`}
           dir="ltr"
@@ -155,103 +153,5 @@ export function SenderCredentials({
         )}
       </div>
     </div>
-  )
-}
-
-/**
- * The invitation sender, on the same server as the sender above. Without the sender above it can't be
- * set, so it shows disabled with that reason.
- */
-export function InvitationsGroup({
-  id,
-  draft,
-  onChange,
-  passwordSet,
-  heldBy,
-  testBody,
-  testReason,
-  busy,
-}: {
-  /** The prefix of the group's ids: `-from`, `-username` and `-password` follow it. */
-  id: string
-  draft: InvitationsDraft
-  onChange: (draft: InvitationsDraft) => void
-  passwordSet: boolean
-  /** Why the group can't be used now: the sender above has no From. */
-  heldBy: string | undefined
-  testBody: SystemMailTest
-  /** Why Send test can't run now, when the group itself can be used. */
-  testReason: string | undefined
-  busy: boolean
-}) {
-  const t = useT()
-  const headingId = useId()
-  const disabled = busy || heldBy !== undefined
-  const off = draft.from.trim() === ''
-  const set = (part: Partial<InvitationsDraft>) => onChange({ ...draft, ...part })
-
-  return (
-    <fieldset
-      aria-labelledby={headingId}
-      aria-describedby={heldBy === undefined ? undefined : `${id}-held`}
-      disabled={disabled}
-      className="flex min-w-0 flex-col gap-4 border-t pt-6"
-    >
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h3 id={headingId} className="text-sm font-semibold">
-            {t('admin.settings.systemMail.invitations.title')}
-          </h3>
-          {off && <StatusBadge tone="neutral">{t('admin.settings.systemMail.invitations.off')}</StatusBadge>}
-        </div>
-        {heldBy !== undefined && (
-          <p id={`${id}-held`} className="text-sm text-muted-foreground">
-            {heldBy}
-          </p>
-        )}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-from`}>{t('admin.settings.systemMail.from')}</Label>
-        <Input
-          id={`${id}-from`}
-          dir="ltr"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="Invitations <invites@example.com>"
-          value={draft.from}
-          disabled={disabled}
-          onChange={(event) => set({ from: event.target.value })}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <span id={`${id}-signin`} className="text-sm font-medium">
-          {t('admin.settings.systemMail.signIn')}
-        </span>
-        <Segmented
-          labelledBy={`${id}-signin`}
-          value={draft.mode}
-          disabled={disabled}
-          options={[
-            { value: 'password', label: t('admin.settings.systemMail.withPassword') },
-            { value: 'none', label: t('admin.settings.systemMail.noSignIn') },
-          ]}
-          onChange={(mode) => set({ mode })}
-        />
-      </div>
-      {draft.mode === 'password' && (
-        <SenderCredentials
-          id={id}
-          username={draft.username}
-          onUsername={(username) => set({ username })}
-          password={draft.password}
-          onPassword={(password) => set({ password })}
-          passwordSet={passwordSet}
-          replacing={draft.replacing}
-          onReplacing={(replacing) => set({ replacing })}
-          disabled={disabled}
-        />
-      )}
-      <SenderTest body={testBody} reason={heldBy === undefined ? testReason : undefined} />
-    </fieldset>
   )
 }

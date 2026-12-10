@@ -43,6 +43,7 @@ describe('Admin shell: the sidebar', () => {
       'Sign-in providers',
       'Assistants',
       'Mail',
+      'System emails',
       'Admin app',
       'Keys',
     ])

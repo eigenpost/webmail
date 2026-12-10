@@ -1703,9 +1703,15 @@ export interface WebmailSetting {
   url: string
 }
 
-/** The sender of Eigenpost's own mail; its password is never answered. */
+/**
+ * The sender of Eigenpost's own mail (System emails); its password is never answered. `mailbox` is the
+ * bundled server's system mailbox it sends from, `""` for another mail server; `name` is the display name
+ * in `address`, `""` without one.
+ */
 export interface SystemMailSetting {
   address: string
+  name: string
+  mailbox: string
   smtp: ServerEndpoint
   username: string
   passwordSet: boolean
@@ -1713,23 +1719,34 @@ export interface SystemMailSetting {
 }
 
 /**
- * The sender of invitation mail, on `systemMail`'s server; `address: ""` is off, and invitations then come
- * from `systemMail`'s own address.
+ * The sender of invitation mail; `address: ""` is off, and invitations then come from `systemMail`'s own
+ * address. `mailbox` is its system mailbox when `systemMail` sends from one, `""` for the same sender.
  */
 export interface InvitationMailSetting {
   address: string
+  mailbox: string
   username: string
   passwordSet: boolean
 }
 
-/** `PUT settings/systemMail`: `password` and `invitations.password` left out keep the stored ones. */
-export interface SystemMailUpdate {
+/** `PUT settings/systemMail` from a system mailbox: Eigenpost fills in the rest. */
+export interface SystemMailMailboxUpdate {
+  mailbox: string
+  name: string
+  /** `""` sends invitations from `mailbox`. */
+  invitations: { mailbox: string }
+}
+
+/** `PUT settings/systemMail` to another mail server: `password` and `invitations.password` left out keep the stored ones. */
+export interface SystemMailServerUpdate {
   address: string
   smtp: ServerEndpoint
   username: string
   password?: string
   invitations: InvitationMailUpdate
 }
+
+export type SystemMailUpdate = SystemMailMailboxUpdate | SystemMailServerUpdate
 
 export interface InvitationMailUpdate {
   address: string
@@ -1741,7 +1758,7 @@ export interface InvitationMailUpdate {
 export type SystemMailTestSender = 'system' | 'invitations'
 
 /** `POST settings/systemMail/test`: what is left out comes from the setting in force. */
-export type SystemMailTest = Partial<SystemMailUpdate> & { which?: SystemMailTestSender }
+export type SystemMailTest = (SystemMailMailboxUpdate | Partial<SystemMailServerUpdate>) & { which?: SystemMailTestSender }
 
 /** Where a test of Eigenpost's sender stopped: reaching the server, TLS, signing in, or the message itself. */
 export type SystemMailTestStage = 'connect' | 'tls' | 'auth' | 'send'

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/mail"
 	"slices"
 	"strings"
 
@@ -59,7 +60,13 @@ type Webmail struct {
 // SystemMail is the sender of Eigenpost's own mail. Its password is never
 // shown, only whether one is set.
 type SystemMail struct {
-	Address     string   `json:"address"`
+	Address string `json:"address"`
+	// Name is the display name in Address, "" without one.
+	Name string `json:"name"`
+	// Mailbox is the system mailbox of the bundled server mail is sent
+	// from, "" when it goes out through another server. Only the admin
+	// routes, which can ask the bundled server, fill it in.
+	Mailbox     string   `json:"mailbox"`
 	SMTP        Endpoint `json:"smtp"`
 	Username    string   `json:"username"`
 	PasswordSet bool     `json:"passwordSet"`
@@ -71,15 +78,21 @@ type SystemMail struct {
 // InvitationMail is the sender of invitation mail. Its password is never
 // shown, only whether one is set.
 type InvitationMail struct {
-	Address     string `json:"address"`
+	Address string `json:"address"`
+	// Mailbox is as SystemMail's, for the invitation sender.
+	Mailbox     string `json:"mailbox"`
 	Username    string `json:"username"`
 	PasswordSet bool   `json:"passwordSet"`
 }
 
 // systemMailPut is what PUT takes: the value, and the passwords when they
-// change. passwordSet is ignored, so the value read can be sent back.
+// change. passwordSet, name and mailbox are ignored, so the value read can be
+// sent back: a sender on a system mailbox of the bundled server is made into
+// this shape before it reaches the store.
 type systemMailPut struct {
 	Address     string            `json:"address"`
+	Name        *string           `json:"name"`
+	Mailbox     *string           `json:"mailbox"`
 	SMTP        Endpoint          `json:"smtp"`
 	Username    string            `json:"username"`
 	Password    *string           `json:"password"`
@@ -90,9 +103,20 @@ type systemMailPut struct {
 // invitationMailPut is the invitation sender as PUT takes it.
 type invitationMailPut struct {
 	Address     string  `json:"address"`
+	Mailbox     *string `json:"mailbox"`
 	Username    string  `json:"username"`
 	Password    *string `json:"password"`
 	PasswordSet *bool   `json:"passwordSet"`
+}
+
+// DisplayName is the name in address, "" without one or for an address
+// that doesn't parse.
+func DisplayName(address string) string {
+	a, err := mail.ParseAddress(address)
+	if err != nil {
+		return ""
+	}
+	return a.Name
 }
 
 // check is the sender v names, as config holds it.
