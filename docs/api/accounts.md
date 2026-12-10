@@ -477,8 +477,10 @@ it outside Eigenpost: authenticator apps and passkeys, several of each, and reco
   `navigator.credentials.create`); then `POST /api/v1/auth/factors/passkey/finish` with `{"enrollToken",
   "credential", "name"}` → `201 {"factor": {…}, "recoveryCodes": null}`: a passkey makes no codes; `422
   invalid_credential`.
-- `POST /api/v1/auth/factors/email` with `{"grant"}` → `200 {"enrollToken", "address": "a***@example.org"}`: a code
-  went to the confirmed recovery address; then `POST /api/v1/auth/factors/email/finish` with `{"enrollToken",
+- `POST /api/v1/auth/factors/email` with `{"grant", "address"?}` → `200 {"enrollToken", "address": "a***@example.org"}`: a code
+  went to the confirmed recovery address, or, for a person without one, to `address` (`422 invalid_address` when it
+  is missing, malformed or one of the person's own mailboxes); finishing then also makes `address` the confirmed
+  recovery address, the code proving it as the confirmation link would. Then `POST /api/v1/auth/factors/email/finish` with `{"enrollToken",
   "code"}` → `201 {"factor": {…}, "recoveryCodes": null}`; `422 invalid_code`; `409 no_recovery_address`; `409
   exists` when the person has it already. One per person.
 - `DELETE /api/v1/auth/factors/{id}` with `{"grant"}` → `204`; `409 last_factor` when the domain requires one.
@@ -528,8 +530,8 @@ first attempt asked for it.
   else holding that mailbox in Eigenpost is signed out of it.
 - `422 two_factor_required`: ask for a code. The link stays valid. The code is an authenticator or recovery code,
   never an emailed one: the link came to that same inbox.
-- `409 reset_needs_administrator`: on the bundled server, the person's only factor is the email code; an
-  administrator resets it.
+- `409 reset_needs_administrator`: on the bundled server, no factor of the person's can be proven with a code (only
+  the email code, or passkeys and no recovery codes left); an administrator resets it.
 - `422 invalid_code` or `422 password_rejected`. The link stays valid.
 - `410 link_invalid`: expired, used, superseded or unknown, all alike.
 - `409 reset_unavailable`: on a server other than the bundled one, the stored password is out of date, or the
