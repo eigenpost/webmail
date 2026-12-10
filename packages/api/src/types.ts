@@ -325,6 +325,7 @@ export type ApiErrorCode =
   | 'link_invalid'
   | 'two_factor_required'
   | 'reset_unavailable'
+  | 'reset_needs_administrator'
   | 'invalid_address'
   | 'address_taken'
   | 'domain_not_allowed'
@@ -611,10 +612,12 @@ export type LoginResult =
       factors?: SecondFactorKind[]
       /** The WebAuthn request options when one of the factors is a passkey, else `null`. */
       passkey?: PasskeyRequestOptions | null
+      /** The masked recovery address when an emailed code is offered, else `null`. */
+      emailHint?: string | null
     }
 
 /** A way to pass the second step of sign-in. */
-export type SecondFactorKind = 'totp' | 'passkey' | 'recovery'
+export type SecondFactorKind = 'totp' | 'passkey' | 'email' | 'recovery'
 
 /** WebAuthn request options as the mail server sends them, for `navigator.credentials.get`. */
 export interface PasskeyRequestOptions {
@@ -636,7 +639,7 @@ export interface PasskeySignInStart {
 }
 
 /** A factor kept by the bundled mail server. */
-export type FactorType = 'totp' | 'passkey'
+export type FactorType = 'totp' | 'passkey' | 'email'
 
 /** One of a mailbox's second factors, as the person and an administrator see it. */
 export interface Factor {
@@ -667,6 +670,12 @@ export interface TotpFactorStart {
 export interface PasskeyFactorStart {
   enrollToken: string
   options: PasskeyCreationOptions
+}
+
+/** `POST /api/v1/auth/factors/email`: a code went to the confirmed recovery address, shown masked. */
+export interface EmailFactorStart {
+  enrollToken: string
+  address: string
 }
 
 /** A factor just added; `recoveryCodes` only with the first one, shown once. */

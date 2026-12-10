@@ -21,6 +21,7 @@ import { useT, type TranslationKey } from '@/i18n'
 const TYPE_LABEL: Record<FactorType, TranslationKey> = {
   totp: 'admin.factors.type.totp',
   passkey: 'admin.factors.type.passkey',
+  email: 'admin.factors.type.email',
 }
 
 export function MailboxFactors({ address, onReset }: { address: string; onReset: () => void }) {

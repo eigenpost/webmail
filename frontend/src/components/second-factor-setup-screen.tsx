@@ -1,23 +1,26 @@
 /**
  * "Set up a second factor": the whole page after a password sign-in on a domain that requires one,
- * before any mail. Two choices, an authenticator app or a passkey (disabled where the browser has
- * none); the recovery codes once the first is added; then the mail. No grant is asked: the sign-in
- * just now is the proof. Sign out leaves without one.
+ * before any mail. Three choices, an authenticator app, a passkey (disabled where the browser has
+ * none) or an email code to the recovery address; the recovery codes once the first is added; then the
+ * mail. No grant is asked: the sign-in just now is the proof. Sign out leaves without one.
+ *
+ * Until a factor is set, only the factor routes answer, so the recovery address can't be read here: the
+ * email code starts without one, and asks where codes go when the server says there is none.
  */
 import { useState } from 'react'
-import { KeyRoundIcon, SmartphoneIcon } from 'lucide-react'
+import { KeyRoundIcon, MailIcon, SmartphoneIcon } from 'lucide-react'
 import type { AddedFactor } from '@eigenpost/api/types'
 import { AuthShell } from '@eigenpost/session/auth-shell'
 import { passkeysAvailable } from '@eigenpost/session/passkey'
 import { Button } from '@eigenpost/ui/components/button'
 import { Notice } from '@eigenpost/ui/components/notice'
 import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
-import { PasskeyEnroll, RecoveryCodesView, TotpEnroll } from '@/components/factor-enroll'
+import { EmailEnroll, PasskeyEnroll, RecoveryCodesView, TotpEnroll } from '@/components/factor-enroll'
 import { useSession } from '@/hooks/use-session'
-import { getSession, logout, setAccessToken, startPasskeyFactor, startTotpFactor } from '@/lib/api'
+import { getSession, logout, setAccessToken, startEmailFactor, startPasskeyFactor, startTotpFactor } from '@/lib/api'
 import { useT } from '@/i18n'
 
-type Stage = { kind: 'choose' } | { kind: 'totp' } | { kind: 'passkey' } | { kind: 'codes'; codes: string[] }
+type Stage = { kind: 'choose' } | { kind: 'totp' } | { kind: 'passkey' } | { kind: 'email' } | { kind: 'codes'; codes: string[] }
 
 export function SecondFactorSetupScreen() {
   const t = useT()
@@ -76,15 +79,20 @@ export function SecondFactorSetupScreen() {
               {t('auth.setup.passkey')}
             </Button>
           </UnavailableIf>
+          <Button type="button" variant="outline" className="h-auto w-full justify-start gap-3 py-3" onClick={() => setStage({ kind: 'email' })}>
+            <MailIcon />
+            {t('auth.setup.email')}
+          </Button>
         </div>
       )}
 
       {stage.kind === 'totp' && <TotpEnroll start={() => startTotpFactor(undefined)} onAdded={added} />}
       {stage.kind === 'passkey' && <PasskeyEnroll start={() => startPasskeyFactor(undefined)} onAdded={added} />}
+      {stage.kind === 'email' && <EmailEnroll start={(address) => startEmailFactor(undefined, address)} askAddress={false} onAdded={added} />}
       {stage.kind === 'codes' && <RecoveryCodesView codes={stage.codes} doneLabel={t('auth.setup.continue')} onDone={() => void finish()} />}
 
       <div className="mt-3 flex flex-col gap-1">
-        {(stage.kind === 'totp' || stage.kind === 'passkey') && (
+        {(stage.kind === 'totp' || stage.kind === 'passkey' || stage.kind === 'email') && (
           <Button type="button" variant="ghost" disabled={busy} onClick={() => setStage({ kind: 'choose' })}>
             {t('auth.setup.back')}
           </Button>

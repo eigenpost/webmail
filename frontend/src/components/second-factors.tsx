@@ -1,8 +1,9 @@
 /**
  * Settings → Security → Second factor, for a mailbox on the bundled server, which keeps the factors so
- * they guard every way in: its authenticator apps and passkeys (name, kind, added, last used), how many
- * recovery codes are left, and Add, Remove and New codes, each after verifying. Removing the last one
- * where the domain requires a factor is refused, and says so.
+ * they guard every way in: its authenticator apps, passkeys and email code (name, kind, added, last used),
+ * how many recovery codes are left, and Add, Remove and New codes, each after verifying. Removing the last
+ * one where the domain requires a factor is refused, and says so. An email code without a confirmed recovery
+ * address first asks where codes go.
  */
 import { useId, useState } from 'react'
 import type { AddedFactor, Factor, FactorList, FactorType } from '@eigenpost/api/types'
@@ -15,23 +16,52 @@ import { StatusBadge } from '@eigenpost/ui/components/status-badge'
 import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
-import { PasskeyEnroll, RecoveryCodesView, TotpEnroll } from '@/components/factor-enroll'
+import { EmailEnroll, PasskeyEnroll, RecoveryCodesView, TotpEnroll } from '@/components/factor-enroll'
 import { VerifyDialog, VerifySteps, type VerifiedStep } from '@/components/verify-dialog'
 import { useOfflineReason } from '@/context/connection-context'
 import { useClock } from '@/hooks/use-clock'
 import { useOnce } from '@/hooks/use-once'
-import { ApiError, removeFactor, renewFactorRecoveryCodes, startPasskeyFactor, startTotpFactor, type VerifyAction } from '@/lib/api'
+import {
+  ApiError,
+  removeFactor,
+  renewFactorRecoveryCodes,
+  startEmailFactor,
+  startPasskeyFactor,
+  startTotpFactor,
+  type VerifyAction,
+} from '@/lib/api'
 import { needsReverifying } from '@/lib/reverify'
 import { t as translate, useT, type TranslationKey } from '@/i18n'
 
 const TYPE_LABEL: Record<FactorType, TranslationKey> = {
   totp: 'settings.factors.type.totp',
   passkey: 'settings.factors.type.passkey',
+  email: 'settings.factors.type.email',
+}
+
+const ADD_LABEL: Record<FactorType, TranslationKey> = {
+  totp: 'settings.factors.addApp',
+  passkey: 'settings.factors.addPasskey',
+  email: 'settings.factors.addEmail',
+}
+
+/** The recovery address as Settings → Security loaded it: `current` null until it answers, `reason` when it can't. */
+export interface RecoveryAddressState {
+  current: { address: string | null; pending: string | null } | null
+  reason: string | null
 }
 
 type Dialogs = { kind: 'add'; type: FactorType } | { kind: 'remove'; factor: Factor } | { kind: 'codes' } | null
 
-export function SecondFactorsSection({ list, onChanged }: { list: FactorList; onChanged: () => void }) {
+export function SecondFactorsSection({
+  list,
+  recovery,
+  onChanged,
+}: {
+  list: FactorList
+  recovery: RecoveryAddressState
+  onChanged: () => void
+}) {
   const t = useT()
   const id = useId()
   const offlineReason = useOfflineReason()
@@ -39,6 +69,9 @@ export function SecondFactorsSection({ list, onChanged }: { list: FactorList; on
   // The one being removed stays named while its dialog animates closed.
   const [removing, setRemoving] = useState<Factor | null>(null)
   const passkeyReason = passkeysAvailable() ? offlineReason : t('auth.passkey.unsupported')
+  // One email code per person; it needs outgoing mail, as the recovery address does.
+  const emailReason =
+    offlineReason ?? (list.factors.some((factor) => factor.type === 'email') ? t('settings.factors.emailAdded') : (recovery.reason ?? undefined))
   // The mail server refuses to remove the only factor where one is required; say so before asking for a code.
   const lastRequired = list.required && list.factors.length === 1 ? t('settings.factors.lastFactor') : undefined
   // With none yet, adding the first one is turning the second factor on.
@@ -97,11 +130,24 @@ export function SecondFactorsSection({ list, onChanged }: { list: FactorList; on
             {t('settings.factors.addPasskey')}
           </Button>
         </UnavailableIf>
+        <UnavailableIf reason={emailReason}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="pointer-coarse:h-11"
+            disabled={recovery.current === null && recovery.reason === null}
+            onClick={() => setDialog({ kind: 'add', type: 'email' })}
+          >
+            {t('settings.factors.addEmail')}
+          </Button>
+        </UnavailableIf>
       </div>
 
       <AddFactorDialog
         type={dialog?.kind === 'add' ? dialog.type : null}
         action={addAction}
+        askAddress={recovery.current?.address === null}
         onAdded={onChanged}
         onClose={() => setDialog(null)}
       />
@@ -162,15 +208,18 @@ function FactorRow({ factor, removeReason, onRemove }: { factor: Factor; removeR
   )
 }
 
-/** Add: verifying, then the app's QR code or the browser's passkey, then the recovery codes when it is the first. */
+/** Add: verifying, then the app's QR code, the browser's passkey or the emailed code, then the recovery codes when it is the first. */
 function AddFactorDialog({
   type,
   action,
+  askAddress,
   onAdded,
   onClose,
 }: {
   type: FactorType | null
   action: VerifyAction
+  /** No confirmed recovery address: an email code asks where codes go first. */
+  askAddress: boolean
   onAdded: () => void
   onClose: () => void
 }) {
@@ -208,11 +257,7 @@ function AddFactorDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {codes !== null
-              ? t('settings.factors.recoveryCodes')
-              : shownType === 'totp'
-                ? t('settings.factors.addApp')
-                : t('settings.factors.addPasskey')}
+            {codes !== null ? t('settings.factors.recoveryCodes') : t(ADD_LABEL[shownType])}
           </DialogTitle>
         </DialogHeader>
         {codes !== null ? (
@@ -222,8 +267,15 @@ function AddFactorDialog({
             {(step) =>
               shownType === 'totp' ? (
                 <TotpEnroll start={() => startTotpFactor(step.grant)} onAdded={added} onRefused={(err) => needsReverifying(err, step)} />
-              ) : (
+              ) : shownType === 'passkey' ? (
                 <PasskeyEnroll start={() => startPasskeyFactor(step.grant)} onAdded={added} onRefused={(err) => needsReverifying(err, step)} />
+              ) : (
+                <EmailEnroll
+                  start={(address) => startEmailFactor(step.grant, address)}
+                  askAddress={askAddress}
+                  onAdded={added}
+                  onRefused={(err) => needsReverifying(err, step)}
+                />
               )
             }
           </VerifySteps>
