@@ -51,6 +51,10 @@ the bundled server.
 Passwords keep working for mail apps. To go back, restore the previous images and files; moved accounts then ask
 for their password once.
 
+Once upgraded, open a domain in the admin app, then System addresses, and choose **Set up on all domains**. It gives
+every domain its `postmaster@`, `abuse@` and `noreply@`; nothing already there changes. New domains get them by
+themselves.
+
 ## From Imapio
 
 The first release named Eigenpost reads only the new names, so an install from before the rename changes
