@@ -110,7 +110,10 @@ Senders whose remote images always load. Add one with **Always from** in a messa
 
 - **Password**: when it was last changed, and **Change**.
 - **Recovery address**: **Add** or **Change**, confirmed by a link.
-- **Two-factor authentication**: **Turn on**, **Turn off**, **New recovery codes**.
+- **Second factor**, where Eigenpost runs the mail server: authenticator apps, passkeys, an email code and recovery
+  codes. Elsewhere **Two-factor authentication**: **Turn on**, **Turn off**, **New recovery codes**.
+- **App passwords**: **Add a device**, **Create** and **Remove**, one per phone, computer or mail app.
+- **Signed in**: where your account is signed in, with **Sign out** for each.
 
 Changes here ask you to confirm it's you first. See [Accounts and signing in](accounts.md).
 

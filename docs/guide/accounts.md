@@ -21,12 +21,12 @@ instead of a password field.
 You're back in Eigenpost, signed in. There's no Eigenpost password to remember: your provider handles your password and
 its second step, and filters and auto-reply are managed there too.
 
-### With two-factor authentication
+### With a second factor
 
-After your password, the **Two-factor verification** page asks for a code.
+After your password, Eigenpost asks for your second factor: a code from your authenticator app, your passkey or an
+emailed code, whichever you have set up. A recovery code works in place of any of them.
 
-1. Enter the code from your authenticator app, or one of your recovery codes.
-2. Select **Verify**.
+If your domain requires a second factor and you have none, you set one up then.
 
 **Start over** goes back to the sign-in page.
 
@@ -61,6 +61,19 @@ A second address, outside this mailbox, for password resets and security notices
 
 Until you open it, Security shows **Waiting for confirmation**.
 
+## Second factor
+
+Where Eigenpost runs the mail server, **Settings** → **Security** → **Second factor** holds as many as you like:
+
+- **Add authenticator app**: scan the QR code with the app, then enter its code.
+- **Add passkey**: your phone, computer or security key confirms it's you.
+- **Add email code**: a code sent to your [recovery address](#recovery-address).
+
+An authenticator app comes with recovery codes: save them when they show, as they won't be shown again. **New codes**
+replaces them all. **Remove** takes a factor away, except the last one where your domain requires one.
+
+Mailboxes on another mail server have **Two-factor authentication** there instead.
+
 ## Two-factor authentication
 
 ### Turn it on
@@ -81,6 +94,35 @@ select **New recovery codes**.
 Select **Turn off** and confirm it's you.
 
 If you lose both your authenticator and your recovery codes, ask your provider's administrator.
+
+## Phones, computers and mail apps
+
+Where Eigenpost runs the mail server, each phone, computer or mail app gets its own password. Removing one signs out
+that device alone.
+
+### Add a device
+
+1. Go to **Settings** → **Security** → **App passwords** and select **Add a device**.
+2. Confirm it's you when asked, and choose the device. An iPhone, iPad or Mac can also have a name for its inbox,
+   and mail alone or mail and calendar.
+3. Finish on the device:
+   - **iPhone or iPad**: scan the code with its camera, or select **Install** on the device itself. Then open
+     Settings there and tap **Profile Downloaded**.
+   - **Mac**: select **Install** (or **Download** elsewhere), then open **System Settings → Profiles**.
+   - **Android**: enter the user name, password and servers shown in your mail app. They won't be shown again.
+   - **Outlook**: add your email address there, then paste the password. Outlook can't sync calendars.
+
+The link for an iPhone, iPad or Mac works for a few minutes; **Make a new one** replaces it.
+
+### Create an app password yourself
+
+Select **Create**, name it, and choose what it works with: **Mail**, **Calendar** or **Mail and calendar**. Copy the
+password: it is shown once.
+
+## Where you're signed in
+
+**Settings** → **Security** → **Signed in** lists every browser signed in to your account and when it was last
+active. **Sign out** ends one; **Sign out everywhere else** ends all but this one.
 
 ## Add another account
 

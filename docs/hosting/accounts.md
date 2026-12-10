@@ -77,7 +77,8 @@ inbox and not in spam.
 An invitation names a new mailbox and the person's current email, where it is sent. The mailbox is
 created when they open the link and choose a password, and that email becomes its recovery address.
 It needs "Forgot password?" above and, except on the bundled mail server, a key that can create mailboxes
-and nothing else. The invitation comes from `systemMail.invitations` when it is set
+and nothing else. The invitation comes from the domain's own `noreply@` when it has one
+([System addresses](#system-addresses)), else from `systemMail.invitations` when it is set
 ([Configuration](configuration.md#systemmail)), else from the system mailbox.
 
 ### Preparing Stalwart
@@ -155,6 +156,38 @@ and restart. Without the admin app, mox's own commands in its container do the s
 send keys too.
 
 This needs the Eigenpost build of mox; another mail server shows the switch disabled.
+
+## System addresses
+
+On the bundled mail server every domain has three addresses of its own, on its **System addresses** page in the admin
+app and not among its mailboxes:
+
+| Address | What it is for |
+|---|---|
+| `postmaster@` | Other mail servers' administrators write here about mail problems. |
+| `abuse@` | Reports of spam or misuse. |
+| `noreply@` | Eigenpost's mail about the domain's mailboxes is sent from it: invitations, password links, codes and security notices. |
+
+`postmaster@` and `abuse@` deliver to the mailboxes you choose with **Edit…**, at first the administrator who added
+the domain. Deleting a mailbox they deliver to hands them to the administrator who deletes it. Mail from a domain's own
+`noreply@` carries its name and passes its own SPF, DKIM and DMARC. When it can't send, the page says why and the
+System emails sender sends instead.
+
+New domains get all three. For the ones you already have, select **Set up on all domains** once; a mailbox that
+already uses one of the addresses keeps it.
+
+## Second factors and app passwords
+
+The bundled mail server keeps its mailboxes' second factors, so they guard the webmail and mail apps alike. On a
+domain's **Access** page, **Require a second factor…** makes every mailbox of the domain set one up at its next
+sign-in, and mail apps then need an app password: those using the main password stop working at once. A domain added
+now starts out requiring one.
+
+People add both in Settings → Security ([the user's guide](../guide/accounts.md#second-factor)). On a mailbox's page
+in the admin app you can remove an app password, which signs that device out, or use **Reset second factor…** for
+someone locked out.
+
+This needs the Eigenpost build of mox.
 
 ## A webmail address per domain
 
