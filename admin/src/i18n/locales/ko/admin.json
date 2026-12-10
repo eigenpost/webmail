@@ -1264,6 +1264,7 @@
   "admin.factors.title": "2단계 인증",
   "admin.factors.type.totp": "인증 앱",
   "admin.factors.type.passkey": "패스키",
+  "admin.factors.type.email": "이메일 코드",
   "admin.factors.added": "{{date}} 추가",
   "admin.factors.lastUsed": "마지막 사용 {{date}}",
   "admin.factors.neverUsed": "사용 안 함",

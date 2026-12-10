@@ -45,6 +45,19 @@ type fakeIdentity struct {
 	passkeyOptionsErr error
 	listErr           error
 	checks            []identity.FactorCheck
+	// emailHint makes the password grant offer the emailed code, to that
+	// masked address; emailSends are the factor tokens codes were mailed
+	// for, sendErr refuses them. removed are the factors removed, removeErr
+	// refuses removing.
+	emailHint  string
+	emailSends []string
+	sendErr    error
+	removed    []int64
+	removeErr  error
+	// resetChecks are the reset checks asked, "address code"; resetCheck
+	// answers them, nil passing every one.
+	resetChecks []string
+	resetCheck  func(address, code string) error
 }
 
 type importedFactor struct {
@@ -64,6 +77,10 @@ func (f *fakeIdentity) PasswordGrant(ctx context.Context, req identity.PasswordR
 	}
 	if f.needFactor[req.Username] {
 		need := &identity.FactorRequiredError{FactorToken: "ft-" + req.Username, Factors: []string{"totp", "passkey", "recovery"}}
+		if f.emailHint != "" {
+			need.Factors = []string{"totp", "passkey", "email", "recovery"}
+			need.EmailHint = f.emailHint
+		}
 		if req.Origin != "" {
 			need.PasskeyOptions = json.RawMessage(`{"publicKey":{"rpId":"` + req.RPID + `"}}`)
 		}
@@ -121,6 +138,43 @@ func (f *fakeIdentity) FactorGrant(ctx context.Context, req identity.FactorReque
 		return identity.Grant{}, fmt.Errorf("fake: no factor grant expected: %w", identity.ErrUnavailable)
 	}
 	return f.factorGrant(req)
+}
+
+func (f *fakeIdentity) SendFactorEmail(ctx context.Context, factorToken string, clientIP netip.Addr) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sendErr != nil {
+		return f.sendErr
+	}
+	f.emailSends = append(f.emailSends, factorToken)
+	return nil
+}
+
+func (f *fakeIdentity) CheckReset(ctx context.Context, address, code string, clientIP netip.Addr) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.resetChecks = append(f.resetChecks, address+" "+code)
+	if f.resetCheck == nil {
+		return nil
+	}
+	return f.resetCheck(address, code)
+}
+
+func (f *fakeIdentity) RemoveFactor(ctx context.Context, userID, accountID string, id int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.removeErr != nil {
+		return f.removeErr
+	}
+	f.removed = append(f.removed, id)
+	kept := f.factors.Factors[:0:0]
+	for _, factor := range f.factors.Factors {
+		if factor.ID != id {
+			kept = append(kept, factor)
+		}
+	}
+	f.factors.Factors = kept
+	return nil
 }
 
 func (f *fakeIdentity) PasskeyOptions(ctx context.Context, rpID, origin string) (identity.PasskeyChallenge, error) {

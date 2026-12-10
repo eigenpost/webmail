@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/eigenpost/webmail/backend/internal/identity"
@@ -43,6 +44,8 @@ type serverFactor struct {
 	origin string
 	addr   string
 	target signIn
+	// email is whether the account has the emailed code among its factors.
+	email bool
 }
 
 // pendingLoginTTL bounds how long a PendingLoginToken remains usable before
@@ -87,7 +90,7 @@ func (s *service) beginServerFactor(addr string, target signIn, origin string, n
 	token, err := s.addPendingLogin(pendingLogin{
 		userID:  target.user.ID,
 		subject: subject,
-		server:  &serverFactor{factorToken: need.FactorToken, origin: origin, addr: addr, target: target},
+		server:  &serverFactor{factorToken: need.FactorToken, origin: origin, addr: addr, target: target, email: slices.Contains(need.Factors, identity.MethodEmail)},
 	})
 	if err != nil {
 		return fmt.Errorf("auth: login: %w", err)
@@ -96,7 +99,7 @@ func (s *service) beginServerFactor(addr string, target signIn, origin string, n
 	if factors == nil {
 		factors = []string{}
 	}
-	return &ErrTwoFactorRequired{PendingLoginToken: token, Factors: factors, Passkey: need.PasskeyOptions}
+	return &ErrTwoFactorRequired{PendingLoginToken: token, Factors: factors, Passkey: need.PasskeyOptions, EmailHint: need.EmailHint}
 }
 
 // factorAnswer is what a person gives at the second-factor step: a code, or a
@@ -104,6 +107,8 @@ func (s *service) beginServerFactor(addr string, target signIn, origin string, n
 type factorAnswer struct {
 	code    string // never logged
 	passkey json.RawMessage
+	// email says code is the one the mail server mailed.
+	email bool
 }
 
 // CompleteTwoFactorLogin implements Service.CompleteTwoFactorLogin:
@@ -123,6 +128,11 @@ func (s *service) CompleteTwoFactorPasskey(ctx context.Context, pendingLoginToke
 		return LoginResult{}, ErrInvalidCredentials
 	}
 	return s.completeSecondFactor(ctx, pendingLoginToken, factorAnswer{passkey: assertion}, clientIP)
+}
+
+// CompleteTwoFactorEmail implements Service.CompleteTwoFactorEmail.
+func (s *service) CompleteTwoFactorEmail(ctx context.Context, pendingLoginToken, code string, clientIP netip.Addr) (LoginResult, error) {
+	return s.completeSecondFactor(ctx, pendingLoginToken, factorAnswer{code: code, email: true}, clientIP)
 }
 
 func (s *service) completeSecondFactor(ctx context.Context, pendingLoginToken string, answer factorAnswer, clientIP netip.Addr) (LoginResult, error) {
@@ -147,8 +157,8 @@ func (s *service) completeSecondFactor(ctx context.Context, pendingLoginToken st
 	switch {
 	case pending.server != nil:
 		result, wrongCode, err = s.completeServerFactor(ctx, pendingLoginToken, pending.server, answer, clientIP)
-	case answer.passkey != nil:
-		// Eigenpost's own two-factor has no passkeys.
+	case answer.passkey != nil, answer.email:
+		// Eigenpost's own two-factor has no passkeys and mails no codes.
 		wrongCode, err = true, ErrInvalidCredentials
 	default:
 		result, wrongCode, err = s.completeTwoFactorLogin(ctx, pendingLoginToken, pending.userID, answer.code)

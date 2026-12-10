@@ -1360,6 +1360,7 @@
   "admin.factors.title": "Второй фактор",
   "admin.factors.type.totp": "Приложение-аутентификатор",
   "admin.factors.type.passkey": "Ключ доступа",
+  "admin.factors.type.email": "Код по почте",
   "admin.factors.added": "добавлен {{date}}",
   "admin.factors.lastUsed": "использован {{date}}",
   "admin.factors.neverUsed": "не использовался",

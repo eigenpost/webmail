@@ -164,6 +164,16 @@ type Service interface {
 	// Errors as CompleteTwoFactorLogin.
 	CompleteTwoFactorPasskey(ctx context.Context, pendingLoginToken string, assertion json.RawMessage, clientIP netip.Addr) (LoginResult, error)
 
+	// SendTwoFactorEmail has the bundled server mail a code to the recovery
+	// address of a login that returned ErrTwoFactorRequired with the "email"
+	// factor; the pending login stays valid. *ErrTooManyAttempts past the
+	// mail server's sending limit; ErrInvalidCredentials for a pending login
+	// that is unknown, ended or has no email factor.
+	SendTwoFactorEmail(ctx context.Context, pendingLoginToken string, clientIP netip.Addr) error
+	// CompleteTwoFactorEmail finishes such a login with the code mailed.
+	// Errors as CompleteTwoFactorLogin.
+	CompleteTwoFactorEmail(ctx context.Context, pendingLoginToken, code string, clientIP netip.Addr) (LoginResult, error)
+
 	// PasskeysAvailable reports whether people may sign in with a passkey:
 	// the bundled server's identity service is set up.
 	PasskeysAvailable() bool
@@ -183,6 +193,15 @@ type Service interface {
 	// SecondFactorSetup reports whether userID must set up a second factor
 	// before anything else.
 	SecondFactorSetup(ctx context.Context, userID string) (bool, error)
+	// EmailFactorAddress returns where the bundled server sends the codes of
+	// userID's email factor, unmasked: their confirmed recovery address, and
+	// confirmed true; without one, requested, which ErrInvalidAddress refuses
+	// when empty, malformed or one of their own mailboxes.
+	EmailFactorAddress(ctx context.Context, userID, requested string) (address string, confirmed bool, err error)
+	// AdoptRecoveryAddress makes address, which an emailed code just proved
+	// the person reads, their confirmed recovery address, and cancels any
+	// change waiting for its link.
+	AdoptRecoveryAddress(ctx context.Context, userID, address string) error
 	// SignOutMailbox ends the sessions and assistant connections of everyone
 	// holding mailbox on the bundled server, after an administrator reset its
 	// factors. ErrNotAdministrator unless adminUserID is one.
@@ -585,9 +604,12 @@ type service struct {
 	bundledSieve bool
 	// identity is the bundled server's identity service; nil keeps the
 	// stored passwords of the mailboxes on it.
-	identity   IdentityService
-	signInAt   SignInAtFinder
-	signInAlso SignInAlsoFinder
+	identity IdentityService
+	// factorRequired reports whether an address's domain on the bundled
+	// server requires a second factor; nil says none does.
+	factorRequired func(ctx context.Context, address string) (bool, error)
+	signInAt       SignInAtFinder
+	signInAlso     SignInAlsoFinder
 	// mailer sends Eigenpost's own mail; webmailFor gives its links' address.
 	mailer     SystemMailer
 	webmailFor WebmailFinder

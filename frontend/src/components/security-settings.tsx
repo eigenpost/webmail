@@ -7,7 +7,7 @@ import { Notice } from '@eigenpost/ui/components/notice'
 import { VerifyDialog, type VerifiedStep } from '@/components/verify-dialog'
 import { SessionsSection } from '@/components/sessions-section'
 import { AppPasswordsSection } from '@/components/app-passwords'
-import { SecondFactorsSection } from '@/components/second-factors'
+import { SecondFactorsSection, type RecoveryAddressState } from '@/components/second-factors'
 import { needsReverifying } from '@/lib/reverify'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
@@ -83,6 +83,14 @@ export function SecuritySettings() {
 
   useEffect(loadFactors, [loadFactors])
 
+  // Loaded here, not in its row: whether an email code can be added follows it.
+  const [recovery, loadRecovery] = useRecoveryAddress()
+  // Adding an email code can confirm a recovery address too.
+  const reloadFactorsAndAddress = useCallback(() => {
+    loadFactors()
+    loadRecovery()
+  }, [loadFactors, loadRecovery])
+
   const loadStatus = useCallback(() => {
     getPasswordStatus()
       .then(setStatus)
@@ -104,7 +112,7 @@ export function SecuritySettings() {
           {hasPassword ? (
             <>
               <PasswordRow status={status} onChanged={loadStatus} />
-              <RecoveryAddressRow />
+              <RecoveryAddressRow recovery={recovery} onSaved={loadRecovery} />
             </>
           ) : (
             <ManagedPasswordRows />
@@ -135,7 +143,7 @@ export function SecuritySettings() {
             </Row>
           )}
         </ul>
-        {factors?.kind === 'server' && <SecondFactorsSection list={factors.list} onChanged={loadFactors} />}
+        {factors?.kind === 'server' && <SecondFactorsSection list={factors.list} recovery={recovery} onChanged={reloadFactorsAndAddress} />}
         <AppPasswordsSection />
         <SessionsSection />
       </div>
@@ -278,11 +286,9 @@ function NewPasswordStep({ step, onChanged }: { step: VerifiedStep; onChanged: (
   )
 }
 
-function RecoveryAddressRow() {
-  const t = useT()
-  const [current, setCurrent] = useState<{ address: string | null; pending: string | null } | null>(null)
+function useRecoveryAddress(): [RecoveryAddressState, () => void] {
+  const [current, setCurrent] = useState<RecoveryAddressState['current']>(null)
   const [reason, setReason] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
 
   const load = useCallback(() => {
     getRecoveryAddress()
@@ -298,6 +304,13 @@ function RecoveryAddressRow() {
   }, [])
 
   useEffect(load, [load])
+
+  return [{ current, reason }, load]
+}
+
+function RecoveryAddressRow({ recovery: { current, reason }, onSaved }: { recovery: RecoveryAddressState; onSaved: () => void }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
 
   const detail =
     reason ??
@@ -318,7 +331,7 @@ function RecoveryAddressRow() {
         action="change_recovery"
         title={current?.address ? t('settings.security.recovery.changeTitle') : t('settings.security.recovery.addTitle')}
       >
-        {(step) => <NewRecoveryStep step={step} onSaved={load} />}
+        {(step) => <NewRecoveryStep step={step} onSaved={onSaved} />}
       </VerifyDialog>
     </Row>
   )
@@ -345,7 +358,8 @@ function NewRecoveryStep({ step, onSaved }: { step: VerifiedStep; onSaved: () =>
       step.close()
     } catch (err) {
       if (needsReverifying(err, step)) return
-      setError(err instanceof ApiError && err.message ? err.message : t('settings.security.recovery.saveFailed'))
+      if (err instanceof ApiError && err.code === 'last_factor') setError(t('settings.security.recovery.lastFactor'))
+      else setError(err instanceof ApiError && err.message ? err.message : t('settings.security.recovery.saveFailed'))
     } finally {
       setBusy(false)
     }

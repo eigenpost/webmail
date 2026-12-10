@@ -2,6 +2,7 @@
 import type {
   AddedFactor,
   AuthOptions,
+  EmailFactorStart,
   FactorList,
   LoginRequest,
   LoginResult,
@@ -55,7 +56,9 @@ export async function login(req: LoginRequest, baseUrl: string = DEFAULT_BASE_UR
  * the first step: the second factor is as generic as the first).
  */
 export async function completeTwoFactorLogin(
-  req: { pendingLoginToken: string; code: string } | { pendingLoginToken: string; passkey: PasskeyCredential },
+  req:
+    | { pendingLoginToken: string; code: string; method?: 'email' }
+    | { pendingLoginToken: string; passkey: PasskeyCredential },
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<LoginResult> {
   const response = await send(`${baseUrl}/api/v1/auth/login/2fa`, {
@@ -68,6 +71,23 @@ export async function completeTwoFactorLogin(
     await throwApiError(response)
   }
   return (await response.json()) as LoginResult
+}
+
+/**
+ * POST /api/v1/auth/login/2fa/email: mails a 6-digit code to the recovery address, replacing the last
+ * one; then complete with `method: 'email'`. `429 too_many_attempts` with `Retry-After` past 1 a minute
+ * or 5 an hour.
+ */
+export async function sendTwoFactorEmailCode(pendingLoginToken: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await send(`${baseUrl}/api/v1/auth/login/2fa/email`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pendingLoginToken }),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
 }
 
 /**
@@ -684,6 +704,29 @@ export async function finishPasskeyFactor(
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<AddedFactor> {
   const response = await factorCall('/passkey/finish', 'POST', req, baseUrl)
+  return (await response.json()) as AddedFactor
+}
+
+/**
+ * POST /api/v1/auth/factors/email: a code goes to the confirmed recovery address, or, for a person without
+ * one, to `address`, which finishing confirms. `422 invalid_address` when it is needed and missing or refused;
+ * `409 exists`.
+ */
+export async function startEmailFactor(
+  grant: string | undefined,
+  address?: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<EmailFactorStart> {
+  const response = await factorCall('/email', 'POST', withGrant(grant, address === undefined ? {} : { address }), baseUrl)
+  return (await response.json()) as EmailFactorStart
+}
+
+/** POST /api/v1/auth/factors/email/finish: `422 invalid_code`. */
+export async function finishEmailFactor(
+  req: { enrollToken: string; code: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AddedFactor> {
+  const response = await factorCall('/email/finish', 'POST', req, baseUrl)
   return (await response.json()) as AddedFactor
 }
 

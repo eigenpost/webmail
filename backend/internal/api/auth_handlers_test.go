@@ -43,6 +43,10 @@ type fakeAuthService struct {
 	PasskeyLoginFunc             func(req auth.PasskeyLogin) (auth.LoginResult, error)
 	SecondFactorAccountFunc      func(userID string) (auth.MailAccount, error)
 	SecondFactorSetupFunc        func(userID string) (bool, error)
+	SendTwoFactorEmailFunc       func(pendingLoginToken string, clientIP netip.Addr) error
+	CompleteTwoFactorEmailFunc   func(pendingLoginToken, code string, clientIP netip.Addr) (auth.LoginResult, error)
+	EmailFactorAddressFunc       func(userID, requested string) (string, bool, error)
+	AdoptRecoveryAddressFunc     func(userID, address string) error
 	SignOutMailboxFunc           func(adminUserID, mailbox string) error
 	LogoutFunc                   func(token string) error
 	CurrentUserFunc              func(token string) (auth.User, error)
@@ -450,6 +454,34 @@ func (f *fakeAuthService) CompleteTwoFactorPasskey(ctx context.Context, pendingL
 }
 
 func (f *fakeAuthService) PasskeysAvailable() bool { return f.PasskeysOn }
+
+func (f *fakeAuthService) SendTwoFactorEmail(ctx context.Context, pendingLoginToken string, clientIP netip.Addr) error {
+	if f.SendTwoFactorEmailFunc != nil {
+		return f.SendTwoFactorEmailFunc(pendingLoginToken, clientIP)
+	}
+	panic("fakeAuthService: SendTwoFactorEmailFunc not set")
+}
+
+func (f *fakeAuthService) CompleteTwoFactorEmail(ctx context.Context, pendingLoginToken, code string, clientIP netip.Addr) (auth.LoginResult, error) {
+	if f.CompleteTwoFactorEmailFunc != nil {
+		return f.CompleteTwoFactorEmailFunc(pendingLoginToken, code, clientIP)
+	}
+	panic("fakeAuthService: CompleteTwoFactorEmailFunc not set")
+}
+
+func (f *fakeAuthService) EmailFactorAddress(ctx context.Context, userID, requested string) (string, bool, error) {
+	if f.EmailFactorAddressFunc != nil {
+		return f.EmailFactorAddressFunc(userID, requested)
+	}
+	panic("fakeAuthService: EmailFactorAddressFunc not set")
+}
+
+func (f *fakeAuthService) AdoptRecoveryAddress(ctx context.Context, userID, address string) error {
+	if f.AdoptRecoveryAddressFunc != nil {
+		return f.AdoptRecoveryAddressFunc(userID, address)
+	}
+	panic("fakeAuthService: AdoptRecoveryAddressFunc not set")
+}
 
 func (f *fakeAuthService) PasskeyOptions(ctx context.Context, origin string) (auth.PasskeyChallenge, error) {
 	if f.PasskeyOptionsFunc != nil {

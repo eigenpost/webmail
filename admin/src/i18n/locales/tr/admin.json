@@ -1296,6 +1296,7 @@
   "admin.factors.title": "İki adımlı doğrulama",
   "admin.factors.type.totp": "Kimlik doğrulayıcı uygulama",
   "admin.factors.type.passkey": "Geçiş anahtarı",
+  "admin.factors.type.email": "E-posta kodu",
   "admin.factors.added": "{{date}} tarihinde eklendi",
   "admin.factors.lastUsed": "son kullanım {{date}}",
   "admin.factors.neverUsed": "hiç kullanılmadı",

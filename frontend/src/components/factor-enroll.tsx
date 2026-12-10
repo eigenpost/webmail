@@ -1,13 +1,14 @@
 /**
  * Adding a second factor kept by the bundled mail server, shared by the setup page after sign-in and
- * Settings → Security: an authenticator app (QR code, setup key, a code from the app) or a passkey (the
- * browser makes one), each with a name, and the recovery codes shown once with the first factor.
+ * Settings → Security: an authenticator app (QR code, setup key, a code from the app), a passkey (the
+ * browser makes one), each with a name, or an email code (a code sent to the recovery address), and the
+ * recovery codes shown once with the first factor.
  * `start` begins the enrollment with whatever proof the place has (a grant, or none during setup).
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import QRCode from 'qrcode'
 import { CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react'
-import type { AddedFactor, PasskeyFactorStart, TotpFactorStart } from '@eigenpost/api/types'
+import type { AddedFactor, EmailFactorStart, PasskeyFactorStart, TotpFactorStart } from '@eigenpost/api/types'
 import { createPasskey, passkeyCancelled } from '@eigenpost/session/passkey'
 import { Button } from '@eigenpost/ui/components/button'
 import { Input } from '@eigenpost/ui/components/input'
@@ -18,7 +19,7 @@ import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
 import { useOfflineReason } from '@/context/connection-context'
 import { useOnce } from '@/hooks/use-once'
-import { ApiError, finishPasskeyFactor, finishTotpFactor } from '@/lib/api'
+import { ApiError, finishEmailFactor, finishPasskeyFactor, finishTotpFactor } from '@/lib/api'
 import { t as translate, useT } from '@/i18n'
 
 /** The longest name a factor takes. */
@@ -288,6 +289,153 @@ export function PasskeyEnroll({ start, onAdded, onRefused }: EnrollProps<Passkey
       <UnavailableIf reason={offlineReason}>
         <Button type="submit" disabled={busy || started === null} className="w-full">
           {started === null ? t('auth.setup.starting') : t('auth.setup.createPasskey')}
+        </Button>
+      </UnavailableIf>
+    </form>
+  )
+}
+
+/**
+ * An email code: a code goes to the confirmed recovery address and typing it back finishes. A person
+ * without one first names where codes go; finishing confirms that address. `askAddress` when the place
+ * knows there is none; otherwise the server's answer says so and the address is asked then.
+ */
+export function EmailEnroll({
+  start,
+  askAddress,
+  onAdded,
+  onRefused,
+}: {
+  start: (address?: string) => Promise<EmailFactorStart>
+  askAddress: boolean
+  onAdded: (added: AddedFactor) => void
+  onRefused?: (err: unknown) => boolean
+}) {
+  const t = useT()
+  const id = useId()
+  const offlineReason = useOfflineReason()
+  const [needsAddress, setNeedsAddress] = useState(askAddress)
+  const [address, setAddress] = useState('')
+  const [started, setStarted] = useState<EmailFactorStart | null>(null)
+  const [startError, setStartError] = useState<string | null>(null)
+  const [code, setCode] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function begin(to: string | undefined) {
+    setError(null)
+    setBusy(true)
+    try {
+      setStarted(await start(to))
+    } catch (err) {
+      if (onRefused?.(err) === true) return
+      const apiCode = err instanceof ApiError ? err.code : undefined
+      if (to === undefined && (apiCode === 'invalid_address' || apiCode === 'no_recovery_address')) {
+        // No confirmed recovery address: ask where codes go.
+        setNeedsAddress(true)
+      } else if (to !== undefined && apiCode === 'invalid_address' && err instanceof ApiError) {
+        setError(err.message || t('auth.setup.failed'))
+      } else {
+        console.warn('Could not start adding a second factor', err)
+        setStartError(err instanceof ApiError && err.message ? err.message : translate('auth.setup.startFailed'))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useOnce(() => {
+    if (!askAddress) void begin(undefined)
+  })
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (started === null) return
+    setError(null)
+    setBusy(true)
+    try {
+      onAdded(await finishEmailFactor({ enrollToken: started.enrollToken, code: code.trim() }))
+    } catch (err) {
+      if (onRefused?.(err) === true) return
+      setError(refusalText(err) ?? (err instanceof ApiError && err.message ? err.message : t('auth.setup.failed')))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (startError !== null) return <Notice tone="danger">{startError}</Notice>
+
+  if (started === null && needsAddress) {
+    return (
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void begin(address.trim())
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-address`}>{t('auth.setup.sendCodesTo')}</Label>
+          <Input
+            id={`${id}-address`}
+            type="email"
+            autoComplete="email"
+            autoFocus
+            required
+            value={address}
+            aria-invalid={error !== null}
+            aria-describedby={error !== null ? `${id}-error` : undefined}
+            onChange={(event) => setAddress(event.target.value)}
+          />
+          {error !== null && (
+            <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+        <UnavailableIf reason={offlineReason}>
+          <Button type="submit" disabled={busy} className="w-full">
+            {t('auth.setup.sendCode')}
+          </Button>
+        </UnavailableIf>
+      </form>
+    )
+  }
+
+  if (started === null) {
+    return (
+      <div role="status" className="flex flex-col gap-2">
+        <span className="sr-only">{t('auth.setup.starting')}</span>
+        <Skeleton className="h-9 w-full" />
+      </div>
+    )
+  }
+
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${id}-code`}>{t('auth.setup.emailCode', { address: started.address })}</Label>
+        <Input
+          id={`${id}-code`}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          autoFocus
+          required
+          className="font-mono tabular-nums"
+          value={code}
+          aria-invalid={error !== null}
+          aria-describedby={error !== null ? `${id}-error` : undefined}
+          onChange={(event) => setCode(event.target.value)}
+        />
+        {error !== null && (
+          <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
+      <UnavailableIf reason={offlineReason}>
+        <Button type="submit" disabled={busy} className="w-full">
+          {t('auth.setup.add')}
         </Button>
       </UnavailableIf>
     </form>

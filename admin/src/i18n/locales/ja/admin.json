@@ -1264,6 +1264,7 @@
   "admin.factors.title": "2段階認証",
   "admin.factors.type.totp": "認証アプリ",
   "admin.factors.type.passkey": "パスキー",
+  "admin.factors.type.email": "メールコード",
   "admin.factors.added": "{{date}}に追加",
   "admin.factors.lastUsed": "最終使用 {{date}}",
   "admin.factors.neverUsed": "未使用",

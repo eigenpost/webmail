@@ -189,6 +189,17 @@ func (f *fakeStore) PendingRecoveryAddress(ctx context.Context, userID string, n
 	return "", false, nil
 }
 
+func (f *fakeStore) CancelPendingRecoveryAddress(ctx context.Context, userID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for token, l := range f.links {
+		if l.Kind == LinkConfirmRecovery && l.UserID == userID && l.UsedAt == nil {
+			delete(f.links, token)
+		}
+	}
+	return nil
+}
+
 func (f *fakeStore) UsersHoldingMailbox(ctx context.Context, imapHost, username string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -164,7 +164,7 @@ export function LoginForm({
       const result = await login(request)
 
       if (result.status === 'two_factor_required') {
-        setTwoFactorPending(result.pendingLoginToken, { factors: result.factors, passkey: result.passkey })
+        setTwoFactorPending(result.pendingLoginToken, { factors: result.factors, passkey: result.passkey, emailHint: result.emailHint })
         return
       }
 

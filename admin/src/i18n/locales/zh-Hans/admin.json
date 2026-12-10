@@ -1264,6 +1264,7 @@
   "admin.factors.title": "两步验证",
   "admin.factors.type.totp": "验证器应用",
   "admin.factors.type.passkey": "通行密钥",
+  "admin.factors.type.email": "邮件验证码",
   "admin.factors.added": "添加于 {{date}}",
   "admin.factors.lastUsed": "最后使用于 {{date}}",
   "admin.factors.neverUsed": "从未使用",

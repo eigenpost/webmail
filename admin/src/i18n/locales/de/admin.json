@@ -1296,6 +1296,7 @@
   "admin.factors.title": "Zweiter Faktor",
   "admin.factors.type.totp": "Authenticator-App",
   "admin.factors.type.passkey": "Passkey",
+  "admin.factors.type.email": "E-Mail-Code",
   "admin.factors.added": "hinzugefügt am {{date}}",
   "admin.factors.lastUsed": "zuletzt verwendet am {{date}}",
   "admin.factors.neverUsed": "nie verwendet",

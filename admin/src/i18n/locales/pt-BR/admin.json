@@ -1328,6 +1328,7 @@
   "admin.factors.title": "Segundo fator",
   "admin.factors.type.totp": "App autenticador",
   "admin.factors.type.passkey": "Chave de acesso",
+  "admin.factors.type.email": "Código por e-mail",
   "admin.factors.added": "adicionado em {{date}}",
   "admin.factors.lastUsed": "último uso em {{date}}",
   "admin.factors.neverUsed": "nunca usado",

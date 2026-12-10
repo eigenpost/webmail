@@ -1360,6 +1360,7 @@
   "admin.factors.title": "Drugi składnik",
   "admin.factors.type.totp": "Aplikacja uwierzytelniająca",
   "admin.factors.type.passkey": "Klucz dostępu",
+  "admin.factors.type.email": "Kod e-mail",
   "admin.factors.added": "dodano {{date}}",
   "admin.factors.lastUsed": "ostatnio użyty {{date}}",
   "admin.factors.neverUsed": "nigdy nieużywany",

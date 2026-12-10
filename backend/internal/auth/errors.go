@@ -22,8 +22,12 @@ type ErrTwoFactorRequired struct {
 	// PendingLoginToken must be presented to CompleteTwoFactorLogin along
 	// with a TOTP or recovery code to finish the login.
 	PendingLoginToken string
-	// Factors are what the person can use: "totp", "passkey", "recovery".
+	// Factors are what the person can use: "totp", "passkey", "email",
+	// "recovery".
 	Factors []string
+	// EmailHint is the masked address the emailed code goes to when one of
+	// the factors is "email", else "".
+	EmailHint string
 	// Passkey is the WebAuthn request options when one of the factors is a
 	// passkey, else nil; passed to the browser as they are.
 	Passkey json.RawMessage
@@ -32,6 +36,15 @@ type ErrTwoFactorRequired struct {
 func (e *ErrTwoFactorRequired) Error() string {
 	return "auth: two-factor authentication required"
 }
+
+// ErrResetNeedsAdministrator means a reset on the bundled server can't be
+// proven by the person: their only second factor is the emailed code, and the
+// reset link went to that same inbox.
+var ErrResetNeedsAdministrator = errors.New("auth: the reset needs an administrator")
+
+// ErrLastFactor means a change would remove the person's only second factor
+// while their domain requires one.
+var ErrLastFactor = errors.New("auth: the domain requires a second factor; this is the only one")
 
 // ErrManagedByServer means the person's second factor is kept by the
 // bundled mail server, not by Eigenpost: its own two-factor routes don't apply.

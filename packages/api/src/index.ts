@@ -92,6 +92,7 @@ export {
 export {
   login,
   completeTwoFactorLogin,
+  sendTwoFactorEmailCode,
   logout,
   enrollTwoFactor,
   verifyTwoFactor,
@@ -130,6 +131,8 @@ export {
   finishTotpFactor,
   startPasskeyFactor,
   finishPasskeyFactor,
+  startEmailFactor,
+  finishEmailFactor,
   removeFactor,
   renewFactorRecoveryCodes,
   listMySessions,

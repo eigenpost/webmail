@@ -1408,6 +1408,7 @@
   "admin.factors.title": "المصادقة الثنائية",
   "admin.factors.type.totp": "تطبيق المصادقة",
   "admin.factors.type.passkey": "مفتاح المرور",
+  "admin.factors.type.email": "رمز البريد",
   "admin.factors.added": "أُضيف في {{date}}",
   "admin.factors.lastUsed": "آخر استخدام {{date}}",
   "admin.factors.neverUsed": "لم يُستخدم قط",

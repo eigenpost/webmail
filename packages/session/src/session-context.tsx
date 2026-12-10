@@ -167,7 +167,7 @@ export function SessionProvider({ children, hooks, setupScreen }: { children: Re
         )
       },
       setTwoFactorPending: (pendingLoginToken, challenge) => {
-        setSession({ status: 'two-factor-pending', pendingLoginToken, factors: challenge?.factors, passkey: challenge?.passkey })
+        setSession({ status: 'two-factor-pending', pendingLoginToken, factors: challenge?.factors, passkey: challenge?.passkey, emailHint: challenge?.emailHint })
       },
       setUnauthenticated: () => {
         setAccessToken(null)

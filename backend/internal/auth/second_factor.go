@@ -71,9 +71,12 @@ func (s *service) completeServerFactor(ctx context.Context, pendingLoginToken st
 		return LoginResult{}, false, ErrInvalidCredentials
 	}
 	req := identity.FactorRequest{FactorToken: p.factorToken, Origin: p.origin, ClientIP: clientIP}
-	if answer.passkey != nil {
+	switch {
+	case answer.passkey != nil:
 		req.Method, req.Assertion = identity.MethodPasskey, answer.passkey
-	} else {
+	case answer.email:
+		req.Method, req.Code = identity.MethodEmail, strings.TrimSpace(answer.code)
+	default:
 		code := strings.TrimSpace(answer.code)
 		req.Method, req.Code = identity.MethodRecovery, code
 		if sixDigits.MatchString(code) {
@@ -111,6 +114,41 @@ func (s *service) completeServerFactor(ctx context.Context, pendingLoginToken st
 	s.fillSieve(ctx, user.ID, user.PrimaryAccountID, p.addr)
 	result, err := s.finish(ctx, user, true)
 	return result, false, err
+}
+
+// SendTwoFactorEmail implements Service.SendTwoFactorEmail. Sending counts
+// against no limit here: the mail server sends a few codes a minute and an
+// hour at most, and a code proves nothing until it is typed back, which the
+// two-factor limit counts.
+func (s *service) SendTwoFactorEmail(ctx context.Context, pendingLoginToken string, clientIP netip.Addr) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	pending, ok := s.lookupPendingLogin(pendingLoginToken)
+	if !ok || pending.server == nil || !pending.server.email || s.identity == nil {
+		return ErrInvalidCredentials
+	}
+	err := s.identity.SendFactorEmail(ctx, pending.server.factorToken, clientIP)
+	var tooManyCodes *identity.TooManyCodesError
+	var tooMany *identity.TooManyAttemptsError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &tooManyCodes):
+		// The sign-in goes on: a code sent before still works.
+		return &ErrTooManyAttempts{RetryAfter: tooManyCodes.RetryAfter}
+	case errors.As(err, &tooMany):
+		return &ErrTooManyAttempts{RetryAfter: tooMany.RetryAfter}
+	case errors.Is(err, identity.ErrInvalidGrant):
+		// The mail server ended the sign-in: it starts again.
+		s.consumePendingLogin(pendingLoginToken)
+		slog.Default().InfoContext(ctx, "auth: mailing a sign-in code refused: the mail server ended the sign-in", "domain", domainOf(pending.server.addr), "error", err)
+		return ErrInvalidCredentials
+	case ctx.Err() != nil:
+		return ctx.Err()
+	default:
+		return &imap.ErrUnavailable{Err: err}
+	}
 }
 
 // PasskeysAvailable implements Service.PasskeysAvailable.

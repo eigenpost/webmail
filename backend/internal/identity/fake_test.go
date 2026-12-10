@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -67,6 +68,20 @@ type fakeService struct {
 	verifies []map[string]string
 	// factorCalls are the forms of every call to the factor endpoints.
 	factorCalls []map[string]string
+
+	// emailFactor are the accounts with an email factor, by the address its
+	// codes go to; the right emailed code is 654321. codesMailed counts the
+	// codes mailed per account, and codeLimit, when set, refuses more than
+	// that many with too_many_codes.
+	emailFactor map[string]string
+	codesMailed map[string]int
+	codeLimit   int
+	// resetFactors are the accounts a reset check finds with a factor:
+	// "totp" (one a code proves) or "email" (nothing a code proves);
+	// "unknown" addresses the service doesn't know; resetChecks
+	// the forms asked.
+	resetFactors map[string]string
+	resetChecks  []map[string]string
 }
 
 type fakeAppPassword struct {
@@ -102,12 +117,16 @@ func newFakeService(t *testing.T) (*fakeService, *httptest.Server) {
 		factorTokens: map[string]string{},
 		wrongCodes:   map[string]int{},
 		factors:      map[string][]map[string]any{},
+		emailFactor:  map[string]string{},
+		codesMailed:  map[string]int{},
+		resetFactors: map[string]string{},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /identity/token", f.token)
 	mux.HandleFunc("POST /identity/revoke", f.revoke)
 	mux.HandleFunc("POST /identity/app-passwords/{action}", f.appPassword)
 	mux.HandleFunc("POST /identity/factors/{op...}", f.factor)
+	mux.HandleFunc("POST /identity/reset/check", f.resetCheck)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return f, srv
@@ -204,8 +223,14 @@ func (f *fakeService) token(w http.ResponseWriter, r *http.Request) {
 			if form["rp_id"] != "" && form["origin"] != "" {
 				options = map[string]any{"publicKey": map[string]any{"challenge": "abc", "rpId": form["rp_id"]}}
 			}
+			factors := []string{"totp", "passkey", "recovery"}
+			var hint any
+			if address, ok := f.emailFactor[email]; ok {
+				factors = []string{"totp", "passkey", "email", "recovery"}
+				hint = address[:1] + "***@" + address[strings.Index(address, "@")+1:]
+			}
 			f.answer(w, http.StatusUnauthorized, map[string]any{
-				"error": "factor_required", "factor_token": token, "factors": []string{"totp", "passkey", "recovery"}, "passkey_options": options,
+				"error": "factor_required", "factor_token": token, "factors": factors, "passkey_options": options, "email_hint": hint,
 			})
 			return
 		}
@@ -219,7 +244,8 @@ func (f *fakeService) token(w http.ResponseWriter, r *http.Request) {
 		}
 		right := (form["method"] == "totp" && form["code"] == "123456") ||
 			(form["method"] == "recovery" && form["code"] == "ABCDEFGHIJKLMNOP") ||
-			(form["method"] == "passkey" && form["assertion"] == `{"id":"good"}` && form["origin"] == "https://mail.example.org")
+			(form["method"] == "passkey" && form["assertion"] == `{"id":"good"}` && form["origin"] == "https://mail.example.org") ||
+			(form["method"] == "email" && form["code"] == "654321" && f.emailFactor[email] != "")
 		if !right {
 			f.wrongCodes[form["factor_token"]]++
 			if f.wrongCodes[form["factor_token"]] >= 5 {
@@ -231,6 +257,17 @@ func (f *fakeService) token(w http.ResponseWriter, r *http.Request) {
 		delete(f.factorTokens, form["factor_token"])
 		sid = random("", 16)
 		f.sessions[sid] = &fakeSession{email: email}
+	case "factor_email":
+		email, ok := f.factorTokens[form["factor_token"]]
+		if !ok || f.emailFactor[email] == "" {
+			refuse("credentials")
+			return
+		}
+		if !f.mailCode(w, email) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
 	case "passkey_options":
 		if form["rp_id"] == "" || form["origin"] == "" {
 			f.answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
@@ -370,6 +407,26 @@ func (f *fakeService) factor(w http.ResponseWriter, r *http.Request) {
 		default:
 			f.answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_credential"})
 		}
+	case "email/begin":
+		address := r.PostForm.Get("address")
+		switch {
+		case address == email:
+			f.answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_address"})
+		case f.emailFactor[email] != "":
+			f.answer(w, http.StatusConflict, map[string]any{"error": "exists"})
+		case f.mailCode(w, email):
+			f.answer(w, http.StatusOK, map[string]any{"enroll_token": "et_3"})
+		}
+	case "email/finish":
+		switch {
+		case r.PostForm.Get("enroll_token") != "et_3":
+			f.answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+		case r.PostForm.Get("code") != "654321":
+			f.answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_code"})
+		default:
+			f.emailFactor[email] = "bob@example.net"
+			f.answer(w, http.StatusCreated, map[string]any{"id": 11, "type": "email", "name": "b***@example.net", "created": created, "lastUsed": nil})
+		}
 	case "remove":
 		f.answer(w, http.StatusConflict, map[string]any{"error": "last_factor"})
 	case "recovery":
@@ -385,6 +442,54 @@ func (f *fakeService) factor(w http.ResponseWriter, r *http.Request) {
 		f.answer(w, http.StatusCreated, map[string]any{"id": 1, "type": "totp", "name": "Authenticator app", "created": created, "lastUsed": nil})
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+// mailCode counts a code mailed to email's account, or answers
+// too_many_codes past the limit; called with f.mu held.
+func (f *fakeService) mailCode(w http.ResponseWriter, email string) bool {
+	if f.codeLimit > 0 && f.codesMailed[email] >= f.codeLimit {
+		w.Header().Set("Retry-After", "60")
+		f.answer(w, http.StatusTooManyRequests, map[string]any{"error": "too_many_codes"})
+		return false
+	}
+	f.codesMailed[email]++
+	return true
+}
+
+// resetCheck is the password reset's factor check, by the client alone.
+func (f *fakeService) resetCheck(w http.ResponseWriter, r *http.Request) {
+	if !f.authorized(w, r) {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		f.answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	form := map[string]string{}
+	for k := range r.PostForm {
+		form[k] = r.PostForm.Get(k)
+	}
+	f.resetChecks = append(f.resetChecks, form)
+	code := form["code"]
+	switch kind := f.resetFactors[form["address"]]; {
+	case kind == "":
+		w.WriteHeader(http.StatusNoContent)
+	case kind == "unknown":
+		f.answer(w, http.StatusNotFound, map[string]any{"error": "not_found"})
+	case kind == "email":
+		f.answer(w, http.StatusConflict, map[string]any{"error": "needs_administrator"})
+	case code == "":
+		f.answer(w, http.StatusConflict, map[string]any{"error": "code_required"})
+	case code == "429":
+		w.Header().Set("Retry-After", "30")
+		f.answer(w, http.StatusTooManyRequests, map[string]any{"error": "too_many_attempts"})
+	case code == "123456", code == "ABCDEFGHIJKLMNOP":
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		f.answer(w, http.StatusBadRequest, map[string]any{"error": "invalid_code"})
 	}
 }
 

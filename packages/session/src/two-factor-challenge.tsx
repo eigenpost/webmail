@@ -16,11 +16,13 @@
  * person goes back to the password step with the retry message.
  *
  * What it asks for follows the first step's `factors`: an authenticator code, a recovery code ("Use a
- * recovery code") and, when a passkey is offered, "Use a passkey", which asks the browser at once. Without
- * `factors` (an older answer, or a provider sign-in) one field takes either code.
+ * recovery code") and, when a passkey is offered, "Use a passkey", which asks the browser at once. When an
+ * emailed code is offered, "Send a code to …" mails one to the recovery address and asks for it; "Send
+ * again" waits out a refusal's `Retry-After`. Without `factors` (an older answer, or a provider sign-in)
+ * one field takes either code.
  */
 import { safeReturnTo } from './return-to'
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { AuthShell } from './auth-shell'
 import { Button } from '@eigenpost/ui/components/button'
@@ -29,14 +31,17 @@ import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
 import { useSession } from './use-session'
 import { useT } from '@eigenpost/i18n'
-import { ApiError, completeTwoFactorLogin, getSession, setAccessToken } from '@eigenpost/api'
+import { ApiError, completeTwoFactorLogin, getSession, sendTwoFactorEmailCode, setAccessToken } from '@eigenpost/api'
 import type { PasskeyCredential, PasskeyRequestOptions, SecondFactorKind } from '@eigenpost/api/types'
 import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { tooManyAttemptsText } from './sign-in-messages'
 import { getPasskey, passkeyCancelled, passkeysAvailable } from './passkey'
 
-/** Which code the field asks for: either (an older answer), the app's or a recovery code. */
-type CodeKind = 'either' | 'totp' | 'recovery'
+/** Which code the field asks for: either (an older answer), the app's, an emailed or a recovery code. */
+type CodeKind = 'either' | 'totp' | 'email' | 'recovery'
+
+/** How long "Send again" waits after a refusal that didn't say. */
+const DEFAULT_RESEND_WAIT_SECONDS = 60
 
 export interface TwoFactorChallengeProps {
   pendingLoginToken: string
@@ -44,12 +49,20 @@ export interface TwoFactorChallengeProps {
   factors?: SecondFactorKind[]
   /** The WebAuthn request options when a passkey is offered. */
   passkey?: PasskeyRequestOptions | null
+  /** The masked recovery address when an emailed code is offered. */
+  emailHint?: string | null
   /** Called with the message to show at the password step when the server cancels the
    * pending sign-in (429 `too_many_attempts`), just before returning there. */
   onSignInCancelled?: (message: string) => void
 }
 
-export function TwoFactorChallenge({ pendingLoginToken, factors, passkey = null, onSignInCancelled }: TwoFactorChallengeProps) {
+export function TwoFactorChallenge({
+  pendingLoginToken,
+  factors,
+  passkey = null,
+  emailHint = null,
+  onSignInCancelled,
+}: TwoFactorChallengeProps) {
   const { setAuthenticated, setUnauthenticated } = useSession()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -59,12 +72,23 @@ export function TwoFactorChallenge({ pendingLoginToken, factors, passkey = null,
   const hasTotp = factors === undefined || factors.includes('totp')
   const hasRecovery = factors === undefined || factors.includes('recovery')
   const passkeyOptions = factors?.includes('passkey') === true ? passkey : null
+  const emailTo = factors?.includes('email') === true ? emailHint : null
+  // Mailing a code is the person's choice, never done unasked: with no app, it waits for a click.
   const [codeKind, setCodeKind] = useState<CodeKind | null>(
-    factors === undefined ? 'either' : hasTotp ? 'totp' : passkeyOptions !== null ? null : 'recovery',
+    factors === undefined ? 'either' : hasTotp ? 'totp' : passkeyOptions !== null || emailTo !== null ? null : 'recovery',
   )
   const [code, setCode] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [sending, setSending] = useState(false)
+  // Seconds "Send again" stays off after the server refused to send (a 429's Retry-After).
+  const [resendWait, setResendWait] = useState(0)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (resendWait === 0) return
+    const timer = window.setTimeout(() => setResendWait(0), resendWait * 1000)
+    return () => window.clearTimeout(timer)
+  }, [resendWait])
 
   function chooseCode(next: CodeKind) {
     setCodeKind(next)
@@ -74,7 +98,28 @@ export function TwoFactorChallenge({ pendingLoginToken, factors, passkey = null,
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    await complete(false, () => ({ pendingLoginToken, code: code.trim() }))
+    const trimmed = code.trim()
+    await complete(false, () => (codeKind === 'email' ? { pendingLoginToken, code: trimmed, method: 'email' } : { pendingLoginToken, code: trimmed }))
+  }
+
+  async function sendEmailCode() {
+    setErrorMessage(null)
+    setSending(true)
+    try {
+      await sendTwoFactorEmailCode(pendingLoginToken)
+      if (codeKind !== 'email') chooseCode('email')
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'too_many_attempts') {
+        // Only sending is limited here; the pending sign-in stands.
+        setResendWait(err.retryAfterSeconds ?? DEFAULT_RESEND_WAIT_SECONDS)
+        setErrorMessage(tooManyAttemptsText(err.retryAfterSeconds))
+      } else {
+        console.warn('Could not send the sign-in code', err)
+        setErrorMessage(t('auth.twoFactor.sendFailed'))
+      }
+    } finally {
+      setSending(false)
+    }
   }
 
   async function signInWithPasskey() {
@@ -86,7 +131,7 @@ export function TwoFactorChallenge({ pendingLoginToken, factors, passkey = null,
   async function complete(
     withPasskey: boolean,
     proof: () =>
-      | { pendingLoginToken: string; code: string }
+      | { pendingLoginToken: string; code: string; method?: 'email' }
       | Promise<{ pendingLoginToken: string; passkey: PasskeyCredential }>,
   ) {
     setErrorMessage(null)
@@ -141,9 +186,11 @@ export function TwoFactorChallenge({ pendingLoginToken, factors, passkey = null,
             <Label htmlFor={`${formId}-code`}>
               {codeKind === 'totp'
                 ? t('auth.twoFactor.appCode')
-                : codeKind === 'recovery'
-                  ? t('auth.twoFactor.recoveryCode')
-                  : t('auth.twoFactor.code')}
+                : codeKind === 'email'
+                  ? t('auth.twoFactor.emailCode')
+                  : codeKind === 'recovery'
+                    ? t('auth.twoFactor.recoveryCode')
+                    : t('auth.twoFactor.code')}
             </Label>
             <Input
               key={codeKind}
@@ -151,7 +198,7 @@ export function TwoFactorChallenge({ pendingLoginToken, factors, passkey = null,
               required
               autoFocus
               className="font-mono tabular-nums"
-              inputMode={codeKind === 'totp' ? 'numeric' : undefined}
+              inputMode={codeKind === 'totp' || codeKind === 'email' ? 'numeric' : undefined}
               value={code}
               onChange={(event) => setCode(event.target.value)}
               disabled={submitting}
@@ -177,12 +224,28 @@ export function TwoFactorChallenge({ pendingLoginToken, factors, passkey = null,
             </Button>
           </UnavailableIf>
         )}
+        {emailTo !== null && codeKind !== 'email' && (
+          <Button
+            type="button"
+            variant={codeKind === null && passkeyOptions === null ? 'default' : 'link'}
+            className={codeKind === null && passkeyOptions === null ? 'w-full' : undefined}
+            disabled={submitting || sending || resendWait > 0}
+            onClick={() => void sendEmailCode()}
+          >
+            {sending ? t('auth.twoFactor.sending') : t('auth.twoFactor.sendEmailCode', { hint: emailTo })}
+          </Button>
+        )}
+        {emailTo !== null && codeKind === 'email' && (
+          <Button type="button" variant="link" disabled={submitting || sending || resendWait > 0} onClick={() => void sendEmailCode()}>
+            {sending ? t('auth.twoFactor.sending') : t('auth.twoFactor.sendAgain')}
+          </Button>
+        )}
         {hasRecovery && codeKind !== 'recovery' && codeKind !== 'either' && (
           <Button type="button" variant="link" disabled={submitting} onClick={() => chooseCode('recovery')}>
             {t('auth.twoFactor.useRecovery')}
           </Button>
         )}
-        {hasTotp && codeKind === 'recovery' && (
+        {hasTotp && (codeKind === 'recovery' || codeKind === 'email') && (
           <Button type="button" variant="link" disabled={submitting} onClick={() => chooseCode('totp')}>
             {t('auth.twoFactor.useApp')}
           </Button>

@@ -22,6 +22,8 @@ export type SessionState =
       factors?: SecondFactorKind[]
       /** The WebAuthn request options when a passkey is one of them. */
       passkey?: PasskeyRequestOptions | null
+      /** The masked recovery address when an emailed code is one of them. */
+      emailHint?: string | null
     }
   | (SignedInUser & {
       status: 'authenticated'
@@ -37,6 +39,7 @@ export type SessionState =
 export interface TwoFactorChallengeOptions {
   factors?: SecondFactorKind[]
   passkey?: PasskeyRequestOptions | null
+  emailHint?: string | null
 }
 
 export interface SessionContextValue {
