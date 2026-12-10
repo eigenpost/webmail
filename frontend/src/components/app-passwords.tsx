@@ -56,6 +56,7 @@ export function AppPasswordsSection() {
     accounts?.find((a) => a.isPrimary)?.id ??
     accounts?.[0]?.id ??
     ''
+  const account = accounts?.find((a) => a.id === accountId)
   const offline = useOffline()
   const offlineReason = useOfflineReason()
   const [loaded, setLoaded] = useState<Loaded | null>(null)
@@ -218,6 +219,7 @@ export function AppPasswordsSection() {
             if (!next) reload()
           }}
           accountId={accountId}
+          address={account ? accountAddress(account) : ''}
           scope="both"
           taken={current?.kind === 'list' ? current.items.map((item) => item.name) : null}
           onCreated={reload}

@@ -209,7 +209,7 @@ func TestAppPasswordProfile(t *testing.T) {
 	tokens := NewTokens(c, store)
 	ctx := context.Background()
 
-	p, profile, signed, err := tokens.CreateAppPasswordProfile(ctx, "u1", "a1", "iPhone", ScopeBoth, "Alice Example")
+	p, profile, signed, err := tokens.CreateAppPasswordProfile(ctx, "u1", "a1", "iPhone", ScopeBoth, "Alice Example", "")
 	if err != nil {
 		t.Fatalf("CreateAppPasswordProfile: %v", err)
 	}
@@ -223,10 +223,10 @@ func TestAppPasswordProfile(t *testing.T) {
 	if list, err := tokens.ListAppPasswords(ctx, "u1", "a1"); err != nil || len(list) != 1 || list[0].ID != p.ID {
 		t.Errorf("list = %+v, %v", list, err)
 	}
-	if _, _, _, err := tokens.CreateAppPasswordProfile(ctx, "u1", "a1", "iPhone", ScopeMail, ""); !errors.Is(err, ErrExists) {
+	if _, _, _, err := tokens.CreateAppPasswordProfile(ctx, "u1", "a1", "iPhone", ScopeMail, "", ""); !errors.Is(err, ErrExists) {
 		t.Errorf("same name: err = %v, want ErrExists", err)
 	}
-	if _, _, _, err := tokens.CreateAppPasswordProfile(ctx, "u1", "a1", "Mac", "everything", ""); !errors.Is(err, ErrInvalidRequest) {
+	if _, _, _, err := tokens.CreateAppPasswordProfile(ctx, "u1", "a1", "Mac", "everything", "", ""); !errors.Is(err, ErrInvalidRequest) {
 		t.Errorf("bad scope: err = %v, want ErrInvalidRequest", err)
 	}
 }
@@ -264,7 +264,7 @@ func TestAppPasswordProfileAnswers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, profile, signed, err := c.CreateAppPasswordProfile(context.Background(), "jwt.x", "Mac", ScopeMail, "Bob")
+			p, profile, signed, err := c.CreateAppPasswordProfile(context.Background(), "jwt.x", "Mac", ScopeMail, "Bob", "")
 			if form != "/identity/app-passwords/profile Mac mail Bob" {
 				t.Errorf("request = %q", form)
 			}

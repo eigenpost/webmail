@@ -460,7 +460,7 @@ For an iPhone, iPad or Mac, the app password comes inside a configuration profil
 signs: mail and, when the scope includes it and the server has calendars, calendar, with the domain's own mail
 host, ports, TLS, address and the new app password. The person installs it and types nothing.
 
-- `POST /api/v1/accounts/{accountID}/app-passwords/apple-link` with `{"grant", "name", "scope"}` (as creating an app
+- `POST /api/v1/accounts/{accountID}/app-passwords/apple-link` with `{"grant", "name", "scope", "description"?}` (as creating an app
   password: same checks, same errors, and the same kind of app password is made) → `201 {…item, "url":
   "https://mail.example.com/device-setup/<token>", "expiresAt": "…", "signed": true}`. No `password` and no
   `settings`: the value is only in the profile. `signed` is false when the mail server has no certificate for the
@@ -483,7 +483,7 @@ host, ports, TLS, address and the new app password. The person installs it and t
 #### Mail server: `app-passwords/profile`
 
 `POST <identity url>app-passwords/profile`, authenticated like `app-passwords/create` (client credentials and
-`access_token`), form fields `name`, `scope`, optional `fullName` → `201 {id, name, scope, created, lastUsed,
+`access_token`), form fields `name`, `scope`, optional `fullName` and `description` (what the device calls the account, else its address) → `201 {id, name, scope, created, lastUsed,
 lastAddress, "profile": "<base64>", "signed": true|false}`, with the same errors as create. It makes the app
 password and returns the profile holding it:
 

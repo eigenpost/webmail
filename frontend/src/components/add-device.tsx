@@ -3,14 +3,18 @@
  * iPhone, iPad or Mac gets it inside a profile the mail server signs, by Install on the device itself
  * or a QR code anywhere else; the link works for a few minutes. Android has no profiles, so it gets the
  * password once to copy, and the DAVx5 link where the calendar offers one. Outlook, on any device, finds
- * the servers itself and gets a mail password to paste. The person can pick another kind than the one
+ * the servers itself and gets a mail password to paste. An Apple device also gets a name for the inbox,
+ * and the choice of mail alone, as one part of a profile failing fails all of it. The person can pick another kind than the one
  * at hand; a computer that is neither phone starts on iPhone or iPad.
  */
 import { useContext, useEffect, useId, useState } from 'react'
 import { DownloadIcon } from 'lucide-react'
 import type { AppleDeviceLink, AppPasswordScope } from '@eigenpost/api/types'
+import { useBrand } from '@eigenpost/session/brand'
 import { Button, buttonVariants } from '@eigenpost/ui/components/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
+import { Input } from '@eigenpost/ui/components/input'
+import { Label } from '@eigenpost/ui/components/label'
 import { StatusBadge } from '@eigenpost/ui/components/status-badge'
 import { AppPasswordSteps, CreatedView, MakeOnce } from '@/components/app-password-steps'
 import { Segmented, type SegmentedItem } from '@/components/calendar/segmented'
@@ -71,10 +75,23 @@ function freeName(base: string, taken: readonly string[] | null): string {
   }
 }
 
+/** The longest inbox name a profile takes. */
+const INBOX_NAME_MAX = 64
+
+/** What the device calls the inbox unless the person types another: the brand and the mailbox, "Acme Invoice". */
+function inboxNameFor(brandName: string | undefined, address: string): string {
+  const mailbox = address.split('@')[0] ?? ''
+  if (!brandName || mailbox === '') return address
+  const name = `${brandName} ${mailbox.charAt(0).toUpperCase()}${mailbox.slice(1)}`
+  return name.length > INBOX_NAME_MAX ? address : name
+}
+
 interface AddDeviceDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   accountId: string
+  /** The mailbox's address: the inbox's name when none is given. */
+  address: string
   /** `both` from Security; `calendar` from the calendar's phone setup. */
   scope: AppPasswordScope
   /** The names the mailbox already has; `null` when not known. */
@@ -83,7 +100,7 @@ interface AddDeviceDialogProps {
   onCreated?: () => void
 }
 
-export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, onCreated }: AddDeviceDialogProps) {
+export function AddDeviceDialog({ open, onOpenChange, accountId, address, scope, taken, onCreated }: AddDeviceDialogProps) {
   const t = useT()
   const [kind] = useState(deviceKind)
   // What is being set up: this device's own kind first, or another the person picks.
@@ -93,10 +110,17 @@ export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, o
   // Bumped by Make a new one: the steps start over, as a grant works only once.
   const [round, setRound] = useState(0)
   const [name, setName] = useState<string | null>(null)
+  const brandName = useBrand()?.name
+  // Null until typed in: the suggestion.
+  const [typedInboxName, setTypedInboxName] = useState<string | null>(null)
+  const inboxName = typedInboxName ?? inboxNameFor(brandName, address)
+  const inboxNameId = useId()
+  const inboxHintId = useId()
 
   function close() {
     setMade(false)
     setName(null)
+    setTypedInboxName(null)
     onOpenChange(false)
   }
 
@@ -108,6 +132,7 @@ export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, o
         if (!next) {
           setMade(false)
           setName(null)
+          setTypedInboxName(null)
         }
         onOpenChange(next)
       }}
@@ -132,7 +157,28 @@ export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, o
           key={round}
           initialName={name ?? freeName(targetName(target, kind), taken)}
           // Outlook syncs no calendars: its password is for mail alone.
-          scope={target === 'outlook' ? 'mail' : scope}
+          scope={target === 'outlook' ? 'mail' : target === 'apple' && scope === 'both' ? undefined : scope}
+          initialScope={scope}
+          nameLabel={target === 'apple' ? t('settings.devices.deviceName') : undefined}
+          fields={
+            target === 'apple' && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={inboxNameId}>{t('settings.devices.inboxName')}</Label>
+                <Input
+                  id={inboxNameId}
+                  autoComplete="off"
+                  maxLength={INBOX_NAME_MAX}
+                  placeholder={address}
+                  aria-describedby={inboxHintId}
+                  value={inboxName}
+                  onChange={(event) => setTypedInboxName(event.target.value)}
+                />
+                <p id={inboxHintId} className="text-sm text-muted-foreground">
+                  {t('settings.devices.inboxNameHint')}
+                </p>
+              </div>
+            )
+          }
           taken={taken}
           close={close}
         >
@@ -141,7 +187,7 @@ export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, o
               <MakeOnce
                 step={step}
                 make={(grant) =>
-                  createAppleDeviceLink(accountId, { grant, name: chosen, scope: fixedScope }).then((link) => ({
+                  createAppleDeviceLink(accountId, { grant, name: chosen, scope: fixedScope, description: inboxName.trim() }).then((link) => ({
                     link,
                     endsAt: linkEnd(link),
                   }))

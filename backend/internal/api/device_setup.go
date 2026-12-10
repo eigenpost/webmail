@@ -31,7 +31,7 @@ const deviceTokenBytes = 32
 // DeviceProfiles makes an app password inside a configuration profile at the bundled
 // server's identity service, and removes one again. *identity.Tokens is one.
 type DeviceProfiles interface {
-	CreateAppPasswordProfile(ctx context.Context, userID, accountID, name, scope, fullName string) (identity.AppPassword, []byte, bool, error)
+	CreateAppPasswordProfile(ctx context.Context, userID, accountID, name, scope, fullName, description string) (identity.AppPassword, []byte, bool, error)
 	RemoveAppPassword(ctx context.Context, userID, accountID string, id int64) error
 }
 
@@ -103,6 +103,11 @@ func (s DeviceSetup) appleLink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	body.Description = strings.TrimSpace(body.Description)
+	if body.Description != "" && !validKeyName(body.Description, appPasswordNameMax) {
+		writeInvalid(w, "description", "Enter an inbox name of up to 64 characters.")
+		return
+	}
 	if s.Service == nil {
 		writeAppPasswordError(w, r, errIdentityOff)
 		return
@@ -120,7 +125,7 @@ func (s DeviceSetup) appleLink(w http.ResponseWriter, r *http.Request) {
 	err := s.Grants.WithGrant(r.Context(), userID, body.Grant, auth.ActionAppPassword, func(ctx context.Context) error {
 		var profile []byte
 		var err error
-		made, profile, signed, err = s.Service.CreateAppPasswordProfile(ctx, userID, account.ID, body.Name, body.Scope, "")
+		made, profile, signed, err = s.Service.CreateAppPasswordProfile(ctx, userID, account.ID, body.Name, body.Scope, "", body.Description)
 		if err != nil {
 			return err
 		}

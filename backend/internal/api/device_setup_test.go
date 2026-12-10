@@ -29,10 +29,10 @@ type fakeDeviceProfiles struct {
 	unsigned bool
 }
 
-func (f *fakeDeviceProfiles) CreateAppPasswordProfile(_ context.Context, userID, accountID, name, scope, fullName string) (identity.AppPassword, []byte, bool, error) {
+func (f *fakeDeviceProfiles) CreateAppPasswordProfile(_ context.Context, userID, accountID, name, scope, fullName, description string) (identity.AppPassword, []byte, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, "profile "+userID+" "+accountID+" "+name+" "+scope+" "+fullName)
+	f.calls = append(f.calls, "profile "+userID+" "+accountID+" "+name+" "+scope+" "+fullName+description)
 	if f.err != nil {
 		return identity.AppPassword{}, nil, false, f.err
 	}
@@ -190,6 +190,21 @@ func TestAppleLinkMakesAProfileLink(t *testing.T) {
 	}
 	if strings.Contains(logged.String(), appPasswordValue) || strings.Contains(logged.String(), strings.TrimPrefix(url, "https://mail.example.com/device-setup/")) {
 		t.Error("the profile or the token reached the log")
+	}
+}
+
+// The inbox's name goes to the profile trimmed; a bad one makes nothing.
+func TestAppleLinkDescription(t *testing.T) {
+	rig := newDeviceSetupRig(t, eigenpostAccount())
+	body := map[string]string{"grant": "good-grant", "name": "Mac", "scope": "both"}
+	for _, bad := range []string{strings.Repeat("x", 65), "a\nb"} {
+		body["description"] = bad
+		rig.expect("POST", "/app-passwords/apple-link", body, 400, "invalid_request")
+	}
+	body["description"] = " Acme Invoice "
+	rig.expect("POST", "/app-passwords/apple-link", body, 201, "")
+	if got := rig.service.calls; len(got) != 1 || !strings.HasSuffix(got[0], " Mac both Acme Invoice") {
+		t.Fatalf("calls %q", got)
 	}
 }
 

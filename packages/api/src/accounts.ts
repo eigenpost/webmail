@@ -235,7 +235,7 @@ export async function createAppPassword(
  */
 export async function createAppleDeviceLink(
   accountId: string,
-  request: { grant: string; name: string; scope: AppPasswordScope },
+  request: { grant: string; name: string; scope: AppPasswordScope; description?: string },
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<AppleDeviceLink> {
   const response = await authorizedFetch(

@@ -148,13 +148,17 @@ const maxProfileAnswer = 1 << 20
 // names, as CreateAppPassword does, and returns the Apple configuration
 // profile the service built around it instead of its value: signed is false
 // when the service had no certificate to sign it with. fullName, when set,
-// names the person in the profile. The same errors as CreateAppPassword.
-func (c *Client) CreateAppPasswordProfile(ctx context.Context, accessToken, name, scope, fullName string) (AppPassword, []byte, bool, error) {
+// names the person in the profile; description, when set, is what the device
+// calls the account, instead of its address. The same errors as CreateAppPassword.
+func (c *Client) CreateAppPasswordProfile(ctx context.Context, accessToken, name, scope, fullName, description string) (AppPassword, []byte, bool, error) {
 	const step = "creating an app password profile"
 	var a profileAnswer
 	form := url.Values{"name": {name}, "scope": {scope}}
 	if fullName != "" {
 		form.Set("fullName", fullName)
+	}
+	if description != "" {
+		form.Set("description", description)
 	}
 	if err := c.accountCallUpTo(ctx, step, c.appPasswords+"/profile", accessToken, form, http.StatusCreated, maxProfileAnswer, &a); err != nil {
 		return AppPassword{}, nil, false, err
@@ -211,13 +215,13 @@ func (t *Tokens) CreateAppPassword(ctx context.Context, userID, accountID, name,
 
 // CreateAppPasswordProfile is Client.CreateAppPasswordProfile with
 // accountID's access token, renewed as for CreateAppPassword.
-func (t *Tokens) CreateAppPasswordProfile(ctx context.Context, userID, accountID, name, scope, fullName string) (AppPassword, []byte, bool, error) {
+func (t *Tokens) CreateAppPasswordProfile(ctx context.Context, userID, accountID, name, scope, fullName, description string) (AppPassword, []byte, bool, error) {
 	var p AppPassword
 	var profile []byte
 	var signed bool
 	err := t.withToken(ctx, userID, accountID, func(token string) error {
 		var err error
-		p, profile, signed, err = t.client.CreateAppPasswordProfile(ctx, token, name, scope, fullName)
+		p, profile, signed, err = t.client.CreateAppPasswordProfile(ctx, token, name, scope, fullName, description)
 		return err
 	})
 	return p, profile, signed, err

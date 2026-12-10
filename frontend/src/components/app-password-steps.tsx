@@ -36,22 +36,28 @@ export interface VerifiedDetails {
 interface AppPasswordStepsProps {
   /** The name the field starts with. */
   initialName?: string
+  /** The name field's label, when the form asks for more than one name. */
+  nameLabel?: string
   /** Set when the place asking knows what it is for; else the person picks. */
   scope: AppPasswordScope | undefined
+  /** The answer the scope question starts with. */
+  initialScope?: AppPasswordScope
   taken: readonly string[] | null
   close: () => void
+  /** More fields, under the name. */
+  fields?: ReactNode
   /** What to make once verified. */
   children: (details: VerifiedDetails) => ReactNode
 }
 
 /** The name (and what it is for), then verifying for `app_password`, then `children` with the grant. */
-export function AppPasswordSteps({ initialName = '', scope: fixedScope, taken, close, children }: AppPasswordStepsProps) {
+export function AppPasswordSteps({ initialName = '', nameLabel, scope: fixedScope, initialScope, taken, close, fields, children }: AppPasswordStepsProps) {
   const t = useT()
   const id = useId()
   const offlineReason = useOfflineReason()
   const [stage, setStage] = useState<'details' | 'verify'>('details')
   const [name, setName] = useState(initialName)
-  const [scope, setScope] = useState<AppPasswordScope | null>(fixedScope ?? null)
+  const [scope, setScope] = useState<AppPasswordScope | null>(fixedScope ?? initialScope ?? null)
   const [nameError, setNameError] = useState<string | null>(null)
   const [scopeError, setScopeError] = useState(false)
 
@@ -92,7 +98,7 @@ export function AppPasswordSteps({ initialName = '', scope: fixedScope, taken, c
   return (
     <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-name`}>{t('settings.appPasswords.name')}</Label>
+        <Label htmlFor={`${id}-name`}>{nameLabel ?? t('settings.appPasswords.name')}</Label>
         <Input
           id={`${id}-name`}
           required
@@ -113,6 +119,7 @@ export function AppPasswordSteps({ initialName = '', scope: fixedScope, taken, c
           </p>
         )}
       </div>
+      {fields}
       {fixedScope === undefined && (
         <AnswerGroup<AppPasswordScope>
           question={t('settings.appPasswords.scopeQuestion')}

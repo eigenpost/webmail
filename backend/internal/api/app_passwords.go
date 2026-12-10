@@ -154,6 +154,9 @@ type newAppPassword struct {
 	Grant string `json:"grant"`
 	Name  string `json:"name"`
 	Scope string `json:"scope"`
+	// Description is what an Apple device calls the account; empty is its address.
+	// Only a profile uses it.
+	Description string `json:"description"`
 }
 
 // readNewAppPassword reads and checks a request to make an app password, its

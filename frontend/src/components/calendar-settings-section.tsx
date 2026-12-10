@@ -810,6 +810,7 @@ function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync 
               if (!next) reload()
             }}
             accountId={accountId}
+            address={sync.username}
             scope="calendar"
             taken={ownPasswords.items.map((item) => item.name)}
             onCreated={reload}
