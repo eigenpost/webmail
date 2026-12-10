@@ -605,6 +605,8 @@
   "settings.devices.download": "Скачать",
   "settings.devices.nextIos": "Затем откройте «Настройки» и нажмите «Профиль загружен».",
   "settings.devices.nextMac": "Затем откройте «Системные настройки» → «Профили».",
+  "settings.devices.nextOutlook": "В Outlook добавьте свой адрес электронной почты, затем вставьте этот пароль.",
+  "settings.devices.outlookNoCalendar": "Outlook не синхронизирует календари",
   "settings.devices.scan": "Отсканируйте своим iPhone или iPad",
   "settings.devices.worksFor": "Действует ещё {{time}}",
   "settings.devices.expired": "Срок истёк",

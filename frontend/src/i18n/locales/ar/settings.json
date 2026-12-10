@@ -617,6 +617,8 @@
   "settings.devices.download": "تنزيل",
   "settings.devices.nextIos": "ثم افتح الإعدادات واضغط على «تم تنزيل ملف التعريف».",
   "settings.devices.nextMac": "ثم افتح إعدادات النظام ← ملفات التعريف.",
+  "settings.devices.nextOutlook": "في Outlook، أضف عنوان بريدك الإلكتروني، ثم الصق كلمة المرور هذه.",
+  "settings.devices.outlookNoCalendar": "لا يمكن لـ Outlook مزامنة التقويمات",
   "settings.devices.scan": "امسح الرمز باستخدام iPhone أو iPad الخاص بك",
   "settings.devices.worksFor": "صالح لمدة {{time}}",
   "settings.devices.expired": "منتهي الصلاحية",

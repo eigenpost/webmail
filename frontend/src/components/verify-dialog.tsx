@@ -83,9 +83,11 @@ export function VerifySteps({ action, close, children }: VerifyStepsProps) {
       .then((answer) => {
         if (cancelled) return
         setOptions(answer)
+        // A passkey first when the person has one and this browser can use it: one touch, nothing typed.
         // Without passkeys in this browser, another way first; the passkey stays offered, disabled with why.
-        const usable = passkeysAvailable() ? answer.methods : answer.methods.filter((m) => m !== 'passkey')
-        setMethod(usable[0] ?? answer.methods[0] ?? null)
+        const canPasskey = passkeysAvailable() && answer.methods.includes('passkey')
+        const usable = answer.methods.filter((m) => m !== 'passkey')
+        setMethod(canPasskey ? 'passkey' : (usable[0] ?? answer.methods[0] ?? null))
       })
       .catch((err: unknown) => {
         console.warn('Could not load the ways to verify', err)

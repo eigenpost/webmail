@@ -605,6 +605,8 @@
   "settings.devices.download": "Pobierz",
   "settings.devices.nextIos": "Następnie otwórz Ustawienia i stuknij Pobrano profil.",
   "settings.devices.nextMac": "Następnie otwórz Ustawienia systemowe → Profile.",
+  "settings.devices.nextOutlook": "W Outlooku dodaj swój adres e-mail, a potem wklej to hasło.",
+  "settings.devices.outlookNoCalendar": "Outlook nie synchronizuje kalendarzy",
   "settings.devices.scan": "Zeskanuj swoim iPhone’em lub iPadem",
   "settings.devices.worksFor": "Ważny przez {{time}}",
   "settings.devices.expired": "Wygasł",

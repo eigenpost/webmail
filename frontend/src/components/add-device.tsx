@@ -2,8 +2,9 @@
  * Add a device: an app password for the phone or computer at hand, named from the browser. An
  * iPhone, iPad or Mac gets it inside a profile the mail server signs, by Install on the device itself
  * or a QR code anywhere else; the link works for a few minutes. Android has no profiles, so it gets the
- * password once to copy, and the DAVx5 link where the calendar offers one. On a computer the person says
- * which device they're setting up, since the computer itself is neither.
+ * password once to copy, and the DAVx5 link where the calendar offers one. Outlook, on any device, finds
+ * the servers itself and gets a mail password to paste. The person can pick another kind than the one
+ * at hand; a computer that is neither phone starts on iPhone or iPad.
  */
 import { useContext, useEffect, useId, useState } from 'react'
 import { DownloadIcon } from 'lucide-react'
@@ -12,7 +13,7 @@ import { Button, buttonVariants } from '@eigenpost/ui/components/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
 import { StatusBadge } from '@eigenpost/ui/components/status-badge'
 import { AppPasswordSteps, CreatedView, MakeOnce } from '@/components/app-password-steps'
-import { Segmented } from '@/components/calendar/segmented'
+import { Segmented, type SegmentedItem } from '@/components/calendar/segmented'
 import { QrCode } from '@/components/qr-code'
 import { CalendarContext } from '@/context/calendar-context'
 import { useOpenPhoneLink } from '@/hooks/use-phone-link'
@@ -36,6 +37,29 @@ function deviceName(kind: DeviceKind): string {
     case 'computer':
       return translate('settings.devices.device')
   }
+}
+
+/** What Add a device sets up: an Apple device by profile, or an app password for Android or Outlook. */
+type Target = 'apple' | 'android' | 'outlook'
+
+/** The kinds offered on this device: its own, Outlook anywhere, and on a computer either phone. */
+function targets(kind: DeviceKind, scope: AppPasswordScope): SegmentedItem<Target>[] {
+  const apple: SegmentedItem<Target> = { value: 'apple', label: kind === 'mac' ? 'Mac' : translate('settings.devices.forApple') }
+  const android: SegmentedItem<Target> = { value: 'android', label: 'Android' }
+  const outlook: SegmentedItem<Target> = {
+    value: 'outlook',
+    label: 'Outlook',
+    unavailable: scope === 'calendar' ? translate('settings.devices.outlookNoCalendar') : undefined,
+  }
+  if (kind === 'computer') return [apple, android, outlook]
+  return [isApple(kind) ? apple : android, outlook]
+}
+
+/** The name the app password gets: the device, or Outlook. */
+function targetName(target: Target, kind: DeviceKind): string {
+  if (target === 'outlook') return 'Outlook'
+  if (target === 'apple') return deviceName(isApple(kind) ? kind : 'iphone')
+  return deviceName(kind === 'android-tablet' ? kind : 'android-phone')
 }
 
 /** The name, numbered past the ones in use: a second iPhone is "iPhone 2". */
@@ -62,8 +86,8 @@ interface AddDeviceDialogProps {
 export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, onCreated }: AddDeviceDialogProps) {
   const t = useT()
   const [kind] = useState(deviceKind)
-  // The device being set up: this one, or on a computer the one chosen there.
-  const [target, setTarget] = useState<DeviceKind>(() => (kind === 'computer' ? 'iphone' : kind))
+  // What is being set up: this device's own kind first, or another the person picks.
+  const [target, setTarget] = useState<Target>(() => (isApple(kind) || kind === 'computer' ? 'apple' : 'android'))
   // What was made stays on screen until Done: a stray click beside it would lose it.
   const [made, setMade] = useState(false)
   // Bumped by Make a new one: the steps start over, as a grant works only once.
@@ -92,24 +116,28 @@ export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, o
         <DialogHeader>
           <DialogTitle>{t('settings.devices.add')}</DialogTitle>
         </DialogHeader>
-        {kind === 'computer' && !made && (
+        {!made && (
           <Segmented
             label={t('settings.devices.device')}
-            value={target === 'iphone' ? 'apple' : 'android'}
-            items={[
-              { value: 'apple', label: t('settings.devices.forApple') },
-              { value: 'android', label: 'Android' },
-            ]}
+            value={target}
+            items={targets(kind, scope)}
             onChange={(next) => {
-              setTarget(next === 'apple' ? 'iphone' : 'android-phone')
+              setTarget(next)
               setName(null)
               setRound((value) => value + 1)
             }}
           />
         )}
-        <AppPasswordSteps key={round} initialName={name ?? freeName(deviceName(target), taken)} scope={scope} taken={taken} close={close}>
+        <AppPasswordSteps
+          key={round}
+          initialName={name ?? freeName(targetName(target, kind), taken)}
+          // Outlook syncs no calendars: its password is for mail alone.
+          scope={target === 'outlook' ? 'mail' : scope}
+          taken={taken}
+          close={close}
+        >
           {({ step, name: chosen, scope: fixedScope, refuseName }) =>
-            isApple(target) ? (
+            target === 'apple' ? (
               <MakeOnce
                 step={step}
                 make={(grant) =>
@@ -152,8 +180,9 @@ export function AddDeviceDialog({ open, onOpenChange, accountId, scope, taken, o
               >
                 {(created) => (
                   <CreatedView created={created} onDone={step.close}>
+                    {target === 'outlook' && <p className="text-sm text-muted-foreground">{t('settings.devices.nextOutlook')}</p>}
                     {/* The DAVx5 link opens only on the phone itself. */}
-                    {created.scope !== 'mail' && kind !== 'computer' && <Davx5Button accountId={accountId} />}
+                    {target === 'android' && created.scope !== 'mail' && kind !== 'computer' && <Davx5Button accountId={accountId} />}
                   </CreatedView>
                 )}
               </MakeOnce>

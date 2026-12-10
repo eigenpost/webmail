@@ -593,6 +593,8 @@
   "settings.devices.download": "Download",
   "settings.devices.nextIos": "Then open Settings and tap Profile Downloaded.",
   "settings.devices.nextMac": "Then open System Settings → Profiles.",
+  "settings.devices.nextOutlook": "In Outlook, add your email address, then paste this password.",
+  "settings.devices.outlookNoCalendar": "Outlook can’t sync calendars",
   "settings.devices.scan": "Scan with your iPhone or iPad",
   "settings.devices.worksFor": "Works for {{time}}",
   "settings.devices.expired": "Expired",

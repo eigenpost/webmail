@@ -599,6 +599,8 @@
   "settings.devices.download": "Scarica",
   "settings.devices.nextIos": "Poi apri Impostazioni e tocca Profilo scaricato.",
   "settings.devices.nextMac": "Poi apri Impostazioni di Sistema → Profili.",
+  "settings.devices.nextOutlook": "In Outlook, aggiungi il tuo indirizzo email, poi incolla questa password.",
+  "settings.devices.outlookNoCalendar": "Outlook non può sincronizzare i calendari",
   "settings.devices.scan": "Scansiona con il tuo iPhone o iPad",
   "settings.devices.worksFor": "Valido per {{time}}",
   "settings.devices.expired": "Scaduto",

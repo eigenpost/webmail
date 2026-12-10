@@ -599,6 +599,8 @@
   "settings.devices.download": "Baixar",
   "settings.devices.nextIos": "Depois abra Ajustes e toque em Perfil Transferido.",
   "settings.devices.nextMac": "Depois abra Ajustes do Sistema → Perfis.",
+  "settings.devices.nextOutlook": "No Outlook, adicione seu endereço de e-mail e cole esta senha.",
+  "settings.devices.outlookNoCalendar": "O Outlook não sincroniza calendários",
   "settings.devices.scan": "Escaneie com seu iPhone ou iPad",
   "settings.devices.worksFor": "Válido por {{time}}",
   "settings.devices.expired": "Expirado",

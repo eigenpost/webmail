@@ -587,6 +587,8 @@
   "settings.devices.download": "下载",
   "settings.devices.nextIos": "然后打开“设置”，轻点“已下载描述文件”。",
   "settings.devices.nextMac": "然后打开“系统设置”→“描述文件”。",
+  "settings.devices.nextOutlook": "在 Outlook 中添加您的邮箱地址，然后粘贴此密码。",
+  "settings.devices.outlookNoCalendar": "Outlook 无法同步日历",
   "settings.devices.scan": "用您的 iPhone 或 iPad 扫描",
   "settings.devices.worksFor": "有效时间 {{time}}",
   "settings.devices.expired": "已过期",

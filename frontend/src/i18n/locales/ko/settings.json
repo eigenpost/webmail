@@ -587,6 +587,8 @@
   "settings.devices.download": "다운로드",
   "settings.devices.nextIos": "그런 다음 설정을 열고 '다운로드된 프로파일'을 탭하세요.",
   "settings.devices.nextMac": "그런 다음 시스템 설정 → 프로파일을 여세요.",
+  "settings.devices.nextOutlook": "Outlook에서 이메일 주소를 추가한 다음 이 비밀번호를 붙여 넣으세요.",
+  "settings.devices.outlookNoCalendar": "Outlook은 캘린더를 동기화할 수 없습니다",
   "settings.devices.scan": "사용 중인 iPhone 또는 iPad로 스캔",
   "settings.devices.worksFor": "{{time}} 동안 유효",
   "settings.devices.expired": "만료됨",
