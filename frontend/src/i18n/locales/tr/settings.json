@@ -402,7 +402,6 @@
   "settings.security.twoFactor.turnOff": "Kapat",
   "settings.security.twoFactor.turnOnTitle": "İki adımlı doğrulamayı aç",
   "settings.security.twoFactor.turnOffTitle": "İki adımlı doğrulamayı kapat",
-  "settings.security.twoFactor.codesSaveNow": "Bunları şimdi kaydedin. Bir daha gösterilmeyecek.",
   "settings.security.twoFactor.done": "Bitti",
   "settings.security.twoFactor.startFailed": "Başlatılamadı. Lütfen yeniden deneyin.",
   "settings.security.twoFactor.codeRejected": "Bu kod kabul edilmedi.",

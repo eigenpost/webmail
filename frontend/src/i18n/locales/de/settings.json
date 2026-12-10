@@ -362,7 +362,6 @@
   "settings.security.twoFactor.turnOff": "Ausschalten",
   "settings.security.twoFactor.turnOnTitle": "Zwei-Faktor-Authentifizierung einschalten",
   "settings.security.twoFactor.turnOffTitle": "Zwei-Faktor-Authentifizierung ausschalten",
-  "settings.security.twoFactor.codesSaveNow": "Speichern Sie diese jetzt. Sie werden nicht noch einmal angezeigt.",
   "settings.security.twoFactor.done": "Fertig",
   "settings.security.twoFactor.startFailed": "Der Start ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
   "settings.security.twoFactor.codeRejected": "Der Code wurde nicht akzeptiert.",

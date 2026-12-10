@@ -340,7 +340,6 @@
   "settings.security.twoFactor.turnOff": "Désactiver",
   "settings.security.twoFactor.turnOnTitle": "Activer l’authentification à deux facteurs",
   "settings.security.twoFactor.turnOffTitle": "Désactiver l’authentification à deux facteurs",
-  "settings.security.twoFactor.codesSaveNow": "Enregistrez-les maintenant. Ils ne seront plus affichés.",
   "settings.security.twoFactor.done": "Terminé",
   "settings.security.twoFactor.startFailed": "Impossible de démarrer. Veuillez réessayer.",
   "settings.security.twoFactor.codeRejected": "Ce code n’a pas été accepté.",

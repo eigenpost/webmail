@@ -419,7 +419,6 @@
   "settings.security.twoFactor.turnOff": "Turn off",
   "settings.security.twoFactor.turnOnTitle": "Turn on two-factor authentication",
   "settings.security.twoFactor.turnOffTitle": "Turn off two-factor authentication",
-  "settings.security.twoFactor.codesSaveNow": "Save these now. They won't be shown again.",
   "settings.security.twoFactor.done": "Done",
   "settings.security.twoFactor.startFailed": "Could not start. Please try again.",
   "settings.security.twoFactor.codeRejected": "That code wasn't accepted.",

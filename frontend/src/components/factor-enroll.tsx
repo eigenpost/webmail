@@ -6,6 +6,7 @@
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import QRCode from 'qrcode'
+import { CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react'
 import type { AddedFactor, PasskeyFactorStart, TotpFactorStart } from '@eigenpost/api/types'
 import { createPasskey, passkeyCancelled } from '@eigenpost/session/passkey'
 import { Button } from '@eigenpost/ui/components/button'
@@ -14,6 +15,7 @@ import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
 import { useOfflineReason } from '@/context/connection-context'
 import { useOnce } from '@/hooks/use-once'
 import { ApiError, finishPasskeyFactor, finishTotpFactor } from '@/lib/api'
@@ -22,9 +24,21 @@ import { t as translate, useT } from '@/i18n'
 /** The longest name a factor takes. */
 export const FACTOR_NAME_MAX = 64
 
-/** The recovery codes, the one time they are seen. */
+/** The recovery codes as a file: one per line, for a password manager or a printer. */
+function downloadCodes(codes: string[]) {
+  const url = URL.createObjectURL(new Blob([codes.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'recovery-codes.txt'
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+/** The recovery codes, the one time they are seen, with Copy and Download to keep them. */
 export function RecoveryCodesView({ codes, doneLabel, onDone }: { codes: string[]; doneLabel: string; onDone: () => void }) {
   const t = useT()
+  const copy = useCopyText()
+  const [copied, setCopied] = useState(false)
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">{t('auth.setup.codesSaveNow')}</p>
@@ -33,6 +47,24 @@ export function RecoveryCodesView({ codes, doneLabel, onDone }: { codes: string[
           <li key={code}>{code}</li>
         ))}
       </ul>
+      <div className="grid grid-cols-2 gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            void copy(codes.join('\n')).then((done) => {
+              if (done) setCopied(true)
+            })
+          }
+        >
+          {copied ? <CheckIcon /> : <CopyIcon />}
+          {copied ? t('auth.setup.codesCopied') : t('auth.setup.copyCodes')}
+        </Button>
+        <Button type="button" variant="outline" onClick={() => downloadCodes(codes)}>
+          <DownloadIcon />
+          {t('auth.setup.downloadCodes')}
+        </Button>
+      </div>
       <Button type="button" className="w-full" autoFocus onClick={onDone}>
         {doneLabel}
       </Button>
