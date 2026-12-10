@@ -3,7 +3,8 @@
  * system mailboxes, picked from a list, and Eigenpost does the rest; otherwise another mail server, typed in.
  * Invitations come from the same sender or from one of their own. Each sender can be tested before saving.
  */
-import { useId, useState, type FormEvent } from 'react'
+import { Fragment, useId, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { Select as SelectPrimitive } from '@base-ui/react/select'
 import { ApiError, getSettings, listSystemMailboxes } from '@eigenpost/api'
 import type { ServerEndpoint, ServerSecurity, Setting, SystemMailSetting, SystemMailTest, SystemMailUpdate } from '@eigenpost/api/types'
@@ -320,6 +321,7 @@ function SystemEmailsForm({
               <SelectItem value={ANOTHER}>{t('admin.settings.systemEmails.anotherServer')}</SelectItem>
             </SelectContent>
           </Select>
+          {mailboxes.kind !== 'unsupported' && <OtherAddressHint />}
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -544,5 +546,29 @@ function SignInFields({
       </div>
       {mode === 'password' && <SenderCredentials id={id} {...credentials} />}
     </>
+  )
+}
+
+// A placeholder the sentence carries where the link to Domains goes, so each language puts it where it reads.
+const DOMAINS_MARK = '\u0000'
+
+/** Where another sender comes from: any mailbox, once it is a system mailbox (on its page under Domains). */
+function OtherAddressHint() {
+  const t = useT()
+  return (
+    <p className="text-xs text-muted-foreground">
+      {t('admin.settings.systemEmails.otherAddress', { domains: DOMAINS_MARK })
+        .split(DOMAINS_MARK)
+        .map((part, at) => (
+          <Fragment key={at}>
+            {at > 0 && (
+              <Link to="/domains" className="text-foreground underline underline-offset-4">
+                {t('admin.section.domains')}
+              </Link>
+            )}
+            {part}
+          </Fragment>
+        ))}
+    </p>
   )
 }

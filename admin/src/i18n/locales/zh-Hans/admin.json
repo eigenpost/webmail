@@ -575,6 +575,7 @@
   "admin.settings.systemEmails.sendFrom": "发件来源",
   "admin.settings.systemEmails.anotherServer": "其他邮件服务器…",
   "admin.settings.systemEmails.makeMailboxFirst": "请先创建系统邮箱",
+  "admin.settings.systemEmails.otherAddress": "要从其他地址发送，请在{{domains}}中将其邮箱设为系统邮箱。",
   "admin.settings.systemEmails.mailboxesFailed": "无法加载系统邮箱",
   "admin.settings.systemEmails.name": "显示名称",
   "admin.settings.systemEmails.nameInvalid": "请勿包含 <、> 和 \"",

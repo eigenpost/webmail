@@ -575,6 +575,7 @@
   "admin.settings.systemEmails.sendFrom": "送信元",
   "admin.settings.systemEmails.anotherServer": "別のメールサーバー…",
   "admin.settings.systemEmails.makeMailboxFirst": "先にシステムメールボックスを作成してください",
+  "admin.settings.systemEmails.otherAddress": "別のアドレスから送信するには、{{domains}} でそのメールボックスをシステムメールボックスにしてください。",
   "admin.settings.systemEmails.mailboxesFailed": "システムメールボックスを読み込めませんでした",
   "admin.settings.systemEmails.name": "表示名",
   "admin.settings.systemEmails.nameInvalid": "<、>、\" は使えません",

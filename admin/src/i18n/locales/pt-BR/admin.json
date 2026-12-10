@@ -603,6 +603,7 @@
   "admin.settings.systemEmails.sendFrom": "Enviar de",
   "admin.settings.systemEmails.anotherServer": "Outro servidor de e-mail…",
   "admin.settings.systemEmails.makeMailboxFirst": "Crie primeiro uma caixa do sistema",
+  "admin.settings.systemEmails.otherAddress": "Para enviar de outro endereço, transforme a caixa dele em caixa do sistema em {{domains}}.",
   "admin.settings.systemEmails.mailboxesFailed": "Não foi possível carregar as caixas do sistema",
   "admin.settings.systemEmails.name": "Nome exibido",
   "admin.settings.systemEmails.nameInvalid": "Não use <, > nem \"",

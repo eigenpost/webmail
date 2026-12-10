@@ -506,6 +506,7 @@
   "admin.settings.systemEmails.sendFrom": "Envoyer depuis",
   "admin.settings.systemEmails.anotherServer": "Autre serveur de messagerie…",
   "admin.settings.systemEmails.makeMailboxFirst": "Créez d’abord une boîte système",
+  "admin.settings.systemEmails.otherAddress": "Pour envoyer depuis une autre adresse, faites de sa boîte une boîte système dans {{domains}}.",
   "admin.settings.systemEmails.mailboxesFailed": "Impossible de charger les boîtes système",
   "admin.settings.systemEmails.name": "Nom affiché",
   "admin.settings.systemEmails.nameInvalid": "Retirez <, > et \"",

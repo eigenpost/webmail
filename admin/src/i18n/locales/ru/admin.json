@@ -629,6 +629,7 @@
   "admin.settings.systemEmails.sendFrom": "Отправлять с",
   "admin.settings.systemEmails.anotherServer": "Другой почтовый сервер…",
   "admin.settings.systemEmails.makeMailboxFirst": "Сначала сделайте ящик системным",
+  "admin.settings.systemEmails.otherAddress": "Чтобы отправлять с другого адреса, сделайте его ящик системным в разделе {{domains}}.",
   "admin.settings.systemEmails.mailboxesFailed": "Не удалось загрузить системные ящики",
   "admin.settings.systemEmails.name": "Отображаемое имя",
   "admin.settings.systemEmails.nameInvalid": "Уберите <, > и \"",

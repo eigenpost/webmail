@@ -506,6 +506,7 @@
   "admin.settings.systemEmails.sendFrom": "Gönderen",
   "admin.settings.systemEmails.anotherServer": "Başka bir posta sunucusu…",
   "admin.settings.systemEmails.makeMailboxFirst": "Önce bir sistem posta kutusu oluşturun",
+  "admin.settings.systemEmails.otherAddress": "Başka bir adresten göndermek için {{domains}} bölümünde posta kutusunu sistem posta kutusu yapın.",
   "admin.settings.systemEmails.mailboxesFailed": "Sistem posta kutuları yüklenemedi",
   "admin.settings.systemEmails.name": "Görünen ad",
   "admin.settings.systemEmails.nameInvalid": "<, > ve \" kullanmayın",
