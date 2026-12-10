@@ -492,6 +492,9 @@ type Store interface {
 	// PendingRecoveryAddress returns the address of the user's unused, unexpired
 	// recovery confirmation link, or false.
 	PendingRecoveryAddress(ctx context.Context, userID string, now time.Time) (string, bool, error)
+	// CancelPendingRecoveryAddress deletes the user's unused recovery-address
+	// confirmation links, so none of them changes the address any more.
+	CancelPendingRecoveryAddress(ctx context.Context, userID string) error
 
 	// InsertRecoveryActionRecord appends a new audit entry (write-only, no
 	// update/delete path).

@@ -68,8 +68,12 @@ func (e *TooManyAttemptsError) Error() string {
 type FactorRequiredError struct {
 	// FactorToken continues the sign-in, once, for 5 minutes; never logged.
 	FactorToken string
-	// Factors are what the account can use: "totp", "passkey", "recovery".
+	// Factors are what the account can use: "totp", "passkey", "email",
+	// "recovery".
 	Factors []string
+	// EmailHint is the masked address an emailed code goes to when one of
+	// the factors is "email", else "".
+	EmailHint string
 	// PasskeyOptions are the WebAuthn request options when the account has a
 	// passkey and the request named a relying party, else nil. They are passed
 	// to the browser as they are.
@@ -81,6 +85,17 @@ func (e *FactorRequiredError) Error() string {
 }
 
 func (e *FactorRequiredError) Unwrap() error { return ErrInvalidGrant }
+
+// TooManyCodesError is the service refusing to mail another code to the
+// account for a while: it sends a few a minute and an hour at most. Nothing
+// else about the sign-in or the factor changes.
+type TooManyCodesError struct {
+	RetryAfter time.Duration
+}
+
+func (e *TooManyCodesError) Error() string {
+	return fmt.Sprintf("identity: too many codes mailed; retry after %s", e.RetryAfter)
+}
 
 const (
 	// requestTimeout bounds one request, so a service that stops answering
@@ -101,6 +116,9 @@ const (
 // Client makes requests to one identity service as one client.
 type Client struct {
 	token, revoke string
+	// resetCheck is where a password reset checks the account's second
+	// factor, without a token of the person's.
+	resetCheck string
 	// factors is where the person's second factors are listed, added and
 	// removed, one path below it each.
 	factors string
@@ -138,6 +156,7 @@ func NewClient(baseURL, clientID, secret string, opts ...Option) (*Client, error
 	c := &Client{
 		token:        u.JoinPath("token").String(),
 		revoke:       u.JoinPath("revoke").String(),
+		resetCheck:   u.JoinPath("reset", "check").String(),
 		factors:      u.JoinPath("factors").String(),
 		appPasswords: u.JoinPath("app-passwords").String(),
 		clientID:     clientID,
@@ -267,6 +286,7 @@ type factorRequiredAnswer struct {
 	Error          string          `json:"error"`
 	FactorToken    string          `json:"factor_token"`
 	Factors        []string        `json:"factors"`
+	EmailHint      *string         `json:"email_hint"`
 	PasskeyOptions json.RawMessage `json:"passkey_options"`
 }
 
@@ -310,7 +330,11 @@ func (c *Client) grant(ctx context.Context, step string, form url.Values) (Grant
 			if string(options) == "null" {
 				options = nil
 			}
-			return Grant{}, &FactorRequiredError{FactorToken: a.FactorToken, Factors: a.Factors, PasskeyOptions: options}
+			need := &FactorRequiredError{FactorToken: a.FactorToken, Factors: a.Factors, PasskeyOptions: options}
+			if a.EmailHint != nil {
+				need.EmailHint = *a.EmailHint
+			}
+			return Grant{}, need
 		}
 		return Grant{}, fmt.Errorf("identity: %s: %w", step, ErrInvalidClient)
 	case http.StatusTooManyRequests:

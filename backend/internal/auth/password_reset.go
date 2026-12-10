@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/identity"
 	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
@@ -227,6 +229,13 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 		if err := checkBundledPassword(req.New); err != nil {
 			return err
 		}
+		if s.identityFor(account) {
+			// Checked after the password, so a recovery code isn't used up
+			// on a reset that then fails for a password too short.
+			if err := s.checkServerResetCode(ctx, account, req); err != nil {
+				return err
+			}
+		}
 		if err := target.bundled.SetMailboxPassword(ctx, account.IMAPUsername, req.New); err != nil {
 			return err
 		}
@@ -277,6 +286,44 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 	}
 	log.InfoContext(ctx, "auth: password reset")
 	return nil
+}
+
+// checkServerResetCode has the bundled server, which keeps the second
+// factors of the mailboxes on it, check the reset's code, under the two-factor
+// limit as Eigenpost's own codes are. Only an authenticator or recovery code
+// counts there: an emailed code would come to the inbox the reset link did.
+func (s *service) checkServerResetCode(ctx context.Context, account MailAccount, req PasswordReset) error {
+	subject := account.IMAPUsername
+	attempt, wait, ok := s.twoFactorLimit.Acquire(addressKey(subject), ipKey(req.ClientIP))
+	if !ok {
+		return s.tooManyAttempts(ctx, "two-factor", subject, wait)
+	}
+	err := s.identity.CheckReset(ctx, subject, strings.TrimSpace(req.Code), req.ClientIP)
+	var tooMany *identity.TooManyAttemptsError
+	switch {
+	case err == nil:
+		attempt.Release()
+		if req.Code != "" {
+			s.twoFactorLimit.Reset(addressKey(subject))
+		}
+		return nil
+	case errors.Is(err, identity.ErrInvalidCode):
+		return ErrInvalidCode // A failure: the attempt stays counted.
+	case errors.Is(err, identity.ErrCodeRequired):
+		attempt.Release()
+		return ErrResetCodeRequired
+	case errors.Is(err, identity.ErrNeedsAdministrator):
+		attempt.Release()
+		return ErrResetNeedsAdministrator
+	case errors.As(err, &tooMany):
+		attempt.Release()
+		return s.tooManyAttempts(ctx, "mail server", subject, tooMany.RetryAfter)
+	default:
+		// ErrNotFound among them: a mailbox Eigenpost holds that the mail
+		// server doesn't know is the server's fault, never the person's.
+		attempt.Release()
+		return identityUnavailable(err)
+	}
 }
 
 // requireResetCode asks a person with two-factor on for a code, under the

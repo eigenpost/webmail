@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 
 	"github.com/eigenpost/webmail/backend/internal/identity"
 	"github.com/eigenpost/webmail/backend/internal/imap"
@@ -22,6 +23,11 @@ type IdentityService interface {
 	Keep(accountID string, g identity.Grant)
 	// FactorGrant finishes a password sign-in with its second factor.
 	FactorGrant(ctx context.Context, req identity.FactorRequest) (identity.Grant, error)
+	// SendFactorEmail mails a code for the sign-in a factor token continues.
+	SendFactorEmail(ctx context.Context, factorToken string, clientIP netip.Addr) error
+	// CheckReset asks whether a password reset of a mailbox may go on, given
+	// the code the person sent ("" for none).
+	CheckReset(ctx context.Context, address, code string, clientIP netip.Addr) error
 	// PasskeyOptions and PasskeyGrant sign in with a passkey alone.
 	PasskeyOptions(ctx context.Context, rpID, origin string) (identity.PasskeyChallenge, error)
 	PasskeyGrant(ctx context.Context, req identity.PasskeyRequest) (identity.Grant, error)
@@ -37,6 +43,8 @@ type IdentityService interface {
 	// accountID's factors now.
 	BeginVerify(ctx context.Context, userID, accountID, rpID, origin string) (identity.PasskeyChallenge, error)
 	VerifyFactor(ctx context.Context, userID, accountID string, check identity.FactorCheck) error
+	// RemoveFactor removes one of accountID's factors.
+	RemoveFactor(ctx context.Context, userID, accountID string, id int64) error
 }
 
 // WithIdentity has mailboxes on the bundled server sign in with tokens from
@@ -44,6 +52,13 @@ type IdentityService interface {
 // stored. Without it they keep their stored password.
 func WithIdentity(id IdentityService) ServiceOption {
 	return func(s *service) { s.identity = id }
+}
+
+// WithSecondFactorRequired tells which addresses' domains on the bundled
+// server require a second factor, so a change that would remove the only one
+// is refused before anything is sent.
+func WithSecondFactorRequired(required func(ctx context.Context, address string) (bool, error)) ServiceOption {
+	return func(s *service) { s.factorRequired = required }
 }
 
 // identityHost reports whether a mailbox whose IMAP host is host signs in

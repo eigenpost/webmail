@@ -34,6 +34,7 @@ func NewAuthHandlers(service auth.Service, secureCookies bool, opts ...AuthHandl
 
 	mux.HandleFunc("POST /api/v1/auth/login", o.adminOnlyOnAdminHost(handleLogin(service, secureCookies, o.humanCheck, o.trustProxy)))
 	mux.HandleFunc("POST /api/v1/auth/login/2fa", o.adminOnlyOnAdminHost(handleCompleteTwoFactorLogin(service, secureCookies, o.trustProxy)))
+	mux.HandleFunc("POST /api/v1/auth/login/2fa/email", o.adminOnlyOnAdminHost(handleSendTwoFactorEmail(service, o.trustProxy)))
 	mux.HandleFunc("POST /api/v1/auth/login/passkey/options", handlePasskeyOptions(service, secureCookies))
 	mux.HandleFunc("POST /api/v1/auth/login/passkey", o.adminOnlyOnAdminHost(handlePasskeyLogin(service, secureCookies, o.trustProxy)))
 	mux.HandleFunc("POST /api/v1/auth/logout", handleLogout(service, secureCookies))
@@ -191,6 +192,7 @@ func writeLoginOutcome(w http.ResponseWriter, result auth.LoginResult, err error
 				"pendingLoginToken": twoFactor.PendingLoginToken,
 				"factors":           factors,
 				"passkey":           passkey,
+				"emailHint":         orNull(twoFactor.EmailHint),
 			})
 		case errors.As(err, &unavailable):
 			writeJSON(w, http.StatusBadGateway, map[string]any{
@@ -230,11 +232,14 @@ func writeSignedIn(w http.ResponseWriter, result auth.LoginResult, secureCookies
 
 // completeTwoFactorLoginRequestBody mirrors the
 // POST /api/v1/auth/login/2fa request shape: a code, or a passkey (the
-// browser's PublicKeyCredential as JSON).
+// browser's PublicKeyCredential as JSON). Method "email" says the code is
+// the one mailed to the recovery address; any other code is an
+// authenticator or recovery code, told apart by its shape.
 type completeTwoFactorLoginRequestBody struct {
 	PendingLoginToken string          `json:"pendingLoginToken"`
 	Code              string          `json:"code"` // never logged
 	Passkey           json.RawMessage `json:"passkey"`
+	Method            string          `json:"method"`
 }
 
 // handleCompleteTwoFactorLogin implements POST /api/v1/auth/login/2fa
@@ -252,9 +257,12 @@ func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool, trus
 
 		var result auth.LoginResult
 		var err error
-		if hasJSON(req.Passkey) {
+		switch {
+		case hasJSON(req.Passkey):
 			result, err = service.CompleteTwoFactorPasskey(r.Context(), req.PendingLoginToken, req.Passkey, ClientIP(r, trustProxy))
-		} else {
+		case req.Method == "email":
+			result, err = service.CompleteTwoFactorEmail(r.Context(), req.PendingLoginToken, req.Code, ClientIP(r, trustProxy))
+		default:
 			result, err = service.CompleteTwoFactorLogin(r.Context(), req.PendingLoginToken, req.Code, ClientIP(r, trustProxy))
 		}
 		var tooMany *auth.ErrTooManyAttempts
@@ -278,6 +286,38 @@ func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool, trus
 		}
 
 		writeSignedIn(w, result, secureCookies)
+	}
+}
+
+// handleSendTwoFactorEmail implements POST /api/v1/auth/login/2fa/email: the
+// mail server mails a code to the recovery address of a sign-in waiting for
+// its second factor. The pending login stays valid, as it does for a wrong
+// code.
+func handleSendTwoFactorEmail(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			PendingLoginToken string `json:"pendingLoginToken"` // never logged
+		}
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
+			return
+		}
+		err := service.SendTwoFactorEmail(r.Context(), req.PendingLoginToken, ClientIP(r, trustProxy))
+		var tooMany *auth.ErrTooManyAttempts
+		var unavailable *imap.ErrUnavailable
+		switch {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.As(err, &tooMany):
+			writeTooManyAttempts(w, tooMany)
+		case errors.As(err, &unavailable):
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "imap_unavailable", "message": "The mail server didn't answer."})
+		case errors.Is(err, auth.ErrInvalidCredentials):
+			// As for the code itself: an unknown or ended pending login says
+			// nothing more.
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_credentials", "message": "invalid credentials"})
+		default:
+			writeInternalError(w, r, err)
+		}
 	}
 }
 

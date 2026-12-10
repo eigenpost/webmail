@@ -202,7 +202,7 @@ func main() {
 		os.Exit(1)
 	}
 	if idTokens != nil {
-		authOpts = append(authOpts, auth.WithIdentity(idTokens))
+		authOpts = append(authOpts, auth.WithIdentity(idTokens), auth.WithSecondFactorRequired(bundled.secondFactorRequired()))
 	}
 	// The bootstrap address becomes an administrator as it signs in, so a
 	// fresh install needs no restart; it is also promoted at start below.

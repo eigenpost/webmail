@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eigenpost/webmail/backend/internal/auth"
@@ -29,6 +31,8 @@ var FactorRoutes = []string{
 	"POST " + FactorsPath + "/passkey/finish",
 	"DELETE " + FactorsPath + "/{id}",
 	"POST " + FactorsPath + "/recovery-codes",
+	"POST " + FactorsPath + "/email",
+	"POST " + FactorsPath + "/email/finish",
 }
 
 // FactorService lists, adds and removes an account's second factors at the
@@ -43,6 +47,8 @@ type FactorService interface {
 	FinishPasskey(ctx context.Context, userID, accountID, enrollToken string, credential json.RawMessage, origin, name string) (identity.Factor, []string, error)
 	RemoveFactor(ctx context.Context, userID, accountID string, id int64) error
 	RegenerateRecoveryCodes(ctx context.Context, userID, accountID string) ([]string, error)
+	BeginEmail(ctx context.Context, userID, accountID, address string) (string, error)
+	FinishEmail(ctx context.Context, userID, accountID, enrollToken, code string) (identity.Factor, []string, error)
 }
 
 // FactorAuth is what the factor routes need of the auth service; auth.Service
@@ -51,6 +57,8 @@ type FactorAuth interface {
 	SecondFactorAccount(ctx context.Context, userID string) (auth.MailAccount, error)
 	SecondFactorSetup(ctx context.Context, userID string) (bool, error)
 	WithGrant(ctx context.Context, userID, token string, action auth.VerifyAction, do func(ctx context.Context) error) error
+	EmailFactorAddress(ctx context.Context, userID, requested string) (string, bool, error)
+	AdoptRecoveryAddress(ctx context.Context, userID, address string) error
 }
 
 // Factors serves FactorRoutes.
@@ -65,6 +73,61 @@ type Factors struct {
 	// SecureCookies is as for NewAuthHandlers: the scheme of the page when
 	// the request names no Origin.
 	SecureCookies bool
+
+	// emails are the email factors being added; NewFactorHandlers makes it.
+	emails *emailEnrollments
+}
+
+// emailEnrollLifetime is how long an email factor waits for its code, as long
+// as the mail server keeps its enroll token.
+const emailEnrollLifetime = 10 * time.Minute
+
+// emailEnrollment is an email factor being added: whose, and the address its
+// code went to, kept here so finishing can't name another.
+type emailEnrollment struct {
+	userID  string
+	address string
+	// adopt says the address isn't the confirmed recovery address yet: the
+	// code proves it, and finishing makes it so.
+	adopt   bool
+	expires time.Time
+}
+
+// emailEnrollments are the email factors being added, by enroll token, kept
+// in memory: they live for minutes, and a restart only asks to start again.
+type emailEnrollments struct {
+	mu      sync.Mutex
+	pending map[string]emailEnrollment
+}
+
+func (e *emailEnrollments) add(token string, en emailEnrollment, now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.pending == nil {
+		e.pending = make(map[string]emailEnrollment)
+	}
+	for t, old := range e.pending {
+		if !old.expires.After(now) {
+			delete(e.pending, t)
+		}
+	}
+	e.pending[token] = en
+}
+
+func (e *emailEnrollments) get(token, userID string, now time.Time) (emailEnrollment, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	en, ok := e.pending[token]
+	if !ok || en.userID != userID || !en.expires.After(now) {
+		return emailEnrollment{}, false
+	}
+	return en, true
+}
+
+func (e *emailEnrollments) done(token string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.pending, token)
 }
 
 // factorNameMax is the longest name a factor may have, in characters.
@@ -72,6 +135,7 @@ const factorNameMax = 64
 
 // NewFactorHandlers serves FactorRoutes. Mount it behind RequireAccessToken.
 func NewFactorHandlers(d Factors) http.Handler {
+	d.emails = &emailEnrollments{}
 	mux := http.NewServeMux()
 	mux.HandleFunc(FactorRoutes[0], d.list)
 	mux.HandleFunc(FactorRoutes[1], d.beginTOTP)
@@ -80,6 +144,8 @@ func NewFactorHandlers(d Factors) http.Handler {
 	mux.HandleFunc(FactorRoutes[4], d.finishPasskey)
 	mux.HandleFunc(FactorRoutes[5], d.remove)
 	mux.HandleFunc(FactorRoutes[6], d.recoveryCodes)
+	mux.HandleFunc(FactorRoutes[7], d.beginEmail)
+	mux.HandleFunc(FactorRoutes[8], d.finishEmail)
 	return mux
 }
 
@@ -342,6 +408,77 @@ func (d Factors) recoveryCodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"recoveryCodes": codes})
 }
 
+// beginEmail has the mail server mail a code to the person's confirmed
+// recovery address, the one place an email factor may send codes to.
+func (d Factors) beginEmail(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	userID, account, ok := d.account(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Grant string `json:"grant"` // never logged
+		// Address is where the code goes for a person without a confirmed
+		// recovery address; ignored for one with.
+		Address string `json:"address"`
+	}
+	if !decodeOptionalJSON(w, r, &body, invalidRequestBody) {
+		return
+	}
+	// Checked before the grant, so a person doesn't verify for nothing.
+	address, confirmed, err := d.Auth.EmailFactorAddress(r.Context(), userID, body.Address)
+	if err != nil {
+		writeFactorError(w, r, err)
+		return
+	}
+	var enrollToken string
+	err = d.authorize(r.Context(), userID, account, body.Grant, func(ctx context.Context) error {
+		var err error
+		enrollToken, err = d.Service.BeginEmail(ctx, userID, account.ID, address)
+		return err
+	})
+	if err != nil {
+		writeFactorError(w, r, err)
+		return
+	}
+	d.emails.add(enrollToken, emailEnrollment{userID: userID, address: address, adopt: !confirmed, expires: time.Now().Add(emailEnrollLifetime)}, time.Now())
+	writeJSON(w, http.StatusOK, map[string]any{"enrollToken": enrollToken, "address": auth.MaskAddress(address)})
+}
+
+func (d Factors) finishEmail(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	userID, account, ok := d.account(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		EnrollToken string `json:"enrollToken"` // never logged
+		Code        string `json:"code"`        // never logged
+	}
+	if !decodeJSON(w, r, &body, invalidRequestBody) {
+		return
+	}
+	enrollment, ok := d.emails.get(body.EnrollToken, userID, time.Now())
+	if !ok {
+		writeInvalid(w, "enrollToken", "Start again.")
+		return
+	}
+	f, codes, err := d.Service.FinishEmail(r.Context(), userID, account.ID, body.EnrollToken, strings.TrimSpace(body.Code))
+	if err != nil {
+		writeFactorError(w, r, err)
+		return
+	}
+	d.emails.done(body.EnrollToken)
+	if enrollment.adopt {
+		// The factor is added; failing to keep the address as the recovery
+		// address too only leaves the person to set it again.
+		if err := d.Auth.AdoptRecoveryAddress(context.WithoutCancel(r.Context()), userID, enrollment.address); err != nil {
+			slog.Default().ErrorContext(r.Context(), "api: email factor added, but keeping its address as the recovery address failed", "userID", userID, "error", err)
+		}
+	}
+	writeFactorAdded(w, f, codes)
+}
+
 // factorName checks a factor's name; ok is false once an answer is written.
 func factorName(w http.ResponseWriter, name string) (string, bool) {
 	name = strings.TrimSpace(name)
@@ -364,9 +501,20 @@ func originHost(origin string) (string, bool) {
 
 func writeFactorError(w http.ResponseWriter, r *http.Request, err error) {
 	var tooMany *identity.TooManyAttemptsError
+	var tooManyCodes *identity.TooManyCodesError
 	switch {
 	case errors.Is(err, auth.ErrFactorsNotOnServer):
 		writeFactorsUnsupported(w)
+	case errors.As(err, &tooManyCodes):
+		writeTooManyAttempts(w, &auth.ErrTooManyAttempts{RetryAfter: tooManyCodes.RetryAfter})
+	case errors.Is(err, auth.ErrNoRecoveryAddress):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "no_recovery_address", "message": "Add a recovery address first."})
+	case errors.Is(err, auth.ErrInvalidAddress), errors.Is(err, identity.ErrInvalidAddress):
+		// The mail server refuses an address of the mailbox's own, as
+		// Eigenpost does.
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_address", "message": "Use an address outside this mailbox."})
+	case errors.Is(err, identity.ErrExists):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "exists", "message": "You already get codes by email."})
 	case errors.Is(err, auth.ErrVerificationRequired):
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "verification_required", "message": "Verify again to continue."})
 	case errors.Is(err, identity.ErrInvalidCode):

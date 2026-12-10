@@ -34,8 +34,8 @@ func TestLoginAsksForTheServersFactor(t *testing.T) {
 	svc := &fakeAuthService{LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
 		origin = req.Origin
 		return auth.LoginResult{}, &auth.ErrTwoFactorRequired{
-			PendingLoginToken: "pending-1", Factors: []string{"totp", "passkey", "recovery"},
-			Passkey: json.RawMessage(`{"publicKey":{"challenge":"abc"}}`),
+			PendingLoginToken: "pending-1", Factors: []string{"totp", "passkey", "email", "recovery"},
+			Passkey: json.RawMessage(`{"publicKey":{"challenge":"abc"}}`), EmailHint: "b***@example.net",
 		}
 	}}
 	req := httptest.NewRequest(http.MethodPost, "https://mail.example.org/api/v1/auth/login", strings.NewReader(loginRequestJSON()))
@@ -46,8 +46,9 @@ func TestLoginAsksForTheServersFactor(t *testing.T) {
 	body := factorBody(t, rec)
 	want := map[string]any{
 		"status": "two_factor_required", "pendingLoginToken": "pending-1",
-		"factors": []any{"totp", "passkey", "recovery"},
-		"passkey": map[string]any{"publicKey": map[string]any{"challenge": "abc"}},
+		"factors":   []any{"totp", "passkey", "email", "recovery"},
+		"passkey":   map[string]any{"publicKey": map[string]any{"challenge": "abc"}},
+		"emailHint": "b***@example.net",
 	}
 	if rec.Code != http.StatusOK || !reflect.DeepEqual(body, want) {
 		t.Fatalf("%d %v, want %v", rec.Code, body, want)
@@ -68,6 +69,9 @@ func TestLoginWithoutPasskeyAnswersNull(t *testing.T) {
 	body := factorBody(t, rec)
 	if v, ok := body["passkey"]; !ok || v != nil {
 		t.Errorf("passkey = %v (present %v), want null", v, ok)
+	}
+	if v, ok := body["emailHint"]; !ok || v != nil {
+		t.Errorf("emailHint = %v (present %v), want null", v, ok)
 	}
 }
 
@@ -291,6 +295,34 @@ func (f *fakeFactors) RemoveFactor(ctx context.Context, userID, accountID string
 	return identity.ErrLastFactor
 }
 
+func (f *fakeFactors) BeginEmail(ctx context.Context, userID, accountID, address string) (string, error) {
+	if err := f.call("email " + address); err != nil {
+		return "", err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, factor := range f.factors {
+		if factor.Type == "email" {
+			return "", fmt.Errorf("fake: %w", identity.ErrExists)
+		}
+	}
+	return "et-email", nil
+}
+
+func (f *fakeFactors) FinishEmail(ctx context.Context, userID, accountID, enrollToken, code string) (identity.Factor, []string, error) {
+	if err := f.call("email/finish " + enrollToken + " " + code); err != nil {
+		return identity.Factor{}, nil, err
+	}
+	if code != "654321" {
+		return identity.Factor{}, nil, fmt.Errorf("fake: %w", identity.ErrInvalidCode)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	factor := identity.Factor{ID: int64(len(f.factors) + 1), Type: "email", Name: "b***@example.net", Created: time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)}
+	f.factors = append(f.factors, factor)
+	return factor, nil, nil
+}
+
 func (f *fakeFactors) RegenerateRecoveryCodes(ctx context.Context, userID, accountID string) ([]string, error) {
 	return []string{"AAAABBBBCCCCDDDD"}, f.call("recovery")
 }
@@ -301,17 +333,36 @@ type factorsFixture struct {
 	t       *testing.T
 	service *fakeFactors
 	setup   bool
-	grants  []string // "token action" of each grant asked
-	h       http.Handler
+	// recovery is u1's confirmed recovery address, "" for none; adopted
+	// the addresses made it since.
+	recovery string
+	adopted  []string
+	grants   []string // "token action" of each grant asked
+	h        http.Handler
 }
 
 func newFactorsFixture(t *testing.T) *factorsFixture {
-	f := &factorsFixture{t: t, service: &fakeFactors{}}
+	f := &factorsFixture{t: t, service: &fakeFactors{}, recovery: "bob@example.net"}
 	auth := &fakeAuthService{
 		SecondFactorAccountFunc: func(userID string) (auth.MailAccount, error) {
 			return auth.MailAccount{ID: "a1", IMAPUsername: "bob@example.org"}, nil
 		},
 		SecondFactorSetupFunc: func(string) (bool, error) { return f.setup, nil },
+		EmailFactorAddressFunc: func(userID, requested string) (string, bool, error) {
+			switch {
+			case f.recovery != "":
+				return f.recovery, true, nil
+			case requested == "" || requested == "bob@example.org":
+				return "", false, auth.ErrInvalidAddress
+			default:
+				return requested, false, nil
+			}
+		},
+		AdoptRecoveryAddressFunc: func(userID, address string) error {
+			f.adopted = append(f.adopted, address)
+			f.recovery = address
+			return nil
+		},
 		WithGrantFunc: func(userID, token string, action auth.VerifyAction, do func(ctx context.Context) error) error {
 			f.grants = append(f.grants, token+" "+string(action))
 			if token != "g1" {
@@ -551,4 +602,220 @@ func TestCookieRoutesWaitForTheSecondFactor(t *testing.T) {
 	p256dh, secret := subscriptionKeys(t)
 	rec = e.do(t, "alice", "alice-session", http.MethodPut, deviceBody(fcmEndpoint, p256dh, secret))
 	wantPushError(t, rec, http.StatusForbidden, "second_factor_setup_required")
+}
+
+func TestSecondFactorWithAnEmailedCode(t *testing.T) {
+	t.Parallel()
+	var got []string
+	var sendErr error
+	svc := &fakeAuthService{
+		SendTwoFactorEmailFunc: func(token string, clientIP netip.Addr) error {
+			got = append(got, "send "+token)
+			return sendErr
+		},
+		CompleteTwoFactorEmailFunc: func(token, code string, clientIP netip.Addr) (auth.LoginResult, error) {
+			got = append(got, "complete "+token+" "+code)
+			if code != "654321" {
+				return auth.LoginResult{}, auth.ErrInvalidCredentials
+			}
+			return auth.LoginResult{Session: auth.Session{Token: "s", UserID: "u1"}, AccessToken: "a"}, nil
+		},
+		CompleteTwoFactorLoginFunc: func(token, code string, clientIP netip.Addr) (auth.LoginResult, error) {
+			got = append(got, "code "+token+" "+code)
+			return auth.LoginResult{}, auth.ErrInvalidCredentials
+		},
+	}
+	h := NewAuthHandlers(svc, true)
+	post := func(path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+		return rec
+	}
+
+	if rec := post("/api/v1/auth/login/2fa/email", `{"pendingLoginToken":"pending-1"}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post("/api/v1/auth/login/2fa", `{"pendingLoginToken":"pending-1","code":"000000","method":"email"}`); rec.Code != http.StatusUnauthorized {
+		t.Errorf("wrong code: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post("/api/v1/auth/login/2fa", `{"pendingLoginToken":"pending-1","code":"654321","method":"email"}`); rec.Code != http.StatusOK || len(rec.Result().Cookies()) != 1 {
+		t.Errorf("right code: %d %s", rec.Code, rec.Body.String())
+	}
+	// Without the method a code is an authenticator or recovery code.
+	post("/api/v1/auth/login/2fa", `{"pendingLoginToken":"pending-1","code":"654321"}`)
+	want := []string{"send pending-1", "complete pending-1 000000", "complete pending-1 654321", "code pending-1 654321"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("service got %v, want %v", got, want)
+	}
+
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{&auth.ErrTooManyAttempts{RetryAfter: 42 * time.Second}, 429, "too_many_attempts"},
+		{auth.ErrInvalidCredentials, 401, "invalid_credentials"},
+		{&imap.ErrUnavailable{Err: errors.New("down")}, 502, "imap_unavailable"},
+	} {
+		sendErr = tc.err
+		rec := post("/api/v1/auth/login/2fa/email", `{"pendingLoginToken":"pending-1"}`)
+		if rec.Code != tc.status || factorBody(t, rec)["error"] != tc.code {
+			t.Errorf("%v: %d %s", tc.err, rec.Code, rec.Body.String())
+		}
+		if tc.status == 429 && rec.Header().Get("Retry-After") != "42" {
+			t.Errorf("Retry-After %q", rec.Header().Get("Retry-After"))
+		}
+	}
+}
+
+func TestEmailFactorRoutes(t *testing.T) {
+	t.Parallel()
+	f := newFactorsFixture(t)
+
+	// Without a recovery address an address is needed, checked before the
+	// person is asked to verify.
+	f.recovery = ""
+	for _, body := range []string{`{"grant":"g1"}`, `{"grant":"g1","address":"bob@example.org"}`} {
+		if status, answer := f.do("POST", "/api/v1/auth/factors/email", body); status != 422 || answer["error"] != "invalid_address" {
+			t.Fatalf("%s: %d %v", body, status, answer)
+		}
+	}
+	if len(f.grants) != 0 {
+		t.Errorf("grants asked without a usable address: %v", f.grants)
+	}
+	f.recovery = "bob@example.net"
+
+	if status, body := f.do("POST", "/api/v1/auth/factors/email", `{}`); status != 403 || body["error"] != "verification_required" {
+		t.Fatalf("without a grant: %d %v", status, body)
+	}
+	// With one, an address sent is ignored.
+	status, body := f.do("POST", "/api/v1/auth/factors/email", `{"grant":"g1","address":"carol@example.net"}`)
+	if status != 200 || body["enrollToken"] != "et-email" || body["address"] != "b***@example.net" || len(body) != 2 {
+		t.Fatalf("begin: %d %v", status, body)
+	}
+	if status, body := f.do("POST", "/api/v1/auth/factors/email/finish", `{"enrollToken":"et-email","code":"000000"}`); status != 422 || body["error"] != "invalid_code" {
+		t.Errorf("wrong code: %d %v", status, body)
+	}
+	if status, body := f.do("POST", "/api/v1/auth/factors/email/finish", `{"code":"654321"}`); status != 400 || body["field"] != "enrollToken" {
+		t.Errorf("no enroll token: %d %v", status, body)
+	}
+	status, body = f.do("POST", "/api/v1/auth/factors/email/finish", `{"enrollToken":"et-email","code":" 654321 "}`)
+	if status != 201 || body["factor"].(map[string]any)["type"] != "email" || body["factor"].(map[string]any)["name"] != "b***@example.net" {
+		t.Fatalf("finish: %d %v", status, body)
+	}
+	if v, ok := body["recoveryCodes"]; !ok || v != nil {
+		t.Errorf("recoveryCodes = %v (present %v), want null", v, ok)
+	}
+	// One per person; the factor lists as any other.
+	if status, body := f.do("POST", "/api/v1/auth/factors/email", `{"grant":"g1"}`); status != 409 || body["error"] != "exists" {
+		t.Errorf("a second: %d %v", status, body)
+	}
+	status, body = f.do("GET", "/api/v1/auth/factors", "")
+	if factors := body["factors"].([]any); status != 200 || len(factors) != 1 || factors[0].(map[string]any)["type"] != "email" {
+		t.Errorf("list: %d %v", status, body)
+	}
+	want := []string{" two_factor_on", "g1 two_factor_on", "g1 two_factor_manage"}
+	if !reflect.DeepEqual(f.grants, want) {
+		t.Errorf("grants %v, want %v", f.grants, want)
+	}
+	if calls := strings.Join(f.service.calls, "\n"); !strings.Contains(calls, "email bob@example.net") {
+		t.Errorf("calls %v", f.service.calls)
+	}
+
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{&identity.TooManyCodesError{RetryAfter: time.Minute}, 429, "too_many_attempts"},
+		{fmt.Errorf("x: %w", identity.ErrInvalidAddress), 422, "invalid_address"},
+	} {
+		f := newFactorsFixture(t)
+		f.setup = true
+		f.service.err = tc.err
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "https://mail.example.org/api/v1/auth/factors/email", strings.NewReader(`{}`))
+		f.h.ServeHTTP(rec, req.WithContext(withUserContext(req.Context(), auth.User{ID: "u1"})))
+		if rec.Code != tc.status || factorBody(t, rec)["error"] != tc.code {
+			t.Errorf("%v: %d %s", tc.err, rec.Code, rec.Body.String())
+		}
+		if tc.status == 429 && rec.Header().Get("Retry-After") != "60" {
+			t.Errorf("Retry-After %q", rec.Header().Get("Retry-After"))
+		}
+	}
+}
+
+func TestResetAndRecoveryAddressRefusalsForTheEmailFactor(t *testing.T) {
+	t.Parallel()
+	svc := &fakeAuthService{
+		ResetPasswordFunc: func(req auth.PasswordReset) error { return auth.ErrResetNeedsAdministrator },
+		ChangeRecoveryAddressFunc: func(string, auth.TwoFactorProof, string) error {
+			return auth.ErrLastFactor
+		},
+	}
+	rec := httptest.NewRecorder()
+	NewAccountRecoveryHandlers(svc, true, nil, nil, nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/password/reset",
+		strings.NewReader(`{"token":"t","newPassword":"a long new password","code":""}`)))
+	if rec.Code != http.StatusConflict || factorBody(t, rec)["error"] != "reset_needs_administrator" {
+		t.Errorf("reset: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	withTestUser(NewAccountAccessHandlers(svc), auth.User{ID: "user-1"}).ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/auth/recovery-address",
+		strings.NewReader(`{"grant":"g1","address":"bob@example.net"}`)))
+	if rec.Code != http.StatusConflict || factorBody(t, rec)["error"] != "last_factor" {
+		t.Errorf("recovery address: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A person without a recovery address, setting up their first factor, gets
+// the code at the address they give, which then becomes their recovery
+// address.
+func TestEmailFactorAtANewAddress(t *testing.T) {
+	t.Parallel()
+	f := newFactorsFixture(t)
+	f.setup, f.recovery = true, ""
+
+	status, body := f.do("POST", "/api/v1/auth/factors/email", `{"address":"carol@example.net"}`)
+	if status != 200 || body["address"] != "c***@example.net" {
+		t.Fatalf("begin: %d %v", status, body)
+	}
+	if calls := strings.Join(f.service.calls, "\n"); !strings.Contains(calls, "email carol@example.net") {
+		t.Errorf("calls %v", f.service.calls)
+	}
+	// Only the enroll token begin gave works.
+	if status, body := f.do("POST", "/api/v1/auth/factors/email/finish", `{"enrollToken":"et-other","code":"654321"}`); status != 400 || body["field"] != "enrollToken" {
+		t.Errorf("another enroll token: %d %v", status, body)
+	}
+	if status, _ := f.do("POST", "/api/v1/auth/factors/email/finish", `{"enrollToken":"et-email","code":"000000"}`); status != 422 || len(f.adopted) != 0 {
+		t.Errorf("wrong code: %d, adopted %v", status, f.adopted)
+	}
+	if status, body := f.do("POST", "/api/v1/auth/factors/email/finish", `{"enrollToken":"et-email","code":"654321"}`); status != 201 {
+		t.Fatalf("finish: %d %v", status, body)
+	}
+	if !reflect.DeepEqual(f.adopted, []string{"carol@example.net"}) {
+		t.Errorf("adopted %v", f.adopted)
+	}
+	if len(f.grants) != 0 {
+		t.Errorf("grants asked during setup: %v", f.grants)
+	}
+	// The enroll token is used up.
+	if status, _ := f.do("POST", "/api/v1/auth/factors/email/finish", `{"enrollToken":"et-email","code":"654321"}`); status != 400 {
+		t.Errorf("finish again: %d", status)
+	}
+}
+
+func TestEmailEnrollmentsBelongToTheirPerson(t *testing.T) {
+	t.Parallel()
+	var e emailEnrollments
+	now := time.Now()
+	e.add("et", emailEnrollment{userID: "u1", address: "carol@example.net", expires: now.Add(time.Minute)}, now)
+	if _, ok := e.get("et", "u2", now); ok {
+		t.Error("another person's enroll token works")
+	}
+	if _, ok := e.get("et", "u1", now.Add(2*time.Minute)); ok {
+		t.Error("an expired enroll token works")
+	}
+	if en, ok := e.get("et", "u1", now); !ok || en.address != "carol@example.net" {
+		t.Errorf("get = %+v, %v", en, ok)
+	}
 }

@@ -366,3 +366,140 @@ func TestAccountCallsNameTheVisitor(t *testing.T) {
 		t.Fatalf("factor calls sent %v", f.factorCalls)
 	}
 }
+
+func TestEmailFactorSignIn(t *testing.T) {
+	f, srv := newFakeService(t)
+	c := f.client(t, srv)
+	f.withFactor["alice@example.org"] = true
+	ctx := context.Background()
+
+	// Without an email factor there is no hint.
+	_, err := c.PasswordGrant(ctx, PasswordRequest{Username: "alice@example.org", Password: "correct horse"})
+	var need *FactorRequiredError
+	if !errors.As(err, &need) || need.EmailHint != "" {
+		t.Fatalf("without an email factor: %v %+v", err, need)
+	}
+
+	f.emailFactor["alice@example.org"] = "bob@example.net"
+	_, err = c.PasswordGrant(ctx, PasswordRequest{Username: "alice@example.org", Password: "correct horse"})
+	if !errors.As(err, &need) || strings.Join(need.Factors, ",") != "totp,passkey,email,recovery" || need.EmailHint != "b***@example.net" {
+		t.Fatalf("factor required = %v %+v", err, need)
+	}
+	if err := c.SendFactorEmail(ctx, need.FactorToken, netip.MustParseAddr("192.0.2.7")); err != nil {
+		t.Fatalf("SendFactorEmail: %v", err)
+	}
+	if form := f.lastForm(); form["grant_type"] != "factor_email" || form["factor_token"] != need.FactorToken || form["client_ip"] != "192.0.2.7" {
+		t.Errorf("sent %v", form)
+	}
+	// Past the account's limit: the code isn't sent, and the sign-in goes on.
+	f.mu.Lock()
+	f.codeLimit = 1
+	f.mu.Unlock()
+	var tooManyCodes *TooManyCodesError
+	if err := c.SendFactorEmail(ctx, need.FactorToken, netip.Addr{}); !errors.As(err, &tooManyCodes) || tooManyCodes.RetryAfter != time.Minute {
+		t.Fatalf("past the limit: err = %v", err)
+	}
+	if _, err := c.FactorGrant(ctx, FactorRequest{FactorToken: need.FactorToken, Method: MethodEmail, Code: "000000"}); !errors.Is(err, ErrFactor) {
+		t.Errorf("wrong emailed code: err = %v, want ErrFactor", err)
+	}
+	g, err := c.FactorGrant(ctx, FactorRequest{FactorToken: need.FactorToken, Method: MethodEmail, Code: "654321"})
+	if err != nil || g.Email != "alice@example.org" {
+		t.Fatalf("FactorGrant with the emailed code = %+v, %v", g, err)
+	}
+	if form := f.lastForm(); form["method"] != "email" || form["code"] != "654321" {
+		t.Errorf("factor grant sent %v", form)
+	}
+	if err := c.SendFactorEmail(ctx, need.FactorToken, netip.Addr{}); !errors.Is(err, ErrCredentials) {
+		t.Errorf("used factor token: err = %v, want ErrCredentials", err)
+	}
+	if err := c.SendFactorEmail(ctx, "", netip.Addr{}); !errors.Is(err, ErrCredentials) {
+		t.Errorf("no factor token: err = %v, want ErrCredentials", err)
+	}
+}
+
+func TestEmailFactorEndpoints(t *testing.T) {
+	f, srv := newFakeService(t)
+	c := f.client(t, srv)
+	g, err := c.PasswordGrant(context.Background(), PasswordRequest{Username: "alice@example.org", Password: "correct horse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, token := context.Background(), g.AccessToken
+
+	if _, err := c.BeginEmail(ctx, token, "alice@example.org"); !errors.Is(err, ErrInvalidAddress) {
+		t.Errorf("own address: err = %v, want ErrInvalidAddress", err)
+	}
+	enroll, err := c.BeginEmail(ctx, token, "bob@example.net")
+	if err != nil || enroll != "et_3" {
+		t.Fatalf("BeginEmail = %q, %v", enroll, err)
+	}
+	if calls := f.factorCalls; calls[len(calls)-1]["address"] != "bob@example.net" {
+		t.Errorf("begin sent %v", calls[len(calls)-1])
+	}
+	if _, _, err := c.FinishEmail(ctx, token, enroll, "000000"); !errors.Is(err, ErrInvalidCode) {
+		t.Errorf("wrong code: err = %v, want ErrInvalidCode", err)
+	}
+	factor, codes, err := c.FinishEmail(ctx, token, enroll, "654321")
+	if err != nil || factor.Type != "email" || factor.Name != "b***@example.net" || factor.ID != 11 || codes != nil {
+		t.Fatalf("FinishEmail = %+v %v, %v", factor, codes, err)
+	}
+	if _, err := c.BeginEmail(ctx, token, "bob@example.net"); !errors.Is(err, ErrExists) {
+		t.Errorf("a second email factor: err = %v, want ErrExists", err)
+	}
+
+	f.mu.Lock()
+	delete(f.emailFactor, "alice@example.org")
+	f.codeLimit = 1
+	f.mu.Unlock()
+	var tooManyCodes *TooManyCodesError
+	if _, err := c.BeginEmail(ctx, token, "bob@example.net"); !errors.As(err, &tooManyCodes) || tooManyCodes.RetryAfter != time.Minute {
+		t.Errorf("past the code limit: err = %v", err)
+	}
+}
+
+func TestCheckReset(t *testing.T) {
+	f, srv := newFakeService(t)
+	c := f.client(t, srv)
+	ctx := context.Background()
+	ip := netip.MustParseAddr("198.51.100.4")
+	f.resetFactors["alice@example.org"] = "totp"
+	f.resetFactors["carol@example.org"] = "email"
+	f.resetFactors["dave@example.org"] = "unknown"
+
+	var tooMany *TooManyAttemptsError
+	for _, tc := range []struct {
+		address, code string
+		check         func(error) bool
+	}{
+		{"bob@example.org", "", func(err error) bool { return err == nil }},
+		{"alice@example.org", "", func(err error) bool { return errors.Is(err, ErrCodeRequired) }},
+		{"alice@example.org", "000000", func(err error) bool { return errors.Is(err, ErrInvalidCode) }},
+		{"alice@example.org", " 123456 ", func(err error) bool { return err == nil }},
+		{"alice@example.org", "ABCDEFGHIJKLMNOP", func(err error) bool { return err == nil }},
+		{"carol@example.org", "123456", func(err error) bool { return errors.Is(err, ErrNeedsAdministrator) }},
+		{"dave@example.org", "", func(err error) bool { return errors.Is(err, ErrNotFound) }},
+		{"alice@example.org", "429", func(err error) bool { return errors.As(err, &tooMany) && tooMany.RetryAfter == 30*time.Second }},
+	} {
+		if err := c.CheckReset(ctx, tc.address, tc.code, ip); !tc.check(err) {
+			t.Errorf("%s %q: err = %v", tc.address, tc.code, err)
+		}
+	}
+	f.mu.Lock()
+	last := f.resetChecks[3]
+	f.mu.Unlock()
+	if last["address"] != "alice@example.org" || last["code"] != "123456" || last["client_ip"] != "198.51.100.4" || last["access_token"] != "" {
+		t.Errorf("check sent %v", last)
+	}
+
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer bad.Close()
+	cb, err := NewClient(bad.URL+"/identity/", testClientID, testSecret, WithHTTPClient(bad.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cb.CheckReset(ctx, "alice@example.org", "", ip); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("a failing service: err = %v, want ErrUnavailable", err)
+	}
+}

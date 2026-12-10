@@ -41,6 +41,17 @@ var (
 	ErrFactorNeeded = errors.New("identity: this needs a sign-in with a second factor")
 	// ErrNoPasskey is a passkey check of an account without a passkey.
 	ErrNoPasskey = errors.New("identity: the account has no passkey")
+	// ErrInvalidAddress is an address the service won't mail codes to: one
+	// of the account's own.
+	ErrInvalidAddress = errors.New("identity: codes can't be mailed to that address")
+	// ErrCodeRequired is a password reset of an account with a second factor
+	// that sent no code.
+	ErrCodeRequired = errors.New("identity: the reset needs a second-factor code")
+	// ErrNeedsAdministrator is a password reset of an account whose factors
+	// can't be proven where a reset is made, which takes codes only: its only
+	// factor is the emailed code (and the reset link went to that same
+	// inbox), or it has passkeys and no recovery codes left.
+	ErrNeedsAdministrator = errors.New("identity: only an administrator can reset this account's password")
 )
 
 // The factor methods of the factor grant.
@@ -48,13 +59,15 @@ const (
 	MethodTOTP     = "totp"
 	MethodRecovery = "recovery"
 	MethodPasskey  = "passkey"
+	MethodEmail    = "email"
 )
 
 // FactorRequest continues a password sign-in that needed a second factor.
 type FactorRequest struct {
 	FactorToken string // never logged
-	// Method is MethodTOTP or MethodRecovery with Code, or MethodPasskey with
-	// Assertion (the browser's PublicKeyCredential as JSON).
+	// Method is MethodTOTP, MethodRecovery or MethodEmail with Code, or
+	// MethodPasskey with Assertion (the browser's PublicKeyCredential as
+	// JSON).
 	Method    string
 	Code      string // never logged
 	Assertion json.RawMessage
@@ -70,7 +83,7 @@ type FactorRequest struct {
 func (c *Client) FactorGrant(ctx context.Context, req FactorRequest) (Grant, error) {
 	form := url.Values{"grant_type": {"factor"}, "factor_token": {req.FactorToken}, "method": {req.Method}}
 	switch req.Method {
-	case MethodTOTP, MethodRecovery:
+	case MethodTOTP, MethodRecovery, MethodEmail:
 		if strings.TrimSpace(req.Code) == "" {
 			return Grant{}, fmt.Errorf("identity: factor grant: %w", ErrFactor)
 		}
@@ -93,6 +106,109 @@ func (c *Client) FactorGrant(ctx context.Context, req FactorRequest) (Grant, err
 		form.Set("client_ip", req.ClientIP.String())
 	}
 	return c.grant(ctx, "factor grant", form)
+}
+
+// SendFactorEmail mails a code to the address of the account's email factor,
+// for the sign-in factorToken continues; the factor token stays valid. A new
+// code replaces the last. *TooManyCodesError past the account's sending
+// limit, *TooManyAttemptsError past the visitor's; a factor token unknown,
+// used or ended ErrCredentials; anything else ErrUnavailable.
+func (c *Client) SendFactorEmail(ctx context.Context, factorToken string, clientIP netip.Addr) error {
+	const step = "mailing a sign-in code"
+	if factorToken == "" {
+		return fmt.Errorf("identity: %s: %w", step, ErrCredentials)
+	}
+	form := url.Values{"grant_type": {"factor_email"}, "factor_token": {factorToken}}
+	if clientIP.IsValid() {
+		form.Set("client_ip", clientIP.String())
+	}
+	resp, err := c.post(ctx, c.token, form)
+	if err != nil {
+		return c.failed(ctx, step, err)
+	}
+	defer closeBody(resp)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	if err != nil {
+		return c.failed(ctx, step, err)
+	}
+	var refusal errorAnswer
+	if err := json.Unmarshal(body, &refusal); err != nil {
+		refusal = errorAnswer{}
+	}
+	switch {
+	case resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK:
+		return nil
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return tooMany(resp, refusal.Error)
+	case resp.StatusCode == http.StatusUnauthorized:
+		return fmt.Errorf("identity: %s: %w", step, ErrInvalidClient)
+	case resp.StatusCode == http.StatusBadRequest && refusal.Error == "invalid_grant":
+		// The factor token is gone: expired, used, or ended after too many
+		// wrong codes. Whatever the reason, the sign-in starts again.
+		return fmt.Errorf("identity: %s: refused (%s): %w", step, safeCode(refusal.Reason), ErrCredentials)
+	default:
+		return fmt.Errorf("identity: %s: status %d (%s): %w", step, resp.StatusCode, safeCode(refusal.Error), ErrUnavailable)
+	}
+}
+
+// tooMany is a 429 answer: the account's code limit when error says so, else
+// the visitor's.
+func tooMany(resp *http.Response, code string) error {
+	wait := retryAfter(resp.Header.Get("Retry-After"))
+	if code == "too_many_codes" {
+		return &TooManyCodesError{RetryAfter: wait}
+	}
+	return &TooManyAttemptsError{RetryAfter: wait}
+}
+
+// CheckReset asks whether a password reset of the mailbox address may go on,
+// given code (an authenticator or recovery code, "" for none): nil when the
+// account has no second factor or code is right (a recovery code is used up).
+// ErrCodeRequired when it has a factor and code is empty, ErrInvalidCode for
+// a wrong one, ErrNeedsAdministrator when no code it could send would do;
+// ErrNotFound for an address the service doesn't know;
+// *TooManyAttemptsError past the visitor's limits; anything else
+// ErrUnavailable. It needs no token of the person's, who has none during a
+// reset; the client's own credentials vouch for the request.
+func (c *Client) CheckReset(ctx context.Context, address, code string, clientIP netip.Addr) error {
+	const step = "checking a reset's second factor"
+	form := url.Values{"address": {address}, "code": {strings.TrimSpace(code)}}
+	if clientIP.IsValid() {
+		form.Set("client_ip", clientIP.String())
+	} else if ip := proxyproto.ClientFrom(ctx); ip.IsValid() {
+		form.Set("client_ip", ip.String())
+	}
+	resp, err := c.post(ctx, c.resetCheck, form)
+	if err != nil {
+		return c.failed(ctx, step, err)
+	}
+	defer closeBody(resp)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	if err != nil {
+		return c.failed(ctx, step, err)
+	}
+	var refusal errorAnswer
+	if err := json.Unmarshal(body, &refusal); err != nil {
+		refusal = errorAnswer{}
+	}
+	switch {
+	case resp.StatusCode == http.StatusNoContent:
+		return nil
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return tooMany(resp, refusal.Error)
+	case resp.StatusCode == http.StatusUnauthorized:
+		return fmt.Errorf("identity: %s: %w", step, ErrInvalidClient)
+	case resp.StatusCode == http.StatusConflict && refusal.Error == "code_required":
+		return fmt.Errorf("identity: %s: %w", step, ErrCodeRequired)
+	case resp.StatusCode == http.StatusConflict && refusal.Error == "needs_administrator":
+		return fmt.Errorf("identity: %s: %w", step, ErrNeedsAdministrator)
+	case resp.StatusCode == http.StatusNotFound && refusal.Error == "not_found":
+		return fmt.Errorf("identity: %s: %w", step, ErrNotFound)
+	case resp.StatusCode == http.StatusBadRequest && refusal.Error == "invalid_code":
+		return fmt.Errorf("identity: %s: %w", step, ErrInvalidCode)
+	default:
+		return fmt.Errorf("identity: %s: status %d (%s): %w", step, resp.StatusCode, safeCode(refusal.Error), ErrUnavailable)
+	}
 }
 
 // PasskeyChallenge starts a sign-in with a passkey alone.
@@ -181,8 +297,9 @@ func (c *Client) PasskeyGrant(ctx context.Context, req PasskeyRequest) (Grant, e
 // Factor is one of an account's second factors, never its secret.
 type Factor struct {
 	ID int64
-	// Type is "totp" or "passkey".
+	// Type is "totp", "passkey" or "email".
 	Type string
+	// Name is the person's; for an email factor, its address masked.
 	Name string
 	// Created is when it was added; LastUsed is zero until first used.
 	Created  time.Time
@@ -309,6 +426,32 @@ func (c *Client) BeginPasskey(ctx context.Context, accessToken, rpID, origin str
 func (c *Client) FinishPasskey(ctx context.Context, accessToken, enrollToken string, credential json.RawMessage, origin, name string) (Factor, []string, error) {
 	form := url.Values{"enroll_token": {enrollToken}, "credential": {string(credential)}, "origin": {origin}, "name": {name}}
 	return c.addFactor(ctx, "adding a passkey", c.factors+"/passkey/finish", accessToken, form)
+}
+
+// BeginEmail starts adding the email factor for address, which gets a code;
+// the token FinishEmail takes within 10 minutes. ErrInvalidAddress for one of
+// the account's own addresses, ErrExists when the account has an email factor
+// already, *TooManyCodesError past the account's sending limit,
+// ErrInvalidToken; anything else ErrUnavailable.
+func (c *Client) BeginEmail(ctx context.Context, accessToken, address string) (string, error) {
+	const step = "starting an email factor"
+	var a struct {
+		EnrollToken string `json:"enroll_token"`
+	}
+	if err := c.accountCall(ctx, step, c.factors+"/email/begin", accessToken, url.Values{"address": {address}}, http.StatusOK, &a); err != nil {
+		return "", err
+	}
+	if a.EnrollToken == "" {
+		return "", fmt.Errorf("identity: %s: incomplete answer: %w", step, ErrUnavailable)
+	}
+	return a.EnrollToken, nil
+}
+
+// FinishEmail adds the email factor BeginEmail started, given the code mailed,
+// as FinishTOTP does. ErrInvalidCode for a wrong code.
+func (c *Client) FinishEmail(ctx context.Context, accessToken, enrollToken, code string) (Factor, []string, error) {
+	form := url.Values{"enroll_token": {enrollToken}, "code": {code}}
+	return c.addFactor(ctx, "adding an email factor", c.factors+"/email/finish", accessToken, form)
 }
 
 func (c *Client) addFactor(ctx context.Context, step, endpoint, accessToken string, form url.Values) (Factor, []string, error) {
@@ -454,13 +597,14 @@ func (c *Client) accountCall(ctx context.Context, step, endpoint, accessToken st
 		http.StatusConflict:     {"exists": ErrExists, "last_factor": ErrLastFactor, "no_passkey": ErrNoPasskey},
 		http.StatusNotFound:     {"not_found": ErrNotFound},
 		http.StatusBadRequest: {
+			"invalid_address":    ErrInvalidAddress,
 			"invalid_request":    ErrInvalidRequest,
 			"invalid_code":       ErrInvalidCode,
 			"invalid_credential": ErrInvalidCredential,
 		},
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return &TooManyAttemptsError{RetryAfter: retryAfter(resp.Header.Get("Retry-After"))}
+		return tooMany(resp, refusal.Error)
 	}
 	if e, ok := known[resp.StatusCode][refusal.Error]; ok {
 		return fmt.Errorf("identity: %s: %w", step, e)
@@ -478,6 +622,51 @@ func (t *Tokens) FactorGrant(ctx context.Context, req FactorRequest) (Grant, err
 		req.ClientIP, _ = t.visitor(ctx)
 	}
 	return t.client.FactorGrant(ctx, req)
+}
+
+// SendFactorEmail is Client.SendFactorEmail, naming the visitor WithVisitor
+// names when clientIP is the zero value.
+func (t *Tokens) SendFactorEmail(ctx context.Context, factorToken string, clientIP netip.Addr) error {
+	if !clientIP.IsValid() && t.visitor != nil {
+		clientIP, _ = t.visitor(ctx)
+	}
+	return t.client.SendFactorEmail(ctx, factorToken, clientIP)
+}
+
+// CheckReset is Client.CheckReset, naming the visitor WithVisitor names when
+// clientIP is the zero value.
+func (t *Tokens) CheckReset(ctx context.Context, address, code string, clientIP netip.Addr) error {
+	if !clientIP.IsValid() && t.visitor != nil {
+		clientIP, _ = t.visitor(ctx)
+	}
+	return t.client.CheckReset(ctx, address, code, clientIP)
+}
+
+// BeginEmail is Client.BeginEmail with accountID's access token.
+func (t *Tokens) BeginEmail(ctx context.Context, userID, accountID, address string) (string, error) {
+	var out string
+	err := t.withToken(ctx, userID, accountID, func(token string) error {
+		var err error
+		out, err = t.client.BeginEmail(ctx, token, address)
+		return err
+	})
+	return out, err
+}
+
+// FinishEmail is Client.FinishEmail with accountID's access token, renewed
+// after as for FinishTOTP.
+func (t *Tokens) FinishEmail(ctx context.Context, userID, accountID, enrollToken, code string) (Factor, []string, error) {
+	var f Factor
+	var codes []string
+	err := t.withToken(ctx, userID, accountID, func(token string) error {
+		var err error
+		f, codes, err = t.client.FinishEmail(ctx, token, enrollToken, code)
+		return err
+	})
+	if err == nil {
+		t.Renew(accountID)
+	}
+	return f, codes, err
 }
 
 // PasskeyOptions is Client.PasskeyOptions.
