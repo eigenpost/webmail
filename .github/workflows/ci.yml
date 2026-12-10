@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/mox
-          ref: 58a8b07e4fc4513748abc5619075c5e6516c811b
+          ref: 7070ad6b192ce1a63f17f10fd6ed4e5c5671bc84
           path: mox-src
       - name: Build Eigenpost's mox
         run: make mox-image MOX_SRC=mox-src
