@@ -73,7 +73,8 @@ func TestStoreLinks(t *testing.T) {
 	ctx := context.Background()
 	userID, accountID := newAccount(t, users)
 	// Far in the past, so Due finds these rows and no other test's.
-	created := time.Date(2001, 1, 1, 9, 0, 0, 0, time.UTC).Add(time.Duration(time.Now().UnixNano() % int64(time.Hour)))
+	// Whole seconds, as links are made: PostgreSQL keeps no nanoseconds.
+	created := time.Date(2001, 1, 1, 9, 0, 0, 0, time.UTC).Add(time.Duration(time.Now().UnixNano() % int64(time.Hour))).Truncate(time.Second)
 	hash := newHash(t)
 	link := Link{UserID: userID, AccountID: accountID, AppPasswordID: 7, ProfileSealed: []byte("sealed"), Domain: "example.com", CreatedAt: created}
 	if err := store.Create(ctx, hash, link); err != nil {
