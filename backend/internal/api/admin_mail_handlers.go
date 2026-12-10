@@ -335,15 +335,25 @@ var checkAreas = map[string]string{
 
 func ready(checks []mailadmin.MoxCheck) bool { return failingAreas(checks) == 0 }
 
-// failingAreas counts the required areas with an error.
+// dmarcReportsElsewhere is mox's error for a DMARC record whose reports go to
+// another address than mox's own, often a DMARC report service. Mail is
+// delivered and trusted either way, so it alone doesn't make a domain not ready.
+const dmarcReportsElsewhere = "Configured DMARC reporting address is not present in record."
+
+// failingAreas counts the required areas with an error that stops mail.
 func failingAreas(checks []mailadmin.MoxCheck) int {
 	var failing []string
 	for _, c := range checks {
-		if slices.Contains(requiredAreas, c.Area) && len(c.Errors) > 0 && !slices.Contains(failing, c.Area) {
+		if slices.Contains(requiredAreas, c.Area) && blocking(c) && !slices.Contains(failing, c.Area) {
 			failing = append(failing, c.Area)
 		}
 	}
 	return len(failing)
+}
+
+// blocking reports whether a check has an error that stops mail.
+func blocking(c mailadmin.MoxCheck) bool {
+	return slices.ContainsFunc(c.Errors, func(e string) bool { return c.Area != "DMARC" || e != dmarcReportsElsewhere })
 }
 
 // domainJSON is a domain as the contract shows it, with its last check and

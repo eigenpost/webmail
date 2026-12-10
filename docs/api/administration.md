@@ -84,8 +84,8 @@ Answers in detail:
   take `directoryId` (the app's Directory (tenant) ID, from its Overview page), used for the test only and not
   stored; without it they answer `400 invalid_request`, `field: "directoryId"`.
 - `GET domains`: `ready` is true when mox's required checks (`reverse_dns`, `mx`, `tls`, `spf`, `dkim`,
-  `dmarc`) have no errors. `ready` and `checkedAt` are the last result, `null` when never checked; the answer
-  never waits on DNS. A domain whose result is missing or over 5 minutes old is checked in the background (at
+  `dmarc`) have no errors; a DMARC record whose reports go to another address than mox's isn't one. `ready`
+  and `checkedAt` are the last result, `null` when never checked; the answer never waits on DNS. A domain whose result is missing or over 5 minutes old is checked in the background (at
   most 4 at once, one per domain). `mailboxes` counts every mailbox with any address in the domain (what
   blocks removing it), so it can exceed the domain's own list. `catchAll` is the mailbox taking mail for
   unknown addresses, or `null`.
