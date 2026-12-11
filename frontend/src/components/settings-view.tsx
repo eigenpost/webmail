@@ -178,7 +178,7 @@ export function SettingsView() {
           stays in view (one screen tall, `cqh` of the scroller) while the page scrolls, and the
           scrollbar stays at the window's edge. */}
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [container-type:size]">
-        <div className="mx-auto flex min-h-full max-w-5xl xl:max-w-[70rem]">
+        <div className="mx-auto flex min-h-full max-w-5xl xl:max-w-[79.5rem]">
           <div className="sticky top-0 h-[100cqh] w-64 shrink-0 overflow-y-auto border-e lg:w-72">
             {/* The screen's heading heads its own list, level with each page's title beside it. */}
             <h1 className="px-3.5 pt-6 text-xl font-semibold lg:pt-10">{t('settings.view.title')}</h1>
@@ -211,7 +211,7 @@ function Frame({
   return (
     <div className="flex h-app flex-col">
       <header className="flex h-pane-bar shrink-0 items-center border-b px-2 sm:px-3">
-        <div className={cn('flex min-w-0 flex-1 items-center gap-2', centred && 'mx-auto max-w-5xl px-1.5 xl:max-w-[70rem]')}>
+        <div className={cn('flex min-w-0 flex-1 items-center gap-2', centred && 'mx-auto max-w-5xl px-1.5 xl:max-w-[79.5rem]')}>
           <Link to={back.to} className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'min-w-0 gap-1 px-2' })}>
             <ArrowLeftIcon className="rtl:-scale-x-100" />
             <span className="truncate">{back.label}</span>
@@ -267,7 +267,7 @@ function PageContent({
 function PageSkeleton() {
   const t = useT()
   return (
-    <div className="flex w-full max-w-2xl xl:max-w-3xl flex-col gap-6" role="status">
+    <div className="flex w-full max-w-2xl xl:max-w-[57.5rem] flex-col gap-6" role="status">
       <span className="sr-only">{t('common.loading')}</span>
       <Skeleton className="h-7 w-48" />
       <Skeleton className="h-40 rounded-xl" />
