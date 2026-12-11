@@ -242,6 +242,9 @@ func main() {
 	// and an account's first Sieve request.
 	dbPool, authService, store, tokens, sieveFinder, ok := setupAuth(logger, keyring, resolver, authOpts...)
 	healthDB = dbPool
+	if ok {
+		domainSenders.useChecks(&mailadmin.PostgresChecks{Pool: dbPool})
+	}
 	// setupState is the browser setup of a new install; nil without a database.
 	var setupState *setup.Service
 	if ok {

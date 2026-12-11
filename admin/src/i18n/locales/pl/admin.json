@@ -1412,6 +1412,7 @@
   "admin.systemAddresses.ready": "Gotowy",
   "admin.systemAddresses.inUse": "Używany przez skrzynkę",
   "admin.systemAddresses.cantSend": "Nie może wysyłać",
+  "admin.systemAddresses.problem.dns": "Kontrola DNS niezaliczona",
   "admin.systemAddresses.problem.noKey": "Brak klucza wysyłania",
   "admin.systemAddresses.problem.refused": "Odrzucono przez serwer poczty",
   "admin.systemAddresses.setUp": "Skonfiguruj we wszystkich domenach",

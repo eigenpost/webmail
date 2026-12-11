@@ -1348,6 +1348,7 @@
   "admin.systemAddresses.ready": "Hazır",
   "admin.systemAddresses.inUse": "Bir posta kutusu kullanıyor",
   "admin.systemAddresses.cantSend": "Gönderemiyor",
+  "admin.systemAddresses.problem.dns": "DNS denetimini geçmedi",
   "admin.systemAddresses.problem.noKey": "Gönderme anahtarı yok",
   "admin.systemAddresses.problem.refused": "Posta sunucusu reddetti",
   "admin.systemAddresses.setUp": "Tüm alan adlarında kur",

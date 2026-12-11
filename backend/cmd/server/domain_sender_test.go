@@ -77,3 +77,34 @@ func TestDomainSender(t *testing.T) {
 		})
 	}
 }
+
+// A domain whose DNS check hasn't passed sends from the System emails sender,
+// as other servers would refuse its noreply's mail.
+func TestDomainSenderWaitsForDNS(t *testing.T) {
+	sink := startSenderSink(t, map[string]string{"no-reply@example.com": "system-pw", "noreply@example.com": "right"})
+	mailer, store := invitationMailer(t, sink)
+	if _, err := store.Put(t.Context(), "systemMail", []byte(`{`+systemSender+`}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	mailer.domains = newDomainSender(&fakeNoReplies{keys: []string{"right"}}, config.Endpoint{Host: "mox", Port: 587, TLS: "none"})
+	passes := false
+	mailer.domains.trusted = func(context.Context, string) (bool, error) { return passes, nil }
+	msg := auth.SystemMessage{Subject: "Invitation", Lead: "Join.", Foot: "-", Account: "carol@example.com"}
+	for _, step := range []struct {
+		passes  bool
+		from    string
+		problem string
+	}{{false, "no-reply@example.com", senderDNS}, {true, "noreply@example.com", ""}} {
+		passes = step.passes
+		if err := mailer.SendInvitationMail(t.Context(), "carol@example.org", msg); err != nil {
+			t.Fatal(err)
+		}
+		got := sink.got()
+		if want := step.from + " " + step.from; got[len(got)-1] != want {
+			t.Errorf("sent %q, want %q", got[len(got)-1], want)
+		}
+		if p := mailer.domains.problem("example.com"); p != step.problem {
+			t.Errorf("problem = %q, want %q", p, step.problem)
+		}
+	}
+}

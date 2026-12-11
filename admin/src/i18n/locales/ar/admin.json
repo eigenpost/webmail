@@ -1476,6 +1476,7 @@
   "admin.systemAddresses.ready": "جاهز",
   "admin.systemAddresses.inUse": "يستخدمه صندوق بريد",
   "admin.systemAddresses.cantSend": "لا يمكنه الإرسال",
+  "admin.systemAddresses.problem.dns": "لم يجتز فحص DNS",
   "admin.systemAddresses.problem.noKey": "لا يوجد مفتاح إرسال",
   "admin.systemAddresses.problem.refused": "رفضه خادم البريد",
   "admin.systemAddresses.setUp": "إعداد في كل النطاقات",

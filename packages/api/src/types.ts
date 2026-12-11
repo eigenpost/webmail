@@ -1443,7 +1443,7 @@ export interface SystemAddress {
   /** Who its mail reaches; empty for `noreply`. */
   deliverTo: string[]
   /** Why `noreply` couldn't send last, `''` when it could. */
-  problem: '' | 'no_key' | 'refused'
+  problem: '' | 'no_key' | 'refused' | 'dns'
 }
 
 /** One of a domain's DKIM keys, `GET /api/v1/admin/domains/{domain}/dkim`. */

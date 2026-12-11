@@ -27,6 +27,12 @@ const USES: Record<SystemAddressKind, TranslationKey> = {
   noreply: 'admin.systemAddresses.noreply',
 }
 
+const PROBLEMS: Record<Exclude<SystemAddress['problem'], ''>, TranslationKey> = {
+  no_key: 'admin.systemAddresses.problem.noKey',
+  refused: 'admin.systemAddresses.problem.refused',
+  dns: 'admin.systemAddresses.problem.dns',
+}
+
 export function SystemAddressesSection() {
   const t = useT()
   const notify = useNotify()
@@ -124,7 +130,7 @@ function State({ item }: { item: SystemAddress }) {
       <span className="flex flex-col items-start gap-1">
         <StatusBadge tone="bad">{t('admin.systemAddresses.cantSend')}</StatusBadge>
         <span className="text-muted-foreground">
-          {t(item.problem === 'no_key' ? 'admin.systemAddresses.problem.noKey' : 'admin.systemAddresses.problem.refused')}
+          {t(PROBLEMS[item.problem])}
         </span>
       </span>
     )

@@ -170,8 +170,8 @@ app and not among its mailboxes:
 
 `postmaster@` and `abuse@` deliver to the mailboxes you choose with **Edit…**, at first the administrator who added
 the domain. Deleting a mailbox they deliver to hands them to the administrator who deletes it. Mail from a domain's own
-`noreply@` carries its name and passes its own SPF, DKIM and DMARC. When it can't send, the page says why and the
-System emails sender sends instead.
+`noreply@` carries its name and passes its own SPF, DKIM and DMARC. Until the domain's SPF, DKIM and DMARC pass
+its DNS check, and whenever it can't send, the System emails sender sends instead and the page says why.
 
 New domains get all three. For the ones you already have, select **Set up on all domains** once; a mailbox that
 already uses one of the addresses keeps it.

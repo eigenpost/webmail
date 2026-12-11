@@ -1380,6 +1380,7 @@
   "admin.systemAddresses.ready": "Pronto",
   "admin.systemAddresses.inUse": "Usato da una casella",
   "admin.systemAddresses.cantSend": "Impossibile inviare",
+  "admin.systemAddresses.problem.dns": "Controllo DNS non superato",
   "admin.systemAddresses.problem.noKey": "Nessuna chiave di invio",
   "admin.systemAddresses.problem.refused": "Rifiutato dal server di posta",
   "admin.systemAddresses.setUp": "Configura su tutti i domini",

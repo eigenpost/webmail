@@ -3,6 +3,7 @@ package mailadmin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -44,6 +45,23 @@ func (p *PostgresChecks) LoadDomainChecks(ctx context.Context) ([]StoredCheck, e
 		return nil, fmt.Errorf("mailadmin: postgres: load checks: %w", err)
 	}
 	return out, nil
+}
+
+// DomainCheck returns one domain's kept check; false when it was never checked.
+func (p *PostgresChecks) DomainCheck(ctx context.Context, domain string) ([]MoxCheck, bool, error) {
+	var raw []byte
+	err := p.Pool.QueryRow(ctx, `SELECT checks FROM domain_checks WHERE domain = $1`, domain).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("mailadmin: postgres: load check: %w", err)
+	}
+	var checks []MoxCheck
+	if err := json.Unmarshal(raw, &checks); err != nil {
+		return nil, false, fmt.Errorf("mailadmin: postgres: checks of %s: %w", domain, err)
+	}
+	return checks, true, nil
 }
 
 // SaveDomainChecks keeps the domain's check, replacing any earlier one.

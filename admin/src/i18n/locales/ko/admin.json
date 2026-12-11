@@ -1316,6 +1316,7 @@
   "admin.systemAddresses.ready": "준비됨",
   "admin.systemAddresses.inUse": "메일함에서 사용 중",
   "admin.systemAddresses.cantSend": "보낼 수 없음",
+  "admin.systemAddresses.problem.dns": "DNS 확인을 통과하지 못함",
   "admin.systemAddresses.problem.noKey": "보내기 키 없음",
   "admin.systemAddresses.problem.refused": "메일 서버가 거부함",
   "admin.systemAddresses.setUp": "모든 도메인에 설정",

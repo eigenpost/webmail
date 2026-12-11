@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/eigenpost/webmail/backend/internal/api"
 	"github.com/eigenpost/webmail/backend/internal/auth"
 	"github.com/eigenpost/webmail/backend/internal/config"
 	"github.com/eigenpost/webmail/backend/internal/mailadmin"
@@ -32,13 +34,42 @@ type domainSender struct {
 	server domainSenderServer
 	smtp   config.Endpoint
 
-	mu       sync.Mutex
+	mu sync.Mutex
+	// trusted reports whether a domain's DNS lets other servers trust mail
+	// from it; nil until the database, which keeps the checks, is open.
+	trusted  func(ctx context.Context, domain string) (bool, error)
 	keys     map[string]string // by domain
 	problems map[string]string // by domain
 }
 
 func newDomainSender(server domainSenderServer, endpoint config.Endpoint) *domainSender {
 	return &domainSender{server: server, smtp: endpoint, keys: map[string]string{}, problems: map[string]string{}}
+}
+
+// useChecks holds back the noreply of every domain whose last DNS check,
+// kept in checks, didn't pass: mail from it would be queued here and then
+// refused elsewhere, where nobody sees it.
+func (d *domainSender) useChecks(checks *mailadmin.PostgresChecks) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.trusted = func(ctx context.Context, domain string) (bool, error) {
+		found, checked, err := checks.DomainCheck(ctx, domain)
+		return checked && api.SendsTrusted(found), err
+	}
+}
+
+// canSend reports whether mail from domain is trusted elsewhere.
+func (d *domainSender) canSend(ctx context.Context, domain string) (bool, error) {
+	d.mu.Lock()
+	trusted := d.trusted
+	d.mu.Unlock()
+	if trusted == nil {
+		return true, nil
+	}
+	return trusted(ctx, domain)
 }
 
 // problem is why domain's noreply couldn't send last, "" when it did.
@@ -89,6 +120,7 @@ func (d *domainSender) key(ctx context.Context, domain, refused string) (string,
 const (
 	senderNoKey   = "no_key"
 	senderRefused = "refused"
+	senderDNS     = "dns"
 )
 
 // sendFromDomain sends msg from the noreply of the domain of the mailbox it
@@ -125,6 +157,9 @@ func (m *systemMailer) sendFromDomain(ctx context.Context, fallback config.Syste
 		if !found {
 			m.domains.note(domain, "")
 			return false, nil
+		}
+		if ok, err := m.domains.canSend(ctx, domain); err != nil || !ok {
+			return fellBack(senderDNS, cmp.Or(err, errors.New("the domain's last DNS check didn't pass")))
 		}
 		err = m.send(ctx, sender, key, false, to, msg)
 		var reauth *smtp.ErrReauthRequired

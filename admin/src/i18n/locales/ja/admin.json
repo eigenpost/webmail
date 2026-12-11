@@ -1316,6 +1316,7 @@
   "admin.systemAddresses.ready": "準備完了",
   "admin.systemAddresses.inUse": "メールボックスが使用中",
   "admin.systemAddresses.cantSend": "送信できません",
+  "admin.systemAddresses.problem.dns": "DNS チェックに未合格",
   "admin.systemAddresses.problem.noKey": "送信キーなし",
   "admin.systemAddresses.problem.refused": "メールサーバーが拒否",
   "admin.systemAddresses.setUp": "すべてのドメインで設定",

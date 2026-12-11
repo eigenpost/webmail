@@ -1348,6 +1348,7 @@
   "admin.systemAddresses.ready": "Bereit",
   "admin.systemAddresses.inUse": "Von einem Postfach genutzt",
   "admin.systemAddresses.cantSend": "Kann nicht senden",
+  "admin.systemAddresses.problem.dns": "DNS-Prüfung nicht bestanden",
   "admin.systemAddresses.problem.noKey": "Kein Sendeschlüssel",
   "admin.systemAddresses.problem.refused": "Vom Mailserver abgelehnt",
   "admin.systemAddresses.setUp": "Für alle Domains einrichten",

@@ -1380,6 +1380,7 @@
   "admin.systemAddresses.ready": "Lista",
   "admin.systemAddresses.inUse": "La usa un buzón",
   "admin.systemAddresses.cantSend": "No puede enviar",
+  "admin.systemAddresses.problem.dns": "No ha superado la comprobación de DNS",
   "admin.systemAddresses.problem.noKey": "Sin clave de envío",
   "admin.systemAddresses.problem.refused": "Rechazado por el servidor de correo",
   "admin.systemAddresses.setUp": "Configurar en todos los dominios",

@@ -1380,6 +1380,7 @@
   "admin.systemAddresses.ready": "Prête",
   "admin.systemAddresses.inUse": "Utilisée par une boîte mail",
   "admin.systemAddresses.cantSend": "Envoi impossible",
+  "admin.systemAddresses.problem.dns": "Vérification DNS non réussie",
   "admin.systemAddresses.problem.noKey": "Aucune clé d’envoi",
   "admin.systemAddresses.problem.refused": "Refusé par le serveur de courrier",
   "admin.systemAddresses.setUp": "Configurer sur tous les domaines",

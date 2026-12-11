@@ -1380,6 +1380,7 @@
   "admin.systemAddresses.ready": "Pronto",
   "admin.systemAddresses.inUse": "Usado por uma caixa de correio",
   "admin.systemAddresses.cantSend": "Não consegue enviar",
+  "admin.systemAddresses.problem.dns": "Não passou na verificação de DNS",
   "admin.systemAddresses.problem.noKey": "Sem chave de envio",
   "admin.systemAddresses.problem.refused": "Recusado pelo servidor de e-mail",
   "admin.systemAddresses.setUp": "Configurar em todos os domínios",

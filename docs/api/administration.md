@@ -14,7 +14,7 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 | `DELETE domains/{domain}` | 409 `domain_not_empty` while it has mailboxes |
 | `GET domains/{domain}/records` | `{records: [string]}`; no check |
 | `GET domains/{domain}/checks` | `{ready, checkedAt, checks: [{area, ok, errors[], warnings[], instructions[]}]}`; `POST` checks afresh |
-| `GET domains/{domain}/system-addresses` | `[{kind: "postmaster"\|"abuse"\|"noreply", address, state: "ready"\|"missing"\|"in_use", deliverTo[], problem: ""\|"no_key"\|"refused"}]` |
+| `GET domains/{domain}/system-addresses` | `[{kind: "postmaster"\|"abuse"\|"noreply", address, state: "ready"\|"missing"\|"in_use", deliverTo[], problem: ""\|"no_key"\|"refused"\|"dns"}]` |
 | `PUT domains/{domain}/system-addresses/{kind}` | `{deliverTo[]}` for `postmaster` or `abuse` → 200 with the list; `409 exists` when a mailbox has the address |
 | `POST system-addresses` | makes every domain's missing ones → `{failed: [domain]}`; `409 no_mailbox_here` when the administrator's own mailbox is elsewhere |
 | `GET mailboxes?domain=` | `[{address, addresses[], disabled}]` |
@@ -55,7 +55,8 @@ Answers in detail:
   about the domain's mailboxes comes from: invitations, password links, codes and security notices. `missing`
   is one not there yet; `in_use` is one an ordinary mailbox has, left as it is. `problem` is why `noreply`
   couldn't send last, since the server started: that mail went out from the System emails sender instead, as
-  it does for a domain without one. None of them is in `GET mailboxes`, `GET aliases` or the counts, and
+  it does for a domain without one; `dns` is a domain whose last check
+  found SPF, DKIM or DMARC wrong, or that was never checked. None of them is in `GET mailboxes`, `GET aliases` or the counts, and
   removing the domain removes them. DMARC and TLS reports keep their own addresses.
 - `GET mailboxes?domain=` lists mailboxes whose own address is in that domain; `addresses` are only the extra
   ones.

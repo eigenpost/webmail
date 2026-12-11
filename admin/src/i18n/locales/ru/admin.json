@@ -1412,6 +1412,7 @@
   "admin.systemAddresses.ready": "Готов",
   "admin.systemAddresses.inUse": "Занят почтовым ящиком",
   "admin.systemAddresses.cantSend": "Не может отправлять",
+  "admin.systemAddresses.problem.dns": "Проверка DNS не пройдена",
   "admin.systemAddresses.problem.noKey": "Нет ключа отправки",
   "admin.systemAddresses.problem.refused": "Отклонено почтовым сервером",
   "admin.systemAddresses.setUp": "Настроить на всех доменах",

@@ -1348,6 +1348,7 @@
   "admin.systemAddresses.ready": "Ready",
   "admin.systemAddresses.inUse": "Used by a mailbox",
   "admin.systemAddresses.cantSend": "Can’t send",
+  "admin.systemAddresses.problem.dns": "DNS check hasn't passed",
   "admin.systemAddresses.problem.noKey": "No send key",
   "admin.systemAddresses.problem.refused": "Refused by the mail server",
   "admin.systemAddresses.setUp": "Set up on all domains",

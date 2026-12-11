@@ -1316,6 +1316,7 @@
   "admin.systemAddresses.ready": "就绪",
   "admin.systemAddresses.inUse": "已被邮箱使用",
   "admin.systemAddresses.cantSend": "无法发送",
+  "admin.systemAddresses.problem.dns": "未通过 DNS 检查",
   "admin.systemAddresses.problem.noKey": "没有发送密钥",
   "admin.systemAddresses.problem.refused": "被邮件服务器拒绝",
   "admin.systemAddresses.setUp": "在所有域名上设置",

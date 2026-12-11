@@ -566,6 +566,19 @@ func TestMailAdminOverview(t *testing.T) {
 	f.expect("GET", "/api/v1/admin/overview", nil, 503, "mail_server_unavailable")
 }
 
+// Only what makes other servers distrust a domain's mail holds its noreply back.
+func TestSendsTrusted(t *testing.T) {
+	t.Parallel()
+	for area, want := range map[string]bool{"SPF": false, "DKIM": false, "DMARC": false, "MX": true, "IPRev": true, "DANE": true} {
+		if got := SendsTrusted([]mailadmin.MoxCheck{{Area: area, Errors: []string{"wrong"}}}); got != want {
+			t.Errorf("%s wrong: trusted %v, want %v", area, got, want)
+		}
+	}
+	if !SendsTrusted([]mailadmin.MoxCheck{{Area: "SPF"}, {Area: "DMARC", Errors: []string{dmarcReportsElsewhere}}}) {
+		t.Error("a passing domain isn't trusted")
+	}
+}
+
 func TestFailingAreas(t *testing.T) {
 	t.Parallel()
 	fail := func(area string) mailadmin.MoxCheck { return mailadmin.MoxCheck{Area: area, Errors: []string{"wrong"}} }
