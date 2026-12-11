@@ -364,6 +364,8 @@ export function LinkRow({
     >
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5">
         <span className="font-medium">{label}</span>
+        {/* A pause between the name and its state for screen readers, which would read "Filters3". */}
+        <span className="sr-only">,</span>{' '}
         <span className={cn('min-w-0 wrap-anywhere', problem ? 'text-destructive' : 'text-muted-foreground')}>{value}</span>
       </span>
       <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />

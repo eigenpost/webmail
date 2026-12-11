@@ -152,7 +152,9 @@ export function ContactsSettingsSection() {
               {t('settings.contacts.export')}
             </Button>
           </UnavailableIf>
-          {contacts?.length !== 0 && addButton}
+          {/* Beside the title once there are contacts, or when there's no list to put it in; while the
+              list loads it waits, so it doesn't jump into the empty card. */}
+          {(contacts === null ? Boolean(error) || unreachable : contacts.length > 0) && addButton}
           <input
             ref={fileRef}
             type="file"

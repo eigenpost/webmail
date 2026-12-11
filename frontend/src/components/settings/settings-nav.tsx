@@ -296,7 +296,11 @@ export function SettingsNav({ pages, current, accounts, accountsError, onRetryAc
                       <MailIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                     )}
                     <span className="min-w-0 flex-1 truncate">{address}</span>
-                    {needsUpdate && <span className="sr-only">{t('settings.accounts.badge.needsUpdate')}</span>}
+                    {needsUpdate && (
+                      <>
+                        <span className="sr-only">,</span> <span className="sr-only">{t('settings.accounts.badge.needsUpdate')}</span>
+                      </>
+                    )}
                     {chevron}
                   </Link>
                 </li>
