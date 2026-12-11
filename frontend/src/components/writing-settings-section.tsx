@@ -2,7 +2,8 @@
  * Settings → Writing: how new messages are written, and the person's named signatures. Each account
  * picks its default signatures on its own page; compose swaps between them.
  */
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
+import { Link } from 'react-router'
 import { PlusIcon } from 'lucide-react'
 import { SignatureEditor } from '@/components/signature-editor'
 import { PreferenceChoiceRow, ROWS, SettingsGroup, SettingsPage } from '@/components/settings/rows'
@@ -14,7 +15,9 @@ import { useFound } from '@/hooks/use-found'
 import { useSignatures } from '@/hooks/use-signatures'
 import { deleteSignature } from '@/lib/api'
 import { choice, type Choice } from '@/lib/preference-choices'
-import { SETTINGS } from '@/lib/settings-index'
+import { accountPath, rowAnchor, SETTINGS } from '@/lib/settings-index'
+import { accountAddress } from '@/lib/account-address'
+import { useAccounts } from '@/hooks/use-accounts'
 import type { Signature } from '@eigenpost/api/types'
 import { useT } from '@/i18n'
 
@@ -29,6 +32,7 @@ const COMPOSE_FORMAT: Array<Choice<'composeFormat'>> = [
 export function WritingSettingsSection() {
   const t = useT()
   const { data, error, refetch } = useSignatures()
+  const { data: accounts } = useAccounts()
   const notify = useNotify()
   const found = useFound('signatures')
   // A new, unsaved signature's editor, keyed so a second "New" starts empty.
@@ -86,7 +90,17 @@ export function WritingSettingsSection() {
             <h3 id="settings-signatures" className="text-sm font-semibold">
               {t(SETTINGS.signatures.label)}
             </h3>
-            <p className="text-xs text-muted-foreground">{t('settings.signatures.defaultsOnAccount')}</p>
+            <p className="text-xs text-muted-foreground">
+              {t('settings.signatures.defaultsOnAccount')}{' '}
+              {accounts?.map((account, index) => (
+                <Fragment key={account.id}>
+                  {index > 0 && ', '}
+                  <Link to={`${accountPath(account.id)}#${rowAnchor('signature')}`} className="underline underline-offset-2 hover:text-foreground">
+                    {accountAddress(account)}
+                  </Link>
+                </Fragment>
+              ))}
+            </p>
           </div>
           {data !== null && draftKey === null && (
             <Button

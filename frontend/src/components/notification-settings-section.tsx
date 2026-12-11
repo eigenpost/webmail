@@ -68,8 +68,10 @@ export function NotificationSettingsSection() {
         : systemShown && permission === 'default'
           ? t('settings.notifications.system.notAllowed')
           : t('settings.notifications.system.description', { brand: brand.name })
-  // What a notification names and sounds like only matters when one can show.
-  const shows = enabled && (system || banner)
+  // Everything below the first switch depends on it, and what a notification names and sounds like
+  // only matters when one can show; each says which. A switch that can't apply shows off.
+  const offReason = enabled ? undefined : t('settings.notifications.needsNewMail')
+  const showReason = offReason ?? (system || banner ? undefined : t('settings.notifications.needsShown'))
 
   return (
     <SettingsPage title={t('settings.section.notifications')}>
@@ -88,7 +90,7 @@ export function NotificationSettingsSection() {
           anchor="notifySystem"
           label={t(SETTINGS.notifySystem.label)}
           htmlFor={systemId}
-          description={<span role="status">{systemStatus}</span>}
+          description={<span role="status">{offReason ?? systemStatus}</span>}
           descriptionId={`${systemId}-description`}
           wrap={false}
         >
@@ -99,7 +101,7 @@ export function NotificationSettingsSection() {
           )}
           <Switch
             id={systemId}
-            checked={system}
+            checked={enabled && system}
             disabled={!enabled || asking}
             aria-describedby={`${systemId}-description`}
             onCheckedChange={(on) => apply(true, on)}
@@ -109,8 +111,8 @@ export function NotificationSettingsSection() {
           anchor="notifyBanner"
           label={t(SETTINGS.notifyBanner.label)}
           description={t('settings.notifications.banner.description', { brand: brand.name })}
-          checked={banner}
-          disabled={!enabled}
+          checked={enabled && banner}
+          reason={offReason}
           onChange={(on) => setPreference('notifyBanner', on)}
         />
         <ChoiceRow
@@ -119,15 +121,15 @@ export function NotificationSettingsSection() {
           description={t('settings.notifications.detail.description')}
           choices={DETAILS}
           value={detail}
-          disabled={!shows}
+          reason={showReason}
           onChange={(next) => setPreference('notifyDetail', next)}
         />
         <SwitchRow
           anchor="notifySound"
           label={t(SETTINGS.notifySound.label)}
           description={t('settings.notifications.sound.description')}
-          checked={sound}
-          disabled={!shows}
+          checked={sound && showReason === undefined}
+          reason={showReason}
           onChange={(on) => setPreference('notifySound', on)}
         />
       </SettingsGroup>

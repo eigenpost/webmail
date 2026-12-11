@@ -30,6 +30,9 @@ import { useT } from '@/i18n'
 /** What the confirmation is for: one other session, or every other one. */
 type Confirming = { kind: 'one'; session: MySession } | { kind: 'others' } | null
 
+/** How many sign-ins show before Show all: this device and the five latest. */
+const SHOWN = 6
+
 export function SessionsSection() {
   const t = useT()
   const notify = useNotify()
@@ -58,6 +61,7 @@ export function SessionsSection() {
     setConfirming(next)
   }
 
+  const [all, setAll] = useState(false)
   const deviceName = (session: MySession) => session.device || t('settings.security.signIns.unknownDevice')
 
   async function handleConfirm() {
@@ -90,12 +94,33 @@ export function SessionsSection() {
     }
   }
 
+  // This device first, then the latest; the rest wait behind Show all, so the list stays a glance.
+  const ordered = sessions === null ? [] : [...sessions].sort((a, b) => Number(b.current) - Number(a.current) || b.lastActiveAt.localeCompare(a.lastActiveAt))
+
   // Unknown (still loading or failed) keeps Sign out everywhere else offered.
   const noOthers = sessions !== null && !sessions.some((session) => !session.current)
   const othersReason = offlineReason ?? (noOthers ? t('settings.security.signIns.noOthers') : undefined)
 
   return (
-    <SettingsGroup anchor="sessions" title={t('settings.security.sessions.title')}>
+    <SettingsGroup
+      anchor="sessions"
+      title={t('settings.security.sessions.title')}
+      actions={
+          <UnavailableIf reason={othersReason}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={ending}
+              focusableWhenDisabled
+              className="pointer-coarse:h-11"
+              onClick={() => ask({ kind: 'others' })}
+            >
+              {t('settings.security.signIns.endOthers')}
+            </Button>
+          </UnavailableIf>
+      }
+    >
       {error !== null && (
         <div role="alert" className={cn(ROW, 'flex flex-wrap items-center gap-2 text-sm text-destructive')}>
           <span>{error}</span>
@@ -114,7 +139,7 @@ export function SessionsSection() {
 
       {sessions !== null && sessions.length > 0 && (
         <ul className="flex flex-col divide-y">
-          {sessions.map((session) => (
+          {(all ? ordered : ordered.slice(0, SHOWN)).map((session) => (
             <li key={session.id} className={cn(ROW, 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5')}>
               <div className="flex min-w-0 flex-[1_1_12rem] flex-col gap-0.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -152,27 +177,20 @@ export function SessionsSection() {
         </ul>
       )}
 
-      <div className={cn(ROW, 'flex flex-wrap items-center gap-x-3 gap-y-1')}>
-        <UnavailableIf reason={othersReason}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={ending}
-            focusableWhenDisabled
-            className="pointer-coarse:h-11"
-            onClick={() => ask({ kind: 'others' })}
-          >
-            {t('settings.security.signIns.endOthers')}
+      {sessions !== null && sessions.length > SHOWN && (
+        <div className={ROW}>
+          <Button type="button" variant="ghost" size="sm" className="-mx-2 pointer-coarse:h-11" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? t('settings.security.sessions.showFewer') : t('settings.security.sessions.showAll', { count: sessions.length })}
           </Button>
-        </UnavailableIf>
-        {/* The button carries the reason as its description, so it is read once, with the button. */}
-        {othersReason !== undefined && (
-          <p aria-hidden="true" className="text-xs text-muted-foreground">
-            {othersReason}
-          </p>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* The button carries the reason as its description, so it is read once, with the button. */}
+      {othersReason !== undefined && (
+        <p aria-hidden="true" className={cn(ROW, 'text-xs text-muted-foreground')}>
+          {othersReason}
+        </p>
+      )}
 
       <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
         <AlertDialogContent>

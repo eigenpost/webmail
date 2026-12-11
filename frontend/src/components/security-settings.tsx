@@ -109,7 +109,7 @@ export function SecuritySettings() {
           {factors?.kind === 'own' && (
             <>
               <TwoFactorRow />
-              <SettingRow label={t('settings.factors.passkeys')}>
+              <SettingRow label={t('settings.factors.passkeys')} description={t('settings.factors.passkeysUnavailable')}>
                 <UnavailableIf reason={t('settings.factors.passkeysUnavailable')}>
                   <Button type="button" variant="outline" size="sm" disabled>
                     {t('settings.factors.addPasskey')}

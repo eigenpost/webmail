@@ -454,9 +454,9 @@ function SourcePending({ source }: { source: CalendarSource }) {
   const { retrySource } = useCalendar()
   if (source.status === 'error') {
     return (
-      <p role="alert" className={cn(ROW, 'flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground')}>
-        <span>{t('settings.calendar.loadFailed')}</span>
-        <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => retrySource(source.id)}>
+      <p role="alert" className={cn(ROW, 'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm text-destructive')}>
+        <span>{t('settings.calendar.couldNotLoad')}</span>
+        <Button type="button" variant="outline" size="sm" className="text-foreground pointer-coarse:h-11" onClick={() => retrySource(source.id)}>
           {t('calendar.agenda.tryAgain')}
         </Button>
       </p>

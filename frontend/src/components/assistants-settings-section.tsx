@@ -138,10 +138,11 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
 
   return (
     <SettingsPage
+      wide
       title={t('settings.section.assistants')}
       actions={
         data !== null && (
-          <Button type="button" size="sm" onClick={() => setEditing('new')}>
+          <Button type="button" variant="outline" size="sm" onClick={() => setEditing('new')}>
             {t('settings.assistants.add')}
           </Button>
         )

@@ -157,7 +157,10 @@ function OfflineStorageRows() {
         onChange={(on) => void changeKeep(on)}
       />
       {keep && (
-        <SettingRow label={t('settings.reading.offline.used', { size: size === null ? '…' : formatBytes(size) })}>
+        <SettingRow
+          label={t('settings.reading.offline.stored')}
+          description={t('settings.reading.offline.used', { size: size === null ? '…' : formatBytes(size) })}
+        >
           <Button type="button" variant="outline" size="sm" disabled={emptying || size === 0} onClick={() => void empty()}>
             {t('settings.reading.offline.empty')}
           </Button>

@@ -70,7 +70,8 @@ export function AccountPage({ account, accounts, onChanged }: AccountPageProps) 
   useProviderReturn()
   const address = accountAddress(account)
   const provider = accountProvider(account)
-  const inUse = activeAccountId === account.id
+  // Until someone picks an account, the one they signed in with is the one in use, as in the mail.
+  const inUse = (activeAccountId ?? accounts.find((entry) => entry.isPrimary)?.id ?? accounts[0]?.id) === account.id
   const [fixing, setFixing] = useState(false)
 
   return (
@@ -82,7 +83,7 @@ export function AccountPage({ account, accounts, onChanged }: AccountPageProps) 
           <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">{t('settings.accounts.inUse')}</span>
         ) : (
           <Button type="button" variant="outline" onClick={() => setActiveAccountId(account.id)}>
-            {t('settings.accounts.switchTo')}
+            {t('settings.accounts.useAccount')}
           </Button>
         )
       }
@@ -135,9 +136,9 @@ export function AccountPage({ account, accounts, onChanged }: AccountPageProps) 
 }
 
 function signInText(provider: ReturnType<typeof accountProvider>, t: Translate): string {
-  if (provider === 'google') return t('settings.accounts.signIn.google')
-  if (provider === 'microsoft') return t('settings.accounts.signIn.microsoft')
-  return t('settings.accounts.signIn.password')
+  if (provider === 'google') return t('settings.accounts.signsInWith.google')
+  if (provider === 'microsoft') return t('settings.accounts.signsInWith.microsoft')
+  return t('settings.accounts.signsInWith.password')
 }
 
 /** A row whose state is still being asked for. */
@@ -280,9 +281,10 @@ function SignatureGroup({ account, onChanged }: { account: AccountListItem; onCh
   const { data: signatures } = useSignatures()
   return (
     <SettingsGroup
+      anchor="signature"
       title={t(ACCOUNT_ROWS.signature)}
       actions={
-        <Link to="/settings/writing#setting-signatures" className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+        <Link to="/settings/writing#setting-signatures" className={buttonVariants({ variant: 'ghost', size: 'sm', className: '-me-2 text-muted-foreground' })}>
           {t('settings.accounts.signature.edit')}
         </Link>
       }
@@ -487,7 +489,7 @@ export function AccountSubPage({ account, page, backShown }: { account: AccountL
   const t = useT()
   const address = accountAddress(account)
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-2">
+    <div className="flex w-full max-w-2xl flex-col gap-2">
       {backShown && (
         <Link to={accountPath(account.id)} className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'max-w-full gap-1 self-start px-2 text-muted-foreground' })}>
           <ArrowLeftIcon className="rtl:-scale-x-100" />

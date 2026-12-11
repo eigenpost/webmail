@@ -25,16 +25,21 @@ export function SettingsPage({
   title,
   description,
   actions,
+  wide = false,
   children,
 }: {
   title: ReactNode
   description?: ReactNode
   /** Beside the title. */
   actions?: ReactNode
+  /** A page that is a list of things (contacts, assistants) rather than of settings: lines run longer. */
+  wide?: boolean
   children: ReactNode
 }) {
+  // The column starts at the list's edge rather than floating in the middle of a wide screen, so a
+  // short page reads as next to the list it was opened from.
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8">
+    <div className={cn('flex w-full flex-col gap-8', wide ? 'max-w-4xl' : 'max-w-2xl')}>
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="text-xl font-semibold wrap-anywhere">{title}</h2>
@@ -189,6 +194,8 @@ export interface ChoiceRowProps<V extends string | number | boolean> {
   value: V | null
   onChange: (value: V) => void
   disabled?: boolean
+  /** Why it can't be changed here; shown in the description's place, and the choices are disabled. */
+  reason?: string
   /** Always a menu: the choices are names someone gave. */
   menu?: boolean
   renderChoice?: (choice: { value: V; label: string }) => ReactNode
@@ -199,16 +206,19 @@ export interface ChoiceRowProps<V extends string | number | boolean> {
 export function ChoiceRow<V extends string | number | boolean>({
   anchor,
   label,
-  description,
+  description: describedAs,
   choices,
   value,
   onChange,
-  disabled = false,
+  disabled: disabledByCaller = false,
+  reason,
   menu = false,
   renderChoice,
   choiceExtraEm = 0,
 }: ChoiceRowProps<V>) {
   const id = useId()
+  const disabled = disabledByCaller || reason !== undefined
+  const description = reason ?? describedAs
   const labelId = `${id}-label`
   const descriptionId = description ? `${id}-description` : undefined
   const segments =

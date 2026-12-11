@@ -42,7 +42,7 @@ export const SETTINGS = {
   theme: {
     page: 'general',
     label: 'settings.appearance.theme.label',
-    words: ['settings.appearance.theme.light', 'settings.appearance.theme.dark'],
+    words: ['settings.appearance.theme.light', 'settings.appearance.theme.dark', 'settings.search.words.theme'],
   },
   textSize: { page: 'general', label: 'settings.appearance.textSize.label' },
   contrast: { page: 'general', label: 'settings.appearance.contrast.label' },
@@ -60,7 +60,7 @@ export const SETTINGS = {
   density: {
     page: 'reading',
     label: 'settings.appearance.density.label',
-    words: ['settings.appearance.density.comfortable', 'settings.appearance.density.compact'],
+    words: ['settings.appearance.density.comfortable', 'settings.appearance.density.compact', 'settings.search.words.density'],
   },
   senderPictures: { page: 'reading', label: 'settings.appearance.senderPictures.label' },
   previewLine: { page: 'reading', label: 'settings.appearance.previewLine.label' },
@@ -76,7 +76,7 @@ export const SETTINGS = {
     label: 'settings.reading.plainTextFont.label',
     words: ['settings.reading.plainTextFont.monospace'],
   },
-  remoteImages: { page: 'reading', label: 'settings.reading.remoteImages.label' },
+  remoteImages: { page: 'reading', label: 'settings.reading.remoteImages.label', words: ['settings.search.words.remoteImages'] },
   trustedSenders: { page: 'reading', label: 'settings.section.trustedSenders' },
   afterMove: { page: 'reading', label: 'settings.reading.afterMove.label' },
   confirmDelete: { page: 'reading', label: 'settings.actions.confirmDelete.label' },
@@ -92,7 +92,7 @@ export const SETTINGS = {
   signatures: { page: 'writing', label: 'settings.section.signatures' },
 
   notifyDevice: { page: 'notifications', label: 'settings.notifications.device.label' },
-  notifyNewMail: { page: 'notifications', label: 'settings.notifications.newMail.label' },
+  notifyNewMail: { page: 'notifications', words: ['settings.search.words.notifications'], label: 'settings.notifications.newMail.label' },
   notifySystem: { page: 'notifications', label: 'settings.notifications.system.label' },
   notifyBanner: { page: 'notifications', label: 'settings.notifications.banner.label' },
   notifyDetail: { page: 'notifications', label: 'settings.notifications.detail.label' },
@@ -102,7 +102,7 @@ export const SETTINGS = {
   calendarSubscribe: { page: 'calendar', label: 'settings.calendar.subscribeEllipsis', wholePage: true },
   calendarSubscriptions: { page: 'calendar', label: 'settings.calendar.subscriptions' },
 
-  contactsAdd: { page: 'contacts', label: 'settings.contacts.addEllipsis', wholePage: true },
+  contactsAdd: { page: 'contacts', label: 'settings.contacts.addEllipsis', wholePage: true, words: ['settings.search.words.addressBook'] },
   contactsImport: { page: 'contacts', label: 'settings.contacts.import', wholePage: true },
   contactsExport: { page: 'contacts', label: 'settings.contacts.export', wholePage: true },
 
@@ -111,12 +111,12 @@ export const SETTINGS = {
   secondFactors: {
     page: 'security',
     label: 'settings.factors.title',
-    words: ['settings.security.twoFactor.title', 'settings.factors.passkeys'],
+    words: ['settings.security.twoFactor.title', 'settings.factors.passkeys', 'settings.search.words.twoFactor'],
   },
   recoveryCodes: { page: 'security', label: 'settings.factors.recoveryCodes' },
   addDevice: { page: 'security', label: 'settings.devices.add' },
   appPasswords: { page: 'security', label: 'settings.appPasswords.title' },
-  sessions: { page: 'security', label: 'settings.security.sessions.title' },
+  sessions: { page: 'security', label: 'settings.security.sessions.title', words: ['settings.search.words.sessions'] },
 
   assistantsAdd: { page: 'assistants', label: 'settings.assistants.add', wholePage: true },
 } as const satisfies Record<string, SettingEntry>
@@ -136,11 +136,18 @@ export const ACCOUNT_PAGE_LABEL: Record<AccountPageId, TranslationKey> = {
   notifications: 'settings.accounts.notifyFolders',
 }
 
+/** Other words people search an account's page by. */
+export const ACCOUNT_PAGE_WORDS: Partial<Record<AccountPageId, TranslationKey>> = {
+  'auto-reply': 'settings.search.words.autoReply',
+  filters: 'settings.search.words.filters',
+  junk: 'settings.search.words.junk',
+}
+
 /** Rows of the account's own page. */
 export const ACCOUNT_ROWS = {
   signature: 'settings.accounts.signature.legend',
   connection: 'settings.accounts.connectionDetails',
-  changePassword: 'settings.accounts.changePassword',
+  changePassword: 'settings.security.password.title',
   remove: 'settings.accounts.removeAccount',
 } as const satisfies Record<string, TranslationKey>
 

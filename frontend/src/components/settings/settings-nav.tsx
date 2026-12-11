@@ -3,7 +3,7 @@
  * pages, then each account and Add account. Typing replaces the list with what matches, by a
  * setting's name, its page, what its choices are called, and an account's address.
  */
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
   BellIcon,
@@ -31,6 +31,7 @@ import type { AccountListItem } from '@eigenpost/api/types'
 import { accountAddress } from '@/lib/account-address'
 import {
   ACCOUNT_PAGE_LABEL,
+  ACCOUNT_PAGE_WORDS,
   ACCOUNT_PAGES,
   ACCOUNT_ROWS,
   accountPath,
@@ -42,6 +43,8 @@ import {
   type SettingsPageId,
 } from '@/lib/settings-index'
 import { useT, type Translate } from '@/i18n'
+
+const APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 
 const PAGE_ICON: Record<SettingsPageId, LucideIcon> = {
   general: SlidersHorizontalIcon,
@@ -84,9 +87,14 @@ function everything(t: Translate, pages: readonly SettingsPageId[], accounts: Ac
     const address = accountAddress(account)
     const accounts = t('settings.section.accounts')
     add(`account-${account.id}`, accountPath(account.id), address, accounts)
-    for (const page of ACCOUNT_PAGES) add(`account-${account.id}-${page}`, accountPath(account.id, page), t(ACCOUNT_PAGE_LABEL[page]), address, [accounts])
+    for (const page of ACCOUNT_PAGES) {
+      const other = ACCOUNT_PAGE_WORDS[page]
+      add(`account-${account.id}-${page}`, accountPath(account.id, page), t(ACCOUNT_PAGE_LABEL[page]), address, [accounts, ...(other ? [t(other)] : [])])
+    }
     for (const [row, label] of Object.entries(ACCOUNT_ROWS)) {
-      add(`account-${account.id}-${row}`, `${accountPath(account.id)}#${rowAnchor(row)}`, t(label), address, [accounts])
+      const other =
+        row === 'connection' ? [t('settings.search.words.connection')] : row === 'changePassword' ? [t('settings.accounts.changePassword')] : []
+      add(`account-${account.id}-${row}`, `${accountPath(account.id)}#${rowAnchor(row)}`, t(label), address, [accounts, ...other])
     }
   }
   return found
@@ -122,6 +130,21 @@ export function SettingsNav({ pages, current, accounts, accountsError, onRetryAc
   const id = useId()
   const [query, setQuery] = useState('')
   const listRef = useRef<HTMLUListElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  // Ctrl+K (⌘K on Apple) goes to the search from anywhere on the screen, as in most apps with one.
+  // A key something focused already used (a link in the editor) is left to it.
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.shiftKey) return
+      if (!(APPLE ? event.metaKey : event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+      event.preventDefault()
+      searchRef.current?.focus()
+      searchRef.current?.select()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const all = useMemo(() => everything(t, pages, accounts ?? []), [t, pages, accounts])
   const results = query.trim() === '' ? null : matches(all, query)
 
@@ -154,7 +177,9 @@ export function SettingsNav({ pages, current, accounts, accountsError, onRetryAc
             <SearchIcon />
           </InputGroupAddon>
           <InputGroupInput
+            ref={searchRef}
             id={`${id}-search`}
+            aria-keyshortcuts={APPLE ? 'Meta+K' : 'Control+K'}
             type="search"
             autoComplete="off"
             aria-label={t('settings.search.label')}
@@ -174,6 +199,13 @@ export function SettingsNav({ pages, current, accounts, accountsError, onRetryAc
               }
             }}
           />
+          {query === '' && (
+            <InputGroupAddon align="inline-end" aria-hidden="true" className="pointer-coarse:hidden">
+              <kbd className="inline-flex h-5 items-center rounded border bg-muted px-1 font-sans text-xs text-muted-foreground">
+                {APPLE ? '⌘K' : 'Ctrl K'}
+              </kbd>
+            </InputGroupAddon>
+          )}
         </InputGroup>
       </div>
 

@@ -135,6 +135,7 @@ export function ContactsSettingsSection() {
 
   return (
     <SettingsPage
+      wide
       title={t('settings.section.contacts')}
       actions={
         <div className="flex flex-wrap gap-2">
@@ -144,7 +145,7 @@ export function ContactsSettingsSection() {
           <Button type="button" variant="outline" size="sm" disabled={!contacts?.length} onClick={() => void handleExport()}>
             {t('settings.contacts.export')}
           </Button>
-          <Button type="button" size="sm" disabled={unreachable} onClick={() => setEditing({ contact: null })}>
+          <Button type="button" variant="outline" size="sm" disabled={unreachable} onClick={() => setEditing({ contact: null })}>
             {t('settings.contacts.addEllipsis')}
           </Button>
           <input
