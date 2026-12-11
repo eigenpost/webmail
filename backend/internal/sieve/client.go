@@ -452,6 +452,20 @@ func isCtxErr(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
+// tokenErr classifies a failure to get an access token: a withdrawn sign-in
+// stays as it is, the caller's cancellation is returned as such, and anything
+// else means the token couldn't be had now.
+func tokenErr(ctx context.Context, err error) error {
+	var reauth *ErrReauthRequired
+	if errors.As(err, &reauth) {
+		return err
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	return &ErrUnavailable{Err: err}
+}
+
 // isTimeout reports whether err is a network I/O timeout (connectTimeout's
 // connection deadline expiring), which means the server is unreachable or
 // stuck, not that it lacks ManageSieve or rejected the credentials.
@@ -522,6 +536,19 @@ func connectWithExtensions(ctx context.Context, cfg SieveConfig) (*conn, map[str
 	default:
 		return nil, nil, nil, fmt.Errorf("sieve: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
+	// The token comes first: without one there is nothing to sign in with,
+	// so no connection is opened.
+	token := ""
+	if cfg.Token != nil {
+		tctx, cancel := context.WithTimeout(ctx, connectTimeout)
+		t, err := cfg.Token(tctx)
+		cancel()
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("sieve: connect: access token: %w", tokenErr(ctx, err))
+		}
+		token = t
+	}
+
 	nc, err := dialTLS(ctx, cfg, addr)
 	if err != nil {
 		if isCtxErr(err) && ctx.Err() != nil {
@@ -591,7 +618,7 @@ func connectWithExtensions(ctx context.Context, cfg SieveConfig) (*conn, map[str
 	}
 
 	if cfg.Username != "" {
-		if err := authenticate(ctx, c, cfg); err != nil {
+		if err := authenticate(ctx, c, cfg, token); err != nil {
 			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			if isCtxErr(err) {
 				return nil, nil, nil, fmt.Errorf("sieve: connect: auth: %w", err)
@@ -643,13 +670,15 @@ func starttls(ctx context.Context, c *conn, host string) error {
 
 // authenticate performs RFC 5804 §2.1's AUTHENTICATE command via go-sasl,
 // mirroring internal/imap/session.go's and internal/smtp/send.go's AUTH
-// sequence. Only the mechanism go-sasl's client selects
-// (PLAIN, matching the SMTP/IMAP sides of this codebase) is exercised by an
-// initial response; a server that instead issues a mid-exchange challenge
-// (a non-status data line) is still handled generically via client.Next, so
-// this isn't PLAIN-specific by construction.
-func authenticate(ctx context.Context, c *conn, cfg SieveConfig) error {
+// sequence: PLAIN with the password, or XOAUTH2 with token when cfg has a
+// Token. Both send an initial response; a server that instead issues a
+// mid-exchange challenge (a non-status data line) is still handled
+// generically via client.Next.
+func authenticate(ctx context.Context, c *conn, cfg SieveConfig, token string) error {
 	client := sasl.NewPlainClient(cfg.AuthzID, cfg.Username, cfg.Secret)
+	if cfg.Token != nil {
+		client = imap.NewXOAuth2Client(cfg.Username, token)
+	}
 	mech, initial, err := client.Start()
 	if err != nil {
 		return err

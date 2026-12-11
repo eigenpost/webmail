@@ -19,6 +19,13 @@ type MoxDomainConfig struct {
 	// delivered, nil when the domain asks for none.
 	DMARCReports *MoxReportAddress
 	TLSReports   *MoxReportAddress
+	// SecondFactorRequired means the domain's mailboxes sign in with a second
+	// factor, and mail apps with app passwords only. A mox without second
+	// factors never requires one.
+	SecondFactorRequired bool
+	// SecondFactorSupported is whether the server has the setting at all:
+	// the Eigenpost build of mox does, an upstream one doesn't.
+	SecondFactorSupported bool
 }
 
 // MoxDKIMKey is one of a domain's DKIM keys. Its public half is in the
@@ -61,6 +68,9 @@ type moxDomainConfig struct {
 	}
 	DMARC  *MoxReportAddress
 	TLSRPT *MoxReportAddress
+	// SecondFactor is "required", or "optional" or "" for not; nil from a
+	// mox without the setting.
+	SecondFactor *string
 }
 
 func (m *Mox) domainConfig(ctx context.Context, domain string) (moxDomainConfig, error) {
@@ -83,7 +93,21 @@ func (m *Mox) DomainConfig(ctx context.Context, domain string) (MoxDomainConfig,
 		keys = append(keys, MoxDKIMKey{Selector: selector, Signing: slices.Contains(conf.DKIM.Sign, selector)})
 	}
 	slices.SortFunc(keys, func(a, b MoxDKIMKey) int { return strings.Compare(a.Selector, b.Selector) })
-	return MoxDomainConfig{DKIMKeys: keys, DMARCReports: conf.DMARC, TLSReports: conf.TLSRPT}, nil
+	return MoxDomainConfig{DKIMKeys: keys, DMARCReports: conf.DMARC, TLSReports: conf.TLSRPT,
+		SecondFactorRequired:  conf.SecondFactor != nil && *conf.SecondFactor == "required",
+		SecondFactorSupported: conf.SecondFactor != nil,
+	}, nil
+}
+
+// SetDomainSecondFactor makes the domain's mailboxes need a second factor, or
+// not. ErrNotFound for a domain the server doesn't serve, ErrNotSupported on a
+// mox without second factors.
+func (m *Mox) SetDomainSecondFactor(ctx context.Context, domain string, required bool) error {
+	setting := "optional"
+	if required {
+		setting = "required"
+	}
+	return m.call(ctx, "DomainSecondFactorSave", []any{domain, setting}, nil)
 }
 
 // New DKIM keys are made as mox's own page makes them by default: RSA, which

@@ -74,7 +74,12 @@ func (p *Pool) idle() time.Duration {
 // them opens a new connection. Only the digest is kept.
 func credentials(cfg SieveConfig) [sha256.Size]byte {
 	h := sha256.New()
-	for _, field := range []string{cfg.Host, strconv.Itoa(cfg.Port), string(cfg.TLSMode), cfg.Username, cfg.Secret, cfg.AuthzID} {
+	// A token changes on every renewal, so only signing in with one counts.
+	signIn := "password"
+	if cfg.Token != nil {
+		signIn = "token"
+	}
+	for _, field := range []string{cfg.Host, strconv.Itoa(cfg.Port), string(cfg.TLSMode), cfg.Username, cfg.Secret, cfg.AuthzID, signIn} {
 		var n [8]byte
 		binary.BigEndian.PutUint64(n[:], uint64(len(field)))
 		h.Write(n[:])

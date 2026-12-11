@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
@@ -74,6 +76,16 @@ func (s *service) noServerSieve(a MailAccount) bool {
 
 func normalHost(host string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+}
+
+// checkBundledPassword refuses a password the bundled server would take as
+// its administrator but that is too short for a person to choose: setting it
+// that way skips the server's own check.
+func checkBundledPassword(password string) error {
+	if utf8.RuneCountInString(password) < mailadmin.MoxPasswordMinLength {
+		return &mailadmin.ErrRejected{Reason: fmt.Sprintf("Use at least %d characters.", mailadmin.MoxPasswordMinLength)}
+	}
+	return nil
 }
 
 // passwordAdmin is what changing and resetting a person's password needs from

@@ -94,6 +94,11 @@ trustProxy: ["172.16.0.0/12"]
 #   tls: "tls"
 #   username: "no-reply@example.com"
 #   auth: token     # the secret is an API key, not a password. Default: password
+#   # Optional: invitations come from their own sender on the same server, its password
+#   # EIGENPOST_INVITATION_MAIL_SECRET. Without it they come from "from".
+#   invitations:
+#     from: "Invitations <invites@example.com>"
+#     username: "invites@example.com"
 
 # Assistants (MCP): people connect an AI assistant to their mail in Settings. On for everyone who can
 # sign in unless enabled: false. callsPerMinute is per connection; keepActivity is how long each

@@ -109,7 +109,13 @@ type legacyData struct {
 	providerUserID, providerAccountID string
 	// importAddress is the mailbox an import holds a password for.
 	importAddress string
+	// identityUserID and identityAccountID are an eigenpost account's, whose
+	// sealed value is its refresh token.
+	identityUserID, identityAccountID string
 }
+
+// identityRefresh is the refresh token the eigenpost account holds.
+const identityRefresh = "eprt_legacy-refresh"
 
 // importPassword is the password the import holds for importAddress.
 const importPassword = "import-secret"
@@ -167,8 +173,8 @@ func storeLegacyData(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring,
 		seal("provider-secret")); err != nil {
 		t.Fatalf("provider settings: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO operator_settings (key, value, sealed) VALUES ('systemMail', '{}', $1)`,
-		seal("system-mail-secret")); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO operator_settings (key, value, sealed, invitations_sealed) VALUES ('systemMail', '{}', $1, $2)`,
+		seal("system-mail-secret"), seal("invitation-mail-secret")); err != nil {
 		t.Fatalf("operator settings: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO calendar_links (id, user_id, address, url, username, password_encrypted)
@@ -182,6 +188,24 @@ func storeLegacyData(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring,
 	if err := (&importer.Postgres{Pool: pool, Keyring: keyring}).SaveImportPassword(ctx, d.importAddress, importPassword); err != nil {
 		t.Fatalf("import password: %v", err)
 	}
+	// Tokens came after the keyset too: a refresh token is sealed by the
+	// primary with its own associated data, as the server seals it.
+	identityID, err := auth.NewRowID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh, err := keyring.Seal([]byte(identityRefresh), auth.IdentityRefreshColumn.AD(identityID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	identityUser, identityAccount, err := store.CreateUserWithPrimaryAccount(ctx, auth.MailAccount{
+		ID: identityID, IMAPHost: "mail.example.org", IMAPPort: 993, IMAPTLSMode: imap.TLSModeTLS, IMAPUsername: "dave@example.org",
+		SignInKind: auth.SignInEigenpost, IdentityRefreshEncrypted: refresh, IdentitySessionID: "legacy-session",
+	})
+	if err != nil {
+		t.Fatalf("eigenpost account: %v", err)
+	}
+	d.identityUserID, d.identityAccountID = identityUser.ID, identityAccount.ID
 	return d
 }
 
@@ -270,6 +294,11 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 		t.Fatal(err)
 	}
 	check("grant", providerAccount.ProviderGrantEncrypted, auth.ProviderGrantColumn.AD(providerAccount.ID), "refresh-legacy")
+	identityAccount, err := store.GetMailAccount(ctx, d.identityUserID, d.identityAccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("identity refresh", identityAccount.IdentityRefreshEncrypted, auth.IdentityRefreshColumn.AD(identityAccount.ID), identityRefresh)
 	cred, ok, err := store.GetTwoFactorCredential(ctx, d.userID)
 	if err != nil || !ok {
 		t.Fatalf("two-factor: %v %v", ok, err)
@@ -291,6 +320,11 @@ func allOpen(t *testing.T, pool *pgxpool.Pool, keyring *secrets.Keyring, d legac
 		t.Fatal(err)
 	}
 	check("system mail password", systemMail, settings.SealedColumn.AD("systemMail"), "system-mail-secret")
+	var invitationMail []byte
+	if err := pool.QueryRow(ctx, `SELECT invitations_sealed FROM operator_settings WHERE key = 'systemMail'`).Scan(&invitationMail); err != nil {
+		t.Fatal(err)
+	}
+	check("invitation mail password", invitationMail, settings.InvitationsSealedColumn.AD("systemMail"), "invitation-mail-secret")
 	var linkPassword []byte
 	if err := pool.QueryRow(ctx, `SELECT password_encrypted FROM calendar_links WHERE id = $1`, calendarLinkID).Scan(&linkPassword); err != nil {
 		t.Fatal(err)

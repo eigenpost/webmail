@@ -132,6 +132,17 @@ type fixture struct {
 	store          *memStore
 	im             *Importer
 	req            Request
+
+	mu sync.Mutex
+	// made are the values of the app passwords the bundled server made.
+	made []string
+}
+
+// madeValues returns the app passwords the bundled server made so far.
+func (f *fixture) madeValues() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.made)
 }
 
 func endpointOf(t *testing.T, s *imaptest.Server) Endpoint {
@@ -170,6 +181,14 @@ func newFixture(t *testing.T, opts ...imaptest.Option) *fixture {
 	if err := admin.DomainAdd(context.Background(), domain, "postmaster@"+domain, "postmaster"); err != nil {
 		t.Fatal(err)
 	}
+	// The bundled IMAP server takes only the app password made last, as the
+	// import should sign in with it; a server without them takes any.
+	f.mox.OnAppPasswordAdd(func(_, value string) {
+		f.mu.Lock()
+		f.made = append(f.made, value)
+		f.mu.Unlock()
+		f.target.SetPassword(value)
+	})
 	f.im = &Importer{Store: f.store, Bundled: admin, Target: endpointOf(t, f.target)}
 	src := endpointOf(t, f.source)
 	f.req = Request{
@@ -367,8 +386,9 @@ func TestMailbox_Passwords(t *testing.T) {
 			t.Error("the password changed")
 		}
 	})
-	t.Run("changed since an earlier import", func(t *testing.T) {
+	t.Run("changed since an earlier import, on a server without app passwords", func(t *testing.T) {
 		f := newFixture(t)
+		f.mox.SetUpstream(true)
 		if _, err := f.run(t, context.Background(), Hooks{}); err != nil {
 			t.Fatal(err)
 		}

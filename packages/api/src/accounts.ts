@@ -1,5 +1,14 @@
 // The signed-in user's mail accounts.
-import type { AccountConfigRequest, AccountListItem, AddAccountByEmailRequest, JunkSettings } from './types'
+import type {
+  AccountConfigRequest,
+  AccountListItem,
+  AddAccountByEmailRequest,
+  AppleDeviceLink,
+  AppPasswordList,
+  AppPasswordScope,
+  CreatedAppPassword,
+  JunkSettings,
+} from './types'
 import { DEFAULT_BASE_URL, authorizedFetch, throwApiError } from './core'
 
 /**
@@ -174,6 +183,81 @@ export async function putJunkSettings(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settings),
     },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * GET /api/v1/accounts/{accountID}/app-passwords: the mailbox's app passwords, oldest first, and
+ * whether it can have any (only a mailbox on the bundled server signed in with tokens can).
+ */
+export async function listAppPasswords(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AppPasswordList> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/app-passwords`, {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as AppPasswordList
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/app-passwords with a grant for `app_password`. The answer carries
+ * the password, the only time it is shown. Throws `ApiError` 409 `exists` for a name in use, 400
+ * `invalid_request` (field `name` or `scope`), 403 `verification_required`, 409 `not_supported` and 409
+ * `reauth_required`.
+ */
+export async function createAppPassword(
+  accountId: string,
+  request: { grant: string; name: string; scope: AppPasswordScope },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<CreatedAppPassword> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/app-passwords`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as CreatedAppPassword
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/app-passwords/apple-link with a grant for `app_password`: an app
+ * password made as by `createAppPassword`, carried in a profile the link downloads. Throws the same
+ * errors as `createAppPassword`.
+ */
+export async function createAppleDeviceLink(
+  accountId: string,
+  request: { grant: string; name: string; scope: AppPasswordScope; description?: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AppleDeviceLink> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/app-passwords/apple-link`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as AppleDeviceLink
+}
+
+/** DELETE /api/v1/accounts/{accountID}/app-passwords/{id}: it stops working at once. Throws `ApiError` 404 `not_found`. */
+export async function removeAppPassword(accountId: string, id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/app-passwords/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
     baseUrl,
   )
   if (!response.ok) {

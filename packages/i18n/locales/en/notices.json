@@ -27,6 +27,7 @@
   "notices.errors.two_factor_required": "code required",
   "notices.errors.uid_validity_changed": "folder changed; reload",
   "notices.errors.verification_required": "Verify again to continue.",
+  "notices.errors.no_factor_here": "Your passkey can't be used at this address.",
   "notices.errors.wrong_address": "This mailbox signs in at its own address.",
   "notices.undo": "Undo",
   "notices.unavailable.offline": "Offline"

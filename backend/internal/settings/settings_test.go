@@ -148,7 +148,7 @@ func TestSettingsFromFileAndDefault(t *testing.T) {
 		"assistants":       `{"value":{"enabled":true},"source":"default","fileSet":false}`,
 		"mailServers":      `{"value":{"default":null,"domains":[{"domain":"example.com","server":{"imap":{"host":"mail.example.com","port":993,"tls":"tls"},"smtp":{"host":"mail.example.com","port":465,"tls":"tls"},"sieve":null}}]},"source":"file","fileSet":true}`,
 		"webmail":          `{"value":{"url":"https://mail.example.com"},"source":"file","fileSet":true}`,
-		"systemMail":       `{"value":{"address":"","smtp":{"host":"","port":0,"tls":"tls"},"username":"","passwordSet":false},"source":"default","fileSet":false}`,
+		"systemMail":       `{"value":{"address":"","name":"","mailbox":"","smtp":{"host":"","port":0,"tls":"tls"},"username":"","passwordSet":false,"invitations":{"address":"","mailbox":"","username":"","passwordSet":false}},"source":"default","fileSet":false}`,
 		"adminHosts":       `{"value":{"hosts":[]},"source":"default","fileSet":false}`,
 		"externalAccounts": `{"value":{"services":{` + allDefaultServices + `}},"source":"default","fileSet":false}`,
 		// Read from the file's sign-in list: outside services sign in only

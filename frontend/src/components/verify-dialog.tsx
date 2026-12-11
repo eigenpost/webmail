@@ -1,20 +1,24 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Button } from '@eigenpost/ui/components/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
 import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
+import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
+import { getPasskey, passkeyCancelled, passkeysAvailable } from '@eigenpost/session/passkey'
 import {
   ApiError,
   getVerifyOptions,
   sendVerificationCode,
+  startPasskeyVerification,
   verifyAction,
   type VerifyAction,
   type VerifyMethod,
   type VerifyOptions,
 } from '@/lib/api'
 import { useT } from '@/i18n'
+import { FactorUseContext } from '@/lib/factor-use'
 
 export interface VerifiedStep {
   /** Proof for the action: valid once, for a few minutes. */
@@ -59,7 +63,8 @@ interface VerifyStepsProps {
   children: (step: VerifiedStep) => ReactNode
 }
 
-function VerifySteps({ action, close, children }: VerifyStepsProps) {
+/** The modal's steps without the modal, for a dialog that asks something before verifying. */
+export function VerifySteps({ action, close, children }: VerifyStepsProps) {
   const [options, setOptions] = useState<VerifyOptions | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [method, setMethod] = useState<VerifyMethod | null>(null)
@@ -70,6 +75,7 @@ function VerifySteps({ action, close, children }: VerifyStepsProps) {
   const [codeSent, setCodeSent] = useState(false)
   const id = useId()
   const t = useT()
+  const factorUsed = useContext(FactorUseContext)
 
   useEffect(() => {
     let cancelled = false
@@ -77,7 +83,11 @@ function VerifySteps({ action, close, children }: VerifyStepsProps) {
       .then((answer) => {
         if (cancelled) return
         setOptions(answer)
-        setMethod(answer.methods[0] ?? null)
+        // A passkey first when the person has one and this browser can use it: one touch, nothing typed.
+        // Without passkeys in this browser, another way first; the passkey stays offered, disabled with why.
+        const canPasskey = passkeysAvailable() && answer.methods.includes('passkey')
+        const usable = answer.methods.filter((m) => m !== 'passkey')
+        setMethod(canPasskey ? 'passkey' : (usable[0] ?? answer.methods[0] ?? null))
       })
       .catch((err: unknown) => {
         console.warn('Could not load the ways to verify', err)
@@ -119,14 +129,35 @@ function VerifySteps({ action, close, children }: VerifyStepsProps) {
     if (next === 'email') void sendCode()
   }
 
+  /** The browser's passkey is the proof: options from the server, the browser asks, the answer is checked. */
+  async function verifyWithPasskey() {
+    setError(null)
+    setBusy(true)
+    try {
+      const credential = await getPasskey(await startPasskeyVerification(action))
+      setGrant(await verifyAction(action, 'passkey', JSON.stringify(credential)))
+      factorUsed()
+    } catch (err) {
+      if (passkeyCancelled(err)) return
+      const code = err instanceof ApiError ? err.code : undefined
+      if (code === 'invalid_credential') setError(t('auth.verify.passkeyRejected'))
+      else if (code === 'no_passkey') setError(t('auth.verify.noPasskey'))
+      else if (code === 'too_many_attempts') setError(t('auth.errors.tooManyAttemptsWait'))
+      else setError(t('auth.verify.failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (method === null) return
+    if (method === null || method === 'passkey') return
     setError(null)
     setBusy(true)
     try {
       setGrant(await verifyAction(action, method, method === 'password' ? secret : secret.trim()))
       setSecret('')
+      if (method === 'authenticator') factorUsed()
     } catch (err) {
       const code = err instanceof ApiError ? err.code : undefined
       if (code === 'invalid_password') setError(t('auth.verify.wrongPassword'))
@@ -151,6 +182,36 @@ function VerifySteps({ action, close, children }: VerifyStepsProps) {
   if (method === null) return <Notice tone="neutral">{t('auth.verify.noMethod')}</Notice>
 
   const others = options.methods.filter((m) => m !== method)
+  const otherButtons = others.map((other) => (
+    <Button key={other} type="button" variant="link" disabled={busy} className="h-auto p-0" onClick={() => choose(other)}>
+      {other === 'email'
+        ? t('auth.verify.useEmail')
+        : other === 'password'
+          ? t('auth.verify.usePassword')
+          : other === 'passkey'
+            ? t('auth.verify.usePasskey')
+            : t('auth.verify.useAuthenticator')}
+    </Button>
+  ))
+
+  if (method === 'passkey') {
+    return (
+      <div className="flex flex-col gap-3">
+        {error !== null && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <UnavailableIf reason={passkeysAvailable() ? undefined : t('auth.passkey.unsupported')}>
+          <Button type="button" autoFocus disabled={busy} className="w-full" onClick={() => void verifyWithPasskey()}>
+            {t('auth.verify.passkey')}
+          </Button>
+        </UnavailableIf>
+        {otherButtons}
+      </div>
+    )
+  }
+
   const label =
     method === 'password'
       ? t('auth.fields.password')
@@ -187,15 +248,7 @@ function VerifySteps({ action, close, children }: VerifyStepsProps) {
       <Button type="submit" disabled={busy} className="w-full">
         {t('auth.verify.continue')}
       </Button>
-      {others.map((other) => (
-        <Button key={other} type="button" variant="link" disabled={busy} className="h-auto p-0" onClick={() => choose(other)}>
-          {other === 'email'
-            ? t('auth.verify.useEmail')
-            : other === 'password'
-              ? t('auth.verify.usePassword')
-              : t('auth.verify.useAuthenticator')}
-        </Button>
-      ))}
+      {otherButtons}
       {method === 'email' && codeSent && (
         <Button type="button" variant="link" disabled={busy} className="h-auto p-0" onClick={() => void sendCode()}>
           {t('auth.verify.sendAnother')}

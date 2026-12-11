@@ -45,6 +45,12 @@ func TestMailAdmin_Integration(t *testing.T) {
 	domain := moxtest.Unique("a") + ".example.org"
 	bob, hello, team := "bob@"+domain, "hello@"+domain, "team@"+domain
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": domain}, 201, "")
+	// A new domain requires a second factor; the mailbox here signs in with
+	// its password, which only an optional domain allows.
+	if got := f.expect("GET", "/api/v1/admin/domains/"+domain+"/second-factor", nil, 200, ""); got["required"] != true {
+		t.Errorf("a new domain's second factor = %v, want required", got)
+	}
+	f.expect("PUT", "/api/v1/admin/domains/"+domain+"/second-factor", map[string]bool{"required": false}, 204, "")
 	records := f.expect("GET", "/api/v1/admin/domains/"+domain+"/records", nil, 200, "")
 	if lines, _ := records["records"].([]any); len(lines) == 0 {
 		t.Errorf("records = %v", records)
@@ -145,6 +151,8 @@ func TestMailAdminQueueAndLimits_Integration(t *testing.T) {
 	domain := moxtest.Unique("q") + ".example.org"
 	bob := "bob@" + domain
 	f.expect("POST", "/api/v1/admin/domains", map[string]string{"domain": domain}, 201, "")
+	// A new domain requires a second factor; bob signs in with his password.
+	f.expect("PUT", "/api/v1/admin/domains/"+domain+"/second-factor", map[string]bool{"required": false}, 204, "")
 	f.expect("POST", "/api/v1/admin/mailboxes", map[string]string{"address": bob, "password": "Bob-password-1"}, 201, "")
 	defer func() {
 		f.expect("DELETE", "/api/v1/admin/mailboxes/"+bob, map[string]string{"confirm": bob}, 204, "")

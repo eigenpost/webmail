@@ -22,6 +22,7 @@ type MailAdminAuth interface {
 	ListUsers(ctx context.Context, adminUserID string) ([]auth.UserSummary, error)
 	SendSetPasswordLink(ctx context.Context, adminUserID, mailbox, sendTo string) error
 	SetPasswordLinksAvailable(mailbox string) bool
+	SignOutMailbox(ctx context.Context, adminUserID, mailbox string) error
 }
 
 // MailAdmin is what the dashboard's mail routes act on.
@@ -52,6 +53,9 @@ type MailAdmin struct {
 	// DKIMKeys keeps when Eigenpost made each DKIM key and when a retired one is
 	// removed; nil keeps them in memory only.
 	DKIMKeys DKIMKeyStore
+	// SenderProblem is why a domain's own noreply couldn't send Eigenpost's
+	// last mail about it, "" when it did. Nil answers "".
+	SenderProblem func(domain string) string
 }
 
 // DomainCheckStore keeps each domain's last DNS check past a restart;
@@ -149,9 +153,14 @@ var mailAdminRoutes = []struct {
 	{"GET /api/v1/admin/domains", func(h *mailAdminHandlers) adminHandlerFunc { return h.listDomains }},
 	{"POST /api/v1/admin/domains", func(h *mailAdminHandlers) adminHandlerFunc { return h.addDomain }},
 	{"DELETE /api/v1/admin/domains/{domain}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeDomain }},
+	{"GET /api/v1/admin/domains/{domain}/second-factor", func(h *mailAdminHandlers) adminHandlerFunc { return h.getDomainSecondFactor }},
+	{"PUT /api/v1/admin/domains/{domain}/second-factor", func(h *mailAdminHandlers) adminHandlerFunc { return h.setDomainSecondFactor }},
 	{"GET /api/v1/admin/domains/{domain}/records", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainRecords }},
 	{"GET /api/v1/admin/domains/{domain}/checks", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainChecks(false) }},
 	{"POST /api/v1/admin/domains/{domain}/checks", func(h *mailAdminHandlers) adminHandlerFunc { return h.domainChecks(true) }},
+	{"GET /api/v1/admin/domains/{domain}/system-addresses", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSystemAddresses }},
+	{"PUT /api/v1/admin/domains/{domain}/system-addresses/{kind}", func(h *mailAdminHandlers) adminHandlerFunc { return h.setSystemAddress }},
+	{"POST /api/v1/admin/system-addresses", func(h *mailAdminHandlers) adminHandlerFunc { return h.setUpSystemAddresses }},
 	{"PUT /api/v1/admin/domains/{domain}/catch-all", func(h *mailAdminHandlers) adminHandlerFunc { return h.setCatchAll }},
 	{"POST /api/v1/admin/domains/{domain}/disabled", func(h *mailAdminHandlers) adminHandlerFunc { return h.setDomainDisabled }},
 	{"GET /api/v1/admin/domains/{domain}/client-settings", func(h *mailAdminHandlers) adminHandlerFunc { return h.clientSettings }},
@@ -167,6 +176,10 @@ var mailAdminRoutes = []struct {
 	{"GET /api/v1/admin/mailboxes/{address}/send-keys", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSendKeys }},
 	{"POST /api/v1/admin/mailboxes/{address}/send-keys", func(h *mailAdminHandlers) adminHandlerFunc { return h.createSendKey }},
 	{"DELETE /api/v1/admin/mailboxes/{address}/send-keys/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeSendKey }},
+	{"GET /api/v1/admin/mailboxes/{address}/app-passwords", func(h *mailAdminHandlers) adminHandlerFunc { return h.listAppPasswords }},
+	{"DELETE /api/v1/admin/mailboxes/{address}/app-passwords/{id}", func(h *mailAdminHandlers) adminHandlerFunc { return h.removeAppPassword }},
+	{"GET /api/v1/admin/mailboxes/{address}/factors", func(h *mailAdminHandlers) adminHandlerFunc { return h.listFactors }},
+	{"POST /api/v1/admin/mailboxes/{address}/factors/reset", func(h *mailAdminHandlers) adminHandlerFunc { return h.resetFactors }},
 	{"GET /api/v1/admin/sign-ins", func(h *mailAdminHandlers) adminHandlerFunc { return h.listSignIns }},
 	{"GET /api/v1/admin/queue", func(h *mailAdminHandlers) adminHandlerFunc { return h.listQueue }},
 	{"POST /api/v1/admin/queue/{id}/retry", func(h *mailAdminHandlers) adminHandlerFunc { return h.retryQueued }},
@@ -328,15 +341,33 @@ var checkAreas = map[string]string{
 
 func ready(checks []mailadmin.MoxCheck) bool { return failingAreas(checks) == 0 }
 
-// failingAreas counts the required areas with an error.
+// dmarcReportsElsewhere is mox's error for a DMARC record whose reports go to
+// another address than mox's own, often a DMARC report service. Mail is
+// delivered and trusted either way, so it alone doesn't make a domain not ready.
+const dmarcReportsElsewhere = "Configured DMARC reporting address is not present in record."
+
+// SendsTrusted reports whether a domain's last DNS check, as kept, found
+// nothing that makes other servers refuse or distrust mail sent from it.
+func SendsTrusted(checks []mailadmin.MoxCheck) bool {
+	return !slices.ContainsFunc(checks, func(c mailadmin.MoxCheck) bool {
+		return slices.Contains([]string{"SPF", "DKIM", "DMARC"}, c.Area) && blocking(c)
+	})
+}
+
+// failingAreas counts the required areas with an error that stops mail.
 func failingAreas(checks []mailadmin.MoxCheck) int {
 	var failing []string
 	for _, c := range checks {
-		if slices.Contains(requiredAreas, c.Area) && len(c.Errors) > 0 && !slices.Contains(failing, c.Area) {
+		if slices.Contains(requiredAreas, c.Area) && blocking(c) && !slices.Contains(failing, c.Area) {
 			failing = append(failing, c.Area)
 		}
 	}
 	return len(failing)
+}
+
+// blocking reports whether a check has an error that stops mail.
+func blocking(c mailadmin.MoxCheck) bool {
+	return slices.ContainsFunc(c.Errors, func(e string) bool { return c.Area != "DMARC" || e != dmarcReportsElsewhere })
 }
 
 // domainJSON is a domain as the contract shows it, with its last check and
@@ -399,7 +430,12 @@ func (h *mailAdminHandlers) listDomains(w http.ResponseWriter, r *http.Request, 
 			writeMailAdminError(w, r, err)
 			return
 		}
-		found[i] = listed{mailboxes: len(domainMailboxes(d.Name, localparts)), catchAll: catchAll}
+		mailboxes, err := h.mailboxesOf(ctx, d.Name, localparts)
+		if err != nil {
+			writeMailAdminError(w, r, err)
+			return
+		}
+		found[i] = listed{mailboxes: len(mailboxes), catchAll: catchAll}
 		names[i] = d.Name
 	}
 	// Started before answering, so each domain says whether it is being checked.
@@ -428,6 +464,7 @@ func (h *mailAdminHandlers) addDomain(w http.ResponseWriter, r *http.Request, ad
 		writeDomainFieldError(w, r, err)
 		return
 	}
+	h.ensureSystemAddresses(r.Context(), adminID, domain)
 	h.refreshRouting(r)
 	audit(r, h.Activity, adminID, "domain.add", domain)
 	h.checks.refreshStale(domain)
@@ -454,7 +491,12 @@ func (h *mailAdminHandlers) removeDomain(w http.ResponseWriter, r *http.Request,
 		writeMailAdminError(w, r, err)
 		return
 	}
-	if len(domainMailboxes(domain, localparts)) > 0 {
+	mailboxes, err := h.mailboxesOf(ctx, domain, localparts)
+	if err != nil {
+		writeMailAdminError(w, r, err)
+		return
+	}
+	if len(mailboxes) > 0 {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "domain_not_empty", "message": "Remove the domain's mailboxes first."})
 		return
 	}
@@ -478,6 +520,14 @@ func (h *mailAdminHandlers) removeDomain(w http.ResponseWriter, r *http.Request,
 			continue
 		}
 		if err := h.Server.AddressRemove(ctx, address); err != nil && !errors.Is(err, mailadmin.ErrNotFound) {
+			writeMailAdminError(w, r, err)
+			return
+		}
+	}
+	// Nothing but Eigenpost's own mail goes through the domain's noreply, so
+	// its mailbox goes first; mox keeps a domain an account still uses.
+	if localparts[mailadmin.NoReply] == noReply(domain) {
+		if err := h.Server.AccountRemove(ctx, noReply(domain)); err != nil && !errors.Is(err, mailadmin.ErrNotFound) {
 			writeMailAdminError(w, r, err)
 			return
 		}

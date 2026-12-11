@@ -392,7 +392,7 @@ func (s *fakeSieveServer) handleAuthenticate(c *conn, args []string) bool {
 		_ = c.writeLine(`NO "missing mechanism"`)
 		return false
 	}
-	if !strings.EqualFold(args[0], "PLAIN") {
+	if !strings.EqualFold(args[0], "PLAIN") && !strings.EqualFold(args[0], "XOAUTH2") {
 		_ = c.writeLine(`NO "unsupported mechanism"`)
 		return false
 	}

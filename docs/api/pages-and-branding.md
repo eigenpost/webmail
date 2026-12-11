@@ -204,7 +204,7 @@ Sent on the page and static files only; API replies keep their own headers.
 | `script-src` | `'self'` | no inline or remote script; the pre-paint script is `/theme-init.js` |
 | `connect-src` | `'self'` | requests only to Eigenpost |
 | `style-src` | `'self' 'unsafe-inline' https: http:` | React style attributes; mail frames inherit this for "Load images" |
-| `img-src` | `'self' data: https: http:` | embedded pictures, "Load images" |
+| `img-src` | `'self' data: blob: https: http:` | embedded pictures, "Load images", a picked file measured before upload |
 | `font-src` | `'self' data: https: http:` | the same |
 | `frame-src` | `'self' blob:` | mail and print frames |
 | `worker-src` | `'self'` | the service worker |

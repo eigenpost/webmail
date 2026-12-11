@@ -4,6 +4,7 @@
 import type {
   ActivityPage,
   AdminAlias,
+  AppPassword,
   AdminAppInfo,
   AdminBrand,
   AdminBrandAssignments,
@@ -12,6 +13,7 @@ import type {
   AdminHostCheck,
   AddedDomain,
   AdminDomain,
+  AdminDomainSecondFactor,
   AdminMailbox,
   AdminMailboxDetail,
   CreatedSendKey,
@@ -19,6 +21,7 @@ import type {
   AdminProvider,
   AdminSignIn,
   AdminUser,
+  MySession,
   BlocklistStatus,
   ClientSettings,
   DeliverabilityReports,
@@ -26,6 +29,7 @@ import type {
   DmarcReport,
   DomainChecks,
   DomainRecords,
+  Factor,
   FinishedDelivery,
   HoldRule,
   HoldRuleFields,
@@ -34,7 +38,7 @@ import type {
   ImportRequest,
   KeysState,
   MailServer,
-  SystemMailUpdate,
+  SystemMailTest,
   MailServerTestResult,
   OperatorSettingKey,
   OperatorSettings,
@@ -54,6 +58,8 @@ import type {
   ServerEndpoint,
   SignInProvider,
   SuppressedAddress,
+  SystemAddress,
+  SystemAddressKind,
 } from './types'
 import { DEFAULT_BASE_URL, authorizedFetch, throwApiError } from './core'
 import type { Invitation } from './auth'
@@ -113,6 +119,20 @@ export async function recheckDomain(domain: string, baseUrl: string = DEFAULT_BA
 /** PUT /api/v1/admin/domains/{domain}/catch-all: the mailbox for unknown addresses, or none. */
 export async function setCatchAll(domain: string, mailbox: string | null, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/domains/${part(domain)}/catch-all`, json('PUT', { mailbox }), baseUrl)
+}
+
+/** GET /api/v1/admin/domains/{domain}/second-factor: whether its mailboxes need a second factor. */
+export async function getDomainSecondFactor(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AdminDomainSecondFactor> {
+  const response = await call(`/domains/${part(domain)}/second-factor`, { method: 'GET' }, baseUrl)
+  const body = (await response.json()) as { required?: unknown }
+  // Anything else comes from a server that doesn't keep second factors.
+  if (typeof body.required !== 'boolean') return { secondFactor: null }
+  return { secondFactor: body.required ? 'required' : 'optional' }
+}
+
+/** PUT /api/v1/admin/domains/{domain}/second-factor: required also keeps mail apps to app passwords. */
+export async function setDomainSecondFactor(domain: string, required: boolean, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/domains/${part(domain)}/second-factor`, json('PUT', { required }), baseUrl)
 }
 
 /** POST /api/v1/admin/domains/{domain}/disabled: turning off needs the domain typed as `confirm`. */
@@ -218,6 +238,31 @@ export async function createSendKey(address: string, name: string, baseUrl: stri
 /** DELETE /api/v1/admin/mailboxes/{address}/send-keys/{id}: the key stops working at once. */
 export async function removeSendKey(address: string, id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call(`/mailboxes/${part(address)}/send-keys/${part(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** GET /api/v1/admin/mailboxes/{address}/app-passwords: oldest first, without the passwords. 409 `not_supported` on another server. */
+export async function listMailboxAppPasswords(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<AppPassword[]> {
+  const response = await call(`/mailboxes/${part(address)}/app-passwords`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as AppPassword[]
+}
+
+/** DELETE /api/v1/admin/mailboxes/{address}/app-passwords/{id}: it stops working at once. An administrator never creates one. */
+export async function removeMailboxAppPassword(address: string, id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/mailboxes/${part(address)}/app-passwords/${part(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** GET /api/v1/admin/mailboxes/{address}/factors: its second factors, names only. */
+export async function listMailboxFactors(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<Factor[]> {
+  const response = await call(`/mailboxes/${part(address)}/factors`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as Factor[]
+}
+
+/**
+ * POST /api/v1/admin/mailboxes/{address}/factors/reset: removes every factor and recovery code, signs
+ * the mailbox out everywhere and removes its app passwords. `confirm` is the address, typed.
+ */
+export async function resetMailboxFactors(address: string, confirm: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/mailboxes/${part(address)}/factors/reset`, json('POST', { confirm }), baseUrl)
 }
 
 /** POST /api/v1/admin/mailboxes/{address}/disabled. */
@@ -500,6 +545,23 @@ export async function setReportAddresses(domain: string, addresses: ReportAddres
   await call(`/domains/${part(domain)}/report-addresses`, json('PUT', addresses), baseUrl)
 }
 
+/** GET /api/v1/admin/domains/{domain}/system-addresses. */
+export async function listSystemAddresses(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<SystemAddress[]> {
+  const response = await call(`/domains/${part(domain)}/system-addresses`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as SystemAddress[]
+}
+
+/** PUT /api/v1/admin/domains/{domain}/system-addresses/{kind}: who postmaster or abuse reaches. */
+export async function setSystemAddress(domain: string, kind: SystemAddressKind, deliverTo: string[], baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/domains/${part(domain)}/system-addresses/${kind}`, json('PUT', { deliverTo }), baseUrl)
+}
+
+/** POST /api/v1/admin/system-addresses: makes every domain's missing ones; the domains it couldn't. */
+export async function setUpSystemAddresses(baseUrl: string = DEFAULT_BASE_URL): Promise<{ failed: string[] }> {
+  const response = await call('/system-addresses', { method: 'POST' }, baseUrl)
+  return (await response.json()) as { failed: string[] }
+}
+
 /** GET /api/v1/admin/domains/{domain}/dkim: the domain's signing keys. */
 export async function listDkimKeys(domain: string, baseUrl: string = DEFAULT_BASE_URL): Promise<DkimKey[]> {
   const response = await call(`/domains/${part(domain)}/dkim`, { method: 'GET' }, baseUrl)
@@ -551,6 +613,20 @@ export async function signOutUser(id: string, baseUrl: string = DEFAULT_BASE_URL
   await call(`/users/${part(id)}/sign-out`, { method: 'POST' }, baseUrl)
 }
 
+/** GET /api/v1/admin/users/{id}/sessions: that person's sessions signed in now; `current` marks this one. */
+export async function listUserSessions(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<MySession[]> {
+  const response = await call(`/users/${part(id)}/sessions`, { method: 'GET' }, baseUrl)
+  return (await response.json()) as MySession[]
+}
+
+/**
+ * DELETE /api/v1/admin/users/{id}/sessions/{sid}: ends that session; `404 not_found` for an unknown or
+ * ended one, `400 invalid_request` for this one.
+ */
+export async function endUserSession(id: string, sessionId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await call(`/users/${part(id)}/sessions/${part(sessionId)}`, { method: 'DELETE' }, baseUrl)
+}
+
 /**
  * GET /api/v1/admin/activity?user=&domain=&before=: newest first, 100 a page; `domain` keeps changes to
  * the domain or an address at it.
@@ -593,8 +669,16 @@ export async function testMailServer(server: MailServer, baseUrl: string = DEFAU
 
 /** POST /api/v1/admin/settings/systemMail/test: sends a test message to the signed-in administrator, nothing
  * saved; what the body leaves out comes from the setting in force. `422 system_mail_failed` names the `stage`. */
-export async function testSystemMail(update: Partial<SystemMailUpdate>, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+export async function testSystemMail(update: SystemMailTest, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   await call('/settings/systemMail/test', json('POST', update), baseUrl)
+}
+
+/** GET /api/v1/admin/settings/systemMail/mailboxes: the bundled server's system mailboxes, sorted; `404
+ * not_supported` without one. */
+export async function listSystemMailboxes(baseUrl: string = DEFAULT_BASE_URL): Promise<string[]> {
+  const response = await call('/settings/systemMail/mailboxes', { method: 'GET' }, baseUrl)
+  const answer = (await response.json()) as { mailboxes: string[] }
+  return answer.mailboxes
 }
 
 /** POST /api/v1/admin/settings/mailServers/find: a domain's servers, found as setup finds them; `404 not_found`

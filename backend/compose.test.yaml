@@ -73,7 +73,9 @@ services:
   # over HTTPS on 1443, the internal listener's port. Plain HTTP on 1080 stays
   # for the health check alone, and plain SMTP on 1025 for mail arriving as
   # from the internet. The Sieve and auto-reply tests run against it as against
-  # Dovecot, the calendar tests as against Stalwart.
+  # Dovecot, the calendar tests as against Stalwart. Its identity client takes
+  # passkeys from https://webmail.example.net, the page the second-factor tests
+  # sign in from.
   mox:
     # Eigenpost's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
     image: ${EIGENPOST_MOX_IMAGE:-eigenpost-mox:sieve}
@@ -83,6 +85,7 @@ services:
         mox localserve -dir /mox/localserve -ip 0.0.0.0 -hostname mox -initonly &&
         sed -i '/^\t\t\tNoRequireSTARTTLS: true$$/d' /mox/localserve/mox.conf &&
         sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\tCalDAVHTTPS:\n\t\t\tEnabled: true\n\t\t\tPort: 1443\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
+        printf 'Identity:\n\tClients:\n\t\teigenpost-webmail:\n\t\t\tName: Eigenpost webmail\n\t\t\tSecretHash: %s\n\t\t\tOrigins:\n\t\t\t\t- https://webmail.example.net\n' '$$2a$$10$$cFv0blY2MuW99k8WjmOUTe0DME3PcZMUQbzlbXzDIJIWgGldFI83m' >> /mox/localserve/mox.conf &&
         cp /mox/localserve/localhost.crt /mox-ca/mox.crt &&
         exec mox localserve -dir /mox/localserve
     tmpfs: [/mox]
@@ -156,6 +159,10 @@ services:
       - ./migrations/0029_calendar_subscriptions.up.sql:/docker-entrypoint-initdb.d/0029.sql:ro
       - ./migrations/0030_provider_scopes.up.sql:/docker-entrypoint-initdb.d/0030.sql:ro
       - ./migrations/0031_set_password_links.up.sql:/docker-entrypoint-initdb.d/0031.sql:ro
+      - ./migrations/0032_session_activity.up.sql:/docker-entrypoint-initdb.d/0032.sql:ro
+      - ./migrations/0033_invitation_sender.up.sql:/docker-entrypoint-initdb.d/0033.sql:ro
+      - ./migrations/0034_identity_sign_in.up.sql:/docker-entrypoint-initdb.d/0034.sql:ro
+      - ./migrations/0035_device_setup_links.up.sql:/docker-entrypoint-initdb.d/0035.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "eigenpost", "-d", "eigenpost"]
       interval: 2s
@@ -184,6 +191,11 @@ services:
       EIGENPOST_TEST_MOX_SMTP_PORT: "1025"
       EIGENPOST_TEST_MOX_USER: mox@localhost
       EIGENPOST_TEST_MOX_PASS: moxmoxmox
+      # The identity service's client, as the fork's `mox config identity client add` makes one: a secret for this
+      # throwaway test server only, its hash in the mox service above.
+      EIGENPOST_TEST_MOX_IDENTITY_URL: http://mox:1080
+      EIGENPOST_TEST_MOX_IDENTITY_CLIENT: eigenpost-webmail
+      EIGENPOST_TEST_MOX_IDENTITY_SECRET: epcs_vCNqmEfpEFjsmggD70z1In2tW3zIodkO1iY5ueczSt0
       # The mox that trusts the test network as a proxy, with the same administrator password.
       EIGENPOST_TEST_MOX_PROXIED_HOST: mox-proxied
       EIGENPOST_TEST_IMAP_HOST: greenmail

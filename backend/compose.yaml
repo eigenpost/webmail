@@ -44,6 +44,8 @@ services:
       EIGENPOST_MAIL_ADMIN_KEY_FILE: /run/stalwart/mail-admin-key
       # The dev administrator: invitations and recovery in Settings.
       EIGENPOST_BOOTSTRAP_ADMIN_EMAIL: test@example.com
+      # The local add-on's identity client (local/local.sh passes it with eigenpost.local.yaml).
+      EIGENPOST_IDENTITY_CLIENT_SECRET: ${EIGENPOST_DEV_IDENTITY_SECRET:-}
       # The local add-on's CA (local/local.sh writes it) and the dev mox's self-signed certificate
       # (mail/compose.yaml copies it), beside the system's, so the webmail checks the mox it talks to as it
       # checks a real one. A folder that doesn't exist yet is skipped.

@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -20,11 +22,55 @@ type ErrTwoFactorRequired struct {
 	// PendingLoginToken must be presented to CompleteTwoFactorLogin along
 	// with a TOTP or recovery code to finish the login.
 	PendingLoginToken string
+	// Factors are what the person can use: "totp", "passkey", "email",
+	// "recovery".
+	Factors []string
+	// EmailHint is the masked address the emailed code goes to when one of
+	// the factors is "email", else "".
+	EmailHint string
+	// Passkey is the WebAuthn request options when one of the factors is a
+	// passkey, else nil; passed to the browser as they are.
+	Passkey json.RawMessage
 }
 
 func (e *ErrTwoFactorRequired) Error() string {
 	return "auth: two-factor authentication required"
 }
+
+// ErrResetNeedsAdministrator means a reset on the bundled server can't be
+// proven by the person: their only second factor is the emailed code, and the
+// reset link went to that same inbox.
+var ErrResetNeedsAdministrator = errors.New("auth: the reset needs an administrator")
+
+// ErrLastFactor means a change would remove the person's only second factor
+// while their domain requires one.
+var ErrLastFactor = errors.New("auth: the domain requires a second factor; this is the only one")
+
+// ErrManagedByServer means the person's second factor is kept by the
+// bundled mail server, not by Eigenpost: its own two-factor routes don't apply.
+var ErrManagedByServer = errors.New("auth: the second factor is kept by the mail server")
+
+// ErrFactorsNotOnServer means the person's primary mailbox isn't on the
+// bundled server signed in with tokens, so the mail server keeps no factor
+// for it.
+var ErrFactorsNotOnServer = errors.New("auth: the mailbox's second factor isn't kept by the mail server")
+
+// ErrNoFactorHere means the password was right but none of the account's
+// second factors can be used from here: it has only passkeys, made for another
+// address, and no recovery codes.
+var ErrNoFactorHere = errors.New("auth: none of the account's second factors can be used here")
+
+// ErrPasskeysOff means signing in with a passkey isn't set up: there is no
+// bundled server with an identity service.
+var ErrPasskeysOff = errors.New("auth: passkey sign-in isn't set up")
+
+// ErrNoPasskey means a passkey check of someone without a passkey at the
+// mail server.
+var ErrNoPasskey = errors.New("auth: no passkey to check")
+
+// ErrPasskeyRefused is a passkey the mail server didn't accept as proof, or
+// one with no check started for it.
+var ErrPasskeyRefused = errors.New("auth: the passkey was refused")
 
 // ErrProviderAccount means the account signs in through Google or
 // Microsoft, so it has no password to set.

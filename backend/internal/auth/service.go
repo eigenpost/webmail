@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -29,6 +30,9 @@ type LoginRequest struct {
 	// Host is the address the request came to, such as mail.example.org, for
 	// domains that sign in only at their own. Empty when not from a browser.
 	Host string
+	// Origin is the page's origin (https://host[:port]), whose host is the
+	// passkey relying party; empty asks for no passkey.
+	Origin string
 }
 
 // LoginResult is returned by a successful (non-2FA-pending) Login, and by
@@ -41,6 +45,9 @@ type LoginResult struct {
 	Session              Session
 	AccessToken          string
 	AccessTokenExpiresAt time.Time
+	// SetupRequired means the person must set up a second factor before
+	// anything else (User.SecondFactorSetup).
+	SetupRequired bool
 }
 
 // AccountSummary is the caller-facing view of a Mail Account -- never
@@ -50,8 +57,8 @@ type AccountSummary struct {
 	IMAPUsername     string
 	IsPrimary        bool
 	CredentialStatus string // "ok" | "needs_update"
-	// SignIn is how the account signs in: SignInPassword, SignInGoogle or
-	// SignInMicrosoft.
+	// SignIn is how the account signs in: SignInPassword, SignInEigenpost,
+	// SignInGoogle or SignInMicrosoft.
 	SignIn string
 	// NoServerSieve means the account's mail server offers no filters or
 	// auto-reply: it has no ManageSieve, none configured and none found.
@@ -151,6 +158,55 @@ type Service interface {
 	// *ErrTooManyAttempts returned.
 	CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string, clientIP netip.Addr) (LoginResult, error)
 
+	// CompleteTwoFactorPasskey finishes a login that returned
+	// ErrTwoFactorRequired with a passkey (the browser's PublicKeyCredential
+	// as JSON), for a mailbox whose second factor the bundled server keeps.
+	// Errors as CompleteTwoFactorLogin.
+	CompleteTwoFactorPasskey(ctx context.Context, pendingLoginToken string, assertion json.RawMessage, clientIP netip.Addr) (LoginResult, error)
+
+	// SendTwoFactorEmail has the bundled server mail a code to the recovery
+	// address of a login that returned ErrTwoFactorRequired with the "email"
+	// factor; the pending login stays valid. *ErrTooManyAttempts past the
+	// mail server's sending limit; ErrInvalidCredentials for a pending login
+	// that is unknown, ended or has no email factor.
+	SendTwoFactorEmail(ctx context.Context, pendingLoginToken string, clientIP netip.Addr) error
+	// CompleteTwoFactorEmail finishes such a login with the code mailed.
+	// Errors as CompleteTwoFactorLogin.
+	CompleteTwoFactorEmail(ctx context.Context, pendingLoginToken, code string, clientIP netip.Addr) (LoginResult, error)
+
+	// PasskeysAvailable reports whether people may sign in with a passkey:
+	// the bundled server's identity service is set up.
+	PasskeysAvailable() bool
+	// PasskeyOptions starts a sign-in with a passkey alone from the page at
+	// origin. ErrPasskeysOff when passkeys aren't set up or origin isn't a
+	// page's; *ErrTooManyAttempts; *imap.ErrUnavailable.
+	PasskeyOptions(ctx context.Context, origin string) (PasskeyChallenge, error)
+	// PasskeyLogin signs in with a passkey alone, as Login does with a
+	// password: the client's sign-in limit, the address's own webmail
+	// (*ErrWrongAddress) and the access rules once the mail server named the
+	// mailbox. Every refusal is ErrInvalidCredentials.
+	PasskeyLogin(ctx context.Context, req PasskeyLogin) (LoginResult, error)
+
+	// SecondFactorAccount returns userID's primary account when the bundled
+	// server keeps its second factor, else ErrFactorsNotOnServer.
+	SecondFactorAccount(ctx context.Context, userID string) (MailAccount, error)
+	// SecondFactorSetup reports whether userID must set up a second factor
+	// before anything else.
+	SecondFactorSetup(ctx context.Context, userID string) (bool, error)
+	// EmailFactorAddress returns where the bundled server sends the codes of
+	// userID's email factor, unmasked: their confirmed recovery address, and
+	// confirmed true; without one, requested, which ErrInvalidAddress refuses
+	// when empty, malformed or one of their own mailboxes.
+	EmailFactorAddress(ctx context.Context, userID, requested string) (address string, confirmed bool, err error)
+	// AdoptRecoveryAddress makes address, which an emailed code just proved
+	// the person reads, their confirmed recovery address, and cancels any
+	// change waiting for its link.
+	AdoptRecoveryAddress(ctx context.Context, userID, address string) error
+	// SignOutMailbox ends the sessions and assistant connections of everyone
+	// holding mailbox on the bundled server, after an administrator reset its
+	// factors. ErrNotAdministrator unless adminUserID is one.
+	SignOutMailbox(ctx context.Context, adminUserID, mailbox string) error
+
 	// Logout deletes the Session identified by token, if any (idempotent).
 	Logout(ctx context.Context, token string) error
 
@@ -173,6 +229,22 @@ type Service interface {
 	// EndOtherSessions signs out every session of userID but keepSession and
 	// returns how many ended.
 	EndOtherSessions(ctx context.Context, userID, keepSession string) (int, error)
+
+	// ListSessions returns userID's live sessions, the one with token
+	// currentSession first and marked Current, then by last activity, newest
+	// first.
+	ListSessions(ctx context.Context, userID, currentSession string) ([]LiveSession, error)
+
+	// EndSession signs out userID's session sessionID: ErrCurrentSession
+	// when it is currentSession's, ErrSessionNotFound when userID has no
+	// such live session.
+	EndSession(ctx context.Context, userID, sessionID, currentSession string) error
+
+	// TouchSession notes a request of userID's session token, with the
+	// client WithSignInClient carried, at most once every
+	// SessionActivityEvery per session. A failure is logged: the request
+	// doesn't depend on it.
+	TouchSession(ctx context.Context, userID, token string)
 
 	// ListAccounts returns every Mail Account owned by userID (scoped by
 	// owner at the query level, not filtered after fetch).
@@ -346,6 +418,15 @@ type Service interface {
 	SendVerificationCode(ctx context.Context, userID string, clientIP netip.Addr) error
 	// Verify checks a proof and returns a grant for that one action.
 	Verify(ctx context.Context, userID string, req VerifyRequest) (string, error)
+	// VerifyPasskeyOptions starts verifying action with a passkey the mail
+	// server keeps, for the page at origin: the WebAuthn request options. The
+	// assertion then goes to Verify with MethodPasskey. ErrNoPasskey without
+	// one.
+	VerifyPasskeyOptions(ctx context.Context, userID string, action VerifyAction, origin string) (json.RawMessage, error)
+	// WithGrant runs do once token is a waiting grant of this person for
+	// action, else answers ErrVerificationRequired. The grant is used up only
+	// when do succeeds: a change the server refuses leaves it usable.
+	WithGrant(ctx context.Context, userID, token string, action VerifyAction, do func(ctx context.Context) error) error
 
 	// RecoveryAddress returns the person's recovery address, confirmed and
 	// waiting, masked. ErrSystemMailOff when Eigenpost can't send mail.
@@ -484,6 +565,9 @@ type service struct {
 	connectSMTP  smtpConnectFunc
 	connectSieve sieveConnectFunc
 
+	// activity holds session activity writes to one a minute per session.
+	activity sessionActivity
+
 	// pendingMu/pending back Login's two-factor-required branch and
 	// CompleteTwoFactorLogin's consumption of it. See
 	// pendingLogin's doc comment for why this is in-memory, not persisted.
@@ -518,8 +602,14 @@ type service struct {
 	bundledIMAPHost string
 	// bundledSieve is whether the bundled server offers ManageSieve.
 	bundledSieve bool
-	signInAt     SignInAtFinder
-	signInAlso   SignInAlsoFinder
+	// identity is the bundled server's identity service; nil keeps the
+	// stored passwords of the mailboxes on it.
+	identity IdentityService
+	// factorRequired reports whether an address's domain on the bundled
+	// server requires a second factor; nil says none does.
+	factorRequired func(ctx context.Context, address string) (bool, error)
+	signInAt       SignInAtFinder
+	signInAlso     SignInAlsoFinder
 	// mailer sends Eigenpost's own mail; webmailFor gives its links' address.
 	mailer     SystemMailer
 	webmailFor WebmailFinder
@@ -605,6 +695,10 @@ type Access interface {
 	// StillSignedIn reports whether someone already signed in with address
 	// may stay: a failed lookup never signs anyone out.
 	StillSignedIn(ctx context.Context, address string) bool
+	// SignInUndecided reports whether SignIn refuses address only because
+	// what would decide isn't known yet, such as the bundled server's
+	// domains before they are first read.
+	SignInUndecided(ctx context.Context, address, service string) bool
 	// MayAdd reports whether mailbox may be added as another account by
 	// someone signed in with adder; when it may not and an outside
 	// service's rule decided, refusedBy names it.
@@ -622,6 +716,20 @@ func WithAccess(a Access) ServiceOption {
 // legacy User's IMAP username) sign in. service is as for Access.SignIn.
 func (s *service) signInAllowed(ctx context.Context, subject, service string) bool {
 	return s.access == nil || s.access.SignIn(ctx, subject, service)
+}
+
+// errRulesUndecided is why a sign-in the rules can't decide yet is answered
+// as the mail server not answering: it isn't the person's password.
+var errRulesUndecided = fmt.Errorf("the bundled server's domains aren't known yet")
+
+// signInUndecided is the error for a sign-in of subject the rules refused
+// only because they can't decide yet, nil when they truly refused it.
+// service is as for Access.SignIn.
+func (s *service) signInUndecided(ctx context.Context, subject, service string) error {
+	if s.access == nil || !s.access.SignInUndecided(ctx, subject, service) {
+		return nil
+	}
+	return &imap.ErrUnavailable{Err: errRulesUndecided}
 }
 
 // stillSignedIn reports whether the rules let a User already signed in with

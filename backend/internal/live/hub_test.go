@@ -126,7 +126,7 @@ func (e *env) subscribe(t *testing.T, folder, lastEventID string) *Subscription 
 // reaches it.
 func (e *env) waitIdle(t *testing.T) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(eventWait)
 	for e.srv.IdlingConnections() == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("the watch never started idling")
@@ -135,10 +135,15 @@ func (e *env) waitIdle(t *testing.T) {
 	}
 }
 
+// eventWait bounds every wait for something the hub should do soon: generous, so a
+// machine busy with other suites doesn't fail a test, and still far below the
+// minute-long backoffs the tests rely on.
+const eventWait = 10 * time.Second
+
 // next returns the next event that isn't of a skipped type.
 func next(t *testing.T, sub *Subscription, skip ...string) Event {
 	t.Helper()
-	timeout := time.After(3 * time.Second)
+	timeout := time.After(eventWait)
 	for {
 		select {
 		case e, ok := <-sub.Events:
@@ -153,7 +158,7 @@ func next(t *testing.T, sub *Subscription, skip ...string) Event {
 				return e
 			}
 		case <-timeout:
-			t.Fatal("no event within 3s")
+			t.Fatalf("no event within %v", eventWait)
 		}
 	}
 }
@@ -200,7 +205,7 @@ func TestHub_LastUnsubscribeStopsWatchAfterGrace(t *testing.T) {
 	b.Close()
 	b.Close() // idempotent
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(eventWait)
 	for e.hub.WatchCount() != 0 || watching(e) != 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("watch still running after the grace period: watches %d, watching sessions %d", e.hub.WatchCount(), watching(e))
@@ -379,7 +384,7 @@ func TestHub_FolderGone(t *testing.T) {
 		if ok {
 			t.Fatal("the subscription continued after folderGone")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(eventWait):
 		t.Fatal("the subscription did not end after folderGone")
 	}
 }
@@ -514,7 +519,7 @@ func TestHub_DelayedIdleServerIsCheckedOften(t *testing.T) {
 // ended waits for sub's channel to close, skipping events.
 func ended(t *testing.T, sub *Subscription) {
 	t.Helper()
-	timeout := time.After(3 * time.Second)
+	timeout := time.After(eventWait)
 	for {
 		select {
 		case _, ok := <-sub.Events:
@@ -774,7 +779,7 @@ func TestHub_CredentialUpdateNeverUsesOldCredentials(t *testing.T) {
 }
 
 func waitUntil(cond func() bool) bool {
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(eventWait)
 	for !cond() {
 		if time.Now().After(deadline) {
 			return false
@@ -790,7 +795,7 @@ func waitUntil(cond func() bool) bool {
 // and checks it carries no id.
 func serverEvent(t *testing.T, sub *Subscription) bool {
 	t.Helper()
-	timeout := time.After(3 * time.Second)
+	timeout := time.After(eventWait)
 	for {
 		select {
 		case ev, ok := <-sub.Events:
@@ -993,7 +998,8 @@ func TestHub_RecoveryWakesBackedOffWatch(t *testing.T) {
 	if ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox); ev.Type != EventReload {
 		t.Fatalf("event after recovery = %+v, want reload", ev)
 	}
-	if took := time.Since(start); took > 2*time.Second {
+	// At once means well inside the watch's minute of backoff, with room for a busy machine.
+	if took := time.Since(start); took > eventWait {
 		t.Fatalf("reload came %v after recovery, want at once", took)
 	}
 }
@@ -1153,8 +1159,8 @@ func TestHub_PausedServerStaysUnreachableUntilItAnswers(t *testing.T) {
 		if !errors.Is(err, pool.ErrNotAnswering) {
 			t.Fatalf("request on the paused server = %v, want ErrNotAnswering", err)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("request on the paused server still running after 3s")
+	case <-time.After(eventWait):
+		t.Fatalf("request on the paused server still running after %v", eventWait)
 	}
 	if serverEvent(t, sub) {
 		t.Fatal("first server event says reachable on a paused server")

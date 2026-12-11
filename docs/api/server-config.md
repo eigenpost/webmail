@@ -94,6 +94,7 @@ bundled:
   admin: "http://mail.example.com:1080/admin/"   # mox's admin interface, on the private network only
   adminPasswordFile: mox-admin-password          # beside the operator file, or an absolute path
   calendars: "http://mail.example.com:1080/dav/cal/"  # optional: its CalDAV listener; default: admin's origin + /dav/cal/
+  identity: {url: "https://mail.example.com:1443/identity/", clientId: "eigenpost-webmail"}  # optional: sign in with tokens
 ```
 
 `imap`, `smtp`, `admin` and `adminPasswordFile` are required once the block is there; `sieve` is optional and
@@ -104,6 +105,14 @@ their filters and auto-reply from that ManageSieve server, and its host is trust
 `smtp`'s; without it they report filters and auto-reply off with `reason: "server"`, and no ManageSieve
 server is looked for. Invitations on its domains need no administrator key; password changes and resets
 go through the mail server's own account interface. The [administration](administration.md) routes need it.
+
+With `identity` (and `EIGENPOST_IDENTITY_CLIENT_SECRET`), Eigenpost keeps no password for mailboxes on the
+bundled server: at sign-in the password is traded for tokens at the mail server's identity service and
+forgotten, only the sealed refresh token is stored, and IMAP, SMTP, ManageSieve and CalDAV sign in with
+short-lived access tokens. Those accounts answer `signIn: "eigenpost"`. An account stored with a password
+before `identity` was set trades it once at its next use, and the stored password is deleted. Without
+`identity`, bundled mailboxes keep the stored password as before. `url` is checked like `admin` (its host is
+trusted like `imap`'s); `clientId` is `[a-z0-9-]{1,64}`.
 
 A domain added in the dashboard signs in at once: routing and the sign-in lists both read the bundled server's
 domain list. `EIGENPOST_BOOTSTRAP_ADMIN_EMAIL` is made an administrator at its first sign-in, so a fresh install

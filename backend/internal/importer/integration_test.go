@@ -194,10 +194,23 @@ func runImport(t *testing.T, src integrationSource) {
 	if p.State != StateDone || p.Password != PasswordReset || p.Copied+p.Skipped != p.Messages || p.Messages < 4 {
 		t.Errorf("resumed run = %+v", p)
 	}
-	password, ok, err := store.ImportPassword(ctx, src.address)
-	if err != nil || !ok {
+	if _, ok, err := store.ImportPassword(ctx, src.address); err != nil || !ok {
 		t.Fatalf("no password kept: %v", err)
 	}
+	// The run's own app password is gone; the domain requires a second factor,
+	// so the checks below sign in with one of their own.
+	left, err := admin.AppPasswords(ctx, src.address)
+	if err != nil {
+		t.Fatalf("app passwords: %v", err)
+	}
+	if len(left) != 0 {
+		t.Fatalf("app passwords left after the run: %+v", left)
+	}
+	check, err := admin.AppPasswordAdd(ctx, src.address, "import check", "mail")
+	if err != nil {
+		t.Fatalf("app password for the checks: %v", err)
+	}
+	password := check.Value
 	counts := folderCounts(t, target, src.address, password)
 	if counts["INBOX"] != want["INBOX"] || counts["Projects"] != want["Projects"] || want["Projects"] == 0 {
 		t.Errorf("at mox: %v, at the source: %v", counts, want)
@@ -328,10 +341,28 @@ func folderCounts(t *testing.T, ep Endpoint, username, password string) map[stri
 			t.Fatalf("status of %s: %v", d.Mailbox, err)
 		}
 		if status.NumMessages != nil {
-			out[d.Mailbox] = int(*status.NumMessages)
+			out[d.Mailbox] = int(*status.NumMessages) - serverAlerts(t, c, d.Mailbox)
 		}
 	}
 	return out
+}
+
+// serverAlerts counts the bundled server's own "New app password" alerts in a
+// folder: each run, and each check here, makes an app password the mailbox is
+// told about, and those aren't mail the import copied.
+func serverAlerts(t *testing.T, c *imapclient.Client, mailbox string) int {
+	t.Helper()
+	if !strings.EqualFold(mailbox, "INBOX") {
+		return 0
+	}
+	if _, err := c.Select(mailbox, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
+		t.Fatalf("select %s: %v", mailbox, err)
+	}
+	found, err := c.Search(&imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: "Subject", Value: "New app password"}}}, nil).Wait()
+	if err != nil {
+		t.Fatalf("search %s: %v", mailbox, err)
+	}
+	return len(found.AllSeqNums())
 }
 
 // seededScripts are the Sieve scripts put at the source before an import.

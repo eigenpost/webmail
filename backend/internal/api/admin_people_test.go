@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -22,6 +23,8 @@ type peopleAuth struct {
 	mu    sync.Mutex
 	users map[string]*auth.UserSummary
 	ended []string
+	// sessions are each person's, by token.
+	sessions map[string]map[string]auth.LiveSession
 }
 
 func newPeopleAuth() *peopleAuth {
@@ -81,6 +84,33 @@ func (a *peopleAuth) GetUser(_ context.Context, userID string) (auth.User, error
 		return auth.User{}, auth.ErrUserNotFound
 	}
 	return auth.User{ID: u.ID, SignInAddress: &u.Address, IsAdministrator: u.IsAdministrator}, nil
+}
+
+func (a *peopleAuth) ListSessions(_ context.Context, userID, currentSession string) ([]auth.LiveSession, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := []auth.LiveSession{}
+	for token, ls := range a.sessions[userID] {
+		ls.Current = token == currentSession
+		out = append(out, ls)
+	}
+	return out, nil
+}
+
+func (a *peopleAuth) EndSession(_ context.Context, userID, sessionID, currentSession string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for token, ls := range a.sessions[userID] {
+		if ls.ID != sessionID {
+			continue
+		}
+		if token == currentSession {
+			return auth.ErrCurrentSession
+		}
+		delete(a.sessions[userID], token)
+		return nil
+	}
+	return auth.ErrSessionNotFound
 }
 
 func (a *peopleAuth) EndSessions(_ context.Context, userID string) error {
@@ -177,4 +207,56 @@ func TestPeopleAdminApp(t *testing.T) {
 	if got := f.expect(http.MethodGet, "/api/v1/admin/app", nil, 200, ""); got["version"] != nil {
 		t.Errorf("app with the mail server down = %v", got)
 	}
+}
+
+// An administrator lists a person's sessions and ends one, which the
+// activity log keeps; their own session in use is refused, as signing out
+// ends that.
+func TestPeopleAdminSessions(t *testing.T) {
+	t.Parallel()
+	f := newPeopleFixture(t)
+	at := time.Date(2026, 12, 3, 9, 30, 0, 0, time.UTC)
+	f.auth.sessions = map[string]map[string]auth.LiveSession{
+		adminID:  {"admin-tok": {ID: "a1", UserAgent: "curl/8.0", LastAddress: "192.0.2.1", LastActiveAt: at, CreatedAt: at}},
+		"user-2": {"bob-tok": {ID: "b1", UserAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", LastAddress: "2001:db8::2", LastActiveAt: at, CreatedAt: at.Add(-time.Hour)}},
+	}
+	// do sends a request as the administrator, from the session admin-tok.
+	do := func(method, path string) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest(method, path, nil)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "admin-tok"})
+		req = req.WithContext(withUserContext(req.Context(), auth.User{ID: adminID}))
+		rec := httptest.NewRecorder()
+		f.handler.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+
+	if status, body := do(http.MethodGet, "/api/v1/admin/users/user-2/sessions"); status != http.StatusOK ||
+		body != `[{"id":"b1","device":"Firefox on Linux","lastAddress":"2001:db8::2","lastActiveAt":"2026-12-03T09:30:00Z","createdAt":"2026-12-03T08:30:00Z","current":false}]`+"\n" {
+		t.Errorf("bob's sessions = %d %s", status, body)
+	}
+	if status, body := do(http.MethodGet, "/api/v1/admin/users/"+adminID+"/sessions"); status != http.StatusOK || !strings.Contains(body, `"current":true`) {
+		t.Errorf("own sessions = %d %s", status, body)
+	}
+	for _, tc := range []struct {
+		path   string
+		status int
+		code   string
+	}{
+		{"/api/v1/admin/users/nobody/sessions/b1", http.StatusNotFound, `"not_found"`},
+		{"/api/v1/admin/users/user-2/sessions/nope", http.StatusNotFound, `"not_found"`},
+		// Another person's session id under bob is unknown.
+		{"/api/v1/admin/users/user-2/sessions/a1", http.StatusNotFound, `"not_found"`},
+		{"/api/v1/admin/users/" + adminID + "/sessions/a1", http.StatusBadRequest, `"invalid_request"`},
+		{"/api/v1/admin/users/user-2/sessions/b1", http.StatusNoContent, ""},
+		{"/api/v1/admin/users/user-2/sessions/b1", http.StatusNotFound, `"not_found"`},
+	} {
+		if status, body := do(http.MethodDelete, tc.path); status != tc.status || !strings.Contains(body, tc.code) {
+			t.Errorf("DELETE %s = %d %s, want %d %s", tc.path, status, body, tc.status, tc.code)
+		}
+	}
+	if status, body := do(http.MethodGet, "/api/v1/admin/users/nobody/sessions"); status != http.StatusNotFound {
+		t.Errorf("unknown person's sessions = %d %s", status, body)
+	}
+	f.activity.expect(t, adminID+" user.end_session bob@example.org")
 }

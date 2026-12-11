@@ -113,7 +113,8 @@ func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
 	if signIn == "" {
 		signIn = auth.SignInPassword
 	}
-	sieve := signIn == auth.SignInPassword && !a.NoServerSieve
+	// An eigenpost account answers as a password account does.
+	sieve := (signIn == auth.SignInPassword || signIn == auth.SignInEigenpost) && !a.NoServerSieve
 	features := accountFeatures{Filters: sieve, AutoReply: sieve}
 	if a.NoServerSieve {
 		features.Reason = "server"

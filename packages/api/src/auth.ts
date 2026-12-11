@@ -1,14 +1,23 @@
 // Sign-in, two-factor, verification, recovery, invitations and password changes.
 import type {
+  AddedFactor,
   AuthOptions,
+  EmailFactorStart,
+  FactorList,
   LoginRequest,
   LoginResult,
   MySignIn,
+  PasskeyCredential,
+  PasskeyFactorStart,
+  PasskeyRequestOptions,
+  PasskeySignInStart,
+  MySession,
   ProviderIntent,
   ProviderMatch,
   RecoveryActionRow,
   RecoveryCodesResponse,
   SignInProvider,
+  TotpFactorStart,
   TwoFactorEnrollResponse,
 } from './types'
 import { DEFAULT_BASE_URL, authorizedFetch, send, throwApiError } from './core'
@@ -47,10 +56,61 @@ export async function login(req: LoginRequest, baseUrl: string = DEFAULT_BASE_UR
  * the first step: the second factor is as generic as the first).
  */
 export async function completeTwoFactorLogin(
-  req: { pendingLoginToken: string; code: string },
+  req:
+    | { pendingLoginToken: string; code: string; method?: 'email' }
+    | { pendingLoginToken: string; passkey: PasskeyCredential },
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<LoginResult> {
   const response = await send(`${baseUrl}/api/v1/auth/login/2fa`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as LoginResult
+}
+
+/**
+ * POST /api/v1/auth/login/2fa/email: mails a 6-digit code to the recovery address, replacing the last
+ * one; then complete with `method: 'email'`. `429 too_many_attempts` with `Retry-After` past 1 a minute
+ * or 5 an hour.
+ */
+export async function sendTwoFactorEmailCode(pendingLoginToken: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await send(`${baseUrl}/api/v1/auth/login/2fa/email`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pendingLoginToken }),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * POST /api/v1/auth/login/passkey/options: a passkey sign-in without the password, for mailboxes on
+ * the bundled server. The token lasts 5 minutes and works once.
+ */
+export async function startPasskeySignIn(baseUrl: string = DEFAULT_BASE_URL): Promise<PasskeySignInStart> {
+  const response = await send(`${baseUrl}/api/v1/auth/login/passkey/options`, { method: 'POST', credentials: 'include' })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as PasskeySignInStart
+}
+
+/**
+ * POST /api/v1/auth/login/passkey: signs in as a password sign-in does. `401 invalid_credentials`
+ * for an unknown, refused or expired passkey; `429 too_many_attempts`.
+ */
+export async function completePasskeySignIn(
+  req: { passkeyToken: string; passkey: PasskeyCredential },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<LoginResult> {
+  const response = await send(`${baseUrl}/api/v1/auth/login/passkey`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -130,8 +190,8 @@ export async function verifyTwoFactor(
   return (await response.json()) as RecoveryCodesResponse
 }
 
-export type VerifyAction = 'change_password' | 'change_recovery' | 'two_factor_on' | 'two_factor_manage'
-export type VerifyMethod = 'password' | 'email' | 'authenticator'
+export type VerifyAction = 'change_password' | 'change_recovery' | 'two_factor_on' | 'two_factor_manage' | 'app_password'
+export type VerifyMethod = 'password' | 'email' | 'authenticator' | 'passkey'
 export interface VerifyOptions {
   methods: VerifyMethod[]
   recoveryAddress: string | null
@@ -154,7 +214,23 @@ export async function sendVerificationCode(baseUrl: string = DEFAULT_BASE_URL): 
   }
 }
 
-/** POST /api/v1/auth/verify: resolves with a grant for this one action. */
+/**
+ * POST /api/v1/auth/verify/passkey: the WebAuthn request options for verifying this action with a passkey;
+ * the browser's answer then goes to `verifyAction` as method `passkey`. `409 no_passkey` without one.
+ */
+export async function startPasskeyVerification(action: VerifyAction, baseUrl: string = DEFAULT_BASE_URL): Promise<PasskeyRequestOptions> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/verify/passkey`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return ((await response.json()) as { options: PasskeyRequestOptions }).options
+}
+
+/** POST /api/v1/auth/verify: resolves with a grant for this one action. For a passkey, `secret` is its answer as JSON. */
 export async function verifyAction(
   action: VerifyAction,
   method: VerifyMethod,
@@ -187,6 +263,7 @@ export async function getAuthOptions(baseUrl: string = DEFAULT_BASE_URL): Promis
     signIn: knownProviders(body.signIn).filter((p) => providers.includes(p)),
     addAccount: knownProviders(body.addAccount).filter((p) => providers.includes(p)),
     turnstile: turnstileOption(body.turnstile),
+    passkeys: body.passkeys === true,
   }
 }
 
@@ -548,4 +625,118 @@ export async function endOtherSessions(baseUrl: string = DEFAULT_BASE_URL): Prom
   }
   const body = (await response.json()) as { ended: number }
   return body.ended
+}
+
+/** GET /api/v1/auth/sessions: this user's sessions signed in now, the current one first. */
+export async function listMySessions(baseUrl: string = DEFAULT_BASE_URL): Promise<MySession[]> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/sessions`, { method: 'GET' }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MySession[]
+}
+
+/**
+ * DELETE /api/v1/auth/sessions/{id}: that session is signed out at its next request. `400
+ * invalid_request` for the current one; `404 not_found` for an unknown or ended one.
+ */
+export async function endSession(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/sessions/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+// A second factor kept by the bundled mail server (docs/api/accounts.md, "Second factor on the
+// bundled server"). `grant` is a verification for `two_factor_manage` (or `two_factor_on` while the
+// person has none); left out while setup is required, just after a password sign-in.
+
+async function factorCall(path: string, method: string, body: unknown, baseUrl: string): Promise<Response> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/factors${path}`,
+    body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return response
+}
+
+function withGrant(grant: string | undefined, rest: Record<string, unknown> = {}): Record<string, unknown> {
+  return grant === undefined ? rest : { grant, ...rest }
+}
+
+/** GET /api/v1/auth/factors: `404 not_supported` for a mailbox elsewhere, which keeps Eigenpost's own two-factor. */
+export async function listFactors(baseUrl: string = DEFAULT_BASE_URL): Promise<FactorList> {
+  const response = await factorCall('', 'GET', undefined, baseUrl)
+  return (await response.json()) as FactorList
+}
+
+/** POST /api/v1/auth/factors/totp: the secret for a new authenticator app; the token lasts 10 minutes. */
+export async function startTotpFactor(grant: string | undefined, baseUrl: string = DEFAULT_BASE_URL): Promise<TotpFactorStart> {
+  const response = await factorCall('/totp', 'POST', withGrant(grant), baseUrl)
+  return (await response.json()) as TotpFactorStart
+}
+
+/** POST /api/v1/auth/factors/totp/finish: `422 invalid_code`. */
+export async function finishTotpFactor(
+  req: { enrollToken: string; code: string; name: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AddedFactor> {
+  const response = await factorCall('/totp/finish', 'POST', req, baseUrl)
+  return (await response.json()) as AddedFactor
+}
+
+/** POST /api/v1/auth/factors/passkey: the options for `navigator.credentials.create`. */
+export async function startPasskeyFactor(grant: string | undefined, baseUrl: string = DEFAULT_BASE_URL): Promise<PasskeyFactorStart> {
+  const response = await factorCall('/passkey', 'POST', withGrant(grant), baseUrl)
+  return (await response.json()) as PasskeyFactorStart
+}
+
+/** POST /api/v1/auth/factors/passkey/finish: `422 invalid_credential`. */
+export async function finishPasskeyFactor(
+  req: { enrollToken: string; credential: PasskeyCredential; name: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AddedFactor> {
+  const response = await factorCall('/passkey/finish', 'POST', req, baseUrl)
+  return (await response.json()) as AddedFactor
+}
+
+/**
+ * POST /api/v1/auth/factors/email: a code goes to the confirmed recovery address, or, for a person without
+ * one, to `address`, which finishing confirms. `422 invalid_address` when it is needed and missing or refused;
+ * `409 exists`.
+ */
+export async function startEmailFactor(
+  grant: string | undefined,
+  address?: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<EmailFactorStart> {
+  const response = await factorCall('/email', 'POST', withGrant(grant, address === undefined ? {} : { address }), baseUrl)
+  return (await response.json()) as EmailFactorStart
+}
+
+/** POST /api/v1/auth/factors/email/finish: `422 invalid_code`. */
+export async function finishEmailFactor(
+  req: { enrollToken: string; code: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AddedFactor> {
+  const response = await factorCall('/email/finish', 'POST', req, baseUrl)
+  return (await response.json()) as AddedFactor
+}
+
+/** DELETE /api/v1/auth/factors/{id}: `409 last_factor` when the domain requires one. */
+export async function removeFactor(id: string, grant: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await factorCall(`/${encodeURIComponent(id)}`, 'DELETE', { grant }, baseUrl)
+}
+
+/** POST /api/v1/auth/factors/recovery-codes: ten new codes, replacing the old ones. */
+export async function renewFactorRecoveryCodes(grant: string, baseUrl: string = DEFAULT_BASE_URL): Promise<RecoveryCodesResponse> {
+  const response = await factorCall('/recovery-codes', 'POST', { grant }, baseUrl)
+  return (await response.json()) as RecoveryCodesResponse
 }

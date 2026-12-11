@@ -158,7 +158,7 @@ func (h *mailAdminHandlers) listSignIns(w http.ResponseWriter, r *http.Request, 
 		found = slices.DeleteFunc(found, func(in mailadmin.MoxSignIn) bool { return !atDomain(in.Address, domain) })
 	}
 	if result == "failed" {
-		found = slices.DeleteFunc(found, func(in mailadmin.MoxSignIn) bool { return in.Result == "ok" })
+		found = slices.DeleteFunc(found, func(in mailadmin.MoxSignIn) bool { return !signInFailed(in) })
 	}
 	slices.SortStableFunc(found, func(a, b mailadmin.MoxSignIn) int {
 		return cmp.Or(cmp.Compare(failedFirst(a), failedFirst(b)), b.Last.Compare(a.Last))
@@ -171,8 +171,14 @@ func (h *mailAdminHandlers) listSignIns(w http.ResponseWriter, r *http.Request, 
 }
 
 func failedFirst(in mailadmin.MoxSignIn) int {
-	if in.Result == "ok" {
+	if !signInFailed(in) {
 		return 1
 	}
 	return 0
+}
+
+// signInFailed reports whether a sign-in failed. The right password with the
+// second factor asked next didn't: its own attempt follows.
+func signInFailed(in mailadmin.MoxSignIn) bool {
+	return in.Result != "ok" && in.Result != "factorasked"
 }

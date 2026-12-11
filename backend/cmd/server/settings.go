@@ -30,6 +30,9 @@ type systemMailer struct {
 	client    *smtp.Client
 	dialFor   auth.DialPolicy
 	brandLook func(address string) auth.MailLook
+	// domains sends mail about a domain's mailboxes from its own noreply, on
+	// the bundled server; nil without one.
+	domains *domainSender
 }
 
 // MailOn implements auth.SwitchableMailer.
@@ -44,25 +47,61 @@ func (m *systemMailer) SendSystemMail(ctx context.Context, to string, msg auth.S
 	if !ok {
 		return auth.ErrSystemMailOff
 	}
+	if sent, err := m.sendFromDomain(ctx, mailbox, to, msg); sent {
+		return err
+	}
 	secret, err := m.settings.SystemMailPassword()
 	if err != nil {
 		return err
 	}
-	sender := &auth.SMTPSystemMailer{
+	return m.send(ctx, mailbox, secret, m.settings.SystemMailToken(), to, msg)
+}
+
+// SendInvitationMail implements auth.InvitationMailer: from the noreply of the
+// mailbox's own domain when it has one, else from the invitation
+// sender on the system mail's server when one is set, else from the system
+// mailbox. A failure from the invitation sender stays one: the mail isn't
+// tried again from the other address.
+func (m *systemMailer) SendInvitationMail(ctx context.Context, to string, msg auth.SystemMessage) error {
+	mailbox, ok := m.cfg.SystemMailbox()
+	if !ok {
+		return auth.ErrSystemMailOff
+	}
+	if sent, err := m.sendFromDomain(ctx, mailbox, to, msg); sent {
+		return err
+	}
+	sender, ok := mailbox.InvitationSender()
+	if !ok {
+		secret, err := m.settings.SystemMailPassword()
+		if err != nil {
+			return err
+		}
+		return m.send(ctx, mailbox, secret, m.settings.SystemMailToken(), to, msg)
+	}
+	secret, err := m.settings.InvitationMailPassword()
+	if err != nil {
+		return err
+	}
+	return m.send(ctx, sender, secret, m.settings.InvitationMailToken(), to, msg)
+}
+
+// send sends msg from sender, which signs in with secret.
+func (m *systemMailer) send(ctx context.Context, sender config.SystemMail, secret string, token bool, to string, msg auth.SystemMessage) error {
+	mailer := &auth.SMTPSystemMailer{
 		Client: m.client,
 		Config: smtp.SMTPConfig{
-			Host:      mailbox.Server.Host,
-			Port:      mailbox.Server.Port,
-			TLSMode:   imap.TLSMode(mailbox.Server.TLS),
-			Username:  mailbox.Username,
+			Host:      sender.Server.Host,
+			Port:      sender.Server.Port,
+			TLSMode:   imap.TLSMode(sender.Server.TLS),
+			Username:  sender.Username,
 			Secret:    secret,
-			TokenAuth: m.settings.SystemMailToken(),
-			Dial:      m.dialFor(mailbox.Server.Host),
+			TokenAuth: token,
+			Dial:      m.dialFor(sender.Server.Host),
 		},
-		From:      mailbox.From,
+		From:      sender.From,
 		BrandLook: m.brandLook,
 	}
-	return sender.SendSystemMail(ctx, to, msg)
+	return mailer.SendSystemMail(ctx, to, msg)
 }
 
 // trialSender makes the sender the system mail test tries, before it is
@@ -226,8 +265,12 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 	mux.Handle(api.HandoffBeginRoute, d.requireUser(api.NewHandoffBeginHandler(handoff)))
 	mux.Handle(api.HandoffRedeemRoute, api.NewHandoffRedeemHandler(handoff))
 	var adminHosts func(ctx context.Context, hosts []string) error
+	var systemMailboxes *api.BundledSystemMail
 	if mox := d.bundled.server(); mox != nil {
 		adminHosts = mox.SetAdminHosts
+		if b, ok := d.cfg.Bundled(); ok {
+			systemMailboxes = &api.BundledSystemMail{Server: mox, SMTP: b.SMTP}
+		}
 	}
 	settingsHandler := d.requireUser(api.NewSettingsAdminHandlers(api.SettingsAdmin{
 		Auth: d.service, Settings: d.settings, Activity: d.activity, Test: testServer(d.logger),
@@ -235,6 +278,7 @@ func mountSetup(mux *http.ServeMux, d setupDeps) {
 		Discover: discoverServer(d.resolver), LookupHost: lookupHost, PublicAddresses: d.publicAddresses.Get,
 		MailTest: d.service, SenderFor: trialSender(d.cfg, d.dialFor, d.brandFor, d.logger),
 		Users: d.service, Bundled: bundledDomains(d.cfg, d.resolver), Access: &d.access,
+		SystemMailboxes: systemMailboxes,
 	}))
 	for _, pattern := range api.SettingsAdminRoutes {
 		mux.Handle(pattern, settingsHandler)

@@ -566,6 +566,19 @@ func TestMailAdminOverview(t *testing.T) {
 	f.expect("GET", "/api/v1/admin/overview", nil, 503, "mail_server_unavailable")
 }
 
+// Only what makes other servers distrust a domain's mail holds its noreply back.
+func TestSendsTrusted(t *testing.T) {
+	t.Parallel()
+	for area, want := range map[string]bool{"SPF": false, "DKIM": false, "DMARC": false, "MX": true, "IPRev": true, "DANE": true} {
+		if got := SendsTrusted([]mailadmin.MoxCheck{{Area: area, Errors: []string{"wrong"}}}); got != want {
+			t.Errorf("%s wrong: trusted %v, want %v", area, got, want)
+		}
+	}
+	if !SendsTrusted([]mailadmin.MoxCheck{{Area: "SPF"}, {Area: "DMARC", Errors: []string{dmarcReportsElsewhere}}}) {
+		t.Error("a passing domain isn't trusted")
+	}
+}
+
 func TestFailingAreas(t *testing.T) {
 	t.Parallel()
 	fail := func(area string) mailadmin.MoxCheck { return mailadmin.MoxCheck{Area: area, Errors: []string{"wrong"}} }
@@ -579,6 +592,9 @@ func TestFailingAreas(t *testing.T) {
 		{"optional only", []mailadmin.MoxCheck{fail("DANE"), fail("MTASTS")}, 0},
 		{"required and optional", []mailadmin.MoxCheck{fail("MX"), fail("SPF"), fail("DANE"), {Area: "DKIM"}}, 2},
 		{"an area twice", []mailadmin.MoxCheck{fail("DMARC"), fail("DMARC")}, 1},
+		{"DMARC reports elsewhere", []mailadmin.MoxCheck{{Area: "DMARC", Errors: []string{dmarcReportsElsewhere}}}, 0},
+		{"DMARC reports elsewhere and broken", []mailadmin.MoxCheck{{Area: "DMARC", Errors: []string{dmarcReportsElsewhere, "no DMARC record"}}}, 1},
+		{"that text on another area", []mailadmin.MoxCheck{{Area: "SPF", Errors: []string{dmarcReportsElsewhere}}}, 1},
 	} {
 		if got := failingAreas(tc.checks); got != tc.want {
 			t.Errorf("%s: %d failing, want %d", tc.name, got, tc.want)

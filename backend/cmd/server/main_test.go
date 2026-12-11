@@ -79,7 +79,7 @@ func TestSieveResolver_ConcurrentRequests(t *testing.T) {
 	}
 
 	manager := &listOnlyManager{}
-	h := api.RequireAccessToken(enc, api.AccessCheck{})(api.RequireAccountOwnership(lookup)(api.NewSieveHandlers(manager, sieveConfigResolver(keyring, directDial, sieveSources{}))))
+	h := api.RequireAccessToken(enc, api.AccessCheck{})(api.RequireAccountOwnership(lookup)(api.NewSieveHandlers(manager, sieveConfigResolver(mailCredentials{keyring: keyring}, directDial, sieveSources{}))))
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-a", ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestSieveResolver_ConcurrentRequests(t *testing.T) {
 func TestResolvers_WithoutOwnershipCheck(t *testing.T) {
 	enc := testTokens(t)
 	keyring := secretstest.Keyring(t)
-	if _, err := sieveConfigResolver(keyring, directDial, sieveSources{})(context.Background(), "acct1"); err == nil {
+	if _, err := sieveConfigResolver(mailCredentials{keyring: keyring}, directDial, sieveSources{})(context.Background(), "acct1"); err == nil {
 		t.Error("Sieve resolver without a request account: want an error")
 	}
 	if _, err := smtpConfigResolver(mailCredentials{keyring: keyring}, directDial)(context.Background(), "acct1"); err == nil {
@@ -146,10 +146,10 @@ func TestResolvers_WithoutOwnershipCheck(t *testing.T) {
 	if ctx == nil {
 		t.Fatal("handler did not run")
 	}
-	if _, err := sieveConfigResolver(keyring, directDial, sieveSources{})(ctx, "acct1"); err == nil {
+	if _, err := sieveConfigResolver(mailCredentials{keyring: keyring}, directDial, sieveSources{})(ctx, "acct1"); err == nil {
 		t.Error("Sieve resolver for an account other than the request's: want an error")
 	}
-	if _, err := sieveConfigResolver(keyring, directDial, sieveSources{})(ctx, "acct2"); err != nil {
+	if _, err := sieveConfigResolver(mailCredentials{keyring: keyring}, directDial, sieveSources{})(ctx, "acct2"); err != nil {
 		t.Errorf("Sieve resolver for the request's account: %v", err)
 	}
 }

@@ -103,6 +103,9 @@ type Resolver struct {
 	cache map[string]cacheEntry
 	// bundled is the bundled server's domains as last read.
 	bundled map[string]bool
+	// bundledRead says the bundled server's domains have been read at least
+	// once: until then an empty list means not known, not none.
+	bundledRead bool
 }
 
 type cacheEntry struct {

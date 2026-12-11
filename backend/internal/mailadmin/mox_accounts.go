@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -302,4 +303,214 @@ func (m *Mox) SendKeys(ctx context.Context, name string) ([]SendKey, error) {
 // mox without send keys.
 func (m *Mox) RemoveSendKey(ctx context.Context, name string, id int64) error {
 	return m.call(ctx, "SendKeyRemove", []any{name, id}, nil)
+}
+
+// AppPassword is one of an account's app passwords: one per device or mail
+// app, made by the person. Its value is never shown here.
+type AppPassword struct {
+	ID    int64
+	Name  string
+	Scope string
+	// Created is when it was made; LastUsed is zero until it is first used.
+	Created  time.Time
+	LastUsed time.Time
+	// LastAddress is the client address of its last use, "" until then.
+	LastAddress string
+}
+
+// moxAppPassword is an app password as mox's admin API answers it.
+type moxAppPassword struct {
+	ID          int64
+	Name        string
+	Scope       string
+	Created     time.Time
+	LastUsed    time.Time
+	LastAddress string
+}
+
+// AppPasswords lists the account's app passwords, oldest first.
+// ErrNotSupported on a mox without app passwords.
+func (m *Mox) AppPasswords(ctx context.Context, name string) ([]AppPassword, error) {
+	var answer []moxAppPassword
+	if err := m.call(ctx, "AppPasswords", []any{name}, &answer); err != nil {
+		return nil, err
+	}
+	out := make([]AppPassword, 0, len(answer))
+	for _, p := range answer {
+		out = append(out, AppPassword(p))
+	}
+	slices.SortFunc(out, func(a, b AppPassword) int {
+		return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID))
+	})
+	return out, nil
+}
+
+// RemoveAppPassword removes one of the account's app passwords; it stops
+// working at once. ErrNotFound for one the account doesn't have,
+// ErrNotSupported on a mox without app passwords.
+func (m *Mox) RemoveAppPassword(ctx context.Context, name string, id int64) error {
+	return m.call(ctx, "AppPasswordRemove", []any{name, id}, nil)
+}
+
+// Factor is one of an account's second factors: an authenticator app or a
+// passkey, by name, never its secret.
+type Factor struct {
+	ID int64
+	// Type is "totp" or "passkey".
+	Type string
+	Name string
+	// Created is when it was added; LastUsed is zero until first used.
+	Created  time.Time
+	LastUsed time.Time
+}
+
+// moxFactor is a factor as mox's admin API answers it.
+type moxFactor struct {
+	ID       int64
+	Type     string
+	Name     string
+	Created  time.Time
+	LastUsed *time.Time
+}
+
+// Factors lists the account's second factors, oldest first. ErrNotSupported on
+// a mox without them.
+func (m *Mox) Factors(ctx context.Context, name string) ([]Factor, error) {
+	var answer []moxFactor
+	if err := m.call(ctx, "Factors", []any{name}, &answer); err != nil {
+		return nil, err
+	}
+	out := make([]Factor, 0, len(answer))
+	for _, f := range answer {
+		factor := Factor{ID: f.ID, Type: f.Type, Name: f.Name, Created: f.Created}
+		if f.LastUsed != nil {
+			factor.LastUsed = *f.LastUsed
+		}
+		out = append(out, factor)
+	}
+	slices.SortFunc(out, func(a, b Factor) int {
+		return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID))
+	})
+	return out, nil
+}
+
+// ResetFactors removes every second factor and recovery code of the account,
+// for a person who lost them; the mail server also ends every session of the
+// account, removes its app passwords and tells the person. ErrNotSupported on
+// a mox without second factors.
+func (m *Mox) ResetFactors(ctx context.Context, name string) error {
+	return m.call(ctx, "FactorsReset", []any{name}, nil)
+}
+
+// NewAppPassword is an app password just made by the administrator: its value
+// is in this answer only, never again.
+type NewAppPassword struct {
+	ID    int64
+	Value string // never logged
+}
+
+// AppPasswordAdd makes an app password for the account, named passwordName
+// and limited to scope ("mail", "calendar" or "both"), for something of
+// Eigenpost's own that signs in to the mailbox, such as an import.
+// *ErrRejected for a name or scope mox refuses, ErrNotFound for an unknown
+// account, ErrNotSupported on a mox whose administrator can't make them.
+func (m *Mox) AppPasswordAdd(ctx context.Context, name, passwordName, scope string) (NewAppPassword, error) {
+	var answer NewAppPassword
+	if err := m.call(ctx, "AppPasswordAdd", []any{name, passwordName, scope}, &answer); err != nil {
+		return NewAppPassword{}, err
+	}
+	if answer.ID == 0 || answer.Value == "" {
+		return NewAppPassword{}, &ErrUnavailable{Err: errors.New("AppPasswordAdd: an answer without the app password")}
+	}
+	return answer, nil
+}
+
+// systemListing bounds the account lookups SystemMailboxes makes at once.
+const systemListing = 4
+
+// SystemMailboxes maps every address of every system mailbox to its account.
+// ErrNotSupported on a mox without system mailboxes.
+func (m *Mox) SystemMailboxes(ctx context.Context) (map[string]string, error) {
+	names, _, err := m.Accounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]MoxAccount, len(names))
+	known := make([]bool, len(names))
+	errs := make([]error, len(names))
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, systemListing)
+	for i, name := range names {
+		wg.Go(func() {
+			select {
+			case limit <- struct{}{}:
+			case <-ctx.Done():
+				errs[i] = ctx.Err()
+				return
+			}
+			defer func() { <-limit }()
+			accounts[i], known[i], errs[i] = m.account(ctx, name)
+			// An account removed meanwhile is simply not listed.
+			if errors.Is(errs[i], ErrNotFound) {
+				accounts[i], known[i], errs[i] = MoxAccount{}, true, nil
+			}
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for i, a := range accounts {
+		if !known[i] {
+			return nil, fmt.Errorf("%w: system mailboxes", ErrNotSupported)
+		}
+		if !a.System {
+			continue
+		}
+		for _, address := range a.Addresses {
+			out[strings.ToLower(address)] = a.Name
+		}
+	}
+	return out, nil
+}
+
+// SystemMailboxOf returns the account of the system mailbox address delivers
+// to. ErrNotFound when no mailbox has it or the one that does isn't a system
+// mailbox, ErrNotSupported on a mox without system mailboxes.
+func (m *Mox) SystemMailboxOf(ctx context.Context, address string) (string, error) {
+	name, err := m.AccountOf(ctx, address)
+	if err != nil {
+		return "", err
+	}
+	a, known, err := m.account(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	if !known {
+		return "", fmt.Errorf("%w: system mailboxes", ErrNotSupported)
+	}
+	if !a.System {
+		return "", ErrNotFound
+	}
+	return name, nil
+}
+
+// RemoveSendKeysNamed removes every send key of the account named keyName,
+// so one of that name can be made again: mox refuses a second.
+func (m *Mox) RemoveSendKeysNamed(ctx context.Context, name, keyName string) error {
+	keys, err := m.SendKeys(ctx, name)
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if k.Name != keyName {
+			continue
+		}
+		// A key gone meanwhile is what was wanted.
+		if err := m.RemoveSendKey(ctx, name, k.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }

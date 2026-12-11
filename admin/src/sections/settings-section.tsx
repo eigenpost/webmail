@@ -1,42 +1,25 @@
 /**
  * The admin app's Settings pages, one per group (Assistants, Mail, Admin app), one card per setting. Each
- * card's fields start from the value in force, and a save applies at once. Passwords are only ever
- * replaced, never shown. Keys has a page of its own (`keys-section.tsx`), and the sign-in and add-account
+ * card's fields start from the value in force, and a save applies at once. Keys and System emails have
+ * pages of their own (`keys-section.tsx`, `system-emails-section.tsx`), and the sign-in and add-account
  * lists are on Access. Enter saves a card only once something changed.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
-import { ApiError, getSettings, testSystemMail } from '@eigenpost/api'
-import type {
-  AssistantsSetting,
-  OperatorSettingKey,
-  OperatorSettings,
-  ServerEndpoint,
-  Setting,
-  SystemMailSetting,
-  SystemMailUpdate,
-} from '@eigenpost/api/types'
-import { Button } from '@eigenpost/ui/components/button'
+import { getSettings } from '@eigenpost/api'
+import type { AssistantsSetting, OperatorSettingKey, OperatorSettings, Setting } from '@eigenpost/api/types'
 import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
-import { Notice } from '@eigenpost/ui/components/notice'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
-import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { AdminLoadError, Page, PageHeader } from '@/sections/admin-shared'
 import { MailServersCard } from '@/sections/settings-mail-servers'
 import { SaveBar, SaveButton, SettingCard } from '@/sections/settings-card'
 import { same, useSettingSave } from '@/sections/settings-save'
-import { EndpointFields } from '@/server-fields'
-import { emptyEndpoint, endpointComplete, endpointPortValid } from '@/server-endpoint'
-import { useAdministratorAddress } from '@/setup/setup-address'
-import { adminErrorText } from '@/use-admin'
 import { AnswerGroup, LeaveGuard } from '@/sections/access-rows'
 import { AdminHostReach, AdminHostRecords, AdminHostsField, LeaveOutDialog } from '@/admin-hosts'
 import { hostOf, hostsErrorText, leftOutHost, type HostRules } from '@/admin-host-rules'
-import { Segmented } from '@/sections/admin-shared'
 import { useAppInfo } from '@/app-info-state'
 import { useAdminLoad } from '@/use-admin'
-import { useOfflineReason } from '@/offline'
 import { useT, type TranslationKey } from '@/i18n'
 
 type SettingsGroup = 'assistants' | 'mail' | 'adminApp'
@@ -48,11 +31,11 @@ const TITLES: Record<SettingsGroup, TranslationKey> = {
 }
 
 /** The Mail page's forms, which its one Save sends. */
-const MAIL_FORMS = { webmail: 'mail-webmail', systemMail: 'mail-system' } as const
+const MAIL_FORMS = { webmail: 'mail-webmail' } as const
 
 const LEADS = {
   assistants: 'admin.settings.assistants.lead',
-  mail: 'admin.settings.mail.lead',
+  mail: 'admin.settings.mail.description',
   adminApp: 'admin.settings.adminHosts.description',
 } as const satisfies Record<SettingsGroup, TranslationKey>
 
@@ -86,10 +69,8 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
   // Mail's sections save together: one Save sends each form with changes, and each checks and answers for itself.
   const [mailStates, setMailStates] = useState<Record<keyof typeof MAIL_FORMS, SectionState>>({
     webmail: { dirty: false, busy: false },
-    systemMail: { dirty: false, busy: false },
   })
   const reportWebmail = useCallback((state: SectionState) => setMailStates((previous) => ({ ...previous, webmail: state })), [])
-  const reportSystemMail = useCallback((state: SectionState) => setMailStates((previous) => ({ ...previous, systemMail: state })), [])
   const mailDirty = Object.values(mailStates).some((state) => state.dirty)
   const mailBusy = Object.values(mailStates).some((state) => state.busy)
   const mailReason = Object.values(mailStates).find((state) => state.dirty && state.reason !== undefined)?.reason
@@ -120,12 +101,6 @@ function SettingsPage({ group }: { group: SettingsGroup }) {
           setting={settings.webmail}
           onSaved={(next) => update('webmail', next)}
           onState={reportWebmail}
-        />
-        <SystemMailCard
-          key={`systemMail-${JSON.stringify(settings.systemMail)}`}
-          setting={settings.systemMail}
-          onSaved={(next) => update('systemMail', next)}
-          onState={reportSystemMail}
         />
         <MailServersCard setting={settings.mailServers} onSaved={(next) => update('mailServers', next)} />
       </>
@@ -317,273 +292,6 @@ function WebmailCard({
               {t('admin.settings.webmail.invalid')}
             </p>
           )}
-        </div>
-      </SettingCard>
-    </form>
-  )
-}
-
-type SignInMode = 'password' | 'none'
-
-/** What a test of the sender answered, for the form values it was sent with. */
-type SenderTest = { sent: string; ok: true } | { sent: string; ok: false; text: string }
-
-const STAGE_TEXT = {
-  connect: 'admin.settings.systemMail.stage.connect',
-  tls: 'admin.settings.systemMail.stage.tls',
-  auth: 'admin.settings.systemMail.stage.auth',
-  send: 'admin.settings.systemMail.stage.send',
-} as const satisfies Record<string, TranslationKey>
-
-function SystemMailCard({
-  setting,
-  onSaved,
-  onState,
-}: {
-  setting: Setting<SystemMailSetting>
-  onSaved: (setting: Setting<SystemMailSetting>) => void
-  onState: (state: SectionState) => void
-}) {
-  const t = useT()
-  const id = useId()
-  const offlineReason = useOfflineReason()
-  const administrator = useAdministratorAddress(null)
-  const stored = setting.value
-  // Without a user name the server sends without signing in, whatever password may still be stored.
-  const storedMode: SignInMode = (stored.username ?? '') === '' ? 'none' : 'password'
-  const [from, setFrom] = useState(stored.address ?? '')
-  const [smtp, setSmtp] = useState<ServerEndpoint>(stored.smtp?.host ? stored.smtp : emptyEndpoint('smtp'))
-  const [mode, setMode] = useState<SignInMode>(storedMode)
-  const [username, setUsername] = useState(stored.username ?? '')
-  const [password, setPassword] = useState('')
-  const [replacing, setReplacing] = useState(!stored.passwordSet)
-  const [testing, setTesting] = useState(false)
-  const [test, setTest] = useState<SenderTest | null>(null)
-  // Set by Enter on an incomplete form: the fields still missing are marked from then on.
-  const [showMissing, setShowMissing] = useState(false)
-  const title = t('admin.settings.systemMail.title')
-  const { save, busy, error, field } = useSettingSave('systemMail', title, onSaved)
-
-  const dirty =
-    from.trim() !== (stored.address ?? '') ||
-    !same(smtp, stored.smtp) ||
-    mode !== storedMode ||
-    (mode === 'password' && (username.trim() !== (stored.username ?? '') || password !== ''))
-  const missingFrom = from.trim() === ''
-  const missingHost = smtp.host.trim() === ''
-  const incomplete: TranslationKey | null =
-    missingFrom && missingHost
-      ? 'admin.settings.systemMail.needBoth'
-      : missingFrom
-        ? 'admin.settings.systemMail.needFrom'
-        : missingHost
-          ? 'admin.settings.systemMail.needHost'
-          : !endpointPortValid(smtp)
-            ? 'admin.settings.systemMail.needPort'
-            : null
-  const complete = incomplete === null && endpointComplete(smtp)
-  const heldBy = incomplete === null ? undefined : t(incomplete)
-  useEffect(() => onState({ dirty, busy, reason: heldBy }), [dirty, busy, heldBy, onState])
-  const portMissing = !missingHost && !endpointPortValid(smtp)
-  const fromMarked = showMissing && missingFrom
-  const smtpMarked: 'host' | 'port' | undefined = !showMissing ? undefined : missingHost ? 'host' : portMissing ? 'port' : undefined
-  // Signing in over a plain connection sends the password as it is.
-  const plainPassword = mode === 'password' && smtp.tls === 'none' && (password !== '' || (stored.passwordSet && !replacing))
-
-  /** The form as `PUT` and the test take it: no sign-in sends no user name and drops any password. */
-  function body(): SystemMailUpdate {
-    if (mode === 'none') return { address: from.trim(), smtp, username: '', password: '' }
-    return {
-      address: from.trim(),
-      smtp,
-      username: username.trim(),
-      ...(replacing && password !== '' ? { password } : {}),
-    }
-  }
-  // A test speaks for the values it was sent with; a change hides its answer.
-  const current = JSON.stringify(body())
-  const shownTest = test !== null && test.sent === current ? test : null
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!dirty) return
-    if (!complete) {
-      setShowMissing(true)
-      const first = missingFrom ? `${id}-from` : missingHost ? `${id}-smtp-host` : `${id}-smtp-port`
-      document.getElementById(first)?.focus()
-      return
-    }
-    void save(body())
-  }
-
-  async function runTest() {
-    const sent = body()
-    const key = JSON.stringify(sent)
-    setTesting(true)
-    setTest(null)
-    try {
-      await testSystemMail(sent)
-      setTest({ sent: key, ok: true })
-    } catch (err) {
-      const text =
-        err instanceof ApiError && err.code === 'system_mail_failed' && err.stage !== undefined
-          ? t(STAGE_TEXT[err.stage])
-          : adminErrorText(err, 'admin.settings.systemMail.testFailed')
-      setTest({ sent: key, ok: false, text })
-    } finally {
-      setTesting(false)
-    }
-  }
-
-  const fields: Record<string, string> = {
-    address: `${id}-from`,
-    smtp: `${id}-smtp-host`,
-    'smtp.host': `${id}-smtp-host`,
-    'smtp.port': `${id}-smtp-port`,
-    username: `${id}-username`,
-    password: `${id}-password`,
-  }
-
-  return (
-    <form id={MAIL_FORMS.systemMail} noValidate onSubmit={handleSubmit}>
-      <SettingCard
-        id={id}
-        title={title}
-        description={t('admin.settings.systemMail.description')}
-        unset={(stored.address ?? '') === ''}
-        effect={t('admin.settings.systemMail.effect')}
-        warnUnset
-        error={error}
-        errorField={field}
-        fieldId={(name) => fields[name]}
-      >
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-from`}>{t('admin.settings.systemMail.from')}</Label>
-          <Input
-            id={`${id}-from`}
-            dir="ltr"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Mail <no-reply@example.com>"
-            value={from}
-            disabled={busy}
-            aria-invalid={fromMarked || undefined}
-            aria-describedby={fromMarked ? `${id}-from-error` : undefined}
-            onChange={(event) => setFrom(event.target.value)}
-          />
-          {fromMarked && (
-            <p id={`${id}-from-error`} className="text-sm text-destructive">
-              {t('admin.settings.systemMail.needFrom')}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <EndpointFields
-            id={`${id}-smtp`}
-            part="smtp"
-            value={smtp}
-            onChange={setSmtp}
-            disabled={busy}
-            invalid={smtpMarked}
-            describedBy={`${id}-smtp-error`}
-          />
-          {smtpMarked !== undefined && (
-            <p id={`${id}-smtp-error`} className="text-sm text-destructive">
-              {t(smtpMarked === 'host' ? 'admin.settings.systemMail.needHost' : 'admin.settings.systemMail.needPort')}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <span id={`${id}-signin`} className="text-sm font-medium">
-            {t('admin.settings.systemMail.signIn')}
-          </span>
-          <Segmented
-            labelledBy={`${id}-signin`}
-            value={mode}
-            options={[
-              { value: 'password', label: t('admin.settings.systemMail.withPassword') },
-              { value: 'none', label: t('admin.settings.systemMail.noSignIn') },
-            ]}
-            onChange={setMode}
-          />
-        </div>
-        {mode === 'password' && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Label htmlFor={`${id}-username`}>{t('auth.credentials.username')}</Label>
-              <Input
-                id={`${id}-username`}
-                dir="ltr"
-                autoComplete="off"
-                spellCheck={false}
-                value={username}
-                disabled={busy}
-                onChange={(event) => setUsername(event.target.value)}
-              />
-            </div>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Label htmlFor={`${id}-password`}>{t('auth.fields.password')}</Label>
-              {replacing ? (
-                <div className="flex gap-2">
-                  <Input
-                    id={`${id}-password`}
-                    type="password"
-                    autoComplete="new-password"
-                    className="min-w-0 flex-1"
-                    value={password}
-                    disabled={busy}
-                    onChange={(event) => setPassword(event.target.value)}
-                  />
-                  {stored.passwordSet && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        setReplacing(false)
-                        setPassword('')
-                      }}
-                    >
-                      {t('common.cancel')}
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <div className="flex h-8 items-center gap-3 pointer-coarse:h-11">
-                  <span id={`${id}-password`} className="flex-1 text-sm text-muted-foreground">
-                    {t('admin.settings.passwordSet')}
-                  </span>
-                  <Button type="button" variant="outline" size="sm" onClick={() => setReplacing(true)}>
-                    {t('admin.providers.replace')}
-                  </Button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-        {plainPassword && (
-          <Notice tone="warning" role="status">
-            {t('admin.settings.systemMail.plainPassword')}
-          </Notice>
-        )}
-        {/* Send test tries the sender as typed, before or after saving. */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <UnavailableIf reason={offlineReason ?? (incomplete === null ? undefined : t(incomplete))}>
-                <Button type="button" variant="outline" disabled={testing} onClick={() => void runTest()}>
-                  {testing ? t('admin.settings.systemMail.sending') : t('admin.settings.systemMail.sendTest')}
-                </Button>
-              </UnavailableIf>
-              {shownTest?.ok === true && (
-                <p role="status" className="basis-full text-sm break-words text-success">
-                  {administrator
-                    ? t('admin.settings.systemMail.testSent', { address: administrator })
-                    : t('admin.settings.systemMail.testSentAnywhere')}
-                </p>
-              )}
-              {shownTest?.ok === false && (
-                <Notice tone="danger" className="basis-full">
-                  {shownTest.text}
-                </Notice>
-              )}
         </div>
       </SettingCard>
     </form>

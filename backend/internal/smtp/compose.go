@@ -208,6 +208,9 @@ func buildHeader(msg OutgoingMessage, rcpt recipientLists, includeBcc bool) mail
 	}
 	h.SetMessageID(id)
 
+	if msg.AutoSubmitted {
+		h.Set("Auto-Submitted", "auto-generated")
+	}
 	if msg.InReplyTo != "" {
 		h.Set("In-Reply-To", msg.InReplyTo)
 	}

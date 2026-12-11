@@ -257,10 +257,11 @@ function AddAddressDialog({
 }
 
 /**
- * An alias's members as a list panel: typing offers the domain's mailboxes that match, or the typed address itself, a
+ * Addresses to deliver to (an alias's members, say) as a list panel named `title`: typing offers the domain's mailboxes that match, or the typed address itself, a
  * bare name taken at the alias's domain.
  */
-function MemberEntries({
+export function MemberEntries({
+  title,
   domain,
   mailboxes,
   members,
@@ -270,6 +271,7 @@ function MemberEntries({
   onChange,
   error,
 }: {
+  title: string
   domain: string
   mailboxes: readonly AdminMailbox[]
   members: readonly string[]
@@ -281,7 +283,6 @@ function MemberEntries({
   onChange: (next: string[]) => void
 }) {
   const t = useT()
-  const title = t('admin.aliases.members')
   const id = useId()
   const entry = (value: string): ListEntry => ({ key: value, label: value, name: <EntryName match={value} />, icon: AtSignIcon })
   const typed = draft.trim().toLowerCase()
@@ -501,6 +502,7 @@ function AliasDialog({
             </div>
           )}
           <MemberEntries
+            title={t('admin.aliases.members')}
             domain={domain}
             mailboxes={mailboxes}
             members={members}

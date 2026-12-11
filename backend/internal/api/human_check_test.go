@@ -135,7 +135,7 @@ func TestOptionsGiveTheSiteKey(t *testing.T) {
 	v, _ := fakeHumanCheck(t)
 	rec := httptest.NewRecorder()
 	NewAccountRecoveryHandlers(&fakeAuthService{}, false, nil, nil, nil, v).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/options", nil))
-	want := `{"addAccount":[],"forgotPassword":false,"providers":[],"signIn":[],"turnstile":{"siteKey":"1x00000000000000000000AA"}}`
+	want := `{"addAccount":[],"forgotPassword":false,"passkeys":false,"providers":[],"signIn":[],"turnstile":{"siteKey":"1x00000000000000000000AA"}}`
 	if got := strings.TrimSpace(rec.Body.String()); got != want {
 		t.Errorf("options %s, want %s", got, want)
 	}

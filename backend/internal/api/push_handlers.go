@@ -116,6 +116,12 @@ func handlePutPushDevice(cfg PushConfig) http.HandlerFunc {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
 			return
 		}
+		// The device is the session's, read afresh: a token minted before
+		// the second factor was required doesn't carry it.
+		if sessionUser.SecondFactorSetup {
+			writeSetupRequired(w)
+			return
+		}
 
 		var req pushDeviceBody
 		if !decodeJSON(w, r, &req, invalidRequestBody) {

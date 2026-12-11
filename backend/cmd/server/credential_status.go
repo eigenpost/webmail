@@ -13,6 +13,12 @@ import (
 	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
+// errSetupPending answers a login for a mailbox whose person must set up a
+// second factor first: the mail server would refuse its tokens. It is no
+// refusal of what is stored, so background work just finds the account not
+// ready yet and tries again later.
+var errSetupPending = errors.New("the mailbox must set up a second factor before its mail can be reached")
+
 // errStoredPasswordRefused answers a request for an account whose stored
 // password the mail server refused: it isn't tried again until a new one is
 // stored, since a server that bans an address after repeated failures would
@@ -40,6 +46,10 @@ type credentialStatuses struct {
 	// the server refused and of one that works again, so a person's devices
 	// are told to sign in again once.
 	push pushNotifier
+	// setup, when set before the server starts, reports whether an account
+	// signing in with tokens must set up a second factor first: its tokens
+	// then work on no mail protocol, which says nothing about what is stored.
+	setup func(ctx context.Context, userID, accountID string) (bool, error)
 
 	mu    sync.Mutex
 	known map[string]*accountStatus
@@ -89,6 +99,9 @@ func (c *credentialStatuses) seed(accountID, status string) {
 // needs_update; otherwise done records the login's result.
 func (c *credentialStatuses) start(userID string, cfg imap.SessionConfig) (done func(error), err error) {
 	noop := func(error) {}
+	if c.settingUp(userID, cfg) {
+		return nil, errSetupPending
+	}
 	if c.store == nil {
 		return noop, nil
 	}
@@ -118,6 +131,9 @@ func (c *credentialStatuses) record(userID string, cfg imap.SessionConfig, gener
 	var want string
 	var reauth *imap.ErrReauthRequired
 	switch {
+	case errors.As(loginErr, &reauth) && c.settingUp(userID, cfg):
+		// The factor became required while the login ran.
+		return
 	case errors.As(loginErr, &reauth):
 		want = auth.CredentialStatusNeedsUpdate
 	case loginErr == nil:
@@ -149,7 +165,7 @@ func (c *credentialStatuses) record(userID string, cfg imap.SessionConfig, gener
 		// A login can start from settings read before a new password was
 		// stored (another instance, or a request already under way): only
 		// a refusal of the password stored now marks the account.
-		if want == auth.CredentialStatusNeedsUpdate && !c.isStored(account, cfg.Secret) {
+		if want == auth.CredentialStatusNeedsUpdate && !c.isStored(account, cfg) {
 			return
 		}
 	}
@@ -175,6 +191,26 @@ func (c *credentialStatuses) record(userID string, cfg imap.SessionConfig, gener
 	}
 }
 
+// settingUp reports whether cfg, a login with tokens, is for a mailbox whose
+// person must set up a second factor first. A failure to find out is no:
+// the login goes ahead and its result decides, as before.
+func (c *credentialStatuses) settingUp(userID string, cfg imap.SessionConfig) bool {
+	if c.setup == nil || cfg.Token == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	setup, err := c.setup(ctx, userID, cfg.AccountID)
+	if err != nil {
+		c.logger.Debug("could not tell whether a mailbox must set up a second factor", "accountId", cfg.AccountID, "error", err)
+		return false
+	}
+	if setup {
+		c.logger.Debug("mailbox not ready: a second factor must be set up first", "accountId", cfg.AccountID)
+	}
+	return setup
+}
+
 // address is the account's address for the sign-in-again push: the User's
 // sign-in address for the primary account, else the IMAP username. A failed
 // read is logged and falls back to the username.
@@ -195,12 +231,13 @@ func (c *credentialStatuses) address(ctx context.Context, userID string, cfg ima
 	return account.IMAPUsername
 }
 
-// isStored reports whether secret is account's stored IMAP password. A
-// provider account has none: its access token is renewed from the grant
-// stored at that moment, so a refusal is always about the stored grant, and
-// a grant stored meanwhile by signing in again goes through forget.
-func (c *credentialStatuses) isStored(account auth.MailAccount, secret string) bool {
-	if c.keyring == nil || account.IsProvider() {
+// isStored reports whether the login with cfg used account's stored
+// credentials. A login with a token always did: the token is renewed from the
+// grant, session or password stored at that moment, so a refusal is always
+// about what is stored, and anything stored meanwhile by signing in again
+// goes through forget.
+func (c *credentialStatuses) isStored(account auth.MailAccount, cfg imap.SessionConfig) bool {
+	if c.keyring == nil || account.IsProvider() || cfg.Token != nil {
 		return true
 	}
 	stored, err := c.keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
@@ -208,7 +245,7 @@ func (c *credentialStatuses) isStored(account auth.MailAccount, secret string) b
 		c.logger.Warn("failed to read the stored IMAP password after a refused login", "accountId", account.ID, "error", err)
 		return false
 	}
-	return subtle.ConstantTimeCompare(stored, []byte(secret)) == 1
+	return subtle.ConstantTimeCompare(stored, []byte(cfg.Secret)) == 1
 }
 
 // forget drops what is remembered for accountID after its stored password

@@ -34,6 +34,27 @@ over from a server mox replaced: anyone still signing in that way needs a new pa
 
 CRAM-MD5 is gone. A mail app set to it signs in with the normal password, over TLS.
 
+## To 0.12: signing in with tokens
+
+0.12 goes with the mox build that has the identity service. With it, Eigenpost keeps no password for mailboxes on
+the bundled server.
+
+1. Back up mox (`mox backup` to a folder outside its data) and the webmail's database.
+2. Make the webmail a client at mox: `mox config identity client add eigenpost-webmail "Eigenpost webmail"`. It
+   prints the secret once; put it in `.env.prod` as `EIGENPOST_IDENTITY_CLIENT_SECRET`.
+3. Add `identity` to the `bundled` block of the operator file, with the URL of the listener that serves mox's admin
+   pages, `/identity/` instead of `/admin/`, and `clientId: eigenpost-webmail`.
+4. Upgrade mox and the webmail together. Each account moves at its next use: its stored password is traded for
+   tokens once and deleted. Nobody signs in again; an account whose stored password the server already refuses
+   asks for the password, as before.
+
+Passwords keep working for mail apps. To go back, restore the previous images and files; moved accounts then ask
+for their password once.
+
+Once upgraded, open a domain in the admin app, then System addresses, and choose **Set up on all domains**. It gives
+every domain its `postmaster@`, `abuse@` and `noreply@`; nothing already there changes. New domains get them by
+themselves.
+
 ## From Imapio
 
 The first release named Eigenpost reads only the new names, so an install from before the rename changes

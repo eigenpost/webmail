@@ -11,7 +11,7 @@ import { useT } from '@/i18n'
 import { ApiError, logout, resetPassword } from '@/lib/api'
 import { takeLinkToken } from '@/lib/link-token'
 
-type Outcome = 'done' | 'link_invalid' | 'reset_unavailable'
+type Outcome = 'done' | 'link_invalid' | 'reset_unavailable' | 'reset_needs_administrator'
 
 /**
  * `/reset-password#token=…`: choose a new password from an emailed link. Whoever is signed in
@@ -56,7 +56,7 @@ export function ResetPasswordScreen() {
       if (apiCode === 'two_factor_required') setNeedsCode(true)
       else if (apiCode === 'invalid_code') setError({ field: 'code', text: t('auth.errors.codeRejected') })
       else if (apiCode === 'password_rejected' && err instanceof ApiError) setError({ field: 'next', text: err.message })
-      else if (apiCode === 'link_invalid' || apiCode === 'reset_unavailable') setOutcome(apiCode)
+      else if (apiCode === 'link_invalid' || apiCode === 'reset_unavailable' || apiCode === 'reset_needs_administrator') setOutcome(apiCode)
       else if (apiCode === 'too_many_attempts') setError({ field: 'form', text: t('auth.errors.tooManyAttemptsWait') })
       else setError({ field: 'form', text: t('auth.reset.failed') })
     } finally {
@@ -71,6 +71,7 @@ export function ResetPasswordScreen() {
           {outcome === 'done' && t('auth.reset.done')}
           {outcome === 'link_invalid' && t('auth.errors.linkInvalid')}
           {outcome === 'reset_unavailable' && t('auth.reset.unavailable')}
+          {outcome === 'reset_needs_administrator' && t('auth.reset.needsAdministrator')}
         </Notice>
         {outcome === 'link_invalid' ? (
           <Link to="/forgot-password" className={buttonVariants({ className: 'w-full' })}>
