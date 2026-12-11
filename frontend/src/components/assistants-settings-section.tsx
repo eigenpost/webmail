@@ -48,6 +48,7 @@ import type {
 import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
 import { t as translate, useT, type TranslationKey } from '@/i18n'
 import { cn } from '@eigenpost/ui/lib/utils'
+import { ROW, ROWS, SettingsPage } from '@/components/settings/rows'
 
 const NAME_MAX = 80
 
@@ -136,21 +137,23 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
   }
 
   return (
-    <div className="flex max-w-2xl flex-col gap-4">
-      <header className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{t('settings.section.assistants')}</h2>
-        {data !== null && (
+    <SettingsPage
+      title={t('settings.section.assistants')}
+      actions={
+        data !== null && (
           <Button type="button" size="sm" onClick={() => setEditing('new')}>
             {t('settings.assistants.add')}
           </Button>
-        )}
-      </header>
-
+        )
+      }
+    >
       {data === null && error === null && (
-        <div className="flex flex-col gap-1" role="status">
+        <div className={ROWS} role="status">
           <span className="sr-only">{t('settings.assistants.loading')}</span>
           {Array.from({ length: 2 }).map((_, i) => (
-            <Skeleton key={i} className="h-16 rounded-lg" />
+            <div key={i} className={ROW}>
+              <Skeleton className="h-12 w-full" />
+            </div>
           ))}
         </div>
       )}
@@ -169,11 +172,13 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
       )}
 
       {data !== null && data.connections.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t('settings.assistants.none')}</p>
+        <div className={ROWS}>
+          <p className={cn(ROW, 'text-sm text-muted-foreground')}>{t('settings.assistants.none')}</p>
+        </div>
       )}
 
       {data !== null && data.connections.length > 0 && (
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <ul aria-label={t('settings.section.assistants')} className={ROWS}>
           {data.connections.map((connection) => {
             const revoked = connection.revokedAt !== null
             const open = activityOpen.has(connection.id)
@@ -203,15 +208,15 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
                   ],
                 ]}
               >
-                <li className="flex flex-col gap-3 p-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 flex-col gap-0.5">
+                <li className={cn(ROW, 'flex flex-col gap-3')}>
+                  <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
+                    <div className="flex min-w-0 flex-[1_1_12rem] flex-col gap-0.5">
                       <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                        <span className={cn('min-w-0 break-words', revoked && 'text-muted-foreground')}>{connection.name}</span>
+                        <span className={cn('min-w-0 wrap-anywhere', revoked && 'text-muted-foreground')}>{connection.name}</span>
                         {connection.origin === 'sign_in' && <span className={TAG}>{t('settings.assistants.origin.signIn')}</span>}
                         {revoked && <span className={TAG}>{t('settings.assistants.revoked')}</span>}
                       </span>
-                      <span className="text-xs break-words text-muted-foreground">
+                      <span className="text-xs wrap-anywhere text-muted-foreground">
                         {connection.accounts.map((account) => account.address).join(', ') || t('settings.assistants.noAccounts')}
                       </span>
                       <span className="text-xs text-muted-foreground">
@@ -314,7 +319,7 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </SettingsPage>
   )
 }
 
@@ -698,25 +703,25 @@ function ActivityList({ id, connectionId, showAccount }: { id: string; connectio
   }
 
   return (
-    <section id={id} aria-label={t('settings.assistants.activity')} className="flex flex-col gap-2">
+    <section id={id} aria-label={t('settings.assistants.activity')} className="flex flex-col gap-2 border-t pt-3">
       {entries === null && error === null && (
         <div role="status" className="flex flex-col gap-1">
           <span className="sr-only">{t('settings.assistants.activityLoading')}</span>
-          <Skeleton className="h-10 rounded-md" />
-          <Skeleton className="h-10 rounded-md" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
         </div>
       )}
       {entries !== null && entries.length === 0 && (
         <p className="text-sm text-muted-foreground">{t('settings.assistants.noActivity')}</p>
       )}
       {entries !== null && entries.length > 0 && (
-        <ol className="flex flex-col divide-y rounded-md bg-muted/40 text-sm">
+        <ol className="flex flex-col divide-y text-sm">
           {entries.map((entry) => {
             const toolKey = toolLabel[entry.tool]
             // With one account every entry is on it; naming it each time is noise.
             const where = [showAccount ? entry.account?.address : null, entry.folder].filter((part) => part !== null && part !== undefined && part !== '')
             return (
-              <li key={entry.id} className="flex flex-col gap-0.5 px-3 py-2">
+              <li key={entry.id} className="flex flex-col gap-0.5 py-2 first:pt-0">
                 <span className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <span className="font-medium">{toolKey === undefined ? entry.tool : t(toolKey)}</span>
                   <time dateTime={entry.at} title={formatFullDate(entry.at, undefined, clock)} className="text-xs text-muted-foreground tabular-nums">
@@ -726,15 +731,15 @@ function ActivityList({ id, connectionId, showAccount }: { id: string; connectio
                 <span className={entry.outcome === 'ok' ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>
                   {entryResult(entry)}
                 </span>
-                {where.length > 0 && <span className="text-xs break-all text-muted-foreground">{where.join(' · ')}</span>}
+                {where.length > 0 && <span className="text-xs wrap-anywhere text-muted-foreground">{where.join(' · ')}</span>}
               </li>
             )
           })}
         </ol>
       )}
       {error !== null && (
-        <div role="alert" className="flex items-center gap-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-          <span className="flex-1">{error}</span>
+        <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-destructive">
+          <span className="min-w-0 flex-1">{error}</span>
           <Button
             type="button"
             variant="outline"

@@ -306,6 +306,14 @@ function App() {
                         }
                       />
                       <Route
+                        path="/settings/accounts/:accountId/:page"
+                        element={
+                          <ProtectedRoute>
+                            <SettingsView />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
                         path="/"
                         element={
                           <ProtectedRoute>

@@ -1,5 +1,5 @@
 /**
- * Settings → Security → Signed in: this user's sessions signed in now, this one first, each other one
+ * Settings → Security and devices → Signed in: this user's sessions signed in now, this one first, each other one
  * with its own Sign out; then Sign out everywhere else. An ended session is signed out at its next
  * request, so the row goes at once.
  */
@@ -18,9 +18,11 @@ import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { StatusBadge } from '@eigenpost/ui/components/status-badge'
 import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useNotify } from '@eigenpost/ui/lib/notify'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
 import type { MySession } from '@eigenpost/api/types'
 import { ApiError, endOtherSessions, endSession, listMySessions } from '@/lib/api'
+import { ROW, SettingsGroup } from '@/components/settings/rows'
 import { useOfflineReason } from '@/context/connection-context'
 import { useClock } from '@/hooks/use-clock'
 import { useT } from '@/i18n'
@@ -93,13 +95,9 @@ export function SessionsSection() {
   const othersReason = offlineReason ?? (noOthers ? t('settings.security.signIns.noOthers') : undefined)
 
   return (
-    <section className="flex max-w-2xl flex-col gap-3" aria-labelledby="security-sessions">
-      <h3 id="security-sessions" className="mt-4 text-base font-semibold">
-        {t('settings.security.sessions.title')}
-      </h3>
-
+    <SettingsGroup anchor="sessions" title={t('settings.security.sessions.title')}>
       {error !== null && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        <div role="alert" className={cn(ROW, 'flex flex-wrap items-center gap-2 text-sm text-destructive')}>
           <span>{error}</span>
           <Button type="button" variant="outline" size="xs" onClick={load}>
             {t('settings.shared.retry')}
@@ -108,25 +106,22 @@ export function SessionsSection() {
       )}
 
       {sessions === null && error === null && (
-        <div role="status">
+        <div role="status" className={ROW}>
           <span className="sr-only">{t('settings.security.sessions.loading')}</span>
-          <Skeleton className="h-20 w-full rounded-lg" />
+          <Skeleton className="h-10 w-full" />
         </div>
       )}
 
       {sessions !== null && sessions.length > 0 && (
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <ul className="flex flex-col divide-y">
           {sessions.map((session) => (
-            <li
-              key={session.id}
-              className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
+            <li key={session.id} className={cn(ROW, 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5')}>
+              <div className="flex min-w-0 flex-[1_1_12rem] flex-col gap-0.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium">{deviceName(session)}</span>
+                  <span className="min-w-0 text-sm font-medium wrap-anywhere">{deviceName(session)}</span>
                   {session.current && <StatusBadge tone="neutral">{t('settings.security.signIns.thisDevice')}</StatusBadge>}
                 </div>
-                <span className="text-xs break-all text-muted-foreground tabular-nums">
+                <span className="text-xs wrap-anywhere text-muted-foreground tabular-nums">
                   {session.lastAddress}
                   {session.lastAddress !== '' && ' · '}
                   <time dateTime={session.lastActiveAt} title={formatFullDate(session.lastActiveAt, undefined, clock)}>
@@ -144,7 +139,7 @@ export function SessionsSection() {
                     size="sm"
                     disabled={ending}
                     focusableWhenDisabled
-                    className="shrink-0 self-start sm:self-center pointer-coarse:h-11"
+                    className="shrink-0 pointer-coarse:h-11"
                     aria-label={t('settings.security.sessions.endNamed', { device: deviceName(session) })}
                     onClick={() => ask({ kind: 'one', session })}
                   >
@@ -157,7 +152,7 @@ export function SessionsSection() {
         </ul>
       )}
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className={cn(ROW, 'flex flex-wrap items-center gap-x-3 gap-y-1')}>
         <UnavailableIf reason={othersReason}>
           <Button
             type="button"
@@ -196,6 +191,6 @@ export function SessionsSection() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </SettingsGroup>
   )
 }

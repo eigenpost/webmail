@@ -1,20 +1,24 @@
 /**
- * Settings → Reading: how messages are opened and read. This section only
- * stores the choices; their effects are elsewhere.
+ * Settings → Reading: the message list, opening and reading a message, remote images with the
+ * trusted senders, and moving and deleting. This page only stores the choices; their effects are
+ * elsewhere.
  */
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
+import { useLocation } from 'react-router'
+import { ChevronDownIcon } from 'lucide-react'
 import { Button } from '@eigenpost/ui/components/button'
-import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@eigenpost/ui/components/collapsible'
 import { Input } from '@eigenpost/ui/components/input'
-import { Label } from '@eigenpost/ui/components/label'
 import { Switch } from '@eigenpost/ui/components/switch'
+import { PreferenceChoiceRow, PreferenceSwitchRow, ROW, SettingRow, SettingsGroup, SettingsPage } from '@/components/settings/rows'
+import { TrustedSendersList } from '@/components/trusted-senders-section'
+import { useTrustedSenders } from '@/context/trusted-senders-context'
 import { usePreferences } from '@/context/preferences-context'
-import { keepsMail, setKeepsMail } from '@/lib/mail-cache/db'
-import { cacheSize, emptyCache } from '@/lib/mail-cache/store'
-import { clearOfflineSession } from '@/lib/offline-session'
-import { formatBytes } from '@/lib/mime'
-import { MARK_READ_SECONDS, preferenceOf } from '@/lib/preferences'
-import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
+import { useFound } from '@/hooks/use-found'
+import { formatCount } from '@/lib/format-count'
+import { MARK_READ_SECONDS, preferenceOf, type SwipeAction } from '@/lib/preferences'
+import { choice, type Choice } from '@/lib/preference-choices'
+import { rowAnchor, SETTINGS } from '@/lib/settings-index'
 import { cn } from '@eigenpost/ui/lib/utils'
 import { brand } from '@eigenpost/session/brand'
 import { useT } from '@/i18n'
@@ -55,8 +59,38 @@ function parseSeconds(value: string): number | null {
   return seconds
 }
 
+const DENSITIES: Array<Choice<'density'>> = [
+  choice('comfortable', 'settings.appearance.density.comfortable'),
+  choice('compact', 'settings.appearance.density.compact'),
+]
+
+const READING_PANES: Array<Choice<'readingPane'>> = [
+  choice('right', 'settings.appearance.readingPane.right'),
+  choice('off', 'settings.appearance.readingPane.off'),
+]
+
+const CONFIRM_DELETE: Array<Choice<'confirmDelete'>> = [
+  choice('always', 'settings.actions.confirmDelete.always'),
+  choice('several', 'settings.actions.confirmDelete.several'),
+  choice('never', 'settings.actions.confirmDelete.never'),
+]
+
+const UNDO_SECONDS: Array<Choice<'undoSeconds'>> = [
+  choice(5, 'settings.actions.undo.seconds', { count: 5 }),
+  choice(10, 'settings.actions.undo.seconds', { count: 10 }),
+  choice(20, 'settings.actions.undo.seconds', { count: 20 }),
+]
+
+const SWIPES: ReadonlyArray<{ value: SwipeAction; label: string }> = [
+  choice('none', 'settings.actions.swipe.none'),
+  choice('archive', 'settings.actions.swipe.archive'),
+  choice('delete', 'settings.actions.swipe.delete'),
+  choice('read', 'settings.actions.swipe.read'),
+  choice('flag', 'settings.actions.swipe.flag'),
+]
+
 /** A switch (off = only by hand) and how long a message shows first; 0 = as soon as it opens. */
-function MarkReadSetting() {
+function MarkReadRow() {
   const t = useT()
   const { preferences, setPreference } = usePreferences()
   const id = useId()
@@ -95,183 +129,144 @@ function MarkReadSetting() {
   }
 
   return (
-    <div role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`} className="flex flex-col gap-1.5">
-      <span id={`${id}-label`} className="text-sm font-medium">
-        {t('settings.reading.markRead.label')}
-      </span>
-      <p id={`${id}-description`} className="text-xs text-muted-foreground">
-        {t('settings.reading.markRead.description')}
-      </p>
-      <div className="flex min-h-8 flex-wrap items-center gap-2 text-sm pointer-coarse:min-h-11">
-        <Switch
-          aria-label={t('settings.reading.markRead.automatic')}
-          checked={markRead !== 'manual'}
-          onCheckedChange={(checked) => setPreference('markRead', checked ? 'delay' : 'manual')}
-        />
-        {markRead !== 'manual' && (
-          <>
-            <Label id={`${id}-after`} htmlFor={`${id}-seconds`} className="font-normal">
-              {beforeField.trim()}
-            </Label>
-            <Input
-              id={`${id}-seconds`}
-              type="number"
-              min={0}
-              max={MARK_READ_SECONDS.max}
-              className="w-20"
-              aria-labelledby={`${id}-label ${id}-after ${id}-unit`}
-              aria-invalid={invalid || undefined}
-              value={shown}
-              onChange={(event) => setDraft(event.target.value)}
-              onBlur={commitOrRevert}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') commit()
-              }}
-            />
-            <span id={`${id}-unit`}>{afterField.trim()}</span>
-          </>
-        )}
-      </div>
-    </div>
+    <SettingRow
+      anchor="markRead"
+      label={t(SETTINGS.markRead.label)}
+      labelId={`${id}-label`}
+      description={t('settings.reading.markRead.description')}
+      descriptionId={`${id}-description`}
+    >
+      {markRead !== 'manual' && (
+        <span className="flex items-center gap-2 text-sm">
+          <label id={`${id}-after`} htmlFor={`${id}-seconds`}>
+            {beforeField.trim()}
+          </label>
+          <Input
+            id={`${id}-seconds`}
+            type="number"
+            min={0}
+            max={MARK_READ_SECONDS.max}
+            className="w-16"
+            aria-labelledby={`${id}-label ${id}-after ${id}-unit`}
+            aria-invalid={invalid || undefined}
+            value={shown}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commitOrRevert}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') commit()
+            }}
+          />
+          <span id={`${id}-unit`}>{afterField.trim()}</span>
+        </span>
+      )}
+      <Switch
+        aria-label={t('settings.reading.markRead.automatic')}
+        aria-describedby={`${id}-description`}
+        checked={markRead !== 'manual'}
+        onCheckedChange={(checked) => setPreference('markRead', checked ? 'delay' : 'manual')}
+      />
+    </SettingRow>
   )
 }
 
-/** Whether this device keeps mail, its size and Empty; no confirm, since nothing
- * is lost. */
-function OfflineStorageSetting() {
+/** "Trusted senders · 3", opening in place to the list, each with Remove. */
+function TrustedSendersRow() {
   const t = useT()
-  const id = useId()
-  const [keep, setKeep] = useState(keepsMail)
-  const [size, setSize] = useState<number | null>(null)
-  const [emptying, setEmptying] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    void cacheSize().then((bytes) => {
-      if (!cancelled) setSize(bytes)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  async function empty() {
-    setEmptying(true)
-    await emptyCache()
-    setSize(await cacheSize())
-    setEmptying(false)
-  }
-
-  async function changeKeep(on: boolean) {
-    setKeep(on)
-    // Nothing kept means nothing to open offline with, so the signed-in record goes too.
-    if (!on) clearOfflineSession()
-    await setKeepsMail(on)
-    setSize(await cacheSize())
-  }
+  const { state } = useTrustedSenders()
+  const { hash } = useLocation()
+  const found = useFound('trustedSenders')
+  const [open, setOpen] = useState(hash === `#${rowAnchor('trustedSenders')}`)
+  const count = state.status === 'ready' ? formatCount(state.senders.length) : null
 
   return (
-    <div role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`} className="flex flex-col gap-1.5">
-      <span id={`${id}-label`} className="text-sm font-medium">
-        {t('settings.reading.offline.label')}
-      </span>
-      <p id={`${id}-description`} className="text-xs text-muted-foreground">
-        {t('settings.reading.offline.description')}
-      </p>
-      <div className="flex min-h-8 flex-wrap items-center gap-2 text-sm pointer-coarse:min-h-11">
-        <Switch id={`${id}-keep`} checked={keep} onCheckedChange={(on) => void changeKeep(on)} />
-        <Label htmlFor={`${id}-keep`} className="font-normal">
-          {t('settings.reading.offline.keep')}
-        </Label>
-        {keep && (
-          <>
-            {size !== null && <span className="tabular-nums text-muted-foreground">{formatBytes(size)}</span>}
-            <Button type="button" variant="outline" size="sm" disabled={emptying || size === 0} onClick={() => void empty()}>
-              {t('settings.reading.offline.empty')}
-            </Button>
-          </>
-        )}
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <div {...found} className={cn(ROW, 'p-0')}>
+        <CollapsibleTrigger className="flex min-h-14 w-full items-center gap-3 rounded-[inherit] px-4 py-3 text-start text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="font-medium">{t(SETTINGS.trustedSenders.label)}</span>
+            <span className="text-xs text-muted-foreground">{t('settings.trustedSenders.description')}</span>
+          </span>
+          {count !== null && <span className="text-muted-foreground tabular-nums">{count}</span>}
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-(--motion-fast) ease-motion', open && 'rotate-180')}
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <TrustedSendersList />
+        </CollapsibleContent>
       </div>
-    </div>
-  )
-}
-
-/** Makes this address the browser's handler for `mailto:` links. Only where the browser offers it;
- * the browser then asks the person itself. */
-function MailLinksSetting() {
-  const t = useT()
-  if (!('registerProtocolHandler' in navigator)) return null
-
-  function register() {
-    try {
-      navigator.registerProtocolHandler('mailto', `${window.location.origin}/compose?mailto=%s`)
-    } catch (err) {
-      console.warn('The browser refused to take this address for mail links', err)
-    }
-  }
-
-  return (
-    <div className="flex min-h-8 items-center pointer-coarse:min-h-11">
-      <Button type="button" variant="outline" size="sm" onClick={register}>
-        {t('settings.reading.mailLinks.open', { brand: brand.name })}
-      </Button>
-    </div>
+    </Collapsible>
   )
 }
 
 export function ReadingSettingsSection() {
   const t = useT()
+  const { preferences, resetLayout } = usePreferences()
+  const layoutSet =
+    preferences.sidebarWidth !== undefined || preferences.listWidth !== undefined || preferences.sheetWidth !== undefined
+
   return (
-    <div className="flex max-w-xl flex-col gap-6">
-      <h2 className="text-lg font-semibold">{t('settings.section.reading')}</h2>
-      <PreferenceChoiceGroup
-        field="conversations"
-        label={t('settings.reading.conversations.label')}
-        description={t('settings.reading.conversations.description')}
-        choices={ON_OFF}
-      />
-      <MarkReadSetting />
-      <PreferenceChoiceGroup
-        field="afterMove"
-        label={t('settings.reading.afterMove.label')}
-        description={t('settings.reading.afterMove.description')}
-        choices={AFTER_MOVE}
-      />
-      <PreferenceChoiceGroup
-        field="remoteImages"
-        label={t('settings.reading.remoteImages.label')}
-        description={t('settings.reading.remoteImages.description')}
-        choices={REMOTE_IMAGES}
-      />
-      <PreferenceChoiceGroup
-        field="recipientsExpanded"
-        label={t('settings.reading.recipients.label')}
-        description={t('settings.reading.recipients.description')}
-        choices={RECIPIENTS}
-      />
-      <PreferenceChoiceGroup
-        field="plainTextFont"
-        label={t('settings.reading.plainTextFont.label')}
-        description={t('settings.reading.plainTextFont.description')}
-        choices={PLAIN_TEXT_FONTS}
-        renderChoice={(choice) => (
-          <span className={cn(choice.value === 'monospace' && 'font-mono')}>{choice.label}</span>
-        )}
-      />
-      <PreferenceChoiceGroup
-        field="startFolder"
-        label={t('settings.reading.startFolder.label')}
-        description={t('settings.reading.startFolder.description', { brand: brand.name })}
-        choices={START_FOLDERS}
-      />
-      <PreferenceChoiceGroup
-        field="unreadCounts"
-        label={t('settings.reading.unreadCounts.label')}
-        description={t('settings.reading.unreadCounts.description')}
-        choices={ON_OFF}
-      />
-      <OfflineStorageSetting />
-      <MailLinksSetting />
-    </div>
+    <SettingsPage title={t('settings.section.reading')}>
+      <SettingsGroup title={t('settings.appearance.messageList')}>
+        <PreferenceChoiceRow setting="density" field="density" choices={DENSITIES} />
+        <PreferenceSwitchRow setting="senderPictures" field="senderPictures" />
+        <PreferenceSwitchRow setting="previewLine" field="previewLine" />
+        <PreferenceSwitchRow setting="unreadCounts" field="unreadCounts" />
+        <PreferenceChoiceRow setting="readingPane" field="readingPane" choices={READING_PANES} />
+        <PreferenceChoiceRow
+          setting="startFolder"
+          field="startFolder"
+          description={t('settings.reading.startFolder.description', { brand: brand.name })}
+          choices={START_FOLDERS}
+        />
+        <SettingRow anchor="resetLayout" label={t(SETTINGS.resetLayout.label)} description={t('settings.appearance.resetLayout.description')}>
+          <Button type="button" variant="outline" size="sm" disabled={!layoutSet} onClick={resetLayout}>
+            {t('settings.appearance.resetLayout.action')}
+          </Button>
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title={t('settings.group.messages')}>
+        <PreferenceSwitchRow setting="conversations" field="conversations" />
+        <MarkReadRow />
+        <PreferenceChoiceRow
+          setting="recipients"
+          field="recipientsExpanded"
+          description={t('settings.reading.recipients.description')}
+          choices={RECIPIENTS}
+        />
+        <PreferenceChoiceRow
+          setting="plainTextFont"
+          field="plainTextFont"
+          description={t('settings.reading.plainTextFont.description')}
+          choices={PLAIN_TEXT_FONTS}
+          renderChoice={(choice) => <span className={cn(choice.value === 'monospace' && 'font-mono')}>{choice.label}</span>}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title={t('settings.reading.remoteImages.label')}>
+        <PreferenceChoiceRow
+          setting="remoteImages"
+          field="remoteImages"
+          description={t('settings.reading.remoteImages.description')}
+          choices={REMOTE_IMAGES}
+        />
+        <TrustedSendersRow />
+      </SettingsGroup>
+
+      <SettingsGroup title={t('settings.group.moving')}>
+        <PreferenceChoiceRow setting="afterMove" field="afterMove" choices={AFTER_MOVE} />
+        <PreferenceChoiceRow
+          setting="confirmDelete"
+          field="confirmDelete"
+          description={t('settings.actions.confirmDelete.description')}
+          choices={CONFIRM_DELETE}
+        />
+        <PreferenceChoiceRow setting="undo" field="undoSeconds" choices={UNDO_SECONDS} />
+        <PreferenceChoiceRow setting="swipeLeft" field="swipeLeft" description={t('settings.actions.swipeLeft.description')} choices={SWIPES} />
+        <PreferenceChoiceRow setting="swipeRight" field="swipeRight" description={t('settings.actions.swipeRight.description')} choices={SWIPES} />
+      </SettingsGroup>
+    </SettingsPage>
   )
 }

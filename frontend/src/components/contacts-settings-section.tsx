@@ -18,9 +18,12 @@ import { Button } from '@eigenpost/ui/components/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
 import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
+import { Notice } from '@eigenpost/ui/components/notice'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { Textarea } from '@eigenpost/ui/components/textarea'
 import { useNotify } from '@eigenpost/ui/lib/notify'
+import { cn } from '@eigenpost/ui/lib/utils'
+import { ROW, ROWS, SettingsPage } from '@/components/settings/rows'
 import { contactsChanged } from '@/hooks/use-contacts'
 import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
 import {
@@ -131,55 +134,68 @@ export function ContactsSettingsSection() {
   const unreachable = source !== null && !source.available
 
   return (
-    <div className="flex max-w-2xl flex-col gap-4">
-      <header className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{t('settings.section.contacts')}</h2>
-        <div className="flex gap-1">
-          <Button type="button" variant="ghost" size="sm" disabled={unreachable} onClick={() => fileRef.current?.click()}>
+    <SettingsPage
+      title={t('settings.section.contacts')}
+      actions={
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={unreachable} onClick={() => fileRef.current?.click()}>
             {t('settings.contacts.import')}
           </Button>
-          <Button type="button" variant="ghost" size="sm" disabled={!contacts?.length} onClick={() => void handleExport()}>
+          <Button type="button" variant="outline" size="sm" disabled={!contacts?.length} onClick={() => void handleExport()}>
             {t('settings.contacts.export')}
           </Button>
           <Button type="button" size="sm" disabled={unreachable} onClick={() => setEditing({ contact: null })}>
             {t('settings.contacts.addEllipsis')}
           </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".vcf,text/vcard"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void handleImport(file)
+            }}
+          />
         </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".vcf,text/vcard"
-          className="hidden"
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            if (file) void handleImport(file)
-          }}
-        />
-      </header>
-
-      {unreachable && (
-        <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-          {t('settings.contacts.unreachable')}
-        </div>
-      )}
+      }
+    >
+      {unreachable && <Notice tone="danger">{t('settings.contacts.unreachable')}</Notice>}
       {error && (
-        <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+        <Notice
+          tone="danger"
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setError(null)
+                setVersion((v) => v + 1)
+              }}
+            >
+              {t('settings.shared.retry')}
+            </Button>
+          }
+        >
           {error}
-        </div>
+        </Notice>
       )}
 
       {contacts === null && !error && !unreachable && (
-        <div className="flex flex-col gap-1" role="status">
+        <div className={ROWS} role="status">
           <span className="sr-only">{t('settings.contacts.loading')}</span>
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 rounded-lg" />
+            <div key={i} className={ROW}>
+              <Skeleton className="h-9 w-full" />
+            </div>
           ))}
         </div>
       )}
 
       {contacts !== null && (
-        <>
+        <section aria-label={t('settings.section.contacts')} className="flex flex-col gap-2.5">
           {contacts.length > 0 && (
             <Input
               type="search"
@@ -190,9 +206,11 @@ export function ContactsSettingsSection() {
             />
           )}
           {contacts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('settings.contacts.none')}</p>
+            <div className={ROWS}>
+              <p className={cn(ROW, 'text-sm text-muted-foreground')}>{t('settings.contacts.none')}</p>
+            </div>
           ) : (
-            <ul className="flex flex-col divide-y rounded-lg border">
+            <ul className={ROWS}>
               {shown.map((contact) => (
                 <ActionMenu
                   key={contact.id}
@@ -206,22 +224,26 @@ export function ContactsSettingsSection() {
                     [{ id: 'delete', label: t('settings.shared.deleteEllipsis'), icon: <Trash2Icon />, destructive: true, run: () => setDeleting(contact) }],
                   ]}
                 >
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => setEditing({ contact })}
-                    className="flex w-full min-w-0 flex-col items-start px-3 py-2 text-start text-sm hover:bg-muted/40"
-                  >
-                    <span className="max-w-full truncate font-medium">{contact.name || contact.addresses[0]}</span>
-                    <span className="max-w-full truncate text-xs text-muted-foreground">{contact.addresses.join(', ')}</span>
-                  </button>
-                </li>
+                  <li className="first:rounded-t-xl last:rounded-b-xl">
+                    <button
+                      type="button"
+                      onClick={() => setEditing({ contact })}
+                      className="flex w-full min-w-0 flex-col items-start gap-0.5 rounded-[inherit] px-4 py-3 text-start text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    >
+                      <span className="max-w-full truncate font-medium" title={contact.name || contact.addresses[0]}>
+                        {contact.name || contact.addresses[0]}
+                      </span>
+                      <span className="max-w-full truncate text-xs text-muted-foreground" title={contact.addresses.join(', ')}>
+                        {contact.addresses.join(', ')}
+                      </span>
+                    </button>
+                  </li>
                 </ActionMenu>
               ))}
-              {shown.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">{t('settings.contacts.noMatches')}</li>}
+              {shown.length === 0 && <li className={cn(ROW, 'text-sm text-muted-foreground')}>{t('settings.contacts.noMatches')}</li>}
             </ul>
           )}
-        </>
+        </section>
       )}
 
       <ContactDialog
@@ -253,7 +275,7 @@ export function ContactsSettingsSection() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </SettingsPage>
   )
 }
 

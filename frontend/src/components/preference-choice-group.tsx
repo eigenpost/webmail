@@ -85,41 +85,74 @@ export function ChoiceGroup<V>({
           </p>
         )}
       </div>
-      <div
-        role="group"
-        aria-labelledby={labelId}
-        aria-describedby={description ? descriptionId : undefined}
-        className={cn(
-          'inline-flex w-fit max-w-full gap-0.5 rounded-lg bg-muted p-0.5',
-          stackClass(
-            choices.map((choice) => choice.label),
-            choiceExtraEm,
-          ),
+      <Segments
+        labelId={labelId}
+        descriptionId={description ? descriptionId : undefined}
+        choices={choices}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        renderChoice={renderChoice}
+        className={stackClass(
+          choices.map((choice) => choice.label),
+          choiceExtraEm,
         )}
-      >
-        {choices.map((choice) => {
-          const pressed = value === choice.value
-          return (
-            <Button
-              key={String(choice.value)}
-              variant="ghost"
-              aria-pressed={pressed}
-              disabled={disabled}
-              onClick={(event) => {
-                const button = event.currentTarget
-                onChange(choice.value)
-                requestAnimationFrame(() => button.scrollIntoView({ block: 'nearest' }))
-              }}
-              className={cn(
-                'px-3 text-muted-foreground hover:text-foreground',
-                pressed && 'bg-background text-foreground shadow-sm hover:bg-background dark:bg-input/50 dark:hover:bg-input/50',
-              )}
-            >
-              {renderChoice ? renderChoice(choice) : choice.label}
-            </Button>
-          )
-        })}
-      </div>
+      />
+    </div>
+  )
+}
+
+/** The buttons alone, named by a label elsewhere. */
+export function Segments<V>({
+  labelId,
+  descriptionId,
+  choices,
+  value,
+  onChange,
+  disabled = false,
+  renderChoice,
+  className,
+}: {
+  labelId: string
+  descriptionId?: string
+  choices: ReadonlyArray<{ value: V; label: string }>
+  /** `null`: none chosen yet. */
+  value: V | null
+  onChange: (value: V) => void
+  disabled?: boolean
+  renderChoice?: (choice: { value: V; label: string }) => ReactNode
+  className?: string
+}) {
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      aria-describedby={descriptionId}
+      className={cn('inline-flex w-fit max-w-full gap-0.5 rounded-lg bg-muted p-0.5', className)}
+    >
+      {choices.map((choice) => {
+        const pressed = value === choice.value
+        return (
+          <Button
+            key={String(choice.value)}
+            type="button"
+            variant="ghost"
+            aria-pressed={pressed}
+            disabled={disabled}
+            onClick={(event) => {
+              const button = event.currentTarget
+              onChange(choice.value)
+              requestAnimationFrame(() => button.scrollIntoView({ block: 'nearest' }))
+            }}
+            className={cn(
+              'px-3 text-muted-foreground hover:text-foreground',
+              pressed && 'bg-background text-foreground shadow-sm hover:bg-background dark:bg-input/50 dark:hover:bg-input/50',
+            )}
+          >
+            {renderChoice ? renderChoice(choice) : choice.label}
+          </Button>
+        )
+      })}
     </div>
   )
 }

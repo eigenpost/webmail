@@ -135,7 +135,7 @@ pending changes win at sign-in, a signed-out choice only fills gaps, another use
 after 5/15/60 s even while Eigenpost is marked down. Read options with `usePreferences()` /
 `usePreference(field)`; each default is the behaviour from before the option existed.
 
-Every screen and selection is in the URL (`/settings/:section`, `/mail/:folder/:uid`, `?q=`); compose and
+Every screen and selection is in the URL (`/settings/:page`, `/mail/:folder/:uid`, `?q=`); compose and
 dialogs are not. The router runs without transitions so keys and typing land on the screen the URL shows.
 
 Keyboard: J/K move, single keys work anywhere on the mail screen and act on the open message (else the
@@ -144,8 +144,24 @@ Undo pressed while its move is still in flight waits for it, and the notice clos
 back (Retry on failure).
 
 The resize handle is `ui/resize-handle.tsx` (a WAI-ARIA splitter; it disables iframe pointer events while
-dragging). Settings options carry a one-line description, the one exception to the minimal-copy rule.
-Hard-reload before any hands-on browser check: hot reload can leave a page half on old code.
+dragging). Hard-reload before any hands-on browser check: hot reload can leave a page half on old code.
+
+### The Settings screen
+
+Eight pages hold what is the person's on every account (General, Reading, Writing, Notifications,
+Calendar, Contacts, Security and devices, Assistants when the operator has them on), then one page per
+account (`/settings/accounts/:id`): a summary, one row per thing with its state now (Auto-reply · Off,
+Filters · 3), each opening the account's own page (`/settings/accounts/:id/:page`: auto-reply, filters,
+junk, folders, notifications). The states load when the page opens; an unreachable server says so on its
+rows. A list beside the page (on a phone, the first screen) leads to all of them; "Find a setting" above
+it searches `lib/settings-index.ts`, where every row takes its name, so what is found is what the page
+says, and opens the page at the row (`#setting-<id>`, `hooks/use-found.ts`). The addresses of the pages
+Settings had before forward to where their settings went (`MOVED_PAGES`, `MOVED_TO_ACCOUNT`).
+
+Every page is built from `components/settings/rows.tsx`: groups with a heading and hairlines between rows;
+a row is its label left and its control right, under the label where both don't fit. On or off is a
+switch, two or three short choices are segments, more or longer ones a menu. A description only where the
+label can't say it. Changes save at once, except Auto-reply's text and a filter being edited.
 
 ## Rich compose
 
