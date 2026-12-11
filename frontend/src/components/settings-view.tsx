@@ -8,7 +8,7 @@
  * Filters, Junk, Folders and Accounts to the account in use. Assistants is only listed when the
  * operator has them on.
  */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
@@ -47,7 +47,13 @@ import { useT } from '@/i18n'
 export function SettingsView() {
   const t = useT()
   const { section, accountId, page } = useParams()
-  const { search } = useLocation()
+  const { search, pathname, hash } = useLocation()
+  const scroller = useRef<HTMLDivElement>(null)
+  // On a computer the list and the page scroll as one; a new page starts at its top, unless the
+  // address names a row to scroll to.
+  useEffect(() => {
+    if (hash === '') scroller.current?.scrollTo(0, 0)
+  }, [pathname, hash])
   const navigate = useNavigate()
   const phone = useLayoutMode() === 'phone'
   const accounts = useAccounts()
@@ -115,7 +121,10 @@ export function SettingsView() {
 
   // A new page starts at its top.
   const main = (
-    <main key={`${section ?? ''}/${accountId ?? ''}/${page ?? ''}`} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8 lg:px-12 lg:py-10">
+    <main
+      key={`${section ?? ''}/${accountId ?? ''}/${page ?? ''}`}
+      className={phone ? 'min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8' : 'min-w-0 flex-1 px-8 py-6 lg:py-10'}
+    >
       <PageContent
         section={isSettingsPage(section) ? section : undefined}
         account={account}
@@ -151,11 +160,16 @@ export function SettingsView() {
 
   return (
     <Frame title={t('settings.view.title')} back={{ to: '/', label: t('settings.view.back') }} titleShown>
-      <div className="flex min-h-0 flex-1">
-        <div className="w-64 shrink-0 overflow-y-auto border-e lg:w-72">
-          {nav(accountId !== undefined ? { accountId } : isSettingsPage(section) ? { page: section } : undefined)}
+      {/* The list and the page sit together in the middle of a wide screen, as one block; the list
+          stays in view (one screen tall, `cqh` of the scroller) while the page scrolls, and the
+          scrollbar stays at the window's edge. */}
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [container-type:size]">
+        <div className="mx-auto flex min-h-full max-w-5xl">
+          <div className="sticky top-0 h-[100cqh] w-64 shrink-0 overflow-y-auto border-e lg:w-72">
+            {nav(accountId !== undefined ? { accountId } : isSettingsPage(section) ? { page: section } : undefined)}
+          </div>
+          {main}
         </div>
-        {main}
       </div>
       {addDialog}
     </Frame>
