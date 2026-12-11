@@ -33,9 +33,10 @@ export function SettingsPage({
   actions?: ReactNode
   children: ReactNode
 }) {
-  // One width on every page, centred, so moving between pages never shifts the right edge.
+  // One width on every page, beside the list it was opened from: the eye goes straight from the item
+  // to its page, and moving between pages never shifts either edge.
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8">
+    <div className="flex w-full max-w-2xl flex-col gap-8">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="text-xl font-semibold wrap-anywhere">{title}</h2>

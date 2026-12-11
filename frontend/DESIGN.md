@@ -95,7 +95,7 @@ Monospace only for values the user reads as codes (2FA codes, recovery codes).
 - A feature that isn't there shows disabled with a short visible reason, never hidden. The one
   exception is a feature the operator turned off for everyone (Assistants): nobody can turn it on from
   the webmail, so it doesn't appear.
-- Settings: one centred column (`max-w-2xl`) on every page; a page's add button is outline and sits
+- Settings: one column (`max-w-2xl`) on every page, beside the list rather than centred; a page's add button is outline and sits
   above what it adds to (the page header, the group's heading, or the top of the list).
 
 ## Pane bars
