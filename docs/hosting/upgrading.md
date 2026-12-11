@@ -36,8 +36,15 @@ CRAM-MD5 is gone. A mail app set to it signs in with the normal password, over T
 
 ## To 0.12: signing in with tokens
 
-0.12 goes with the mox build that has the identity service. With it, Eigenpost keeps no password for mailboxes on
-the bundled server.
+0.12 goes with [Eigenpost's mox](https://github.com/eigenpost/mox) `v0.0.15-eigenpost.3` or later, which has the
+identity service. With it, Eigenpost keeps no password for mailboxes on the bundled server.
+
+If the [install script](server.md) set your server up, run it again instead of the steps below.
+
+**Check the connection first.** mox takes tokens over TLS, or without TLS from the same machine on a listener with
+`NoRequireSTARTTLS`. If the webmail's `bundled` entries say `tls: none` and mox runs anywhere else, or is older than
+`v0.0.15-eigenpost.3`, set up TLS before step 3: mox would refuse the tokens after the stored passwords are gone, and
+nobody could sign in. Importing a mailbox needs the same.
 
 1. Back up mox (`mox backup` to a folder outside its data) and the webmail's database.
 2. Make the webmail a client at mox: `mox config identity client add eigenpost-webmail "Eigenpost webmail"`. It
