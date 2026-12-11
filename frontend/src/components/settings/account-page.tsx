@@ -498,7 +498,7 @@ export function AccountSubPage({ account, page, backShown }: { account: AccountL
   const t = useT()
   const address = accountAddress(account)
   return (
-    <div className="flex w-full max-w-2xl flex-col gap-2">
+    <div className="flex w-full max-w-2xl xl:max-w-3xl flex-col gap-2">
       {backShown && (
         <Link to={accountPath(account.id)} className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'max-w-full gap-1 self-start px-2 text-muted-foreground' })}>
           <ArrowLeftIcon className="rtl:-scale-x-100" />
