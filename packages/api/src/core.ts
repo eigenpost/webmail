@@ -198,7 +198,34 @@ export async function backgroundFetch(url: string, init: RequestInit, baseUrl: s
   const response = await fetchWithRefresh(url, init, baseUrl)
   requestHooks.onAnswer?.()
   reportConnection(url, response)
+  reportSetupRequired(response)
   return response
+}
+
+/**
+ * Told when a request answers `403 second_factor_setup_required`: the person signed in with the
+ * password on a domain that requires a second factor and has none yet, so nothing but setting one up
+ * works. The session registers one; `null` unregisters.
+ */
+let setupRequiredHandler: (() => void) | null = null
+
+export function setSetupRequiredHandler(handler: (() => void) | null): void {
+  setupRequiredHandler = handler
+}
+
+/** Reads a 403's code from a clone, so the caller still gets the whole body. */
+function reportSetupRequired(response: Response): void {
+  if (setupRequiredHandler === null || response.status !== 403 || response.bodyUsed) return
+  response
+    .clone()
+    .text()
+    .then((text) => {
+      if (errorCodeOf(text) === 'second_factor_setup_required') setupRequiredHandler?.()
+    })
+    .catch((err: unknown) => {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      console.warn('Reading an error response failed', err)
+    })
 }
 
 async function fetchWithRefresh(url: string, init: RequestInit, baseUrl: string): Promise<Response> {
@@ -408,6 +435,7 @@ const ERROR_PHRASES: ReadonlyMap<string, TranslationKey> = new Map<string, Trans
   ['send_rejected', 'notices.errors.send_rejected'],
   ['sieve_not_configured', 'notices.errors.sieve_not_configured'],
   ['smtp_not_configured', 'notices.errors.smtp_not_configured'],
+  ['no_factor_here', 'notices.errors.no_factor_here'],
   ['too_large', 'notices.errors.too_large'],
   ['too_many_attempts', 'notices.errors.too_many_attempts'],
   ['too_many_signatures', 'notices.errors.too_many_signatures'],

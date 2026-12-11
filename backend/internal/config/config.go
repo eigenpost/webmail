@@ -101,6 +101,28 @@ type SystemMail struct {
 	// Token means the secret is an API key, sent as a bearer token rather than
 	// a password.
 	Token bool
+	// Invitations is the sender of invitation mail, on the same server; its
+	// From is "" when invitations come from this sender too.
+	Invitations InvitationMail
+}
+
+// InvitationMail is a second sender, for invitation mail only, so invitations
+// to people outside can come from an address of their own. Its secret is in
+// the environment too. An empty Username sends without signing in.
+type InvitationMail struct {
+	From     string
+	Username string
+	Token    bool
+}
+
+// InvitationSender is the sender invitation mail goes out from when the
+// invitations sender is set: its address and login on m's server. False when
+// it isn't, and invitations come from m itself.
+func (m SystemMail) InvitationSender() (SystemMail, bool) {
+	if m.Invitations.From == "" {
+		return SystemMail{}, false
+	}
+	return SystemMail{From: m.Invitations.From, Server: m.Server, Username: m.Invitations.Username, Token: m.Invitations.Token}, true
 }
 
 // Limit is one failure limit: at most Attempts failures per Window.
@@ -689,10 +711,17 @@ type rawAssistants struct {
 }
 
 type rawSystem struct {
+	From        yString         `yaml:"from"`
+	Host        yString         `yaml:"host"`
+	Port        yInt            `yaml:"port"`
+	TLS         yString         `yaml:"tls"`
+	Username    yString         `yaml:"username"`
+	Auth        yString         `yaml:"auth"`
+	Invitations *rawInvitations `yaml:"invitations"`
+}
+
+type rawInvitations struct {
 	From     yString `yaml:"from"`
-	Host     yString `yaml:"host"`
-	Port     yInt    `yaml:"port"`
-	TLS      yString `yaml:"tls"`
 	Username yString `yaml:"username"`
 	Auth     yString `yaml:"auth"`
 }
@@ -907,28 +936,57 @@ func parseWebmail(key string, v yString) (string, error) {
 
 func buildSystemMail(r *rawSystem) (SystemMail, error) {
 	const key = "systemMail"
-	if !r.From.set || r.From.val == "" {
-		return SystemMail{}, fieldErr(key+".from", 0, "required")
-	}
-	if _, err := mail.ParseAddress(r.From.val); err != nil {
-		return SystemMail{}, fieldErr(key+".from", r.From.line, "%q is not a mail address", r.From.val)
+	from, err := buildSender(key, r.From)
+	if err != nil {
+		return SystemMail{}, err
 	}
 	server, err := buildEndpoint(key, &rawEndpoint{Host: r.Host, Port: r.Port, TLS: r.TLS})
 	if err != nil {
 		return SystemMail{}, err
 	}
-	token := false
-	switch r.Auth.val {
-	case "", "password":
-	case "token":
-		if r.Username.val == "" {
-			return SystemMail{}, fieldErr(key+".username", 0, "required with auth: token")
-		}
-		token = true
-	default:
-		return SystemMail{}, fieldErr(key+".auth", r.Auth.line, "%q must be password or token", r.Auth.val)
+	token, err := buildSenderAuth(key, r.Username, r.Auth)
+	if err != nil {
+		return SystemMail{}, err
 	}
-	return SystemMail{From: r.From.val, Server: server, Username: r.Username.val, Token: token}, nil
+	mailbox := SystemMail{From: from, Server: server, Username: r.Username.val, Token: token}
+	if inv := r.Invitations; inv != nil {
+		const key = "systemMail.invitations"
+		if mailbox.Invitations.From, err = buildSender(key, inv.From); err != nil {
+			return SystemMail{}, err
+		}
+		if mailbox.Invitations.Token, err = buildSenderAuth(key, inv.Username, inv.Auth); err != nil {
+			return SystemMail{}, err
+		}
+		mailbox.Invitations.Username = inv.Username.val
+	}
+	return mailbox, nil
+}
+
+// buildSender reads a sender's From address, under key.
+func buildSender(key string, from yString) (string, error) {
+	if !from.set || from.val == "" {
+		return "", fieldErr(key+".from", 0, "required")
+	}
+	if _, err := mail.ParseAddress(from.val); err != nil {
+		return "", fieldErr(key+".from", from.line, "%q is not a mail address", from.val)
+	}
+	return from.val, nil
+}
+
+// buildSenderAuth reads how a sender signs in, under key: whether its secret
+// is an API key sent as a token, which needs a username.
+func buildSenderAuth(key string, username, auth yString) (bool, error) {
+	switch auth.val {
+	case "", "password":
+		return false, nil
+	case "token":
+		if username.val == "" {
+			return false, fieldErr(key+".username", 0, "required with auth: token")
+		}
+		return true, nil
+	default:
+		return false, fieldErr(key+".auth", auth.line, "%q must be password or token", auth.val)
+	}
 }
 
 func buildManage(key string, r *rawManage) (*Manage, error) {

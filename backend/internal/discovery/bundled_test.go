@@ -230,3 +230,76 @@ func TestKeepBundledFreshStops(t *testing.T) {
 		t.Errorf("read %d times, want only the first Refresh", list.readCount())
 	}
 }
+
+// Until a reading succeeds the bundled server's domains aren't known: an
+// empty list then means "not read", never "serves none".
+func TestBundledKnown(t *testing.T) {
+	list := &domainList{}
+	list.set(errors.New("mox down"))
+	r := New(mustConfig(t, bundledServers), WithDNS(publicDNS()), WithFetcher(&fakeFetcher{}), WithProber(newFakeProber()),
+		WithLogger(discardLog), WithBundledDomains(list.list))
+	if r.BundledKnown() {
+		t.Error("known before any reading")
+	}
+	if err := r.Refresh(context.Background()); err == nil {
+		t.Fatal("a failed reading reported no error")
+	}
+	if r.BundledKnown() {
+		t.Error("known after a failed reading")
+	}
+	list.set(nil, "example.org")
+	if err := r.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !r.BundledKnown() {
+		t.Error("not known after a reading")
+	}
+	list.set(errors.New("mox down"))
+	if err := r.Refresh(context.Background()); err == nil || !r.BundledKnown() {
+		t.Errorf("a later failed reading: %v, known %v", err, r.BundledKnown())
+	}
+
+	// Without a bundled server there is nothing to know.
+	plain := New(mustConfig(t, ""), WithDNS(publicDNS()), WithFetcher(&fakeFetcher{}), WithProber(newFakeProber()), WithLogger(discardLog))
+	if !plain.BundledKnown() {
+		t.Error("a resolver without a bundled server isn't known")
+	}
+}
+
+// While no reading has succeeded the list is read again soon, then at the
+// regular interval once one has.
+func TestKeepBundledFreshRetriesSoon(t *testing.T) {
+	list := &domainList{}
+	list.set(errors.New("mox down"))
+	r := New(mustConfig(t, bundledServers), WithDNS(publicDNS()), WithFetcher(&fakeFetcher{}), WithProber(newFakeProber()),
+		WithLogger(discardLog), WithBundledDomains(list.list))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		r.keepBundledFresh(ctx, time.Millisecond, time.Hour)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for !ok() {
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	waitFor("no retries while the server doesn't answer", func() bool { return list.readCount() >= 3 })
+	list.set(nil, "example.org")
+	waitFor("the list was never read once the server answered", r.BundledKnown)
+	reads := list.readCount()
+	time.Sleep(50 * time.Millisecond)
+	if got := list.readCount(); got != reads {
+		t.Errorf("read %d more times after a reading succeeded, want none before the regular interval", got-reads)
+	}
+}

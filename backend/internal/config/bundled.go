@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -28,7 +29,23 @@ type Bundled struct {
 	// AdminPassword is read from AdminPasswordFile when the file is loaded
 	// (Load); empty in a configuration from Parse, which reads no files.
 	AdminPassword Secret
+	// Identity is its identity service, nil without one: mailboxes on it then
+	// keep their stored password.
+	Identity *Identity
 }
+
+// Identity is the bundled server's identity service, where Eigenpost trades a
+// mailbox's password for tokens as the client ClientID. Its secret comes from
+// the environment, never the file.
+type Identity struct {
+	// URL is the service's address, such as
+	// https://mail.example.com:1443/identity/, always ending in a slash.
+	URL      string
+	ClientID string
+}
+
+// identityClientID is what the mail server accepts as a client id.
+var identityClientID = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 
 // Secret is a value that must never reach a log: printed with any verb it
 // shows a placeholder. Convert it to a string only where it is used.
@@ -54,6 +71,12 @@ type rawBundled struct {
 	Admin             yString      `yaml:"admin"`
 	AdminPasswordFile yString      `yaml:"adminPasswordFile"`
 	Calendars         yString      `yaml:"calendars"`
+	Identity          *rawIdentity `yaml:"identity"`
+}
+
+type rawIdentity struct {
+	URL      yString `yaml:"url"`
+	ClientID yString `yaml:"clientId"`
 }
 
 // buildBundled requires every key once the block is there: a server Eigenpost can
@@ -96,7 +119,38 @@ func buildBundled(r *rawBundled) (*Bundled, error) {
 			return nil, err
 		}
 	}
-	return &Bundled{IMAP: imap, SMTP: smtp, Sieve: sieve, AdminURL: admin, AdminPasswordFile: file, CalendarsURL: calendars}, nil
+	identity, err := buildIdentity(r.Identity)
+	if err != nil {
+		return nil, err
+	}
+	return &Bundled{IMAP: imap, SMTP: smtp, Sieve: sieve, AdminURL: admin, AdminPasswordFile: file, CalendarsURL: calendars, Identity: identity}, nil
+}
+
+// buildIdentity checks the identity service's address as the administration
+// interface's is checked, and the client id as the mail server takes it.
+func buildIdentity(r *rawIdentity) (*Identity, error) {
+	if r == nil {
+		return nil, nil
+	}
+	address := strings.TrimSpace(r.URL.val)
+	if address == "" {
+		return nil, fieldErr("bundled.identity.url", r.URL.line, "required")
+	}
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, fieldErr("bundled.identity.url", r.URL.line, "%q must be an address like https://mail.example.com:1443/identity/", address)
+	}
+	if !strings.HasSuffix(address, "/") {
+		address += "/"
+	}
+	id := strings.TrimSpace(r.ClientID.val)
+	if id == "" {
+		return nil, fieldErr("bundled.identity.clientId", r.ClientID.line, "required")
+	}
+	if !identityClientID.MatchString(id) {
+		return nil, fieldErr("bundled.identity.clientId", r.ClientID.line, "%q must be lower-case letters, digits and dashes, at most 64", id)
+	}
+	return &Identity{URL: address, ClientID: id}, nil
 }
 
 // loadBundledPassword reads the administration password, relative to dir, so a
@@ -123,14 +177,19 @@ func (c *Config) loadBundledPassword(dir string) error {
 }
 
 // bundledHost reports whether h, already normalised, is the bundled server's
-// IMAP, SMTP or ManageSieve host: it sits on the private network, so TrustedHost must let
-// connections to it through.
+// IMAP, SMTP, ManageSieve or identity service host: it sits on the private
+// network, so TrustedHost must let connections to it through.
 func (c *Config) bundledHost(h string) bool {
 	if c.bundled == nil {
 		return false
 	}
 	if c.bundled.Sieve != nil && normalHost(c.bundled.Sieve.Host) == h {
 		return true
+	}
+	if c.bundled.Identity != nil {
+		if u, err := url.Parse(c.bundled.Identity.URL); err == nil && normalHost(u.Hostname()) == h {
+			return true
+		}
 	}
 	return normalHost(c.bundled.IMAP.Host) == h || normalHost(c.bundled.SMTP.Host) == h
 }

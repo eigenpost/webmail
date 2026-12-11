@@ -10,6 +10,7 @@ import type { MailboxFacts } from '@/sections/mailbox-state'
 import { mailboxPath } from '@/domains-state'
 import { formatCount, formatSize } from '@/format'
 import { useT } from '@/i18n'
+import { signInFailed } from '@/sign-in-result'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -17,7 +18,7 @@ const DAY = 24 * 60 * 60 * 1000
 function signInSummary(signIns: readonly AdminSignIn[], now: number): { last: string | null; failed: number } {
   const last = signIns.find((signIn) => signIn.result === 'ok')?.at ?? null
   const failed = signIns
-    .filter((signIn) => signIn.result !== 'ok' && now - Date.parse(signIn.at) <= DAY)
+    .filter((signIn) => signInFailed(signIn.result) && now - Date.parse(signIn.at) <= DAY)
     .reduce((sum, signIn) => sum + Math.max(signIn.count, 1), 0)
   return { last, failed }
 }

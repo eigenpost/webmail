@@ -30,8 +30,19 @@ The servers are found from the address ([server-config.md](server-config.md#serv
 **200 OK**, a second factor is needed: no cookie yet; complete with `POST /api/v1/auth/login/2fa`.
 
 ```json
-{"status": "two_factor_required", "pendingLoginToken": "..."}
+{"status": "two_factor_required", "pendingLoginToken": "...", "factors": ["totp", "passkey", "email", "recovery"], "passkey": null, "emailHint": "a***@example.org"}
 ```
+
+`factors` lists what this person can use; `passkey` is the WebAuthn request options (for
+`navigator.credentials.get`) when one of them is a passkey, else `null`; `emailHint` is the masked recovery address
+when one of them is `email`, else `null`. For a mailbox on the bundled server the
+factors are the mail server's own ([Second factor on the bundled server](#second-factor-on-the-bundled-server)); for
+any other, the webmail's authenticator app and recovery codes as before (`factors` then never holds `passkey`).
+
+**200 OK**, signed in but a second factor must be set up first (the mailbox's domain requires one and it has none):
+the session cookie and token are set and the body is as signed in plus `"setupRequired": true`. Until a factor is
+added, every route except the factor routes, `GET /api/v1/auth/session` and sign-out answers
+`403 second_factor_setup_required`.
 
 **Errors**:
 
@@ -42,7 +53,10 @@ The servers are found from the address ([server-config.md](server-config.md#serv
   before the limits; not counted.
 - `403 wrong_address`, with `"signInAt": "https://mail.example.org"`: the mailbox's domain signs in at its own address
   ([Sign-in address](#test-vectors-sign-in-address)). Decided before the password is checked.
-- `502 imap_unavailable`: the server was found but didn't answer.
+- `403 no_factor_here`: the password was right, but the mailbox has only passkeys, none usable at this address (they
+  belong to another one), and no recovery codes. Better than a code screen that can't succeed.
+- `502 imap_unavailable`: the server was found but didn't answer, or the bundled server's domains haven't been read
+  yet since Eigenpost started (read again every 10 seconds until they are): a right password isn't called wrong.
 
 When an existing user signs in with a password that works on their primary account's server, Eigenpost stores it for that
 account (IMAP, and SMTP and ManageSieve where they use the same username as IMAP) and sets its `credentialStatus` to
@@ -51,13 +65,30 @@ account (IMAP, and SMTP and ManageSieve where they use the same username as IMAP
 ### Second factor
 
 `POST /api/v1/auth/login/2fa` with `{"pendingLoginToken": "...", "code": "123456"}`. The code is an authenticator code
-or a recovery code.
+or a recovery code. With a passkey: `{"pendingLoginToken": "...", "passkey": <the PublicKeyCredential as JSON>}`.
+With an emailed code: first `POST /api/v1/auth/login/2fa/email` with `{"pendingLoginToken": "..."}` → `204` (a
+6-digit code went to the recovery address, valid 10 minutes, a new one replacing the last; `429 too_many_attempts`
+with `Retry-After` past 1 a minute or 5 an hour), then this route with `{"pendingLoginToken", "code", "method":
+"email"}`.
 
 **200 OK**: sets the session cookie; same body as a signed-in login.
 
 **Errors**: `401 invalid_credentials` for an invalid or expired `pendingLoginToken` or a wrong code (one generic answer
 for both); `429 too_many_attempts` with `Retry-After` when the two-factor limit is reached, which also cancels the
 pending sign-in (sign in again after the wait).
+
+### Sign in with a passkey
+
+For mailboxes on the bundled server, without the password:
+
+- `POST /api/v1/auth/login/passkey/options`, no credentials → `200 {"options": {…}, "passkeyToken": "..."}`
+  (WebAuthn request options, discoverable credentials; the token lasts 5 minutes, once).
+- `POST /api/v1/auth/login/passkey` with `{"passkeyToken": "...", "passkey": <PublicKeyCredential JSON>}` → as a
+  signed-in login. `401 invalid_credentials` for an unknown, refused or expired one; `429 too_many_attempts`.
+  `404 not_supported` when the bundled server offers no passkeys (`passkeys` false) or the page's origin isn't one
+  of the identity client's `Origins`.
+- The sign-in options carry `"passkeys": true` when the bundled server offers them.
+- The relying party is the host the page was served from; it must be one of the identity client's `Origins`.
 
 ### Session
 
@@ -90,6 +121,20 @@ at most 100.
 
 `POST /api/v1/auth/sessions/end-others` → **200** `{"ended": 2}`: every other session of this user is signed out;
 this one stays.
+
+### Signed in now
+
+`GET /api/v1/auth/sessions` → `[{id, device, lastAddress, lastActiveAt, createdAt, current}]`, the person's live
+sessions, the current one first, then by `lastActiveAt` newest first.
+
+- `id` is an opaque string, neither the session token nor its hash; it stays the same for the session's life.
+- `device` as in sign-ins (`""` when unknown); `lastAddress` the client's address at the last request;
+  `lastActiveAt` the last request, kept to the minute (written at most once a minute per session).
+- `DELETE /api/v1/auth/sessions/{id}` → **204**: that session can't renew its access, so it is signed out within
+  the access token's life (10 minutes at most), as with "sign out everywhere else".
+  `400 invalid_request` for the current one (sign out instead); `404 not_found` for an unknown or ended id, or
+  another person's.
+- Mail apps signed in with app passwords are listed by the app-password routes, not here.
 
 ### Sign-in options
 
@@ -227,9 +272,11 @@ mailbox in without a `Host` check.
 }
 ```
 
-- `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password, or the provider withdrew
-  its grant).
-- `signIn` is `password`, `google` or `microsoft`. `features` is `{"filters": bool, "autoReply": bool, "reason"?:
+- `credentialStatus` is `ok` or `needs_update` (the mail server refused the stored password, the provider withdrew
+  its grant, or the mail server's identity service ended the account's session).
+- `signIn` is `password`, `eigenpost`, `google` or `microsoft`. `eigenpost` is a mailbox on the bundled mail
+  server signed in with tokens ([server-config.md](server-config.md#the-bundled-mail-server)): Eigenpost holds no
+  password for it, and it answers every route as a `password` account does. `features` is `{"filters": bool, "autoReply": bool, "reason"?:
   "server"}`. Accounts on a bundled mail server whose `bundled` block names no `sieve`
   ([server-config.md](server-config.md#the-bundled-mail-server)) answer `{"filters": false, "autoReply": false,
   "reason": "server"}` (shown disabled as "Not available on this server"); with `sieve` they answer like any
@@ -298,7 +345,8 @@ with the servers found as at sign-in (under the add-account lists), or the full 
 
 ### Remove an account
 
-`DELETE /api/v1/accounts/{accountID}`. **204 No Content**.
+`DELETE /api/v1/accounts/{accountID}`. **204 No Content**. For an `eigenpost` account, its session at the identity
+service is ended too.
 
 **Errors**: `400 primary_account_immutable` for the primary account; `404 not_found`.
 
@@ -311,6 +359,11 @@ request, each checked live against the stored host, port and username. **204 No 
 `404 not_found`.
 
 ### A mail password changed elsewhere
+
+For an `eigenpost` account the same happens when the identity service refuses its refresh token (the session was
+ended, or the password changed elsewhere): `credentialStatus` becomes `needs_update`, requests answer
+`409 reauth_required`, and signing in again or the route below trades the password for new tokens. Drafts and
+everything else the account holds stay.
 
 When the mail server refuses an account's stored password (a refused login, not a network or server error), the
 account's `credentialStatus` becomes `needs_update` at once. A later successful login with the stored password (the
@@ -325,6 +378,8 @@ route below.
 
 `PUT /api/v1/accounts/{accountID}/password` with `{"password": "…"}`. Tries an IMAP login with the account's stored
 servers and username and the new password, then stores it as signing in does. The password is never logged or echoed.
+For an `eigenpost` account it trades the password for new tokens at the identity service instead (`502
+imap_unavailable` when that service can't be reached).
 
 | Case | Answer |
 |---|---|
@@ -340,10 +395,15 @@ servers and username and the new password, then stores it as signing in does. Th
 Changing the password, the recovery address or the second factor needs a fresh `grant`: proof, a few minutes old, that
 the person at the keyboard is the account's owner, so a stolen session alone can't take the account over.
 
-`action` is one of `change_password`, `change_recovery`, `two_factor_on`, `two_factor_manage`.
+`action` is one of `change_password`, `change_recovery`, `two_factor_on`, `two_factor_manage`, `app_password`.
 
-- `GET /api/v1/auth/verify?action=...` → `200 {"methods": ["password", "email", "authenticator"], "recoveryAddress": "a***@example.org" | null}`.
-  Only the methods this person can use for this action: `two_factor_manage` offers `authenticator` alone.
+- `GET /api/v1/auth/verify?action=...` → `200 {"methods": ["password", "email", "authenticator", "passkey"], "recoveryAddress": "a***@example.org" | null}`.
+  Only the methods this person can use for this action: `two_factor_manage` offers `authenticator` and `passkey`
+  alone. For a mailbox whose factors the bundled server keeps, `authenticator` (an authenticator or recovery code)
+  and `passkey` are checked by the mail server.
+- `POST /api/v1/auth/verify/passkey` with `{"action": "..."}` → `200 {"options": {…}}` (WebAuthn request options);
+  the assertion then goes to `POST /api/v1/auth/verify` as `{"action", "method": "passkey", "secret": "<the
+  PublicKeyCredential as JSON>"}`. `409 no_passkey` without one.
 - `POST /api/v1/auth/verify/email` → `204`: a 6-digit code went to the confirmed recovery address, valid 10 minutes; a
   new one replaces it. `409 no_recovery_address`; `404 unsupported` when the server can't send mail.
 - `POST /api/v1/auth/verify` with `{"action": "...", "method": "...", "secret": "..."}` → `200 {"grant": "..."}`, valid
@@ -365,12 +425,78 @@ last change made through Eigenpost.
 `POST /api/v1/auth/password` with `{"grant": "...", "newPassword": "..."}`, for the primary mailbox. The mail server
 makes the change ([server-config.md](server-config.md#system-mail-and-the-mail-server-adapter)).
 
-- `204`: changed. The person's other sessions end; this one continues.
+- `204`: changed. The person's other sessions end; this one continues. For an `eigenpost` mailbox the change is made
+  as the bundled server's administrator, so no stored password is needed, and the mail server ends the mailbox's
+  other token sessions; Eigenpost's own account gets new tokens.
 - `422 password_needed`: verified without the password while the copy Eigenpost keeps is out of date; verify with the
-  password.
+  password. Never for an `eigenpost` mailbox.
+- On the bundled server every app password of the mailbox is removed with the change.
 - `422 password_rejected`: the server refused the new password; `message` is its reason.
 - `404 unsupported`: this mailbox's server doesn't support it.
 - `403 verification_required`.
+
+## App passwords
+
+For phones and desktop mail apps, which can't sign in with Eigenpost: one password per device, shown once, limited to
+mail, calendar or both, removable on its own. Only for `eigenpost` mailboxes (the bundled server, signed in with
+tokens); for any other account `GET` answers `appPasswords: false` and the others `409 not_supported`.
+
+- `GET /api/v1/accounts/{accountID}/app-passwords` → `200 {"appPasswords": true, "items": [{id, name, scope,
+  createdAt, lastUsedAt, lastAddress}]}`, oldest first. `id` a string; `scope` `mail` | `calendar` | `both`;
+  `lastUsedAt` `null` until first used, updated at most once a minute; `lastAddress` `""` until then.
+- `POST /api/v1/accounts/{accountID}/app-passwords` with `{"grant", "name", "scope"}` → `201 {…item, "password":
+  "epap_…", "settings": {imap: {host, port, tls}, smtp: {host, port, tls}, caldav: {url} | null, username}}`: the
+  value appears here only, never again and never logged; `settings` is what to type into the device: the mail host
+  with the bundled server's public listeners, `imap` port 993 and `smtp` 465, `tls: true` meaning TLS from the start
+  (never the private link Eigenpost itself uses); `caldav` the address phones reach, `null` when the server has no
+  calendars. `name` 1–64 characters, unique per mailbox (`409 exists`); `400
+  invalid_request` (field `name` or `scope`). Needs a `grant` for `app_password` (`403 verification_required`).
+- `DELETE /api/v1/accounts/{accountID}/app-passwords/{id}` → `204`; `404 not_found` for an unknown one.
+- A password change or reset removes them all. The mail server needing the person to sign in again answers
+  `409 reauth_required` here too; the identity service unreachable, `502 imap_unavailable`.
+
+### Add a device
+
+For an iPhone, iPad or Mac, the app password comes inside a configuration profile the mail server builds and
+signs: mail and, when the scope includes it and the server has calendars, calendar, with the domain's own mail
+host, ports, TLS, address and the new app password. The person installs it and types nothing.
+
+- `POST /api/v1/accounts/{accountID}/app-passwords/apple-link` with `{"grant", "name", "scope", "description"?}` (as creating an app
+  password: same checks, same errors, and the same kind of app password is made) → `201 {…item, "url":
+  "https://mail.example.com/device-setup/<token>", "expiresAt": "…", "signed": true}`. No `password` and no
+  `settings`: the value is only in the profile. `signed` is false when the mail server has no certificate for the
+  domain's mail host; the profile then installs as Unverified. `url` is on the webmail's own origin.
+  A profile made but whose link can't be stored: its app password is removed again, the grant stays
+  unused, `500 internal`.
+- `GET /device-setup/{token}`, no sign-in: `200`, `Content-Type: application/x-apple-aspen-config`,
+  `Content-Disposition: attachment; filename="<domain>.mobileconfig"` (the mailbox address's domain), `Cache-Control: no-store`, the profile as
+  the mail server signed it. It opens until 10 minutes after the link was made, and at most 2 minutes after its
+  first download. A token that is unknown, altered or closed: `404` with the same plain page as an expired calendar
+  setup link.
+- The token is 32 random bytes; only its SHA-256 is stored, with the profile sealed, until the link closes.
+- **Unused:** 10 minutes after the link was made, its app password is removed when it was never used
+  (`lastUsedAt` still `null`), whether or not the profile was downloaded. A used one stays like any other.
+  The check runs every minute; a link whose check keeps failing is given up a day after it closed, its app
+  password left in the list.
+- Android has no profiles: the app makes an ordinary app password (`POST …/app-passwords`) and shows it once with
+  Copy; the calendar keeps the DAVx5 link ([calendar.md](calendar.md#phone-setup)).
+
+#### Mail server: `app-passwords/profile`
+
+`POST <identity url>app-passwords/profile`, authenticated like `app-passwords/create` (client credentials and
+`access_token`), form fields `name`, `scope`, optional `fullName` and `description` (what the device calls the account, else its address) → `201 {id, name, scope, created, lastUsed,
+lastAddress, "profile": "<base64>", "signed": true|false}`, with the same errors as create. It makes the app
+password and returns the profile holding it:
+
+- **Mail** (scope `mail` or `both`): IMAP and submission at the account domain's client settings host (as
+  `mox config dnsrecords` and autoconfig give it), the ports and TLS of the public listener, user name the
+  account's address, the app password for both directions.
+- **Calendar** (scope `calendar` or `both`, and a listener serves CalDAV over HTTPS): the same host, port 443, the
+  account's principal, the same user name and password.
+- **Signed** as CMS SignedData (DER) over the plist, with the certificate and key the public listener serves for
+  that host, and the chain. No certificate for the host: the plist itself, `signed: false`.
+- Identifiers and UUIDs come from the account and the app password's id, so each device's profile is its own and
+  removing one in Settings → Profiles leaves the others.
 
 ## Two-factor authentication
 
@@ -392,6 +518,41 @@ the sign-in limit for the password); `502 imap_unavailable` when the mail server
 | `POST /api/v1/auth/2fa/disable` | proof | `204`; not checked when two-factor is already off |
 | `POST /api/v1/auth/2fa/recovery-codes/regenerate` | proof | `200 {"recoveryCodes": [...]}`, replacing the old ones; `404 not_found` when two-factor is off |
 
+### Second factor on the bundled server
+
+A mailbox on the bundled server (signed in with tokens) keeps its factors at the mail server, so they also protect
+it outside Eigenpost: authenticator apps and passkeys, several of each, and recovery codes. The routes above
+(`/auth/2fa/…`) then answer `409 managed_by_server`.
+
+- `GET /api/v1/auth/factors` → `200 {"factors": [{id, type, name, createdAt, lastUsedAt}], "recoveryCodesLeft": 8,
+  "required": true}`; `type` `totp` | `passkey` | `email` (its `name` is the masked address); `required`: the domain requires a factor. `404 not_supported` for
+  a mailbox elsewhere.
+- `POST /api/v1/auth/factors/totp` with `{"grant"}` → `200 {"enrollToken", "secret", "provisioningUri"}`; then
+  `POST /api/v1/auth/factors/totp/finish` with `{"enrollToken", "code", "name"}` → `201 {"factor": {…},
+  "recoveryCodes": [...] | null}` (ten codes when the person has none left: an authenticator app comes with them, as
+  people expect); `422 invalid_code`.
+- `POST /api/v1/auth/factors/passkey` with `{"grant"}` → `200 {"enrollToken", "options"}` (for
+  `navigator.credentials.create`); then `POST /api/v1/auth/factors/passkey/finish` with `{"enrollToken",
+  "credential", "name"}` → `201 {"factor": {…}, "recoveryCodes": null}`: a passkey makes no codes; `422
+  invalid_credential`.
+- `POST /api/v1/auth/factors/email` with `{"grant", "address"?}` → `200 {"enrollToken", "address": "a***@example.org"}`: a code
+  went to the confirmed recovery address, or, for a person without one, to `address` (`422 invalid_address` when it
+  is missing, malformed or one of the person's own mailboxes); finishing then also makes `address` the confirmed
+  recovery address, the code proving it as the confirmation link would. Then `POST /api/v1/auth/factors/email/finish` with `{"enrollToken",
+  "code"}` → `201 {"factor": {…}, "recoveryCodes": null}`; `422 invalid_code`; `409 no_recovery_address`; `409
+  exists` when the person has it already. One per person.
+- `DELETE /api/v1/auth/factors/{id}` with `{"grant"}` → `204`; `409 last_factor` when the domain requires one.
+- `POST /api/v1/auth/factors/recovery-codes` with `{"grant"}` → `200 {"recoveryCodes": [...]}`: ten new ones,
+  replacing any left; also how a person with only passkeys gets codes. Someone who loses their only passkey and has
+  no codes is let back in by an administrator's reset.
+- `grant`: action `two_factor_manage`, or `two_factor_on` while the person has no factor. While setup is required
+  (just signed in with the password) no grant is asked.
+- `name` 1–64 characters. `enrollToken` lasts 10 minutes.
+- The webmail's own authenticator and recovery codes move to the mail server at the person's first sign-in on this
+  version, unchanged (the same app and codes keep working), and are then deleted here.
+- The mail server mails the mailbox itself about a sign-in from a new device, a factor added or removed, a new app
+  password and a changed password.
+
 ## Recovery address
 
 An address outside the person's own mailboxes, for codes and password resets. It is confirmed by a link sent to it.
@@ -401,6 +562,8 @@ Both values are masked in answers, so a stolen session can't read them.
   `address` is confirmed; `pending` waits for its link. `404 unsupported` when Eigenpost can't send mail.
 - `PUT /api/v1/auth/recovery-address` with `{"grant": "...", "address": "bob@example.net"}` → `204`: a confirmation
   link went to the new address. `422 invalid_address` when it is empty, malformed or one of the person's own mailboxes.
+  On the bundled server, confirming the new address removes the email factor (add it again for the new one); `409
+  last_factor` up front when it is the person's only factor and the domain requires one.
 - `POST /api/v1/auth/recovery-address/confirm` with `{"token": "..."}`, no credentials needed → `204`, or
   `410 link_invalid`.
 
@@ -420,12 +583,17 @@ and the human check answer otherwise: 3 an hour per address and 20 an hour per c
 `POST /api/v1/auth/password/reset` with `{"token": "...", "newPassword": "...", "code": "123456"}`, `code` only when the
 first attempt asked for it.
 
-- `204`: done. All the person's sessions end; they sign in normally.
-- `422 two_factor_required`: ask for a code. The link stays valid.
+- `204`: done. All the person's sessions end; they sign in normally. On the bundled mail server the new password is
+  set as its administrator, with no stored password involved, every token session of the mailbox ends, and anyone
+  else holding that mailbox in Eigenpost is signed out of it.
+- `422 two_factor_required`: ask for a code. The link stays valid. The code is an authenticator or recovery code,
+  never an emailed one: the link came to that same inbox.
+- `409 reset_needs_administrator`: on the bundled server, no factor of the person's can be proven with a code (only
+  the email code, or passkeys and no recovery codes left); an administrator resets it.
 - `422 invalid_code` or `422 password_rejected`. The link stays valid.
 - `410 link_invalid`: expired, used, superseded or unknown, all alike.
-- `409 reset_unavailable`: the stored password is out of date, or the configured credential has administrator power.
-  The person must ask their provider.
+- `409 reset_unavailable`: on a server other than the bundled one, the stored password is out of date, or the
+  configured credential has administrator power. The person must ask their provider.
 
 ## Set-password links
 

@@ -8,7 +8,7 @@ Eigenpost answers in layers; the first works on its own, the others are worth th
 | [Sign-in limits](#sign-in-limits) | Guessing one address, or from one client | Built in, on by default |
 | [Human check](#human-check) | Scripted guessing at the sign-in page, from any address | A free Cloudflare widget |
 | [Bans at the firewall](#bans-at-the-firewall) | Slow guessing at the mail ports and the webmail | fail2ban or CrowdSec |
-| Two-factor sign-in | A guessed or stolen password alone | Each person, in Settings |
+| [Second factors](accounts.md#second-factors-and-app-passwords) | A guessed or stolen password alone | Each person, in Settings; on the bundled mail server a domain can require it |
 
 ## Sign-in limits
 

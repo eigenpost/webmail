@@ -66,12 +66,14 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 	operatorSettings := settings.NewStore(cfg, keyring)
 	// The invitation is sent in the invited person's brand, read once the database is open.
 	brands := brand.NewStore(cfg)
-	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, brands.BrandForPerson, operatorSettings), bundled.authOptions(resolver)...)...)
+	domainSenders := bundled.domainSender()
+	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, append(accountAccessOptions(cfg, dialFor, logger, brands.BrandForPerson, operatorSettings, domainSenders), bundled.authOptions(resolver)...)...)
 	if !ok {
 		fmt.Fprintln(stderr, "could not reach the database (EIGENPOST_DATABASE_URL, EIGENPOST_MASTER_KEY)")
 		return 1
 	}
 	defer pool.Close()
+	domainSenders.useChecks(&mailadmin.PostgresChecks{Pool: pool})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := operatorSettings.Open(ctx, &settings.PostgresRows{Pool: pool}); err != nil {

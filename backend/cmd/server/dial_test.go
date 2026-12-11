@@ -254,7 +254,7 @@ func TestUnconfiguredAccountHostResolvingToLoopbackIsRefused(t *testing.T) {
 		t.Errorf("SMTP connect error = %v, want ErrBlockedAddress", err)
 	}
 
-	sieveCfg, err := sieveConfigResolver(keyring, policy, sieveSources{})(ctx, "acct1")
+	sieveCfg, err := sieveConfigResolver(mailCredentials{keyring: keyring}, policy, sieveSources{})(ctx, "acct1")
 	if err != nil {
 		t.Fatalf("sieveConfigResolver: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestAccountConnectionsTakeTheirDialerFromThePolicy(t *testing.T) {
 	if _, err := (&smtp.Client{}).Capabilities(ctx, smtpCfg); err == nil {
 		t.Error("SMTP connect through the recording dialer succeeded")
 	}
-	sieveCfg, err := sieveConfigResolver(keyring, policy, sieveSources{})(ctx, "acct1")
+	sieveCfg, err := sieveConfigResolver(mailCredentials{keyring: keyring}, policy, sieveSources{})(ctx, "acct1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestAccountConnectionsTakeTheirDialerFromThePolicy(t *testing.T) {
 	if cfg, err := smtpConfigResolver(mailCredentials{keyring: keyring}, policy)(ctx, "acct1"); err != nil || cfg.Dial != nil {
 		t.Errorf("SMTP config for a configured host: dial set = %v, err %v", cfg.Dial != nil, err)
 	}
-	if cfg, err := sieveConfigResolver(keyring, policy, sieveSources{})(ctx, "acct1"); err != nil || cfg.Dial != nil {
+	if cfg, err := sieveConfigResolver(mailCredentials{keyring: keyring}, policy, sieveSources{})(ctx, "acct1"); err != nil || cfg.Dial != nil {
 		t.Errorf("Sieve config for a configured host: dial set = %v, err %v", cfg.Dial != nil, err)
 	}
 }

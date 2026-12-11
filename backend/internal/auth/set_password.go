@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/netip"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/eigenpost/webmail/backend/internal/config"
 	"github.com/eigenpost/webmail/backend/internal/i18n"
@@ -103,8 +102,8 @@ func (s *service) SetPasswordFromLink(ctx context.Context, req SetPassword) erro
 	if err != nil {
 		return err
 	}
-	if utf8.RuneCountInString(req.Password) < mailadmin.MoxPasswordMinLength {
-		return &mailadmin.ErrRejected{Reason: fmt.Sprintf("Use at least %d characters.", mailadmin.MoxPasswordMinLength)}
+	if err := checkBundledPassword(req.Password); err != nil {
+		return err
 	}
 	log := slog.Default().With("event", "set_password", "domain", domainOf(link.Address), "clientIP", req.ClientIP)
 	bundled := s.bundledFor(domainOf(link.Address))

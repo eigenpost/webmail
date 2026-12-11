@@ -31,6 +31,7 @@ import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { cn } from '@eigenpost/ui/lib/utils'
 import { MailboxBadges, MailboxDialogs } from '@/sections/mailbox-actions'
+import { validLocalPart } from '@/local-part'
 import { useTurnOn, type MailboxAction } from '@/sections/mailbox-state'
 import {
   AdminListSkeleton,
@@ -52,11 +53,6 @@ import { formatDay } from '@/format'
 import { useT } from '@/i18n'
 
 // A dot-atom local part: the characters an address may carry unquoted, dots only between them.
-const LOCAL_PART = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/
-
-function validLocalPart(name: string): boolean {
-  return name.length <= 64 && LOCAL_PART.test(name)
-}
 
 type Show = 'all' | 'active' | 'off' | 'invited'
 const SHOWS: readonly Show[] = ['all', 'active', 'off', 'invited']
@@ -555,7 +551,7 @@ function AddMailboxDialog({
             <p className="text-sm text-muted-foreground">{t('admin.system.meaning')}</p>
           ) : invitation ? (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${id}-invite`}>{t('admin.invitations.currentEmail')}</Label>
+              <Label htmlFor={`${id}-invite`}>{t('admin.invitations.sendTo')}</Label>
               <Input
                 id={`${id}-invite`}
                 type="email"

@@ -25,6 +25,7 @@
   "notices.errors.two_factor_required": "kod gerekli",
   "notices.errors.uid_validity_changed": "klasör değişti; yeniden yükleyin",
   "notices.errors.verification_required": "Devam etmek için yeniden doğrulayın.",
+  "notices.errors.no_factor_here": "Geçiş anahtarınız bu adreste kullanılamaz.",
   "notices.errors.wrong_address": "Bu posta kutusunda kendi adresiyle oturum açılır.",
   "notices.errors.schedule_busy": "Şu anda gönderiliyor",
   "notices.errors.filter_action_unavailable": "Bu posta sunucusu tarafından sunulmuyor",

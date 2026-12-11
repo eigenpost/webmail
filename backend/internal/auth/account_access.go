@@ -109,15 +109,29 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 	if err != nil {
 		return fmt.Errorf("auth: change password: %w", err)
 	}
-	if change.Current, err = s.currentPassword(ctx, user, account, verified); err != nil {
-		return err
-	}
-	err = admin.ChangePassword(ctx, account.IMAPUsername, change.Current, change.New)
-	if errors.Is(err, mailadmin.ErrWrongPassword) {
-		return ErrInvalidCredentials
-	}
-	if err != nil {
-		return err
+	// A mailbox signing in with tokens has no stored password to change it
+	// with: after the verification, the bundled server sets the new one as
+	// its administrator.
+	bundled, asAdministrator := admin.(bundledPasswords)
+	asAdministrator = asAdministrator && (s.identityFor(account) || account.SignsInWithTokens())
+	if asAdministrator {
+		if err := checkBundledPassword(change.New); err != nil {
+			return err
+		}
+		if err := bundled.SetMailboxPassword(ctx, account.IMAPUsername, change.New); err != nil {
+			return err
+		}
+	} else {
+		if change.Current, err = s.currentPassword(ctx, user, account, verified); err != nil {
+			return err
+		}
+		err = admin.ChangePassword(ctx, account.IMAPUsername, change.Current, change.New)
+		if errors.Is(err, mailadmin.ErrWrongPassword) {
+			return ErrInvalidCredentials
+		}
+		if err != nil {
+			return err
+		}
 	}
 
 	// The password has changed, so finish even if the person has gone. A failure
@@ -127,7 +141,13 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 	// If this fails the stored copy is out of date, which the mail connection
 	// finds out and asks the person to sign in again, as after any change made
 	// elsewhere.
-	if err := s.storeChangedPassword(ctx, account, change); err != nil {
+	if asAdministrator {
+		// The mail server ended the mailbox's sessions, this account's too:
+		// it signs in again with the new password.
+		if err := s.signInAgain(ctx, userID, account, change.New); err != nil {
+			log.ErrorContext(ctx, "auth: password changed, but signing the account in again failed", "error", err)
+		}
+	} else if err := s.storeChangedPassword(ctx, account, change); err != nil {
 		log.ErrorContext(ctx, "auth: password changed, but saving it failed", "error", err)
 	}
 	s.verifications.use(change.Grant)

@@ -10,10 +10,13 @@ administrator_required` otherwise). Without a `bundled` block, the mail routes a
 | Method and path | Body / answer |
 |---|---|
 | `GET domains` | `[{domain, ready, checkedAt, mailboxes, disabled, catchAll, signInAt}]`; never checks DNS; `signInAt` is the domain's own webmail address in force, `""` when its people sign in anywhere ([access.md](access.md#each-domains-own-lists)) |
-| `POST domains` | `{domain}` → 201 with the domain object and `routedElsewhere`; creates `postmaster@` |
+| `POST domains` | `{domain}` → 201 with the domain object and `routedElsewhere`; creates `postmaster@`, `abuse@` and `noreply@` (below) |
 | `DELETE domains/{domain}` | 409 `domain_not_empty` while it has mailboxes |
 | `GET domains/{domain}/records` | `{records: [string]}`; no check |
 | `GET domains/{domain}/checks` | `{ready, checkedAt, checks: [{area, ok, errors[], warnings[], instructions[]}]}`; `POST` checks afresh |
+| `GET domains/{domain}/system-addresses` | `[{kind: "postmaster"\|"abuse"\|"noreply", address, state: "ready"\|"missing"\|"in_use", deliverTo[], problem: ""\|"no_key"\|"refused"\|"dns"}]` |
+| `PUT domains/{domain}/system-addresses/{kind}` | `{deliverTo[]}` for `postmaster` or `abuse` → 200 with the list; `409 exists` when a mailbox has the address |
+| `POST system-addresses` | makes every domain's missing ones → `{failed: [domain]}`; `409 no_mailbox_here` when the administrator's own mailbox is elsewhere |
 | `GET mailboxes?domain=` | `[{address, addresses[], disabled}]` |
 | `POST mailboxes` | `{address, password}` → 201, `{address, invite: email}` → 201 with the invitation, or `{address, system: true}` → 201, a system mailbox with no password. A new mailbox keeps no copies of refused mail until its owner turns them on |
 | `POST mailboxes/{address}/password` | `{password}` → 204 |
@@ -47,6 +50,14 @@ Answers in detail:
   object, with `invite` → `201` with the invitation (as `POST /api/v1/admin/invitations` answers);
   `POST mailboxes/{address}/addresses` → `201` with the mailbox; `POST aliases` and `PUT aliases/{address}` →
   `200`/`201` with the alias. Every `DELETE` → `204`.
+- A domain's system addresses are `postmaster` and `abuse`, which deliver to the mailboxes in `deliverTo` (at
+  first the administrator's who added the domain), and `noreply`, a system mailbox that mail Eigenpost sends
+  about the domain's mailboxes comes from: invitations, password links, codes and security notices. `missing`
+  is one not there yet; `in_use` is one an ordinary mailbox has, left as it is. `problem` is why `noreply`
+  couldn't send last, since the server started: that mail went out from the System emails sender instead, as
+  it does for a domain without one; `dns` is a domain whose last check
+  found SPF, DKIM or DMARC wrong, or that was never checked. None of them is in `GET mailboxes`, `GET aliases` or the counts, and
+  removing the domain removes them. DMARC and TLS reports keep their own addresses.
 - `GET mailboxes?domain=` lists mailboxes whose own address is in that domain; `addresses` are only the extra
   ones.
 - Brands are named designs given to web addresses (`hosts`), mail domains (`domains`) and people (`users`,
@@ -84,8 +95,8 @@ Answers in detail:
   take `directoryId` (the app's Directory (tenant) ID, from its Overview page), used for the test only and not
   stored; without it they answer `400 invalid_request`, `field: "directoryId"`.
 - `GET domains`: `ready` is true when mox's required checks (`reverse_dns`, `mx`, `tls`, `spf`, `dkim`,
-  `dmarc`) have no errors. `ready` and `checkedAt` are the last result, `null` when never checked; the answer
-  never waits on DNS. A domain whose result is missing or over 5 minutes old is checked in the background (at
+  `dmarc`) have no errors; a DMARC record whose reports go to another address than mox's isn't one. `ready`
+  and `checkedAt` are the last result, `null` when never checked; the answer never waits on DNS. A domain whose result is missing or over 5 minutes old is checked in the background (at
   most 4 at once, one per domain). `mailboxes` counts every mailbox with any address in the domain (what
   blocks removing it), so it can exceed the domain's own list. `catchAll` is the mailbox taking mail for
   unknown addresses, or `null`.
@@ -117,6 +128,8 @@ Times are RFC 3339 UTC strings. Every change is written to the activity log (bel
 
 | Method and path | Body / answer |
 |---|---|
+| `GET domains/{domain}/second-factor` | `{required: bool}` |
+| `PUT domains/{domain}/second-factor` | `{required: bool}` → 204. Required: mailboxes sign in with a second factor, and mail apps with app passwords only. New domains start required. Activity `domain.second_factor` |
 | `PUT domains/{domain}/catch-all` | `{mailbox: address \| null}` → 204. The mailbox must exist (`400 invalid_request`, `field: "mailbox"`). |
 | `POST domains/{domain}/disabled` | `{disabled: bool, confirm?: domain}` → 204. Turning off needs `confirm` equal to the domain (`400 confirm_mismatch`). A domain that's off refuses mail in and out. |
 | `GET domains/{domain}/client-settings` | `{imap: {host, port, security}, smtp: {host, port, security}}`, `security` one of `tls`, `starttls` |
@@ -134,6 +147,10 @@ Times are RFC 3339 UTC strings. Every change is written to the activity log (bel
 | `GET mailboxes/{address}/send-keys` | `[{id, name, createdAt, lastUsedAt}]`, oldest first; `id` a string |
 | `POST mailboxes/{address}/send-keys` | `{name}` → 201 `{id, name, createdAt, lastUsedAt: null, key}` |
 | `DELETE mailboxes/{address}/send-keys/{id}` | → 204 |
+| `GET mailboxes/{address}/app-passwords` | `[{id, name, scope, createdAt, lastUsedAt, lastAddress}]`, oldest first |
+| `DELETE mailboxes/{address}/app-passwords/{id}` | → 204; activity `mailbox.appPassword.remove` |
+| `GET mailboxes/{address}/factors` | `[{id, type, name, createdAt, lastUsedAt}]` (names only) |
+| `POST mailboxes/{address}/factors/reset` | `{confirm: address}` → 204: removes every factor and recovery code, signs the mailbox out everywhere and removes its app passwords; `400 confirm_mismatch`; activity `mailbox.factors.reset` |
 
 - Sizes in bytes. `storageLimit` `0` is none; `sendLimit` is messages per day, `newRecipientLimit` first-time
   recipients per day, `0` none. `name` is `""` when unset (read-only here).
@@ -154,7 +171,9 @@ Times are RFC 3339 UTC strings. Every change is written to the activity log (bel
   a system mailbox; keys are kept when it is turned off. `404 not_found` for an unknown key.
 - `system` and send keys need the Eigenpost build of mox; another mail server answers `409 not_supported` on the
   four routes (`PUT …/system` and the three send-key routes) and to `POST mailboxes` with `system: true`, and
-  leaves `system` `false`. A mailbox made with `POST mailboxes` answers with its `system`. `system: true` with a
+  leaves `system` `false`. The two app-password routes likewise answer `409 not_supported` on another server; an
+  administrator lists and removes a mailbox's app passwords but never creates one (only the person does,
+  [accounts.md](accounts.md#app-passwords)). A mailbox made with `POST mailboxes` answers with its `system`. `system: true` with a
   `password` or `invite` is `400 invalid_request` (field `system`). Its activity is `mailbox.add` and
   `mailbox.system.on`.
 
@@ -245,6 +264,8 @@ are `null` when not applicable. Overview never waits on DNS: domain items come f
 | `PUT users/{id}/administrator` | `{administrator: bool}` → 204; `409 last_administrator` when it would leave none |
 | `POST users/{id}/2fa/disable` | as today |
 | `POST users/{id}/sign-out` | → 204, ends every session of that person; on oneself, this session too |
+| `GET users/{id}/sessions` | `[{id, device, lastAddress, lastActiveAt, createdAt, current}]` as in [accounts.md](accounts.md#signed-in-now); `current` marks the administrator's own |
+| `DELETE users/{id}/sessions/{sid}` | → 204, ends that session; `404 not_found` for an unknown or ended one; the administrator's own current session: `400 invalid_request` |
 
 ## Activity
 
@@ -252,14 +273,14 @@ are `null` when not applicable. Overview never waits on DNS: domain items come f
 first, 100 a page. `id` is a string; `next` is the `before` value for the next page (an opaque string), or
 `null`. Kept 90 days.
 
-`action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`, `domain.report_addresses`,
+`action` is one of: `domain.add`, `domain.remove`, `domain.disable`, `domain.enable`, `domain.catch_all`, `domain.report_addresses`, `domain.system_address`, `domain.system_addresses`,
 `mailbox.add`, `mailbox.invite`, `mailbox.password`, `mailbox.disable`, `mailbox.enable`, `mailbox.remove`,
 `mailbox.limits`, `mailbox.setPasswordLink`, `mailbox.system.on`, `mailbox.system.off`, `mailbox.sendKey.add`,
-`mailbox.sendKey.remove`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
+`mailbox.sendKey.remove`, `mailbox.appPassword.remove`, `mailbox.factors.reset`, `domain.second_factor`, `address.add`, `address.remove`, `alias.add`, `alias.update`, `alias.remove`,
 `brand.create`, `brand.set`, `brand.assign`, `brand.remove`, `auth.handoff` (target: the host signed in at), `provider.set`, `provider.remove`, `queue.retry`, `queue.hold`,
 `queue.release`, `queue.remove`, `hold_rule.add`, `hold_rule.remove`, `suppressed.remove` (target: the mailbox),
 `dkim.rotate`, `dkim.remove`, `user.grant_admin`, `user.revoke_admin`, `user.disable_2fa`,
-`user.sign_out`, `invitation.add`, `invitation.resend`, `invitation.remove`, `settings.<key>` (the
+`user.sign_out`, `user.end_session` (target: the person's address), `invitation.add`, `invitation.resend`, `invitation.remove`, `settings.<key>` (the
 settings key, as `settings.signIn`), `settings.systemMail.test` (a test of the sender, sent or not), `keys.rotate`, `setup.finish`, `import.start`, `import.stop` ([moving-in.md](moving-in.md)). `target` is the address,
 domain, provider, queue id or person's address. Never a password, secret or message content.
 

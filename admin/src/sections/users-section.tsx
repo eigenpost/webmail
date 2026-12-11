@@ -1,8 +1,8 @@
 /**
  * The admin app's Users page: everyone with an Eigenpost sign-in, whether they administer and whether
  * two-factor is on, filterable by role. An administrator makes or stops someone being one (never the
- * last), turns off a person's two-factor when they are locked out, or signs them out everywhere; each
- * asks first. Signing oneself out everywhere ends this session too. A domain filter, all by default,
+ * last), turns off a person's two-factor when they are locked out, sees where they are signed in and
+ * signs out one session or all of them; each asks first. Signing oneself out everywhere ends this session too. A domain filter, all by default,
  * keeps only users with an address at it.
  */
 import { useState } from 'react'
@@ -20,6 +20,7 @@ import { useAdminLoad } from '@/use-admin'
 import { domainOf } from '@/patterns'
 import { formatDay } from '@/format'
 import { useT, type TranslationKey } from '@/i18n'
+import { UserSessionsDialog } from '@/sections/user-sessions-dialog'
 
 const COLUMNS = '@3xl:grid-cols-[minmax(0,2fr)_9rem_7rem_8rem_2.25rem]'
 
@@ -62,6 +63,7 @@ export function UsersSection() {
   const [search, setSearch] = useState(() => params.get('q') ?? '')
   const { data, error, reload } = useAdminLoad(listUsers)
   const [pending, setPending] = useState<Pending | null>(null)
+  const [sessionsOf, setSessionsOf] = useState<AdminUser | null>(null)
 
   const inDomain = (data ?? []).filter((user) => domain === null || user.address.toLowerCase().endsWith(`@${domain}`))
   const rows = inDomain.filter(
@@ -155,7 +157,7 @@ export function UsersSection() {
               heads={[t('admin.address'), t('admin.users.role'), t('admin.users.twoFactor'), t('admin.users.joined'), <span key="actions" className="sr-only">{t('admin.actions')}</span>]}
             >
               {page.map((user) => (
-                <UserRow key={user.id} user={user} self={user.id === selfId} onAct={(what) => setPending({ user, action: what })} />
+                <UserRow key={user.id} user={user} self={user.id === selfId} onAct={(what) => setPending({ user, action: what })} onSessions={() => setSessionsOf(user)} />
               ))}
             </DataTable>
           )}
@@ -172,11 +174,19 @@ export function UsersSection() {
         onConfirm={confirm}
         onClose={() => setPending(null)}
       />
+      <UserSessionsDialog
+        user={sessionsOf}
+        onClose={() => setSessionsOf(null)}
+        onSignOutEverywhere={(user) => {
+          setSessionsOf(null)
+          setPending({ user, action: 'signOut' })
+        }}
+      />
     </Page>
   )
 }
 
-function UserRow({ user, self, onAct }: { user: AdminUser; self: boolean; onAct: (action: Action) => void }) {
+function UserRow({ user, self, onAct, onSessions }: { user: AdminUser; self: boolean; onAct: (action: Action) => void; onSessions: () => void }) {
   const t = useT()
   return (
     <DataRow columns={COLUMNS}>
@@ -222,6 +232,7 @@ function UserRow({ user, self, onAct }: { user: AdminUser; self: boolean; onAct:
             <UnavailableItem reason={t('admin.users.twoFactorOff')}>{t('admin.users.disable2fa')}</UnavailableItem>
           )}
           <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={onSessions}>{t('admin.users.showSessions')}</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onClick={() => onAct('signOut')}>
             {t('admin.users.signOut')}
           </DropdownMenuItem>

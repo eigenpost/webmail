@@ -70,11 +70,12 @@ func (s *service) RedeemHandoff(ctx context.Context, token string, clientIP neti
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: handoff: issue session: %w", err)
 	}
+	user.SecondFactorSetup = s.secondFactorSetup(ctx, user)
 	accessToken, expiresAt, err := s.mintAccessToken(user)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: handoff: mint access token: %w", err)
 	}
-	return LoginResult{Session: session, AccessToken: accessToken, AccessTokenExpiresAt: expiresAt}, nil
+	return LoginResult{Session: session, AccessToken: accessToken, AccessTokenExpiresAt: expiresAt, SetupRequired: user.SecondFactorSetup}, nil
 }
 
 // useHandoff uses the link and returns whom it signs in, after the checks a
@@ -114,7 +115,7 @@ func (s *service) useHandoff(ctx context.Context, token string) (User, error) {
 		slog.Default().InfoContext(ctx, "auth: handoff refused: two-factor was turned on since the link was made", "userID", user.ID)
 		return User{}, ErrLinkInvalid
 	}
-	user.TwoFactorEnabled = twoFactor
+	user.TwoFactorEnabled = twoFactor || s.serverHasFactor(ctx, user)
 	return user, nil
 }
 

@@ -59,6 +59,14 @@ type SieveConfig struct {
 	// AuthzID, when set, goes as SASL PLAIN's authorization identity: a
 	// master user (Username) signing in as another mailbox.
 	AuthzID string
+	// Token, when set, gives an access token for Username, and the
+	// connection signs in with XOAUTH2 instead of PLAIN; Secret and AuthzID
+	// are unused. It is called for every connection, so it should hand out
+	// a cached token while one is valid. An error that is an
+	// *ErrReauthRequired marks the sign-in as withdrawn; any other, other
+	// than the context's, means the token couldn't be had just now
+	// (*ErrUnavailable). Tokens are never logged.
+	Token func(ctx context.Context) (string, error)
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
 	// host the operator's configuration doesn't name. TLS

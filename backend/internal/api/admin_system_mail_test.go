@@ -399,3 +399,52 @@ func TestSystemMailTest_Limited(t *testing.T) {
 		t.Errorf("delivered %d", n)
 	}
 }
+
+// which picks the sender tried: the invitation sender with its own address,
+// login and stored password, on the system sender's server; the system
+// sender when left out.
+func TestSystemMailTest_Which(t *testing.T) {
+	t.Parallel()
+	f := newMailTestFixture(t, "webmail: \"https://mail.example.com\"\n")
+	sink := startMailSink(t, nil)
+	f.dialTo = sink.addr
+	stored := strings.Replace(fullSender, `"s3cret"`, `"system-pw","invitations":{"address":"Invitations <invites@example.com>","username":"bob@example.com","password":"s3cret"}`, 1)
+	if _, err := f.store.Put(context.Background(), "systemMail", []byte(stored), adminID); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, out, _ := f.post(`{"which":"invitations"}`); status != http.StatusNoContent {
+		t.Fatalf("invitations = %d %v", status, out)
+	}
+	signIns, from, _, _, n := sink.got()
+	if n != 1 || from != "invites@example.com" || strings.Join(signIns, ",") != "bob@example.com:s3cret" {
+		t.Fatalf("delivered %d from %q, sign-ins %v", n, from, signIns)
+	}
+	if last := f.tried[len(f.tried)-1]; last.Mailbox.Server.Host != "smtp.example.com" || last.Mailbox.Server.Port != 587 {
+		t.Errorf("tried %+v", last)
+	}
+	// Left out, the system sender, whose stored password the sink refuses.
+	for _, body := range []string{`{}`, `{"which":"system"}`} {
+		if status, out, _ := f.post(body); status != http.StatusUnprocessableEntity || out["stage"] != "auth" {
+			t.Fatalf("%s = %d %v", body, status, out)
+		}
+		if last := f.tried[len(f.tried)-1]; last.Mailbox.From != "Mail <no-reply@example.com>" || last.Secret != "system-pw" {
+			t.Errorf("%s tried %+v", body, last)
+		}
+	}
+
+	tried := len(f.tried)
+	for _, tc := range []struct{ body, field string }{
+		{`{"which":"both"}`, "which"},
+		{`{"which":"invitations","invitations":{"address":""}}`, "invitations.address"},
+		{`{"which":"invitations","invitations":{"address":"not an address"}}`, "invitations.address"},
+	} {
+		status, out, _ := f.post(tc.body)
+		if status != http.StatusBadRequest || out["error"] != "invalid_request" || out["field"] != tc.field {
+			t.Errorf("%s = %d %v, want 400 %s", tc.body, status, out, tc.field)
+		}
+	}
+	if len(f.tried) != tried {
+		t.Errorf("an invalid body was tried: %v", f.tried[tried:])
+	}
+}

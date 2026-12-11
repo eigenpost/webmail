@@ -149,6 +149,11 @@ A held password is one of a mail account in Eigenpost whose login is the address
 working; it goes only to that mailbox. Every new password is random and given to one mailbox. Passwords never
 appear in an answer, a log or the activity log.
 
+On a bundled server with app passwords, the copy then signs in to the mailbox with an app password named
+"Eigenpost import" (mail only), made for the run through the admin API and removed when it ends, however it ends;
+one left by a run that stopped is removed first. The mailbox's password still follows the table, but
+`password_changed` comes only from a server without app passwords. The mailbox gets the server's usual alert.
+
 ## Activity
 
 `import.start` and `import.stop` join the activity log's actions: one entry per mailbox, its address the

@@ -13,13 +13,14 @@
  * `hooks`.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ApiError, getSession, setAccessToken, setSessionRefreshHandlers } from '@eigenpost/api'
+import { ApiError, getSession, setAccessToken, setSessionRefreshHandlers, setSetupRequiredHandler } from '@eigenpost/api'
 import { clearSignedInBrand } from './brand'
 import { SessionContext, type SessionContextValue, type SessionHooks, type SessionState } from './session-state'
 
-export type { SessionContextValue, SessionHooks, SessionState, SignedInUser } from './session-state'
+export type { SessionContextValue, SessionHooks, SessionState, SignedInUser, TwoFactorChallengeOptions } from './session-state'
 
-export function SessionProvider({ children, hooks }: { children: ReactNode; hooks?: SessionHooks }) {
+/** `setupScreen`: what protected pages show while a second factor must be set up (see `ProtectedRoute`). */
+export function SessionProvider({ children, hooks, setupScreen }: { children: ReactNode; hooks?: SessionHooks; setupScreen?: ReactNode }) {
   const [session, setSession] = useState<SessionState>({ status: 'loading' })
   // Bumped by an `unreachable` session's `retry` to run the bootstrap again.
   const [bootstrapAttempt, setBootstrapAttempt] = useState(0)
@@ -69,6 +70,16 @@ export function SessionProvider({ children, hooks }: { children: ReactNode; hook
       setSessionRefreshHandlers(null)
     }
   }, [endSession])
+
+  // Any request refused for a missing second factor sends the person to set one up.
+  useEffect(() => {
+    setSetupRequiredHandler(() => {
+      setSession((prev) => (prev.status === 'authenticated' && prev.setupRequired !== true ? { ...prev, setupRequired: true } : prev))
+    })
+    return () => {
+      setSetupRequiredHandler(null)
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -147,12 +158,16 @@ export function SessionProvider({ children, hooks }: { children: ReactNode; hook
   const value = useMemo<SessionContextValue>(
     () => ({
       session,
-      setAuthenticated: (userId, isAdministrator, twoFactorEnabled) => {
+      setAuthenticated: (userId, isAdministrator, twoFactorEnabled, setupRequired) => {
         hooksRef.current?.onSignedIn?.({ userId, isAdministrator, twoFactorEnabled })
-        setSession({ status: 'authenticated', userId, isAdministrator, twoFactorEnabled })
+        setSession(
+          setupRequired === true
+            ? { status: 'authenticated', userId, isAdministrator, twoFactorEnabled, setupRequired: true }
+            : { status: 'authenticated', userId, isAdministrator, twoFactorEnabled },
+        )
       },
-      setTwoFactorPending: (pendingLoginToken) => {
-        setSession({ status: 'two-factor-pending', pendingLoginToken })
+      setTwoFactorPending: (pendingLoginToken, challenge) => {
+        setSession({ status: 'two-factor-pending', pendingLoginToken, factors: challenge?.factors, passkey: challenge?.passkey, emailHint: challenge?.emailHint })
       },
       setUnauthenticated: () => {
         setAccessToken(null)
@@ -161,8 +176,9 @@ export function SessionProvider({ children, hooks }: { children: ReactNode; hook
       setTwoFactorEnabled: (enabled) => {
         setSession((prev) => (prev.status === 'authenticated' ? { ...prev, twoFactorEnabled: enabled } : prev))
       },
+      setupScreen,
     }),
-    [session, endSession, hooksRef],
+    [session, endSession, hooksRef, setupScreen],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

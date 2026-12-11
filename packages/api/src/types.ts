@@ -312,6 +312,11 @@ export type ApiErrorCode =
   | 'needs_bundled_server'
   // Auth and account routes
   | 'invalid_credentials'
+  | 'invalid_credential'
+  | 'second_factor_setup_required'
+  | 'managed_by_server'
+  | 'last_factor'
+  | 'no_passkey'
   | 'invalid_account'
   | 'invalid_code'
   | 'invalid_password'
@@ -320,10 +325,12 @@ export type ApiErrorCode =
   | 'link_invalid'
   | 'two_factor_required'
   | 'reset_unavailable'
+  | 'reset_needs_administrator'
   | 'invalid_address'
   | 'address_taken'
   | 'domain_not_allowed'
   | 'wrong_address'
+  | 'no_factor_here'
   | 'verification_required'
   | 'password_needed'
   | 'no_recovery_address'
@@ -360,6 +367,7 @@ export type ApiErrorCode =
   | 'exists'
   | 'domain_not_empty'
   | 'last_administrator'
+  | 'no_mailbox_here'
   | 'spare_not_published'
   | 'signing_key'
   | 'confirm_mismatch'
@@ -590,8 +598,92 @@ export interface LoginRequest {
  * response shapes — a discriminated union on `status`.
  */
 export type LoginResult =
-  | { status: 'ok'; userId: string; accessToken: string; accessTokenExpiresAt: string }
-  | { status: 'two_factor_required'; pendingLoginToken: string }
+  | {
+      status: 'ok'
+      userId: string
+      accessToken: string
+      accessTokenExpiresAt: string
+      /** The mailbox's domain requires a second factor and it has none: only the factor routes answer until one is added. */
+      setupRequired?: boolean
+    }
+  | {
+      status: 'two_factor_required'
+      pendingLoginToken: string
+      /** What this person can use; absent from older answers, read as an authenticator code or a recovery code. */
+      factors?: SecondFactorKind[]
+      /** The WebAuthn request options when one of the factors is a passkey, else `null`. */
+      passkey?: PasskeyRequestOptions | null
+      /** The masked recovery address when an emailed code is offered, else `null`. */
+      emailHint?: string | null
+    }
+
+/** A way to pass the second step of sign-in. */
+export type SecondFactorKind = 'totp' | 'passkey' | 'email' | 'recovery'
+
+/** WebAuthn request options as the mail server sends them, for `navigator.credentials.get`. */
+export interface PasskeyRequestOptions {
+  publicKey: PublicKeyCredentialRequestOptionsJSON
+}
+
+/** WebAuthn creation options as the mail server sends them, for `navigator.credentials.create`. */
+export interface PasskeyCreationOptions {
+  publicKey: PublicKeyCredentialCreationOptionsJSON
+}
+
+/** A passkey's answer, the `PublicKeyCredential` as JSON, posted back as it is. */
+export type PasskeyCredential = RegistrationResponseJSON | AuthenticationResponseJSON
+
+/** `POST /api/v1/auth/login/passkey/options`: what to ask the browser for, and the token to sign in with (5 minutes, once). */
+export interface PasskeySignInStart {
+  options: PasskeyRequestOptions
+  passkeyToken: string
+}
+
+/** A factor kept by the bundled mail server. */
+export type FactorType = 'totp' | 'passkey' | 'email'
+
+/** One of a mailbox's second factors, as the person and an administrator see it. */
+export interface Factor {
+  id: string
+  type: FactorType
+  name: string
+  createdAt: string
+  /** `null` until first used. */
+  lastUsedAt: string | null
+}
+
+/** `GET /api/v1/auth/factors`. */
+export interface FactorList {
+  factors: Factor[]
+  recoveryCodesLeft: number
+  /** The mailbox's domain requires a factor. */
+  required: boolean
+}
+
+/** `POST /api/v1/auth/factors/totp`: the app's secret, to show once as a QR code and a key. */
+export interface TotpFactorStart {
+  enrollToken: string
+  secret: string
+  provisioningUri: string
+}
+
+/** `POST /api/v1/auth/factors/passkey`. */
+export interface PasskeyFactorStart {
+  enrollToken: string
+  options: PasskeyCreationOptions
+}
+
+/** `POST /api/v1/auth/factors/email`: a code went to the confirmed recovery address, shown masked. */
+export interface EmailFactorStart {
+  enrollToken: string
+  address: string
+}
+
+/** A factor just added; `recoveryCodes` only with the first one, shown once. */
+export interface AddedFactor {
+  factor: Factor
+  recoveryCodes: string[] | null
+}
 
 /** A sign-in provider the operator can set up. */
 export type SignInProvider = 'google' | 'microsoft'
@@ -622,6 +714,8 @@ export interface AuthOptions {
   addAccount: SignInProvider[]
   /** The human check's Cloudflare Turnstile site key; null when the check is off. */
   turnstile: { siteKey: string } | null
+  /** The bundled server takes passkey sign-ins, without the password. */
+  passkeys: boolean
 }
 
 /**
@@ -646,6 +740,61 @@ export interface AccountListItem {
   replySignatureId?: string | null
 }
 
+/** What an app password signs in to: IMAP, submission and ManageSieve; CalDAV; or both. */
+export type AppPasswordScope = 'mail' | 'calendar' | 'both'
+
+/** One of a mailbox's app passwords, without the password itself. */
+export interface AppPassword {
+  id: string
+  /** 1–64 characters, unique per mailbox. */
+  name: string
+  scope: AppPasswordScope
+  createdAt: string
+  /** `null` until first used; updated at most once a minute. */
+  lastUsedAt: string | null
+  /** The client address of the last use, `""` until then. */
+  lastAddress: string
+}
+
+/** `GET /api/v1/accounts/{accountID}/app-passwords`: `appPasswords` is false for a mailbox that can't have them. */
+export interface AppPasswordList {
+  appPasswords: boolean
+  items: AppPassword[]
+}
+
+/** A mail server as a device types it in: `tls` true for TLS from the start, false for STARTTLS. */
+export interface AppPasswordServer {
+  host: string
+  port: number
+  tls: boolean
+}
+
+/** What to type into the device beside the app password. */
+export interface AppPasswordSettings {
+  imap: AppPasswordServer
+  smtp: AppPasswordServer
+  /** `null` when the server has no calendars. */
+  caldav: { url: string } | null
+  username: string
+}
+
+/** `POST /api/v1/accounts/{accountID}/app-passwords`: `password` (`epap_…`) is in this answer only, never again. */
+export interface CreatedAppPassword extends AppPassword {
+  password: string
+  settings: AppPasswordSettings
+}
+
+/**
+ * `POST /api/v1/accounts/{accountID}/app-passwords/apple-link`: a new app password inside a profile for an
+ * iPhone, iPad or Mac, opened at `url` until `expiresAt`. The password itself is only in the profile.
+ */
+export interface AppleDeviceLink extends AppPassword {
+  url: string
+  expiresAt: string
+  /** False when the mail server has no certificate for the mail host: the profile installs as Unverified. */
+  signed: boolean
+}
+
 /** How strict the bundled mail server's junk filter is for one account. */
 export type JunkFilter = 'off' | 'normal' | 'strict'
 
@@ -667,6 +816,24 @@ export interface MySignIn {
   /** Browser and system ("Firefox on Linux"), `""` when unknown. */
   device: string
   /** The sign-in that started this session. */
+  current: boolean
+}
+
+/**
+ * One entry of `GET /api/v1/auth/sessions` (and the admin app's `users/{id}/sessions`): a session signed
+ * in now, the current one first, then the most recently active.
+ */
+export interface MySession {
+  /** Opaque and stable for the session's life; never the token. */
+  id: string
+  /** Browser and system ("Firefox on Linux"), `""` when unknown. */
+  device: string
+  /** The client's address at its last request. */
+  lastAddress: string
+  /** The last request, to the minute. */
+  lastActiveAt: string
+  createdAt: string
+  /** This session; in the admin app, the administrator's own. */
   current: boolean
 }
 
@@ -1010,6 +1177,12 @@ export interface AdminDomain {
   signInAt: string
 }
 
+/** `GET /api/v1/admin/domains/{domain}`: whether its mailboxes need a second factor (and mail apps an app password). */
+export interface AdminDomainSecondFactor {
+  /** `null` when the mail server doesn't say. */
+  secondFactor: 'required' | 'optional' | null
+}
+
 /** `POST /api/v1/admin/domains`: the new domain, and whether a `servers` entry still sends it elsewhere. */
 export interface AddedDomain extends AdminDomain {
   routedElsewhere: boolean
@@ -1257,6 +1430,20 @@ export interface ReportAddress {
 export interface ReportAddresses {
   dmarc: ReportAddress
   tls: ReportAddress
+}
+
+export type SystemAddressKind = 'postmaster' | 'abuse' | 'noreply'
+
+/** One of a domain's system addresses, `GET /api/v1/admin/domains/{domain}/system-addresses`. */
+export interface SystemAddress {
+  kind: SystemAddressKind
+  address: string
+  /** `in_use`: a mailbox has the address, which is left as it is. */
+  state: 'ready' | 'missing' | 'in_use'
+  /** Who its mail reaches; empty for `noreply`. */
+  deliverTo: string[]
+  /** Why `noreply` couldn't send last, `''` when it could. */
+  problem: '' | 'no_key' | 'refused' | 'dns'
 }
 
 /** One of a domain's DKIM keys, `GET /api/v1/admin/domains/{domain}/dkim`. */
@@ -1542,21 +1729,62 @@ export interface WebmailSetting {
   url: string
 }
 
-/** The sender of Eigenpost's own mail; its password is never answered. */
+/**
+ * The sender of Eigenpost's own mail (System emails); its password is never answered. `mailbox` is the
+ * bundled server's system mailbox it sends from, `""` for another mail server; `name` is the display name
+ * in `address`, `""` without one.
+ */
 export interface SystemMailSetting {
   address: string
+  name: string
+  mailbox: string
   smtp: ServerEndpoint
+  username: string
+  passwordSet: boolean
+  invitations: InvitationMailSetting
+}
+
+/**
+ * The sender of invitation mail; `address: ""` is off, and invitations then come from `systemMail`'s own
+ * address. `mailbox` is its system mailbox when `systemMail` sends from one, `""` for the same sender.
+ */
+export interface InvitationMailSetting {
+  address: string
+  mailbox: string
   username: string
   passwordSet: boolean
 }
 
-/** `PUT settings/systemMail`: `password` left out keeps the stored one. */
-export interface SystemMailUpdate {
+/** `PUT settings/systemMail` from a system mailbox: Eigenpost fills in the rest. */
+export interface SystemMailMailboxUpdate {
+  mailbox: string
+  name: string
+  /** `""` sends invitations from `mailbox`. */
+  invitations: { mailbox: string }
+}
+
+/** `PUT settings/systemMail` to another mail server: `password` and `invitations.password` left out keep the stored ones. */
+export interface SystemMailServerUpdate {
   address: string
   smtp: ServerEndpoint
   username: string
   password?: string
+  invitations: InvitationMailUpdate
 }
+
+export type SystemMailUpdate = SystemMailMailboxUpdate | SystemMailServerUpdate
+
+export interface InvitationMailUpdate {
+  address: string
+  username: string
+  password?: string
+}
+
+/** Which sender `settings/systemMail/test` tries. */
+export type SystemMailTestSender = 'system' | 'invitations'
+
+/** `POST settings/systemMail/test`: what is left out comes from the setting in force. */
+export type SystemMailTest = (SystemMailMailboxUpdate | Partial<SystemMailServerUpdate>) & { which?: SystemMailTestSender }
 
 /** Where a test of Eigenpost's sender stopped: reaching the server, TLS, signing in, or the message itself. */
 export type SystemMailTestStage = 'connect' | 'tls' | 'auth' | 'send'

@@ -58,6 +58,9 @@ type Server struct {
 	checksWaiting int
 	// webserver is the web server configuration, as mox's admin API shows it.
 	webserver json.RawMessage
+	// onAppPasswordAdd, when set, is told each app password the administrator
+	// makes, with its value.
+	onAppPasswordAdd func(accountName, value string)
 	// static is mox.conf as ConfigFiles answers it.
 	static string
 	// refusals are the user errors the next call to each function answers
@@ -65,8 +68,10 @@ type Server struct {
 	refusals map[string]string
 	// upstream makes the calls only Eigenpost's build of mox has unknown, as
 	// an upstream mox answers them.
-	upstream    bool
-	lastSendKey int64
+	upstream        bool
+	lastSendKey     int64
+	lastAppPassword int64
+	lastFactor      int64
 }
 
 type domain struct {
@@ -78,6 +83,8 @@ type domain struct {
 	// dkim are the domain's DKIM selectors, sign those it signs with.
 	dkim map[string]selector
 	sign []string
+	// secondFactor is the domain's SecondFactor: "required", "optional" or "".
+	secondFactor string
 }
 
 type alias struct {
@@ -110,6 +117,31 @@ type account struct {
 	// system refuses every sign-in; the account sends only with a send key.
 	system   bool
 	sendKeys []sendKey
+	// appPasswords are made by the person at the identity service; the
+	// administrator only lists and removes them.
+	appPasswords []AppPassword
+	// factors are the person's second factors, added at the identity service.
+	factors []Factor
+}
+
+// Factor is one of an account's second factors as mox's admin API answers it.
+type Factor struct {
+	ID       int64
+	Type     string
+	Name     string
+	Created  time.Time
+	LastUsed *time.Time
+}
+
+// AppPassword is one of an account's app passwords as mox's admin API answers
+// it, without its value.
+type AppPassword struct {
+	ID          int64
+	Name        string
+	Scope       string
+	Created     time.Time
+	LastUsed    time.Time
+	LastAddress string
 }
 
 // sendKey is one of an account's send keys. mox keeps a hash; the fake keeps
@@ -189,6 +221,102 @@ func (s *Server) SetUpstream(upstream bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.upstream = upstream
+}
+
+// AddAppPassword gives the account an app password, as the person would make
+// one at the identity service, and returns its id; 0 for an unknown account.
+func (s *Server) AddAppPassword(accountName, name, scope string, created time.Time) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.accounts[accountName]
+	if a == nil {
+		return 0
+	}
+	s.lastAppPassword++
+	a.appPasswords = append(a.appPasswords, AppPassword{ID: s.lastAppPassword, Name: name, Scope: scope, Created: created.UTC()})
+	return s.lastAppPassword
+}
+
+// AddFactor gives the account a second factor, as the person would add one at
+// the identity service, and returns its id; 0 for an unknown account.
+func (s *Server) AddFactor(accountName, typ, name string, created time.Time) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.accounts[accountName]
+	if a == nil {
+		return 0
+	}
+	s.lastFactor++
+	a.factors = append(a.factors, Factor{ID: s.lastFactor, Type: typ, Name: name, Created: created.UTC()})
+	return s.lastFactor
+}
+
+// FactorCount returns how many second factors the account has.
+func (s *Server) FactorCount(accountName string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.accounts[accountName]
+	if a == nil {
+		return 0
+	}
+	return len(a.factors)
+}
+
+// SecondFactor returns the domain's SecondFactor setting.
+func (s *Server) SecondFactor(domainName string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.domains[domainName]
+	if d == nil {
+		return ""
+	}
+	return d.secondFactor
+}
+
+func (s *Server) factorList(p params) (any, *refusal) {
+	a := s.accounts[p.str(0)]
+	if a == nil {
+		return nil, noSuchAccount()
+	}
+	out := slices.Clone(a.factors)
+	if out == nil {
+		out = []Factor{}
+	}
+	return out, nil
+}
+
+// factorsReset removes every factor, and as mox does, the app passwords.
+func (s *Server) factorsReset(p params) (any, *refusal) {
+	a := s.accounts[p.str(0)]
+	if a == nil {
+		return nil, noSuchAccount()
+	}
+	a.factors, a.appPasswords = nil, nil
+	return nil, nil
+}
+
+func (s *Server) domainSecondFactorSave(p params) (any, *refusal) {
+	d := s.domains[strings.ToLower(p.str(0))]
+	if d == nil {
+		return nil, userError("saving second factor setting: domain does not exist")
+	}
+	setting := p.str(1)
+	if setting != "required" && setting != "optional" {
+		return nil, userError("second factor must be required or optional")
+	}
+	d.secondFactor = setting
+	return nil, nil
+}
+
+// AppPasswordCount returns how many app passwords the account has.
+func (s *Server) AppPasswordCount(accountName string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.accounts[accountName]
+	if a == nil {
+		return 0
+	}
+	return len(a.appPasswords)
 }
 
 // System reports whether the account is a system mailbox.
@@ -461,10 +589,20 @@ var functions = map[string]function{
 	"SendKeyCreate":                 {2, (*Server).sendKeyCreate},
 	"SendKeys":                      {1, (*Server).sendKeyList},
 	"SendKeyRemove":                 {2, (*Server).sendKeyRemove},
+	"AppPasswords":                  {1, (*Server).appPasswordList},
+	"AppPasswordRemove":             {2, (*Server).appPasswordRemove},
+	"AppPasswordAdd":                {3, (*Server).appPasswordAdd},
+	"Factors":                       {1, (*Server).factorList},
+	"FactorsReset":                  {1, (*Server).factorsReset},
+	"DomainSecondFactorSave":        {2, (*Server).domainSecondFactorSave},
 }
 
 // forkOnly are the calls SetUpstream makes unknown.
-var forkOnly = map[string]bool{"AccountSystemSave": true, "SendKeyCreate": true, "SendKeys": true, "SendKeyRemove": true}
+var forkOnly = map[string]bool{
+	"AccountSystemSave": true, "SendKeyCreate": true, "SendKeys": true, "SendKeyRemove": true,
+	"AppPasswords": true, "AppPasswordRemove": true, "AppPasswordAdd": true,
+	"Factors": true, "FactorsReset": true, "DomainSecondFactorSave": true,
+}
 
 // noSuchAccount is how the fork's system and send key calls refuse an
 // account that isn't configured.
@@ -535,6 +673,79 @@ func (s *Server) sendKeyRemove(p params) (any, *refusal) {
 		return nil, userError("removing send key: unknown send key")
 	}
 	a.sendKeys = slices.Delete(a.sendKeys, i, i+1)
+	return nil, nil
+}
+
+// appPasswordList lists by name, as mox lists send keys.
+func (s *Server) appPasswordList(p params) (any, *refusal) {
+	a := s.accounts[p.str(0)]
+	if a == nil {
+		return nil, noSuchAccount()
+	}
+	out := slices.Clone(a.appPasswords)
+	slices.SortFunc(out, func(x, y AppPassword) int { return strings.Compare(x.Name, y.Name) })
+	return out, nil
+}
+
+// OnAppPasswordAdd has fn told each app password the administrator makes,
+// with its value, while the call is answered: a test makes a fake mail server
+// take it.
+func (s *Server) OnAppPasswordAdd(fn func(accountName, value string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onAppPasswordAdd = fn
+}
+
+// AppPasswordNames returns the names of the account's app passwords.
+func (s *Server) AppPasswordNames(accountName string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.accounts[accountName]
+	if a == nil {
+		return nil
+	}
+	names := make([]string, 0, len(a.appPasswords))
+	for _, p := range a.appPasswords {
+		names = append(names, p.Name)
+	}
+	return names
+}
+
+// appPasswordAdd makes an app password as the fork's admin API does: a name
+// unique in the account and a scope, answered with its value once.
+func (s *Server) appPasswordAdd(p params) (any, *refusal) {
+	name, scope := strings.TrimSpace(p.str(1)), p.str(2)
+	a := s.accounts[p.str(0)]
+	switch {
+	case a == nil:
+		return nil, noSuchAccount()
+	case name == "":
+		return nil, userError("app password name required")
+	case scope != "mail" && scope != "calendar" && scope != "both":
+		return nil, userError("scope must be mail, calendar or both")
+	case slices.ContainsFunc(a.appPasswords, func(k AppPassword) bool { return k.Name == name }):
+		return nil, userError("app password with this name already present")
+	}
+	s.lastAppPassword++
+	a.appPasswords = append(a.appPasswords, AppPassword{ID: s.lastAppPassword, Name: name, Scope: scope, Created: time.Now().UTC()})
+	value := "epap_" + rand.Text()
+	if s.onAppPasswordAdd != nil {
+		s.onAppPasswordAdd(p.str(0), value)
+	}
+	return map[string]any{"ID": s.lastAppPassword, "Value": value}, nil
+}
+
+func (s *Server) appPasswordRemove(p params) (any, *refusal) {
+	a := s.accounts[p.str(0)]
+	if a == nil {
+		return nil, noSuchAccount()
+	}
+	id := p.int64(1)
+	i := slices.IndexFunc(a.appPasswords, func(k AppPassword) bool { return k.ID == id })
+	if i < 0 {
+		return nil, userError("removing app password: unknown app password")
+	}
+	a.appPasswords = slices.Delete(a.appPasswords, i, i+1)
 	return nil, nil
 }
 
@@ -899,6 +1110,8 @@ func (s *Server) setPassword(p params) (any, *refusal) {
 		return nil, &refusal{"server:error", "setting password: generating password hash: bcrypt: password length exceeds 72 bytes"}
 	}
 	a.password = password
+	// A stolen password could have made them, so they go with it.
+	a.appPasswords = nil
 	return nil, nil
 }
 

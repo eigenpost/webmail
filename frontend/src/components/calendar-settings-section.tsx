@@ -7,7 +7,7 @@
  * The calendars are the ones the calendar provider already loaded; a change made here goes into
  * that list at once, so the sheet and the page draw it without asking the server again.
  */
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import {
   ChevronRightIcon,
   CopyIcon,
@@ -16,11 +16,11 @@ import {
   MoreHorizontalIcon,
   PaletteIcon,
   PencilIcon,
+  SmartphoneIcon,
   StarIcon,
   Trash2Icon,
   UploadIcon,
 } from 'lucide-react'
-import QRCode from 'qrcode'
 import { useProviderReturn } from '@/components/account-settings-section'
 import type {
   Calendar,
@@ -55,6 +55,9 @@ import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
 import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
+import { AddDeviceDialog } from '@/components/add-device'
+import { CreateAppPasswordDialog } from '@/components/app-passwords'
+import { QrCode } from '@/components/qr-code'
 import { ActionSheet } from '@/components/action-sheet'
 import { defaultCalendar } from '@/components/calendar/calendar-hooks'
 import { eventColour } from '@/components/calendar/colours'
@@ -70,6 +73,8 @@ import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
 import { ownerOf, useCalendar, type CalendarSource } from '@/context/calendar-context'
 import { usePreferences } from '@/context/preferences-context'
 import { useT } from '@/i18n'
+import { useAppPasswordList } from '@/hooks/use-app-password-list'
+import { useOpenPhoneLink } from '@/hooks/use-phone-link'
 import {
   calendarExportUrl,
   deleteCalendar,
@@ -760,17 +765,109 @@ const RENEW_BEFORE = 60_000
  * the page ask over and over. */
 const SHORTEST_RENEWAL = 10_000
 
-/** What a phone needs to sync with a mail account: the setup link as a QR code to scan, Download for
- * the device the page is on, and the address and user name to set it up by hand. */
+/** What a phone needs to sync with a mail account: Add a device where the mailbox has app passwords,
+ * else the setup link as a QR code and Download; and the address and user name to set it up by hand. */
 function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync }) {
   const t = useT()
-  const notify = useNotify()
+  // The bundled server's mailboxes give the phone an app password of its own, never the mailbox's.
+  const [appPasswordRound, setAppPasswordRound] = useState(0)
+  const appPasswords = useAppPasswordList(accountId, appPasswordRound)
+  const ownPasswords = appPasswords !== null && appPasswords !== 'failed' && appPasswords.appPasswords ? appPasswords : null
+  const [creatingAppPassword, setCreatingAppPassword] = useState(false)
+  const [addingDevice, setAddingDevice] = useState(false)
+  const reload = () => setAppPasswordRound((value) => value + 1)
+
+  let setup
+  if (appPasswords === null) {
+    setup = <Skeleton aria-busy="true" className="h-8 w-40 rounded-lg" />
+  } else if (ownPasswords !== null) {
+    setup = (
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" onClick={() => setAddingDevice(true)}>
+          <SmartphoneIcon />
+          {t('settings.devices.add')}
+        </Button>
+        <Button type="button" variant="outline" onClick={() => setCreatingAppPassword(true)}>
+          <KeyRoundIcon />
+          {t('settings.calendar.createAppPassword')}
+        </Button>
+      </div>
+    )
+  } else {
+    setup = <PhoneLinkSetup accountId={accountId} />
+  }
+
+  return (
+    <div className="flex flex-col gap-3 pt-2">
+      <span className="text-sm font-medium">{t('settings.calendar.phone')}</span>
+      {setup}
+      {ownPasswords !== null && (
+        <>
+          <AddDeviceDialog
+            open={addingDevice}
+            onOpenChange={(next) => {
+              setAddingDevice(next)
+              if (!next) reload()
+            }}
+            accountId={accountId}
+            address={sync.username}
+            scope="calendar"
+            taken={ownPasswords.items.map((item) => item.name)}
+            onCreated={reload}
+          />
+          <CreateAppPasswordDialog
+            open={creatingAppPassword}
+            onOpenChange={setCreatingAppPassword}
+            accountId={accountId}
+            scope="calendar"
+            taken={ownPasswords.items.map((item) => item.name)}
+            onCreated={reload}
+          />
+        </>
+      )}
+      <Collapsible>
+        <CollapsibleTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-ms-2 text-muted-foreground [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
+            />
+          }
+        >
+          <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
+          {t('settings.calendar.setUpManually')}
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex flex-col gap-2 pt-2">
+          <CopyRow label={t('settings.calendar.address')} copyLabel={t('settings.shared.copyAddress')} value={sync.url} />
+          <CopyRow label={t('settings.calendar.username')} copyLabel={t('settings.calendar.copyUsername')} value={sync.username} />
+          <div className="flex min-h-9 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+            <span className="text-sm text-muted-foreground sm:w-24 sm:shrink-0">{t('settings.calendar.password')}</span>
+            <span className="text-sm text-muted-foreground">
+              {ownPasswords !== null ? t('settings.calendar.appPassword') : t('settings.calendar.mailPassword')}
+            </span>
+          </div>
+          <ol className="flex list-decimal flex-col gap-1 ps-5 pt-2 text-sm">
+            <li>{t('settings.calendar.phoneStepApple')}</li>
+            <li>{t('settings.calendar.phoneStepAndroid')}</li>
+            <li>{t('settings.calendar.phoneStepEnter')}</li>
+          </ol>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  )
+}
+
+/** The setup link as a QR code to scan, renewed before it lapses, and Download for the device the page is on. */
+function PhoneLinkSetup({ accountId }: { accountId: string }) {
+  const t = useT()
   const captionId = useId()
   const [link, setLink] = useState<CalendarPhoneLink | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   // Bumped to ask for a link again: before the one shown lapses, or on Try again.
   const [round, setRound] = useState(0)
-  const [downloading, setDownloading] = useState(false)
+  const download = useOpenPhoneLink(accountId)
 
   useEffect(() => {
     let live = true
@@ -801,20 +898,6 @@ function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync 
     setRound((value) => value + 1)
   }
 
-  // A fresh link each time, so one that lapsed while the page stood open never fails. The server
-  // answers each device with what it installs, so the browser just goes there.
-  async function download() {
-    setDownloading(true)
-    try {
-      const fresh = await requestPhoneLink(accountId)
-      window.location.assign(fresh.url)
-    } catch (err) {
-      notify({ tone: 'danger', text: calendarErrorMessage(err) })
-    } finally {
-      setDownloading(false)
-    }
-  }
-
   let code
   if (failure !== null) {
     code = (
@@ -832,72 +915,18 @@ function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync 
   }
 
   return (
-    <div className="flex flex-col gap-3 pt-2">
-      <span className="text-sm font-medium">{t('settings.calendar.phone')}</span>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-        {code}
-        <div className="flex flex-col items-start gap-3">
-          <p id={captionId} className="text-sm text-muted-foreground">
-            {t('settings.calendar.phoneScan')}
-          </p>
-          <Button type="button" variant="outline" disabled={downloading} onClick={() => void download()}>
-            <DownloadIcon />
-            {t('settings.calendar.phoneDownload')}
-          </Button>
-        </div>
+    <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+      {code}
+      <div className="flex flex-col items-start gap-3">
+        <p id={captionId} className="text-sm text-muted-foreground">
+          {t('settings.calendar.phoneScan')}
+        </p>
+        <Button type="button" variant="outline" disabled={download.opening} onClick={() => void download.open()}>
+          <DownloadIcon />
+          {t('settings.calendar.phoneDownload')}
+        </Button>
       </div>
-      <Collapsible>
-        <CollapsibleTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="-ms-2 text-muted-foreground [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
-            />
-          }
-        >
-          <ChevronRightIcon className="transition-transform duration-(--motion-fast) ease-motion rtl:-scale-x-100" />
-          {t('settings.calendar.setUpManually')}
-        </CollapsibleTrigger>
-        <CollapsibleContent className="flex flex-col gap-2 pt-2">
-          <CopyRow label={t('settings.calendar.address')} copyLabel={t('settings.shared.copyAddress')} value={sync.url} />
-          <CopyRow label={t('settings.calendar.username')} copyLabel={t('settings.calendar.copyUsername')} value={sync.username} />
-          <div className="flex min-h-9 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
-            <span className="text-sm text-muted-foreground sm:w-24 sm:shrink-0">{t('settings.calendar.password')}</span>
-            <span className="text-sm text-muted-foreground">{t('settings.calendar.mailPassword')}</span>
-          </div>
-          <ol className="flex list-decimal flex-col gap-1 ps-5 pt-2 text-sm">
-            <li>{t('settings.calendar.phoneStepApple')}</li>
-            <li>{t('settings.calendar.phoneStepAndroid')}</li>
-            <li>{t('settings.calendar.phoneStepEnter')}</li>
-          </ol>
-        </CollapsibleContent>
-      </Collapsible>
     </div>
-  )
-}
-
-const QUIET = 2
-
-/** A QR code drawn in the text colour on the page's own background, so it scans in both themes. */
-function QrCode({ text, labelledBy }: { text: string; labelledBy: string }) {
-  const code = useMemo(() => {
-    const { size, data } = QRCode.create(text).modules
-    let path = ''
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        if (data[y * size + x]) path += `M${x} ${y}h1v1h-1z`
-      }
-    }
-    return { path, size }
-  }, [text])
-  // Two modules of quiet zone around it, which scanners need to find the code.
-  const view = `-${QUIET} -${QUIET} ${code.size + 2 * QUIET} ${code.size + 2 * QUIET}`
-  return (
-    <svg role="img" aria-labelledby={labelledBy} viewBox={view} shapeRendering="crispEdges" className="size-40 shrink-0">
-      <path d={code.path} fill="currentColor" />
-    </svg>
   )
 }
 

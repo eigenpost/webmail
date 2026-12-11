@@ -9,6 +9,7 @@ import (
 	"github.com/eigenpost/webmail/backend/internal/api"
 	"github.com/eigenpost/webmail/backend/internal/auth"
 	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/identity"
 	"github.com/eigenpost/webmail/backend/internal/imap"
 	"github.com/eigenpost/webmail/backend/internal/provider"
 	"github.com/eigenpost/webmail/backend/internal/secrets"
@@ -23,7 +24,48 @@ import (
 type mailCredentials struct {
 	keyring *secrets.Keyring
 	tokens  *provider.Tokens
+	// identity gives the access tokens of mailboxes on the bundled server,
+	// whose IMAP host is bundledIMAPHost; nil when they keep their password.
+	identity        *identity.Tokens
+	bundledIMAPHost string
 }
+
+// signsInWithTokens reports whether account signs in with tokens from the
+// bundled server's identity service: an eigenpost account, or a password
+// account on the bundled server once the service is set up, whose stored
+// password the first token request trades and deletes.
+func (c mailCredentials) signsInWithTokens(account auth.MailAccount) bool {
+	if account.SignsInWithTokens() {
+		return true
+	}
+	return c.identity != nil && !account.IsProvider() && c.bundledIMAPHost != "" && sameMailHost(account.IMAPHost, c.bundledIMAPHost)
+}
+
+// errIdentityOff answers an account that signs in with tokens while the
+// identity service isn't set up: it holds no password, so it must sign in
+// again, which stores one.
+var errIdentityOff = errors.New("the account signs in with tokens, but the bundled server's identity service isn't set up")
+
+// identityToken is account's access token source at the identity service,
+// with a refused sign-in as reauth, which marks the account as needing to
+// sign in again as a refused password does.
+func (c mailCredentials) identityToken(account auth.MailAccount, reauth func(error) error) func(ctx context.Context) (string, error) {
+	if c.identity == nil {
+		return func(context.Context) (string, error) { return "", reauth(errIdentityOff) }
+	}
+	source := c.identity.Source(account.OwnerUserID, account.ID)
+	return func(ctx context.Context) (string, error) {
+		token, err := source(ctx)
+		if errors.Is(err, identity.ErrInvalidGrant) {
+			return "", reauth(err)
+		}
+		return token, err
+	}
+}
+
+func imapReauth(err error) error  { return &imap.ErrReauthRequired{Err: err} }
+func smtpReauth(err error) error  { return &smtp.ErrReauthRequired{Err: err} }
+func sieveReauth(err error) error { return &sieve.ErrReauthRequired{Err: err} }
 
 // imapToken is account's access token source for IMAP: a grant the
 // provider refused is a refused sign-in, so the account is marked as
@@ -77,6 +119,10 @@ func imapSessionConfig(creds mailCredentials, dialFor auth.DialPolicy, account a
 		cfg.Token = token
 		return cfg, nil
 	}
+	if creds.signsInWithTokens(account) {
+		cfg.Token = creds.identityToken(account, imapReauth)
+		return cfg, nil
+	}
 	secret, err := creds.keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
 	if err != nil {
 		return imap.SessionConfig{}, err
@@ -118,7 +164,7 @@ func smtpConfigResolver(creds mailCredentials, dialFor auth.DialPolicy) api.Smtp
 // decrypted, or for a provider account its access token source;
 // config.ErrSMTPNotConfigured when it has none.
 func smtpConfigFor(creds mailCredentials, dialFor auth.DialPolicy, account auth.MailAccount) (smtp.SMTPConfig, error) {
-	if account.SMTPHost == nil || account.SMTPUsername == nil || (account.SMTPSecretEncrypted == nil && !account.IsProvider()) {
+	if account.SMTPHost == nil || account.SMTPUsername == nil || (account.SMTPSecretEncrypted == nil && !account.IsProvider() && !creds.signsInWithTokens(account)) {
 		return smtp.SMTPConfig{}, fmt.Errorf("account %q: %w", account.ID, config.ErrSMTPNotConfigured)
 	}
 	tlsMode := account.IMAPTLSMode
@@ -143,6 +189,10 @@ func smtpConfigFor(creds mailCredentials, dialFor auth.DialPolicy, account auth.
 			return smtp.SMTPConfig{}, err
 		}
 		cfg.Token = token
+		return cfg, nil
+	}
+	if creds.signsInWithTokens(account) {
+		cfg.Token = creds.identityToken(account, smtpReauth)
 		return cfg, nil
 	}
 	secret, err := creds.keyring.Open(account.SMTPSecretEncrypted, auth.SMTPSecretColumn.AD(account.ID))
@@ -193,7 +243,8 @@ func (src sieveSources) address(ctx context.Context, account auth.MailAccount) (
 // now (src.finder, at most once an hour per account). With none,
 // config.ErrSieveNotConfigured (404 sieve_not_configured). The configured
 // and found servers log in with the IMAP username and password.
-func sieveConfigResolver(keyring *secrets.Keyring, dialFor auth.DialPolicy, src sieveSources) api.SieveConfigResolver {
+func sieveConfigResolver(creds mailCredentials, dialFor auth.DialPolicy, src sieveSources) api.SieveConfigResolver {
+	keyring := creds.keyring
 	return func(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
 		account, ok := requestAccount(ctx, accountID)
 		if !ok {
@@ -210,20 +261,30 @@ func sieveConfigResolver(keyring *secrets.Keyring, dialFor auth.DialPolicy, src 
 			if src.bundledSieve == nil {
 				return sieve.SieveConfig{}, config.ErrSieveNotConfigured
 			}
-			secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
-			if err != nil {
-				return sieve.SieveConfig{}, err
-			}
 			e := src.bundledSieve
-			return sieve.SieveConfig{
+			cfg := sieve.SieveConfig{
 				AccountID: account.ID,
 				Host:      e.Host,
 				Port:      e.Port,
 				TLSMode:   imap.TLSMode(e.TLS),
 				Username:  account.IMAPUsername,
-				Secret:    string(secret),
 				Dial:      dialFor(e.Host),
-			}, nil
+			}
+			if creds.signsInWithTokens(account) {
+				cfg.Token = creds.identityToken(account, sieveReauth)
+				return cfg, nil
+			}
+			secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
+			if err != nil {
+				return sieve.SieveConfig{}, err
+			}
+			cfg.Secret = string(secret)
+			return cfg, nil
+		}
+		// A token account away from the bundled server (its settings
+		// changed) has no password for any other ManageSieve server.
+		if account.SignsInWithTokens() {
+			return sieve.SieveConfig{}, config.ErrSieveNotConfigured
 		}
 		address := ""
 		if src.operator != nil || (src.finder != nil && !auth.HasSieve(account)) {

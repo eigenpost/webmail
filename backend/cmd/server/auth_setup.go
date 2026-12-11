@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/eigenpost/webmail/backend/internal/auth"
+	"github.com/eigenpost/webmail/backend/internal/identity"
 	"github.com/eigenpost/webmail/backend/internal/provider"
 	"github.com/eigenpost/webmail/backend/internal/secrets"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -84,6 +85,9 @@ type connectionCloser struct {
 	// grants, when set, drops a provider account's access token likewise, so
 	// a new grant is read at the next sign-in.
 	grants *provider.Tokens
+	// identity, when set, drops a bundled mailbox's access token likewise,
+	// so a new session or password is read at the next sign-in.
+	identity *identity.Tokens
 }
 
 func (c *connectionCloser) CloseAccount(ctx context.Context, accountID string) error {
@@ -93,6 +97,9 @@ func (c *connectionCloser) CloseAccount(ctx context.Context, accountID string) e
 	}
 	if c.grants != nil {
 		c.grants.Forget(accountID)
+	}
+	if c.identity != nil {
+		c.identity.Forget(accountID)
 	}
 	return err
 }

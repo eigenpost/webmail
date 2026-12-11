@@ -59,6 +59,26 @@ func WithInvitations(key string, find InvitationFinder) ServiceOption {
 	}
 }
 
+// InvitationMailer is a SystemMailer that may have a sender of its own for
+// invitations, which go to people outside and so can come from an address
+// other than the one account mail comes from.
+type InvitationMailer interface {
+	// SendInvitationMail sends an invitation from the invitation sender when
+	// there is one, else as SendSystemMail does. A failure is returned as it
+	// is, never retried from the other sender.
+	SendInvitationMail(ctx context.Context, to string, msg SystemMessage) error
+}
+
+// sendInvitationMail sends an invitation through the invitation sender when
+// the mailer has one. Only the invitation itself: the inviter's "accepted"
+// mail is account mail.
+func (s *service) sendInvitationMail(ctx context.Context, to string, msg SystemMessage) error {
+	if m, ok := s.mailer.(InvitationMailer); ok {
+		return m.SendInvitationMail(ctx, to, msg)
+	}
+	return s.mailer.SendSystemMail(ctx, to, msg)
+}
+
 // invitationTarget is where an invitation creates its mailbox: the bundled
 // server, which Eigenpost administers itself, or an operator's adapter, used with
 // the invitations key.
@@ -230,7 +250,7 @@ func (s *service) sendInvitation(ctx context.Context, adminID, address, recovery
 	}
 	msg := invitationMessage(s.invitationLanguage(ctx, adminID, address), address, s.link(address, "/invite", token))
 	msg.Account = address
-	if err := s.mailer.SendSystemMail(ctx, recoveryAddress, msg); err != nil {
+	if err := s.sendInvitationMail(ctx, recoveryAddress, msg); err != nil {
 		return AccountLink{}, err
 	}
 	return link, nil

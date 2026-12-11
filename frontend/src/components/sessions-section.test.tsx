@@ -1,27 +1,30 @@
-/** Settings → Security → Sign-ins. */
+/** Settings → Security → Signed in: "Sign out everywhere else", moved here from the sign-ins history. */
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
-import type { MySignIn } from '@eigenpost/api/types'
-import { SignInsSection } from '@/components/sign-ins-section'
-import { endOtherSessions, listMySignIns } from '@/lib/api'
+import type { MySession } from '@eigenpost/api/types'
+import { SessionsSection } from '@/components/sessions-section'
+import { endOtherSessions, listMySessions } from '@/lib/api'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
-  return { ...actual, listMySignIns: vi.fn(), endOtherSessions: vi.fn() }
+  return { ...actual, listMySessions: vi.fn(), endOtherSessions: vi.fn(), endSession: vi.fn() }
 })
 
 function render(ui: ReactElement) {
   return rtlRender(ui, { wrapper: NotifyProvider })
 }
 
-function signIn(overrides: Partial<MySignIn> = {}): MySignIn {
+let nextID = 0
+function session(overrides: Partial<MySession> = {}): MySession {
+  nextID += 1
   return {
-    at: '2026-11-30T09:00:00Z',
-    result: 'ok',
-    clientAddress: '192.0.2.10',
+    id: `s${nextID}`,
     device: 'Firefox on Linux',
+    lastAddress: '192.0.2.10',
+    lastActiveAt: '2026-11-30T09:00:00Z',
+    createdAt: '2026-11-29T09:00:00Z',
     current: false,
     ...overrides,
   }
@@ -32,36 +35,14 @@ function endButton() {
 }
 
 beforeEach(() => {
-  vi.mocked(listMySignIns).mockReset()
+  vi.mocked(listMySessions).mockReset()
   vi.mocked(endOtherSessions).mockReset()
 })
 
-describe('SignInsSection', () => {
-  it('lists sign-ins, marks this device and shows failures as badges', async () => {
-    vi.mocked(listMySignIns).mockResolvedValue([
-      signIn({ current: true, device: 'Firefox on Linux' }),
-      signIn({ result: 'wrong_password', device: 'Chrome on Windows', clientAddress: '198.51.100.7' }),
-      signIn({ result: 'two_factor_failed', device: '' }),
-    ])
-    render(<SignInsSection />)
-
-    const rows = await screen.findAllByRole('listitem')
-    expect(rows).toHaveLength(3)
-    expect(within(rows[0]).getByText('Firefox on Linux')).toBeInTheDocument()
-    expect(within(rows[0]).getByText('This device')).toBeInTheDocument()
-    expect(within(rows[1]).getByText('Wrong password')).toBeInTheDocument()
-    expect(within(rows[1]).getByText('198.51.100.7')).toBeInTheDocument()
-    expect(within(rows[1]).queryByText('This device')).not.toBeInTheDocument()
-    expect(within(rows[2]).getByText('Unknown device')).toBeInTheDocument()
-    expect(within(rows[2]).getByText('Two-factor failed')).toBeInTheDocument()
-  })
-
-  it('disables Sign out everywhere else when no other sign-in succeeded', async () => {
-    vi.mocked(listMySignIns).mockResolvedValue([
-      signIn({ current: true }),
-      signIn({ result: 'wrong_password' }),
-    ])
-    render(<SignInsSection />)
+describe('SessionsSection, sign out everywhere else', () => {
+  it('is disabled when this is the only session', async () => {
+    vi.mocked(listMySessions).mockResolvedValue([session({ current: true })])
+    render(<SessionsSection />)
 
     await screen.findByText('This device')
     expect(endButton()).toHaveAttribute('aria-disabled', 'true')
@@ -70,19 +51,19 @@ describe('SignInsSection', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
-  it('keeps the action offered when this session has no row', async () => {
-    vi.mocked(listMySignIns).mockResolvedValue([])
-    render(<SignInsSection />)
+  it('stays offered when the list could not be loaded', async () => {
+    vi.mocked(listMySessions).mockRejectedValue(new Error('offline'))
+    render(<SessionsSection />)
 
-    expect(await screen.findByText('No sign-ins')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(endButton()).not.toHaveAttribute('aria-disabled', 'true')
     expect(endButton()).not.toHaveAttribute('aria-description')
   })
 
   it('confirms, ends the other sessions, says how many and then has none left', async () => {
-    vi.mocked(listMySignIns).mockResolvedValue([signIn({ current: true }), signIn()])
+    vi.mocked(listMySessions).mockResolvedValue([session({ current: true }), session({ device: 'Safari on iOS' })])
     vi.mocked(endOtherSessions).mockResolvedValue(2)
-    render(<SignInsSection />)
+    render(<SessionsSection />)
 
     await screen.findByText('This device')
     fireEvent.click(endButton())
@@ -94,11 +75,12 @@ describe('SignInsSection', () => {
     expect(await screen.findByText('Signed out 2 other sessions')).toBeInTheDocument()
     expect(endOtherSessions).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(endButton()).toHaveAttribute('aria-description', 'No other sessions'))
+    expect(screen.queryByText('Safari on iOS')).not.toBeInTheDocument()
   })
 
   it('does nothing when the confirmation is cancelled', async () => {
-    vi.mocked(listMySignIns).mockResolvedValue([signIn({ current: true }), signIn()])
-    render(<SignInsSection />)
+    vi.mocked(listMySessions).mockResolvedValue([session({ current: true }), session()])
+    render(<SessionsSection />)
 
     await screen.findByText('This device')
     fireEvent.click(endButton())

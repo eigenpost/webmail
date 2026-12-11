@@ -44,8 +44,8 @@ func TestOptionsNarrowedByExternalRules(t *testing.T) {
 	rules.set(map[string]bool{"google": true}, map[string]bool{"microsoft": true})
 	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} }, rules, nil, nil)
 	for host, want := range map[string]string{
-		"mail.example.org": `{"addAccount":["google"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["microsoft"],"turnstile":null}`,
-		"mail.example.net": `{"addAccount":["google"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["microsoft"],"turnstile":null}`,
+		"mail.example.org": `{"addAccount":["google"],"forgotPassword":false,"passkeys":false,"providers":["google","microsoft"],"signIn":["microsoft"],"turnstile":null}`,
+		"mail.example.net": `{"addAccount":["google"],"forgotPassword":false,"passkeys":false,"providers":["google","microsoft"],"signIn":["microsoft"],"turnstile":null}`,
 	} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://"+host+"/api/v1/auth/options", nil))
@@ -58,7 +58,7 @@ func TestOptionsNarrowedByExternalRules(t *testing.T) {
 	none := NewAccountRecoveryHandlers(&fakeAuthService{}, false, nil, rules, nil, nil)
 	rec := httptest.NewRecorder()
 	none.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/options", nil))
-	if got := strings.TrimSpace(rec.Body.String()); got != `{"addAccount":[],"forgotPassword":false,"providers":[],"signIn":[],"turnstile":null}` {
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"addAccount":[],"forgotPassword":false,"passkeys":false,"providers":[],"signIn":[],"turnstile":null}` {
 		t.Errorf("none set up: %s", got)
 	}
 }
@@ -72,8 +72,8 @@ func TestOptionsOnTheAdminHost(t *testing.T) {
 	isAdmin := func(host string) bool { return host == "admin.example.org" }
 	handler := NewAccountRecoveryHandlers(&fakeAuthService{}, false, func() []string { return []string{"google", "microsoft"} }, rules, isAdmin, nil)
 	for host, want := range map[string]string{
-		"admin.example.org": `{"addAccount":["google","microsoft"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":[],"turnstile":null}`,
-		"mail.example.org":  `{"addAccount":["google","microsoft"],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["google","microsoft"],"turnstile":null}`,
+		"admin.example.org": `{"addAccount":["google","microsoft"],"forgotPassword":false,"passkeys":false,"providers":["google","microsoft"],"signIn":[],"turnstile":null}`,
+		"mail.example.org":  `{"addAccount":["google","microsoft"],"forgotPassword":false,"passkeys":false,"providers":["google","microsoft"],"signIn":["google","microsoft"],"turnstile":null}`,
 	} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://"+host+"/api/v1/auth/options", nil))
@@ -134,7 +134,7 @@ addAccount:
 		access.Evaluator{Config: cfg, Resolver: mx}, nil, nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://mail.example.org/api/v1/auth/options", nil))
-	want := `{"addAccount":[],"forgotPassword":false,"providers":["google","microsoft"],"signIn":["microsoft"],"turnstile":null}`
+	want := `{"addAccount":[],"forgotPassword":false,"passkeys":false,"providers":["google","microsoft"],"signIn":["microsoft"],"turnstile":null}`
 	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != want {
 		t.Errorf("options: %d %s\nwant %s", rec.Code, got, want)
 	}
@@ -317,10 +317,10 @@ func TestOptionsFollowThePersonsList(t *testing.T) {
 	handler := NewAccountRecoveryHandlers(svc, false, func() []string { return []string{"google"} },
 		access.Evaluator{}.WithRules(rules).WithDomains(domains), nil, nil)
 	for token, want := range map[string]string{
-		"":              `{"addAccount":[],"forgotPassword":false,"providers":["google"],"signIn":[],"turnstile":null}`,
-		"token-unknown": `{"addAccount":[],"forgotPassword":false,"providers":["google"],"signIn":[],"turnstile":null}`,
-		"token-alice":   `{"addAccount":[],"forgotPassword":false,"providers":["google"],"signIn":[],"turnstile":null}`,
-		"token-bob":     `{"addAccount":["google"],"forgotPassword":false,"providers":["google"],"signIn":[],"turnstile":null}`,
+		"":              `{"addAccount":[],"forgotPassword":false,"passkeys":false,"providers":["google"],"signIn":[],"turnstile":null}`,
+		"token-unknown": `{"addAccount":[],"forgotPassword":false,"passkeys":false,"providers":["google"],"signIn":[],"turnstile":null}`,
+		"token-alice":   `{"addAccount":[],"forgotPassword":false,"passkeys":false,"providers":["google"],"signIn":[],"turnstile":null}`,
+		"token-bob":     `{"addAccount":["google"],"forgotPassword":false,"passkeys":false,"providers":["google"],"signIn":[],"turnstile":null}`,
 	} {
 		req := httptest.NewRequest(http.MethodGet, "https://mail.example.org/api/v1/auth/options", nil)
 		if token != "" {

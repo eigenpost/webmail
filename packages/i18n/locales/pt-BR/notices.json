@@ -25,6 +25,7 @@
   "notices.errors.two_factor_required": "código necessário",
   "notices.errors.uid_validity_changed": "a pasta mudou; recarregue",
   "notices.errors.verification_required": "Verifique novamente para continuar.",
+  "notices.errors.no_factor_here": "Sua chave de acesso não pode ser usada neste endereço.",
   "notices.errors.wrong_address": "Esta caixa de e-mail entra com o próprio endereço.",
   "notices.errors.schedule_busy": "Está sendo enviado agora",
   "notices.errors.filter_action_unavailable": "Não oferecido por este servidor de e-mail",

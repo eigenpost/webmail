@@ -99,11 +99,16 @@ func (s *Server) domainConfig(p params) (any, *refusal) {
 	if d == nil {
 		return nil, userError("looking up domain: no such domain")
 	}
-	return map[string]any{
+	conf := map[string]any{
 		"Disabled": d.disabled, "Domain": map[string]string{"ASCII": name, "Unicode": ""},
 		"DKIM":  map[string]any{"Selectors": d.dkim, "Sign": d.sign},
 		"DMARC": d.dmarc, "TLSRPT": d.tlsrpt,
-	}, nil
+	}
+	// Only Eigenpost's build of mox has the setting.
+	if !s.upstream {
+		conf["SecondFactor"] = d.secondFactor
+	}
+	return conf, nil
 }
 
 func (s *Server) domainDKIMAdd(p params) (any, *refusal) {

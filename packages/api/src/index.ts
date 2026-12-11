@@ -21,6 +21,7 @@ export {
   throwApiError,
   getSession,
   setRequestHooks,
+  setSetupRequiredHandler,
 } from './core'
 export type { SessionRefreshHandlers, EigenpostReporter, ConnectionReport, ConnectionReporter, RequestHooks } from './core'
 export {
@@ -91,12 +92,14 @@ export {
 export {
   login,
   completeTwoFactorLogin,
+  sendTwoFactorEmailCode,
   logout,
   enrollTwoFactor,
   verifyTwoFactor,
   getVerifyOptions,
   sendVerificationCode,
   verifyAction,
+  startPasskeyVerification,
   getAuthOptions,
   matchProvider,
   providerStartUrl,
@@ -121,6 +124,19 @@ export {
   listRecoveryActions,
   listMySignIns,
   endOtherSessions,
+  startPasskeySignIn,
+  completePasskeySignIn,
+  listFactors,
+  startTotpFactor,
+  finishTotpFactor,
+  startPasskeyFactor,
+  finishPasskeyFactor,
+  startEmailFactor,
+  finishEmailFactor,
+  removeFactor,
+  renewFactorRecoveryCodes,
+  listMySessions,
+  endSession,
 } from './auth'
 export type { VerifyAction, VerifyMethod, VerifyOptions, Invitation, InvitationList, PasswordStatus } from './auth'
 export {
@@ -132,6 +148,10 @@ export {
   updateAccountPassword,
   getJunkSettings,
   putJunkSettings,
+  listAppPasswords,
+  createAppPassword,
+  createAppleDeviceLink,
+  removeAppPassword,
 } from './accounts'
 export {
   listSignatures,
@@ -254,6 +274,9 @@ export {
   getDmarcReport,
   getTlsReport,
   getReportAddresses,
+  listSystemAddresses,
+  setSystemAddress,
+  setUpSystemAddresses,
   setReportAddresses,
   listDkimKeys,
   rotateDkim,
@@ -269,6 +292,7 @@ export {
   resetSetting,
   testMailServer,
   testSystemMail,
+  listSystemMailboxes,
   findMailServer,
   checkAdminHosts,
   listKeys,
@@ -279,5 +303,13 @@ export {
   stopImport,
   probeImport,
   handoff,
+  listMailboxAppPasswords,
+  removeMailboxAppPassword,
+  getDomainSecondFactor,
+  setDomainSecondFactor,
+  listMailboxFactors,
+  resetMailboxFactors,
+  listUserSessions,
+  endUserSession,
 } from './admin'
 export { getSetup, enterSetupCode, setupServer, setupAdministrator, finishSetup } from './setup'

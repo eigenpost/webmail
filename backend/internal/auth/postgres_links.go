@@ -179,6 +179,14 @@ func (s *PostgresStore) PendingRecoveryAddress(ctx context.Context, userID strin
 	return address, true, nil
 }
 
+func (s *PostgresStore) CancelPendingRecoveryAddress(ctx context.Context, userID string) error {
+	if _, err := s.pool.Exec(ctx,
+		`DELETE FROM account_links WHERE kind = 'confirm_recovery' AND user_id = $1 AND used_at IS NULL`, userID); err != nil {
+		return fmt.Errorf("auth: postgres: cancel pending recovery address: %w", err)
+	}
+	return nil
+}
+
 func (s *PostgresStore) InsertRecoveryActionRecord(ctx context.Context, record RecoveryActionRecord) (RecoveryActionRecord, error) {
 	row := s.pool.QueryRow(ctx,
 		`INSERT INTO recovery_action_records (administrator_user_id, affected_user_id, action)

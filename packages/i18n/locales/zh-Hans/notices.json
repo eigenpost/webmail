@@ -25,6 +25,7 @@
   "notices.errors.two_factor_required": "需要验证码",
   "notices.errors.uid_validity_changed": "文件夹已更改，请重新加载",
   "notices.errors.verification_required": "请重新验证以继续。",
+  "notices.errors.no_factor_here": "无法在此地址使用你的通行密钥。",
   "notices.errors.wrong_address": "此邮箱需使用其自身地址登录。",
   "notices.errors.schedule_busy": "正在发送",
   "notices.errors.filter_action_unavailable": "此邮件服务器不支持",

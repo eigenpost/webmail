@@ -33,6 +33,15 @@ type mailAdminAuth struct {
 	linkErr error
 	// noLinks says set-password links can't be sent, as without system mail.
 	noLinks bool
+	// signedOut are the mailboxes whose holders were signed out.
+	signedOut []string
+}
+
+func (a *mailAdminAuth) SignOutMailbox(_ context.Context, _, mailbox string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.signedOut = append(a.signedOut, mailbox)
+	return nil
 }
 
 func (a *mailAdminAuth) SetPasswordLinksAvailable(string) bool {

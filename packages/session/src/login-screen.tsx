@@ -61,6 +61,9 @@ export function LoginScreen({ forgotPassword = true, providers = true }: { forgo
     return (
       <TwoFactorChallenge
         pendingLoginToken={token}
+        factors={session.factors}
+        passkey={session.passkey}
+        emailHint={session.emailHint}
         onSignInCancelled={(message) => setCancelled({ token, message })}
       />
     )

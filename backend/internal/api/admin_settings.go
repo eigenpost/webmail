@@ -83,6 +83,9 @@ type SettingsAdmin struct {
 	// sender to try, MailTest sends through it.
 	MailTest  SystemMailTester
 	SenderFor SystemMailSenderFor
+	// SystemMailboxes, when set, is the bundled server, whose system
+	// mailboxes Eigenpost's own mail can be sent from; nil without one.
+	SystemMailboxes *BundledSystemMail
 	// Access decides who may sign in, to refuse access rules that would
 	// refuse the administrator saving them; nil skips that check.
 	Access *access.Evaluator
@@ -104,6 +107,7 @@ var SettingsAdminRoutes = []string{
 	"POST /api/v1/admin/settings/adminHosts/check",
 	"POST /api/v1/admin/settings/mailServers/find",
 	"POST /api/v1/admin/settings/systemMail/test",
+	systemMailboxRoute,
 }
 
 // NewSettingsAdminHandlers serves the settings the operator file holds, and
@@ -120,11 +124,14 @@ func NewSettingsAdminHandlers(d SettingsAdmin) http.Handler {
 	mux.Handle(SettingsAdminRoutes[6], adminOnly(d.Auth, d.checkHosts))
 	mux.Handle(SettingsAdminRoutes[7], adminOnly(d.Auth, d.findServer))
 	mux.Handle(SettingsAdminRoutes[8], adminOnly(d.Auth, d.testSystemMail))
+	mux.Handle(SettingsAdminRoutes[9], adminOnly(d.Auth, d.listSystemMailboxes))
 	return mux
 }
 
-func (d SettingsAdmin) list(w http.ResponseWriter, _ *http.Request, _ string) {
-	writeJSON(w, http.StatusOK, d.Settings.All())
+func (d SettingsAdmin) list(w http.ResponseWriter, r *http.Request, _ string) {
+	all := d.Settings.All()
+	all[config.KeySystemMail] = d.showSystemMail(r.Context(), all[config.KeySystemMail])
+	writeJSON(w, http.StatusOK, all)
 }
 
 func writeSettingNotFound(w http.ResponseWriter) {
@@ -162,6 +169,10 @@ func (d SettingsAdmin) put(w http.ResponseWriter, r *http.Request, adminID strin
 			return
 		}
 		writeInvalid(w, key, "The value couldn't be read.")
+		return
+	}
+	if key == config.KeySystemMail {
+		d.putSystemMail(w, r, adminID, body)
 		return
 	}
 	if key == config.KeySignIn && d.InSetup != nil && d.InSetup() {
@@ -323,10 +334,22 @@ func hostField(sent []string, host string) string {
 // the setting as it then is.
 func (d SettingsAdmin) remove(w http.ResponseWriter, r *http.Request, adminID string) {
 	key := r.PathValue("key")
+	var before []systemSender
+	if key == config.KeySystemMail {
+		before = d.systemMailSenders(r.Context())
+	}
 	entry, err := d.Settings.Delete(r.Context(), key)
 	if err != nil {
 		writeSettingError(w, r, err)
 		return
+	}
+	if key == config.KeySystemMail {
+		// Back to the file's sender, or none: a system mailbox the admin
+		// app's sender used no longer needs Eigenpost's key.
+		if after := d.systemMailSenders(r.Context()); before != nil && after != nil {
+			d.leave(r.Context(), before, after)
+		}
+		entry = d.showSystemMail(r.Context(), entry)
 	}
 	if key == config.KeyAdminHosts && d.AdminHosts != nil {
 		var hosts []string

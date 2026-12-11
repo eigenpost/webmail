@@ -53,6 +53,10 @@ func (d SettingsAdmin) testSystemMail(w http.ResponseWriter, r *http.Request, ad
 		writeInvalid(w, config.KeySystemMail, "The value couldn't be read.")
 		return
 	}
+	if sent, picked := onSystemMailbox(body); picked {
+		d.testFromSystemMailbox(w, r, adminID, sent)
+		return
+	}
 	trial, err := d.Settings.TrySystemMail(body)
 	if err != nil {
 		writeSettingError(w, r, err)
@@ -69,7 +73,13 @@ func (d SettingsAdmin) testSystemMail(w http.ResponseWriter, r *http.Request, ad
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), systemMailTestTimeout)
 	defer cancel()
-	err = d.MailTest.TestSystemMail(ctx, adminID, d.SenderFor(trial))
+	d.sendSystemMailTest(ctx, w, r, adminID, trial)
+}
+
+// sendSystemMailTest sends the test through trial's sender within ctx and
+// answers how it went.
+func (d SettingsAdmin) sendSystemMailTest(ctx context.Context, w http.ResponseWriter, r *http.Request, adminID string, trial settings.SystemMailTrial) {
+	err := d.MailTest.TestSystemMail(ctx, adminID, d.SenderFor(trial))
 	if errors.Is(err, auth.ErrNotAdministrator) {
 		writeMailAdminError(w, r, err)
 		return

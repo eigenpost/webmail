@@ -97,6 +97,10 @@ type OutgoingMessage struct {
 	InReplyTo  string
 	References []string
 
+	// AutoSubmitted marks mail a machine wrote (RFC 3834), so auto-replies
+	// don't answer it.
+	AutoSubmitted bool
+
 	// Calendar, when set, makes the message a calendar message (an
 	// invitation, an answer or a cancellation, RFC 6047): a
 	// multipart/alternative of TextBody and this part. HTMLBody and

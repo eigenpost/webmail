@@ -25,6 +25,7 @@
   "notices.errors.two_factor_required": "الرمز مطلوب",
   "notices.errors.uid_validity_changed": "تغيّر المجلد؛ أعد التحميل",
   "notices.errors.verification_required": "تحقّق مرة أخرى للمتابعة.",
+  "notices.errors.no_factor_here": "لا يمكن استخدام مفتاح المرور الخاص بك على هذا العنوان.",
   "notices.errors.wrong_address": "يسجَّل الدخول إلى صندوق البريد هذا من عنوانه الخاص.",
   "notices.errors.schedule_busy": "جارٍ إرسالها الآن",
   "notices.errors.filter_action_unavailable": "غير متوفر في خادم البريد هذا",

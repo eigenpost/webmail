@@ -3,6 +3,9 @@
 On a phone, and on narrow windows, Eigenpost shows one screen at a time: the list, a message, or
 compose. Your browser's back button (or the back gesture) returns to the previous one.
 
+To read your mail in the phone's own mail app instead, see
+[Phones, computers and mail apps](accounts.md#phones-computers-and-mail-apps).
+
 ## Folders and the menu
 
 Tap **Menu** at the top of the list to open the sidebar: **Compose**, your folders, and the

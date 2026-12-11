@@ -11,7 +11,6 @@ import (
 	"github.com/eigenpost/webmail/backend/internal/config"
 	"github.com/eigenpost/webmail/backend/internal/imap"
 	"github.com/eigenpost/webmail/backend/internal/provider"
-	"github.com/eigenpost/webmail/backend/internal/secrets"
 )
 
 // calendarDialPolicy dials calendar servers: a host the configuration names (a mail host, or
@@ -51,12 +50,13 @@ type calendarSources struct {
 const googleCalDAV = "https://apidata.googleusercontent.com/caldav/v2/"
 
 // calendarOpener opens the calendars of the account the ownership middleware put in the
-// request context, signing in with its IMAP login and stored password. Its CalDAV server
+// request context, signing in with its IMAP login and stored password, or for a mailbox
+// signing in with tokens, its access token. Its CalDAV server
 // is the `servers` entry's `calendars`, else the bundled server's for a domain it serves,
 // else whatever the IMAP host's well-known address leads to. A Google account's calendars
 // are Google's, reached with its access token once the grant holds calendar access;
 // Microsoft's aren't supported.
-func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src calendarSources) api.CalendarOpener {
+func calendarOpener(service *calendar.Service, creds mailCredentials, src calendarSources) api.CalendarOpener {
 	return func(ctx context.Context, accountID string) (*calendar.Client, error) {
 		account, ok := requestAccount(ctx, accountID)
 		if !ok {
@@ -70,22 +70,29 @@ func calendarOpener(service *calendar.Service, keyring *secrets.Keyring, src cal
 			return nil, err
 		}
 		url, phoneURL := src.calendarURLs(domainOf(address), account.IMAPHost)
-		secret, err := keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
-		if err != nil {
-			return nil, err
-		}
 		if !strings.Contains(address, "@") {
 			address = ""
 		}
-		return service.Open(ctx, calendar.Account{
+		a := calendar.Account{
 			ID:       account.ID,
 			URL:      url,
 			PhoneURL: phoneURL,
 			IMAPHost: account.IMAPHost,
 			Username: account.IMAPUsername,
-			Password: string(secret),
 			Address:  address,
-		})
+		}
+		// A mailbox on the bundled server signs in to its calendars with the
+		// same access token as to its mail.
+		if creds.signsInWithTokens(account) {
+			a.Bearer = creds.identityToken(account, imapReauth)
+			return service.Open(ctx, a)
+		}
+		secret, err := creds.keyring.Open(account.IMAPSecretEncrypted, auth.IMAPSecretColumn.AD(account.ID))
+		if err != nil {
+			return nil, err
+		}
+		a.Password = string(secret)
+		return service.Open(ctx, a)
 	}
 }
 
@@ -102,6 +109,17 @@ func (src calendarSources) calendarURLs(domain, imapHost string) (url, phone str
 		return b.CalendarsURL, calendar.PhoneURL(b.CalendarsURL, b.IMAP.Host)
 	}
 	return "", ""
+}
+
+// deviceCalDAV is where a device reaches account's calendars, typed in beside
+// an app password: the address phones reach, "" when the account's server has
+// no calendars.
+func (src calendarSources) deviceCalDAV(account auth.MailAccount) string {
+	url, phone := src.calendarURLs(domainOf(account.IMAPUsername), account.IMAPHost)
+	if phone != "" {
+		return phone
+	}
+	return url
 }
 
 // openProviderCalendars opens a provider account's calendars: Google's CalDAV with the

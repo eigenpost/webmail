@@ -195,7 +195,7 @@ func (m *SMTPSystemMailer) SendSystemMail(ctx context.Context, to string, msg Sy
 		return err
 	}
 	_, err = m.Client.Send(ctx, m.Config, smtp.OutgoingMessage{
-		From: from.Address, FromName: brand, To: []string{to}, Subject: msg.Subject, TextBody: msg.Text(), HTMLBody: html,
+		From: from.Address, FromName: brand, To: []string{to}, Subject: msg.Subject, TextBody: msg.Text(), HTMLBody: html, AutoSubmitted: true,
 	})
 	if err != nil {
 		return fmt.Errorf("auth: system mail: %w", err)

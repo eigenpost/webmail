@@ -16,6 +16,7 @@ import (
 	"github.com/eigenpost/webmail/backend/internal/brand"
 	"github.com/eigenpost/webmail/backend/internal/calendar"
 	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/devicesetup"
 	"github.com/eigenpost/webmail/backend/internal/discovery"
 	"github.com/eigenpost/webmail/backend/internal/imap"
 	"github.com/eigenpost/webmail/backend/internal/imap/pool"
@@ -192,8 +193,19 @@ func main() {
 	// database is up, then put in force through operatorConfig, which every
 	// part of the server reads.
 	operatorSettings := settings.NewStore(operatorConfig, keyring)
-	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandForPerson, operatorSettings)...)
+	domainSenders := bundled.domainSender()
+	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger, brands.BrandForPerson, operatorSettings, domainSenders)...)
 	authOpts = append(authOpts, bundled.authOptions(resolver)...)
+	// With the bundled server's identity service, its mailboxes sign in with
+	// tokens and keep no password; idStore gets the database below.
+	idTokens, idStore, err := bundled.identityTokens(logger, keyring)
+	if err != nil {
+		logger.Error("could not set up the bundled mail server's identity service", "error", err)
+		os.Exit(1)
+	}
+	if idTokens != nil {
+		authOpts = append(authOpts, auth.WithIdentity(idTokens), auth.WithSecondFactorRequired(bundled.secondFactorRequired()))
+	}
 	// The bootstrap address becomes an administrator as it signs in, so a
 	// fresh install needs no restart; it is also promoted at start below.
 	if address, err := config.NormalizeAddress(os.Getenv("EIGENPOST_BOOTSTRAP_ADMIN_EMAIL")); err == nil {
@@ -209,6 +221,9 @@ func main() {
 	// before the server starts; the pool's login hook only runs during
 	// requests.
 	statuses := newCredentialStatuses(logger)
+	if idTokens != nil {
+		statuses.setup = idTokens.SetupRequired
+	}
 	if poolCfg.Enabled {
 		poolCfg.Logger = logger
 		// Every login the pool performs -- for a request, a watch, a probe,
@@ -227,6 +242,9 @@ func main() {
 	// and an account's first Sieve request.
 	dbPool, authService, store, tokens, sieveFinder, ok := setupAuth(logger, keyring, resolver, authOpts...)
 	healthDB = dbPool
+	if ok {
+		domainSenders.useChecks(&mailadmin.PostgresChecks{Pool: dbPool})
+	}
 	// setupState is the browser setup of a new install; nil without a database.
 	var setupState *setup.Service
 	if ok {
@@ -248,6 +266,9 @@ func main() {
 		// dbPool is closed explicitly at the end of main, after the HTTP
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
 		statuses.store, statuses.keyring = store, keyring
+		if idStore != nil {
+			idStore.store = store
+		}
 		// Brands live in the admin app; the operator file's are copied in once.
 		if err := brands.Open(context.Background(), &brand.PostgresRows{Pool: dbPool}); err != nil {
 			logger.Error("could not read the brands; none is shown until a restart reads them", "error", err)
@@ -271,7 +292,8 @@ func main() {
 		}
 		grants := providerTokens(logger, providerSet, store, keyring)
 		closer.grants = grants
-		creds := mailCredentials{keyring: keyring, tokens: grants}
+		closer.identity = idTokens
+		creds := mailCredentials{keyring: keyring, tokens: grants, identity: idTokens, bundledIMAPHost: bundled.imapHost()}
 
 		// A user's notification stream reads their choices again after
 		// they change their preferences or accounts; hub is set below,
@@ -318,6 +340,16 @@ func main() {
 		mux.Handle("POST /api/v1/auth/2fa/verify", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/disable", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/recovery-codes/regenerate", twoFactorHandler)
+		// A primary mailbox on the bundled server keeps its second factors
+		// there; these routes are the only ones open while one must be set up.
+		factors := api.Factors{Auth: authService, Required: bundled.secondFactorRequired(), SecureCookies: secureCookies()}
+		if idTokens != nil {
+			factors.Service = idTokens
+		}
+		factorHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewFactorHandlers(factors))
+		for _, route := range api.FactorRoutes {
+			mux.Handle(route, factorHandler)
+		}
 
 		// Changing a password is the caller's own, like two-factor above.
 		accountAccessHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewAccountAccessHandlers(authService, operatorConfig.TrustedProxies()...))
@@ -326,6 +358,7 @@ func main() {
 		mux.Handle("GET /api/v1/auth/verify", accountAccessHandler)
 		mux.Handle("POST /api/v1/auth/verify", accountAccessHandler)
 		mux.Handle("POST /api/v1/auth/verify/email", accountAccessHandler)
+		mux.Handle("POST /api/v1/auth/verify/passkey", accountAccessHandler)
 		mux.Handle("GET /api/v1/auth/recovery-address", accountAccessHandler)
 		mux.Handle("PUT /api/v1/auth/recovery-address", accountAccessHandler)
 		// The person's own sign-ins, and signing out everywhere else.
@@ -411,7 +444,7 @@ func main() {
 		mailAdminHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewMailAdminHandlers(api.MailAdmin{
 			Auth: authService, Server: bundled.server(), Refresh: resolver.Refresh, Activity: activity, Background: jobs,
 			RoutedElsewhere: routedElsewhere(operatorConfig), Checks: &mailadmin.PostgresChecks{Pool: dbPool}, SignInAt: operatorConfig.SignInAt,
-			DKIMKeys: dkimKeys,
+			DKIMKeys: dkimKeys, SenderProblem: domainSenders.problem,
 		}))
 		for _, pattern := range api.MailAdminRoutes() {
 			mux.Handle(pattern, mailAdminHandler)
@@ -606,12 +639,13 @@ func main() {
 		// Calendars, live over CalDAV on each account's own server. Message
 		// structures use them too, to place the invitations mail carries.
 		calendars := newCalendarService(operatorConfig, discovery.NewSafeDialer(nil).DialContext, calendar.WithLogger(logger))
-		openCalendars := calendarOpener(calendars, keyring, calendarSources{
+		calSources := calendarSources{
 			operator:      operatorConfig,
 			servesBundled: resolver.ServesBundled,
 			user:          store.GetUserByID,
 			token:         grants.Source,
-		})
+		}
+		openCalendars := calendarOpener(calendars, creds, calSources)
 		// Deferred previews fetch over several pooled sessions at once.
 		imapOpts := []api.ImapHandlersOption{api.WithInvitations(openCalendars)}
 		if imapPool != nil {
@@ -778,7 +812,7 @@ func main() {
 			logger.Info("scheduled send off: it needs the IMAP connection pool")
 		}
 
-		resolveSieveConfig := sieveConfigResolver(keyring, dialFor, sieveSources{
+		resolveSieveConfig := sieveConfigResolver(creds, dialFor, sieveSources{
 			operator:        operatorConfig,
 			finder:          sieveFinder,
 			user:            store.GetUserByID,
@@ -826,6 +860,34 @@ func main() {
 		}
 		mux.Handle(api.PhoneLinkRoute, requireAuth(api.NewPhoneLinkHandler(phoneSetup)))
 		mux.Handle(api.CalendarSetupRoute, api.NewCalendarSetupHandler(phoneSetup))
+		// App passwords for the person's phones and mail apps, made at the
+		// bundled server's identity service with the mailbox's own token.
+		appPasswords := api.AppPasswords{Grants: authService, CalDAV: calSources.deviceCalDAV}
+		if idTokens != nil {
+			appPasswords.Service = idTokens
+		}
+		appPasswordHandler := requireAuth(api.NewAppPasswordHandlers(appPasswords))
+		for _, route := range api.AppPasswordRoutes {
+			mux.Handle(route, appPasswordHandler)
+		}
+		// An iPhone, iPad or Mac gets its app password inside a profile, from a link it
+		// opens without signing in, as the calendar's phone setup does. Links close within
+		// minutes, and their app password goes with them when it was never used.
+		deviceLinks := devicesetup.NewStore(dbPool)
+		deviceSetup := api.DeviceSetup{
+			Grants: authService,
+			Links:  deviceLinks,
+			Sealer: keyring,
+			Origin: phoneLinkOrigin(operatorConfig, secureCookies()),
+		}
+		deviceCloser := devicesetup.Closer{Links: deviceLinks, Logger: logger}
+		if idTokens != nil {
+			deviceSetup.Service = idTokens
+			deviceCloser.AppPasswords = idTokens
+		}
+		mux.Handle(api.AppleLinkRoute, requireAuth(api.NewAppleLinkHandler(deviceSetup)))
+		mux.Handle(api.DeviceSetupRoute, api.NewDeviceSetupHandler(deviceSetup))
+		go deviceCloser.Run(jobs)
 		// Calendar accounts linked without mail, each looked up for the signed-in user only.
 		calendarStore := calendar.NewStore(dbPool, keyring, auth.CalendarLinkPasswordColumn)
 		calendarLinkHandler := api.RequireAccessToken(tokens, accessCheck)(api.NewCalendarLinkHandlers(api.CalendarLinks{

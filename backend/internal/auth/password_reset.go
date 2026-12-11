@@ -6,17 +6,20 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/identity"
 	"github.com/eigenpost/webmail/backend/internal/mailadmin"
 )
 
 // ErrResetCodeRequired means the reset also needs a two-factor or recovery code.
 var ErrResetCodeRequired = errors.New("auth: two-factor code required")
 
-// ErrResetUnavailable means this person can't reset here: the password Eigenpost
-// keeps is out of date, or the account can manage other accounts.
+// ErrResetUnavailable means this person can't reset here: on a server other
+// than the bundled one, the password Eigenpost keeps is out of date, or the
+// account can manage other accounts.
 var ErrResetUnavailable = errors.New("auth: password reset not available for this account")
 
 var (
@@ -98,7 +101,7 @@ func (s *service) sendResetLink(ctx context.Context, address string, clientIP ne
 		log.InfoContext(ctx, "auth: no reset link sent: no confirmed recovery address")
 		return
 	}
-	if _, _, err := s.resetTarget(ctx, user); err != nil {
+	if _, err := s.resetTarget(ctx, user); err != nil {
 		log.InfoContext(ctx, "auth: no reset link sent", "reason", err)
 		return
 	}
@@ -123,51 +126,67 @@ func (s *service) sendResetLink(ctx context.Context, address string, clientIP ne
 	log.InfoContext(ctx, "auth: reset link sent")
 }
 
-// resetTarget checks that user may reset through Eigenpost and returns their
-// primary account and stored password. It refuses administrators, addresses the
-// lists refuse, a stored password the mail server no longer accepts, and any
-// account the mail server lets manage others. The password is tried over IMAP
-// first, which tells the mail server the client's address; a wrong one sent to
-// the management API would count against Eigenpost's own.
-func (s *service) resetTarget(ctx context.Context, user User) (MailAccount, string, error) {
+// resetTarget is whose password a reset sets, and how.
+type resetTarget struct {
+	account MailAccount
+	// bundled is set for a mailbox on the bundled server, which sets the new
+	// password as its administrator; stored is then empty.
+	bundled BundledServer
+	// stored is the password Eigenpost keeps, checked, which another server
+	// changes the password with.
+	stored string
+}
+
+// resetTarget checks that user may reset through Eigenpost and returns how.
+// It refuses administrators, addresses the lists refuse and provider
+// accounts. On the bundled server that is all: it sets the password as its
+// administrator, with no stored password involved. Elsewhere it also refuses
+// a stored password the mail server no longer accepts, and any account the
+// mail server lets manage others. The password is tried over IMAP first,
+// which tells the mail server the client's address; a wrong one sent to the
+// management API would count against Eigenpost's own.
+func (s *service) resetTarget(ctx context.Context, user User) (resetTarget, error) {
 	subject := user.SignInSubject()
 	admin := s.adminFor(user)
 	switch {
 	case user.IsAdministrator:
-		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("an Eigenpost administrator"))
+		return resetTarget{}, errors.Join(ErrResetUnavailable, errors.New("an Eigenpost administrator"))
 	case !s.signInAllowed(ctx, subject, ""):
-		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the rules refuse the address sign-in"))
+		return resetTarget{}, errors.Join(ErrResetUnavailable, errors.New("the rules refuse the address sign-in"))
 	case admin == nil:
-		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("no way to change passwords on this mail server"))
+		return resetTarget{}, errors.Join(ErrResetUnavailable, errors.New("no way to change passwords on this mail server"))
 	}
 	account, err := s.store.GetMailAccount(ctx, user.ID, user.PrimaryAccountID)
 	if err != nil {
-		return MailAccount{}, "", fmt.Errorf("auth: reset: %w", err)
+		return resetTarget{}, fmt.Errorf("auth: reset: %w", err)
 	}
 	if account.IsProvider() {
-		return MailAccount{}, "", errors.Join(ErrNoPassword, errors.New("the user signs in through a provider"))
+		return resetTarget{}, errors.Join(ErrNoPassword, errors.New("the user signs in through a provider"))
+	}
+	if bundled, ok := admin.(bundledPasswords); ok {
+		return resetTarget{account: account, bundled: bundled.BundledServer}, nil
 	}
 	if account.CredentialStatus != CredentialStatusOK {
-		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the stored password is out of date"))
+		return resetTarget{}, errors.Join(ErrResetUnavailable, errors.New("the stored password is out of date"))
 	}
 	stored, err := s.keys.Open(account.IMAPSecretEncrypted, IMAPSecretColumn.AD(account.ID))
 	if err != nil {
-		return MailAccount{}, "", fmt.Errorf("auth: reset: decrypt: %w", err)
+		return resetTarget{}, fmt.Errorf("auth: reset: decrypt: %w", err)
 	}
 	if err := s.checkPassword(ctx, subject, string(stored)); err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the mail server refuses the stored password"))
+			return resetTarget{}, errors.Join(ErrResetUnavailable, errors.New("the mail server refuses the stored password"))
 		}
-		return MailAccount{}, "", err
+		return resetTarget{}, err
 	}
 	power, err := admin.HasAccountPower(ctx, mailadmin.Password(account.IMAPUsername, string(stored)))
 	if err != nil {
-		return MailAccount{}, "", err
+		return resetTarget{}, err
 	}
 	if power {
-		return MailAccount{}, "", errors.Join(ErrResetUnavailable, errors.New("the account can manage other accounts"))
+		return resetTarget{}, errors.Join(ErrResetUnavailable, errors.New("the account can manage other accounts"))
 	}
-	return account, string(stored), nil
+	return resetTarget{account: account, stored: string(stored)}, nil
 }
 
 // ResetPassword implements Service.ResetPassword.
@@ -200,17 +219,34 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 	if req.New == "" {
 		return &mailadmin.ErrRejected{Reason: "Enter a new password."}
 	}
-	account, stored, err := s.resetTarget(ctx, user)
+	target, err := s.resetTarget(ctx, user)
 	if err != nil {
 		return err
 	}
+	account := target.account
 
-	err = s.adminFor(user).ChangePassword(ctx, account.IMAPUsername, stored, req.New)
-	if errors.Is(err, mailadmin.ErrWrongPassword) {
-		return ErrResetUnavailable
-	}
-	if err != nil {
-		return err
+	if target.bundled != nil {
+		if err := checkBundledPassword(req.New); err != nil {
+			return err
+		}
+		if s.identityFor(account) {
+			// Checked after the password, so a recovery code isn't used up
+			// on a reset that then fails for a password too short.
+			if err := s.checkServerResetCode(ctx, account, req); err != nil {
+				return err
+			}
+		}
+		if err := target.bundled.SetMailboxPassword(ctx, account.IMAPUsername, req.New); err != nil {
+			return err
+		}
+	} else {
+		err = s.adminFor(user).ChangePassword(ctx, account.IMAPUsername, target.stored, req.New)
+		if errors.Is(err, mailadmin.ErrWrongPassword) {
+			return ErrResetUnavailable
+		}
+		if err != nil {
+			return err
+		}
 	}
 
 	// The password has changed; finish even if the person has gone.
@@ -219,7 +255,14 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 	if _, err := s.store.UseAccountLink(ctx, req.Token, LinkReset, s.now()); err != nil {
 		log.WarnContext(ctx, "auth: password reset, but the link was already used by another request", "error", err)
 	}
-	if err := s.storeChangedPassword(ctx, account, PasswordChange{Current: stored, New: req.New}); err != nil {
+	if target.bundled != nil {
+		// The mail server ended the mailbox's token sessions; the person's
+		// own account signs in again with the new password, so mail
+		// scheduled to go keeps going.
+		if err := s.signInAgain(ctx, user.ID, account, req.New); err != nil {
+			log.ErrorContext(ctx, "auth: password reset, but signing the account in again failed", "error", err)
+		}
+	} else if err := s.storeChangedPassword(ctx, account, PasswordChange{Current: target.stored, New: req.New}); err != nil {
 		log.ErrorContext(ctx, "auth: password reset, but saving it failed", "error", err)
 	}
 	if err := s.store.SetPasswordChangedAt(ctx, user.ID, s.now()); err != nil {
@@ -231,6 +274,11 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 	if err := s.store.RevokeAllAssistantConnections(ctx, user.ID, s.now()); err != nil {
 		log.ErrorContext(ctx, "auth: password reset, but revoking assistant connections failed", "error", err)
 	}
+	if target.bundled != nil {
+		// Anyone else holding this mailbox keeps a password or session that
+		// no longer works, as after a set-password link.
+		s.signOutHolders(ctx, log, account.IMAPUsername)
+	}
 	notice := resetNoticeMessage(s.personLanguage(ctx, user.ID, user.SignInSubject()))
 	notice.Account = user.SignInSubject()
 	if err := s.mailer.SendSystemMail(ctx, user.SignInSubject(), notice); err != nil {
@@ -238,6 +286,44 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 	}
 	log.InfoContext(ctx, "auth: password reset")
 	return nil
+}
+
+// checkServerResetCode has the bundled server, which keeps the second
+// factors of the mailboxes on it, check the reset's code, under the two-factor
+// limit as Eigenpost's own codes are. Only an authenticator or recovery code
+// counts there: an emailed code would come to the inbox the reset link did.
+func (s *service) checkServerResetCode(ctx context.Context, account MailAccount, req PasswordReset) error {
+	subject := account.IMAPUsername
+	attempt, wait, ok := s.twoFactorLimit.Acquire(addressKey(subject), ipKey(req.ClientIP))
+	if !ok {
+		return s.tooManyAttempts(ctx, "two-factor", subject, wait)
+	}
+	err := s.identity.CheckReset(ctx, subject, strings.TrimSpace(req.Code), req.ClientIP)
+	var tooMany *identity.TooManyAttemptsError
+	switch {
+	case err == nil:
+		attempt.Release()
+		if req.Code != "" {
+			s.twoFactorLimit.Reset(addressKey(subject))
+		}
+		return nil
+	case errors.Is(err, identity.ErrInvalidCode):
+		return ErrInvalidCode // A failure: the attempt stays counted.
+	case errors.Is(err, identity.ErrCodeRequired):
+		attempt.Release()
+		return ErrResetCodeRequired
+	case errors.Is(err, identity.ErrNeedsAdministrator):
+		attempt.Release()
+		return ErrResetNeedsAdministrator
+	case errors.As(err, &tooMany):
+		attempt.Release()
+		return s.tooManyAttempts(ctx, "mail server", subject, tooMany.RetryAfter)
+	default:
+		// ErrNotFound among them: a mailbox Eigenpost holds that the mail
+		// server doesn't know is the server's fault, never the person's.
+		attempt.Release()
+		return identityUnavailable(err)
+	}
 }
 
 // requireResetCode asks a person with two-factor on for a code, under the

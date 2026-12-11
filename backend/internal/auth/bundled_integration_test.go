@@ -29,6 +29,11 @@ func TestBundledInvitation_Integration(t *testing.T) {
 	if err := moxClient.DomainAdd(ctx, domain, postmaster, "postmaster"); err != nil {
 		t.Fatal(err)
 	}
+	// A new domain requires a second factor, which this test isn't about:
+	// the password signs in only where the domain leaves it optional.
+	if err := moxClient.SetDomainSecondFactor(ctx, domain, false); err != nil {
+		t.Fatal(err)
+	}
 
 	svc, _, mailer := bundledMox(t, server, moxClient, domain)
 
@@ -116,6 +121,11 @@ func TestBundledSetPasswordLink_Integration(t *testing.T) {
 	domain := moxtest.Unique("s") + ".example.org"
 	postmaster := moxtest.Unique("postmaster")
 	if err := moxClient.DomainAdd(ctx, domain, postmaster, "postmaster"); err != nil {
+		t.Fatal(err)
+	}
+	// A new domain requires a second factor, which this test isn't about:
+	// the password signs in only where the domain leaves it optional.
+	if err := moxClient.SetDomainSecondFactor(ctx, domain, false); err != nil {
 		t.Fatal(err)
 	}
 	address := "dave@" + domain

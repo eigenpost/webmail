@@ -540,7 +540,7 @@ export function TypeToConfirmDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="break-all">{kept.title}</DialogTitle>
+          <DialogTitle className="pe-8 break-words leading-snug">{kept.title}</DialogTitle>
         </DialogHeader>
         {kept.body && <p className="text-sm text-muted-foreground">{kept.body}</p>}
         {error !== null && <Notice tone="danger">{error}</Notice>}

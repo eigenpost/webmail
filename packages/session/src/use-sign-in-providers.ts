@@ -13,7 +13,7 @@ import { knownDomainProvider, looksLikeAddress } from './provider-sign-in'
 
 const MATCH_DELAY_MS = 400
 
-const NO_PROVIDERS: AuthOptions = { forgotPassword: false, providers: [], signIn: [], addAccount: [], turnstile: null }
+const NO_PROVIDERS: AuthOptions = { forgotPassword: false, providers: [], signIn: [], addAccount: [], turnstile: null, passkeys: false }
 
 /**
  * The sign-in options for this host: the providers set up here, and those that may sign in or be

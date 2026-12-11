@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/eigenpost/webmail/backend/internal/config"
+	"github.com/eigenpost/webmail/backend/internal/identity"
 	"github.com/eigenpost/webmail/backend/internal/imap"
 	"github.com/eigenpost/webmail/backend/internal/sieve"
 	"github.com/eigenpost/webmail/backend/internal/smtp"
@@ -240,6 +241,9 @@ func (s *service) addByAddress(ctx context.Context, userID, addr, password strin
 // when that is not one); without cfg.Sieve, the account's Sieve server is
 // looked up for it.
 func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConfig, checkSMTP bool, address string) (AccountSummary, error) {
+	if s.identityHost(cfg.IMAP.Host) {
+		return s.addIdentityAccount(ctx, userID, cfg)
+	}
 	imapCfg := imap.SessionConfig{
 		Host:     cfg.IMAP.Host,
 		Port:     cfg.IMAP.Port,
@@ -342,6 +346,61 @@ func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConf
 	return s.toAccountSummary(created), nil
 }
 
+// addIdentityAccount adds a mailbox on the bundled server by trading its
+// password for a session at the identity service, which checks it as IMAP
+// would; no password is stored. Its SMTP settings are stored without one,
+// and its filters come from the bundled server's own ManageSieve, so any
+// Sieve settings given are not kept.
+func (s *service) addIdentityAccount(ctx context.Context, userID string, cfg AccountConfig) (AccountSummary, error) {
+	g, err := s.tradePassword(ctx, cfg.IMAP.Username, cfg.IMAP.Secret)
+	if err != nil {
+		var tooMany *identity.TooManyAttemptsError
+		if errors.As(err, &tooMany) {
+			return AccountSummary{}, &ErrTooManyAttempts{RetryAfter: tooMany.RetryAfter}
+		}
+		return AccountSummary{}, &ErrInvalidAccount{Err: asIMAPFailure(err)}
+	}
+	summary, err := s.insertIdentityAccount(ctx, userID, cfg, g)
+	if err != nil {
+		s.revokeSession(ctx, "", g.SessionID, "the account couldn't be stored")
+		return AccountSummary{}, err
+	}
+	return summary, nil
+}
+
+func (s *service) insertIdentityAccount(ctx context.Context, userID string, cfg AccountConfig, g identity.Grant) (AccountSummary, error) {
+	accountID, err := NewRowID()
+	if err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
+	}
+	refresh, err := s.sealIdentityRefresh(accountID, g)
+	if err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
+	}
+	account := MailAccount{
+		ID:                       accountID,
+		OwnerUserID:              userID,
+		IMAPHost:                 cfg.IMAP.Host,
+		IMAPPort:                 cfg.IMAP.Port,
+		IMAPTLSMode:              cfg.IMAP.TLSMode,
+		IMAPUsername:             cfg.IMAP.Username,
+		SignInKind:               SignInEigenpost,
+		IdentityRefreshEncrypted: refresh,
+		IdentitySessionID:        g.SessionID,
+		CredentialStatus:         CredentialStatusOK,
+	}
+	if cfg.SMTP != nil {
+		host, username, tlsMode, port := cfg.SMTP.Host, cfg.SMTP.Username, cfg.SMTP.TLSMode, cfg.SMTP.Port
+		account.SMTPHost, account.SMTPUsername, account.SMTPTLSMode, account.SMTPPort = &host, &username, &tlsMode, &port
+	}
+	created, err := s.store.InsertMailAccount(ctx, account)
+	if err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
+	}
+	s.identity.Keep(created.ID, g)
+	return s.toAccountSummary(created), nil
+}
+
 // RemoveAccount implements Service.RemoveAccount: the
 // primary-account immutability check is unconditional -- no force/override
 // parameter exists anywhere on this interface.
@@ -363,6 +422,12 @@ func (s *service) RemoveAccount(ctx context.Context, userID string, accountID st
 	}
 	if s.closer != nil {
 		s.closeConnections(ctx, "remove account", func() error { return s.closer.CloseAccount(ctx, accountID) })
+	}
+	if account.SignsInWithTokens() {
+		if s.identity == nil {
+			slog.Default().WarnContext(ctx, "auth: a removed account's identity session can't be ended: the identity service isn't set up", "accountID", accountID)
+		}
+		s.revokeSession(ctx, accountID, account.IdentitySessionID, "the account was removed")
 	}
 	return nil
 }
@@ -395,6 +460,18 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 	if stored.IsProvider() {
 		return ErrProviderAccount
 	}
+	// A mailbox signing in with tokens keeps no password to update: the
+	// password given is traded for a new session instead.
+	if s.identityFor(stored) {
+		g, err := s.tradePassword(ctx, stored.IMAPUsername, cfg.IMAP.Secret)
+		if err != nil {
+			return &ErrInvalidAccount{Err: asIMAPFailure(err)}
+		}
+		if err := s.storeIdentityGrant(ctx, userID, stored, g); err != nil {
+			return fmt.Errorf("auth: update credentials: %w", err)
+		}
+		return nil
+	}
 
 	imapCfg := imap.SessionConfig{
 		AccountID: accountID,
@@ -407,6 +484,15 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 	}
 	if err := s.connectIMAP(ctx, imapCfg); err != nil {
 		return &ErrInvalidAccount{Err: err}
+	}
+
+	// The identity service is no longer set up for this account: it keeps
+	// the password again.
+	if stored.SignsInWithTokens() {
+		if err := s.switchToPassword(ctx, userID, stored, cfg.IMAP.Secret); err != nil {
+			return fmt.Errorf("auth: update credentials: %w", err)
+		}
+		return nil
 	}
 
 	// Nil SMTP/Sieve secrets tell Store.UpdateMailAccountCredentials to
@@ -499,6 +585,9 @@ func (s *service) ChangeMailPassword(ctx context.Context, userID string, account
 	if !ok {
 		return s.tooManyAttempts(ctx, "mail-password", "", wait)
 	}
+	if s.identityFor(stored) {
+		return s.changeIdentityPassword(ctx, userID, stored, password, attempt)
+	}
 	err = s.connectIMAP(ctx, imap.SessionConfig{
 		AccountID: accountID,
 		Host:      stored.IMAPHost,
@@ -522,7 +611,44 @@ func (s *service) ChangeMailPassword(ctx context.Context, userID string, account
 		return ErrInvalidCredentials
 	}
 	attempt.Release()
+	if stored.SignsInWithTokens() {
+		// The identity service is no longer set up for this account: it
+		// keeps the password again.
+		if err := s.switchToPassword(ctx, userID, stored, password); err != nil {
+			return fmt.Errorf("auth: change mail password: %w", err)
+		}
+		return nil
+	}
 	if err := s.refreshPassword(ctx, userID, stored, stored.IMAPUsername, password, false); err != nil {
+		return fmt.Errorf("auth: change mail password: %w", err)
+	}
+	return nil
+}
+
+// changeIdentityPassword is ChangeMailPassword for a mailbox signing in with
+// tokens: the password is traded for a new session, which replaces the one
+// the identity service ended. The attempt stays counted for a refused one.
+func (s *service) changeIdentityPassword(ctx context.Context, userID string, stored MailAccount, password string, attempt *Attempt) error {
+	g, err := s.tradePassword(ctx, stored.IMAPUsername, password)
+	if err != nil {
+		var tooMany *identity.TooManyAttemptsError
+		switch {
+		case errors.Is(err, identity.ErrInvalidGrant):
+			slog.Default().InfoContext(ctx, "auth: mail password refused by the identity service", "accountID", stored.ID, "error", err)
+			return ErrInvalidCredentials
+		case errors.As(err, &tooMany):
+			attempt.Release()
+			return &ErrTooManyAttempts{RetryAfter: tooMany.RetryAfter}
+		case ctx.Err() != nil:
+			attempt.Release()
+			return ctx.Err()
+		default:
+			attempt.Release()
+			return &imap.ErrUnavailable{Err: err}
+		}
+	}
+	attempt.Release()
+	if err := s.storeIdentityGrant(ctx, userID, stored, g); err != nil {
 		return fmt.Errorf("auth: change mail password: %w", err)
 	}
 	return nil

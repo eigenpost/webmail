@@ -1,8 +1,8 @@
 /**
  * The tabs of a mailbox's page. Addresses: its extra addresses. Delivery: its storage and daily sending
  * limits, saved together, and the addresses its mail isn't sent to, each with why in words before the
- * server's own reply. Access: its password actions, its recent sign-ins, then whether it is a system
- * mailbox and its send keys.
+ * server's own reply. Access: its password actions, its recent sign-ins, its second factors with their reset,
+ * its app passwords, then whether it is a system mailbox and its send keys.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
@@ -20,6 +20,8 @@ import { AdminListSkeleton, AdminLoadError, ConfirmDialog, EmptyLine, SectionHea
 import { EntryField, EntryList, EntryName, type ListEntry } from '@/sections/access-rows'
 import { useResetReason, type MailboxAction, type MailboxFacts } from '@/sections/mailbox-state'
 import { SystemMailbox } from '@/sections/mailbox-system'
+import { MailboxAppPasswords } from '@/sections/mailbox-app-passwords'
+import { MailboxFactors } from '@/sections/mailbox-factors'
 import { SaveButton, SettingCard } from '@/sections/settings-card'
 import { SignInTable } from '@/sections/sign-ins-section'
 import { Pager } from '@/data-table'
@@ -59,10 +61,14 @@ export function MailboxDeliveryTab({ mailbox, facts }: MailboxTabProps) {
 }
 
 export function MailboxAccessTab({ mailbox, facts, linkReason, onChanged, onAct, onSendLink }: MailboxTabProps) {
+  // A second factor's reset also removes the app passwords: their list loads again after one.
+  const [resets, setResets] = useState(0)
   return (
     <div className="flex flex-col gap-10">
       <Password mailbox={mailbox} linkReason={linkReason} onAct={onAct} onSendLink={onSendLink} />
       <SignIns facts={facts} />
+      <MailboxFactors address={mailbox.address} onReset={() => setResets((n) => n + 1)} />
+      <MailboxAppPasswords key={resets} address={mailbox.address} />
       <SystemMailbox
         address={mailbox.address}
         system={mailbox.system}

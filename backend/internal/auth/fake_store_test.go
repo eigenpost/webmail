@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -40,6 +41,7 @@ type fakeStore struct {
 	passwordAt    map[string]time.Time
 	assistants    fakeAssistantData
 	signIns       []SignIn // oldest first
+	touches       int      // TouchSession calls
 }
 
 type fakeSignature struct {
@@ -185,6 +187,17 @@ func (f *fakeStore) PendingRecoveryAddress(ctx context.Context, userID string, n
 		}
 	}
 	return "", false, nil
+}
+
+func (f *fakeStore) CancelPendingRecoveryAddress(ctx context.Context, userID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for token, l := range f.links {
+		if l.Kind == LinkConfirmRecovery && l.UserID == userID && l.UsedAt == nil {
+			delete(f.links, token)
+		}
+	}
+	return nil
 }
 
 func (f *fakeStore) UsersHoldingMailbox(ctx context.Context, imapHost, username string) ([]string, error) {
@@ -469,7 +482,10 @@ func (f *fakeStore) UpdateMailAccountServers(ctx context.Context, ownerUserID st
 		existing.SMTPPort = account.SMTPPort
 		existing.SMTPTLSMode = account.SMTPTLSMode
 		existing.SMTPUsername = account.SMTPUsername
-		existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
+		// Nil keeps the stored secret, matching PostgresStore's COALESCE.
+		if account.SMTPSecretEncrypted != nil {
+			existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
+		}
 	}
 	f.mailAccounts[accountID] = existing
 	return nil
@@ -624,6 +640,70 @@ func (f *fakeStore) SwitchMailAccountToProvider(ctx context.Context, ownerUserID
 	return nil
 }
 
+func (f *fakeStore) SwitchMailAccountToIdentity(ctx context.Context, ownerUserID, accountID string, refresh []byte, sessionID string, ifPassword []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	matches := ok && existing.OwnerUserID == ownerUserID
+	if ifPassword == nil {
+		matches = matches && (existing.SignInKind == "" || existing.SignInKind == SignInPassword || existing.SignInKind == SignInEigenpost)
+	} else {
+		matches = matches && !existing.IsProvider() && !existing.SignsInWithTokens() && bytes.Equal(existing.IMAPSecretEncrypted, ifPassword)
+	}
+	if !matches {
+		return fmt.Errorf("auth: fakeStore: account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.SignInKind = SignInEigenpost
+	existing.IdentityRefreshEncrypted = append([]byte(nil), refresh...)
+	existing.IdentitySessionID = sessionID
+	existing.IMAPSecretEncrypted, existing.SMTPSecretEncrypted, existing.SieveSecretEncrypted = nil, nil, nil
+	existing.CredentialStatus = CredentialStatusOK
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) RotateIdentityRefresh(ctx context.Context, ownerUserID, accountID, sessionID string, refresh []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || !existing.SignsInWithTokens() || existing.IdentitySessionID != sessionID {
+		return fmt.Errorf("auth: fakeStore: session of account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.IdentityRefreshEncrypted = append([]byte(nil), refresh...)
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SwitchMailAccountToPassword(ctx context.Context, ownerUserID, accountID string, account MailAccount) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID || !existing.SignsInWithTokens() {
+		return fmt.Errorf("auth: fakeStore: eigenpost account %q not found for user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	existing.SignInKind = SignInPassword
+	existing.IdentityRefreshEncrypted, existing.IdentitySessionID = nil, ""
+	existing.IMAPSecretEncrypted = append([]byte(nil), account.IMAPSecretEncrypted...)
+	if account.SMTPSecretEncrypted != nil {
+		existing.SMTPSecretEncrypted = append([]byte(nil), account.SMTPSecretEncrypted...)
+	}
+	existing.CredentialStatus = CredentialStatusOK
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
 func (f *fakeStore) SetProviderScopes(ctx context.Context, ownerUserID string, accountID string, scopes string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -746,7 +826,60 @@ func (f *fakeStore) CreateSession(ctx context.Context, session Session) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	if session.LastActiveAt.IsZero() {
+		session.LastActiveAt = session.CreatedAt
+	}
 	f.sessions[session.Token] = session
+	return nil
+}
+
+func (f *fakeStore) ListSessions(ctx context.Context, userID, currentSession string, now time.Time) ([]LiveSession, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []LiveSession{}
+	for token, s := range f.sessions {
+		if s.UserID != userID || !s.ExpiresAt.After(now) {
+			continue
+		}
+		out = append(out, LiveSession{
+			ID: s.ID, UserAgent: s.UserAgent, LastAddress: s.LastAddress, LastActiveAt: s.LastActiveAt,
+			CreatedAt: s.CreatedAt, Current: currentSession != "" && token == currentSession,
+		})
+	}
+	return out, nil
+}
+
+func (f *fakeStore) DeleteSessionByID(ctx context.Context, userID, id string, now time.Time) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for token, s := range f.sessions {
+		if s.UserID == userID && s.ID == id && s.ExpiresAt.After(now) {
+			delete(f.sessions, token)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (f *fakeStore) TouchSession(ctx context.Context, userID, token string, at time.Time, address string, notBefore time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.touches++
+	s, ok := f.sessions[token]
+	if !ok || s.UserID != userID || s.LastActiveAt.After(notBefore) {
+		return nil
+	}
+	s.LastActiveAt, s.LastAddress = at, address
+	f.sessions[token] = s
 	return nil
 }
 

@@ -5,7 +5,10 @@ import { Input } from '@eigenpost/ui/components/input'
 import { Label } from '@eigenpost/ui/components/label'
 import { Notice } from '@eigenpost/ui/components/notice'
 import { VerifyDialog, type VerifiedStep } from '@/components/verify-dialog'
-import { SignInsSection } from '@/components/sign-ins-section'
+import { SessionsSection } from '@/components/sessions-section'
+import { AppPasswordsSection } from '@/components/app-passwords'
+import { SecondFactorsSection, type RecoveryAddressState } from '@/components/second-factors'
+import { needsReverifying } from '@/lib/reverify'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
@@ -16,17 +19,22 @@ import {
   enrollTwoFactor,
   getPasswordStatus,
   getRecoveryAddress,
+  listFactors,
   regenerateRecoveryCodes,
   setRecoveryAddress,
   verifyTwoFactor,
   type PasswordStatus,
 } from '@/lib/api'
+import type { FactorList } from '@eigenpost/api/types'
+import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { formatMessageDate } from '@eigenpost/i18n/format-date'
 import { accountProvider } from '@/lib/provider-features'
 import { useClock } from '@/hooks/use-clock'
 import { t as translate, useT } from '@/i18n'
 import { Unavailable, UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useOfflineReason } from '@/context/connection-context'
+import { FactorUseContext } from '@/lib/factor-use'
+import { RecoveryCodesView } from '@/components/factor-enroll'
 
 interface RowProps {
   title: string
@@ -46,28 +54,42 @@ function Row({ title, detail, children }: RowProps) {
   )
 }
 
-/** A step's failures that mean "verify again" rather than "fix this field". */
-function needsReverifying(err: unknown, step: VerifiedStep): boolean {
-  if (!(err instanceof ApiError)) return false
-  if (err.code === 'verification_required') {
-    step.reverify(translate('settings.security.verifyAgain'))
-    return true
-  }
-  if (err.code === 'password_needed') {
-    step.reverify(translate('settings.security.passwordNeeded'), 'password')
-    return true
-  }
-  return false
-}
+/** The second factors as asked: kept by the bundled mail server, Eigenpost's own (a mailbox elsewhere), or not known. */
+type Factors = { kind: 'server'; list: FactorList } | { kind: 'own' } | { kind: 'error' } | null
 
 /**
  * Settings → Security: one row per setting, each opening the verification modal. A user who signs in
  * through Google or Microsoft has no Eigenpost password: the password and recovery-address rows stay,
- * disabled, saying who manages it.
+ * disabled, saying who manages it. A mailbox on the bundled server lists its second factors in a section
+ * of their own; any other keeps Eigenpost's own two-factor row.
  */
 export function SecuritySettings() {
   const t = useT()
   const [status, setStatus] = useState<PasswordStatus | 'unknown' | null>(null)
+  const [factors, setFactors] = useState<Factors>(null)
+
+  const loadFactors = useCallback(() => {
+    listFactors()
+      .then((list) => setFactors({ kind: 'server', list }))
+      .catch((err: unknown) => {
+        if (err instanceof ApiError && err.code === 'not_supported') {
+          setFactors({ kind: 'own' })
+          return
+        }
+        console.warn('Could not load the second factors', err)
+        setFactors({ kind: 'error' })
+      })
+  }, [])
+
+  useEffect(loadFactors, [loadFactors])
+
+  // Loaded here, not in its row: whether an email code can be added follows it.
+  const [recovery, loadRecovery] = useRecoveryAddress()
+  // Adding an email code can confirm a recovery address too.
+  const reloadFactorsAndAddress = useCallback(() => {
+    loadFactors()
+    loadRecovery()
+  }, [loadFactors, loadRecovery])
 
   const loadStatus = useCallback(() => {
     getPasswordStatus()
@@ -83,21 +105,49 @@ export function SecuritySettings() {
   const hasPassword = status === null || status === 'unknown' || status.hasPassword !== false
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">{t('settings.section.security')}</h2>
-      <ul className="flex max-w-2xl flex-col divide-y rounded-lg border">
-        {hasPassword ? (
-          <>
-            <PasswordRow status={status} onChanged={loadStatus} />
-            <RecoveryAddressRow />
-          </>
-        ) : (
-          <ManagedPasswordRows />
-        )}
-        <TwoFactorRow />
-      </ul>
-      <SignInsSection />
-    </div>
+    <FactorUseContext value={loadFactors}>
+      <div className="flex flex-col gap-4">
+        <h2 className="text-lg font-semibold">{t('settings.section.security')}</h2>
+        <ul className="flex max-w-2xl flex-col divide-y rounded-lg border">
+          {hasPassword ? (
+            <>
+              <PasswordRow status={status} onChanged={loadStatus} />
+              <RecoveryAddressRow recovery={recovery} onSaved={loadRecovery} />
+            </>
+          ) : (
+            <ManagedPasswordRows />
+          )}
+          {factors === null && (
+            <li className="p-4" role="status">
+              <span className="sr-only">{t('common.loading')}</span>
+              <Skeleton className="h-9 w-full" />
+            </li>
+          )}
+          {factors?.kind === 'own' && (
+            <>
+              <TwoFactorRow />
+              <Row title={t('settings.factors.passkeys')}>
+                <UnavailableIf reason={t('settings.factors.passkeysUnavailable')}>
+                  <Button type="button" variant="outline" size="sm" disabled>
+                    {t('settings.factors.addPasskey')}
+                  </Button>
+                </UnavailableIf>
+              </Row>
+            </>
+          )}
+          {factors?.kind === 'error' && (
+            <Row title={t('settings.factors.title')} detail={t('settings.security.unavailable')}>
+              <Button type="button" variant="outline" size="sm" onClick={loadFactors}>
+                {t('settings.shared.retry')}
+              </Button>
+            </Row>
+          )}
+        </ul>
+        {factors?.kind === 'server' && <SecondFactorsSection list={factors.list} recovery={recovery} onChanged={reloadFactorsAndAddress} />}
+        <AppPasswordsSection />
+        <SessionsSection />
+      </div>
+    </FactorUseContext>
   )
 }
 
@@ -236,11 +286,9 @@ function NewPasswordStep({ step, onChanged }: { step: VerifiedStep; onChanged: (
   )
 }
 
-function RecoveryAddressRow() {
-  const t = useT()
-  const [current, setCurrent] = useState<{ address: string | null; pending: string | null } | null>(null)
+function useRecoveryAddress(): [RecoveryAddressState, () => void] {
+  const [current, setCurrent] = useState<RecoveryAddressState['current']>(null)
   const [reason, setReason] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
 
   const load = useCallback(() => {
     getRecoveryAddress()
@@ -256,6 +304,13 @@ function RecoveryAddressRow() {
   }, [])
 
   useEffect(load, [load])
+
+  return [{ current, reason }, load]
+}
+
+function RecoveryAddressRow({ recovery: { current, reason }, onSaved }: { recovery: RecoveryAddressState; onSaved: () => void }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
 
   const detail =
     reason ??
@@ -276,7 +331,7 @@ function RecoveryAddressRow() {
         action="change_recovery"
         title={current?.address ? t('settings.security.recovery.changeTitle') : t('settings.security.recovery.addTitle')}
       >
-        {(step) => <NewRecoveryStep step={step} onSaved={load} />}
+        {(step) => <NewRecoveryStep step={step} onSaved={onSaved} />}
       </VerifyDialog>
     </Row>
   )
@@ -303,7 +358,8 @@ function NewRecoveryStep({ step, onSaved }: { step: VerifiedStep; onSaved: () =>
       step.close()
     } catch (err) {
       if (needsReverifying(err, step)) return
-      setError(err instanceof ApiError && err.message ? err.message : t('settings.security.recovery.saveFailed'))
+      if (err instanceof ApiError && err.code === 'last_factor') setError(t('settings.security.recovery.lastFactor'))
+      else setError(err instanceof ApiError && err.message ? err.message : t('settings.security.recovery.saveFailed'))
     } finally {
       setBusy(false)
     }
@@ -387,23 +443,6 @@ function useOnce(run: () => void) {
   }, [])
 }
 
-function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
-  const t = useT()
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.codesSaveNow')}</p>
-      <ul className="grid grid-cols-2 gap-1 rounded-lg border p-3 font-mono text-sm select-all">
-        {codes.map((code) => (
-          <li key={code}>{code}</li>
-        ))}
-      </ul>
-      <Button type="button" className="w-full" onClick={onDone}>
-        {t('settings.security.twoFactor.done')}
-      </Button>
-    </div>
-  )
-}
-
 function EnrollStep({ step, onEnabled }: { step: VerifiedStep; onEnabled: () => void }) {
   const t = useT()
   const offlineReason = useOfflineReason()
@@ -441,7 +480,7 @@ function EnrollStep({ step, onEnabled }: { step: VerifiedStep; onEnabled: () => 
     }
   }
 
-  if (codes !== null) return <RecoveryCodes codes={codes} onDone={step.close} />
+  if (codes !== null) return <RecoveryCodesView codes={codes} doneLabel={t('settings.security.twoFactor.done')} onDone={step.close} />
   if (uri === null) return error !== null ? <Notice tone="danger">{error}</Notice> : <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.starting')}</p>
 
   return (
@@ -514,6 +553,6 @@ function NewCodesStep({ step }: { step: VerifiedStep }) {
       })
   })
 
-  if (codes !== null) return <RecoveryCodes codes={codes} onDone={step.close} />
+  if (codes !== null) return <RecoveryCodesView codes={codes} doneLabel={t('settings.security.twoFactor.done')} onDone={step.close} />
   return error !== null ? <Notice tone="danger">{error}</Notice> : <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.makingCodes')}</p>
 }

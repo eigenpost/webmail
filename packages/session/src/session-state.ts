@@ -1,5 +1,6 @@
 /** The session's shape, its context and what an app can hook into (`SessionProvider`). */
-import { createContext } from 'react'
+import { createContext, type ReactNode } from 'react'
+import type { PasskeyRequestOptions, SecondFactorKind } from '@eigenpost/api/types'
 
 /** Who is signed in. */
 export interface SignedInUser {
@@ -14,21 +15,43 @@ export type SessionState =
    * session may still be valid, so this is not sign-in. `retry` checks again. */
   | { status: 'unreachable'; retry: () => void }
   | { status: 'unauthenticated' }
-  | { status: 'two-factor-pending'; pendingLoginToken: string }
+  | {
+      status: 'two-factor-pending'
+      pendingLoginToken: string
+      /** What the person can use; absent reads as an authenticator code or a recovery code. */
+      factors?: SecondFactorKind[]
+      /** The WebAuthn request options when a passkey is one of them. */
+      passkey?: PasskeyRequestOptions | null
+      /** The masked recovery address when an emailed code is one of them. */
+      emailHint?: string | null
+    }
   | (SignedInUser & {
       status: 'authenticated'
       /** Opened from the last check's record because Eigenpost didn't answer: the app paints
        * from its local copy until a check succeeds. */
       offline?: true
+      /** The domain requires a second factor and this person has none yet: nothing else works
+       * until one is set up. */
+      setupRequired?: true
     })
+
+/** What a second step of sign-in offers, from the first step's answer. */
+export interface TwoFactorChallengeOptions {
+  factors?: SecondFactorKind[]
+  passkey?: PasskeyRequestOptions | null
+  emailHint?: string | null
+}
 
 export interface SessionContextValue {
   session: SessionState
-  /** Transitions `session` to `authenticated` (login success, or 2FA completion). */
-  setAuthenticated: (userId: string, isAdministrator: boolean, twoFactorEnabled: boolean) => void
+  /** Transitions `session` to `authenticated` (login success, or 2FA completion). `setupRequired`
+   * when the sign-in answered so; calling it again without it ends the setup. */
+  setAuthenticated: (userId: string, isAdministrator: boolean, twoFactorEnabled: boolean, setupRequired?: boolean) => void
   /** Transitions `session` to `two-factor-pending` (login's first step returned
    * `status: 'two_factor_required'`). */
-  setTwoFactorPending: (pendingLoginToken: string) => void
+  setTwoFactorPending: (pendingLoginToken: string, challenge?: TwoFactorChallengeOptions) => void
+  /** What a protected page shows while a second factor must be set up; the app's own setup page. */
+  setupScreen?: ReactNode
   /** Transitions `session` to `unauthenticated` (logout, pending-token rejection, or
    * any subsequent request discovering a 401). */
   setUnauthenticated: () => void

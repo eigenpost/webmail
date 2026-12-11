@@ -20,9 +20,15 @@ die() {
 	exit 1
 }
 
+# The webmail's secret at the local mox's identity service (mox-start.sh holds its hash): a throwaway for
+# this pretend internet, passed only with the local operator file.
+IDENTITY_SECRET=epcs_mnccMfXgCga8TgcZJimmJLQJ_8g8smVI6abrP4IdL-8
+
 # The dev backend, recreated with operator file $1; the rest of the dev stack is left as it is.
 backend_with() {
-	EIGENPOST_DEV_CONFIG=$1 $BACKEND up --detach --no-build backend
+	secret=
+	[ "$1" = eigenpost.local.yaml ] && secret=$IDENTITY_SECRET
+	EIGENPOST_DEV_IDENTITY_SECRET=$secret EIGENPOST_DEV_CONFIG=$1 $BACKEND up --detach --no-build backend
 }
 
 # The domains mox serves, from its domains.conf: the keys one tab in under Domains.

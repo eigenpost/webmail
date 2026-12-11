@@ -3,7 +3,7 @@
 How to use Eigenpost webmail in your browser. If you host Eigenpost for others, see the
 [hosting guide](../hosting/) instead.
 
-- [Accounts and signing in](accounts.md): signing in, two-factor, adding and switching accounts, passwords, signing out.
+- [Accounts and signing in](accounts.md): signing in, second factors, phones and mail apps, adding and switching accounts, passwords, signing out.
 - [Reading mail](reading.md): the list, conversations, images, attachments, search and list filters.
 - [Writing mail](writing.md): compose, reply and forward, formatting, signatures, drafts, scheduled send.
 - [Organising mail](organising.md): archive, delete, spam, move, flags, folders, filters, auto-reply, undo.

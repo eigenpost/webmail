@@ -35,6 +35,11 @@ type User struct {
 	// GET /api/v1/auth/session response can report it without a second
 	// round trip at the handler layer.
 	TwoFactorEnabled bool
+
+	// SecondFactorSetup is computed, not stored: the User's primary mailbox
+	// is on the bundled server, its domain requires a second factor and it
+	// has none yet. Until it has, the User reaches only the factor routes.
+	SecondFactorSetup bool
 }
 
 // UserSummary is one person in the administrators' list.
@@ -60,7 +65,9 @@ func (u User) SignInSubject() string {
 // MailAccount is one configured IMAP/SMTP/Sieve connection profile.
 // A provider account (SignInKind google or microsoft) has no password for
 // any protocol and no Sieve settings: it holds the provider's sealed grant
-// instead, and its IMAPSecretEncrypted is empty.
+// instead, and its IMAPSecretEncrypted is empty. An eigenpost account (a
+// mailbox on the bundled server signed in with tokens) has no password
+// either: it holds its identity session's sealed refresh token.
 // Secret fields are always the encrypted
 // form -- Store implementations never decrypt on the caller's behalf;
 // encryption/decryption is Service's/crypto.go's responsibility, never
@@ -101,6 +108,14 @@ type MailAccount struct {
 	// a grant stored before they were kept, which holds mail access only.
 	ProviderScopes string
 
+	// IdentityRefreshEncrypted is an eigenpost account's refresh token at
+	// the bundled server's identity service, sealed like the passwords
+	// (IdentityRefreshColumn); nil for any other account.
+	IdentityRefreshEncrypted []byte
+	// IdentitySessionID names that session, to end it; "" for any other
+	// account.
+	IdentitySessionID string
+
 	// CredentialStatus is "ok" or "needs_update". Use the CredentialStatus* constants
 	// below rather than string literals.
 	CredentialStatus string
@@ -124,15 +139,25 @@ const (
 
 // SignInKind values for MailAccount.SignInKind.
 const (
-	SignInPassword  = "password"
+	SignInPassword = "password"
+	// SignInEigenpost is a mailbox on the bundled server signed in with
+	// tokens from its identity service. It answers every route as a
+	// password account does.
+	SignInEigenpost = "eigenpost"
 	SignInGoogle    = "google"
 	SignInMicrosoft = "microsoft"
 )
 
-// IsProvider reports whether the account signs in through a provider
-// rather than with a password.
+// IsProvider reports whether the account signs in through Google or
+// Microsoft rather than at its own mail server.
 func (a MailAccount) IsProvider() bool {
-	return a.SignInKind != "" && a.SignInKind != SignInPassword
+	return a.SignInKind == SignInGoogle || a.SignInKind == SignInMicrosoft
+}
+
+// SignsInWithTokens reports whether the account holds an identity session
+// instead of a password.
+func (a MailAccount) SignsInWithTokens() bool {
+	return a.SignInKind == SignInEigenpost
 }
 
 // TwoFactorCredential is present only while a User has two-factor
@@ -165,6 +190,26 @@ type Session struct {
 	UserID    string
 	CreatedAt time.Time
 	ExpiresAt time.Time
+	// ID names the session in lists and to end it; it is random, never
+	// derived from the token.
+	ID string
+	// LastActiveAt and LastAddress start at sign-in and then follow the
+	// session's requests; UserAgent is the one it signed in with. The
+	// store sets LastActiveAt when creating.
+	LastActiveAt time.Time
+	LastAddress  string
+	UserAgent    string
+}
+
+// LiveSession is one session as the list of what is signed in now shows it.
+type LiveSession struct {
+	ID           string
+	UserAgent    string
+	LastAddress  string
+	LastActiveAt time.Time
+	CreatedAt    time.Time
+	// Current marks the session the list was asked from.
+	Current bool
 }
 
 // RecoveryActionRecord is a write-only audit entry for an administrator's
@@ -340,6 +385,28 @@ type Store interface {
 	// access token, when the refresh token itself didn't change.
 	SetProviderGrantRenewedAt(ctx context.Context, ownerUserID string, accountID string, renewedAt time.Time) error
 
+	// SwitchMailAccountToIdentity makes accountID (scoped to ownerUserID),
+	// a password or eigenpost account, an eigenpost account holding the
+	// session sessionID with its sealed refresh token, deleting its stored
+	// passwords and setting its status ok. With ifPassword set, only a
+	// password account whose stored IMAP password is still those sealed
+	// bytes is changed. When nothing matches it returns an error wrapping
+	// ErrMailAccountNotFound and nothing changes.
+	SwitchMailAccountToIdentity(ctx context.Context, ownerUserID, accountID string, refresh []byte, sessionID string, ifPassword []byte) error
+
+	// RotateIdentityRefresh stores the eigenpost account's new sealed
+	// refresh token for the session sessionID. When the account holds
+	// another session now it returns an error wrapping
+	// ErrMailAccountNotFound and nothing changes.
+	RotateIdentityRefresh(ctx context.Context, ownerUserID, accountID, sessionID string, refresh []byte) error
+
+	// SwitchMailAccountToPassword makes the eigenpost account accountID a
+	// password account again with account's sealed IMAP and (when set) SMTP
+	// passwords, for when the identity service is no longer configured. Its
+	// status becomes ok. When it isn't an eigenpost account it returns an
+	// error wrapping ErrMailAccountNotFound and nothing changes.
+	SwitchMailAccountToPassword(ctx context.Context, ownerUserID, accountID string, account MailAccount) error
+
 	// GetTwoFactorCredential returns userID's Two-Factor Credential, if
 	// any.
 	GetTwoFactorCredential(ctx context.Context, userID string) (TwoFactorCredential, bool, error)
@@ -384,6 +451,19 @@ type Store interface {
 	// DeleteOtherSessions deletes all of a user's sessions except the one with
 	// token keep and returns how many it deleted.
 	DeleteOtherSessions(ctx context.Context, userID, keep string) (int, error)
+
+	// ListSessions returns userID's sessions still valid at now, newest
+	// activity first. The one with token currentSession has Current set; an
+	// empty currentSession marks none.
+	ListSessions(ctx context.Context, userID, currentSession string, now time.Time) ([]LiveSession, error)
+
+	// DeleteSessionByID deletes userID's session id if it is still valid at
+	// now, and reports whether there was one.
+	DeleteSessionByID(ctx context.Context, userID, id string, now time.Time) (bool, error)
+
+	// TouchSession records a request of userID's session token at at, from
+	// address, unless its last activity is after notBefore.
+	TouchSession(ctx context.Context, userID, token string, at time.Time, address string, notBefore time.Time) error
 
 	// RecordSignIn keeps one sign-in of a User. A raw session token in it is
 	// kept only as its hash.
@@ -445,6 +525,9 @@ type Store interface {
 	// PendingRecoveryAddress returns the address of the user's unused, unexpired
 	// recovery confirmation link, or false.
 	PendingRecoveryAddress(ctx context.Context, userID string, now time.Time) (string, bool, error)
+	// CancelPendingRecoveryAddress deletes the user's unused recovery-address
+	// confirmation links, so none of them changes the address any more.
+	CancelPendingRecoveryAddress(ctx context.Context, userID string) error
 
 	// InsertRecoveryActionRecord appends a new audit entry (write-only, no
 	// update/delete path).
@@ -507,9 +590,13 @@ type Store interface {
 }
 
 // checkSMTPSettings enforces UpdateMailAccountServers' all-or-nothing SMTP
-// rule, shared by every Store implementation.
+// rule, shared by every Store implementation. An account that signs in with
+// tokens gives no SMTP password.
 func checkSMTPSettings(a MailAccount) error {
-	set := []bool{a.SMTPHost != nil, a.SMTPPort != nil, a.SMTPTLSMode != nil, a.SMTPUsername != nil, a.SMTPSecretEncrypted != nil}
+	set := []bool{a.SMTPHost != nil, a.SMTPPort != nil, a.SMTPTLSMode != nil, a.SMTPUsername != nil}
+	if !a.SignsInWithTokens() {
+		set = append(set, a.SMTPSecretEncrypted != nil)
+	}
 	for _, s := range set[1:] {
 		if s != set[0] {
 			return errors.New("SMTP host, port, TLS mode, username and secret must be given together")

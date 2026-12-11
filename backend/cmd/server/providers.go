@@ -52,6 +52,10 @@ func accessRules(cfg *config.Config, resolver *discovery.Resolver, mx provider.M
 	e := access.Evaluator{Config: cfg, Resolver: mx}
 	if _, ok := cfg.Bundled(); ok {
 		e.Bundled = resolver.ServesBundled
+		// Until the bundled server answers, its domains aren't known: the
+		// own-domains rule then neither signs anyone out nor calls a right
+		// password wrong.
+		e.BundledKnown = resolver.BundledKnown
 	}
 	return e
 }

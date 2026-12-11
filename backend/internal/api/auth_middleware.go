@@ -57,7 +57,8 @@ func writeUnauthenticated(w http.ResponseWriter, err error, secureCookies bool) 
 type AccessCheck struct {
 	// Access is the rules; nil lets every User through.
 	Access StillSignedIn
-	// Service ends a refused User's sessions. Required when Access is set.
+	// Service ends a refused User's sessions, and notes the last activity
+	// of the session a request's cookie names. Required when Access is set.
 	Service auth.Service
 	// SecureCookies must match the session cookie's Secure attribute, so
 	// the expired cookie replaces it.
@@ -116,12 +117,38 @@ func RequireAccessToken(tokens *auth.TokenSigner, check AccessCheck) func(http.H
 				return
 			}
 
-			user := auth.User{ID: claims.UserID, IsAdministrator: claims.IsAdministrator}
+			// Someone whose domain requires a second factor and who has none
+			// reaches only the routes that set one up.
+			if claims.SecondFactorSetup && !setupRoute(r.URL.Path) {
+				writeSetupRequired(w)
+				return
+			}
+
+			// The session's last activity, for the list of what is signed
+			// in now; the service writes it at most once a minute.
+			if session := sessionCookie(r); check.Service != nil && session != "" {
+				check.Service.TouchSession(r.Context(), claims.UserID, session)
+			}
+
+			user := auth.User{ID: claims.UserID, IsAdministrator: claims.IsAdministrator, SecondFactorSetup: claims.SecondFactorSetup}
 			ctx := withUserContext(r.Context(), user)
 			ctx = context.WithValue(ctx, tokenExpiryContextKey{}, claims.ExpiresAt)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// setupRoute reports whether path is one of the factor routes, the only ones
+// open while a second factor must be set up. GET /auth/session and sign-out
+// go by the session cookie and never reach this check.
+func setupRoute(path string) bool {
+	return path == FactorsPath || strings.HasPrefix(path, FactorsPath+"/")
+}
+
+// writeSetupRequired answers a request from someone who must set up a second
+// factor first.
+func writeSetupRequired(w http.ResponseWriter) {
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": "second_factor_setup_required", "message": "Set up a second factor first."})
 }
 
 // refuseUser ends the sessions of a User the rules refuse and

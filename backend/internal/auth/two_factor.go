@@ -2,12 +2,15 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"time"
 
+	"github.com/eigenpost/webmail/backend/internal/identity"
 	"github.com/eigenpost/webmail/backend/internal/imap"
 )
 
@@ -22,11 +25,27 @@ import (
 // this project's existing single-process deployment model (mirroring how
 // internal/imap's Session state is also single-process, not distributed).
 type pendingLogin struct {
+	// userID is "" for a first sign-in at the mail server's own factor: the
+	// User is made once the factor is right.
 	userID string
 	// subject is the User's sign-in address (or legacy IMAP username): the
 	// key its wrong codes are counted under.
 	subject   string
 	expiresAt time.Time
+	// server is set when the mail server checks the factor, not Eigenpost.
+	server *serverFactor
+}
+
+// serverFactor is a sign-in waiting for the bundled server's own second
+// factor: the password was right, and nothing is stored until the factor is.
+type serverFactor struct {
+	factorToken string // never logged
+	// origin is the page that signed in; the factor grant must name it again.
+	origin string
+	addr   string
+	target signIn
+	// email is whether the account has the emailed code among its factors.
+	email bool
 }
 
 // pendingLoginTTL bounds how long a PendingLoginToken remains usable before
@@ -36,18 +55,60 @@ const pendingLoginTTL = 5 * time.Minute
 // beginPendingLogin records a new pending two-factor login for userID and
 // returns its opaque token (ErrTwoFactorRequired.PendingLoginToken).
 func (s *service) beginPendingLogin(userID, subject string) (string, error) {
+	return s.addPendingLogin(pendingLogin{userID: userID, subject: subject})
+}
+
+func (s *service) addPendingLogin(p pendingLogin) (string, error) {
 	token, err := GenerateSessionToken()
 	if err != nil {
 		return "", err
 	}
+	p.expiresAt = s.now().Add(pendingLoginTTL)
 
 	s.pendingMu.Lock()
 	defer s.pendingMu.Unlock()
 	if s.pending == nil {
 		s.pending = make(map[string]pendingLogin)
 	}
-	s.pending[token] = pendingLogin{userID: userID, subject: subject, expiresAt: s.now().Add(pendingLoginTTL)}
+	s.pending[token] = p
 	return token, nil
+}
+
+// beginServerFactor keeps a sign-in whose password the bundled server
+// accepted and that needs the server's own second factor, and returns the
+// answer asking for it. The factor token stays here, never with the client.
+func (s *service) beginServerFactor(addr string, target signIn, origin string, need *identity.FactorRequiredError) error {
+	if len(need.Factors) == 0 {
+		// A code screen here could never succeed: say why at once.
+		slog.Default().Warn("auth: login refused: no second factor of the account can be used from this address", "domain", domainOf(addr), "origin", origin)
+		return ErrNoFactorHere
+	}
+	subject := addr
+	if target.exists {
+		subject = target.user.SignInSubject()
+	}
+	token, err := s.addPendingLogin(pendingLogin{
+		userID:  target.user.ID,
+		subject: subject,
+		server:  &serverFactor{factorToken: need.FactorToken, origin: origin, addr: addr, target: target, email: slices.Contains(need.Factors, identity.MethodEmail)},
+	})
+	if err != nil {
+		return fmt.Errorf("auth: login: %w", err)
+	}
+	factors := need.Factors
+	if factors == nil {
+		factors = []string{}
+	}
+	return &ErrTwoFactorRequired{PendingLoginToken: token, Factors: factors, Passkey: need.PasskeyOptions, EmailHint: need.EmailHint}
+}
+
+// factorAnswer is what a person gives at the second-factor step: a code, or a
+// passkey's assertion.
+type factorAnswer struct {
+	code    string // never logged
+	passkey json.RawMessage
+	// email says code is the one the mail server mailed.
+	email bool
 }
 
 // CompleteTwoFactorLogin implements Service.CompleteTwoFactorLogin:
@@ -58,6 +119,23 @@ func (s *service) beginPendingLogin(userID, subject string) (string, error) {
 // and, on success, issues a Session exactly like Login's own
 // session-issuance path (issueSession).
 func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string, clientIP netip.Addr) (LoginResult, error) {
+	return s.completeSecondFactor(ctx, pendingLoginToken, factorAnswer{code: code}, clientIP)
+}
+
+// CompleteTwoFactorPasskey implements Service.CompleteTwoFactorPasskey.
+func (s *service) CompleteTwoFactorPasskey(ctx context.Context, pendingLoginToken string, assertion json.RawMessage, clientIP netip.Addr) (LoginResult, error) {
+	if len(assertion) == 0 {
+		return LoginResult{}, ErrInvalidCredentials
+	}
+	return s.completeSecondFactor(ctx, pendingLoginToken, factorAnswer{passkey: assertion}, clientIP)
+}
+
+// CompleteTwoFactorEmail implements Service.CompleteTwoFactorEmail.
+func (s *service) CompleteTwoFactorEmail(ctx context.Context, pendingLoginToken, code string, clientIP netip.Addr) (LoginResult, error) {
+	return s.completeSecondFactor(ctx, pendingLoginToken, factorAnswer{code: code, email: true}, clientIP)
+}
+
+func (s *service) completeSecondFactor(ctx context.Context, pendingLoginToken string, answer factorAnswer, clientIP netip.Addr) (LoginResult, error) {
 	if err := ctx.Err(); err != nil {
 		return LoginResult{}, err
 	}
@@ -73,9 +151,22 @@ func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken 
 		s.consumePendingLogin(pendingLoginToken)
 		return LoginResult{}, s.tooManyAttempts(ctx, "two-factor", pending.subject, wait)
 	}
-	result, wrongCode, err := s.completeTwoFactorLogin(ctx, pendingLoginToken, pending.userID, code)
+	var result LoginResult
+	var wrongCode bool
+	var err error
+	switch {
+	case pending.server != nil:
+		result, wrongCode, err = s.completeServerFactor(ctx, pendingLoginToken, pending.server, answer, clientIP)
+	case answer.passkey != nil, answer.email:
+		// Eigenpost's own two-factor has no passkeys and mails no codes.
+		wrongCode, err = true, ErrInvalidCredentials
+	default:
+		result, wrongCode, err = s.completeTwoFactorLogin(ctx, pendingLoginToken, pending.userID, answer.code)
+	}
 	if wrongCode {
-		s.recordSignInAttempt(ctx, pending.userID, SignInTwoFactorFailed, "")
+		if pending.userID != "" {
+			s.recordSignInAttempt(ctx, pending.userID, SignInTwoFactorFailed, "")
+		}
 	} else {
 		attempt.Release()
 	}
@@ -108,6 +199,12 @@ func (s *service) completeTwoFactorLogin(ctx context.Context, pendingLoginToken,
 		return LoginResult{}, false, ErrNotAdministrator
 	}
 	if subject := user.SignInSubject(); !s.signInAllowed(ctx, subject, "") {
+		if err := s.signInUndecided(ctx, subject, ""); err != nil {
+			// Not a final refusal: the code may be tried again once the
+			// domains are known.
+			slog.Default().WarnContext(ctx, "auth: two-factor login refused for now: the bundled server's domains aren't known yet", "domain", domainOf(subject))
+			return LoginResult{}, false, err
+		}
 		s.consumePendingLogin(pendingLoginToken)
 		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the rules do not let the user sign in", "domain", domainOf(subject))
 		return LoginResult{}, false, ErrInvalidCredentials
@@ -115,21 +212,14 @@ func (s *service) completeTwoFactorLogin(ctx context.Context, pendingLoginToken,
 
 	if s.verifyTOTPOrRecoveryCode(ctx, userID, cred, code) {
 		s.consumePendingLogin(pendingLoginToken)
-		session, err := s.issueSession(ctx, userID)
+		// A mailbox on the bundled server keeps its factor there from now
+		// on: this one moves over, unchanged.
+		s.moveTwoFactor(ctx, user)
+		result, err := s.signedIn(ctx, user)
 		if err != nil {
-			return LoginResult{}, false, fmt.Errorf("auth: complete two-factor login: issue session: %w", err)
+			return LoginResult{}, false, fmt.Errorf("auth: complete two-factor login: %w", err)
 		}
-
-		accessToken, accessTokenExpiresAt, err := s.mintAccessToken(user)
-		if err != nil {
-			return LoginResult{}, false, fmt.Errorf("auth: complete two-factor login: mint access token: %w", err)
-		}
-
-		return LoginResult{
-			Session:              session,
-			AccessToken:          accessToken,
-			AccessTokenExpiresAt: accessTokenExpiresAt,
-		}, false, nil
+		return result, false, nil
 	}
 
 	return LoginResult{}, true, ErrInvalidCredentials
@@ -273,6 +363,9 @@ func (s *service) checkPassword(ctx context.Context, subject, password string) e
 	if err != nil {
 		return fmt.Errorf("auth: two-factor proof: %w", err)
 	}
+	if s.identityHost(target.imap.host) {
+		return s.checkPasswordAtIdentity(ctx, subject, target, password)
+	}
 	err = s.connectIMAP(ctx, target.sessionConfig(password, s.dial(target.imap.host)))
 	if err == nil {
 		return nil
@@ -292,6 +385,9 @@ func (s *service) checkPassword(ctx context.Context, subject, password string) e
 // until VerifyTwoFactor confirms the new secret.
 func (s *service) EnrollTwoFactor(ctx context.Context, userID string, proof TwoFactorProof) (TwoFactorEnrollment, error) {
 	if err := ctx.Err(); err != nil {
+		return TwoFactorEnrollment{}, err
+	}
+	if err := s.serverKeepsFactors(ctx, userID); err != nil {
 		return TwoFactorEnrollment{}, err
 	}
 
@@ -340,6 +436,9 @@ func (s *service) EnrollTwoFactor(ctx context.Context, userID string, proof TwoF
 // codes.
 func (s *service) VerifyTwoFactor(ctx context.Context, userID string, code string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.serverKeepsFactors(ctx, userID); err != nil {
 		return nil, err
 	}
 
@@ -399,6 +498,9 @@ func (s *service) DisableTwoFactor(ctx context.Context, userID string, proof Two
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := s.serverKeepsFactors(ctx, userID); err != nil {
+		return err
+	}
 	cred, ok, err := s.store.GetTwoFactorCredential(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("auth: disable two-factor: %w", err)
@@ -435,6 +537,9 @@ func (s *service) clearTwoFactor(ctx context.Context, userID string) error {
 // Credential -- ErrTwoFactorNotEnabled otherwise.
 func (s *service) RegenerateRecoveryCodes(ctx context.Context, userID string, proof TwoFactorProof) ([]string, error) {
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.serverKeepsFactors(ctx, userID); err != nil {
 		return nil, err
 	}
 

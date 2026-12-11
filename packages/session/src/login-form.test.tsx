@@ -171,7 +171,7 @@ describe('LoginForm', () => {
     fillCredentials()
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    await waitFor(() => expect(setTwoFactorPending).toHaveBeenCalledWith('token-1'))
+    await waitFor(() => expect(setTwoFactorPending).toHaveBeenCalledWith('token-1', { factors: undefined, passkey: undefined }))
     expect(mockedGetSession).not.toHaveBeenCalled()
   })
 
@@ -198,7 +198,7 @@ describe('LoginForm', () => {
     fillCredentials()
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    await waitFor(() => expect(setAuthenticated).toHaveBeenCalledWith('user-1', false, false))
+    await waitFor(() => expect(setAuthenticated).toHaveBeenCalledWith('user-1', false, false, false))
     expect(await screen.findByText('Original destination')).toBeInTheDocument()
   })
 })

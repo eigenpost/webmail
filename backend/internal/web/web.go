@@ -18,7 +18,7 @@ import (
 // it, so remote images and styles stay allowed for "Load images"; each frame's own CSP blocks them
 // until then.
 const PagePolicy = "default-src 'none'; script-src 'self'; connect-src 'self'; " +
-	"style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: https: http:; " +
+	"style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: blob: https: http:; " +
 	"font-src 'self' data: https: http:; frame-src 'self' blob:; object-src 'none'; " +
 	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'"
 
@@ -28,7 +28,7 @@ const humanCheckOrigin = "https://challenges.cloudflare.com"
 // HumanCheckPolicy is PagePolicy with the human check's script and frame
 // allowed, used only while the check is on.
 const HumanCheckPolicy = "default-src 'none'; script-src 'self' " + humanCheckOrigin + "; connect-src 'self'; " +
-	"style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: https: http:; " +
+	"style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: blob: https: http:; " +
 	"font-src 'self' data: https: http:; frame-src 'self' blob: " + humanCheckOrigin + "; object-src 'none'; " +
 	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'"
 

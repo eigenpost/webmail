@@ -32,7 +32,8 @@ export interface SessionContextValue extends SharedSessionContextValue {
 
 export const SessionContext = createContext<SessionContextValue | undefined>(undefined)
 
-export function SessionProvider({ children }: { children: ReactNode }) {
+/** `setupScreen`: the page protected routes show while a second factor must be set up. */
+export function SessionProvider({ children, setupScreen }: { children: ReactNode; setupScreen?: ReactNode }) {
   const [activeAccountId, setActiveAccountState] = useState<string | null>(null)
 
   const hooks = useMemo<SessionHooks>(
@@ -63,7 +64,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   )
 
   return (
-    <SharedSessionProvider hooks={hooks}>
+    <SharedSessionProvider hooks={hooks} setupScreen={setupScreen}>
       <AccountLayer activeAccountId={activeAccountId} setActiveAccountState={setActiveAccountState}>
         {children}
       </AccountLayer>

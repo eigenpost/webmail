@@ -265,7 +265,7 @@ servers:
 	}
 	account := auth.MailAccount{ID: "acct-1", OwnerUserID: "user-a", IMAPHost: "imap.gmail.com", IMAPUsername: "alice@gmail.com",
 		SignInKind: auth.SignInGoogle, ProviderGrantEncrypted: []byte{1}}
-	resolve := sieveConfigResolver(keyring, func(string) imap.DialFunc {
+	resolve := sieveConfigResolver(mailCredentials{keyring: keyring}, func(string) imap.DialFunc {
 		t.Error("a Sieve connection was dialled for a provider account")
 		return nil
 	}, sieveSources{operator: operator})
@@ -383,7 +383,7 @@ func TestBundledAccountSieveConfig(t *testing.T) {
 	}
 	resolveWith := func(sieveEndpoint *config.Endpoint) (sieve.SieveConfig, error) {
 		t.Helper()
-		resolve := sieveConfigResolver(keyring, func(string) imap.DialFunc { return nil },
+		resolve := sieveConfigResolver(mailCredentials{keyring: keyring}, func(string) imap.DialFunc { return nil },
 			sieveSources{bundledIMAPHost: "mox", bundledSieve: sieveEndpoint})
 		var got sieve.SieveConfig
 		var gotErr error

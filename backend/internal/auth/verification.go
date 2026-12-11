@@ -25,6 +25,7 @@ const (
 	ActionChangeRecovery  VerifyAction = "change_recovery"
 	ActionTwoFactorOn     VerifyAction = "two_factor_on"
 	ActionTwoFactorManage VerifyAction = "two_factor_manage"
+	ActionAppPassword     VerifyAction = "app_password"
 )
 
 // VerifyMethod is how someone proves who they are.
@@ -35,6 +36,9 @@ const (
 	MethodPassword      VerifyMethod = "password"
 	MethodEmail         VerifyMethod = "email"
 	MethodAuthenticator VerifyMethod = "authenticator"
+	// MethodPasskey is a passkey the mail server keeps, for a mailbox whose
+	// factors are the bundled server's.
+	MethodPasskey VerifyMethod = "passkey"
 )
 
 var (
@@ -61,10 +65,11 @@ var sendCodeLimit = config.Limit{Attempts: 5, Window: 15 * time.Minute}
 // actionMethods is how each action may be verified. Removing the stronger
 // factor takes that factor: an emailed code can't turn two-factor off.
 var actionMethods = map[VerifyAction][]VerifyMethod{
-	ActionChangePassword:  {MethodPassword, MethodEmail, MethodAuthenticator},
-	ActionChangeRecovery:  {MethodPassword, MethodEmail, MethodAuthenticator},
+	ActionChangePassword:  {MethodPassword, MethodEmail, MethodAuthenticator, MethodPasskey},
+	ActionChangeRecovery:  {MethodPassword, MethodEmail, MethodAuthenticator, MethodPasskey},
 	ActionTwoFactorOn:     {MethodPassword, MethodEmail},
-	ActionTwoFactorManage: {MethodAuthenticator},
+	ActionTwoFactorManage: {MethodAuthenticator, MethodPasskey},
+	ActionAppPassword:     {MethodPassword, MethodEmail, MethodAuthenticator, MethodPasskey},
 }
 
 // VerifyOptions is how this person can verify this action.
@@ -103,6 +108,9 @@ type verifications struct {
 	mu     sync.Mutex
 	grants map[string]grant
 	codes  map[string]emailCode
+	// passkeys are the passkey checks started at the mail server, by person
+	// and action.
+	passkeys map[passkeyKey]passkeyCheck
 }
 
 func (v *verifications) addGrant(token string, g grant, now time.Time) {
@@ -182,7 +190,7 @@ func (s *service) VerificationOptions(ctx context.Context, userID string, action
 	if hasRecovery {
 		options.RecoveryAddress = MaskAddress(recovery)
 	}
-	_, hasAuthenticator, err := s.activeTwoFactor(ctx, userID)
+	hasAuthenticator, hasPasskey, err := s.factorMethods(ctx, userID, action)
 	if err != nil {
 		return VerifyOptions{}, err
 	}
@@ -190,6 +198,7 @@ func (s *service) VerificationOptions(ctx context.Context, userID string, action
 		switch {
 		case method == MethodEmail && (!hasRecovery || !s.mailOn()):
 		case method == MethodAuthenticator && !hasAuthenticator:
+		case method == MethodPasskey && !hasPasskey:
 		default:
 			options.Methods = append(options.Methods, method)
 		}
@@ -259,12 +268,8 @@ func (s *service) Verify(ctx context.Context, userID string, req VerifyRequest) 
 		if g.password, err = s.keys.Seal([]byte(req.Secret), grantAD(userID)); err != nil {
 			return "", fmt.Errorf("auth: verify: %w", err)
 		}
-	case MethodAuthenticator:
-		cred, _, err := s.activeTwoFactor(ctx, userID)
-		if err != nil {
-			return "", err
-		}
-		if err := s.requireTwoFactorCode(ctx, userID, cred, proof); err != nil {
+	case MethodAuthenticator, MethodPasskey:
+		if err := s.verifyFactor(ctx, userID, req, proof); err != nil {
 			return "", err
 		}
 	case MethodEmail:
@@ -285,6 +290,18 @@ func (s *service) Verify(ctx context.Context, userID string, req VerifyRequest) 
 	s.verifications.addGrant(token, g, s.now())
 	slog.Default().InfoContext(ctx, "auth: verified", "event", "verified", "userID", userID, "action", req.Action, "method", req.Method, "clientIP", req.ClientIP)
 	return token, nil
+}
+
+// WithGrant implements Service.WithGrant.
+func (s *service) WithGrant(ctx context.Context, userID, token string, action VerifyAction, do func(ctx context.Context) error) error {
+	if _, err := s.requireGrant(token, userID, action); err != nil {
+		return err
+	}
+	if err := do(ctx); err != nil {
+		return err
+	}
+	s.verifications.use(token)
+	return nil
 }
 
 // requireGrant returns the waiting grant, leaving it usable until the action works.
