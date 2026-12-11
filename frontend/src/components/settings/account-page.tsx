@@ -36,6 +36,7 @@ import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
 import { FilterSettingsSection } from '@/components/filter-settings-section'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
 import { JunkSettingsSection } from '@/components/junk-settings-section'
+import { StatusBadge } from '@eigenpost/ui/components/status-badge'
 import { ChoiceRow, LinkRow, ROWS, SettingRow, SettingsGroup, SettingsPage } from '@/components/settings/rows'
 import { PreferencesContext, usePreferences } from '@/context/preferences-context'
 import { useOffline } from '@/context/connection-context'
@@ -80,7 +81,7 @@ export function AccountPage({ account, accounts, onChanged }: AccountPageProps) 
       description={signInText(provider, t)}
       actions={
         inUse ? (
-          <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">{t('settings.accounts.inUse')}</span>
+          <StatusBadge tone="neutral">{t('settings.accounts.inUse')}</StatusBadge>
         ) : (
           <Button type="button" variant="outline" onClick={() => setActiveAccountId(account.id)}>
             {t('settings.accounts.useAccount')}
@@ -147,8 +148,8 @@ function Loading() {
 }
 
 /** A row for something the account can't have here: its state is the reason, and it opens nothing. */
-function OffRow({ label, reason }: { label: string; reason: string }) {
-  return <SettingRow label={<span className="text-muted-foreground">{label}</span>} description={reason} wrap={false} />
+function OffRow({ anchor, label, reason }: { anchor?: string; label: string; reason: string }) {
+  return <SettingRow anchor={anchor} label={<span className="text-muted-foreground">{label}</span>} description={reason} wrap={false} />
 }
 
 function AutoReplyRow({ account }: { account: AccountListItem }) {
@@ -229,7 +230,7 @@ function JunkRow({ accountId }: { accountId: string }) {
   }, [accountId, offline])
 
   const current = state?.for === accountId ? state : null
-  if (current?.kind === 'off') return <OffRow label={label} reason={t('settings.junk.needsBundled')} />
+  if (current?.kind === 'off') return <OffRow label={label} reason={t('settings.notOnServer')} />
   const value =
     current === null
       ? offline
@@ -266,7 +267,7 @@ function NotifyRow({ accountId }: { accountId: string }) {
   const on = preferenceOf(preferences, 'notifications')
   const names = notifyFoldersOf(preferences, accountId)
   const value = !on
-    ? t('settings.choice.off')
+    ? t('settings.accounts.notificationsAreOff')
     : names.length === 1
       ? folderDisplayName(names[0], folderRole(names[0], []))
       : formatCount(names.length)
@@ -413,13 +414,21 @@ function ThisAccountGroup({ account, accounts, onChanged }: { account: AccountLi
 
   return (
     <SettingsGroup title={t('settings.accounts.thisAccount')}>
-      <SettingRow anchor="changePassword" label={t(ACCOUNT_ROWS.changePassword)} description={passwordReason}>
-        <UnavailableIf reason={passwordReason}>
-          <Button type="button" variant="outline" size="sm" disabled={canChangePassword === null && account.isPrimary && managed === undefined} onClick={() => void navigate('/settings/security')}>
-            {t('settings.accounts.changePassword')}
-          </Button>
-        </UnavailableIf>
-      </SettingRow>
+      {/* The password is changed on Security and devices; this row leads there like the rows above. */}
+      {passwordReason !== undefined ? (
+        <OffRow anchor="changePassword" label={t(ACCOUNT_ROWS.changePassword)} reason={passwordReason} />
+      ) : canChangePassword === null ? (
+        <SettingRow anchor="changePassword" label={t(ACCOUNT_ROWS.changePassword)}>
+          <Loading />
+        </SettingRow>
+      ) : (
+        <LinkRow
+          anchor="changePassword"
+          to="/settings/security#setting-password"
+          label={t(ACCOUNT_ROWS.changePassword)}
+          value={t('settings.section.securityDevices')}
+        />
+      )}
       {switchTo !== null && (
         <SettingRow label={t('settings.accounts.signInWith')}>
           <ProviderButton
@@ -489,7 +498,7 @@ export function AccountSubPage({ account, page, backShown }: { account: AccountL
   const t = useT()
   const address = accountAddress(account)
   return (
-    <div className="flex w-full max-w-2xl flex-col gap-2">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-2">
       {backShown && (
         <Link to={accountPath(account.id)} className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'max-w-full gap-1 self-start px-2 text-muted-foreground' })}>
           <ArrowLeftIcon className="rtl:-scale-x-100" />

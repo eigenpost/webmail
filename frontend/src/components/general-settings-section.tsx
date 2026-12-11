@@ -162,7 +162,7 @@ function OfflineStorageRows() {
           description={t('settings.reading.offline.used', { size: size === null ? '…' : formatBytes(size) })}
         >
           <Button type="button" variant="outline" size="sm" disabled={emptying || size === 0} onClick={() => void empty()}>
-            {t('settings.reading.offline.empty')}
+            {t('settings.reading.offline.remove')}
           </Button>
         </SettingRow>
       )}

@@ -71,7 +71,7 @@ export function NotificationSettingsSection() {
   // Everything below the first switch depends on it, and what a notification names and sounds like
   // only matters when one can show; each says which. A switch that can't apply shows off.
   const offReason = enabled ? undefined : t('settings.notifications.needsNewMail')
-  const showReason = offReason ?? (system || banner ? undefined : t('settings.notifications.needsShown'))
+  const showReason = enabled && !system && !banner ? t('settings.notifications.needsShown') : undefined
 
   return (
     <SettingsPage title={t('settings.section.notifications')}>
@@ -86,11 +86,18 @@ export function NotificationSettingsSection() {
           checked={enabled}
           onChange={(on) => apply(on, system)}
         />
+      </SettingsGroup>
+
+      {/* Said once for the group rather than under each row: all of it waits on the switch above. */}
+      <SettingsGroup
+        title={t('settings.notifications.howShown')}
+        actions={offReason !== undefined && <p className="text-xs text-muted-foreground">{offReason}</p>}
+      >
         <SettingRow
           anchor="notifySystem"
           label={t(SETTINGS.notifySystem.label)}
           htmlFor={systemId}
-          description={<span role="status">{offReason ?? systemStatus}</span>}
+          description={<span role="status">{systemStatus}</span>}
           descriptionId={`${systemId}-description`}
           wrap={false}
         >
@@ -112,7 +119,7 @@ export function NotificationSettingsSection() {
           label={t(SETTINGS.notifyBanner.label)}
           description={t('settings.notifications.banner.description', { brand: brand.name })}
           checked={enabled && banner}
-          reason={offReason}
+          disabled={!enabled}
           onChange={(on) => setPreference('notifyBanner', on)}
         />
         <ChoiceRow
@@ -121,6 +128,7 @@ export function NotificationSettingsSection() {
           description={t('settings.notifications.detail.description')}
           choices={DETAILS}
           value={detail}
+          disabled={!enabled}
           reason={showReason}
           onChange={(next) => setPreference('notifyDetail', next)}
         />
@@ -128,7 +136,8 @@ export function NotificationSettingsSection() {
           anchor="notifySound"
           label={t(SETTINGS.notifySound.label)}
           description={t('settings.notifications.sound.description')}
-          checked={sound && showReason === undefined}
+          checked={enabled && sound && showReason === undefined}
+          disabled={!enabled}
           reason={showReason}
           onChange={(on) => setPreference('notifySound', on)}
         />
@@ -153,7 +162,7 @@ export function NotificationSettingsSection() {
             key={account.id}
             to={accountPath(account.id, 'notifications')}
             label={accountAddress(account)}
-            value={enabled ? notifiedText(notifyFoldersOf(preferences, account.id), t) : t('settings.choice.off')}
+            value={enabled ? notifiedText(notifyFoldersOf(preferences, account.id), t) : t('settings.accounts.notificationsAreOff')}
           />
         ))}
       </SettingsGroup>

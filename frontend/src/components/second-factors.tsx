@@ -84,7 +84,7 @@ export function SecondFactorsSection({
   return (
     <SettingsGroup
       anchor="secondFactors"
-      title={t('settings.factors.title')}
+      title={t('settings.security.twoFactor.title')}
       actions={list.required ? <StatusBadge tone="neutral">{t('settings.factors.required')}</StatusBadge> : undefined}
     >
       {list.factors.length === 0 ? (

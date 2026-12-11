@@ -138,7 +138,6 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
 
   return (
     <SettingsPage
-      wide
       title={t('settings.section.assistants')}
       actions={
         data !== null && (

@@ -135,16 +135,17 @@ export function ContactsSettingsSection() {
 
   return (
     <SettingsPage
-      wide
       title={t('settings.section.contacts')}
       actions={
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" size="sm" disabled={unreachable} onClick={() => fileRef.current?.click()}>
             {t('settings.contacts.import')}
           </Button>
-          <Button type="button" variant="outline" size="sm" disabled={!contacts?.length} onClick={() => void handleExport()}>
-            {t('settings.contacts.export')}
-          </Button>
+          <UnavailableIf reason={contacts?.length === 0 ? t('settings.contacts.nothingToExport') : undefined}>
+            <Button type="button" variant="outline" size="sm" disabled={!contacts} onClick={() => void handleExport()}>
+              {t('settings.contacts.export')}
+            </Button>
+          </UnavailableIf>
           <Button type="button" variant="outline" size="sm" disabled={unreachable} onClick={() => setEditing({ contact: null })}>
             {t('settings.contacts.addEllipsis')}
           </Button>

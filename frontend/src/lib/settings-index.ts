@@ -110,8 +110,8 @@ export const SETTINGS = {
   recoveryAddress: { page: 'security', label: 'settings.security.recovery.title' },
   secondFactors: {
     page: 'security',
-    label: 'settings.factors.title',
-    words: ['settings.security.twoFactor.title', 'settings.factors.passkeys', 'settings.search.words.twoFactor'],
+    label: 'settings.security.twoFactor.title',
+    words: ['settings.factors.title', 'settings.factors.passkeys', 'settings.search.words.twoFactor'],
   },
   recoveryCodes: { page: 'security', label: 'settings.factors.recoveryCodes' },
   addDevice: { page: 'security', label: 'settings.devices.add' },

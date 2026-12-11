@@ -126,7 +126,7 @@ export function AppPasswordsSection() {
       actions={
         ready && (
           <UnavailableIf reason={unavailableReason}>
-            <Button type="button" size="sm" className="pointer-coarse:h-11" onClick={() => setAddingDevice(true)}>
+            <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setAddingDevice(true)}>
               <SmartphoneIcon />
               {t('settings.devices.add')}
             </Button>

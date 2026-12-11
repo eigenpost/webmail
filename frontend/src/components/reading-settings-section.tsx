@@ -222,7 +222,7 @@ export function ReadingSettingsSection() {
         />
         <SettingRow anchor="resetLayout" label={t(SETTINGS.resetLayout.label)} description={t('settings.appearance.resetLayout.description')}>
           <Button type="button" variant="outline" size="sm" disabled={!layoutSet} onClick={resetLayout}>
-            {t('settings.appearance.resetLayout.action')}
+            {t('settings.appearance.resetLayout.widths')}
           </Button>
         </SettingRow>
       </SettingsGroup>

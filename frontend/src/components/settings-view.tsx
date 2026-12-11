@@ -115,7 +115,7 @@ export function SettingsView() {
 
   // A new page starts at its top.
   const main = (
-    <main key={`${section ?? ''}/${accountId ?? ''}/${page ?? ''}`} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8 lg:px-12 lg:py-10">
+    <main key={`${section ?? ''}/${accountId ?? ''}/${page ?? ''}`} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8 lg:py-10">
       <PageContent
         section={isSettingsPage(section) ? section : undefined}
         account={account}
@@ -231,7 +231,7 @@ function PageContent({
 function PageSkeleton() {
   const t = useT()
   return (
-    <div className="flex w-full max-w-2xl flex-col gap-6" role="status">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6" role="status">
       <span className="sr-only">{t('common.loading')}</span>
       <Skeleton className="h-7 w-48" />
       <Skeleton className="h-40 rounded-xl" />

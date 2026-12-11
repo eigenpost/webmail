@@ -119,7 +119,7 @@ export function SecuritySettings() {
             </>
           )}
           {factors?.kind === 'error' && (
-            <SettingRow label={t('settings.factors.title')} description={t('settings.security.unavailable')}>
+            <SettingRow anchor="secondFactors" label={t('settings.security.twoFactor.title')} description={t('settings.security.unavailable')}>
               <Button type="button" variant="outline" size="sm" onClick={loadFactors}>
                 {t('settings.shared.retry')}
               </Button>

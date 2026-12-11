@@ -25,21 +25,17 @@ export function SettingsPage({
   title,
   description,
   actions,
-  wide = false,
   children,
 }: {
   title: ReactNode
   description?: ReactNode
   /** Beside the title. */
   actions?: ReactNode
-  /** A page that is a list of things (contacts, assistants) rather than of settings: lines run longer. */
-  wide?: boolean
   children: ReactNode
 }) {
-  // The column starts at the list's edge rather than floating in the middle of a wide screen, so a
-  // short page reads as next to the list it was opened from.
+  // One width on every page, centred, so moving between pages never shifts the right edge.
   return (
-    <div className={cn('flex w-full flex-col gap-8', wide ? 'max-w-4xl' : 'max-w-2xl')}>
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="text-xl font-semibold wrap-anywhere">{title}</h2>
@@ -321,11 +317,26 @@ type BooleanField = {
 }[PreferenceField]
 
 /** A row that opens another page; `value` is the state there now, and `null` while it loads. */
-export function LinkRow({ to, label, value, problem = false }: { to: string; label: string; value: ReactNode; problem?: boolean }) {
+export function LinkRow({
+  anchor,
+  to,
+  label,
+  value,
+  problem = false,
+}: {
+  anchor?: string
+  to: string
+  label: string
+  value: ReactNode
+  problem?: boolean
+}) {
+  const found = useFound<HTMLAnchorElement>(anchor)
   return (
     <Link
       to={to}
-      className="flex min-h-14 items-center gap-3 px-4 py-3 text-sm outline-none first:rounded-t-xl last:rounded-b-xl hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      {...found}
+      tabIndex={undefined}
+      className="flex min-h-14 items-center gap-3 px-4 py-3 text-sm outline-none transition-colors duration-(--motion-slow) first:rounded-t-xl last:rounded-b-xl hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-found:bg-selection"
     >
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5">
         <span className="font-medium">{label}</span>

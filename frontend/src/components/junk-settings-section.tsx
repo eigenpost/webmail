@@ -75,7 +75,7 @@ export function JunkSettingsSection({ accountId }: { accountId: string }) {
       )}
 
       {current?.kind === 'unavailable' && (
-        <JunkForm key={accountId} accountId={accountId} initial={null} unavailableReason={t('settings.junk.needsBundled')} />
+        <JunkForm key={accountId} accountId={accountId} initial={null} unavailableReason={t('settings.notOnServer')} />
       )}
 
       {current?.kind === 'settings' && (
@@ -133,7 +133,7 @@ function JunkForm({ accountId, initial, onSaved, unavailableReason }: JunkFormPr
           tone: 'danger',
           text:
             err instanceof ApiError && err.code === 'needs_bundled_server'
-              ? t('settings.junk.needsBundled')
+              ? t('settings.notOnServer')
               : err instanceof ApiError && err.message
                 ? err.message
                 : t('settings.junk.notSaved'),

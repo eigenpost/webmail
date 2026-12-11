@@ -91,7 +91,7 @@ export function WritingSettingsSection() {
               {t(SETTINGS.signatures.label)}
             </h3>
             <p className="text-xs text-muted-foreground">
-              {t('settings.signatures.defaultsOnAccount')}{' '}
+              {t('settings.signatures.defaultsPerAccount')}{' '}
               {accounts?.map((account, index) => (
                 <Fragment key={account.id}>
                   {index > 0 && ', '}

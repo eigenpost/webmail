@@ -130,6 +130,10 @@ export function FolderSettingsSection({ accountId }: { accountId: string }) {
     <div className="flex flex-col gap-4">
       {accountId && (
         <>
+          {/* Above the list, where every page keeps its add button. */}
+          <Button ref={addFolderRef} type="button" variant="outline" size="sm" onClick={dialogs.create} className="self-end pointer-coarse:h-11">
+            {t('settings.folders.new')}
+          </Button>
           {loading && (
             <div className="flex flex-col gap-1" role="status">
               <span className="sr-only">{t('settings.folders.loading')}</span>
@@ -203,9 +207,6 @@ export function FolderSettingsSection({ accountId }: { accountId: string }) {
             </ul>
           )}
 
-          <Button ref={addFolderRef} type="button" variant="outline" onClick={dialogs.create} className="self-start">
-            {t('settings.folders.new')}
-          </Button>
         </>
       )}
 
