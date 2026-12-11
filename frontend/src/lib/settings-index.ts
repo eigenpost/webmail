@@ -114,7 +114,7 @@ export const SETTINGS = {
     words: ['settings.factors.title', 'settings.factors.passkeys', 'settings.search.words.twoFactor'],
   },
   recoveryCodes: { page: 'security', label: 'settings.factors.recoveryCodes' },
-  addDevice: { page: 'security', label: 'settings.devices.add' },
+  addDevice: { page: 'security', label: 'settings.devices.add', words: ['settings.search.words.device'] },
   appPasswords: { page: 'security', label: 'settings.appPasswords.title' },
   sessions: { page: 'security', label: 'settings.security.sessions.title', words: ['settings.search.words.sessions'] },
 
