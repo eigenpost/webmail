@@ -72,7 +72,7 @@ import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { ApiError } from '@/lib/api'
 import { formatMessages } from '@/lib/format-count'
 import { useTouch } from '@eigenpost/ui/hooks/use-touch'
-import { ROWS } from '@/components/settings/rows'
+import { ROWS, SettingsPage } from '@/components/settings/rows'
 import { Label } from '@eigenpost/ui/components/label'
 import { useT } from '@/i18n'
 
@@ -85,7 +85,8 @@ const lastFolderCount = new Map<string, number>()
 
 const DEFAULT_SKELETON_ROWS = 6
 
-export function FolderSettingsSection({ accountId }: { accountId: string }) {
+/** Frames its own page so New folder… sits beside the page's title, where every page keeps its add button. */
+export function FolderSettingsSection({ accountId, title, description }: { accountId: string; title: string; description?: string }) {
   const t = useT()
   const {
     data: folders,
@@ -127,13 +128,17 @@ export function FolderSettingsSection({ accountId }: { accountId: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <SettingsPage
+      title={title}
+      description={description}
+      actions={
+        <Button ref={addFolderRef} type="button" variant="outline" size="sm" onClick={dialogs.create} className="pointer-coarse:h-11">
+          {t('settings.folders.new')}
+        </Button>
+      }
+    >
       {accountId && (
         <>
-          {/* Above the list, where every page keeps its add button. */}
-          <Button ref={addFolderRef} type="button" variant="outline" size="sm" onClick={dialogs.create} className="self-end pointer-coarse:h-11">
-            {t('settings.folders.new')}
-          </Button>
           {loading && (
             <div className="flex flex-col gap-1" role="status">
               <span className="sr-only">{t('settings.folders.loading')}</span>
@@ -168,7 +173,7 @@ export function FolderSettingsSection({ accountId }: { accountId: string }) {
                 return (
                   <ActionMenu key={folder.name} groups={groups}>
                   <li
-                    className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-1.5 text-sm transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-muted/40 sm:flex"
+                    className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-2.5 text-sm transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-muted/40 sm:flex"
                   >
                     <div className="flex min-w-0 flex-col sm:contents">
                       <span id={nameId} className="min-w-0 truncate sm:flex-1" title={folder.name}>
@@ -212,7 +217,7 @@ export function FolderSettingsSection({ accountId }: { accountId: string }) {
 
 
       {dialogs.dialogs}
-    </div>
+    </SettingsPage>
   )
 }
 

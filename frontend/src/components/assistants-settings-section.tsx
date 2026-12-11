@@ -48,7 +48,7 @@ import type {
 import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
 import { t as translate, useT, type TranslationKey } from '@/i18n'
 import { cn } from '@eigenpost/ui/lib/utils'
-import { ROW, ROWS, SettingsPage } from '@/components/settings/rows'
+import { EmptyState, ROW, ROWS, SettingsPage } from '@/components/settings/rows'
 
 const NAME_MAX = 80
 
@@ -136,16 +136,16 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
     }
   }
 
+  const addButton = (
+    <Button type="button" variant="outline" size="sm" onClick={() => setEditing('new')}>
+      {t('settings.assistants.add')}
+    </Button>
+  )
+
   return (
     <SettingsPage
       title={t('settings.section.assistants')}
-      actions={
-        data !== null && (
-          <Button type="button" variant="outline" size="sm" onClick={() => setEditing('new')}>
-            {t('settings.assistants.add')}
-          </Button>
-        )
-      }
+      actions={data !== null && data.connections.length > 0 && addButton}
     >
       {data === null && error === null && (
         <div className={ROWS} role="status">
@@ -173,7 +173,7 @@ export function AssistantsSettingsSection({ assistants }: { assistants: UseAssis
 
       {data !== null && data.connections.length === 0 && (
         <div className={ROWS}>
-          <p className={cn(ROW, 'text-sm text-muted-foreground')}>{t('settings.assistants.none')}</p>
+          <EmptyState text={t('settings.assistants.noneYet')} action={addButton} />
         </div>
       )}
 

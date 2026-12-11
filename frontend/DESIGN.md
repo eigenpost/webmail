@@ -98,7 +98,13 @@ Monospace only for values the user reads as codes (2FA codes, recovery codes).
 - Settings: the list and the page are one block, centred on a wide screen (`max-w-5xl`, `79.5rem` from `xl`: the list and a page column
   exactly); the page is one column (`max-w-2xl`, 920px from `xl`, as GitHub's settings) beside the
   list on every page; a page's add button is outline and sits
-  above what it adds to (the page header, the group's heading, or the top of the list).
+  beside the page's title or the group's heading; while the list is empty it moves into the empty
+  card, under a line saying what would be there. The scroller keeps the scrollbar's space, so the
+  block never moves between long and short pages. Every list row has a row's height and padding
+  (`min-h-14`, `px-4`). What an account can't have is one line per reason at the end of its group
+  ("Auto-reply, Filters and Junk · Not available on this server"), never grey rows first.
+  Motion: a page arrives with a fade and a 4px rise (`--motion-base`); the selection eases between
+  items and search results fade in (`--motion-fast`); with less motion they simply appear.
 
 ## Pane bars
 

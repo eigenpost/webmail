@@ -4,21 +4,15 @@
  * elsewhere.
  */
 import { useId, useState } from 'react'
-import { useLocation } from 'react-router'
-import { ChevronDownIcon } from 'lucide-react'
 import { Button } from '@eigenpost/ui/components/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@eigenpost/ui/components/collapsible'
 import { Input } from '@eigenpost/ui/components/input'
 import { Switch } from '@eigenpost/ui/components/switch'
-import { PreferenceChoiceRow, PreferenceSwitchRow, ROW, SettingRow, SettingsGroup, SettingsPage } from '@/components/settings/rows'
+import { PreferenceChoiceRow, PreferenceSwitchRow, SettingRow, SettingsGroup, SettingsPage } from '@/components/settings/rows'
 import { TrustedSendersList } from '@/components/trusted-senders-section'
-import { useTrustedSenders } from '@/context/trusted-senders-context'
 import { usePreferences } from '@/context/preferences-context'
-import { useFound } from '@/hooks/use-found'
-import { formatCount } from '@/lib/format-count'
 import { MARK_READ_SECONDS, preferenceOf, type SwipeAction } from '@/lib/preferences'
 import { choice, type Choice } from '@/lib/preference-choices'
-import { rowAnchor, SETTINGS } from '@/lib/settings-index'
+import { SETTINGS } from '@/lib/settings-index'
 import { cn } from '@eigenpost/ui/lib/utils'
 import { brand } from '@eigenpost/session/brand'
 import { useT } from '@/i18n'
@@ -169,37 +163,6 @@ function MarkReadRow() {
   )
 }
 
-/** "Trusted senders · 3", opening in place to the list, each with Remove. */
-function TrustedSendersRow() {
-  const t = useT()
-  const { state } = useTrustedSenders()
-  const { hash } = useLocation()
-  const found = useFound('trustedSenders')
-  const [open, setOpen] = useState(hash === `#${rowAnchor('trustedSenders')}`)
-  const count = state.status === 'ready' ? formatCount(state.senders.length) : null
-
-  return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <div {...found} className={cn(ROW, 'p-0')}>
-        <CollapsibleTrigger className="flex min-h-14 w-full items-center gap-3 rounded-[inherit] px-4 py-3 text-start text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-medium">{t(SETTINGS.trustedSenders.label)}</span>
-            <span className="text-xs text-muted-foreground">{t('settings.trustedSenders.description')}</span>
-          </span>
-          {count !== null && <span className="text-muted-foreground tabular-nums">{count}</span>}
-          <ChevronDownIcon
-            aria-hidden="true"
-            className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-(--motion-fast) ease-motion', open && 'rotate-180')}
-          />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <TrustedSendersList />
-        </CollapsibleContent>
-      </div>
-    </Collapsible>
-  )
-}
-
 export function ReadingSettingsSection() {
   const t = useT()
   const { preferences, resetLayout } = usePreferences()
@@ -252,7 +215,11 @@ export function ReadingSettingsSection() {
           description={t('settings.reading.remoteImages.description')}
           choices={REMOTE_IMAGES}
         />
-        <TrustedSendersRow />
+      </SettingsGroup>
+
+      {/* Its own group, a list like any other, instead of a row that opens in place. */}
+      <SettingsGroup anchor="trustedSenders" title={t(SETTINGS.trustedSenders.label)} description={t('settings.trustedSenders.description')}>
+        <TrustedSendersList />
       </SettingsGroup>
 
       <SettingsGroup title={t('settings.group.moving')}>

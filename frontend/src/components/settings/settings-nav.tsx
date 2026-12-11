@@ -92,8 +92,9 @@ function everything(t: Translate, pages: readonly SettingsPageId[], accounts: Ac
       add(`account-${account.id}-${page}`, accountPath(account.id, page), t(ACCOUNT_PAGE_LABEL[page]), address, [accounts, ...(other ? [t(other)] : [])])
     }
     for (const [row, label] of Object.entries(ACCOUNT_ROWS)) {
-      const other =
-        row === 'connection' ? [t('settings.search.words.connection')] : row === 'changePassword' ? [t('settings.accounts.changePassword')] : []
+      // The account's Password row only leads to Security and devices, which has its own result.
+      if (row === 'changePassword') continue
+      const other = row === 'connection' ? [t('settings.search.words.connection')] : []
       add(`account-${account.id}-${row}`, `${accountPath(account.id)}#${rowAnchor(row)}`, t(label), address, [accounts, ...other])
     }
   }
@@ -163,14 +164,14 @@ export function SettingsNav({ pages, current, accounts, accountsError, onRetryAc
   }
 
   const row = phone
-    ? 'flex min-h-12 w-full items-center gap-3 px-4 text-start text-base hover:bg-muted active:bg-muted'
-    : 'flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-start text-sm hover:bg-muted'
+    ? 'flex min-h-12 w-full items-center gap-3 px-4 text-start text-base transition-[background-color,box-shadow] duration-(--motion-fast) ease-motion hover:bg-muted active:bg-muted'
+    : 'flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-start text-sm transition-[background-color,box-shadow] duration-(--motion-fast) ease-motion hover:bg-muted'
   const selected =
     'rounded-s-none bg-selection font-medium text-foreground shadow-[inset_3px_0_0_var(--selection-bar)] rtl:shadow-[inset_-3px_0_0_var(--selection-bar)]'
   const chevron = phone && <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
 
   return (
-    <nav aria-label={t('settings.view.sections')} className={cn('flex flex-col', phone ? 'gap-2 pb-4' : 'gap-4 p-3')}>
+    <nav aria-label={t('settings.view.sections')} className={cn('group/settings-nav flex flex-col', phone ? 'gap-2 pb-4' : 'gap-4 p-3')}>
       <div className={cn(phone && 'px-4 pt-3')}>
         <InputGroup className={cn(phone && 'h-11')}>
           <InputGroupAddon>
@@ -216,7 +217,7 @@ export function SettingsNav({ pages, current, accounts, accountsError, onRetryAc
       {results !== null && (
         <>
           {results.length === 0 && <p className={cn('text-sm text-muted-foreground', phone ? 'px-4 py-2' : 'px-2.5')}>{t('settings.search.none')}</p>}
-          <ul ref={listRef} id={`${id}-results`} className="flex flex-col gap-0.5">
+          <ul ref={listRef} id={`${id}-results`} className="flex animate-in flex-col gap-0.5 fade-in-0 duration-(--motion-fast) ease-motion">
             {results.map((result, index) => (
               <li key={result.key}>
                 <Link
@@ -229,7 +230,8 @@ export function SettingsNav({ pages, current, accounts, accountsError, onRetryAc
                       document.getElementById(`${id}-search`)?.focus()
                     }
                   }}
-                  className={cn(row, 'py-1.5')}
+                  // While the field has focus, the first result is marked: it is the one Enter opens.
+                  className={cn(row, 'py-1.5', index === 0 && 'group-has-[input:focus]/settings-nav:bg-muted')}
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="wrap-anywhere">{result.label}</span>

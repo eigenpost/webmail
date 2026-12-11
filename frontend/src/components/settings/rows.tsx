@@ -23,11 +23,14 @@ import { SETTINGS, type SettingId } from '@/lib/settings-index'
 
 export function SettingsPage({
   title,
+  badge,
   description,
   actions,
   children,
 }: {
   title: ReactNode
+  /** A state that belongs to the title itself, shown right after it. */
+  badge?: ReactNode
   description?: ReactNode
   /** Beside the title. */
   actions?: ReactNode
@@ -39,7 +42,10 @@ export function SettingsPage({
     <div className="flex w-full max-w-2xl xl:max-w-[57.5rem] flex-col gap-8">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 className="text-xl font-semibold wrap-anywhere">{title}</h2>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h2 className="min-w-0 text-xl font-semibold wrap-anywhere">{title}</h2>
+            {badge}
+          </div>
           {description !== undefined && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
         {actions}
@@ -52,15 +58,29 @@ export function SettingsPage({
 /** The surface rows sit on. */
 export const ROWS = 'flex flex-col divide-y rounded-xl bg-card text-card-foreground ring-1 ring-foreground/10'
 
+/** A list with nothing in it yet: what would be there, and the way to add the first one, in place of
+ *  the add button above the list. */
+export function EmptyState({ text, action }: { text: string; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-3 px-4 py-10 text-center text-sm text-muted-foreground">
+      <p>{text}</p>
+      {action}
+    </div>
+  )
+}
+
 export function SettingsGroup({
   anchor,
   title,
+  description,
   actions,
   children,
 }: {
   /** What the address's `#` calls the whole group, for a setting that is a list. */
   anchor?: string
   title?: string
+  /** Under the heading, for a group that is a list and needs a word on where its items come from. */
+  description?: ReactNode
   /** Beside the heading. */
   actions?: ReactNode
   children: ReactNode
@@ -71,9 +91,12 @@ export function SettingsGroup({
     <section aria-labelledby={title === undefined ? undefined : id} className="flex flex-col gap-2.5">
       {title !== undefined && (
         <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
-          <h3 id={id} className="min-w-0 text-sm font-semibold wrap-anywhere">
-            {title}
-          </h3>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h3 id={id} className="min-w-0 text-sm font-semibold wrap-anywhere">
+              {title}
+            </h3>
+            {description !== undefined && <p className="text-xs text-muted-foreground">{description}</p>}
+          </div>
           {actions}
         </div>
       )}

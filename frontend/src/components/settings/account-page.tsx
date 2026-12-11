@@ -7,7 +7,7 @@
  * Each state is asked of the account's server when the page opens. A server that can't be reached
  * says so on its rows; the rest of the page still works.
  */
-import { useContext, useEffect, useState } from 'react'
+import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 import {
@@ -47,7 +47,7 @@ import { useProviderReturn } from '@/hooks/use-provider-return'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
 import { accountAddress } from '@/lib/account-address'
-import { ApiError, getJunkSettings, getPasswordChangeSupport, removeAccount, setSignatureDefaults } from '@/lib/api'
+import { ApiError, getJunkSettings, getPasswordStatus, removeAccount, setSignatureDefaults } from '@/lib/api'
 import { addAccountReason } from '@/lib/external-accounts'
 import { formatCount } from '@/lib/format-count'
 import { folderDisplayName, folderRole, sortFolders } from '@/lib/folder-role'
@@ -56,7 +56,9 @@ import { offeredForNotifying, MAX_NOTIFY_FOLDERS, sameFolder } from '@/lib/notif
 import { folderOrderOf, notifyFoldersOf, preferenceOf } from '@/lib/preferences'
 import { accountProvider, featureOffText, managedAtText } from '@/lib/provider-features'
 import { ACCOUNT_PAGE_LABEL, ACCOUNT_ROWS, accountPath, type AccountPageId } from '@/lib/settings-index'
-import { useT, type Translate } from '@/i18n'
+import { getLanguage, useT, type Translate } from '@/i18n'
+import { formatMessageDate } from '@eigenpost/i18n/format-date'
+import { useClock } from '@/hooks/use-clock'
 
 export interface AccountPageProps {
   account: AccountListItem
@@ -79,10 +81,9 @@ export function AccountPage({ account, accounts, onChanged }: AccountPageProps) 
     <SettingsPage
       title={address}
       description={signInText(provider, t)}
+      badge={inUse && <StatusBadge tone="neutral">{t('settings.accounts.inUse')}</StatusBadge>}
       actions={
-        inUse ? (
-          <StatusBadge tone="neutral">{t('settings.accounts.inUse')}</StatusBadge>
-        ) : (
+        !inUse && (
           <Button type="button" variant="outline" onClick={() => setActiveAccountId(account.id)}>
             {t('settings.accounts.useAccount')}
           </Button>
@@ -113,13 +114,7 @@ export function AccountPage({ account, accounts, onChanged }: AccountPageProps) 
         </Notice>
       )}
 
-      <SettingsGroup title={t('settings.group.mail')}>
-        <AutoReplyRow account={account} />
-        <FiltersRow account={account} />
-        <JunkRow accountId={account.id} />
-        <FoldersRow accountId={account.id} />
-        <NotifyRow accountId={account.id} />
-      </SettingsGroup>
+      <MailGroup account={account} />
 
       <SignatureGroup account={account} onChanged={onChanged} />
 
@@ -152,14 +147,42 @@ function OffRow({ anchor, label, reason }: { anchor?: string; label: string; rea
   return <SettingRow anchor={anchor} label={<span className="text-muted-foreground">{label}</span>} description={reason} wrap={false} />
 }
 
-function AutoReplyRow({ account }: { account: AccountListItem }) {
+/** A row of the Mail group: either the row itself, or the reason the account can't have it here. */
+type MailRow = { label: string; row: ReactNode } | { label: string; off: string }
+
+/** What works comes first; what the server can't do follows as one line per reason ("Auto-reply,
+ *  Filters and Junk · Not available on this server"), so an account on a plain server doesn't open on
+ *  three grey rows, and nothing is hidden. The order of what works stays the same on every account. */
+function MailGroup({ account }: { account: AccountListItem }) {
+  const t = useT()
+  const rows = [useAutoReplyRow(account), useFiltersRow(account), useJunkRow(account.id)]
+  const offByReason = new Map<string, string[]>()
+  for (const row of rows) if ('off' in row) offByReason.set(row.off, [...(offByReason.get(row.off) ?? []), row.label])
+  return (
+    <SettingsGroup title={t('settings.group.mail')}>
+      {rows.map((row) => ('row' in row ? <Fragment key={row.label}>{row.row}</Fragment> : null))}
+      <FoldersRow accountId={account.id} />
+      <NotifyRow accountId={account.id} />
+      {[...offByReason].map(([reason, labels]) => (
+        <OffRow key={reason} label={joinLabels(labels)} reason={reason} />
+      ))}
+    </SettingsGroup>
+  )
+}
+
+/** "Auto-reply, Filters and Junk", the way the active language writes a list. */
+function joinLabels(labels: string[]): string {
+  return new Intl.ListFormat(getLanguage(), { style: 'long', type: 'conjunction' }).format(labels)
+}
+
+function useAutoReplyRow(account: AccountListItem): MailRow {
   const t = useT()
   const label = t(ACCOUNT_PAGE_LABEL['auto-reply'])
   const offReason = featureOffText(account, 'autoReply', t)
   const { data, error } = useAutoReply(offReason === null ? account.id : '')
   const offline = useOffline()
-  if (offReason !== null) return <OffRow label={label} reason={offReason} />
-  if (data !== null && !data.available) return <OffRow label={label} reason={t('settings.notOnServer')} />
+  if (offReason !== null) return { label, off: offReason }
+  if (data !== null && !data.available) return { label, off: t('settings.notOnServer') }
   const value =
     error !== null ? (
       t('settings.accounts.unreachable')
@@ -174,19 +197,17 @@ function AutoReplyRow({ account }: { account: AccountListItem }) {
     ) : (
       t('settings.choice.on')
     )
-  return <LinkRow to={accountPath(account.id, 'auto-reply')} label={label} value={value} problem={error !== null} />
+  return { label, row: <LinkRow to={accountPath(account.id, 'auto-reply')} label={label} value={value} problem={error !== null} /> }
 }
 
-function FiltersRow({ account }: { account: AccountListItem }) {
+function useFiltersRow(account: AccountListItem): MailRow {
   const t = useT()
   const label = t(ACCOUNT_PAGE_LABEL.filters)
   const offReason = featureOffText(account, 'filters', t)
   const filters = useFilters(offReason === null ? account.id : '')
   const offline = useOffline()
-  if (offReason !== null) return <OffRow label={label} reason={offReason} />
-  if (filters.status === 'not-configured' || filters.status === 'unsupported') {
-    return <OffRow label={label} reason={t('settings.notOnServer')} />
-  }
+  if (offReason !== null) return { label, off: offReason }
+  if (filters.status === 'not-configured' || filters.status === 'unsupported') return { label, off: t('settings.notOnServer') }
   const count = filters.data?.rules.length ?? 0
   const value =
     filters.status === 'error'
@@ -198,12 +219,12 @@ function FiltersRow({ account }: { account: AccountListItem }) {
         : count === 0
           ? t('settings.accounts.filtersNone')
           : formatCount(count)
-  return <LinkRow to={accountPath(account.id, 'filters')} label={label} value={value} problem={filters.status === 'error'} />
+  return { label, row: <LinkRow to={accountPath(account.id, 'filters')} label={label} value={value} problem={filters.status === 'error'} /> }
 }
 
 type JunkState = { for: string; kind: 'filter'; label: string } | { for: string; kind: 'off' } | { for: string; kind: 'error' }
 
-function JunkRow({ accountId }: { accountId: string }) {
+function useJunkRow(accountId: string): MailRow {
   const t = useT()
   const label = t(ACCOUNT_PAGE_LABEL.junk)
   const offline = useOffline()
@@ -230,7 +251,7 @@ function JunkRow({ accountId }: { accountId: string }) {
   }, [accountId, offline])
 
   const current = state?.for === accountId ? state : null
-  if (current?.kind === 'off') return <OffRow label={label} reason={t('settings.notOnServer')} />
+  if (current?.kind === 'off') return { label, off: t('settings.notOnServer') }
   const value =
     current === null
       ? offline
@@ -243,7 +264,7 @@ function JunkRow({ accountId }: { accountId: string }) {
           : current.label === 'strict'
             ? t('settings.junk.strict')
             : t('settings.junk.normal')
-  return <LinkRow to={accountPath(accountId, 'junk')} label={label} value={value} problem={current?.kind === 'error'} />
+  return { label, row: <LinkRow to={accountPath(accountId, 'junk')} label={label} value={value} problem={current?.kind === 'error'} /> }
 }
 
 function FoldersRow({ accountId }: { accountId: string }) {
@@ -354,6 +375,9 @@ function ThisAccountGroup({ account, accounts, onChanged }: { account: AccountLi
   const { activeAccountId, setActiveAccountId } = useSession()
   const authOptions = useSignInProviders()
   const [canChangePassword, setCanChangePassword] = useState<boolean | null>(null)
+  // The row's state: when the password last changed through Eigenpost, null when there's no record.
+  const [passwordChangedAt, setPasswordChangedAt] = useState<string | null>(null)
+  const clock = useClock()
   const [editing, setEditing] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [removing, setRemoving] = useState(false)
@@ -367,9 +391,11 @@ function ThisAccountGroup({ account, accounts, onChanged }: { account: AccountLi
   useEffect(() => {
     if (!account.isPrimary) return
     let cancelled = false
-    getPasswordChangeSupport()
-      .then((supported) => {
-        if (!cancelled) setCanChangePassword(supported)
+    getPasswordStatus()
+      .then((status) => {
+        if (cancelled) return
+        setCanChangePassword(status.supported)
+        setPasswordChangedAt(status.changedAt)
       })
       .catch((err: unknown) => {
         // The button stays, disabled; the rest of the page still works.
@@ -426,7 +452,9 @@ function ThisAccountGroup({ account, accounts, onChanged }: { account: AccountLi
           anchor="changePassword"
           to="/settings/security#setting-password"
           label={t(ACCOUNT_ROWS.changePassword)}
-          value={t('settings.section.securityDevices')}
+          value={t('settings.security.password.lastChanged', {
+            date: passwordChangedAt === null ? t('settings.security.password.never') : formatMessageDate(passwordChangedAt, undefined, undefined, clock),
+          })}
         />
       )}
       {switchTo !== null && (
@@ -505,13 +533,16 @@ export function AccountSubPage({ account, page, backShown }: { account: AccountL
           <span className="truncate">{address}</span>
         </Link>
       )}
-      <SettingsPage title={t(ACCOUNT_PAGE_LABEL[page])} description={backShown ? undefined : address}>
-        {page === 'auto-reply' && <AutoReplySettingsSection account={account} />}
-        {page === 'filters' && <FilterSettingsSection account={account} />}
-        {page === 'junk' && <JunkSettingsSection accountId={account.id} />}
-        {page === 'folders' && <FolderSettingsSection accountId={account.id} />}
-        {page === 'notifications' && <NotifyFoldersEditor account={account} />}
-      </SettingsPage>
+      {page === 'folders' ? (
+        <FolderSettingsSection accountId={account.id} title={t(ACCOUNT_PAGE_LABEL[page])} description={backShown ? undefined : address} />
+      ) : (
+        <SettingsPage title={t(ACCOUNT_PAGE_LABEL[page])} description={backShown ? undefined : address}>
+          {page === 'auto-reply' && <AutoReplySettingsSection account={account} />}
+          {page === 'filters' && <FilterSettingsSection account={account} />}
+          {page === 'junk' && <JunkSettingsSection accountId={account.id} />}
+          {page === 'notifications' && <NotifyFoldersEditor account={account} />}
+        </SettingsPage>
+      )}
     </div>
   )
 }
@@ -566,7 +597,7 @@ function NotifyFoldersEditor({ account }: { account: AccountListItem }) {
             const checked = isNotified(folder.name)
             return (
               <li key={folder.name}>
-                <Label className="min-h-11 cursor-pointer px-4 py-2 font-normal" title={folder.name}>
+                <Label className="min-h-14 cursor-pointer px-4 py-3 font-normal" title={folder.name}>
                   <Checkbox checked={checked} disabled={!on || (!checked && atLimit)} onCheckedChange={(next) => toggle(folder.name, next)} />
                   <span className="min-w-0 truncate">{folderDisplayName(folder.name, folderRole(folder.name, folder.attributes))}</span>
                 </Label>

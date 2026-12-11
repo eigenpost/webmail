@@ -32,7 +32,7 @@ export function TrustedSendersList() {
   }
 
   return (
-    <div className="flex flex-col border-t">
+    <div className="flex flex-col">
       {state.status === 'loading' && (
         <div className="flex flex-col gap-1 p-4" role="status">
           <span className="sr-only">{t('settings.trustedSenders.loading')}</span>
@@ -73,7 +73,7 @@ export function TrustedSendersList() {
                 ],
               ]}
             >
-              <li className="flex min-h-11 items-center gap-2 py-1.5 ps-8 pe-3 text-sm">
+              <li className="flex min-h-14 items-center gap-2 px-4 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 wrap-anywhere">{sender.address}</span>
                 <Button
                   type="button"
@@ -88,7 +88,7 @@ export function TrustedSendersList() {
               </li>
             </ActionMenu>
           ))}
-          {state.senders.length === 0 && <li className="px-4 py-3 text-sm text-muted-foreground">{t('settings.trustedSenders.none')}</li>}
+          {state.senders.length === 0 && <li className="px-4 py-3 text-sm text-muted-foreground">{t('settings.trustedSenders.noneYet')}</li>}
         </ul>
       )}
     </div>

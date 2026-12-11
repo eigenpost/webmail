@@ -106,7 +106,7 @@ export const SETTINGS = {
   contactsImport: { page: 'contacts', label: 'settings.contacts.import', wholePage: true },
   contactsExport: { page: 'contacts', label: 'settings.contacts.export', wholePage: true },
 
-  password: { page: 'security', label: 'settings.security.password.title' },
+  password: { page: 'security', label: 'settings.security.password.title', words: ['settings.accounts.changePassword'] },
   recoveryAddress: { page: 'security', label: 'settings.security.recovery.title' },
   secondFactors: {
     page: 'security',

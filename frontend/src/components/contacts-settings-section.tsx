@@ -23,7 +23,7 @@ import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { Textarea } from '@eigenpost/ui/components/textarea'
 import { useNotify } from '@eigenpost/ui/lib/notify'
 import { cn } from '@eigenpost/ui/lib/utils'
-import { ROW, ROWS, SettingsPage } from '@/components/settings/rows'
+import { EmptyState, ROW, ROWS, SettingsPage } from '@/components/settings/rows'
 import { contactsChanged } from '@/hooks/use-contacts'
 import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
 import {
@@ -133,6 +133,12 @@ export function ContactsSettingsSection() {
     ) ?? []
   const unreachable = source !== null && !source.available
 
+  const addButton = (
+    <Button type="button" variant="outline" size="sm" disabled={unreachable} onClick={() => setEditing({ contact: null })}>
+      {t('settings.contacts.addEllipsis')}
+    </Button>
+  )
+
   return (
     <SettingsPage
       title={t('settings.section.contacts')}
@@ -146,9 +152,7 @@ export function ContactsSettingsSection() {
               {t('settings.contacts.export')}
             </Button>
           </UnavailableIf>
-          <Button type="button" variant="outline" size="sm" disabled={unreachable} onClick={() => setEditing({ contact: null })}>
-            {t('settings.contacts.addEllipsis')}
-          </Button>
+          {contacts?.length !== 0 && addButton}
           <input
             ref={fileRef}
             type="file"
@@ -209,7 +213,7 @@ export function ContactsSettingsSection() {
           )}
           {contacts.length === 0 ? (
             <div className={ROWS}>
-              <p className={cn(ROW, 'text-sm text-muted-foreground')}>{t('settings.contacts.none')}</p>
+              <EmptyState text={t('settings.contacts.none')} action={addButton} />
             </div>
           ) : (
             <ul className={ROWS}>

@@ -137,7 +137,12 @@ export function SettingsView() {
   const main = (
     <main
       key={`${section ?? ''}/${accountId ?? ''}/${page ?? ''}`}
-      className={phone ? 'min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8' : 'min-w-0 flex-1 px-8 py-6 lg:py-10'}
+      // Each page arrives with a short fade and a 4px rise, so the eye follows the change to the page
+      // while the list beside it stays still; with less motion asked for it simply appears.
+      className={cn(
+        'animate-in fade-in-0 slide-in-from-bottom-1 duration-(--motion-base) ease-motion',
+        phone ? 'min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8' : 'min-w-0 flex-1 px-8 py-6 lg:py-10',
+      )}
     >
       <PageContent
         section={isSettingsPage(section) ? section : undefined}
@@ -177,7 +182,7 @@ export function SettingsView() {
       {/* The list and the page sit together in the middle of a wide screen, as one block; the list
           stays in view (one screen tall, `cqh` of the scroller) while the page scrolls, and the
           scrollbar stays at the window's edge. */}
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [container-type:size]">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [container-type:size] [scrollbar-gutter:stable]">
         <div className="mx-auto flex min-h-full max-w-5xl xl:max-w-[79.5rem]">
           <div className="sticky top-0 h-[100cqh] w-64 shrink-0 overflow-y-auto border-e lg:w-72">
             {/* The screen's heading heads its own list, level with each page's title beside it. */}
@@ -210,7 +215,7 @@ function Frame({
 }) {
   return (
     <div className="flex h-app flex-col">
-      <header className="flex h-pane-bar shrink-0 items-center border-b px-2 sm:px-3">
+      <header className="flex h-pane-bar shrink-0 items-center overflow-hidden border-b px-2 [scrollbar-gutter:stable] sm:px-3">
         <div className={cn('flex min-w-0 flex-1 items-center gap-2', centred && 'mx-auto max-w-5xl px-1.5 xl:max-w-[79.5rem]')}>
           <Link to={back.to} className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'min-w-0 gap-1 px-2' })}>
             <ArrowLeftIcon className="rtl:-scale-x-100" />

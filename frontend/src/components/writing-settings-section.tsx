@@ -6,7 +6,7 @@ import { Fragment, useState } from 'react'
 import { Link } from 'react-router'
 import { PlusIcon } from 'lucide-react'
 import { SignatureEditor } from '@/components/signature-editor'
-import { PreferenceChoiceRow, ROWS, SettingsGroup, SettingsPage } from '@/components/settings/rows'
+import { EmptyState, PreferenceChoiceRow, ROWS, SettingsGroup, SettingsPage } from '@/components/settings/rows'
 import { Button } from '@eigenpost/ui/components/button'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { DEFAULT_NOTICE_MS, useNotify } from '@eigenpost/ui/lib/notify'
@@ -37,6 +37,12 @@ export function WritingSettingsSection() {
   const found = useFound('signatures')
   // A new, unsaved signature's editor, keyed so a second "New" starts empty.
   const [draftKey, setDraftKey] = useState<number | null>(null)
+  const newButton = (full: boolean) => (
+    <Button type="button" variant="outline" size="sm" disabled={full} onClick={() => setDraftKey(Date.now())}>
+      <PlusIcon />
+      {t('settings.signatures.new')}
+    </Button>
+  )
   // Deleted signatures, hidden while their Undo shows; deleted when it has passed.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
 
@@ -102,18 +108,7 @@ export function WritingSettingsSection() {
               ))}
             </p>
           </div>
-          {data !== null && draftKey === null && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={data.length >= MAX_SIGNATURES}
-              onClick={() => setDraftKey(Date.now())}
-            >
-              <PlusIcon />
-              {t('settings.signatures.new')}
-            </Button>
-          )}
+          {data !== null && data.length > 0 && draftKey === null && newButton(data.length >= MAX_SIGNATURES)}
         </div>
 
         <div {...found} className={cn(ROWS, 'outline-none transition-colors duration-(--motion-slow) data-found:bg-selection')}>
@@ -152,7 +147,7 @@ export function WritingSettingsSection() {
             </div>
           )}
           {shown !== null && shown.length === 0 && draftKey === null && (
-            <p className="px-4 py-3 text-sm text-muted-foreground">{t('settings.signatures.none')}</p>
+            <EmptyState text={t('settings.signatures.none')} action={newButton(false)} />
           )}
         </div>
       </section>
