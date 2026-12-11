@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TrustedSendersSection } from '@/components/trusted-senders-section'
+import { TrustedSendersList } from '@/components/trusted-senders-section'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
 
 vi.mock('@/lib/api', async () => {
@@ -19,12 +19,12 @@ const bob = { address: 'bob@example.org', createdAt: '2026-01-02T00:00:00Z' }
 function renderSection() {
   return render(
     <TrustedSendersProvider>
-      <TrustedSendersSection />
+      <TrustedSendersList />
     </TrustedSendersProvider>,
   )
 }
 
-describe('TrustedSendersSection', () => {
+describe('TrustedSendersList', () => {
   beforeEach(() => {
     mockedList.mockReset()
     mockedUntrust.mockReset()
@@ -32,19 +32,6 @@ describe('TrustedSendersSection', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
-  })
-
-  it('says what trusted senders are and how to add one', async () => {
-    mockedList.mockResolvedValue([])
-    renderSection()
-
-    expect(screen.getByRole('heading', { name: 'Trusted senders' })).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'Senders whose remote images always load. Add one from a message\'s "Remote images hidden" bar.',
-      ),
-    ).toBeInTheDocument()
-    await waitFor(() => expect(mockedList).toHaveBeenCalled())
   })
 
   it('lists the trusted addresses', async () => {
@@ -63,7 +50,7 @@ describe('TrustedSendersSection', () => {
 
     renderSection()
 
-    expect(await screen.findByText('No trusted senders.')).toBeInTheDocument()
+    expect(await screen.findByText('No trusted senders yet.')).toBeInTheDocument()
   })
 
   it('Remove deletes the address and drops its row', async () => {

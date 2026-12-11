@@ -1,19 +1,16 @@
 /** Settings → Notifications (docs/api/preferences.md#notifications). */
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
-import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import { ApiError } from '@/lib/api'
-import type { AccountListItem, Folder } from '@eigenpost/api/types'
+import type { AccountListItem } from '@eigenpost/api/types'
 import { notifyFoldersKey, type Preferences } from '@/lib/preferences'
+import { renderWithPreferences } from '@/test-utils/settings'
 
 const accountsState = vi.hoisted(() => ({
   data: null as AccountListItem[] | null,
   error: null as Error | null,
-  refetch: vi.fn(),
-}))
-const foldersState = vi.hoisted(() => ({
-  byAccount: {} as Record<string, unknown[] | Error>,
   refetch: vi.fn(),
 }))
 
@@ -42,38 +39,9 @@ vi.mock('@/lib/push', () => ({
     turnOff: push.turnOff,
   }),
 }))
-vi.mock('@/hooks/use-folders', () => ({
-  useFolders: (accountId: string) => {
-    const entry = foldersState.byAccount[accountId]
-    return {
-      data: entry instanceof Error ? null : (entry ?? null),
-      error: entry instanceof Error ? entry : null,
-      refetch: foldersState.refetch,
-    }
-  },
-}))
-
-function folder(name: string, attributes: string[] = []): Folder {
-  return { name, delimiter: '/', attributes, uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 }
-}
-
 function account(id: string, address: string): AccountListItem {
   return { id, imapUsername: address, address, isPrimary: id === 'a1', credentialStatus: 'ok' }
 }
-
-const FOLDERS = [
-  folder('INBOX'),
-  folder('Work'),
-  folder('Spam'),
-  folder('Trash'),
-  folder('Sent'),
-  folder('Drafts'),
-  folder('[Gmail]', ['\\Noselect']),
-  folder('[Gmail]/All Mail', ['\\All']),
-  folder('[Gmail]/Starred', ['\\Flagged']),
-  folder('[Gmail]/Important', ['\\Important']),
-  folder('Archive'),
-]
 
 let requestPermission: ReturnType<typeof vi.fn>
 
@@ -84,27 +52,16 @@ function stubPermission(permission: NotificationPermission, answer: Notification
 }
 
 function renderSection(preferences: Preferences = { notifications: true }) {
-  const value: PreferencesValue = {
-    preferences,
-    setPreference: vi.fn(),
-    resetLayout: vi.fn(),
-    setFolderOrder: vi.fn(),
-    setNotifyFolders: vi.fn(),
-  }
-  render(
-    <PreferencesContext value={value}>
-      <NotificationSettingsSection />
-    </PreferencesContext>,
-  )
-  return value
+  return renderWithPreferences(<NotificationSettingsSection />, preferences)
 }
 
-function press(group: string, choice: string) {
-  fireEvent.click(within(screen.getByRole('group', { name: group })).getByRole('button', { name: choice }))
+function toggle(name: string) {
+  return screen.getByRole('switch', { name })
 }
 
-function checkboxes(address: string) {
-  return within(screen.getByRole('group', { name: address })).getAllByRole('checkbox')
+/** Off either way a control here is turned off: natively, or kept focusable with `aria-disabled`. */
+function isOff(element: HTMLElement): boolean {
+  return element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true'
 }
 
 describe('NotificationSettingsSection', () => {
@@ -112,8 +69,6 @@ describe('NotificationSettingsSection', () => {
     accountsState.data = [account('a1', 'alice@example.org'), account('a2', 'bob@example.net')]
     accountsState.error = null
     accountsState.refetch = vi.fn()
-    foldersState.byAccount = { a1: FOLDERS, a2: [folder('INBOX')] }
-    foldersState.refetch = vi.fn()
     stubPermission('granted')
     notify.mockReset()
     push.state = 'off'
@@ -128,18 +83,43 @@ describe('NotificationSettingsSection', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows only the master switch while off', () => {
+  it('heads its groups in order', () => {
+    renderSection()
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
+      'This device',
+      'All accounts',
+      'How new mail shows',
+      'Folders that notify',
+    ])
+  })
+
+  it('with New mail off, keeps how new mail shows in view, disabled, and says why', () => {
     renderSection({})
-    expect(screen.getByRole('group', { name: 'New mail notifications' })).toBeInTheDocument()
-    expect(screen.queryByText('All accounts')).not.toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'System notifications' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Folders')).not.toBeInTheDocument()
+    expect(toggle('New mail notifications')).not.toBeChecked()
+
+    const group = screen.getByRole('region', { name: 'How new mail shows' })
+    expect(within(group).getByText('Turn on new mail notifications first')).toBeInTheDocument()
+    for (const name of ['System notifications', 'In-app banner', 'Sound']) {
+      const control = within(group).getByRole('switch', { name })
+      expect(isOff(control)).toBe(true)
+      expect(control).not.toBeChecked()
+    }
+    expect(within(group).getByRole('combobox', { name: 'Detail' })).toBeDisabled()
+  })
+
+  it('with New mail on, says nothing about it and lets each be changed', () => {
+    renderSection()
+    expect(screen.queryByText('Turn on new mail notifications first')).not.toBeInTheDocument()
+    expect(isOff(toggle('System notifications'))).toBe(false)
+    expect(isOff(toggle('In-app banner'))).toBe(false)
+    expect(isOff(toggle('Sound'))).toBe(false)
+    expect(screen.getByRole('combobox', { name: 'Detail' })).toBeEnabled()
   })
 
   it('turning on with system notifications on asks the browser', async () => {
     stubPermission('default', 'granted')
     const value = renderSection({})
-    await act(async () => press('New mail notifications', 'On'))
+    await act(async () => fireEvent.click(toggle('New mail notifications')))
     expect(value.setPreference).toHaveBeenCalledWith('notifications', true)
     expect(requestPermission).toHaveBeenCalledTimes(1)
   })
@@ -147,38 +127,43 @@ describe('NotificationSettingsSection', () => {
   it('turning on with system notifications off does not ask', async () => {
     stubPermission('default')
     const value = renderSection({ notifySystem: false })
-    await act(async () => press('New mail notifications', 'On'))
+    await act(async () => fireEvent.click(toggle('New mail notifications')))
     expect(value.setPreference).toHaveBeenCalledWith('notifications', true)
     expect(requestPermission).not.toHaveBeenCalled()
   })
 
   it('turning system notifications on asks the browser; the banner never does', async () => {
     stubPermission('default')
-    const value = renderSection({ notifications: true, notifySystem: false })
-    await act(async () => press('In-app banner', 'On'))
+    const value = renderSection({ notifications: true, notifySystem: false, notifyBanner: false })
+    await act(async () => fireEvent.click(toggle('In-app banner')))
     expect(value.setPreference).toHaveBeenCalledWith('notifyBanner', true)
     expect(requestPermission).not.toHaveBeenCalled()
-    await act(async () => press('System notifications', 'On'))
+    await act(async () => fireEvent.click(toggle('System notifications')))
     expect(value.setPreference).toHaveBeenCalledWith('notifySystem', true)
     expect(requestPermission).toHaveBeenCalledTimes(1)
   })
 
-  it('shows Detail and Sound only while system notifications or the banner are on', () => {
+  it('disables Detail and Sound, with the reason, while neither system notifications nor the banner are on', () => {
     renderSection({ notifications: true, notifySystem: false, notifyBanner: false })
-    expect(screen.queryByRole('group', { name: 'Detail' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Sound' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Detail' })).toBeDisabled()
+    expect(isOff(toggle('Sound'))).toBe(true)
+    expect(screen.getAllByText('Turn on system notifications or the in-app banner first')).toHaveLength(2)
     cleanup()
+
     renderSection({ notifications: true, notifySystem: false, notifyBanner: true })
-    expect(screen.getByRole('group', { name: 'Detail' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Sound' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Detail' })).toBeEnabled()
+    expect(isOff(toggle('Sound'))).toBe(false)
+    expect(screen.queryByText('Turn on system notifications or the in-app banner first')).not.toBeInTheDocument()
   })
 
-  it('saves the detail and the sound', () => {
+  it('saves the detail and the sound', async () => {
+    const user = userEvent.setup()
     const value = renderSection()
-    press('Detail', 'Sender only')
-    press('Sound', 'On')
-    expect(value.setPreference).toHaveBeenCalledWith('notifyDetail', 'sender')
+    fireEvent.click(toggle('Sound'))
+    await user.click(screen.getByRole('combobox', { name: 'Detail' }))
+    await user.click(await screen.findByRole('option', { name: 'Sender only' }))
     expect(value.setPreference).toHaveBeenCalledWith('notifySound', true)
+    await waitFor(() => expect(value.setPreference).toHaveBeenCalledWith('notifyDetail', 'sender'))
   })
 
   it.each<[NotificationPermission | 'unsupported', string]>([
@@ -195,7 +180,7 @@ describe('NotificationSettingsSection', () => {
   it('says nothing about the permission while system notifications are off', () => {
     stubPermission('denied')
     renderSection({ notifications: true, notifySystem: false })
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).not.toHaveTextContent('Blocked')
   })
 
   it('Allow asks the browser', async () => {
@@ -205,51 +190,17 @@ describe('NotificationSettingsSection', () => {
     expect(requestPermission).toHaveBeenCalledTimes(1)
   })
 
-  it('lists each account by address with only the folders that can notify, Inbox ticked', () => {
-    renderSection()
-    const alice = within(screen.getByRole('group', { name: 'alice@example.org' }))
-    const names = alice.getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)
-    expect(names).toEqual(['Inbox', 'Archive', 'Work'])
-    expect(alice.getByRole('checkbox', { name: 'Inbox' })).toBeChecked()
-    expect(alice.getByRole('checkbox', { name: 'Work' })).not.toBeChecked()
-    expect(checkboxes('bob@example.net')).toHaveLength(1)
+  it("leads to each account's folders that notify, saying which", () => {
+    renderSection({ notifications: true, [notifyFoldersKey('a2')]: ['INBOX', 'Work'] })
+    const alice = screen.getByRole('link', { name: /^alice@example\.org/ })
+    expect(alice).toHaveAttribute('href', '/settings/accounts/a1/notifications')
+    expect(alice).toHaveTextContent('Inbox')
+    expect(screen.getByRole('link', { name: /^bob@example\.net/ })).toHaveTextContent('2 folders')
   })
 
-  it('ticking a folder saves the Inbox with it', () => {
-    const value = renderSection()
-    const alice = within(screen.getByRole('group', { name: 'alice@example.org' }))
-    fireEvent.click(alice.getByRole('checkbox', { name: 'Work' }))
-    expect(value.setNotifyFolders).toHaveBeenCalledWith('a1', ['INBOX', 'Work'])
-  })
-
-  it('unticking down to the Inbox alone saves null; unticking the Inbox saves none', () => {
-    const value = renderSection({ notifications: true, [notifyFoldersKey('a1')]: ['INBOX', 'Work'] })
-    const alice = within(screen.getByRole('group', { name: 'alice@example.org' }))
-    fireEvent.click(alice.getByRole('checkbox', { name: 'Work' }))
-    expect(value.setNotifyFolders).toHaveBeenLastCalledWith('a1', null)
-    fireEvent.click(alice.getByRole('checkbox', { name: 'Inbox' }))
-    expect(value.setNotifyFolders).toHaveBeenLastCalledWith('a1', ['Work'])
-    fireEvent.click(within(screen.getByRole('group', { name: 'bob@example.net' })).getByRole('checkbox', { name: 'Inbox' }))
-    expect(value.setNotifyFolders).toHaveBeenLastCalledWith('a2', [])
-  })
-
-  it('disables more folders at 100', () => {
-    const many = Array.from({ length: 101 }, (_, i) => folder(`F${String(i).padStart(3, '0')}`))
-    foldersState.byAccount = { a1: many, a2: [folder('INBOX')] }
-    renderSection({ notifications: true, [notifyFoldersKey('a1')]: many.slice(0, 100).map((f) => f.name) })
-    const boxes = checkboxes('alice@example.org')
-    expect(boxes.filter((box) => box.getAttribute('aria-disabled') === 'true')).toEqual([boxes[100]])
-    expect(boxes[100]).not.toBeChecked()
-    expect(boxes[0]).not.toHaveAttribute('aria-disabled', 'true')
-  })
-
-  it("says when folders couldn't load, and Retry fetches them again", () => {
-    foldersState.byAccount = { a1: new Error('down'), a2: [folder('INBOX')] }
-    renderSection()
-    const alert = within(screen.getByRole('group', { name: 'alice@example.org' })).getByRole('alert')
-    expect(alert).toHaveTextContent("Couldn't load folders")
-    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
-    expect(foldersState.refetch).toHaveBeenCalledTimes(1)
+  it('says notifications are off on each account while New mail is off', () => {
+    renderSection({})
+    expect(screen.getByRole('link', { name: /^alice@example\.org/ })).toHaveTextContent('Notifications off')
   })
 
   it("says when accounts couldn't load, and Retry fetches them again", () => {

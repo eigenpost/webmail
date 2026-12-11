@@ -1,7 +1,7 @@
-import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
+import { renderSettings } from '@/test-utils/settings'
 import { SecuritySettings } from '@/components/security-settings'
 import { useSession } from '@/hooks/use-session'
 import {
@@ -42,7 +42,7 @@ vi.mock('@/lib/api', async () => {
 })
 
 function render(ui: ReactElement) {
-  return rtlRender(ui, { wrapper: NotifyProvider })
+  return renderSettings(ui)
 }
 
 const setTwoFactorEnabled = vi.fn()
@@ -66,7 +66,8 @@ function apiError(status: number, code: ConstructorParameters<typeof ApiError>[0
 
 async function open(button: string, row: string) {
   const title = await screen.findByText(row)
-  const item = title.closest('li')
+  // Each row carries the id "Find a setting" opens it by.
+  const item = title.closest<HTMLElement>('[id^="setting-"]')
   if (item === null) throw new Error(`no row ${row}`)
   await waitFor(() => expect(item.querySelector('button:not([disabled])')).not.toBeNull())
   const target = Array.from(item.querySelectorAll('button')).find((b) => b.textContent === button)

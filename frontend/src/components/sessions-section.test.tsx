@@ -1,8 +1,8 @@
 /** Settings → Security → Signed in: "Sign out everywhere else", moved here from the sign-ins history. */
-import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
+import { renderSettings } from '@/test-utils/settings'
 import type { MySession } from '@eigenpost/api/types'
 import { SessionsSection } from '@/components/sessions-section'
 import { endOtherSessions, listMySessions } from '@/lib/api'
@@ -13,7 +13,7 @@ vi.mock('@/lib/api', async () => {
 })
 
 function render(ui: ReactElement) {
-  return rtlRender(ui, { wrapper: NotifyProvider })
+  return renderSettings(ui)
 }
 
 let nextID = 0

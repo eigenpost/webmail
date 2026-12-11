@@ -1,52 +1,70 @@
 /** Settings → Reading. */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
 import { ReadingSettingsSection } from '@/components/reading-settings-section'
-import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { Preferences } from '@/lib/preferences'
+import { fakeTrustedSenders, renderWithPreferences } from '@/test-utils/settings'
 import { brand } from '@eigenpost/session/brand'
 
 function renderSection(preferences: Preferences = {}) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
-  render(
-    <PreferencesContext value={value}>
-      <ReadingSettingsSection />
-    </PreferencesContext>,
-  )
-  return value
+  return renderWithPreferences(<ReadingSettingsSection />, preferences)
 }
 
+/** A choice of two or three short ones: its segments, each with whether it is pressed. */
 function choices(label: string) {
   return within(screen.getByRole('group', { name: label }))
     .getAllByRole('button')
     .map((button) => [button.textContent, button.getAttribute('aria-pressed')])
 }
 
+/** A choice of more, or longer, ones: a menu named by its row. */
+function menu(label: string) {
+  return screen.getByRole('combobox', { name: label })
+}
+
+const SWIPE_CHOICES = ['None', 'Archive', 'Delete', 'Read or unread', 'Flag']
+
 describe('ReadingSettingsSection', () => {
+  it('heads its groups in order', () => {
+    renderSection()
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
+      'Message list',
+      'Messages',
+      'Remote images',
+      'Trusted senders',
+      'Moving and deleting',
+    ])
+  })
+
   it.each([
-    ['Conversations', 'Group replies into conversations.'],
-    ['Mark as read', "Mark a message read once it has shown this long, so skimming past doesn't. 0 is as soon as it opens."],
-    ['After archive or delete', 'What opens after you move a message away.'],
     ['Remote images', 'Load images from the web in every email, or ask each time. Trusted senders always load.'],
     ['Recipients', 'Show the full To and Cc list when a message opens.'],
     ['Plain-text font', 'Font for emails sent as plain text.'],
     ['Start in', `The folder ${brand.name} opens when you sign in. Last folder is remembered on this device.`],
-    ['Unread counts', 'Show how many unread messages each folder has.'],
   ])('describes %s', (label, description) => {
     renderSection()
     expect(screen.getByRole('group', { name: label })).toHaveAccessibleDescription(description)
   })
 
+  it.each([
+    ['Confirm before deleting', 'Ask before moving messages to Trash. Several messages: more than 20.'],
+    ['Swipe left', 'What swiping a message to the left does on touch screens.'],
+    ['Swipe right', 'What swiping a message to the right does on touch screens.'],
+  ])('describes the %s menu', (label, description) => {
+    renderSection()
+    expect(menu(label)).toHaveAccessibleDescription(description)
+  })
+
   it('shows each choice with the defaults pressed', () => {
     renderSection()
-    expect(choices('Conversations')).toEqual([
-      ['On', 'true'],
-      ['Off', 'false'],
+    expect(choices('Density')).toEqual([
+      ['Comfortable', 'true'],
+      ['Compact', 'false'],
     ])
-    expect(choices('After archive or delete')).toEqual([
-      ['Next message', 'true'],
-      ['Previous message', 'false'],
-      ['Back to list', 'false'],
+    expect(choices('Reading pane')).toEqual([
+      ['Right', 'true'],
+      ['Off', 'false'],
     ])
     expect(choices('Remote images')).toEqual([
       ['Ask', 'true'],
@@ -64,10 +82,14 @@ describe('ReadingSettingsSection', () => {
       ['Inbox', 'true'],
       ['Last folder', 'false'],
     ])
-    expect(choices('Unread counts')).toEqual([
-      ['On', 'true'],
-      ['Off', 'false'],
-    ])
+    for (const label of ['Sender pictures', 'Preview line', 'Unread counts', 'Conversations']) {
+      expect(screen.getByRole('switch', { name: label })).toBeChecked()
+    }
+    expect(menu('After archive or delete')).toHaveTextContent('Next message')
+    expect(menu('Confirm before deleting')).toHaveTextContent('Several messages')
+    expect(menu('Undo time')).toHaveTextContent('5 seconds')
+    expect(menu('Swipe left')).toHaveTextContent('Archive')
+    expect(menu('Swipe right')).toHaveTextContent('Read or unread')
   })
 
   it('shows "Monospace" in monospace', () => {
@@ -83,23 +105,54 @@ describe('ReadingSettingsSection', () => {
 
     fireEvent.click(screen.getByRole('switch', { name: 'Mark as read automatically' }))
     fireEvent.click(screen.getByRole('button', { name: 'Last folder' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Compact' }))
     expect(value.setPreference).toHaveBeenCalledWith('markRead', 'manual')
     expect(value.setPreference).toHaveBeenCalledWith('startFolder', 'last')
+    expect(value.setPreference).toHaveBeenCalledWith('density', 'compact')
   })
 
   it('turns conversations off and on', () => {
     const value = renderSection({ conversations: false })
-    const group = within(screen.getByRole('group', { name: 'Conversations' }))
-    expect(group.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true')
+    const toggle = screen.getByRole('switch', { name: 'Conversations' })
+    expect(toggle).not.toBeChecked()
 
-    fireEvent.click(group.getByRole('button', { name: 'On' }))
+    fireEvent.click(toggle)
     expect(value.setPreference).toHaveBeenCalledWith('conversations', true)
   })
 
-  it('Off stores false', () => {
-    const value = renderSection()
-    fireEvent.click(within(screen.getByRole('group', { name: 'Conversations' })).getByRole('button', { name: 'Off' }))
-    expect(value.setPreference).toHaveBeenCalledWith('conversations', false)
+  it('offers every swipe, and sets undo time as a number and each swipe side on its own', async () => {
+    const user = userEvent.setup()
+    const value = renderSection({ undoSeconds: 20 })
+    expect(menu('Undo time')).toHaveTextContent('20 seconds')
+
+    await user.click(menu('Undo time'))
+    await user.click(await screen.findByRole('option', { name: '10 seconds' }))
+    await user.click(menu('Swipe left'))
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(SWIPE_CHOICES)
+    await user.click(screen.getByRole('option', { name: 'Flag' }))
+
+    await waitFor(() => expect(value.setPreference).toHaveBeenCalledWith('undoSeconds', 10))
+    await waitFor(() => expect(value.setPreference).toHaveBeenCalledWith('swipeLeft', 'flag'))
+  })
+
+  it('disables Reset widths while the widths are the defaults', () => {
+    renderSection({ theme: 'dark' })
+    expect(screen.getByRole('button', { name: 'Reset widths' })).toBeDisabled()
+  })
+
+  it.each<Preferences>([{ sidebarWidth: 300 }, { listWidth: 500 }])('resets a saved width (%o)', (preferences) => {
+    const value = renderSection(preferences)
+    fireEvent.click(screen.getByRole('button', { name: 'Reset widths' }))
+    expect(value.resetLayout).toHaveBeenCalledTimes(1)
+  })
+
+  it('lists the trusted senders in their own group, saying what they are', () => {
+    renderWithPreferences(<ReadingSettingsSection />, {}, { trustedSenders: fakeTrustedSenders([{ address: 'bob@example.com', createdAt: '2026-01-02T00:00:00Z' }]) })
+    const group = screen.getByRole('region', { name: 'Trusted senders' })
+    expect(
+      within(group).getByText('Senders whose remote images always load. Add one from a message\'s "Remote images hidden" bar.'),
+    ).toBeInTheDocument()
+    expect(within(group).getByText('bob@example.com')).toBeInTheDocument()
   })
 
   describe('Mark as read', () => {
