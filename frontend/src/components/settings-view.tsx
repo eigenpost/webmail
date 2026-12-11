@@ -23,6 +23,7 @@ import { ReadingSettingsSection } from '@/components/reading-settings-section'
 import { SecuritySettings } from '@/components/security-settings'
 import { WritingSettingsSection } from '@/components/writing-settings-section'
 import { buttonVariants } from '@eigenpost/ui/components/button'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import type { AccountListItem } from '@eigenpost/api/types'
 import { useAccounts, type UseAccountsResult } from '@/hooks/use-accounts'
@@ -55,6 +56,19 @@ export function SettingsView() {
     if (hash === '') scroller.current?.scrollTo(0, 0)
   }, [pathname, hash])
   const navigate = useNavigate()
+  // Escape leaves Settings for the mail, as Back to Mail does, once nothing else is open to close: a
+  // dialog, a menu or a field keeps it (the search clears itself on its own Escape).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
+      void navigate('/')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [navigate])
   const phone = useLayoutMode() === 'phone'
   const accounts = useAccounts()
   const { setActiveAccountId } = useSession()
@@ -159,13 +173,15 @@ export function SettingsView() {
   }
 
   return (
-    <Frame title={t('settings.view.title')} back={{ to: '/', label: t('settings.view.back') }} titleShown>
+    <Frame back={{ to: '/', label: t('settings.view.back') }} centred>
       {/* The list and the page sit together in the middle of a wide screen, as one block; the list
           stays in view (one screen tall, `cqh` of the scroller) while the page scrolls, and the
           scrollbar stays at the window's edge. */}
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [container-type:size]">
         <div className="mx-auto flex min-h-full max-w-5xl">
           <div className="sticky top-0 h-[100cqh] w-64 shrink-0 overflow-y-auto border-e lg:w-72">
+            {/* The screen's heading heads its own list, level with each page's title beside it. */}
+            <h1 className="px-3.5 pt-6 text-xl font-semibold lg:pt-10">{t('settings.view.title')}</h1>
             {nav(accountId !== undefined ? { accountId } : isSettingsPage(section) ? { page: section } : undefined)}
           </div>
           {main}
@@ -180,22 +196,28 @@ function Frame({
   title,
   back,
   titleShown = false,
+  centred = false,
   children,
 }: {
-  title: string
+  /** Left out when the screen shows its heading itself (beside the list, on a computer). */
+  title?: string
   back: { to: string; label: string }
   /** Shown beside Back; otherwise the page names itself and the title is for screen readers. */
   titleShown?: boolean
+  /** The bar's contents line up with the centred list and page under it; its line runs the full width. */
+  centred?: boolean
   children: ReactNode
 }) {
   return (
     <div className="flex h-app flex-col">
-      <header className="flex h-pane-bar shrink-0 items-center gap-2 border-b px-2 sm:px-3">
-        <Link to={back.to} className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'min-w-0 gap-1 px-2' })}>
-          <ArrowLeftIcon className="rtl:-scale-x-100" />
-          <span className="truncate">{back.label}</span>
-        </Link>
-        <h1 className={titleShown ? 'truncate text-base font-semibold' : 'sr-only'}>{title}</h1>
+      <header className="flex h-pane-bar shrink-0 items-center border-b px-2 sm:px-3">
+        <div className={cn('flex min-w-0 flex-1 items-center gap-2', centred && 'mx-auto max-w-5xl px-1.5')}>
+          <Link to={back.to} className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'min-w-0 gap-1 px-2' })}>
+            <ArrowLeftIcon className="rtl:-scale-x-100" />
+            <span className="truncate">{back.label}</span>
+          </Link>
+          {title !== undefined && <h1 className={titleShown ? 'truncate text-base font-semibold' : 'sr-only'}>{title}</h1>}
+        </div>
       </header>
       {children}
     </div>
