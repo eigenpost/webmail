@@ -61,11 +61,10 @@ type identityRig struct {
 // database.
 func newIdentityRig(t *testing.T) *identityRig {
 	t.Helper()
-	identityURL := os.Getenv("EIGENPOST_TEST_MOX_IDENTITY_URL")
 	clientID := os.Getenv("EIGENPOST_TEST_MOX_IDENTITY_CLIENT")
 	secret := os.Getenv("EIGENPOST_TEST_MOX_IDENTITY_SECRET")
-	if identityURL == "" || clientID == "" || secret == "" {
-		t.Skip("EIGENPOST_TEST_MOX_IDENTITY_URL, _CLIENT and _SECRET not set (make test-integration sets them, see compose.test.yaml)")
+	if clientID == "" || secret == "" {
+		t.Skip("EIGENPOST_TEST_MOX_IDENTITY_CLIENT and _SECRET not set (make test-integration sets them, see compose.test.yaml)")
 	}
 	live := moxtest.Real(t)
 	pool := keysDatabase(t)
@@ -84,7 +83,7 @@ func newIdentityRig(t *testing.T) *identityRig {
   admin: %[4]q
   adminPasswordFile: mox-admin-password
   identity: {url: %[5]q, clientId: %[6]q}
-`, live.Host, live.IMAPPort, moxtest.SubmissionPort, live.AdminURL, strings.TrimSuffix(identityURL, "/")+"/identity/", clientID)
+`, live.Host, live.IMAPPort, moxtest.SubmissionPort, live.AdminURL, live.IdentityURL(), clientID)
 	path := filepath.Join(dir, "eigenpost.yaml")
 	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatal(err)

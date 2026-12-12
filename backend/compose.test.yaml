@@ -76,18 +76,23 @@ services:
   # Dovecot, the calendar tests as against Stalwart. Its identity client takes
   # passkeys from https://webmail.example.net, the page the second-factor tests
   # sign in from.
-  mox:
+  mox: &mox
     # Eigenpost's mox, with Sieve: `make mox-image` builds it from the fork until its published image is pinned here.
     image: ${EIGENPOST_MOX_IMAGE:-eigenpost-mox:sieve}
+    # Its host name, which mox answers to and puts in its certificate.
+    environment:
+      MOX_NAME: mox
     entrypoint: ["/bin/sh", "-c"]
+    # -shorttimers: an ended session closes its connections within a second, and
+    # sign-in codes can be mailed a second apart, so no test waits out a minute.
     command:
       - >-
-        mox localserve -dir /mox/localserve -ip 0.0.0.0 -hostname mox -initonly &&
+        mox localserve -dir /mox/localserve -ip 0.0.0.0 -hostname "$$MOX_NAME" -initonly &&
         sed -i '/^\t\t\tNoRequireSTARTTLS: true$$/d' /mox/localserve/mox.conf &&
         sed -i 's/^\t\tIMAPS:$$/\t\tManageSieve:\n\t\t\tEnabled: true\n\t\tCalDAVHTTPS:\n\t\t\tEnabled: true\n\t\t\tPort: 1443\n\t\tIMAPS:/' /mox/localserve/mox.conf &&
         printf 'Identity:\n\tClients:\n\t\teigenpost-webmail:\n\t\t\tName: Eigenpost webmail\n\t\t\tSecretHash: %s\n\t\t\tOrigins:\n\t\t\t\t- https://webmail.example.net\n' '$$2a$$10$$cFv0blY2MuW99k8WjmOUTe0DME3PcZMUQbzlbXzDIJIWgGldFI83m' >> /mox/localserve/mox.conf &&
-        cp /mox/localserve/localhost.crt /mox-ca/mox.crt &&
-        exec mox localserve -dir /mox/localserve
+        cp /mox/localserve/localhost.crt "/mox-ca/$$MOX_NAME.crt" &&
+        exec mox localserve -dir /mox/localserve -shorttimers
     tmpfs: [/mox]
     volumes:
       - mox-ca:/mox-ca
@@ -95,6 +100,21 @@ services:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:1080/admin/"]
       interval: 2s
       retries: 30
+
+  # Three more of the same: a test holds a mox to itself, so with four, four
+  # tests that need one run at once (EIGENPOST_TEST_MOX_HOST names them all).
+  mox2:
+    <<: *mox
+    environment:
+      MOX_NAME: mox2
+  mox3:
+    <<: *mox
+    environment:
+      MOX_NAME: mox3
+  mox4:
+    <<: *mox
+    environment:
+      MOX_NAME: mox4
 
   # The same mox, set up as installed beside the webmail: it trusts the whole
   # test network as a proxy, so every IMAP, submission and ManageSieve
@@ -184,16 +204,16 @@ services:
       SSL_CERT_DIR: /etc/ssl/certs:/mox-ca
       EIGENPOST_TEST_STALWART_HOST: stalwart
       EIGENPOST_TEST_STALWART_ADMIN_FILE: /stalwart-shared/admin-secret
-      EIGENPOST_TEST_MOX_HOST: mox
+      # The moxes above, alike: each test takes whichever is free.
+      EIGENPOST_TEST_MOX_HOST: mox,mox2,mox3,mox4
       EIGENPOST_TEST_MOX_ADMIN_PASSWORD: moxadmin
       EIGENPOST_TEST_MOX_SIEVE_PORT: "4190"
       # Incoming mail, as from the internet: plain SMTP.
       EIGENPOST_TEST_MOX_SMTP_PORT: "1025"
       EIGENPOST_TEST_MOX_USER: mox@localhost
       EIGENPOST_TEST_MOX_PASS: moxmoxmox
-      # The identity service's client, as the fork's `mox config identity client add` makes one: a secret for this
-      # throwaway test server only, its hash in the mox service above.
-      EIGENPOST_TEST_MOX_IDENTITY_URL: http://mox:1080
+      # The identity service's client, as the fork's `mox config identity client add` makes one: a secret for these
+      # throwaway test servers only, its hash in the mox service above.
       EIGENPOST_TEST_MOX_IDENTITY_CLIENT: eigenpost-webmail
       EIGENPOST_TEST_MOX_IDENTITY_SECRET: epcs_vCNqmEfpEFjsmggD70z1In2tW3zIodkO1iY5ueczSt0
       # The mox that trusts the test network as a proxy, with the same administrator password.
@@ -228,6 +248,12 @@ services:
       stalwart:
         condition: service_healthy
       mox:
+        condition: service_healthy
+      mox2:
+        condition: service_healthy
+      mox3:
+        condition: service_healthy
+      mox4:
         condition: service_healthy
       mox-proxied:
         condition: service_healthy
