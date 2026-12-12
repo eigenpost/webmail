@@ -195,24 +195,51 @@ func classifyParts(bs imap.BodyStructure) (parts []classifiedPart, text, html st
 	if bs == nil {
 		return nil, "", ""
 	}
+	bs = typed(bs)
 	text, html = chooseBodies(bs, "")
-	var walk func(bs imap.BodyStructure, path string, inRelated bool)
-	walk = func(bs imap.BodyStructure, path string, inRelated bool) {
+	var walk func(bs imap.BodyStructure, path string, inRelated, inAlternative bool)
+	walk = func(bs imap.BodyStructure, path string, inRelated, inAlternative bool) {
 		switch b := bs.(type) {
 		case *imap.BodyStructureSinglePart:
 			if path == "" {
 				path = "1"
 			}
-			parts = append(parts, classifiedPart{path: path, part: b, role: partRole(b, path, inRelated, text, html)})
+			parts = append(parts, classifiedPart{path: path, part: b, role: partRole(b, path, inRelated, inAlternative, text, html)})
 		case *imap.BodyStructureMultiPart:
 			related := inRelated || strings.EqualFold(b.Subtype, "related")
+			alternative := strings.EqualFold(b.Subtype, "alternative")
 			for i, child := range b.Children {
-				walk(child, childPath(path, i), related)
+				walk(child, childPath(path, i), related, alternative)
 			}
 		}
 	}
-	walk(bs, "", false)
+	walk(bs, "", false, false)
 	return parts, text, html
+}
+
+// typed returns bs with every part that has no Content-Type read as
+// text/plain, the type RFC 2045 gives it. Some servers (mox) report such a
+// part with an empty type, which made it an unnamed, empty "attachment":
+// Microsoft's DMARC reports open their multipart/alternative with one.
+// The parts are copied, so the fetched structure is left as it came.
+func typed(bs imap.BodyStructure) imap.BodyStructure {
+	switch b := bs.(type) {
+	case *imap.BodyStructureSinglePart:
+		if strings.TrimSpace(b.Type) != "" {
+			return b
+		}
+		c := *b
+		c.Type, c.Subtype = "text", "plain"
+		return &c
+	case *imap.BodyStructureMultiPart:
+		c := *b
+		c.Children = make([]imap.BodyStructure, len(b.Children))
+		for i, child := range b.Children {
+			c.Children[i] = typed(child)
+		}
+		return &c
+	}
+	return bs
 }
 
 // partRole is the one rule deciding how a part is presented, used by the
@@ -220,18 +247,29 @@ func classifyParts(bs imap.BodyStructure) (parts []classifiedPart, text, html st
 // so the two never disagree:
 //
 //   - the chosen text and HTML bodies are text and html;
+//   - another plain-text or HTML alternative of the body (one not chosen,
+//     an empty one say) is text or html too: it's the body in another
+//     form, never a file;
 //   - an image with a Content-ID inside multipart/related is inline (an
 //     embedded cid: image, whatever its disposition says: Outlook marks
 //     them attachment);
 //   - an image with disposition inline and no file name is inline (a
 //     pasted image);
 //   - everything else is an attachment.
-func partRole(sp *imap.BodyStructureSinglePart, path string, inRelated bool, text, html string) PartRole {
+func partRole(sp *imap.BodyStructureSinglePart, path string, inRelated, inAlternative bool, text, html string) PartRole {
 	switch {
 	case path == text:
 		return PartRoleText
 	case path == html:
 		return PartRoleHTML
+	}
+	if inAlternative && partFilename(sp) == "" {
+		switch sp.MediaType() {
+		case "text/plain":
+			return PartRoleText
+		case "text/html":
+			return PartRoleHTML
+		}
 	}
 	if !strings.EqualFold(sp.Type, "image") {
 		return PartRoleAttachment
@@ -248,8 +286,8 @@ func partRole(sp *imap.BodyStructureSinglePart, path string, inRelated bool, tex
 // chooseBodies returns the paths of the text/plain and text/html parts to
 // show for bs at path ("" for the message itself):
 //
-//   - multipart/alternative: the first plain text and the last HTML among
-//     its alternatives (RFC 2046 puts the preferred one last);
+//   - multipart/alternative: the first non-empty plain text and the last
+//     HTML among its alternatives (RFC 2046 puts the preferred one last);
 //   - multipart/related: its root's bodies (the part the start parameter
 //     names, else the first);
 //   - any other multipart: the bodies of its first child that has one;
@@ -276,6 +314,11 @@ func chooseBodies(bs imap.BodyStructure, path string) (text, html string) {
 		case "alternative":
 			for i, child := range b.Children {
 				t, h := chooseBodies(child, childPath(path, i))
+				// An empty plain-text alternative has nothing to show, and the
+				// preview would be blank: the HTML is the body then.
+				if sp, single := child.(*imap.BodyStructureSinglePart); single && sp.Size == 0 {
+					t = ""
+				}
 				if text == "" {
 					text = t
 				}
