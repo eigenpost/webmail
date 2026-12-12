@@ -1,6 +1,6 @@
 /**
- * `FolderSettingsSection` is the Folders section of `/settings` (`settings-view.tsx`)
- * — full folder management (create/rename/delete/subscribe/unsubscribe), following the
+ * `FolderSettingsSection` is an account's Folders page in Settings (Settings → the account →
+ * Folders) — full folder management (create/rename/delete/subscribe/unsubscribe), following the
  * exact list-with-actions-and-dialogs pattern `account-settings-section.tsx` already
  * established for this page: a header, loading skeletons, an error banner, a `<ul>` of
  * rows, an "Add X" button, and dialogs for the create/rename flows. A failed
@@ -13,9 +13,6 @@
  * read-only. Management lives here instead: folder names as readable text, each row's
  * actions behind an always-visible menu button, not hidden behind hover, on the app's default shadcn tokens
  * (DESIGN.md) with the same visual density as the Accounts section beside it.
- *
- * The account is picked here: the shown mailbox's account, else the primary,
- * changeable with the picker without touching the mailbox's `activeAccountId`.
  *
  * Fetches its own live `useFolders(accountId)` rather than reaching into
  * `App.tsx`'s shared call: this settings route is a separate render tree from the
@@ -66,20 +63,17 @@ import {
   DropdownMenuTrigger,
 } from '@eigenpost/ui/components/dropdown-menu'
 import { folderLabel, folderMenuGroups, isSystemFolder, useFolderDialogs } from '@/components/folder-dialogs'
-import { Label } from '@eigenpost/ui/components/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { Switch } from '@eigenpost/ui/components/switch'
 import { useNotify } from '@eigenpost/ui/lib/notify'
-import { useAccounts } from '@/hooks/use-accounts'
 import { useFolderActions } from '@/hooks/use-folder-actions'
 import { useFolders } from '@/hooks/use-folders'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
-import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
 import { formatMessages } from '@/lib/format-count'
-import type { AccountListItem } from '@eigenpost/api/types'
 import { useTouch } from '@eigenpost/ui/hooks/use-touch'
+import { ROWS, SettingsPage } from '@/components/settings/rows'
+import { Label } from '@eigenpost/ui/components/label'
 import { useT } from '@/i18n'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment
@@ -91,23 +85,9 @@ const lastFolderCount = new Map<string, number>()
 
 const DEFAULT_SKELETON_ROWS = 6
 
-function accountLabel(account: AccountListItem): string {
-  return account.address ?? account.imapUsername
-}
-
-export function FolderSettingsSection() {
+/** Frames its own page so New folder… sits beside the page's title, where every page keeps its add button. */
+export function FolderSettingsSection({ accountId, title, description }: { accountId: string; title: string; description?: string }) {
   const t = useT()
-  const { activeAccountId } = useSession()
-  const { data: accounts, error: accountsError } = useAccounts()
-  // The person's own choice in the picker; until then (or once that account is gone)
-  // the shown mailbox's account, else the primary.
-  const [pickedAccountId, setPickedAccountId] = useState<string | null>(null)
-  const accountId =
-    (pickedAccountId !== null && accounts?.some((a) => a.id === pickedAccountId) ? pickedAccountId : null) ??
-    activeAccountId ??
-    accounts?.find((a) => a.isPrimary)?.id ??
-    accounts?.[0]?.id ??
-    ''
   const {
     data: folders,
     specialFolders,
@@ -148,45 +128,19 @@ export function FolderSettingsSection() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <header>
-        <h2 className="text-lg font-semibold">{t('settings.section.folders')}</h2>
-      </header>
-
-      {accounts && accounts.length > 0 && (
-        <div className="flex max-w-2xl flex-col gap-1.5">
-          <Label htmlFor={`${formId}-account`}>{t('settings.shared.account')}</Label>
-          <Select
-            value={accountId}
-            onValueChange={(value) => {
-              if (value) setPickedAccountId(value)
-            }}
-            items={accounts.map((account) => ({ value: account.id, label: accountLabel(account) }))}
-          >
-            <SelectTrigger id={`${formId}-account`} className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {accounts.map((account) => (
-                <SelectItem key={account.id} value={account.id}>
-                  <span className="truncate">{accountLabel(account)}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      {!accountId && accountsError && (
-        <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-          {accountsError.message}
-        </div>
-      )}
-
+    <SettingsPage
+      title={title}
+      description={description}
+      actions={
+        <Button ref={addFolderRef} type="button" variant="outline" size="sm" onClick={dialogs.create} className="pointer-coarse:h-11">
+          {t('settings.folders.new')}
+        </Button>
+      }
+    >
       {accountId && (
         <>
           {loading && (
-            <div className="flex max-w-2xl flex-col gap-1" role="status">
+            <div className="flex flex-col gap-1" role="status">
               <span className="sr-only">{t('settings.folders.loading')}</span>
               {Array.from({ length: skeletonRows }).map((_, i) => (
                 <Skeleton key={i} className="h-11 rounded-lg" />
@@ -201,7 +155,7 @@ export function FolderSettingsSection() {
           )}
 
           {folders && !loading && (
-            <ul className="flex max-w-2xl flex-col divide-y rounded-lg border">
+            <ul className={ROWS}>
               {folders.map((folder, index) => {
                 const systemFolder = isSystemFolder(folder, specialFolders)
                 const isSubscribed = folder.attributes.includes(SUBSCRIBED_ATTRIBUTE)
@@ -219,7 +173,7 @@ export function FolderSettingsSection() {
                 return (
                   <ActionMenu key={folder.name} groups={groups}>
                   <li
-                    className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-1.5 text-sm transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/40 sm:flex"
+                    className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-2.5 text-sm transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-muted/40 sm:flex"
                   >
                     <div className="flex min-w-0 flex-col sm:contents">
                       <span id={nameId} className="min-w-0 truncate sm:flex-1" title={folder.name}>
@@ -254,19 +208,16 @@ export function FolderSettingsSection() {
                   </ActionMenu>
                 )
               })}
-              {folders.length === 0 && <li className="text-sm text-muted-foreground">{t('settings.folders.none')}</li>}
+              {folders.length === 0 && <li className="px-4 py-3 text-sm text-muted-foreground">{t('settings.folders.none')}</li>}
             </ul>
           )}
 
-          <Button ref={addFolderRef} type="button" variant="outline" onClick={dialogs.create} className="self-start">
-            {t('settings.folders.new')}
-          </Button>
         </>
       )}
 
 
       {dialogs.dialogs}
-    </div>
+    </SettingsPage>
   )
 }
 

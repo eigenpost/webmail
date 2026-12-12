@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import QRCode from 'qrcode'
 import { Button } from '@eigenpost/ui/components/button'
 import { Input } from '@eigenpost/ui/components/input'
@@ -35,33 +35,17 @@ import { Unavailable, UnavailableIf } from '@eigenpost/ui/components/unavailable
 import { useOfflineReason } from '@/context/connection-context'
 import { FactorUseContext } from '@/lib/factor-use'
 import { RecoveryCodesView } from '@/components/factor-enroll'
-
-interface RowProps {
-  title: string
-  detail?: ReactNode
-  children: ReactNode
-}
-
-function Row({ title, detail, children }: RowProps) {
-  return (
-    <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-sm font-medium">{title}</span>
-        {detail && <span className="text-xs break-words text-muted-foreground">{detail}</span>}
-      </div>
-      <div className="flex shrink-0 flex-wrap gap-2">{children}</div>
-    </li>
-  )
-}
+import { ROW, SettingRow, SettingsGroup, SettingsPage } from '@/components/settings/rows'
 
 /** The second factors as asked: kept by the bundled mail server, Eigenpost's own (a mailbox elsewhere), or not known. */
 type Factors = { kind: 'server'; list: FactorList } | { kind: 'own' } | { kind: 'error' } | null
 
 /**
- * Settings → Security: one row per setting, each opening the verification modal. A user who signs in
- * through Google or Microsoft has no Eigenpost password: the password and recovery-address rows stay,
- * disabled, saying who manages it. A mailbox on the bundled server lists its second factors in a section
- * of their own; any other keeps Eigenpost's own two-factor row.
+ * Settings → Security and devices: how the person signs in (one row per setting, each opening the
+ * verification modal), then the devices with app passwords, then where they are signed in now. A user who
+ * signs in through Google or Microsoft has no Eigenpost password: the password and recovery-address rows
+ * stay, disabled, saying who manages it. A mailbox on the bundled server lists its second factors in a
+ * group of their own; any other keeps Eigenpost's own two-factor row.
  */
 export function SecuritySettings() {
   const t = useT()
@@ -106,9 +90,8 @@ export function SecuritySettings() {
 
   return (
     <FactorUseContext value={loadFactors}>
-      <div className="flex flex-col gap-4">
-        <h2 className="text-lg font-semibold">{t('settings.section.security')}</h2>
-        <ul className="flex max-w-2xl flex-col divide-y rounded-lg border">
+      <SettingsPage title={t('settings.section.securityDevices')}>
+        <SettingsGroup title={t('settings.security.signingIn')}>
           {hasPassword ? (
             <>
               <PasswordRow status={status} onChanged={loadStatus} />
@@ -118,35 +101,35 @@ export function SecuritySettings() {
             <ManagedPasswordRows />
           )}
           {factors === null && (
-            <li className="p-4" role="status">
+            <div className={ROW} role="status">
               <span className="sr-only">{t('common.loading')}</span>
-              <Skeleton className="h-9 w-full" />
-            </li>
+              <Skeleton className="h-8 w-full" />
+            </div>
           )}
           {factors?.kind === 'own' && (
             <>
               <TwoFactorRow />
-              <Row title={t('settings.factors.passkeys')}>
+              <SettingRow label={t('settings.factors.passkeys')} description={t('settings.factors.passkeysUnavailable')}>
                 <UnavailableIf reason={t('settings.factors.passkeysUnavailable')}>
                   <Button type="button" variant="outline" size="sm" disabled>
                     {t('settings.factors.addPasskey')}
                   </Button>
                 </UnavailableIf>
-              </Row>
+              </SettingRow>
             </>
           )}
           {factors?.kind === 'error' && (
-            <Row title={t('settings.factors.title')} detail={t('settings.security.unavailable')}>
+            <SettingRow anchor="secondFactors" label={t('settings.security.twoFactor.title')} description={t('settings.security.unavailable')}>
               <Button type="button" variant="outline" size="sm" onClick={loadFactors}>
                 {t('settings.shared.retry')}
               </Button>
-            </Row>
+            </SettingRow>
           )}
-        </ul>
+        </SettingsGroup>
         {factors?.kind === 'server' && <SecondFactorsSection list={factors.list} recovery={recovery} onChanged={reloadFactorsAndAddress} />}
         <AppPasswordsSection />
         <SessionsSection />
-      </div>
+      </SettingsPage>
     </FactorUseContext>
   )
 }
@@ -162,20 +145,20 @@ function ManagedPasswordRows() {
     provider === 'google' ? t('settings.security.passwordManaged.google') : t('settings.security.passwordManaged.microsoft')
   return (
     <>
-      <Row title={t('settings.security.password.title')} detail={reason}>
+      <SettingRow anchor="password" label={t('settings.security.password.title')} description={reason}>
         <Unavailable reason={reason}>
           <Button type="button" variant="outline" size="sm">
             {t('settings.security.password.change')}
           </Button>
         </Unavailable>
-      </Row>
-      <Row title={t('settings.security.recovery.title')} detail={reason}>
+      </SettingRow>
+      <SettingRow anchor="recoveryAddress" label={t('settings.security.recovery.title')} description={reason}>
         <Unavailable reason={reason}>
           <Button type="button" variant="outline" size="sm">
             {t('settings.security.recovery.add')}
           </Button>
         </Unavailable>
-      </Row>
+      </SettingRow>
     </>
   )
 }
@@ -201,14 +184,14 @@ function PasswordRow({ status, onChanged }: { status: PasswordStatus | 'unknown'
             })
 
   return (
-    <Row title={t('settings.security.password.title')} detail={detail}>
+    <SettingRow anchor="password" label={t('settings.security.password.title')} description={detail}>
       <Button type="button" variant="outline" size="sm" disabled={supported !== true} onClick={() => setOpen(true)}>
         {t('settings.security.password.change')}
       </Button>
       <VerifyDialog open={open} onOpenChange={setOpen} action="change_password" title={t('settings.security.password.dialogTitle')}>
         {(step) => <NewPasswordStep step={step} onChanged={onChanged} />}
       </VerifyDialog>
-    </Row>
+    </SettingRow>
   )
 }
 
@@ -321,7 +304,7 @@ function RecoveryAddressRow({ recovery: { current, reason }, onSaved }: { recove
         }`)
 
   return (
-    <Row title={t('settings.security.recovery.title')} detail={detail}>
+    <SettingRow anchor="recoveryAddress" label={t('settings.security.recovery.title')} description={detail}>
       <Button type="button" variant="outline" size="sm" disabled={reason !== null || current === null} onClick={() => setOpen(true)}>
         {current?.address ? t('settings.security.recovery.change') : t('settings.security.recovery.add')}
       </Button>
@@ -333,7 +316,7 @@ function RecoveryAddressRow({ recovery: { current, reason }, onSaved }: { recove
       >
         {(step) => <NewRecoveryStep step={step} onSaved={onSaved} />}
       </VerifyDialog>
-    </Row>
+    </SettingRow>
   )
 }
 
@@ -405,7 +388,7 @@ function TwoFactorRow() {
   }
 
   return (
-    <Row title={t('settings.security.twoFactor.title')} detail={enabled ? t('settings.choice.on') : t('settings.choice.off')}>
+    <SettingRow anchor="secondFactors" label={t('settings.security.twoFactor.title')} description={enabled ? t('settings.choice.on') : t('settings.choice.off')}>
       {enabled ? (
         <>
           <Button type="button" variant="outline" size="sm" onClick={() => setDialog('codes')}>
@@ -429,7 +412,7 @@ function TwoFactorRow() {
       <VerifyDialog open={dialog === 'codes'} onOpenChange={close} action="two_factor_manage" title={t('settings.security.twoFactor.newCodes')}>
         {(step) => <NewCodesStep step={step} />}
       </VerifyDialog>
-    </Row>
+    </SettingRow>
   )
 }
 

@@ -1,12 +1,10 @@
-import { render as rtlRender, screen, fireEvent, waitFor, within, type RenderOptions } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { screen, fireEvent, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
-import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
 import type { UseFoldersResult } from '@/hooks/use-folders'
-import type { SessionContextValue } from '@/context/session-context'
 import { ApiError } from '@/lib/api'
+import { renderSettings } from '@/test-utils/settings'
 import type { ApiErrorCode, Folder } from '@eigenpost/api/types'
 
 /**
@@ -24,12 +22,6 @@ function folderApiError(code: string, message: string, status = 409): ApiError {
 vi.mock('@/hooks/use-folders', () => ({
   useFolders: vi.fn(),
 }))
-vi.mock('@/hooks/use-accounts', () => ({
-  useAccounts: vi.fn(),
-}))
-vi.mock('@/hooks/use-session', () => ({
-  useSession: vi.fn(),
-}))
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
   return {
@@ -43,16 +35,18 @@ vi.mock('@/lib/api', async () => {
   }
 })
 
-import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
-import { useSession } from '@/hooks/use-session'
 import { createFolder, deleteAll, deleteFolder, renameFolder, subscribeFolder, unsubscribeFolder } from '@/lib/api'
 
 const mockedUseFolders = vi.mocked(useFolders)
 
-/** Every render sits inside the app-level provider, as in the app. */
-function render(ui: ReactElement, options?: RenderOptions) {
-  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+function render(ui: ReactElement) {
+  return renderSettings(ui)
+}
+
+/** The page as an account's page opens it. */
+function Page({ accountId = 'acct-1' }: { accountId?: string }) {
+  return <FolderSettingsSection accountId={accountId} title="Folders" />
 }
 
 /** The bottom message: the notice with a Dismiss button. */
@@ -71,7 +65,6 @@ async function expectBottomMessage(role: 'status' | 'alert', tone: string, text:
   expect(notice).toHaveAttribute('data-tone', tone)
   expect(notice.textContent).toBe(text)
 }
-const mockedUseSession = vi.mocked(useSession)
 
 /** Opens a folder row's actions menu. */
 async function openRowMenu(folder: string) {
@@ -111,20 +104,6 @@ function makeFoldersResult(overrides: Partial<UseFoldersResult>): UseFoldersResu
   }
 }
 
-function makeSessionResult(overrides: Partial<SessionContextValue>): SessionContextValue {
-  return {
-    session: { status: 'authenticated', userId: 'user-1', isAdministrator: false, twoFactorEnabled: false },
-    activeAccountId: 'acct-1',
-    setAuthenticated: vi.fn(),
-    setTwoFactorPending: vi.fn(),
-    setUnauthenticated: vi.fn(),
-    setActiveAccountId: vi.fn(),
-    adoptAccounts: vi.fn(),
-    setTwoFactorEnabled: vi.fn(),
-    ...overrides,
-  }
-}
-
 const folders: Folder[] = [
   { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3, uidNext: 1 },
   { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 1 },
@@ -139,16 +118,6 @@ describe('FolderSettingsSection', () => {
     vi.mocked(deleteFolder).mockReset()
     vi.mocked(subscribeFolder).mockReset()
     vi.mocked(unsubscribeFolder).mockReset()
-    mockedUseSession.mockReturnValue(makeSessionResult({}))
-    vi.mocked(useAccounts).mockReturnValue({
-      data: [
-        { id: 'acct-1', imapUsername: 'alice', address: 'alice@example.com', isPrimary: false, credentialStatus: 'ok' },
-        { id: 'acct-2', imapUsername: 'bob', address: 'bob@example.com', isPrimary: true, credentialStatus: 'ok' },
-      ],
-      error: null,
-      loading: false,
-      refetch: vi.fn(),
-    })
   })
 
   afterEach(() => {
@@ -158,7 +127,7 @@ describe('FolderSettingsSection', () => {
   it('renders a folder name per row with a subscribed toggle reflecting its state', () => {
     mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
-    render(<FolderSettingsSection />)
+    render(<Page />)
 
     expect(screen.getByText('Inbox')).toHaveAttribute('title', 'INBOX')
     expect(screen.getByText('Sent')).toBeInTheDocument()
@@ -188,7 +157,7 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(
         makeFoldersResult({ data: rows, specialFolders: { trash: 'Trash', archive: null }, refetch }),
       )
-      render(<FolderSettingsSection />)
+      render(<Page />)
       return refetch
     }
 
@@ -211,7 +180,7 @@ describe('FolderSettingsSection', () => {
           ],
         }),
       )
-      render(<FolderSettingsSection />)
+      render(<Page />)
 
       const count = new Intl.NumberFormat().format(1234)
       expect(within(screen.getByText('Inbox').closest('li')!).getByText(`${count} messages`)).toHaveClass('tabular-nums')
@@ -277,35 +246,23 @@ describe('FolderSettingsSection', () => {
   it('shows loading skeletons while the initial fetch is pending', () => {
     mockedUseFolders.mockReturnValue(makeFoldersResult({ data: null, loading: true }))
 
-    render(<FolderSettingsSection />)
+    render(<Page />)
 
     expect(screen.getByRole('status')).toBeInTheDocument()
   })
 
   describe('loading skeleton', () => {
-    function withAccount(id: string) {
-      mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: id }))
-      vi.mocked(useAccounts).mockReturnValue({
-        data: [{ id, imapUsername: 'alice', address: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
-        error: null,
-        loading: false,
-        refetch: vi.fn(),
-      })
-    }
-
     const skeletonRows = () => screen.getByRole('status').querySelectorAll('[data-slot="skeleton"]')
 
     it('shows six rows for an account not seen yet', () => {
-      withAccount('acct-skeleton-new')
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: null, loading: true }))
 
-      render(<FolderSettingsSection />)
+      render(<Page accountId="acct-skeleton-new" />)
 
       expect(skeletonRows()).toHaveLength(6)
     })
 
     it('shows as many rows as the account had last time', () => {
-      withAccount('acct-skeleton-seen')
       const many: Folder[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].map((name) => ({
         name,
         delimiter: '/',
@@ -316,23 +273,22 @@ describe('FolderSettingsSection', () => {
         uidNext: 1,
       }))
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: many }))
-      const { unmount } = render(<FolderSettingsSection />)
+      const { unmount } = render(<Page accountId="acct-skeleton-seen" />)
       unmount()
 
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: null, loading: true }))
-      render(<FolderSettingsSection />)
+      render(<Page accountId="acct-skeleton-seen" />)
 
       expect(skeletonRows()).toHaveLength(9)
     })
 
     it('falls back to six when the account had no folders', () => {
-      withAccount('acct-skeleton-empty')
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: [] }))
-      const { unmount } = render(<FolderSettingsSection />)
+      const { unmount } = render(<Page accountId="acct-skeleton-empty" />)
       unmount()
 
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: null, loading: true }))
-      render(<FolderSettingsSection />)
+      render(<Page accountId="acct-skeleton-empty" />)
 
       expect(skeletonRows()).toHaveLength(6)
     })
@@ -343,7 +299,7 @@ describe('FolderSettingsSection', () => {
       makeFoldersResult({ data: null, error: new Error('Could not reach the mail server') }),
     )
 
-    render(<FolderSettingsSection />)
+    render(<Page />)
 
     expect(screen.getByRole('alert')).toHaveTextContent('Could not reach the mail server')
   })
@@ -354,7 +310,7 @@ describe('FolderSettingsSection', () => {
       const refetch = vi.fn()
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       const clientsRow = screen.getByText('Clients').closest('li')!
       fireEvent.click(clientsRow.querySelector('[role="switch"]')!)
 
@@ -367,7 +323,7 @@ describe('FolderSettingsSection', () => {
       const refetch = vi.fn()
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       const receiptsRow = screen.getByText('Receipts').closest('li')!
       fireEvent.click(receiptsRow.querySelector('[role="switch"]')!)
 
@@ -379,7 +335,7 @@ describe('FolderSettingsSection', () => {
       vi.mocked(subscribeFolder).mockRejectedValueOnce(folderApiError('conflict', 'folder is already subscribed'))
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       const clientsRow = screen.getByText('Clients').closest('li')!
       fireEvent.click(clientsRow.querySelector('[role="switch"]')!)
 
@@ -394,7 +350,7 @@ describe('FolderSettingsSection', () => {
       vi.mocked(unsubscribeFolder).mockRejectedValueOnce(new TypeError('Failed to fetch'))
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       const receiptsRow = screen.getByText('Receipts').closest('li')!
       fireEvent.click(receiptsRow.querySelector('[role="switch"]')!)
 
@@ -417,7 +373,7 @@ describe('FolderSettingsSection', () => {
       const refetch = vi.fn()
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       fireEvent.click(screen.getByRole('button', { name: 'New folder…' }))
 
       const nameInput = await screen.findByLabelText('Name')
@@ -435,7 +391,7 @@ describe('FolderSettingsSection', () => {
       )
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       fireEvent.click(screen.getByRole('button', { name: 'New folder…' }))
 
       const nameInput = await screen.findByLabelText('Name')
@@ -454,7 +410,7 @@ describe('FolderSettingsSection', () => {
       const refetch = vi.fn()
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       await pick('Receipts', 'Rename…')
 
       const input = await screen.findByLabelText('New name')
@@ -470,7 +426,7 @@ describe('FolderSettingsSection', () => {
       vi.mocked(renameFolder).mockRejectedValueOnce(folderApiError('conflict', 'a folder named Sent already exists'))
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       await pick('Receipts', 'Rename…')
 
       const input = await screen.findByLabelText('New name')
@@ -484,7 +440,7 @@ describe('FolderSettingsSection', () => {
     it('offers no Rename or Delete for INBOX and Sent', async () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       for (const name of ['Inbox', 'Sent']) {
         const items = names(await rowMenuItems(name))
         expect(items).not.toContain('Rename…')
@@ -501,7 +457,7 @@ describe('FolderSettingsSection', () => {
         makeFoldersResult({ data: foldersWithTrash, specialFolders: { trash: 'Deleted Items', archive: null } }),
       )
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
 
       expect(names(await rowMenuItems('Trash'))).not.toContain('Delete folder…')
     })
@@ -535,7 +491,7 @@ describe('FolderSettingsSection', () => {
     ])('marks Inbox, Sent, Drafts, Trash, Junk and Archive as system folders (%s)', async (_, data) => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
 
       for (const name of ['Inbox', 'Sent', 'Drafts', 'Trash', 'Spam', 'Archive']) {
         const items = names(await rowMenuItems(name))
@@ -555,7 +511,7 @@ describe('FolderSettingsSection', () => {
       ]
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data, specialFolders: { trash: null, archive: 'Kept' } }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
 
       expect(names(await rowMenuItems('Kept'))).not.toContain('Rename…')
     })
@@ -565,7 +521,7 @@ describe('FolderSettingsSection', () => {
     it('requires confirmation before deleting, and does nothing on cancel', async () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       await pick('Receipts', 'Delete folder…')
 
       expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
@@ -580,7 +536,7 @@ describe('FolderSettingsSection', () => {
       const refetch = vi.fn()
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       await pick('Receipts', 'Delete folder…')
 
       await screen.findByRole('alertdialog')
@@ -595,7 +551,7 @@ describe('FolderSettingsSection', () => {
       vi.mocked(deleteFolder).mockRejectedValueOnce(folderApiError('protected_folder', 'Receipts cannot be deleted'))
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
-      render(<FolderSettingsSection />)
+      render(<Page />)
       await pick('Receipts', 'Delete folder…')
 
       await screen.findByRole('alertdialog')
@@ -607,30 +563,20 @@ describe('FolderSettingsSection', () => {
     })
   })
 
-  it('shows the primary account folders when there is no active account', () => {
+  it('frames its own page, with New folder… beside the title', () => {
     mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
-    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: null }))
 
-    render(<FolderSettingsSection />)
+    renderSettings(<FolderSettingsSection accountId="acct-2" title="Folders" description="bob@example.com" />)
 
     expect(mockedUseFolders).toHaveBeenLastCalledWith('acct-2')
-    expect(screen.getByRole('button', { name: 'New folder…' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Folders' })).toBeInTheDocument()
+    expect(screen.getByText('bob@example.com')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New folder…' }).closest('header')).not.toBeNull()
   })
 })
 
-describe('FolderSettingsSection account picker and subscriptions', () => {
+describe('FolderSettingsSection account and subscriptions', () => {
   beforeEach(() => {
-    mockedUseSession.mockReturnValue(makeSessionResult({}))
-    vi.mocked(useAccounts).mockReturnValue({
-      data: [
-        { id: 'acct-1', imapUsername: 'alice', address: 'alice@example.com', isPrimary: false, credentialStatus: 'ok' },
-        { id: 'acct-2', imapUsername: 'bob', address: 'bob@example.com', isPrimary: true, credentialStatus: 'ok' },
-        { id: 'acct-3', imapUsername: 'carol@example.net', isPrimary: false, credentialStatus: 'ok' },
-      ],
-      error: null,
-      loading: false,
-      refetch: vi.fn(),
-    })
     mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
   })
 
@@ -638,39 +584,17 @@ describe('FolderSettingsSection account picker and subscriptions', () => {
     vi.restoreAllMocks()
   })
 
-  it("starts on the shown mailbox's account", () => {
-    render(<FolderSettingsSection />)
+  it('reads the account it is given, with no account picker', () => {
+    render(<Page accountId="acct-2" />)
 
-    expect(mockedUseFolders).toHaveBeenLastCalledWith('acct-1')
-    expect(screen.getByRole('combobox', { name: 'Account' })).toHaveTextContent('alice@example.com')
-  })
-
-  it('switches account with the picker without changing the active account', async () => {
-    const setActiveAccountId = vi.fn()
-    mockedUseSession.mockReturnValue(makeSessionResult({ setActiveAccountId }))
-    const user = userEvent.setup()
-    render(<FolderSettingsSection />)
-
-    await user.click(screen.getByRole('combobox', { name: 'Account' }))
-    await user.click(await screen.findByRole('option', { name: 'bob@example.com' }))
-
-    await waitFor(() => expect(mockedUseFolders).toHaveBeenLastCalledWith('acct-2'))
-    expect(screen.getByRole('combobox', { name: 'Account' })).toHaveTextContent('bob@example.com')
-    expect(setActiveAccountId).not.toHaveBeenCalled()
-  })
-
-  it('labels an account without an address by its login', async () => {
-    const user = userEvent.setup()
-    render(<FolderSettingsSection />)
-
-    await user.click(screen.getByRole('combobox', { name: 'Account' }))
-    expect(await screen.findByRole('option', { name: 'carol@example.net' })).toBeInTheDocument()
+    expect(mockedUseFolders).toHaveBeenLastCalledWith('acct-2')
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
   })
 
   it('shows no subscription switches when the server does not report subscriptions', async () => {
     mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, subscriptionKnown: false }))
 
-    render(<FolderSettingsSection />)
+    render(<Page />)
 
     expect(screen.getByText('Receipts')).toBeInTheDocument()
     expect(screen.queryAllByRole('switch')).toHaveLength(0)
@@ -688,7 +612,7 @@ describe('FolderSettingsSection account picker and subscriptions', () => {
       }),
     )
 
-    render(<FolderSettingsSection />)
+    render(<Page />)
 
     expect(screen.queryByRole('switch', { name: 'Inbox Subscribed' })).not.toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Clients Subscribed' })).not.toBeChecked()
@@ -701,7 +625,7 @@ describe('FolderSettingsSection account picker and subscriptions', () => {
     vi.mocked(subscribeFolder).mockReset()
     vi.mocked(subscribeFolder).mockResolvedValueOnce(undefined)
 
-    render(<FolderSettingsSection />)
+    render(<Page />)
     const clientsRow = screen.getByText('Clients').closest('li')
     if (clientsRow === null) throw new Error('no Clients row')
     fireEvent.click(within(clientsRow).getByText('Subscribed'))
@@ -720,7 +644,7 @@ describe('FolderSettingsSection account picker and subscriptions', () => {
       }),
     )
 
-    render(<FolderSettingsSection />)
+    render(<Page />)
 
     expect(screen.getByText('Inbox')).toHaveAttribute('title', 'INBOX')
     expect(screen.getByText('2026')).toHaveAttribute('title', 'Projects/2026')
