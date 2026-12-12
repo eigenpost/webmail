@@ -186,8 +186,8 @@ type codeInbox struct {
 const codeSubject = "Your code: "
 
 // nextCode waits for a code mailed after the message with UID after and
-// returns it with its message's UID. Delivery is local, but through the
-// queue, which took up to about 20 seconds in the test network.
+// returns it with its message's UID. Delivery is local, but through mox's
+// queue, so it takes a moment.
 func (m *codeInbox) nextCode(t *testing.T, after goimap.UID) (string, goimap.UID) {
 	t.Helper()
 	deadline := time.Now().Add(time.Minute)

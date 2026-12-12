@@ -83,8 +83,9 @@ services:
     environment:
       MOX_NAME: mox
     entrypoint: ["/bin/sh", "-c"]
-    # -shorttimers: an ended session closes its connections within a second, and
-    # sign-in codes can be mailed a second apart, so no test waits out a minute.
+    # -shorttimers: an ended session closes its connections within a second, sign-in
+    # codes can be mailed a second apart, and mail from a sender new to an account
+    # isn't held 15 seconds, so no test waits on mox's protections.
     command:
       - >-
         mox localserve -dir /mox/localserve -ip 0.0.0.0 -hostname "$$MOX_NAME" -initonly &&
