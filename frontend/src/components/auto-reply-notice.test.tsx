@@ -97,13 +97,13 @@ describe('AutoReplyNotice', () => {
     expect(screen.queryByText(/Auto-reply/)).not.toBeInTheDocument()
   })
 
-  it('Settings goes to /settings/auto-reply', async () => {
+  it("Settings goes to the account's own Auto-reply page", async () => {
     mockedGet.mockResolvedValue(reply())
     renderNotice('acct-settings')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Auto-reply settings' }))
 
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/auto-reply$/)
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/accounts\/acct-settings\/auto-reply$/)
   })
 
   it('Dismiss hides the line, hands focus on, keeps the auto-reply running, and it stays hidden after a remount', async () => {

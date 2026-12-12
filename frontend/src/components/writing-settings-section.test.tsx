@@ -1,11 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react'
+/** Settings → Writing: the compose format and the person's signatures. */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NotifyProvider } from '@eigenpost/ui/components/notice-host'
-import { SignaturesSettingsSection } from '@/components/signatures-settings-section'
-import type { Signature } from '@eigenpost/api/types'
+import { WritingSettingsSection } from '@/components/writing-settings-section'
+import type { AccountListItem, Signature } from '@eigenpost/api/types'
+import { useAccounts } from '@/hooks/use-accounts'
+import { renderWithPreferences } from '@/test-utils/settings'
 
+vi.mock('@/hooks/use-accounts', () => ({ useAccounts: vi.fn() }))
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
   return {
@@ -30,15 +32,11 @@ if (typeof Range.prototype.getClientRects !== 'function') {
 }
 
 const FULL: Signature = { id: 's-full', name: 'Full', html: '<p>Alice Example</p>', updatedAt: '2026-10-27T10:00:00Z' }
+const ALICE: AccountListItem = { id: 'acct-1', imapUsername: 'alice', address: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }
+const BOB: AccountListItem = { id: 'acct-2', imapUsername: 'bob', address: 'bob@example.org', isPrimary: false, credentialStatus: 'ok' }
 
 function renderSection() {
-  return render(
-    <MemoryRouter>
-      <NotifyProvider>
-        <SignaturesSettingsSection />
-      </NotifyProvider>
-    </MemoryRouter>,
-  )
+  return renderWithPreferences(<WritingSettingsSection />)
 }
 
 // Each signature's editor is a lazy chunk; loading it the first time can take seconds while other
@@ -49,13 +47,42 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
+  vi.mocked(useAccounts).mockReturnValue({ data: [ALICE, BOB], error: null, loading: false, refetch: vi.fn() })
   vi.mocked(listSignatures).mockReset().mockResolvedValue([FULL])
   vi.mocked(createSignature).mockReset()
   vi.mocked(updateSignature).mockReset()
   vi.mocked(deleteSignature).mockReset()
 })
 
-describe('SignaturesSettingsSection', () => {
+describe('WritingSettingsSection', () => {
+  it('sets the compose format', async () => {
+    const value = renderSection()
+    const format = within(screen.getByRole('group', { name: 'Compose format' }))
+    expect(format.getByRole('button', { name: 'Formatted' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(format.getByRole('button', { name: 'Plain text' }))
+    expect(value.setPreference).toHaveBeenCalledWith('composeFormat', 'plain')
+    await screen.findByLabelText('Name')
+  })
+
+  it("links each account's default signatures, on the account's page", async () => {
+    renderSection()
+    await screen.findByLabelText('Name')
+
+    expect(screen.getByRole('link', { name: 'alice@example.com' })).toHaveAttribute('href', '/settings/accounts/acct-1#setting-signature')
+    expect(screen.getByRole('link', { name: 'bob@example.org' })).toHaveAttribute('href', '/settings/accounts/acct-2#setting-signature')
+  })
+
+  it('with no signatures, says so with New signature inside the empty list, and none beside the heading', async () => {
+    vi.mocked(listSignatures).mockResolvedValue([])
+    renderSection()
+
+    const empty = await screen.findByText('No signatures yet.')
+    const buttons = screen.getAllByRole('button', { name: 'New signature' })
+    expect(buttons).toHaveLength(1)
+    expect(empty.parentElement).toContainElement(buttons[0])
+  })
+
   it('lists each signature in its own editor', async () => {
     renderSection()
 
@@ -63,6 +90,7 @@ describe('SignaturesSettingsSection', () => {
     expect(await screen.findByRole('textbox', { name: 'Signature Full' })).toHaveTextContent('Alice Example')
     // Nothing changed yet.
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.queryByText('No signatures yet.')).not.toBeInTheDocument()
   })
 
   it('New signature creates one with Save, then reloads the list', async () => {

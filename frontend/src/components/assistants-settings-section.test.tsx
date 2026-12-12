@@ -157,10 +157,23 @@ describe('AssistantsSettingsSection', () => {
       expect(within(row('Helper')).getByText('Revoked')).toBeInTheDocument()
     })
 
-    it('says so when there are none', async () => {
+    it('says so when there are none, with the one add button inside the empty list', async () => {
       await renderListed([])
 
-      expect(screen.getByText('No assistants')).toBeInTheDocument()
+      const empty = screen.getByText('No assistants yet.')
+      const add = screen.getAllByRole('button', { name: 'Add assistant…' })
+      expect(add).toHaveLength(1)
+      expect(empty.parentElement).toContainElement(add[0])
+      expect(add[0].closest('header')).toBeNull()
+    })
+
+    it('puts the add button beside the title once there are assistants', async () => {
+      await renderListed([helper])
+
+      const add = screen.getAllByRole('button', { name: 'Add assistant…' })
+      expect(add).toHaveLength(1)
+      expect(add[0].closest('header')).not.toBeNull()
+      expect(screen.queryByText('No assistants yet.')).not.toBeInTheDocument()
     })
 
     it('shows a load failure with Retry, which asks again', async () => {
@@ -324,7 +337,7 @@ describe('AssistantsSettingsSection', () => {
       expect(await within(dialog).findByRole('alert')).toHaveTextContent('Use 1 to 80 characters.')
       expect(within(dialog).getByLabelText('Name')).toHaveAttribute('aria-invalid', 'true')
       expect(within(dialog).queryByLabelText('Secret')).not.toBeInTheDocument()
-      expect(screen.getByText('No assistants')).toBeInTheDocument()
+      expect(screen.getByText('No assistants yet.')).toBeInTheDocument()
     })
 
     it('shows invalid_accounts from the server under the accounts', async () => {

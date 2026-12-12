@@ -114,9 +114,12 @@ The message's headers and its parts, without the bodies. Never sets `\Seen`. `ui
 
 - **Headers** are decoded (RFC 2047) UTF-8 strings; absent headers are omitted. `bcc` is present when the message
   has a Bcc header, which only a stored copy ever does (a draft or Sent); delivered mail never carries one.
-- **`text` / `html`** name the part to show (the `multipart/alternative` choice), or are absent.
+- **`text` / `html`** name the part to show (the `multipart/alternative` choice: the first plain text that isn't
+  empty, the last HTML), or are absent.
 - **`disposition`**: the part's Content-Disposition (`inline` or `attachment`, lower-cased), omitted when absent.
-- **`role`**: `text`, `html`, `inline` (an image with a Content-ID inside `multipart/related`, or an image with
+- **Untyped parts**: a part with no Content-Type is `text/plain` (RFC 2045), whatever type the server reports for
+  it.
+- **`role`**: `text`, `html` (also any other unnamed plain-text or HTML alternative of the body), `inline` (an image with a Content-ID inside `multipart/related`, or an image with
   `disposition: inline` and no filename), or `attachment` (everything else that isn't a container). Containers
   (`multipart/*`) aren't listed. `message/rfc822` parts are attachments, their filename defaulting to the subject
   plus `.eml`.

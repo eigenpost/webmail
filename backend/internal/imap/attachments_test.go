@@ -108,3 +108,71 @@ func TestHasAttachment(t *testing.T) {
 		})
 	}
 }
+
+// A part with no Content-Type is text/plain (RFC 2045), though some servers
+// (mox) report it with an empty type. Microsoft's DMARC reports open their
+// multipart/alternative with an empty one: it isn't an attachment, and the
+// HTML is the body since the plain text has nothing in it.
+func TestClassifyParts_UntypedEmptyAlternative(t *testing.T) {
+	t.Parallel()
+	report := &imap.BodyStructureMultiPart{
+		Subtype: "MIXED",
+		Children: []imap.BodyStructure{
+			&imap.BodyStructureMultiPart{
+				Subtype: "RELATED",
+				Children: []imap.BodyStructure{
+					&imap.BodyStructureMultiPart{
+						Subtype: "ALTERNATIVE",
+						Children: []imap.BodyStructure{
+							&imap.BodyStructureSinglePart{Type: "", Subtype: "", Size: 0},
+							&imap.BodyStructureSinglePart{Type: "TEXT", Subtype: "HTML", Size: 1220},
+						},
+					},
+				},
+			},
+			&imap.BodyStructureSinglePart{
+				Type:    "APPLICATION",
+				Subtype: "GZIP",
+				Size:    780,
+				Extended: &imap.BodyStructureSinglePartExt{
+					Disposition: &imap.BodyStructureDisposition{Value: "attachment"},
+				},
+			},
+		},
+	}
+
+	parts, text, html := classifyParts(report)
+	if text != "" || html != "1.1.2" {
+		t.Fatalf("bodies = text %q, html %q; want no text and html 1.1.2", text, html)
+	}
+	roles := map[string]PartRole{}
+	for _, p := range parts {
+		roles[p.path] = p.role
+	}
+	want := map[string]PartRole{"1.1.1": PartRoleText, "1.1.2": PartRoleHTML, "2": PartRoleAttachment}
+	for path, role := range want {
+		if roles[path] != role {
+			t.Errorf("part %s: role %q, want %q", path, roles[path], role)
+		}
+	}
+	if got := parts[0].describe().Type; got != "text/plain" {
+		t.Errorf("untyped part described as %q, want text/plain", got)
+	}
+	// The fetched structure itself is left as the server sent it.
+	untyped := report.Children[0].(*imap.BodyStructureMultiPart).Children[0].(*imap.BodyStructureMultiPart).Children[0].(*imap.BodyStructureSinglePart)
+	if untyped.Type != "" {
+		t.Errorf("fetched structure changed: type %q", untyped.Type)
+	}
+
+	// A plain-text alternative with something in it is still the text body.
+	withText := &imap.BodyStructureMultiPart{
+		Subtype: "ALTERNATIVE",
+		Children: []imap.BodyStructure{
+			&imap.BodyStructureSinglePart{Type: "", Subtype: "", Size: 12},
+			&imap.BodyStructureSinglePart{Type: "TEXT", Subtype: "HTML", Size: 40},
+		},
+	}
+	if _, text, html := classifyParts(withText); text != "1" || html != "2" {
+		t.Errorf("bodies = text %q, html %q; want 1 and 2", text, html)
+	}
+}

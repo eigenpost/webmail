@@ -1,13 +1,13 @@
 /**
- * Settings → Calendar: the day weeks start on, for every account alike; then each mail account's and
- * each linked calendar account's calendars (show or hide, the default new events go to, add, rename,
- * recolour, delete, import, export), what a phone needs to sync with a mail account, and the
- * subscriptions to calendar links.
+ * Settings → Calendar: each mail account's and each linked calendar account's calendars (show or
+ * hide, the default new events go to, add, rename, recolour, delete, import, export), what a phone
+ * needs to sync with a mail account, and the subscriptions to calendar links. The day weeks start on
+ * is on General.
  *
  * The calendars are the ones the calendar provider already loaded; a change made here goes into
  * that list at once, so the sheet and the page draw it without asking the server again.
  */
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   ChevronRightIcon,
   CopyIcon,
@@ -21,7 +21,7 @@ import {
   Trash2Icon,
   UploadIcon,
 } from 'lucide-react'
-import { useProviderReturn } from '@/components/account-settings-section'
+import { useProviderReturn } from '@/hooks/use-provider-return'
 import type {
   Calendar,
   CalendarImportResult,
@@ -50,10 +50,11 @@ import {
 } from '@eigenpost/ui/components/dropdown-menu'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { Switch } from '@eigenpost/ui/components/switch'
-import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
+import { UnavailableIf, UnavailableMenuItem } from '@eigenpost/ui/components/unavailable'
 import { useCopyText } from '@eigenpost/ui/hooks/use-copy-text'
 import { useTouch } from '@eigenpost/ui/hooks/use-touch'
 import { useNotify } from '@eigenpost/ui/lib/notify'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { AddDeviceDialog } from '@/components/add-device'
 import { CreateAppPasswordDialog } from '@/components/app-passwords'
@@ -69,7 +70,7 @@ import {
   SubscriptionDialog,
   type CalendarEditing,
 } from '@/components/calendar-settings-dialogs'
-import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
+import { ROW, ROWS, SettingsGroup, SettingsPage } from '@/components/settings/rows'
 import { ownerOf, useCalendar, type CalendarSource } from '@/context/calendar-context'
 import { usePreferences } from '@/context/preferences-context'
 import { useT } from '@/i18n'
@@ -86,14 +87,7 @@ import {
   requestPhoneLink,
 } from '@/lib/api'
 import { calendarErrorMessage } from '@/lib/calendar-errors'
-import { choice, type Choice } from '@/lib/preference-choices'
 import { calendarDefaultKey, calendarDefaultOf, calendarHiddenKey, calendarHiddenOf } from '@/lib/preferences'
-
-const WEEK_STARTS: Array<Choice<'calendarWeekStart'>> = [
-  choice('monday', 'settings.calendar.weekStart.monday'),
-  choice('sunday', 'settings.calendar.weekStart.sunday'),
-  choice('saturday', 'settings.calendar.weekStart.saturday'),
-]
 
 /** The contract's limits: linked calendar accounts and subscriptions per person. */
 const MOST_LINKS = 10
@@ -210,15 +204,27 @@ export function CalendarSettingsSection() {
   const subscriptionLimit = subscriptions.length >= MOST_SUBSCRIPTIONS ? t('settings.calendar.tooManySubscriptions') : undefined
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      <h2 className="text-lg font-semibold">{t('settings.section.calendar')}</h2>
-      <PreferenceChoiceGroup field="calendarWeekStart" label={t('settings.calendar.weekStart.label')} choices={WEEK_STARTS} />
-
-      {accounts.length === 0 && (
-        <div className="flex flex-col gap-1 border-t pt-6" aria-busy="true">
-          <Skeleton className="h-11 rounded-lg" />
-          <Skeleton className="h-11 rounded-lg" />
+    <SettingsPage
+      title={t('settings.section.calendar')}
+      actions={
+        <div className="flex flex-wrap gap-2">
+          <UnavailableIf reason={linkLimit}>
+            <Button type="button" variant="outline" size="sm" disabled={!extrasLoaded} onClick={() => setLinking(true)}>
+              {t('settings.calendar.linkEllipsis')}
+            </Button>
+          </UnavailableIf>
+          <UnavailableIf reason={subscriptionLimit}>
+            <Button type="button" variant="outline" size="sm" disabled={!extrasLoaded} onClick={() => setSubscribing({ subscription: null })}>
+              {t('settings.calendar.subscribeEllipsis')}
+            </Button>
+          </UnavailableIf>
         </div>
+      }
+    >
+      {accounts.length === 0 && (
+        <SettingsGroup>
+          <PendingRows />
+        </SettingsGroup>
       )}
       {accounts.map((source) => (
         <AccountBlock key={source.id} source={source} onAdd={() => onAdd(source)} actions={rowActions(source)} />
@@ -240,19 +246,6 @@ export function CalendarSettingsSection() {
           onRemove={(source) => setRemoving(source)}
         />
       )}
-
-      <div className="flex flex-wrap gap-2 border-t pt-6">
-        <UnavailableIf reason={linkLimit}>
-          <Button type="button" variant="ghost" disabled={!extrasLoaded} onClick={() => setLinking(true)}>
-            {t('settings.calendar.linkEllipsis')}
-          </Button>
-        </UnavailableIf>
-        <UnavailableIf reason={subscriptionLimit}>
-          <Button type="button" variant="ghost" disabled={!extrasLoaded} onClick={() => setSubscribing({ subscription: null })}>
-            {t('settings.calendar.subscribeEllipsis')}
-          </Button>
-        </UnavailableIf>
-      </div>
 
       <input
         ref={fileRef}
@@ -353,7 +346,7 @@ export function CalendarSettingsSection() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </SettingsPage>
   )
 }
 
@@ -364,8 +357,48 @@ interface CalendarRowActions {
   onExport: (calendar: Calendar) => void
 }
 
-/** A source's calendars, with Add calendar… under them; mail accounts and linked accounts alike. */
-function CalendarList({ source, onAdd, actions }: { source: CalendarSource; onAdd: () => void; actions: CalendarRowActions }) {
+/** One source's group: its name (and a line under it), its actions beside, its rows on one surface. */
+function SourceGroup({
+  name,
+  detail,
+  actions,
+  children,
+}: {
+  name: string
+  detail?: ReactNode
+  actions?: ReactNode
+  children: ReactNode
+}) {
+  const headingId = useId()
+  return (
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-2.5">
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-col">
+          <h3 id={headingId} className="truncate text-sm font-semibold" title={name}>
+            {name}
+          </h3>
+          {detail}
+        </div>
+        {actions !== undefined && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
+      </div>
+      <div className={ROWS}>{children}</div>
+    </section>
+  )
+}
+
+/** Add calendar…, beside a source's name; disabled with the reason where the source can't take one. */
+function AddCalendar({ reason, onAdd }: { reason: string | undefined; onAdd?: () => void }) {
+  const t = useT()
+  const button = (
+    <Button type="button" variant="ghost" size="sm" onClick={onAdd}>
+      {t('settings.calendar.add')}
+    </Button>
+  )
+  return <UnavailableIf reason={reason}>{button}</UnavailableIf>
+}
+
+/** A source's calendars, one row each; mail accounts and linked accounts alike. */
+function CalendarList({ source, actions }: { source: CalendarSource; actions: CalendarRowActions }) {
   const t = useT()
   const { preferences, setPreference } = usePreferences()
   const { id, calendars } = source
@@ -380,31 +413,38 @@ function CalendarList({ source, onAdd, actions }: { source: CalendarSource; onAd
   }
 
   return (
-    <>
-      <ul className="flex flex-col">
-        {calendars.map((calendar) => (
-          <CalendarRow
-            key={calendar.id}
-            calendar={calendar}
-            isDefault={calendar.id === target?.id}
-            last={!calendar.readOnly && writableCount === 1}
-            managed={managed}
-            shown={!hidden.includes(calendar.id)}
-            onShownChange={(shown) => setShown(calendar, shown)}
-            onEdit={(focus) => actions.onEdit(calendar, focus)}
-            onMakeDefault={() => setPreference(calendarDefaultKey(id), calendar.id)}
-            onDelete={() => actions.onDelete(calendar)}
-            onImport={() => actions.onImport(calendar)}
-            onExport={() => actions.onExport(calendar)}
-          />
-        ))}
-      </ul>
-      <UnavailableIf reason={managed}>
-        <Button type="button" variant="ghost" className="self-start" onClick={onAdd}>
-          {t('settings.calendar.add')}
-        </Button>
-      </UnavailableIf>
-    </>
+    <ul className="flex flex-col divide-y">
+      {calendars.map((calendar) => (
+        <CalendarRow
+          key={calendar.id}
+          calendar={calendar}
+          isDefault={calendar.id === target?.id}
+          last={!calendar.readOnly && writableCount === 1}
+          managed={managed}
+          shown={!hidden.includes(calendar.id)}
+          onShownChange={(shown) => setShown(calendar, shown)}
+          onEdit={(focus) => actions.onEdit(calendar, focus)}
+          onMakeDefault={() => setPreference(calendarDefaultKey(id), calendar.id)}
+          onDelete={() => actions.onDelete(calendar)}
+          onImport={() => actions.onImport(calendar)}
+          onExport={() => actions.onExport(calendar)}
+        />
+      ))}
+    </ul>
+  )
+}
+
+/** Two rows standing in for calendars still loading. */
+function PendingRows() {
+  return (
+    <div className="flex flex-col divide-y" aria-busy="true">
+      <div className={ROW}>
+        <Skeleton className="h-6 w-full" />
+      </div>
+      <div className={ROW}>
+        <Skeleton className="h-6 w-full" />
+      </div>
+    </div>
   )
 }
 
@@ -414,68 +454,55 @@ function SourcePending({ source }: { source: CalendarSource }) {
   const { retrySource } = useCalendar()
   if (source.status === 'error') {
     return (
-      <p role="alert" className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-        <span>{t('settings.calendar.loadFailed')}</span>
-        <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => retrySource(source.id)}>
+      <p role="alert" className={cn(ROW, 'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm text-destructive')}>
+        <span>{t('settings.calendar.couldNotLoad')}</span>
+        <Button type="button" variant="outline" size="sm" className="text-foreground pointer-coarse:h-11" onClick={() => retrySource(source.id)}>
           {t('calendar.agenda.tryAgain')}
         </Button>
       </p>
     )
   }
-  return (
-    <div className="flex flex-col gap-1" aria-busy="true">
-      <Skeleton className="h-11 rounded-lg" />
-      <Skeleton className="h-11 rounded-lg" />
-    </div>
-  )
+  return <PendingRows />
 }
 
-/** A source with nothing to list: a muted line, and Add calendar… disabled for the same reason. */
+/** A source with nothing to list says why; its Add calendar… is disabled for the same reason. */
 function NoCalendars({ reason }: { reason: string }) {
-  const t = useT()
-  return (
-    <>
-      <p className="text-sm text-muted-foreground">{reason}</p>
-      <Unavailable reason={reason}>
-        <Button type="button" variant="ghost" className="self-start">
-          {t('settings.calendar.add')}
-        </Button>
-      </Unavailable>
-    </>
-  )
+  return <p className={cn(ROW, 'text-sm text-muted-foreground')}>{reason}</p>
 }
 
-/** One mail account: its calendars, Add calendar… and phone sync, or why there are none. */
+/** One mail account: its calendars and phone sync, or why there are none. */
 function AccountBlock({ source, onAdd, actions }: { source: CalendarSource; onAdd: () => void; actions: CalendarRowActions }) {
   const t = useT()
-  const headingId = useId()
 
   let body
+  let add: ReactNode
   if (source.status === 'unavailable' && source.reason === 'calendar_access_needed') {
     body = <AllowAccess accountId={source.id} />
   } else if (source.status === 'unavailable' && source.reason === 'provider_unsupported') {
-    body = <NoCalendars reason={t('settings.calendar.microsoftUnsupported')} />
+    const reason = t('settings.calendar.microsoftUnsupported')
+    body = <NoCalendars reason={reason} />
+    add = <AddCalendar reason={reason} />
   } else if (source.status === 'unavailable') {
-    body = <NoCalendars reason={t('calendar.sheet.unavailable')} />
+    const reason = t('calendar.sheet.unavailable')
+    body = <NoCalendars reason={reason} />
+    add = <AddCalendar reason={reason} />
   } else if (source.calendars.length === 0 && source.status !== 'ready') {
     body = <SourcePending source={source} />
   } else {
     body = (
       <>
-        <CalendarList source={source} onAdd={onAdd} actions={actions} />
+        <CalendarList source={source} actions={actions} />
         {/* Google's calendars reach a phone through Google itself, and phoneSetup is false for them. */}
         {source.sync !== null && source.phoneSetup && <PhoneSync accountId={source.id} sync={source.sync} />}
       </>
     )
+    add = <AddCalendar reason={source.managed === 'google' ? t('settings.calendar.managedAtGoogle') : undefined} onAdd={onAdd} />
   }
 
   return (
-    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 border-t pt-6">
-      <h3 id={headingId} className="truncate text-sm font-semibold" title={source.name}>
-        {source.name}
-      </h3>
+    <SourceGroup name={source.name} actions={add}>
       {body}
-    </section>
+    </SourceGroup>
   )
 }
 
@@ -497,9 +524,11 @@ function AllowAccess({ accountId }: { accountId: string }) {
   }
 
   return (
-    <Button type="button" className="self-start" disabled={pending} onClick={() => void allow()}>
-      {t('settings.calendar.allowAccess')}
-    </Button>
+    <div className={ROW}>
+      <Button type="button" size="sm" disabled={pending} onClick={() => void allow()}>
+        {t('settings.calendar.allowAccess')}
+      </Button>
+    </div>
   )
 }
 
@@ -529,47 +558,52 @@ function LinkBlock({
   onRemove: () => void
 }) {
   const t = useT()
-  const headingId = useId()
   const groups: MenuAction[][] = [
     [{ id: 'remove', label: t('settings.calendar.removeEllipsis'), icon: <Trash2Icon />, destructive: true, run: onRemove }],
   ]
 
   let body
+  let add: ReactNode = null
   if (source.reason === 'needs_password') {
     body = (
-      <>
+      <div className={cn(ROW, 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5')}>
         <p className="text-sm text-destructive">{t('settings.calendar.needsPassword')}</p>
-        <Button type="button" variant="outline" className="self-start" onClick={onEnterPassword}>
+        <Button type="button" variant="outline" size="sm" onClick={onEnterPassword}>
           <KeyRoundIcon />
           {t('settings.calendar.enterPassword')}
         </Button>
-      </>
+      </div>
     )
   } else if (source.status === 'unavailable') {
-    body = <NoCalendars reason={t('calendar.sheet.unavailable')} />
+    const reason = t('calendar.sheet.unavailable')
+    body = <NoCalendars reason={reason} />
+    add = <AddCalendar reason={reason} />
   } else if (source.calendars.length === 0 && source.status !== 'ready') {
     body = <SourcePending source={source} />
   } else {
-    body = <CalendarList source={source} onAdd={onAdd} actions={actions} />
+    body = <CalendarList source={source} actions={actions} />
+    add = <AddCalendar reason={source.managed === 'google' ? t('settings.calendar.managedAtGoogle') : undefined} onAdd={onAdd} />
   }
 
   return (
-    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 border-t pt-6">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <h3 id={headingId} className="truncate text-sm font-semibold" title={source.name}>
-            {source.name}
-          </h3>
-          {source.link !== null && (
-            <span dir="ltr" className="truncate text-xs text-muted-foreground">
-              {hostOf(source.link.url)}
-            </span>
-          )}
-        </div>
-        <RowMenu label={source.name} groups={groups} />
-      </div>
+    <SourceGroup
+      name={source.name}
+      detail={
+        source.link !== null && (
+          <span dir="ltr" className="truncate text-xs text-muted-foreground">
+            {hostOf(source.link.url)}
+          </span>
+        )
+      }
+      actions={
+        <>
+          {add}
+          <RowMenu label={source.name} groups={groups} />
+        </>
+      }
+    >
       {body}
-    </section>
+    </SourceGroup>
   )
 }
 
@@ -584,15 +618,11 @@ function SubscriptionsBlock({
   onRemove: (source: CalendarSource) => void
 }) {
   const t = useT()
-  const headingId = useId()
   const { preferences, setPreference } = usePreferences()
 
   return (
-    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 border-t pt-6">
-      <h3 id={headingId} className="text-sm font-semibold">
-        {t('settings.calendar.subscriptions')}
-      </h3>
-      <ul className="flex flex-col">
+    <SettingsGroup anchor="calendarSubscriptions" title={t('settings.calendar.subscriptions')}>
+      <ul className="flex flex-col divide-y">
         {subscriptions.map((source) => {
           const subscription = source.subscription
           if (subscription === null) return null
@@ -604,10 +634,10 @@ function SubscriptionsBlock({
           ]
           return (
             <ActionMenu key={source.id} groups={groups}>
-              <li className="flex min-h-11 min-w-0 items-center gap-3">
+              <li className={cn(ROW, 'flex min-w-0 items-center gap-3')}>
                 <span aria-hidden="true" className="size-3 shrink-0 rounded-full" style={{ backgroundColor: eventColour(subscription.color) }} />
                 <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                  <span dir="auto" className="truncate text-sm" title={subscription.name}>
+                  <span dir="auto" className="truncate text-sm font-medium" title={subscription.name}>
                     {subscription.name}
                   </span>
                   {subscription.stale && <span className="shrink-0 text-xs text-muted-foreground">{t('settings.calendar.outOfDate')}</span>}
@@ -623,7 +653,7 @@ function SubscriptionsBlock({
           )
         })}
       </ul>
-    </section>
+    </SettingsGroup>
   )
 }
 
@@ -683,10 +713,10 @@ function CalendarRow({
 
   return (
     <ActionMenu groups={groups}>
-      <li className="flex min-h-11 min-w-0 items-center gap-3">
+      <li className={cn(ROW, 'flex min-w-0 items-center gap-3')}>
         <span aria-hidden="true" className="size-3 shrink-0 rounded-full" style={{ backgroundColor: eventColour(calendar.color) }} />
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span dir="auto" className="truncate text-sm" title={calendar.name}>
+          <span dir="auto" className="truncate text-sm font-medium" title={calendar.name}>
             {calendar.name}
           </span>
           {calendar.readOnly ? (
@@ -783,11 +813,11 @@ function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync 
   } else if (ownPasswords !== null) {
     setup = (
       <div className="flex flex-wrap gap-2">
-        <Button type="button" onClick={() => setAddingDevice(true)}>
+        <Button type="button" size="sm" onClick={() => setAddingDevice(true)}>
           <SmartphoneIcon />
           {t('settings.devices.add')}
         </Button>
-        <Button type="button" variant="outline" onClick={() => setCreatingAppPassword(true)}>
+        <Button type="button" variant="outline" size="sm" onClick={() => setCreatingAppPassword(true)}>
           <KeyRoundIcon />
           {t('settings.calendar.createAppPassword')}
         </Button>
@@ -798,7 +828,7 @@ function PhoneSync({ accountId, sync }: { accountId: string; sync: CalendarSync 
   }
 
   return (
-    <div className="flex flex-col gap-3 pt-2">
+    <div className={cn(ROW, 'flex flex-col gap-3')}>
       <span className="text-sm font-medium">{t('settings.calendar.phone')}</span>
       {setup}
       {ownPasswords !== null && (
@@ -921,7 +951,7 @@ function PhoneLinkSetup({ accountId }: { accountId: string }) {
         <p id={captionId} className="text-sm text-muted-foreground">
           {t('settings.calendar.phoneScan')}
         </p>
-        <Button type="button" variant="outline" disabled={download.opening} onClick={() => void download.open()}>
+        <Button type="button" variant="outline" size="sm" disabled={download.opening} onClick={() => void download.open()}>
           <DownloadIcon />
           {t('settings.calendar.phoneDownload')}
         </Button>

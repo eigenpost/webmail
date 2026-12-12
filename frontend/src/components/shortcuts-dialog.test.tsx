@@ -70,7 +70,13 @@ describe('ShortcutsDialog', () => {
       'M → Mute or unmute',
       'Z → Undo',
     ])
-    expect(rows(group('Find'))).toEqual(['/ → Search', 'Shift F → Filters', '] → Show or hide the side panel', 'Shift / → Keyboard shortcuts'])
+    expect(rows(group('Find'))).toEqual([
+      '/ → Search',
+      'Shift F → Filters',
+      '] → Show or hide the side panel',
+      'Ctrl K → Find a setting',
+      'Shift / → Keyboard shortcuts',
+    ])
   })
 
   it('names the Esc key for screen readers', () => {

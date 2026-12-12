@@ -1,6 +1,6 @@
 /**
  * App passwords: one password per phone or mail app, for a mailbox on the bundled server, which
- * those apps can't sign in to with Eigenpost. Settings → Security lists and removes them; Create,
+ * those apps can't sign in to with Eigenpost. Settings → Security and devices lists and removes them; Create,
  * here and in the calendar's phone setup, asks the name (and what it is for), then verifies, then
  * shows the password once with what else the device asks for. Closing that view loses the password
  * for good: only its hash is kept.
@@ -19,14 +19,15 @@ import {
 } from '@eigenpost/ui/components/alert-dialog'
 import { Button } from '@eigenpost/ui/components/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@eigenpost/ui/components/dialog'
-import { Label } from '@eigenpost/ui/components/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@eigenpost/ui/components/select'
 import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { StatusBadge } from '@eigenpost/ui/components/status-badge'
 import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useNotify } from '@eigenpost/ui/lib/notify'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
 import { AddDeviceDialog } from '@/components/add-device'
+import { ROW, SettingRow, SettingsGroup } from '@/components/settings/rows'
 import { AppPasswordSteps, CreatedView, MakeOnce } from '@/components/app-password-steps'
 import { useOffline, useOfflineReason } from '@/context/connection-context'
 import { useAccounts } from '@/hooks/use-accounts'
@@ -43,7 +44,7 @@ type Loaded =
   | { for: string; kind: 'unavailable' }
   | { for: string; kind: 'error'; message: string }
 
-/** Settings → Security → App passwords, for one account at a time. */
+/** Settings → Security and devices → Devices: Add a device and the app passwords, for one account at a time. */
 export function AppPasswordsSection() {
   const t = useT()
   const id = useId()
@@ -116,15 +117,25 @@ export function AppPasswordsSection() {
     }
   }
 
-  return (
-    <section className="flex max-w-2xl flex-col gap-3" aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`} className="mt-4 text-base font-semibold">
-        {t('settings.appPasswords.title')}
-      </h3>
+  const ready = current?.kind === 'list' || current?.kind === 'unavailable'
 
+  return (
+    <SettingsGroup
+      anchor="addDevice"
+      title={t('settings.security.devices')}
+      actions={
+        ready && (
+          <UnavailableIf reason={unavailableReason}>
+            <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setAddingDevice(true)}>
+              <SmartphoneIcon />
+              {t('settings.devices.add')}
+            </Button>
+          </UnavailableIf>
+        )
+      }
+    >
       {accounts && accounts.length > 1 && (
-        <div className="flex max-w-lg flex-col gap-1.5">
-          <Label htmlFor={`${id}-account`}>{t('settings.shared.account')}</Label>
+        <SettingRow label={t('settings.shared.account')} labelId={`${id}-account`}>
           <Select
             value={accountId}
             onValueChange={(value) => {
@@ -132,10 +143,10 @@ export function AppPasswordsSection() {
             }}
             items={accounts.map((account) => ({ value: account.id, label: accountAddress(account) }))}
           >
-            <SelectTrigger id={`${id}-account`} className="w-full">
+            <SelectTrigger aria-labelledby={`${id}-account`} className="w-64 max-w-full">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent align="end">
               {accounts.map((account) => (
                 <SelectItem key={account.id} value={account.id}>
                   <span className="truncate">{accountAddress(account)}</span>
@@ -143,11 +154,31 @@ export function AppPasswordsSection() {
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </SettingRow>
       )}
 
+      <SettingRow
+        anchor="appPasswords"
+        label={t('settings.appPasswords.title')}
+        description={
+          current?.kind === 'unavailable'
+            ? t('settings.appPasswords.unavailable')
+            : current?.kind === 'list' && current.items.length === 0
+              ? t('settings.appPasswords.none')
+              : undefined
+        }
+      >
+        {ready && (
+          <UnavailableIf reason={unavailableReason}>
+            <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setCreating(true)}>
+              {t('settings.appPasswords.create')}
+            </Button>
+          </UnavailableIf>
+        )}
+      </SettingRow>
+
       {current?.kind === 'error' && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        <div role="alert" className={cn(ROW, 'flex flex-wrap items-center gap-2 text-sm text-destructive')}>
           <span>{current.message}</span>
           <Button type="button" variant="outline" size="xs" onClick={reload}>
             {t('settings.shared.retry')}
@@ -156,20 +187,14 @@ export function AppPasswordsSection() {
       )}
 
       {accountId && current === null && (
-        <div role="status">
+        <div role="status" className={ROW}>
           <span className="sr-only">{t('settings.appPasswords.loading')}</span>
-          <Skeleton className="h-16 w-full rounded-lg" />
+          <Skeleton className="h-10 w-full" />
         </div>
       )}
 
-      {current?.kind === 'unavailable' && <p className="text-sm text-muted-foreground">{t('settings.appPasswords.unavailable')}</p>}
-
-      {current?.kind === 'list' && current.items.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t('settings.appPasswords.none')}</p>
-      )}
-
       {current?.kind === 'list' && current.items.length > 0 && (
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <ul aria-label={t('settings.appPasswords.title')} className="flex flex-col divide-y">
           {current.items.map((item) => (
             <AppPasswordRow
               key={item.id}
@@ -182,22 +207,6 @@ export function AppPasswordsSection() {
             />
           ))}
         </ul>
-      )}
-
-      {(current?.kind === 'list' || current?.kind === 'unavailable') && (
-        <div className="flex flex-wrap gap-2">
-          <UnavailableIf reason={unavailableReason}>
-            <Button type="button" size="sm" className="pointer-coarse:h-11" onClick={() => setAddingDevice(true)}>
-              <SmartphoneIcon />
-              {t('settings.devices.add')}
-            </Button>
-          </UnavailableIf>
-          <UnavailableIf reason={unavailableReason}>
-            <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setCreating(true)}>
-              {t('settings.appPasswords.create')}
-            </Button>
-          </UnavailableIf>
-        </div>
       )}
 
       {/* Stays mounted while the list reloads behind it, so a failed reload can't take the password away. */}
@@ -239,7 +248,7 @@ export function AppPasswordsSection() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </SettingsGroup>
   )
 }
 
@@ -247,13 +256,13 @@ function AppPasswordRow({ item, offlineReason, onRemove }: { item: AppPassword; 
   const t = useT()
   const clock = useClock()
   return (
-    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-      <div className="flex min-w-0 flex-col gap-0.5">
+    <li className={cn(ROW, 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5')}>
+      <div className="flex min-w-0 flex-[1_1_12rem] flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 text-sm font-medium break-words">{item.name}</span>
+          <span className="min-w-0 text-sm font-medium wrap-anywhere">{item.name}</span>
           <StatusBadge tone="neutral">{t(SCOPE_LABEL[item.scope])}</StatusBadge>
         </div>
-        <span className="text-xs break-words text-muted-foreground">
+        <span className="text-xs wrap-anywhere text-muted-foreground">
           <time dateTime={item.createdAt} title={formatFullDate(item.createdAt, undefined, clock)}>
             {t('settings.appPasswords.created', { date: formatMessageDate(item.createdAt, undefined, undefined, clock) })}
           </time>

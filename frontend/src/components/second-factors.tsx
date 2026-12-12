@@ -1,11 +1,11 @@
 /**
- * Settings → Security → Second factor, for a mailbox on the bundled server, which keeps the factors so
+ * Settings → Security and devices → Second factor, for a mailbox on the bundled server, which keeps the factors so
  * they guard every way in: its authenticator apps, passkeys and email code (name, kind, added, last used),
  * how many recovery codes are left, and Add, Remove and New codes, each after verifying. Removing the last
  * one where the domain requires a factor is refused, and says so. An email code without a confirmed recovery
  * address first asks where codes go.
  */
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import type { AddedFactor, Factor, FactorList, FactorType } from '@eigenpost/api/types'
 import { passkeysAvailable } from '@eigenpost/session/passkey'
 import { Button } from '@eigenpost/ui/components/button'
@@ -15,7 +15,9 @@ import { Skeleton } from '@eigenpost/ui/components/skeleton'
 import { StatusBadge } from '@eigenpost/ui/components/status-badge'
 import { UnavailableIf } from '@eigenpost/ui/components/unavailable'
 import { useNotify } from '@eigenpost/ui/lib/notify'
+import { cn } from '@eigenpost/ui/lib/utils'
 import { formatFullDate, formatMessageDate } from '@eigenpost/i18n/format-date'
+import { ROW, SettingRow, SettingsGroup } from '@/components/settings/rows'
 import { EmailEnroll, PasskeyEnroll, RecoveryCodesView, TotpEnroll } from '@/components/factor-enroll'
 import { VerifyDialog, VerifySteps, type VerifiedStep } from '@/components/verify-dialog'
 import { useOfflineReason } from '@/context/connection-context'
@@ -63,7 +65,6 @@ export function SecondFactorsSection({
   onChanged: () => void
 }) {
   const t = useT()
-  const id = useId()
   const offlineReason = useOfflineReason()
   const [dialog, setDialog] = useState<Dialogs>(null)
   // The one being removed stays named while its dialog animates closed.
@@ -81,45 +82,43 @@ export function SecondFactorsSection({
   }
 
   return (
-    <section className="flex max-w-2xl flex-col gap-3" aria-labelledby={`${id}-title`}>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <h3 id={`${id}-title`} className="text-base font-semibold">
-          {t('settings.factors.title')}
-        </h3>
-        {list.required && <StatusBadge tone="neutral">{t('settings.factors.required')}</StatusBadge>}
-      </div>
+    <SettingsGroup
+      anchor="secondFactors"
+      title={t('settings.security.twoFactor.title')}
+      actions={list.required ? <StatusBadge tone="neutral">{t('settings.factors.required')}</StatusBadge> : undefined}
+    >
+      {list.factors.length === 0 ? (
+        <p className={cn(ROW, 'text-sm text-muted-foreground')}>{t('settings.factors.none')}</p>
+      ) : (
+        <ul className="flex flex-col divide-y">
+          {list.factors.map((factor) => (
+            <FactorRow
+              key={factor.id}
+              factor={factor}
+              removeReason={lastRequired ?? offlineReason}
+              onRemove={() => {
+                setRemoving(factor)
+                setDialog({ kind: 'remove', factor })
+              }}
+            />
+          ))}
+        </ul>
+      )}
+      {list.factors.length > 0 && (
+        <SettingRow
+          anchor="recoveryCodes"
+          label={t('settings.factors.recoveryCodes')}
+          description={list.recoveryCodesLeft > 0 ? t('settings.factors.codesLeft', { count: list.recoveryCodesLeft }) : t('settings.factors.none')}
+        >
+          <UnavailableIf reason={offlineReason}>
+            <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setDialog({ kind: 'codes' })}>
+              {t('settings.factors.newCodes')}
+            </Button>
+          </UnavailableIf>
+        </SettingRow>
+      )}
 
-      <ul className="flex flex-col divide-y rounded-lg border">
-        {list.factors.length === 0 && <li className="px-4 py-3 text-sm text-muted-foreground">{t('settings.factors.none')}</li>}
-        {list.factors.map((factor) => (
-          <FactorRow
-            key={factor.id}
-            factor={factor}
-            removeReason={lastRequired ?? offlineReason}
-            onRemove={() => {
-              setRemoving(factor)
-              setDialog({ kind: 'remove', factor })
-            }}
-          />
-        ))}
-        {list.factors.length > 0 && (
-          <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-sm font-medium">{t('settings.factors.recoveryCodes')}</span>
-              <span className="text-xs text-muted-foreground">{list.recoveryCodesLeft > 0 ? t('settings.factors.codesLeft', { count: list.recoveryCodesLeft }) : t('settings.factors.none')}</span>
-            </div>
-            <div className="shrink-0">
-              <UnavailableIf reason={offlineReason}>
-                <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setDialog({ kind: 'codes' })}>
-                  {t('settings.factors.newCodes')}
-                </Button>
-              </UnavailableIf>
-            </div>
-          </li>
-        )}
-      </ul>
-
-      <div className="flex flex-wrap gap-2">
+      <div className={cn(ROW, 'flex flex-wrap gap-2')}>
         <UnavailableIf reason={offlineReason}>
           <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => setDialog({ kind: 'add', type: 'totp' })}>
             {t('settings.factors.addApp')}
@@ -162,7 +161,7 @@ export function SecondFactorsSection({
       <VerifyDialog open={dialog?.kind === 'codes'} onOpenChange={close} action="two_factor_manage" title={t('settings.factors.newCodesTitle')}>
         {(step) => <NewCodesStep step={step} onMade={onChanged} />}
       </VerifyDialog>
-    </section>
+    </SettingsGroup>
   )
 }
 
@@ -170,13 +169,13 @@ function FactorRow({ factor, removeReason, onRemove }: { factor: Factor; removeR
   const t = useT()
   const clock = useClock()
   return (
-    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-      <div className="flex min-w-0 flex-col gap-0.5">
+    <li className={cn(ROW, 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5')}>
+      <div className="flex min-w-0 flex-[1_1_12rem] flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 text-sm font-medium break-words">{factor.name}</span>
+          <span className="min-w-0 text-sm font-medium wrap-anywhere">{factor.name}</span>
           <StatusBadge tone="neutral">{t(TYPE_LABEL[factor.type])}</StatusBadge>
         </div>
-        <span className="text-xs break-words text-muted-foreground">
+        <span className="text-xs wrap-anywhere text-muted-foreground">
           <time dateTime={factor.createdAt} title={formatFullDate(factor.createdAt, undefined, clock)}>
             {t('settings.factors.addedOn', { date: formatMessageDate(factor.createdAt, undefined, undefined, clock) })}
           </time>

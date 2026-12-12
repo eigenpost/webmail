@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@eigenpost/ui/components/button'
 import { useAutoReply } from '@/hooks/use-auto-reply'
+import { accountPath } from '@/lib/settings-index'
 import { useT } from '@/i18n'
 import { formatCalendarDay } from '@eigenpost/i18n/format-date'
 
@@ -41,7 +42,7 @@ export function AutoReplyNotice({ accountId, onDismissed }: AutoReplyNoticeProps
         variant="ghost"
         size="xs"
         aria-label={t('reading.autoReply.settingsLabel')}
-        onClick={() => void navigate('/settings/auto-reply')}
+        onClick={() => void navigate(accountPath(accountId, 'auto-reply'))}
         className="shrink-0 bg-primary/10 text-brand-text hover:bg-primary/20 hover:text-brand-text dark:hover:bg-primary/20"
       >
         {t('reading.autoReply.settings')}

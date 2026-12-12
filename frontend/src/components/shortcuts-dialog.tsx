@@ -89,6 +89,7 @@ const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
       { keys: [{ legend: '/' }], action: 'shell.shortcuts.search' },
       { keys: [{ legend: 'Shift' }, { legend: 'F' }], separate: true, action: 'shell.shortcuts.filters' },
       { keys: [{ legend: ']' }], action: 'shell.shortcuts.toggleSheet' },
+      { keys: [{ legend: MOD_KEY }, { legend: 'K' }], separate: true, action: 'settings.search.label' },
       { keys: [{ legend: 'Shift' }, { legend: '/' }], separate: true, action: 'shell.shortcuts.title' },
     ],
   },
