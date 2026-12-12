@@ -576,6 +576,19 @@ describe('buildMailDocument with a theme', () => {
     expect(css).toContain(`:where(a){color:${theme.foreground}}`)
   })
 
+  it("can't turn a stylesheet's comment markers into tags", () => {
+    for (const sheet of [
+      'p{color:black}<-->/style><-->img src=x onerror=alert(1)>',
+      'p{color:black}<<!--/style><<!--img src=x onerror=alert(1)>',
+      'p{color:black}<<!<!---->/style>',
+    ]) {
+      const { html } = sanitizeMail(`<style>${sheet}</style><p>Hi</p>`)
+      const doc = parse(buildMailDocument(html, { remote: false, theme }))
+      expect(doc.querySelector('img')).toBeNull()
+      expect(Array.from(doc.querySelectorAll('style')).every((style) => !/<\/style/i.test(style.textContent ?? ''))).toBe(true)
+    }
+  })
+
   it('without a theme (light mode, or coloured mail) adds nothing after the base style', () => {
     for (const doc of [buildMailDocument('<p>Hi</p>', { remote: false }), buildMailDocument('<p>Hi</p>', { remote: false, theme: null })]) {
       const head = parse(doc).head

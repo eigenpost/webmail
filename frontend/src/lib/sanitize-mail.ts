@@ -508,23 +508,11 @@ function isLinkRule(selectors: string): boolean {
   return selectors.split(',').every((selector) => LINK_SELECTOR.test(selector.trim()))
 }
 
-/**
- * `text` with every match of `pattern` removed, again until none is left: one pass would let
- * `<!<!---->` close back into `<!--`.
- */
-function withoutRepeated(text: string, pattern: RegExp): string {
-  let previous: string
-  let current = text
-  do {
-    previous = current
-    current = current.replace(pattern, '')
-  } while (current !== previous)
-  return current
-}
-
 /** A stylesheet with the neutral colours out; `null` when it sets a real colour. */
 function stylesheetWithoutNeutralColours(sheet: string): string | null {
-  const css = withoutRepeated(sheet.replace(/\/\*[\s\S]*?\*\//g, ''), /<!--|-->/g)
+  // Comments and the `<!--` `-->` markers become a space, as CSS reads them: taken out
+  // outright they could join the text around them into a tag, `<-->/style>` into `</style>`.
+  const css = sheet.replace(/\/\*[\s\S]*?\*\//g, ' ').split('<!--').join(' ').split('-->').join(' ')
   let real = false
   const result = css.replace(/([^{}]+)\{([^{}]*)\}/g, (rule, selectors: string, declarations: string) => {
     const stripped = withoutNeutralColours(declarations, isLinkRule(selectors))
@@ -534,7 +522,11 @@ function stylesheetWithoutNeutralColours(sheet: string): string | null {
     }
     return `${selectors}{${stripped}}`
   })
-  return real ? null : result
+  // The sheet goes back into the page as it is, so it keeps the sanitizer's own rule for
+  // a stylesheet's text: no `<` before `/`, `!` or a letter. A sheet that would break it
+  // stays as the sender wrote it.
+  if (real || /<[/\w!]/.test(result)) return null
+  return result
 }
 
 function hasNeutralColourAttribute(element: Element, name: string): boolean {
