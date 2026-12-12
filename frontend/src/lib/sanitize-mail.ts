@@ -508,9 +508,23 @@ function isLinkRule(selectors: string): boolean {
   return selectors.split(',').every((selector) => LINK_SELECTOR.test(selector.trim()))
 }
 
+/**
+ * `text` with every match of `pattern` removed, again until none is left: one pass would let
+ * `<!<!---->` close back into `<!--`.
+ */
+function withoutRepeated(text: string, pattern: RegExp): string {
+  let previous: string
+  let current = text
+  do {
+    previous = current
+    current = current.replace(pattern, '')
+  } while (current !== previous)
+  return current
+}
+
 /** A stylesheet with the neutral colours out; `null` when it sets a real colour. */
 function stylesheetWithoutNeutralColours(sheet: string): string | null {
-  const css = sheet.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--|-->/g, '')
+  const css = withoutRepeated(sheet.replace(/\/\*[\s\S]*?\*\//g, ''), /<!--|-->/g)
   let real = false
   const result = css.replace(/([^{}]+)\{([^{}]*)\}/g, (rule, selectors: string, declarations: string) => {
     const stripped = withoutNeutralColours(declarations, isLinkRule(selectors))
