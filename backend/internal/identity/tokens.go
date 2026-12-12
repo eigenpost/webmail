@@ -2,6 +2,8 @@ package identity
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -347,7 +349,15 @@ func (t *Tokens) fetch(ctx context.Context, userID, accountID string, a *account
 	return g.AccessToken, g.Expiry, g.Setup, nil
 }
 
-// fingerprint names what held signs in with, without keeping it: a hash of
+// fingerprintKey keys fingerprint, fresh at every start: the fingerprints only need to match
+// within one process, and without the key a fingerprint can't be checked against guesses.
+var fingerprintKey = func() []byte {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key) // crypto/rand.Read never fails; it crashes the program instead.
+	return key
+}()
+
+// fingerprint names what held signs in with, without keeping it: a keyed hash of
 // the refresh token or the password.
 func fingerprint(held Held) string {
 	var kind, value string
@@ -359,6 +369,7 @@ func fingerprint(held Held) string {
 	default:
 		return ""
 	}
-	sum := sha256.Sum256([]byte(value))
-	return kind + ":" + hex.EncodeToString(sum[:])
+	mac := hmac.New(sha256.New, fingerprintKey)
+	mac.Write([]byte(value))
+	return kind + ":" + hex.EncodeToString(mac.Sum(nil))
 }

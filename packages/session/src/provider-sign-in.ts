@@ -37,7 +37,12 @@ export function signInReason(provider: SignInProvider, options: AuthOptions): st
 
 /** Whether the text is worth asking the backend about: something@domain.tld. */
 export function looksLikeAddress(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  // Split rather than one pattern: the domain's dots can't make the check backtrack.
+  const text = email.trim()
+  const at = text.indexOf('@')
+  if (at < 1 || at !== text.lastIndexOf('@') || /\s/.test(text)) return false
+  // A dot with something on each side of it, anywhere in the domain.
+  return text.slice(at + 2, -1).includes('.')
 }
 
 /**
