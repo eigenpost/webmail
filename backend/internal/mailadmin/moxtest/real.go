@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -22,6 +23,8 @@ const (
 	// HTTPSPort serves administration, the account interface, the web API
 	// and CalDAV, as the internal listener of an install does.
 	HTTPSPort = 1443
+	// HTTPPort serves the identity service over plain HTTP.
+	HTTPPort = 1080
 )
 
 // Mox is the real mox of backend/compose.test.yaml, reached as the webmail
@@ -36,16 +39,18 @@ type Mox struct {
 	IMAPPort int
 }
 
-// Real returns the test network's mox for this test alone until it ends,
-// skipping the test without one. mox answers its interfaces only to its own
-// host name, which the test network's mox is given as its service name.
+// Real returns one of the test network's moxes for this test alone until it
+// ends, skipping the test without one. EIGENPOST_TEST_MOX_HOST names them,
+// separated by commas; they are alike, so a test takes whichever is free.
+// mox answers its interfaces only to its own host name, which each is given
+// as its service name.
 func Real(t *testing.T) *Mox {
 	t.Helper()
-	host, password := os.Getenv("EIGENPOST_TEST_MOX_HOST"), os.Getenv("EIGENPOST_TEST_MOX_ADMIN_PASSWORD")
-	if host == "" || password == "" {
+	hosts, password := strings.FieldsFunc(os.Getenv("EIGENPOST_TEST_MOX_HOST"), func(r rune) bool { return r == ',' || r == ' ' }), os.Getenv("EIGENPOST_TEST_MOX_ADMIN_PASSWORD")
+	if len(hosts) == 0 || password == "" {
 		t.Skip("EIGENPOST_TEST_MOX_HOST and EIGENPOST_TEST_MOX_ADMIN_PASSWORD not set")
 	}
-	exclusive(t)
+	host := exclusive(t, hosts)
 	return &Mox{AdminURL: (&Mox{Host: host}).URL("/admin/"), AdminPassword: password, Host: host, IMAPPort: IMAPPort}
 }
 
@@ -61,6 +66,12 @@ func Proxied(t *testing.T) *Mox {
 		t.Skip("EIGENPOST_TEST_MOX_PROXIED_HOST and EIGENPOST_TEST_MOX_ADMIN_PASSWORD not set")
 	}
 	return &Mox{AdminURL: (&Mox{Host: host}).URL("/admin/"), AdminPassword: password, Host: host, IMAPPort: IMAPPort}
+}
+
+// IdentityURL is its identity service, on localserve's plain HTTP port, as the
+// webmail's configuration names it.
+func (m *Mox) IdentityURL() string {
+	return "http://" + net.JoinHostPort(m.Host, strconv.Itoa(HTTPPort)) + "/identity/"
 }
 
 // URL is path on its HTTPS port, such as /webapi/v0/Send or /dav/cal/.

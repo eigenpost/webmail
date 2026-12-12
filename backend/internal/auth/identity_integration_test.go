@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/netip"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/eigenpost/webmail/backend/internal/identity"
@@ -20,11 +19,10 @@ import (
 // signs in again with it through the identity service and keeps no password,
 // and the person signs in with it. On a real mox with its identity service.
 func TestIdentityStalePasswordReset_Integration(t *testing.T) {
-	identityURL := os.Getenv("EIGENPOST_TEST_MOX_IDENTITY_URL")
 	clientID := os.Getenv("EIGENPOST_TEST_MOX_IDENTITY_CLIENT")
 	secret := os.Getenv("EIGENPOST_TEST_MOX_IDENTITY_SECRET")
-	if identityURL == "" || clientID == "" || secret == "" {
-		t.Skip("EIGENPOST_TEST_MOX_IDENTITY_URL, _CLIENT and _SECRET not set (make test-integration sets them, see compose.test.yaml)")
+	if clientID == "" || secret == "" {
+		t.Skip("EIGENPOST_TEST_MOX_IDENTITY_CLIENT and _SECRET not set (make test-integration sets them, see compose.test.yaml)")
 	}
 	server := moxtest.Real(t)
 	ctx := context.Background()
@@ -90,7 +88,7 @@ func TestIdentityStalePasswordReset_Integration(t *testing.T) {
 
 	// The identity service is set up now. Nothing here renews an access
 	// token, so its store is never read.
-	client, err := identity.NewClient(strings.TrimSuffix(identityURL, "/")+"/identity/", clientID, secret)
+	client, err := identity.NewClient(server.IdentityURL(), clientID, secret)
 	if err != nil {
 		t.Fatal(err)
 	}

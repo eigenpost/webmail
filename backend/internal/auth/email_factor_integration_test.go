@@ -28,11 +28,10 @@ import (
 // the codes go to the same inbox. The codes are read from that inbox, a
 // mailbox of its own on the same server.
 func TestEmailFactor_Integration(t *testing.T) {
-	identityURL := os.Getenv("EIGENPOST_TEST_MOX_IDENTITY_URL")
 	clientID := os.Getenv("EIGENPOST_TEST_MOX_IDENTITY_CLIENT")
 	secret := os.Getenv("EIGENPOST_TEST_MOX_IDENTITY_SECRET")
-	if identityURL == "" || clientID == "" || secret == "" {
-		t.Skip("EIGENPOST_TEST_MOX_IDENTITY_URL, _CLIENT and _SECRET not set (make test-integration sets them, see compose.test.yaml)")
+	if clientID == "" || secret == "" {
+		t.Skip("EIGENPOST_TEST_MOX_IDENTITY_CLIENT and _SECRET not set (make test-integration sets them, see compose.test.yaml)")
 	}
 	server := moxtest.Real(t)
 	ctx := context.Background()
@@ -74,7 +73,7 @@ func TestEmailFactor_Integration(t *testing.T) {
 	inbox := &codeInbox{server: server, user: codesAddress, pass: codesPassword}
 
 	svc, store, mailer := bundledMox(t, server, moxClient, domain)
-	client, err := identity.NewClient(strings.TrimSuffix(identityURL, "/")+"/identity/", clientID, secret)
+	client, err := identity.NewClient(server.IdentityURL(), clientID, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,8 +186,8 @@ type codeInbox struct {
 const codeSubject = "Your code: "
 
 // nextCode waits for a code mailed after the message with UID after and
-// returns it with its message's UID. Delivery is local, but through the
-// queue, which took up to about 20 seconds in the test network.
+// returns it with its message's UID. Delivery is local, but through mox's
+// queue, so it takes a moment.
 func (m *codeInbox) nextCode(t *testing.T, after goimap.UID) (string, goimap.UID) {
 	t.Helper()
 	deadline := time.Now().Add(time.Minute)
